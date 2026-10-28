@@ -351,6 +351,13 @@ fn app_actions(cx: &mut App) {
     cx.on_action(|_: &StopAllAndQuit, cx| cx.defer(quit::ask_to_stop_all));
 }
 
+/// The Main window, while it is open.
+pub(crate) fn main_window(cx: &App) -> Option<AnyWindowHandle> {
+    cx.try_global::<Ensemblr>()
+        .and_then(|ensemblr| ensemblr.main)
+        .map(Into::into)
+}
+
 /// Shows the Main window, opening it if it is closed, and answers it;
 /// `None` when the platform refused it.
 fn show_main(cx: &mut App) -> Option<WindowHandle<Root>> {

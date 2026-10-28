@@ -1,0 +1,210 @@
+//! What the Create from… dialog lists: a Project's branches, read from its
+//! root clone without fetching, and its open pull requests from the fake
+//! `gh`; and a branch only the remote has, duplicated or adopted.
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod support;
+
+use std::fs;
+
+use ensemblr_core::layers::PersonalSetting;
+use ensemblr_core::{Ownership, ProjectId};
+use ensemblr_daemon::testing::InProcess;
+use ensemblr_protocol::{
+    BranchInfo, Failure, GhCommand, PullRequestInfo, Request, Response, SourceRequest,
+};
+use support::{Fixture, add_project, create, git_dated, git_ok, git_out, new_workspace};
+
+/// 2099-01-01T00:00:00Z, later than any fixture commit; git takes no year
+/// after 2099.
+const LATER: i64 = 4_070_908_800;
+
+async fn branches(daemon: &InProcess, project: ProjectId) -> Result<Vec<BranchInfo>, Failure> {
+    match daemon.request(Request::ListBranches { project }).await? {
+        Response::Branches { branches } => Ok(branches),
+        other => panic!("ListBranches answered {other:?}"),
+    }
+}
+
+async fn pull_requests(
+    daemon: &InProcess,
+    project: ProjectId,
+) -> Result<Vec<PullRequestInfo>, Failure> {
+    match daemon
+        .request(Request::ListPullRequests { project })
+        .await?
+    {
+        Response::PullRequests { pull_requests } => Ok(pull_requests),
+        other => panic!("ListPullRequests answered {other:?}"),
+    }
+}
+
+/// Each branch as `(name, local, remote, default, checked_out)`.
+fn shown(branches: &[BranchInfo]) -> Vec<(&str, bool, bool, bool, bool)> {
+    branches
+        .iter()
+        .map(|branch| {
+            (
+                branch.name.as_str(),
+                branch.local,
+                branch.remote,
+                branch.default,
+                branch.checked_out,
+            )
+        })
+        .collect()
+}
+
+fn unknown() -> ProjectId {
+    ProjectId::from_uuid(uuid::Uuid::from_u128(1))
+}
+
+#[tokio::test]
+async fn branches_list_the_one_cut_from_first_then_the_newest_without_fetching() {
+    let fixture = Fixture::new();
+    git_dated(
+        &fixture.root,
+        &format!("{LATER} +0000"),
+        &["commit", "--quiet", "--allow-empty", "--message", "later"],
+    );
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let listed = branches(&daemon, project.id).await.unwrap();
+    daemon
+        .request(Request::SetPersonalSetting {
+            project: project.id,
+            setting: PersonalSetting::BranchFrom(Some("feature".to_owned())),
+        })
+        .await
+        .unwrap();
+    let from_feature = branches(&daemon, project.id).await.unwrap();
+
+    // `origin/HEAD` is left out, and so is `pr-head`, which origin got
+    // after the clone: nothing fetched it. The root clone is on `work`.
+    assert_eq!(
+        shown(&listed),
+        [
+            ("main", true, true, true, false),
+            ("work", true, false, false, true),
+            ("feature", false, true, false, false),
+        ]
+    );
+    assert_eq!(listed[1].updated, LATER);
+    assert_eq!(
+        shown(&from_feature),
+        [
+            ("feature", false, true, true, false),
+            ("work", true, false, false, true),
+            ("main", true, true, false, false),
+        ]
+    );
+    assert_eq!(
+        branches(&daemon, unknown()).await,
+        Err(Failure::UnknownProject { project: unknown() })
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
+    let fixture = Fixture::new();
+    let json = serde_json::json!([
+        {
+            "number": 7, "title": "Older", "author": {"login": "octocat"},
+            "headRefName": "pr-head", "baseRefName": "main",
+            "url": "https://github.com/octocat/demo/pull/7", "isDraft": false,
+            "isCrossRepository": false, "updatedAt": "2026-01-01T00:00:00Z",
+        },
+        {
+            "number": 8, "title": "Newer", "author": {"login": "hubot"},
+            "headRefName": "fork-head", "baseRefName": "main",
+            "url": "https://github.com/octocat/demo/pull/8", "isDraft": true,
+            "isCrossRepository": true, "updatedAt": "2026-10-28T12:00:00Z",
+        },
+    ]);
+    fs::write(fixture.gh.join("prs.json"), json.to_string()).unwrap();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let listed = pull_requests(&daemon, project.id).await.unwrap();
+    fs::write(fixture.gh.join("prs.fail"), "HTTP 502: Bad Gateway\n").unwrap();
+    let failed = pull_requests(&daemon, project.id).await;
+
+    assert_eq!(
+        listed[0],
+        PullRequestInfo {
+            number: 8,
+            title: "Newer".to_owned(),
+            author: "hubot".to_owned(),
+            head: "fork-head".to_owned(),
+            base: "main".to_owned(),
+            url: "https://github.com/octocat/demo/pull/8".to_owned(),
+            draft: true,
+            cross_repository: true,
+            updated_at: "2026-10-28T12:00:00Z".to_owned(),
+        }
+    );
+    assert_eq!(listed[1].number, 7);
+    assert_eq!(listed.len(), 2);
+    let log = fs::read_to_string(fixture.gh.join("log")).unwrap();
+    assert!(
+        log.lines().any(|line| line
+            == "pr list --state open --limit 200 --json number,title,author,headRefName,baseRefName,url,isDraft,isCrossRepository,updatedAt"),
+        "{log}"
+    );
+    assert_eq!(
+        failed,
+        Err(Failure::GhFailed {
+            command: GhCommand::PrList,
+            status: Some(1)
+        })
+    );
+    assert_eq!(
+        pull_requests(&daemon, unknown()).await,
+        Err(Failure::UnknownProject { project: unknown() })
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_branch_only_the_remote_has_is_duplicated_or_adopted_tracking_it() {
+    let fixture = Fixture::new();
+    let local = ["rev-parse", "--verify", "--quiet", "refs/heads/feature"];
+    assert!(!git_ok(&fixture.root, &local));
+    let remote_tip = git_out(&fixture.root, &["rev-parse", "origin/feature"]);
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let feature = |duplicate| SourceRequest::Branch {
+        name: "feature".to_owned(),
+        duplicate,
+    };
+
+    let (duplicate, _) = create(&daemon, new_workspace(project.id, feature(true)))
+        .await
+        .unwrap();
+    let still_remote_only = !git_ok(&fixture.root, &local);
+    let (adopted, _) = create(&daemon, new_workspace(project.id, feature(false)))
+        .await
+        .unwrap();
+
+    assert_eq!(duplicate.ownership, Ownership::Cut);
+    assert_ne!(duplicate.branch.as_str(), "feature");
+    assert_eq!(
+        git_out(&fixture.worktree(&duplicate), &["rev-parse", "HEAD"]),
+        remote_tip
+    );
+    assert!(still_remote_only);
+    assert_eq!(adopted.ownership, Ownership::Adopted);
+    assert_eq!(adopted.branch.as_str(), "feature");
+    let worktree = fixture.worktree(&adopted);
+    assert_eq!(git_out(&worktree, &["rev-parse", "HEAD"]), remote_tip);
+    assert_eq!(
+        git_out(&worktree, &["rev-parse", "--abbrev-ref", "@{upstream}"]),
+        "origin/feature"
+    );
+    daemon.close();
+}

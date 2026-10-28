@@ -9,6 +9,7 @@
 # named in `disabled` has its Issues off, with gh's own words; and
 # `issues-<o>-<n>.fail` is printed as its error. `repo set-default --view`
 # prints `default-repo`, if there is one.
+# `pr list` prints `prs.json` (`[]` without one), or `prs.fail` as its error.
 # Anything else goes to `more` in the same folder, if a test put one there.
 state="$(cd "$(dirname "$0")/.." && pwd)/gh"
 printf '%s\n' "$*" >> "$state/log"
@@ -42,6 +43,12 @@ case "$1 $2" in
     ;;
 "api user")
     exec cat "$state/login"
+    ;;
+"pr list")
+    if [ -f "$state/prs.fail" ]; then cat "$state/prs.fail" >&2; exit 1; fi
+    if [ -f "$state/prs.json" ]; then exec cat "$state/prs.json"; fi
+    echo '[]'
+    exit 0
     ;;
 "issue list")
     repo="" search="" previous=""

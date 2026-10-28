@@ -8,8 +8,8 @@ use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
 use ensemblr_protocol::{
-    DaemonStatus, NewWorkspace, Notice, ProjectInfo, Request, Response, WorkspaceDetail,
-    WorkspaceSummary,
+    BranchInfo, DaemonStatus, NewWorkspace, Notice, ProjectInfo, PullRequestInfo, Request,
+    Response, WorkspaceDetail, WorkspaceSummary,
 };
 
 use crate::connection::Connection;
@@ -177,6 +177,37 @@ impl Client {
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn remove_project(&self, project: ProjectId) -> Result<(), ClientError> {
         self.done(Request::RemoveProject { project }).await
+    }
+
+    /// `project`'s local and remote-tracking branches, as its checkout has
+    /// them without fetching: the one a new Workspace cuts from first, then
+    /// the newest tip first.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_branches(&self, project: ProjectId) -> Result<Vec<BranchInfo>, ClientError> {
+        match self.request(Request::ListBranches { project }).await? {
+            Response::Branches { branches } => Ok(branches),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// `project`'s open pull requests, from `gh`, the most recently updated
+    /// first.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, or
+    /// `gh` can't list them.
+    pub async fn list_pull_requests(
+        &self,
+        project: ProjectId,
+    ) -> Result<Vec<PullRequestInfo>, ClientError> {
+        match self.request(Request::ListPullRequests { project }).await? {
+            Response::PullRequests { pull_requests } => Ok(pull_requests),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// Workspaces, of `project` or of all, live or archived, by Project and

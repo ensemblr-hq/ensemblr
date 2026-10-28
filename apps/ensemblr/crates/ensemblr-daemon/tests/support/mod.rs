@@ -289,6 +289,20 @@ pub(crate) fn git(dir: &Path, args: &[&str]) {
     );
 }
 
+/// Runs `git args` in `dir` with `date` as the committer date, which must
+/// succeed.
+pub(crate) fn git_dated(dir: &Path, date: &str, args: &[&str]) {
+    let output = git_command(dir, args)
+        .env("GIT_COMMITTER_DATE", date)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// What `git args` in `dir` prints, trimmed; it must succeed.
 pub(crate) fn git_out(dir: &Path, args: &[&str]) -> String {
     let output = git_command(dir, args).output().unwrap();

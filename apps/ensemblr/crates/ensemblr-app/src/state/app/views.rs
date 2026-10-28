@@ -1,6 +1,7 @@
 //! Which view the centre shows, and Settings and the wizard over it
 //! (phase 7; phase 15 adds the views that cover the window).
 
+use ensemblr_core::ProjectId;
 use gpui::Context;
 
 use super::AppState;
@@ -35,6 +36,21 @@ impl AppState {
             self.cursor = self.selected;
         }
         cx.notify();
+    }
+
+    /// Shows History, of `project`'s archived Workspaces or, with `None`,
+    /// of every Project's.
+    pub(crate) fn show_history(&mut self, project: Option<ProjectId>, cx: &mut Context<'_, Self>) {
+        if self.history_project != project {
+            self.history_project = project;
+            cx.notify();
+        }
+        self.show(View::History, cx);
+    }
+
+    /// The Project History is narrowed to, if any.
+    pub(crate) const fn history_project(&self) -> Option<ProjectId> {
+        self.history_project
     }
 
     /// Leaves an overlay for the view under it.

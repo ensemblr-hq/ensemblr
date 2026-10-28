@@ -7,6 +7,8 @@ tag_fn! {
         Response::Cutover(_) => "cutover",
         Response::Projects { .. } => "projects",
         Response::Project { .. } => "project",
+        Response::Branches { .. } => "branches",
+        Response::PullRequests { .. } => "pull_requests",
         Response::Workspaces { .. } => "workspaces",
         Response::Workspace { .. } => "workspace",
         Response::Archived { .. } => "archived",
@@ -130,6 +132,39 @@ fn every_response_reads_back_as_it_was_written() {
                 },
             },
             Response::Review(ReviewResponse::Pushed { set_upstream: true }),
+        ],
+        "type",
+        response_tag,
+    );
+}
+
+#[test]
+fn every_create_from_response_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            Response::Branches {
+                branches: vec![BranchInfo {
+                    name: "feature/x".to_owned(),
+                    local: false,
+                    remote: true,
+                    default: false,
+                    checked_out: false,
+                    updated: 1_730_000_000,
+                }],
+            },
+            Response::PullRequests {
+                pull_requests: vec![PullRequestInfo {
+                    number: 7,
+                    title: "Add it".to_owned(),
+                    author: "octocat".to_owned(),
+                    head: "pr-head".to_owned(),
+                    base: "main".to_owned(),
+                    url: "https://github.com/octocat/demo/pull/7".to_owned(),
+                    draft: true,
+                    cross_repository: false,
+                    updated_at: "2026-10-28T12:00:00Z".to_owned(),
+                }],
+            },
         ],
         "type",
         response_tag,

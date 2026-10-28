@@ -4,9 +4,9 @@
 //! Step 0 attaches each, so GPUI offers exactly what `availability` calls
 //! live.
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SettingsPane;
+use ensemblr_core::{ProjectId, WorkspaceId};
 use gpui::{App, Div, Entity, Global, Window};
 use serde_json::json;
 
@@ -136,6 +136,15 @@ pub(crate) fn open_repo(
         .workspace(workspace)
         .map(|workspace| workspace.project);
     let route = Route { pane, project };
+    show(app, route, cx);
+}
+
+/// Shows `project`'s Repository settings, from its header's menu.
+pub(crate) fn open_project_settings(app: &Entity<AppState>, project: ProjectId, cx: &mut App) {
+    let route = Route {
+        pane: SettingsPane::RepoEnvironment,
+        project: Some(project),
+    };
     show(app, route, cx);
 }
 

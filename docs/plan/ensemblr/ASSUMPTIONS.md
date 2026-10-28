@@ -19,6 +19,24 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-28 · QA pass 3 (TSC-312)
+- **Decision:** A right click on a Project header opens 0.2's repository menu: New workspace (⌘N), Create from… (⌘⇧N, a new `CreateWorkspaceFrom` command that File lists too), Workspace archive, Repository settings, then Delete repository… in red. Each item acts on the Project that was clicked, even when another Workspace is selected. Repository settings shows no ⌘, beside it as 0.2's does, because ⌘, here opens Settings where it was last.
+- **Why:** the user asked for the menu shown in 0.2's screenshots, and the labels are theirs. For the dialogs behind the items, 0.2's guide (chapters 03 and 05) was read, and with the user's leave so were the English strings in its `src/renderer/lib/i18n/locales/en/workbench.json`. None of its code was read.
+- **How to undo:** `ui/sidebar/project_menu.rs`, `open_project_menu` in `ui/sidebar.rs`, the right click in `ui/sidebar/rows.rs`, and `CreateWorkspaceFrom` in `command.rs`. About an hour.
+- **ADR:** none.
+
+### 2026-10-28 · QA pass 3 (TSC-312)
+- **Decision:** Create from… puts 0.2's three tabs under one search. Pull requests lists the open ones from `gh pr list`, newest first, and a fork's has no button. Branches lists local and remote-tracking branches with the default first, read without a fetch. Issues lists the Backlog's Tracker issues the Project takes, as New Workspace's Issues tab does. Picking the default branch always cuts a new branch; a branch or pull request head that a live Workspace has offers Open and Duplicate branch; any other branch is taken over (Use branch). A Project with no GitHub remote opens on Branches. Protocol version 10 adds `ListBranches` and `ListPullRequests`.
+- **Why:** guide 05 describes the tabs and buttons but says nothing about fetching, and fetching on every opening would make the dialog wait on the network. The Issues tab's Me toggle is left out because the app doesn't know who the user is on GitHub or Linear; the Board's Me filter passes nobody either, so the toggle would always show an empty list.
+- **How to undo:** `ui/create_from.rs`, `model/create_from.rs` and the daemon's `workspaces/sources.rs`. Adding Me first needs the daemon to report the signed-in identities.
+- **ADR:** none.
+
+### 2026-10-28 · QA pass 3 (TSC-312)
+- **Decision:** Workspace archive opens History narrowed to that Project, with a Show every project button; History from the nav or the View menu lists every Project again. Delete repository… makes Ensemblr forget the Project and its archived Workspaces and leaves the folder on disk. While the Project has live Workspaces, the dialog says to archive them first and offers no other action, since the daemon refuses the request then.
+- **Why:** 0.2's delete also removes worktrees and branches, and the folder too when a box is ticked. Here `RemoveProject` has refused a Project with live Workspaces since phase 4, and deleting files from a menu needs the user's decision first.
+- **How to undo:** `show_history` in `state/app/views.rs` and `subtitle` in `ui/history.rs`; `delete_project` in `ui/sidebar/dialogs.rs`. Archiving the live Workspaces as part of the delete needs a daemon change.
+- **ADR:** none.
+
 ### 2026-10-28 · QA pass 2 (TSC-312)
 - **Decision:** Closing Clone GitHub repo or Create project while it works no longer abandons the work. The clone or the new Project carries on, a toast says so, and its first Workspace opens when it's done; a failure after the close comes as a toast. The dialog closes itself on success only if the user hadn't closed it already, so a dialog opened over it stays open.
 - **Why:** the user asked that a clone closed mid-way still end in a Workspace. Cancelling on close would need a cancel request in the protocol and deleting a half-cloned folder, and nobody asked to undo the clone.

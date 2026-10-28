@@ -10,6 +10,7 @@ pub(crate) mod chat;
 pub(crate) mod commands;
 pub(crate) mod config_diag;
 pub(crate) mod control;
+pub(crate) mod create_from;
 pub(crate) mod cutover;
 pub(crate) mod failures;
 pub(crate) mod integrations;

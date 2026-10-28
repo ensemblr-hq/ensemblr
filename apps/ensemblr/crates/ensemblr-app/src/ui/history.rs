@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use ensemblr_core::{Lifecycle, WorkspaceId};
+use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Entity, FontFeatures, FontWeight, IntoElement, ParentElement as _, Render,
@@ -42,12 +42,13 @@ pub(crate) struct Row {
     changes: Option<SharedString>,
 }
 
-/// The archived Workspaces in `store`, newest first: ids are UUID v7, so
-/// by creation.
-pub(crate) fn rows(store: &Store) -> Vec<Row> {
+/// The archived Workspaces in `store`, of `project` alone when it is
+/// given, newest first: ids are UUID v7, so by creation.
+pub(crate) fn rows(store: &Store, project: Option<ProjectId>) -> Vec<Row> {
     let mut rows: Vec<Row> = store
         .workspaces()
         .filter(|workspace| workspace.lifecycle == Lifecycle::Archived)
+        .filter(|workspace| project.is_none_or(|project| workspace.project == project))
         .map(|workspace| Row {
             id: workspace.id,
             name: workspace.name.to_string().into(),
@@ -65,19 +66,26 @@ pub(crate) fn rows(store: &Store) -> Vec<Row> {
     rows
 }
 
-/// What History's rows were made for: the summaries' revision and the
-/// connection, which the rows' actions follow.
-fn made_for(app: &AppState) -> (u64, Connection) {
-    (app.store().revision(), app.connection())
+/// What History's rows were made for: the summaries' revision, the
+/// connection, which the rows' actions follow, and the Project it is
+/// narrowed to.
+type MadeFor = (u64, Connection, Option<ProjectId>);
+
+/// What `app`'s rows would be made for now.
+fn made_for(app: &AppState) -> MadeFor {
+    // A Project deleted meanwhile narrows nothing.
+    let project = app
+        .history_project()
+        .filter(|project| app.store().project(*project).is_some());
+    (app.store().revision(), app.connection(), project)
 }
 
 /// History's view.
 pub(crate) struct HistoryView {
     app: Entity<AppState>,
     rows: Rc<[Row]>,
-    /// The summaries' revision and the connection the rows were made for:
-    /// the actions follow the connection.
-    made_for: Option<(u64, Connection)>,
+    /// What the rows were made for: the actions follow the connection.
+    made_for: Option<MadeFor>,
     _subscription: Subscription,
 }
 
@@ -86,7 +94,8 @@ impl HistoryView {
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let subscription = cx.observe(&app, |this, _, cx| this.refresh(cx));
         let state = app.read(cx);
-        let (made_for, rows) = (made_for(state), rows(state.store()).into());
+        let made_for = made_for(state);
+        let rows = rows(state.store(), made_for.2).into();
         Self {
             app,
             rows,
@@ -102,10 +111,12 @@ impl HistoryView {
         if self.made_for == Some(made_for) {
             return;
         }
-        let connection_changed = self.made_for.map(|(_, was)| was) != Some(made_for.1);
+        let context_changed = self.made_for.is_none_or(|(_, connection, project)| {
+            (connection, project) != (made_for.1, made_for.2)
+        });
         self.made_for = Some(made_for);
-        let rows = rows(app.store());
-        if *self.rows != *rows || connection_changed {
+        let rows = rows(app.store(), made_for.2);
+        if *self.rows != *rows || context_changed {
             self.rows = Rc::from(rows);
             cx.notify();
         }
@@ -138,12 +149,7 @@ impl Render for HistoryView {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(shell::view(crate::model::View::History)),
                         )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(muted)
-                                .child(shell::archived(count)),
-                        ),
+                        .child(subtitle(&self.app, count, cx)),
                 )
                 .when(count == 0, |column| {
                     column.child(
@@ -169,6 +175,36 @@ impl Render for HistoryView {
                     )
                 }),
         )
+    }
+}
+
+/// The title's second line: how many are archived and, narrowed to one
+/// Project from its header's menu, which, with the way back to every
+/// Project's.
+fn subtitle(app: &Entity<AppState>, count: usize, cx: &App) -> impl IntoElement + use<> {
+    let state = app.read(cx);
+    let project = state
+        .history_project()
+        .and_then(|id| state.store().project(id));
+    let line = h_flex()
+        .gap_2()
+        .text_size(px(12.))
+        .text_color(cx.theme().muted_foreground);
+    match project {
+        None => line.child(shell::archived(count)),
+        Some(project) => {
+            let app = app.clone();
+            line.child(shell::archived_in(count, project.name.as_str()))
+                .child(
+                    Button::new("history-every-project")
+                        .ghost()
+                        .xsmall()
+                        .label(shell::EVERY_PROJECT)
+                        .on_click(move |_, _, cx| {
+                            app.update(cx, |app, cx| app.show_history(None, cx));
+                        }),
+                )
+        }
     }
 }
 
@@ -260,7 +296,7 @@ mod tests {
 
     use super::rows;
     use crate::model::workspaces::Store;
-    use crate::model::workspaces::testing::{workspace, workspace_id};
+    use crate::model::workspaces::testing::{project_id, workspace, workspace_id};
 
     #[test]
     fn archived_workspaces_are_listed_newest_first_and_live_ones_not() {
@@ -278,8 +314,31 @@ mod tests {
                 },
             );
         }
-        let listed: Vec<WorkspaceId> = rows(&store).iter().map(|row| row.id).collect();
+        let listed: Vec<WorkspaceId> = rows(&store, None).iter().map(|row| row.id).collect();
         assert_eq!(listed, [workspace_id(3), workspace_id(1)]);
-        assert_eq!(rows(&Store::default()), Vec::new());
+        assert_eq!(rows(&Store::default(), None), Vec::new());
+    }
+
+    #[test]
+    fn a_project_s_archive_lists_its_workspaces_alone() {
+        let mut store = Store::default();
+        for (n, project) in [(1, 1), (2, 2), (3, 1)] {
+            store.workspaces.insert(
+                workspace_id(n),
+                WorkspaceSummary {
+                    lifecycle: Lifecycle::Archived,
+                    ..workspace(n, project, "fix-the-login-redirect")
+                },
+            );
+        }
+        let of = |project| -> Vec<WorkspaceId> {
+            rows(&store, Some(project_id(project)))
+                .iter()
+                .map(|row| row.id)
+                .collect()
+        };
+        assert_eq!(of(1), [workspace_id(3), workspace_id(1)]);
+        assert_eq!(of(2), [workspace_id(2)]);
+        assert_eq!(of(3), Vec::<WorkspaceId>::new());
     }
 }

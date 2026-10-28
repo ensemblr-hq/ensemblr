@@ -1,13 +1,18 @@
 //! The sidebar scenes (phase 7, Builder B): the footer's health popover
-//! and a Workspace row's menu, from the command table (plan §4.1 #6, #7).
+//! and a Workspace row's menu, from the command table (plan §4.1 #6, #7);
+//! a Project header's menu and its Create from… on pull requests and on
+//! branches.
 
+use ensemblr_client::{BranchInfo, PullRequestInfo};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window, point, px};
 
 use super::fixtures::crowded;
 use super::{Chromes, Scene};
-use crate::model::workspaces::testing::workspace_id;
+use crate::model::create_from::Tab;
+use crate::model::workspaces::testing::{project_id, workspace_id};
+use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
 
@@ -22,6 +27,13 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("health-popover", health_popover),
         scene("row-menu", row_menu),
+        scene("project-menu", project_menu),
+        scene("create-from-pulls", |chrome, window, cx| {
+            create_from(Tab::PullRequests, 1, chrome, window, cx)
+        }),
+        scene("create-from-branches", |chrome, window, cx| {
+            create_from(Tab::Branches, 2, chrome, window, cx)
+        }),
     ]
 }
 
@@ -46,6 +58,90 @@ fn row_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         sidebar.open_menu(workspace_id(4), point(px(188.), px(426.)), window, cx);
     });
     main.into()
+}
+
+/// The crowded sidebar with the first Project's header menu open.
+fn project_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    // Its items show their chords, as the app binds them at start.
+    crate::command::keys::bind(cx);
+    let main = main_window(chrome, window, cx);
+    let sidebar = main.read(cx).sidebar().clone();
+    sidebar.update(cx, |sidebar, cx| {
+        sidebar.open_project_menu(project_id(1), point(px(160.), px(150.)), window, cx);
+    });
+    main.into()
+}
+
+/// Create from… on the first Project, on `tab` with row `selected`: its
+/// first Workspace holds one branch and one pull request's head.
+fn create_from(
+    tab: Tab,
+    selected: usize,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    let held = held_branch(&app, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(tab, sources(&held), selected, window, cx);
+        });
+    });
+    main.into()
+}
+
+/// The branch the first Workspace has.
+fn held_branch(app: &Entity<AppState>, cx: &App) -> String {
+    app.read(cx)
+        .store()
+        .workspace(workspace_id(1))
+        .map(|workspace| workspace.branch.to_string())
+        .unwrap_or_default()
+}
+
+/// The first Project's branches and pull requests, `held` among them.
+fn sources(held: &str) -> (Vec<BranchInfo>, Vec<PullRequestInfo>) {
+    let branch = |name: &str, local: bool, default: bool| BranchInfo {
+        name: name.to_owned(),
+        local,
+        remote: true,
+        default,
+        checked_out: false,
+        updated: 0,
+    };
+    let pull = |number: u64, title: &str, author: &str, head: &str| PullRequestInfo {
+        number,
+        title: title.to_owned(),
+        author: author.to_owned(),
+        head: head.to_owned(),
+        base: "master".to_owned(),
+        url: format!("https://github.com/you/ensemblr/pull/{number}"),
+        draft: number == 96,
+        cross_repository: number == 91,
+        updated_at: "2026-10-28T12:00:00Z".to_owned(),
+    };
+    let branches = vec![
+        branch("master", true, true),
+        branch("you/project-menu", true, false),
+        branch(held, true, false),
+        branch("dependabot/cargo/tokio-1.48", false, false),
+    ];
+    let pulls = vec![
+        pull(
+            97,
+            "Drop the Account file before reporting a sign-out",
+            "you",
+            "you/sign-out",
+        ),
+        pull(96, "QA pass 3: the project menu", "you", "you/project-menu"),
+        pull(95, "Keep the sidebar's order across restarts", "sam", held),
+        pull(91, "Fix a typo in the README", "a-contributor", "patch-1"),
+    ];
+    (branches, pulls)
 }
 
 /// A crowded main window shared by the sidebar overlays.

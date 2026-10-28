@@ -28,6 +28,8 @@ pub enum GhCommand {
     RepoClone,
     /// `gh pr view`.
     PrView,
+    /// `gh pr list`.
+    PrList,
     /// `gh issue view`.
     IssueView,
     /// `gh api user`.

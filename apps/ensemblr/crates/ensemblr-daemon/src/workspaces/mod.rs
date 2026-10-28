@@ -10,6 +10,7 @@ mod create;
 mod names;
 mod restore;
 mod setup;
+mod sources;
 #[cfg(test)]
 mod tests;
 
@@ -36,6 +37,7 @@ pub(crate) use create::create;
 pub(crate) use names::{propose_name, rename, set_branch_name, set_pinned};
 pub(crate) use restore::restore;
 pub(crate) use setup::stop_all as stop_setups;
+pub(crate) use sources::{branches, pull_requests};
 
 use crate::git::{WorkspaceGit, read};
 use crate::settings::{self, LayerData};

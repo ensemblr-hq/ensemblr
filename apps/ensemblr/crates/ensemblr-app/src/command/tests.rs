@@ -15,6 +15,7 @@ use crate::strings::commands::{label, reason};
 fn every_id() -> Vec<CommandId> {
     let mut ids = vec![
         CommandId::NewWorkspace,
+        CommandId::CreateWorkspaceFrom,
         CommandId::OpenProject,
         CommandId::ShowBoard,
         CommandId::ShowHistory,
@@ -79,6 +80,7 @@ fn every_id() -> Vec<CommandId> {
 const fn exhaustive(id: CommandId) {
     match id {
         CommandId::NewWorkspace
+        | CommandId::CreateWorkspaceFrom
         | CommandId::OpenProject
         | CommandId::ShowBoard
         | CommandId::ShowHistory

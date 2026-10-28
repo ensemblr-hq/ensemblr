@@ -36,16 +36,16 @@ use ensemblr_core::{
     Severity, Source, ThinkingLevel, WorkspaceId, WorkspaceName,
 };
 use ensemblr_protocol::{
-    AttachmentProblem, AttachmentSource, Capture, ChangeTotals, ChatTabRequest, ChatTabResponse,
-    ClientFrame, ContextUsage, CutoverFailure, CutoverRequest, CutoverResponse, DaemonMetrics,
-    DaemonStatus, Failure, FileChange, FileMatch, FileStatus, GhCommand, GitCommand, HarnessInfo,
-    IndexState, KeptBecause, LineCounts, LiveBlock, LiveKind, McpServerInfo, NewSession,
-    NewWorkspace, Notice, Outcome, PendingApproval, PendingQuestion, PlanUsage, PlanWindow,
-    ProjectInfo, QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip,
-    ReplyProblem, Request, RequestId, Response, ResumeProblem, ReviewFailure, ReviewRequest,
-    ReviewResponse, ReviewUpdate, ServerFrame, SessionChange, SessionDetail, SessionState,
-    SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, Update,
-    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+    AttachmentProblem, AttachmentSource, BranchInfo, Capture, ChangeTotals, ChatTabRequest,
+    ChatTabResponse, ClientFrame, ContextUsage, CutoverFailure, CutoverRequest, CutoverResponse,
+    DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus, GhCommand, GitCommand,
+    HarnessInfo, IndexState, KeptBecause, LineCounts, LiveBlock, LiveKind, McpServerInfo,
+    NewSession, NewWorkspace, Notice, Outcome, PendingApproval, PendingQuestion, PlanUsage,
+    PlanWindow, ProjectInfo, PullRequestInfo, QuestionAnswer, QuestionReply, QueuedMessage,
+    Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response, ResumeProblem,
+    ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate, ServerFrame, SessionChange,
+    SessionDetail, SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo,
+    SourceRequest, TimelinePage, Update, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;

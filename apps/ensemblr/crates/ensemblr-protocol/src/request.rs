@@ -60,6 +60,19 @@ pub enum Request {
         /// The Project.
         project: ProjectId,
     },
+    /// A Project's local and remote-tracking branches, as its root clone
+    /// has them, without fetching: its default branch first, then the
+    /// newest tip first → `Branches`.
+    ListBranches {
+        /// The Project.
+        project: ProjectId,
+    },
+    /// A Project's open pull requests, from `gh pr list`, the most
+    /// recently updated first → `PullRequests`.
+    ListPullRequests {
+        /// The Project.
+        project: ProjectId,
+    },
     /// Workspaces, of one Project or all → `Workspaces`.
     ListWorkspaces {
         /// Only this Project's.

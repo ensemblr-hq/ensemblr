@@ -30,7 +30,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Sync(_)
         | Request::Integrations(_)
         | Request::Cutover(_)
-        | Request::Settings(_) => Err(Failure::Unsupported),
+        | Request::Settings(_)
+        | Request::ListBranches { .. }
+        | Request::ListPullRequests { .. } => Err(Failure::Unsupported),
         Request::ListProjects => Ok(projects::list(shared)),
         Request::AddProject { path } => projects::add(shared, path).await,
         Request::CloneProject {
@@ -101,9 +103,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
     }
 }
 
-/// The answer to `request`: later phases' own enums go straight to their
-/// modules, so [`handle`] stays within rust-doctor's complexity; the rest
-/// goes through it. The Workspace lease sees every request first (phase
+/// The answer to `request`: later phases' own enums and the Create from…
+/// dialog's lists go straight to their modules, so [`handle`] stays within
+/// rust-doctor's complexity; the rest goes through it. The Workspace lease sees every request first (phase
 /// 16): one another Machine holds the Workspace for waits or is refused.
 pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     if let Some(answer) = crate::lease::intercept(shared, &request).await {
@@ -120,6 +122,8 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         }
         Request::Cutover(request) => crate::cutover::handle(shared, request).await,
         Request::Settings(request) => settings_ops::handle(shared, request).await,
+        Request::ListBranches { project } => workspaces::branches(shared, project).await,
+        Request::ListPullRequests { project } => workspaces::pull_requests(shared, project).await,
         request => handle(shared, request).await,
     }
 }

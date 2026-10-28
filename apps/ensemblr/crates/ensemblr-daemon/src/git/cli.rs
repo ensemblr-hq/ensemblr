@@ -440,6 +440,54 @@ pub(crate) async fn remote_head(
     )
 }
 
+/// One ref, as [`branch_tips`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BranchTip {
+    /// Its full name: `refs/heads/x`, `refs/remotes/origin/x`.
+    pub(crate) name: String,
+    /// Its tip's committer date, Unix seconds.
+    pub(crate) updated: i64,
+    /// A worktree has it checked out.
+    pub(crate) checked_out: bool,
+}
+
+/// Every local branch and every one of `remote`'s remote-tracking refs, its
+/// symbolic `HEAD` too, with their tip's committer date and whether a
+/// worktree has them checked out, from one `git for-each-ref`.
+pub(crate) async fn branch_tips(
+    config: &Config,
+    repo: &Path,
+    remote: &str,
+) -> Result<Vec<BranchTip>, Failure> {
+    let remotes = format!("refs/remotes/{remote}/");
+    let stdout = run(
+        config,
+        repo,
+        [
+            "for-each-ref",
+            "--format=%(committerdate:unix) %(refname) %(worktreepath)",
+            "refs/heads/",
+            &remotes,
+        ],
+        GitCommand::Read,
+    )
+    .await?;
+    // A ref name never holds a space (git-check-ref-format); the worktree's
+    // path, last, may.
+    Ok(String::from_utf8_lossy(&stdout)
+        .lines()
+        .filter_map(|line| {
+            let (date, rest) = line.split_once(' ')?;
+            let (name, worktree) = rest.split_once(' ').unwrap_or((rest, ""));
+            Some(BranchTip {
+                name: name.to_owned(),
+                updated: date.parse().unwrap_or_default(),
+                checked_out: !worktree.is_empty(),
+            })
+        })
+        .collect())
+}
+
 /// The untracked files under `dir` that match `patterns`, gitignore style,
 /// and that the repository itself ignores, relative to `dir`: never a
 /// tracked file, never an ignored file no pattern names.

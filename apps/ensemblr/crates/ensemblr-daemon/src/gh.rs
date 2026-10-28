@@ -1,7 +1,7 @@
-//! `gh`, through `spawn::command`: `repo clone`, `pr view`, `issue view` and
-//! `api user`, whose login is cached for the daemon's run (phase 4,
-//! Builder C). `repo clone` hands its log over line by line as it runs
-//! (`progress`).
+//! `gh`, through `spawn::command`: `repo clone`, `pr view`, `pr list`,
+//! `issue view` and `api user`, whose login is cached for the daemon's run
+//! (phase 4, Builder C). `repo clone` hands its log over line by line as it
+//! runs (`progress`).
 
 mod progress;
 
@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Stdio;
 
 use ensemblr_protocol::settings::CloneLine;
-use ensemblr_protocol::{Failure, GhCommand};
+use ensemblr_protocol::{Failure, GhCommand, PullRequestInfo};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
@@ -37,6 +37,52 @@ pub(crate) struct PullRequest {
     pub(crate) base_ref_name: String,
     /// Whether its head is in a fork.
     pub(crate) is_cross_repository: bool,
+}
+
+/// What `gh pr list` asks for.
+const PR_LIST_FIELDS: &str =
+    "number,title,author,headRefName,baseRefName,url,isDraft,isCrossRepository,updatedAt";
+
+/// How many open pull requests `gh pr list` gives at most.
+const PR_LIST_LIMIT: &str = "200";
+
+/// A pull request, as `gh pr list --json` gives it.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    number: u64,
+    title: String,
+    /// `None` for a deleted account.
+    #[serde(default)]
+    author: Option<Author>,
+    head_ref_name: String,
+    base_ref_name: String,
+    url: String,
+    is_draft: bool,
+    is_cross_repository: bool,
+    updated_at: String,
+}
+
+/// A pull request's author, as `gh` gives it.
+#[derive(Debug, Deserialize)]
+struct Author {
+    login: String,
+}
+
+impl From<Listed> for PullRequestInfo {
+    fn from(listed: Listed) -> Self {
+        Self {
+            number: listed.number,
+            title: listed.title,
+            author: listed.author.map(|author| author.login).unwrap_or_default(),
+            head: listed.head_ref_name,
+            base: listed.base_ref_name,
+            url: listed.url,
+            draft: listed.is_draft,
+            cross_repository: listed.is_cross_repository,
+            updated_at: listed.updated_at,
+        }
+    }
 }
 
 /// An issue, as `gh issue view --json` gives it.
@@ -241,6 +287,31 @@ pub(crate) async fn pr_view(
     view(config, (dir, repository), &PR_VIEW, number, missing).await
 }
 
+/// The open pull requests of the repository checked out at `dir`, or of
+/// `repository`, in `gh`'s order.
+pub(crate) async fn pr_list(
+    config: &Config,
+    dir: &Path,
+    repository: Option<&str>,
+) -> Result<Vec<PullRequestInfo>, Failure> {
+    let mut args = vec![
+        "pr",
+        "list",
+        "--state",
+        "open",
+        "--limit",
+        PR_LIST_LIMIT,
+        "--json",
+        PR_LIST_FIELDS,
+    ];
+    if let Some(repository) = repository {
+        args.extend(["--repo", repository]);
+    }
+    let ran = run(config, Some(dir), args).await?;
+    let listed: Vec<Listed> = parse(&succeeded(ran, GhCommand::PrList)?, GhCommand::PrList)?;
+    Ok(listed.into_iter().map(PullRequestInfo::from).collect())
+}
+
 /// Issue `number` of the repository checked out at `dir`, or of
 /// `repository`.
 pub(crate) async fn issue_view(
@@ -279,9 +350,9 @@ mod tests {
     use std::sync::Mutex;
 
     use ensemblr_core::paths::Places;
-    use ensemblr_protocol::{Failure, GhCommand};
+    use ensemblr_protocol::{Failure, GhCommand, PullRequestInfo};
 
-    use super::{PullRequest, parse, repo_clone};
+    use super::{Listed, PullRequest, parse, repo_clone};
     use crate::config::Config;
 
     /// A `gh` that prints its arguments, then git's progress and a failure
@@ -351,5 +422,24 @@ exit 3
 
         assert_eq!(pull.head_ref_name, "pr-head");
         assert_eq!(pull.base_ref_name, "main");
+    }
+
+    #[test]
+    fn a_listed_pull_request_keeps_its_author_s_login_and_a_deleted_one_is_blank() {
+        let json = br#"[{"number":7,"title":"Add it","author":{"id":"U1","is_bot":false,"login":"octocat","name":"Mona"},
+            "headRefName":"pr-head","baseRefName":"main","url":"https://github.com/o/r/pull/7",
+            "isDraft":true,"isCrossRepository":false,"updatedAt":"2026-10-28T12:00:00Z"},
+            {"number":8,"title":"Old","author":null,"headRefName":"old","baseRefName":"main",
+            "url":"https://github.com/o/r/pull/8","isDraft":false,"isCrossRepository":true,
+            "updatedAt":"2026-01-01T00:00:00Z"}]"#;
+
+        let listed: Vec<Listed> = parse(json, GhCommand::PrList).unwrap();
+        let pulls: Vec<PullRequestInfo> = listed.into_iter().map(PullRequestInfo::from).collect();
+
+        assert_eq!(pulls[0].author, "octocat");
+        assert_eq!(pulls[0].head, "pr-head");
+        assert!(pulls[0].draft);
+        assert_eq!(pulls[1].author, "");
+        assert!(pulls[1].cross_repository);
     }
 }
