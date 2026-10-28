@@ -49,6 +49,8 @@ pub(crate) struct QuickStartDialog {
     /// The owner select's, so Tab reaches it and Space opens it.
     owner_focus: FocusHandle,
     creating: bool,
+    /// The user closed the dialog; a Project still being made goes on.
+    dismissed: bool,
     _changed: Subscription,
 }
 
@@ -74,6 +76,7 @@ impl QuickStartDialog {
             menu: None,
             owner_focus: cx.focus_handle(),
             creating: false,
+            dismissed: false,
             _changed: changed,
         };
         dialog.load(cx);
@@ -149,6 +152,7 @@ impl QuickStartDialog {
             return;
         };
         let this = cx.entity().downgrade();
+        let app = self.app.clone();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
             owners
                 .iter()
@@ -159,18 +163,24 @@ impl QuickStartDialog {
                         (_, Some(block)) => format!("{} · {}", owner.login, words::blocked(block)),
                         (_, None) => owner.login.clone(),
                     };
-                    let this = this.clone();
+                    let (this, app, shown) = (this.clone(), app.clone(), login.clone());
                     menu.item(
-                        PopupMenuItem::new(label)
-                            .checked(owner.login == selected)
-                            .disabled(owner.blocked.is_some())
-                            .on_click(move |_, _, cx| {
-                                let _gone = this.update(cx, |this, cx| {
-                                    this.owner = Some(login.clone());
-                                    this.menu = None;
-                                    cx.notify();
-                                });
-                            }),
+                        // Each owner with its avatar, as the select shows it.
+                        PopupMenuItem::element(move |_, cx| {
+                            h_flex()
+                                .gap_2()
+                                .child(owner_avatar(&app, &shown, px(OWNER_AVATAR), cx))
+                                .child(label.clone())
+                        })
+                        .checked(owner.login == selected)
+                        .disabled(owner.blocked.is_some())
+                        .on_click(move |_, _, cx| {
+                            let _gone = this.update(cx, |this, cx| {
+                                this.owner = Some(login.clone());
+                                this.menu = None;
+                                cx.notify();
+                            });
+                        }),
                     )
                 })
         });
@@ -215,7 +225,7 @@ impl QuickStartDialog {
 
     /// Creates the Project, says what went differently, opens its first
     /// Workspace and closes.
-    fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let name = self.name.read(cx).value().trim().to_owned();
         if name.is_empty() || self.creating {
             return;
@@ -232,13 +242,20 @@ impl QuickStartDialog {
         let app = self.app.clone();
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |this, cx| {
-                this.creating = false;
-                cx.notify();
-            });
+            // Closed meanwhile, the dialog isn't the one on top to close;
+            // its Project still gets its first Workspace.
+            let shown = this
+                .update(cx, |this, cx| {
+                    this.creating = false;
+                    cx.notify();
+                    !this.dismissed
+                })
+                .unwrap_or(false);
             let _closed = handle.update(cx, |_, window, cx| match answer {
                 Ok(created) => {
-                    window.close_dialog(cx);
+                    if shown {
+                        window.close_dialog(cx);
+                    }
                     for notice in &created.notices {
                         window.push_notification(Notification::info(notices::of(notice)), cx);
                     }
@@ -372,6 +389,18 @@ impl Render for QuickStartDialog {
 }
 
 impl QuickStartDialog {
+    /// The user closed the dialog: a Project still being made says it goes
+    /// on.
+    pub(super) fn closed(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let creating = view.update(cx, |this, _| {
+            this.dismissed = true;
+            this.creating
+        });
+        if creating {
+            window.push_notification(Notification::info(words::CREATE_GOES_ON), cx);
+        }
+    }
+
     /// The foot: Create, busy while it works.
     pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
         let this = view.read(cx);
