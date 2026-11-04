@@ -2,7 +2,9 @@
 //! the buttons that start a Chat or a Cowork task.
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui::{
+    AnyElement, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
+};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
 
@@ -17,8 +19,16 @@ use crate::ui::parts::{brand_mark, muted};
 const WELCOME_TEXT_WIDTH: f32 = 420.;
 
 impl MainWindow {
-    pub(super) fn welcome(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+    pub(super) fn welcome(&self, cx: &Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
+        // With no daemon to answer, the pane says so and offers the way
+        // back, instead of buttons that can't start anything.
+        if matches!(
+            app.connection(),
+            Connection::Unreachable { .. } | Connection::Unanswered { .. }
+        ) {
+            return offline(cx);
+        }
         let connected = *app.connection() == Connection::Ready;
         let blocked = !connected || app.start_blocked();
         let held_back = app.new_work_held_back();
@@ -77,5 +87,47 @@ impl MainWindow {
                             })),
                     ),
             )
+            .into_any_element()
     }
+}
+
+/// The pane while nothing answers for the daemon: what is wrong, that
+/// nothing is lost, and Try again.
+fn offline(cx: &Context<'_, MainWindow>) -> AnyElement {
+    v_flex()
+        .size_full()
+        .justify_center()
+        .items_center()
+        .gap_5()
+        .p_8()
+        .child(brand_mark(px(44.)))
+        .child(
+            v_flex()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_xl()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Concierge can't reach its daemon"),
+                )
+                .child(
+                    div()
+                        .max_w(px(WELCOME_TEXT_WIDTH))
+                        .text_center()
+                        .child(muted(
+                            "Your Chats, Tasks and Automations come back as soon as it answers. \
+                     Concierge keeps trying.",
+                            cx,
+                        )),
+                ),
+        )
+        .child(
+            Button::new("welcome-reconnect")
+                .primary()
+                .icon(IconName::RefreshCw)
+                .label("Try again")
+                .on_click(cx.listener(|this, _, _, cx| this.app.update(cx, AppState::connect))),
+        )
+        .into_any_element()
 }

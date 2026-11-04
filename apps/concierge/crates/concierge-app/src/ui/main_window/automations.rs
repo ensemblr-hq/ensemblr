@@ -19,6 +19,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -351,16 +352,15 @@ impl MainWindow {
         };
         let target = self.automation_target(info, projects, cx);
         let app = self.app.clone();
-        // A problem gets two lines, so what to do about it isn't cut off.
+        // A problem takes one line with its sign, the whole of it in the
+        // tooltip; the Automation's screen says what to do about it.
+        let said = line.problem.then(|| SharedString::from(line.text.clone()));
         h_flex()
             .id(row_id)
             .reachable()
-            .map(|row| {
-                if line.problem {
-                    row.min_h(px(AUTOMATION_ROW_HEIGHT)).py_1()
-                } else {
-                    row.h(px(AUTOMATION_ROW_HEIGHT))
-                }
+            .h(px(AUTOMATION_ROW_HEIGHT))
+            .when_some(said, |row, said| {
+                row.tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
             })
             .gap_2()
             .px_2()
@@ -406,17 +406,15 @@ impl MainWindow {
                             .child(name),
                     )
                     .child(
-                        div()
-                            .map(|text| {
-                                if line.problem {
-                                    text.line_clamp(2)
-                                } else {
-                                    text.truncate()
-                                }
-                            })
+                        h_flex()
+                            .gap_1()
+                            .min_w_0()
                             .text_small()
                             .text_color(second)
-                            .child(line.text),
+                            .when(line.problem, |text| {
+                                text.child(Icon::new(IconName::TriangleAlert).xsmall().flex_none())
+                            })
+                            .child(div().min_w_0().truncate().child(line.text)),
                     ),
             )
             .context_menu(move |menu, window, cx| automation_menu(menu, &target, window, cx))

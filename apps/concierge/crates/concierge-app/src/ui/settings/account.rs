@@ -16,7 +16,7 @@ mod keys;
 mod machines;
 mod recovery;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use concierge_client::{AccountEntry, PendingSignIn};
@@ -75,6 +75,9 @@ pub(crate) struct AccountPane {
     aliases: BTreeMap<AccountId, (Entity<InputState>, Subscription)>,
     /// Whether the sign-in form shows below the Accounts there are.
     adding: bool,
+    /// The Accounts whose details show, when there are several: one card
+    /// at a time says everything.
+    open: BTreeSet<AccountId>,
     /// The Recovery key shown was copied a moment ago.
     copied: bool,
     clearing: Option<Task<()>>,
@@ -145,6 +148,7 @@ impl AccountPane {
             unlock: BTreeMap::new(),
             aliases: BTreeMap::new(),
             adding: false,
+            open: BTreeSet::new(),
             copied: false,
             clearing: None,
             _subscriptions: subscriptions,
@@ -396,7 +400,12 @@ impl AccountPane {
     /// One Account as a card: its address, its server and how syncing
     /// goes, "Sign out…", and its Machines under it, each other one with its
     /// own "Sign out".
-    fn account_card(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
+    fn account_card(
+        &self,
+        account: &AccountEntry,
+        several: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         if account.signed_out_elsewhere {
             return self.signed_out_card(account, cx);
         }
@@ -477,21 +486,51 @@ impl AccountPane {
                 .children(forget)
                 .into_any_element()
         });
+        let open = !several || self.open.contains(&id);
+        let controls = h_flex()
+            .gap_1p5()
+            .children(several.then(|| Self::details_toggle(id, open, cx)))
+            .child(sign_out);
         let header = one_line_row(
             account.email.clone(),
             Some(card_line(account, now_ms()).into()),
-            sign_out.into_any_element(),
+            controls.into_any_element(),
             below,
             cx,
         );
         let mut rows = vec![header];
+        // A locked Account's Recovery key field stays in view: it is what
+        // the Account needs.
         rows.extend(self.unlock_row(id, cx));
-        rows.extend(self.alias_row(id, cx));
-        rows.extend(self.machines(id, &account.machines, busy, cx));
-        rows.extend(self.key_rows(account, cx));
+        if open {
+            rows.extend(self.alias_row(id, cx));
+            rows.extend(self.machines(id, &account.machines, busy, cx));
+            rows.extend(self.key_rows(account, cx));
+        }
         group(rows, cx)
             .text_color(cx.theme().foreground)
             .into_any_element()
+    }
+}
+
+impl AccountPane {
+    /// "Details", which shows or hides `id`'s Alias, Machines and key.
+    fn details_toggle(id: AccountId, open: bool, cx: &Context<'_, Self>) -> Button {
+        Button::new(SharedString::from(format!("account-details-{id}")))
+            .dense()
+            .ghost()
+            .icon(if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .label("Details")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.open.remove(&id) {
+                    this.open.insert(id);
+                }
+                cx.notify();
+            }))
     }
 }
 
@@ -629,10 +668,11 @@ impl Render for AccountPane {
                 )
                 .into_any_element()
         };
+        let several = status.accounts.len() > 1;
         let cards: Vec<AnyElement> = status
             .accounts
             .iter()
-            .map(|account| self.account_card(account, cx))
+            .map(|account| self.account_card(account, several, cx))
             .collect();
         // A card signed out elsewhere says so where its buttons are, so the
         // notice that announced it would say it twice.
@@ -650,6 +690,7 @@ impl Render for AccountPane {
             .children(
                 notice.map(|notice| alert(IconName::Info, cx.theme().muted_foreground, notice, cx)),
             )
+            .child(self.default_account(cx))
             .child(section(
                 "Accounts",
                 Some(ACCOUNTS_LINE),
@@ -657,7 +698,6 @@ impl Render for AccountPane {
                 cx,
             ))
             .child(add)
-            .child(self.default_account(cx))
             .into_any_element()
     }
 }

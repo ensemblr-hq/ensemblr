@@ -318,6 +318,52 @@ pub fn choice(
     choice_with_icon(width, None, title, detail, checked, disabled)
 }
 
+/// A menu item whose detail is a word or two, set on the title's line at
+/// the right in the muted colour, so a list of close choices (thinking
+/// levels) stays one line each.
+pub fn brief_choice(
+    width: f32,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    checked: bool,
+    disabled: bool,
+) -> PopupMenuItem {
+    let (title, detail) = (title.into(), detail.into());
+    let text = text_width(width);
+    PopupMenuItem::element(move |_, cx| {
+        let check = if checked {
+            Icon::new(IconName::Check)
+        } else {
+            Icon::empty()
+        };
+        let name = title.clone();
+        h_flex()
+            .debug_selector(move || format!("choice-{name}"))
+            .py_0p5()
+            .gap(px(CHECK_GAP))
+            .child(check.xsmall())
+            .child(
+                h_flex()
+                    .w(px(text))
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_small()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(detail.clone()),
+                    ),
+            )
+    })
+    .disabled(disabled)
+}
+
 /// A [`choice`] whose title follows `icon`, such as a Harness's mark. The
 /// detail lines up under the title.
 pub fn choice_with_icon(

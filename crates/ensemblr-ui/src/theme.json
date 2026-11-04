@@ -143,7 +143,7 @@
         "description_list.label.background": "#f6f5f3",
         "description_list.label.foreground": "#1c1b19",
 
-        "sidebar.background": "#f2f1eeb3",
+        "sidebar.background": "#f2f1eee0",
         "sidebar.foreground": "#2b2a27",
         "sidebar.border": "#1c1b1912",
         "sidebar.accent.background": "#e8893a26",
@@ -353,7 +353,7 @@
         "description_list.label.background": "#201f1d",
         "description_list.label.foreground": "#ebeae7",
 
-        "sidebar.background": "#1c1b1a99",
+        "sidebar.background": "#1c1b1ae6",
         "sidebar.foreground": "#d9d7d3",
         "sidebar.border": "#ffffff17",
         "sidebar.accent.background": "#e8893a2e",

@@ -501,8 +501,8 @@ mod tests {
     /// Text on Ensemblr's blurred chrome reads over any window behind it
     /// (ADR 0119; the design language, §2.2).
     #[test]
-    fn ensemblr_chrome_meets_the_tint_floor() {
-        for theme in themes(Look::Ensemblr).themes {
+    fn both_apps_chrome_meets_the_tint_floor() {
+        for theme in LOOKS.into_iter().flat_map(|look| themes(look).themes) {
             let floor = if theme.mode.is_dark() { 0.90 } else { 0.88 };
             let chrome = alpha(&theme.colors.sidebar.unwrap());
             // Colours are bytes: 0.88 is 0xe0, as the design language writes it.

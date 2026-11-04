@@ -22,6 +22,7 @@ use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
 use crate::ui::access::{MENU_WIDTH, choice};
 use crate::ui::harness_mark::harness_mark;
+use ensemblr_ui::settings_parts::choices::brief_choice;
 
 /// How wide the list of models is: their names, with each one's details
 /// in its submenu.
@@ -179,16 +180,21 @@ pub(crate) fn level_menu(
             let level = row.level;
             let state = state.clone();
             let (label, detail) = row.texts_for(harness, model.default_level);
-            menu.item(choice(MENU_WIDTH, label, detail, checked, false).on_click(
-                move |_, _, cx| {
-                    if !checked {
-                        let picked = picked.clone();
-                        state.update(cx, |state, cx| {
-                            state.set_model_and_level(picked, level, cx);
-                        });
-                    }
-                },
-            ))
+            // A level's word fits on its line; the Harness's default says a
+            // sentence under its own.
+            let item = if level.is_some() {
+                brief_choice(MENU_WIDTH, label, detail, checked, false)
+            } else {
+                choice(MENU_WIDTH, label, detail, checked, false)
+            };
+            menu.item(item.on_click(move |_, _, cx| {
+                if !checked {
+                    let picked = picked.clone();
+                    state.update(cx, |state, cx| {
+                        state.set_model_and_level(picked, level, cx);
+                    });
+                }
+            }))
         })
 }
 

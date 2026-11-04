@@ -207,27 +207,27 @@ pub(crate) const THINKING_ROWS: [LevelRow; 6] = [
     LevelRow {
         level: Some(ThinkingLevel::Low),
         label: "Low",
-        detail: "Quickest answers, for simple requests.",
+        detail: "Fastest",
     },
     LevelRow {
         level: Some(ThinkingLevel::Medium),
         label: "Medium",
-        detail: "Balances speed and depth, for everyday work.",
+        detail: "Balanced",
     },
     LevelRow {
         level: Some(ThinkingLevel::High),
         label: "High",
-        detail: "Thinks longer, for harder problems.",
+        detail: "Deeper",
     },
     LevelRow {
         level: Some(ThinkingLevel::Xhigh),
         label: "Extra high",
-        detail: "Thinks longer still, for complex work in many steps.",
+        detail: "Deeper still",
     },
     LevelRow {
         level: Some(ThinkingLevel::Max),
         label: "Max",
-        detail: "Thinks the longest, for the hardest problems.",
+        detail: "Deepest",
     },
 ];
 
