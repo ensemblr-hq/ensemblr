@@ -94,7 +94,7 @@ pub struct Answers {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ReplyError {
     /// There isn't one reply for each Question.
-    #[error("Claude asked {expected} questions, but {given} replies came.")]
+    #[error("The agent asked {expected} questions, but {given} replies came.")]
     Count {
         /// How many Questions Claude asked.
         expected: usize,

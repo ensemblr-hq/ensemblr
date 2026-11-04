@@ -21,11 +21,11 @@ use gpui_component::tag::Tag;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::ui::keyboard::Reach as _;
 use crate::model::harness::work_files_tooltip;
 use crate::model::outputs::{OutputList, PanelRow, work_files_heading};
 use crate::state::app::AppState;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
+use crate::ui::keyboard::Reach as _;
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::parts::{OUTPUTS_GLYPH, file_icon, file_name, heading, no_text_selection};
 use crate::ui::task_view::{HEADER_HEIGHT, TaskView};
@@ -204,7 +204,8 @@ fn work_files_toggle(
         .justify_end()
         .child(
             h_flex()
-                .id("work-files-toggle").reachable()
+                .id("work-files-toggle")
+                .reachable()
                 .debug_selector(|| "work-files-toggle".to_owned())
                 .gap_1()
                 .px_2()

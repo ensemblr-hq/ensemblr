@@ -10,10 +10,10 @@ use concierge_core::FolderMode;
 use crate::model::grants::HELD_BACK;
 
 /// What the Read and write choice says.
-pub(crate) const READ_AND_WRITE_DETAIL: &str = "Claude can read and change the files in it.";
+pub(crate) const READ_AND_WRITE_DETAIL: &str = "The agent can read and change the files in it.";
 
 /// What the Read only choice says.
-pub(crate) const READ_ONLY_DETAIL: &str = "Claude can read the files in it but not change them.";
+pub(crate) const READ_ONLY_DETAIL: &str = "The agent can read the files in it but not change them.";
 
 /// Why a Task can't make one of its Project's Folders read and write.
 pub(crate) const PROJECT_KEEPS_READ_ONLY: &str = "The Project keeps this Folder read only.";

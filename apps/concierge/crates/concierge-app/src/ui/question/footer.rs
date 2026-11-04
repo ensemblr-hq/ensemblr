@@ -15,9 +15,9 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use super::{Look, Placement, QuestionCard};
-use crate::ui::keyboard::Reach as _;
 use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::keycap;
 
 /// What the footer's other parts are guessed to take, so the key hints
@@ -143,7 +143,8 @@ fn note_button(cx: &mut Context<'_, QuestionCard>) -> AnyElement {
     let theme = cx.theme();
     let (hover, foreground) = (theme.secondary, theme.foreground);
     h_flex()
-        .id("question-add-note").reachable()
+        .id("question-add-note")
+        .reachable()
         .flex_none()
         .gap_1p5()
         .px_3()

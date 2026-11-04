@@ -33,7 +33,6 @@ const PREVIEW_WIDTH: f32 = 320.;
 const CELL_SIZE: f32 = 20.;
 const CHECKBOX_SIZE: f32 = 16.;
 
-
 /// What the card's body is guessed to need, so it keeps one height as the
 /// user steps through the Questions: a line of question, the hint under a
 /// multi-select one, an option with its description, an option without,

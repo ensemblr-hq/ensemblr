@@ -8,11 +8,11 @@
 //! the Harness section, the status dot and the loading state, is here.
 
 use concierge_core::Harness;
+use ensemblr_ui::parts::Dense as _;
 pub(crate) use ensemblr_ui::settings_parts::{
     alert, alert_of, caps_of_trigger, chips, code, dimmable_row, fact, group, key_caps, note,
     note_with_code, one_line_row, row, rules, section, with_code,
 };
-use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
 };

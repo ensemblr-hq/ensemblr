@@ -53,6 +53,7 @@ use crate::ui::question::{Placement, QuestionCard};
 
 mod answered;
 mod controls;
+pub(crate) use controls::status_mark as task_status_mark;
 mod deleted;
 mod header;
 mod history;

@@ -19,7 +19,6 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use super::super::parts::{code, note, note_with_code};
 use super::ensemblr::{bridge_task, marked_warning, off_line};
-use crate::ui::keyboard::Reach as _;
 use crate::model::connectors::ensemblr::state_status;
 use crate::model::connectors::{ConnectorRow, SETTINGS, tool_hints, warning};
 use crate::model::diagnostics::status::Tone;
@@ -27,6 +26,7 @@ use crate::state::connectors::ConnectorsModel;
 use crate::ui::connectors::{
     kind_icon, setting_index, setting_options, status_dot, switch, warning_line,
 };
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::no_text_selection;
 
 /// How far what is under a row's title is indented: past the chevron and
@@ -63,7 +63,8 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
     facts.extend(row.tools.clone());
     let header = no_text_selection(
         h_flex()
-            .id(SharedString::from(format!("connector-{}", info.name))).reachable()
+            .id(SharedString::from(format!("connector-{}", info.name)))
+            .reachable()
             .flex_wrap()
             .gap_x_2p5()
             .gap_y_1()
@@ -222,7 +223,15 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> AnyElement {
                 .as_deref()
                 .map(|location| note_with_code(location, cx)),
         )
-        .child(v_flex().gap_2().children(listed))
+        // The catalogue is reference, set in from the row's settings.
+        .child(
+            v_flex()
+                .gap_2()
+                .p_3()
+                .rounded(cx.theme().radius)
+                .bg(cx.theme().muted.opacity(0.4))
+                .children(listed),
+        )
         .into_any_element()
 }
 
@@ -263,14 +272,19 @@ fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
                 .w(px(TOOL_NAME_WIDTH))
                 .flex_none()
                 .truncate()
-                .text_color(cx.theme().foreground),
+                .text_color(cx.theme().muted_foreground),
         )
         .children(
             tool.description
                 .as_deref()
                 .map(str::trim)
                 .filter(|description| !description.is_empty())
-                .map(|description| note(first_paragraph(description), cx).flex_1().min_w_0()),
+                .map(|description| {
+                    note(first_paragraph(description), cx)
+                        .text_color(cx.theme().foreground)
+                        .flex_1()
+                        .min_w_0()
+                }),
         )
         .child(
             h_flex()

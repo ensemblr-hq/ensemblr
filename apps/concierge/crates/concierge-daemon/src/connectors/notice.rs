@@ -39,8 +39,8 @@ pub(crate) fn servers_failed(
     };
     let them = if failed.len() == 1 { "it" } else { "each" };
     let text = format!(
-        "{which}{blocked} Concierge's Settings list {them} under Connectors, with what Claude \
-         Code said, where you can switch {them} off for this Task or for every Task. An expert \
+        "{which}{blocked} Concierge's Settings list {them} under Connectors, with why {them} \
+         didn't start, where you can switch {them} off for this Task or for every Task. An expert \
          can still give a server an exception under \"mcpServers\" in {settings_file}."
     );
     let remedy = NoticeRemedy::Connectors {

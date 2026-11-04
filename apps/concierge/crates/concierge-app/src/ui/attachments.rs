@@ -15,9 +15,9 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
 
-use crate::ui::keyboard::Reach as _;
 use crate::state::app::AppState;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{file_icon, file_name};
 
 /// A chip's height.

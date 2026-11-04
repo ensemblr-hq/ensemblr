@@ -17,6 +17,7 @@ pub mod assets;
 mod background_blur;
 pub mod chrome;
 pub mod clock;
+pub mod focus;
 pub mod markdown;
 mod model;
 pub mod parts;

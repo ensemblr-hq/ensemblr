@@ -16,9 +16,9 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName};
 
-use crate::ui::keyboard::Reach as _;
 use crate::desktop::Action;
 use crate::state::app::AppState;
+use crate::ui::keyboard::Reach as _;
 
 /// What the badge says a Conflict copy is.
 pub(crate) const MESSAGE: &str =
@@ -69,7 +69,8 @@ fn copies_menu(menu: PopupMenu, copies: &[PathBuf], app: &Entity<AppState>) -> P
             menu.item(
                 PopupMenuItem::element(move |_, _| {
                     div()
-                        .id(("conflict-copy", index)).reachable()
+                        .id(("conflict-copy", index))
+                        .reachable()
                         .debug_selector(move || format!("conflict-copy-{index}"))
                         .tooltip({
                             let full_path = full_path.clone();

@@ -4,6 +4,7 @@
 //! writing, the user's messages the daemon doesn't have yet, and the row
 //! that says Claude is at work.
 
+use concierge_client::Author;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -21,16 +22,16 @@ use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::ui::keyboard::Reach as _;
 use crate::model::file_menu::tool_file;
-use crate::model::rows::{Activity, Row, WorkSummary, activity, elapsed, turn_began};
+use crate::model::rows::{Activity, OutputFile, Row, WorkSummary, activity, elapsed, turn_began};
 use crate::model::subagents::SubagentState;
 use crate::model::timeline::{Item, ToolCall};
 use crate::state::app::AppState;
 use crate::state::task::{Refused, TaskModel};
 use crate::ui::file_menu::{FileTarget, MenuHost, with_menu};
+use crate::ui::keyboard::Reach as _;
 use crate::ui::markdown;
-use crate::ui::parts::{brand, brand_text, heading, no_text_selection, tool_icon};
+use crate::ui::parts::{brand, heading, no_text_selection, tool_icon};
 use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::menu::message_row;
@@ -110,23 +111,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
             summary,
             open,
         } => work_row(&view, turn, &summary, open, cx),
-        Row::Outputs { turn, files } => {
-            let previews = view.read(cx).previews.clone();
-            let weak = view.downgrade();
-            let toggle_lines: ToggleLines = Rc::new(move |path, cx| {
-                let _gone = weak.update(cx, |view, cx| view.toggle_lines(turn, path, cx));
-            });
-            let model = view.read(cx).model.read(cx);
-            let (app, elsewhere) = (model.app().clone(), model.elsewhere_files().clone());
-            outputs_block(
-                index,
-                &files,
-                (&previews, &elsewhere),
-                &toggle_lines,
-                &app,
-                cx,
-            )
-        }
+        Row::Outputs { turn, files } => outputs_row(&view, index, turn, &files, cx),
         Row::Partial => {
             let model = view.read(cx).model.read(cx);
             let partial = model.timeline().partial().unwrap_or_default().to_owned();
@@ -145,11 +130,16 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
         ),
         Row::Working => working_row(&view, cx),
     };
+    let (turn_starts, run_goes_on) = spacing(&view, index, cx);
     let row = h_flex()
         .w_full()
         .justify_center()
         .px_5()
         .when(index == 0, Styled::pt_5)
+        // A turn opens with room above it; a run of tool calls holds
+        // together as one quiet block.
+        .when(index > 0 && turn_starts, |row| row.pt(px(TURN_GAP - ROW_GAP)))
+        .when(run_goes_on, |row| row.mb(px(TOOL_GAP - ROW_GAP)))
         .text_size(px(CHAT_TEXT_SIZE))
         .line_height(relative(CHAT_LINE_HEIGHT))
         .child(readable(if step { step_row(content, cx) } else { content }));
@@ -157,6 +147,58 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
         Some(item) => message_row(row, &view, item, cx),
         None => row.into_any_element(),
     }
+}
+
+/// A turn's Outputs, their text previews opened and closed in the view.
+fn outputs_row(
+    view: &Entity<TaskView>,
+    index: usize,
+    turn: usize,
+    files: &[OutputFile],
+    cx: &mut App,
+) -> AnyElement {
+    let previews = view.read(cx).previews.clone();
+    let weak = view.downgrade();
+    let toggle_lines: ToggleLines = Rc::new(move |path, cx| {
+        let _gone = weak.update(cx, |view, cx| view.toggle_lines(turn, path, cx));
+    });
+    let model = view.read(cx).model.read(cx);
+    let (app, elsewhere) = (model.app().clone(), model.elsewhere_files().clone());
+    outputs_block(
+        index,
+        files,
+        (&previews, &elsewhere),
+        &toggle_lines,
+        &app,
+        cx,
+    )
+}
+
+/// The space above a user's message, which opens a turn.
+const TURN_GAP: f32 = 32.;
+
+/// The space between two tool calls in a row.
+const TOOL_GAP: f32 = 4.;
+
+/// Whether the row at `index` opens a turn (a message from the user), and
+/// whether it is a tool call another tool call follows.
+fn spacing(view: &Entity<TaskView>, index: usize, cx: &App) -> (bool, bool) {
+    let this = view.read(cx);
+    let items = this.model.read(cx).timeline().items();
+    let opens = match this.shown.get(index) {
+        Some(Row::Item { item, .. }) => matches!(
+            items.get(*item),
+            Some(Item::Message {
+                author: Author::User,
+                ..
+            })
+        ),
+        Some(Row::Pending { .. } | Row::Held { .. }) => true,
+        _ => false,
+    };
+    let is_tool = |row: Option<&Row>| matches!(row, Some(Row::Tool { open: false, .. }));
+    let run = is_tool(this.shown.get(index)) && is_tool(this.shown.get(index + 1));
+    (opens, run)
 }
 
 /// Whether the item at `item` is a message or a command's output with text
@@ -403,11 +445,12 @@ fn tool_row(
     let card = v_flex()
         .id(("tool-card", item))
         .rounded_lg()
-        .bg(cx.theme().muted.opacity(0.5))
+        .when(expanded, |card| card.bg(cx.theme().muted.opacity(0.5)))
         .text_sm()
         .child(
             h_flex()
-                .id(("tool", item)).reachable()
+                .id(("tool", item))
+                .reachable()
                 .h(px(TOOL_ROW_HEIGHT))
                 .gap_2()
                 .px_2p5()
@@ -426,7 +469,7 @@ fn tool_row(
                     div()
                         .min_w_0()
                         .truncate()
-                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(cx.theme().secondary_foreground)
                         .child(tool.label()),
                 )
                 .child(
@@ -494,13 +537,12 @@ pub(super) fn state_mark(state: SubagentState, cx: &App) -> AnyElement {
 /// A tool call that hasn't run because it waits for the user to allow it:
 /// the bell and the words the header's mark uses, in the brand's color.
 fn approval_mark(cx: &App) -> AnyElement {
-    h_flex()
+    // The card under the history asks; the row only says it waits on it.
+    div()
         .flex_none()
-        .gap_1()
         .text_small()
-        .text_color(brand_text(cx))
-        .child(Icon::new(IconName::Bell).xsmall().text_color(brand()))
-        .child("Needs you")
+        .text_color(cx.theme().muted_foreground)
+        .child("Waiting for you")
         .into_any_element()
 }
 

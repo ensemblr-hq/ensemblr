@@ -477,14 +477,18 @@ mod tests {
     /// `color`, `#rrggbb` or `#rrggbbaa`, painted over the opaque `base`.
     fn over(color: &str, base: u32) -> u32 {
         let digits = color.trim_start_matches('#');
-        let alpha = digits
-            .get(6..8)
-            .map_or(1., |alpha| f64::from(u8::from_str_radix(alpha, 16).unwrap()) / 255.);
+        let alpha = digits.get(6..8).map_or(1., |alpha| {
+            f64::from(u8::from_str_radix(alpha, 16).unwrap()) / 255.
+        });
         let top = hex(color).to_be_bytes();
         let under = base.to_be_bytes();
         let mix = |channel: usize| {
             let value = f64::from(top[channel]) * alpha + f64::from(under[channel]) * (1. - alpha);
-            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 255")]
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "0 to 255"
+            )]
             let byte = value.round() as u8;
             u32::from(byte)
         };
@@ -519,35 +523,103 @@ mod tests {
         ("foreground", "secondary.hover.background", "background"),
         ("foreground", "muted.background", "background"),
         ("muted.foreground", "background", "background"),
-        ("muted.foreground", "popover.background", "popover.background"),
+        (
+            "muted.foreground",
+            "popover.background",
+            "popover.background",
+        ),
         ("muted.foreground", "secondary.background", "background"),
         ("muted.foreground", "muted.background", "background"),
-        ("muted.foreground", "sidebar.background", "sidebar.background"),
+        (
+            "muted.foreground",
+            "sidebar.background",
+            "sidebar.background",
+        ),
         ("foreground", "sidebar.background", "sidebar.background"),
-        ("muted.foreground", "sidebar.accent.background", "sidebar.background"),
-        ("sidebar.foreground", "sidebar.background", "sidebar.background"),
-        ("sidebar.foreground", "sidebar.accent.background", "sidebar.background"),
-        ("sidebar.accent.foreground", "sidebar.accent.background", "sidebar.background"),
-        ("popover.foreground", "popover.background", "popover.background"),
+        (
+            "muted.foreground",
+            "sidebar.accent.background",
+            "sidebar.background",
+        ),
+        (
+            "sidebar.foreground",
+            "sidebar.background",
+            "sidebar.background",
+        ),
+        (
+            "sidebar.foreground",
+            "sidebar.accent.background",
+            "sidebar.background",
+        ),
+        (
+            "sidebar.accent.foreground",
+            "sidebar.accent.background",
+            "sidebar.background",
+        ),
+        (
+            "popover.foreground",
+            "popover.background",
+            "popover.background",
+        ),
         ("secondary.foreground", "secondary.background", "background"),
-        ("secondary.foreground", "secondary.hover.background", "background"),
+        (
+            "secondary.foreground",
+            "secondary.hover.background",
+            "background",
+        ),
         ("accent.foreground", "accent.background", "background"),
         ("primary.foreground", "primary.background", "background"),
-        ("primary.foreground", "primary.hover.background", "background"),
-        ("primary.foreground", "primary.active.background", "background"),
-        ("button.danger.foreground", "button.danger.background", "background"),
-        ("button.danger.foreground", "button.danger.hover.background", "background"),
-        ("button.danger.foreground", "button.danger.active.background", "background"),
+        (
+            "primary.foreground",
+            "primary.hover.background",
+            "background",
+        ),
+        (
+            "primary.foreground",
+            "primary.active.background",
+            "background",
+        ),
+        (
+            "button.danger.foreground",
+            "button.danger.background",
+            "background",
+        ),
+        (
+            "button.danger.foreground",
+            "button.danger.hover.background",
+            "background",
+        ),
+        (
+            "button.danger.foreground",
+            "button.danger.active.background",
+            "background",
+        ),
         ("warning.foreground", "warning.background", "background"),
         ("link", "background", "background"),
         ("link", "popover.background", "popover.background"),
         ("danger.background", "background", "background"),
-        ("danger.background", "popover.background", "popover.background"),
+        (
+            "danger.background",
+            "popover.background",
+            "popover.background",
+        ),
         ("warning.background", "background", "background"),
-        ("warning.background", "popover.background", "popover.background"),
+        (
+            "warning.background",
+            "popover.background",
+            "popover.background",
+        ),
         ("tab.foreground", "tab_bar.background", "background"),
-        ("tab.active.foreground", "tab.active.background", "background"),
-        ("table.head.foreground", "table.head.background", "background"),
+        (
+            "tab.active.foreground",
+            "tab.active.background",
+            "background",
+        ),
+        (
+            "table.head.foreground",
+            "table.head.background",
+            "background",
+        ),
     ];
 
     /// What has to stand out from what it sits on at 3:1 (WCAG 1.4.11): the
@@ -557,7 +629,11 @@ mod tests {
         ("ring", "sidebar.background", "sidebar.background"),
         ("ring", "popover.background", "popover.background"),
         ("primary.background", "background", "background"),
-        ("primary.background", "sidebar.background", "sidebar.background"),
+        (
+            "primary.background",
+            "sidebar.background",
+            "sidebar.background",
+        ),
         ("success.background", "background", "background"),
     ];
 

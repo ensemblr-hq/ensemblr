@@ -44,9 +44,7 @@ pub trait Dense: gpui_component::Sizable + Styled + Sized {
     /// Sets the control to the dense size.
     #[must_use]
     fn dense(self) -> Self {
-        self.small()
-            .h(px(DENSE_CONTROL))
-            .min_w(px(DENSE_CONTROL))
+        self.small().h(px(DENSE_CONTROL)).min_w(px(DENSE_CONTROL))
     }
 }
 
@@ -176,8 +174,8 @@ mod tests {
 
     impl Render for DenseButtons {
         fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-            use gpui_component::button::Button;
             use gpui_component::IconName;
+            use gpui_component::button::Button;
 
             use gpui::InteractiveElement as _;
 
@@ -209,8 +207,14 @@ mod tests {
         cx.run_until_parked();
         for name in ["labelled", "icon"] {
             let bounds = cx.debug_bounds(name).unwrap();
-            assert!(bounds.size.height >= px(super::DENSE_CONTROL), "{name}: {bounds:?}");
-            assert!(bounds.size.width >= px(super::DENSE_CONTROL), "{name}: {bounds:?}");
+            assert!(
+                bounds.size.height >= px(super::DENSE_CONTROL),
+                "{name}: {bounds:?}"
+            );
+            assert!(
+                bounds.size.width >= px(super::DENSE_CONTROL),
+                "{name}: {bounds:?}"
+            );
         }
     }
 

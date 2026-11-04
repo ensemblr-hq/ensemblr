@@ -23,7 +23,6 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 use super::confirm::confirm_delete_task;
 use super::projects::same_account;
 use super::{MainWindow, NESTED_INDENT, ROW_HEIGHT, placeholder, section, status_mark};
-use crate::ui::keyboard::Reach as _;
 use crate::model::file_menu::TaskPlace;
 use crate::model::placement::MovedKind;
 use crate::model::storage::deletion::Deletion;
@@ -31,6 +30,7 @@ use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::ui::composer::account_menu::account_icon;
 use crate::ui::folders::{OPEN_SCRATCH, place_icon};
+use crate::ui::keyboard::Reach as _;
 use crate::ui::placement::open_move;
 
 /// A Task row the user is dragging, and what its preview shows.

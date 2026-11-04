@@ -163,7 +163,7 @@ impl ConnectorList {
             ),
             (
                 ConnectorSetting::Off.to_string(),
-                "Only the Connectors set above, and Claude gets none added later",
+                "Only the Connectors set above, and none added later",
             ),
         ];
         let index = match report.others {

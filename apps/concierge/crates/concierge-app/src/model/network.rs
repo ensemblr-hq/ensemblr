@@ -12,7 +12,7 @@ use concierge_core::{HostAdvice, HostPattern};
 /// The line at the top of the pane: what the list is for and when a change
 /// takes hold.
 pub(crate) const APPLIES_TO: &str = "Applies to every Task and Run below Home access, the next \
-     time it starts Claude. One already running keeps the hosts it started with.";
+     time its agent starts. One already running keeps the hosts it started with.";
 
 /// What no list can do.
 pub(crate) const PORTS_NOTE: &str = "Below Home access only ports 80 and 443 leave the sandbox. A \

@@ -19,19 +19,19 @@ use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ObjectFit, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, px,
+    MouseButton, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, div, img, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::model::previews::{Found, PreviewKind, SNIPPET_LINES, file_line};
 use crate::model::rows::{OutputFile, tally};
 use crate::state::app::AppState;
 use crate::state::previews::{Content, Preview, Previews};
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element, with_menu};
+use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::ui::parts::{file_icon, file_name, no_text_selection};
 
 /// The space between tiles and cards.

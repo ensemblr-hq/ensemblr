@@ -29,6 +29,9 @@ enum Scene {
     NeverAskHeader,
     /// The question before Never ask, over a Task in Auto.
     NeverAskQuestion,
+    /// The delete prompt in a Codex Task: the card and the composer name
+    /// Codex, not Claude.
+    CodexPrompt,
 }
 
 fn delete_prompt() -> PermissionPrompt {
@@ -103,13 +106,21 @@ fn ended_prompts() -> Vec<Entry> {
 
 fn info(scene: Scene) -> TaskInfo {
     let (approval_mode, status) = match scene {
-        Scene::DeletePrompt => (ApprovalMode::Auto, TaskStatus::AwaitingApproval),
+        Scene::DeletePrompt | Scene::CodexPrompt => {
+            (ApprovalMode::Auto, TaskStatus::AwaitingApproval)
+        }
         Scene::NeverAskHeader => (ApprovalMode::NeverAsk, TaskStatus::Idle),
         Scene::NeverAskQuestion => (ApprovalMode::Auto, TaskStatus::Idle),
+    };
+    let harness = if matches!(scene, Scene::CodexPrompt) {
+        concierge_core::Harness::Codex
+    } else {
+        concierge_core::Harness::ClaudeCode
     };
     TaskInfo {
         approval_mode,
         status,
+        harness,
         ..tasks().remove(0)
     }
 }
@@ -151,7 +162,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         task: info(scene),
                         last_entry: None,
                         partial: None,
-                        prompts: matches!(scene, Scene::DeletePrompt)
+                        prompts: matches!(scene, Scene::DeletePrompt | Scene::CodexPrompt)
                             .then(delete_prompt)
                             .into_iter()
                             .collect(),
@@ -197,6 +208,7 @@ pub(super) fn render_approval() {
         (Scene::DeletePrompt, "approval-delete-prompt"),
         (Scene::NeverAskHeader, "approval-never-ask-header"),
         (Scene::NeverAskQuestion, "approval-never-ask-question"),
+        (Scene::CodexPrompt, "approval-codex-prompt"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));

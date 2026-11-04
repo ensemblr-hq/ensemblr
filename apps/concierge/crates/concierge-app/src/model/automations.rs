@@ -147,7 +147,7 @@ impl fmt::Display for DraftError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BlankName => f.write_str("Give the Automation a name."),
-            Self::BlankPrompt => f.write_str("Write what Claude should do on each Run."),
+            Self::BlankPrompt => f.write_str("Write what the agent should do on each Run."),
             Self::BlankSchedule => {
                 f.write_str("Enter a schedule, such as 0 9 * * MON for Mondays at 09:00.")
             }

@@ -15,7 +15,7 @@ pub enum StartError {
     #[error("Claude Code isn't signed in; sign in from Concierge, or run `claude auth login`")]
     NotLoggedIn,
     /// The working directory is missing or isn't a directory.
-    #[error("can't run claude in {}", path.display())]
+    #[error("can't run the agent in {}", path.display())]
     WorkingDirectory {
         /// The directory.
         path: PathBuf,
@@ -45,7 +45,7 @@ pub enum StartError {
     },
     /// The process exited before it finished starting, for example because
     /// it didn't accept its command line.
-    #[error("claude exited while starting{}", exit_summary(*code, stderr))]
+    #[error("the agent exited while starting{}", exit_summary(*code, stderr))]
     Exited {
         /// Its exit code, or `None` if a signal ended it.
         code: Option<i32>,
@@ -53,7 +53,7 @@ pub enum StartError {
         stderr: String,
     },
     /// The process started but didn't answer the protocol handshake.
-    #[error("claude didn't finish starting")]
+    #[error("the agent didn't finish starting")]
     Handshake(#[source] SessionError),
     /// The Harness can't branch a session ([`Backend::branch`](crate::Backend::branch)).
     #[error("this Harness can't branch a session")]
@@ -78,20 +78,20 @@ pub enum SessionError {
     #[error("the harness process has exited")]
     Exited,
     /// Claude Code turned a control request down.
-    #[error("claude turned the request down: {0}")]
+    #[error("the agent turned the request down: {0}")]
     Refused(String),
     /// Claude Code didn't answer a control request in time.
-    #[error("claude didn't answer within {} seconds", .0.as_secs())]
+    #[error("the agent didn't answer within {} seconds", .0.as_secs())]
     Timeout(Duration),
     /// No permission request with this id is waiting: it was answered
     /// already, or Claude Code withdrew it.
     #[error("no permission request {0} is waiting for an answer")]
     UnknownPermissionRequest(PermissionRequestId),
     /// Writing to the process failed.
-    #[error("couldn't write to claude")]
+    #[error("couldn't write to the agent")]
     Write(#[source] io::Error),
     /// Waiting for the process to exit failed.
-    #[error("couldn't wait for claude to exit")]
+    #[error("couldn't wait for the agent to exit")]
     Wait(#[source] io::Error),
     /// A model name that can't be one: empty, too long, or with whitespace
     /// or control characters in it.
@@ -157,7 +157,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "claude exited while starting with code 1: error: unknown option '--frobnicate'"
+            "the agent exited while starting with code 1: error: unknown option '--frobnicate'"
         );
     }
 
@@ -170,7 +170,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "claude exited while starting after a signal"
+            "the agent exited while starting after a signal"
         );
     }
 }

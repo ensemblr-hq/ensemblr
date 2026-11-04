@@ -35,7 +35,7 @@ pub(crate) fn start(io: &Io, cx: &mut App) {
     cx.spawn(async move |cx| {
         while let Some(reduced) = changes.recv().await {
             cx.update(|cx| {
-                cx.set_global(ReducedMotion(reduced));
+                apply(reduced, cx);
                 cx.refresh_windows();
             });
         }
@@ -46,5 +46,30 @@ pub(crate) fn start(io: &Io, cx: &mut App) {
 /// Tests set the answer directly.
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn set_for_test(reduced: bool, cx: &mut App) {
+    apply(reduced, cx);
+}
+
+/// Takes the system's answer: the views read it through [`reduced`], and
+/// GPUI's own animations, gpui-component's spinners among them, stop only
+/// when GPUI hears it too.
+fn apply(reduced: bool, cx: &mut App) {
     cx.set_global(ReducedMotion(reduced));
+    cx.set_reduce_motion(reduced);
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::{apply, reduced};
+
+    #[gpui::test]
+    fn the_systems_answer_reaches_gpuis_animations_too(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            apply(true, cx);
+            assert!(reduced(cx) && cx.reduce_motion());
+            apply(false, cx);
+            assert!(!reduced(cx) && !cx.reduce_motion());
+        });
+    }
 }

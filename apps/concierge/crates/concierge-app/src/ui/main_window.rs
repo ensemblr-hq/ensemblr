@@ -44,7 +44,6 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex,
 };
 
-use crate::ui::keyboard::Reach as _;
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::groups::by_account;
 use crate::model::projects::{ProjectGroup, sidebar};
@@ -56,6 +55,7 @@ use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::keyboard::TabStops as _;
 use crate::ui::parts::{brand, heading, muted, no_text_selection};
 use crate::ui::project_view::ProjectView;
@@ -618,7 +618,8 @@ impl MainWindow {
                 let (text, matches) = snippet(&hit.snippet);
                 let task = hit.task;
                 v_flex()
-                    .id(("hit", index)).reachable()
+                    .id(("hit", index))
+                    .reachable()
                     .gap_0p5()
                     .px_2()
                     .py_1p5()

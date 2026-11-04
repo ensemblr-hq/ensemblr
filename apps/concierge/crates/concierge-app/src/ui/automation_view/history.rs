@@ -13,8 +13,8 @@ use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::AutomationView;
-use crate::ui::keyboard::Reach as _;
 use crate::model::automations::{RunRow, Tone, run_rows};
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{brand, muted, now_ms};
 use crate::ui::settings::parts::section;
 
@@ -98,7 +98,8 @@ impl AutomationView {
             cx.theme().foreground
         };
         let line = h_flex()
-            .id(("run", index)).reachable()
+            .id(("run", index))
+            .reachable()
             .h(px(40.))
             .gap_3()
             .px_2()

@@ -22,17 +22,17 @@ use ensemblr_ui::title_bar::TitleBar as SnapshotTitleBar;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Decorations, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled, Window,
-    div, px,
+    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::{MainWindow, ToggleSidebar};
-use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::model::tasks;
 use crate::state::app::AppState;
+use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::ui::parts::{SIDEBAR_GLYPH, brand_mark, no_text_selection};
+use crate::ui::task_view::task_status_mark;
 
 /// `bar` with its padding on the left: past the traffic lights on macOS,
 /// with as much space again as they keep from the window's edge.
@@ -148,6 +148,13 @@ impl MainWindow {
                 draft
             }
         });
+        // Where the user is reads in the text's own colour; the way there
+        // stays muted.
+        let current = |crumb: gpui::Div| {
+            crumb
+                .text_color(cx.theme().foreground)
+                .font_weight(FontWeight::MEDIUM)
+        };
         let crumb = |text: String| {
             h_flex()
                 .gap_2()
@@ -176,9 +183,12 @@ impl MainWindow {
                     .min_w_0()
                     .gap_2()
                     .text_color(cx.theme().muted_foreground)
-                    .children(automation.map(crumb))
                     .children(project.map(crumb))
-                    .children(title.map(|task| crumb(tasks::title(&task).to_owned()))),
+                    .children(automation.map(|name| current(crumb(name))))
+                    .children(title.as_ref().map(|task| {
+                        current(crumb(tasks::title(task).to_owned()))
+                            .children(task_status_mark(&task.status, cx))
+                    })),
             )
     }
 

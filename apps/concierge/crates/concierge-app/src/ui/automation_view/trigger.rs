@@ -162,15 +162,12 @@ impl AutomationView {
         let simple =
             draft.schedule.trim().is_empty() || SimpleSchedule::parse(&draft.schedule).is_some();
         let cron_shown = !simple || self.cron_open || invalid;
-        let cron = v_flex()
-            .gap_1p5()
-            .child(note(CRON_HINT, cx))
-            .child(
-                Input::new(&self.schedule)
-                    .font_family(mono)
-                    .disabled(!editable)
-                    .when(invalid, |input| input.border_color(danger)),
-            );
+        let cron = v_flex().gap_1p5().child(note(CRON_HINT, cx)).child(
+            Input::new(&self.schedule)
+                .font_family(mono)
+                .disabled(!editable)
+                .when(invalid, |input| input.border_color(danger)),
+        );
         let advanced = simple.then(|| {
             Button::new("schedule-advanced")
                 .ghost()
@@ -190,6 +187,7 @@ impl AutomationView {
             "Schedule",
             None,
             v_flex()
+                .items_start()
                 .gap_2()
                 .child(self.schedule_picker(draft, editable, cx))
                 .children(advanced)

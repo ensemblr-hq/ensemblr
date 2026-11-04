@@ -364,32 +364,54 @@ fn working_marks(cx: &mut VisualTestContext) -> (bool, bool) {
     )
 }
 
-#[gpui::test]
-fn the_header_shows_a_spinner_while_claude_works_and_nothing_when_idle(cx: &mut TestAppContext) {
-    let (_view, model, cx, kept) = task_view(cx);
-    attach(&model, history(kept.files.path()), TaskStatus::Working, cx);
-    draw(cx);
-    assert_eq!(working_marks(cx), (true, false));
+/// The mark the title bar sets after a Task's name, for `status`.
+struct Mark(TaskStatus);
 
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Update(Update::Status {
-                status: TaskStatus::Idle,
-            }),
-            cx,
-        );
+impl gpui::Render for Mark {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<'_, Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::ParentElement as _;
+        gpui::div().children(super::controls::status_mark(&self.0, cx))
+    }
+}
+
+/// The marks shown for `status`: the working spinner and the still dot, and
+/// whether another Machine's mark shows.
+fn marks(status: TaskStatus, reduced: bool, cx: &mut TestAppContext) -> (bool, bool, bool) {
+    cx.update(gpui_component::init);
+    cx.update(|cx| motion::set_for_test(reduced, cx));
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let mark = cx.new(|_| Mark(status));
+        gpui::base::Root::new(mark, window, cx)
     });
     draw(cx);
-    assert_eq!(working_marks(cx), (false, false));
+    let (spinner, dot) = working_marks(cx);
+    (spinner, dot, cx.debug_bounds("elsewhere-mark").is_some())
 }
 
 #[gpui::test]
-fn the_header_shows_a_still_dot_when_the_desktop_asks_for_reduced_motion(cx: &mut TestAppContext) {
-    let (_view, model, cx, kept) = task_view(cx);
-    cx.update(|_, cx| motion::set_for_test(true, cx));
-    attach(&model, history(kept.files.path()), TaskStatus::Working, cx);
-    draw(cx);
-    assert_eq!(working_marks(cx), (false, true));
+fn the_title_bar_shows_a_spinner_while_claude_works_and_nothing_when_idle(cx: &mut TestAppContext) {
+    assert_eq!(marks(TaskStatus::Working, false, cx), (true, false, false));
+    assert_eq!(marks(TaskStatus::Idle, false, cx), (false, false, false));
+}
+
+#[gpui::test]
+fn the_title_bar_shows_a_still_dot_when_the_desktop_asks_for_reduced_motion(
+    cx: &mut TestAppContext,
+) {
+    assert_eq!(marks(TaskStatus::Working, true, cx), (false, true, false));
+}
+
+#[gpui::test]
+fn the_title_bar_says_when_another_machine_is_at_work(cx: &mut TestAppContext) {
+    let elsewhere = TaskStatus::Elsewhere {
+        machine: "desktop".to_owned(),
+        by: None,
+    };
+    assert_eq!(marks(elsewhere, false, cx), (false, false, true));
 }
 
 #[gpui::test]

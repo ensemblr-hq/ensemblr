@@ -7,7 +7,7 @@ use concierge_core::ApprovalMode;
 pub(crate) const NEVER_ASK_TITLE: &str = "Use Never ask?";
 
 /// What the question before Never ask says.
-pub(crate) const NEVER_ASK_DETAIL: &str = "Never ask lets Claude delete files for good without \
+pub(crate) const NEVER_ASK_DETAIL: &str = "Never ask lets the agent delete files for good without \
      asking you first, and an Automation in it does that with nobody watching. The Access level \
      still limits what the Task can reach.";
 
@@ -57,7 +57,7 @@ mod tests {
             assert!(
                 question
                     .detail
-                    .starts_with("Never ask lets Claude delete files for good")
+                    .starts_with("Never ask lets the agent delete files for good")
             );
             assert!(question.detail.ends_with("what the Task can reach."));
         }

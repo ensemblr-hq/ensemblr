@@ -12,10 +12,10 @@ use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
 
 use super::{SHOWN_TOOL_TEXT, WORKING_DOT};
 
-/// What the header says about the Task next to its title. Idle says
+/// What the title bar says about the Task after its name. Idle says
 /// nothing and Working is a small orange spinner, a still dot when the
 /// desktop asks for reduced motion.
-pub(super) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
+pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     let accent = brand();
     let needs = |text: &'static str| {
         Tag::custom(accent.opacity(0.14), brand_text(cx), accent.opacity(0.4)).child(text)

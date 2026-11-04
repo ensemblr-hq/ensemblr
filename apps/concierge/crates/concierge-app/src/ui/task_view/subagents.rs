@@ -12,10 +12,10 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::ui::keyboard::Reach as _;
 use crate::model::rows::{count, elapsed};
 use crate::model::subagents::{self, Brief, SubagentState};
 use crate::model::timeline::Item;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{heading, muted, no_text_selection, now_ms};
 use crate::ui::task_view::history::{TOOL_ROW_HEIGHT, state_mark};
 use crate::ui::task_view::message::{Files, message};

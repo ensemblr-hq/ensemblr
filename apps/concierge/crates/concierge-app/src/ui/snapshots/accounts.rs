@@ -131,11 +131,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::GroupedNarrow => (LEAST_WIDTH, HEIGHT),
         Scene::GroupedShort => (LEAST_WIDTH, LEAST_HEIGHT),
         Scene::GroupedWide => (1440., 900.),
-        Scene::Grouped
-        | Scene::Naming
-        | Scene::MoveRefused
-        | Scene::Folded
-        | Scene::Tabbed(_) => (1280., HEIGHT),
+        Scene::Grouped | Scene::Naming | Scene::MoveRefused | Scene::Folded | Scene::Tabbed(_) => {
+            (1280., HEIGHT)
+        }
     };
     let mut main = None;
     let window = cx
@@ -228,7 +226,6 @@ pub(super) fn render_the_accounts() {
         (Scene::Folded, "accounts-sidebar-folded"),
         (Scene::Tabbed(1), "focus-ring-button"),
         (Scene::Tabbed(4), "focus-ring-row"),
-
         (Scene::GroupedWide, "accounts-sidebar-wide"),
         (Scene::GroupedShort, "accounts-sidebar-short"),
         (Scene::Naming, "accounts-new-project"),

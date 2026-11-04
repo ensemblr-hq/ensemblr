@@ -7,9 +7,9 @@ use std::rc::Rc;
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
 use gpui::{App, Entity, IntoElement, px};
+use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_component::Disableable as _;
 
 use crate::model::harness::{offers_harness, pick_detail};
 use crate::state::composer::ComposerState;

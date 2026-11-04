@@ -183,21 +183,15 @@ impl Owner {
     }
 }
 
-/// The strip under the Task header: the Project's Folders, which the Task
-/// gets from it, then the Task's own, which it can detach. Each says where
-/// it is on this Machine, or that it isn't here and can be mapped
-/// (ADR 0076). `None` when the Task reaches no Folder.
-pub(crate) fn folder_strip(
+/// The Task's Folders as chips, the Project's first, for the header's row;
+/// none when it has no Folder.
+pub(crate) fn folder_chips(
     model: &Entity<TaskModel>,
     info: &TaskInfo,
     project: Option<&ProjectInfo>,
     cx: &App,
-) -> Option<AnyElement> {
+) -> Vec<AnyElement> {
     let own = info.folders.as_slice();
-    let inherited = project.map_or(&[][..], |project| project.folders.as_slice());
-    if own.is_empty() && inherited.is_empty() {
-        return None;
-    }
     let from_project = project.map(|project| format!("From the Project {}", project.name));
     let marks = info.read_only.as_slice();
     let project_chips = project.into_iter().flat_map(|project| {
@@ -228,23 +222,10 @@ pub(crate) fn folder_strip(
         detach: Some(model),
         modes: FolderModes::in_task(folder, marks, project),
     });
-    let chips: Vec<AnyElement> = project_chips
+    project_chips
         .chain(own_chips)
         .map(|chip| chip.render(model, cx))
-        .collect();
-    Some(
-        h_flex()
-            .id("folders")
-            .flex_none()
-            .flex_wrap()
-            .gap_1p5()
-            .px_4()
-            .py_1p5()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .children(chips)
-            .into_any_element(),
-    )
+        .collect()
 }
 
 /// One Folder of the strip.

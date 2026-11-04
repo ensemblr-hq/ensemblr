@@ -868,7 +868,7 @@ async fn next_signal(slot: &mut Slot) -> Signal {
         Slot::Starting(starting) => Signal::Started(Box::new(
             (&mut starting.receiver)
                 .await
-                .unwrap_or_else(|_| Err("Claude's start was abandoned.".to_owned())),
+                .unwrap_or_else(|_| Err("The start was abandoned.".to_owned())),
         )),
         Slot::Running(session) => Signal::Event(Box::new(session.next_event().await)),
     }

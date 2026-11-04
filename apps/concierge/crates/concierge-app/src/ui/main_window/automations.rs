@@ -26,13 +26,13 @@ use gpui_component::{
 use super::confirm::confirm_delete;
 use super::task_rows::{MenuProjects, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, callout, placeholder, section};
-use crate::ui::keyboard::Reach as _;
 use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::MovedKind;
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{brand, now_ms, trigger_icon};
 use crate::ui::placement::open_move;
 
@@ -260,7 +260,8 @@ impl MainWindow {
         }
         rows.push(
             h_flex()
-                .id("new-automation").reachable()
+                .id("new-automation")
+                .reachable()
                 .h(px(ROW_HEIGHT))
                 .gap_2()
                 .px_2()
@@ -352,7 +353,8 @@ impl MainWindow {
         let app = self.app.clone();
         // A problem gets two lines, so what to do about it isn't cut off.
         h_flex()
-            .id(row_id).reachable()
+            .id(row_id)
+            .reachable()
             .map(|row| {
                 if line.problem {
                     row.min_h(px(AUTOMATION_ROW_HEIGHT)).py_1()

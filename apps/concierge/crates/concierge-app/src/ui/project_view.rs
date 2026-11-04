@@ -18,8 +18,8 @@ use concierge_core::{Name, ProjectId};
 use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString, Stateful,
-    Styled as _, Subscription, Window, actions, div, px,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
+    Stateful, Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{InputEvent, InputState};
@@ -28,12 +28,12 @@ use gpui_component::spinner::Spinner;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
-use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::model::projects::screen::ProjectTab;
 use crate::state::app::AppState;
 use crate::state::project::ProjectModel;
 use crate::ui::automation_view::{FORM_WIDTH, INSET};
 use crate::ui::connectors::{ConnectorList, Place};
+use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::ui::parts::muted;
 
 actions!(

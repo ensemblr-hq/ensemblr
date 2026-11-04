@@ -21,13 +21,13 @@ use super::super::choices::{Pick, picker};
 use super::super::parts::{group, note, section};
 use super::items::{ItemRow, NESTED_INDENT, item_row};
 use super::selection::{CHECKBOX_ROOM, selection_row, task_checkbox};
-use crate::ui::keyboard::Reach as _;
 use crate::model::previews::size;
 use crate::model::storage::{
     ProjectFilter, Shown, Sort, TASKS_LINE, hidden_line, offers_removal, project_label,
     remove_from_server_question, task_facts, title,
 };
 use crate::state::storage::StorageModel;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::{brand, brand_text, no_text_selection, now_ms};
 
@@ -189,7 +189,8 @@ fn task_summary(
     let toggled = model.downgrade();
     no_text_selection(
         h_flex()
-            .id(SharedString::from(format!("storage-task-{id}"))).reachable()
+            .id(SharedString::from(format!("storage-task-{id}")))
+            .reachable()
             .flex_1()
             .min_w_0()
             .gap_2p5()

@@ -20,11 +20,11 @@ use gpui_component::{
 };
 
 use super::confirm::confirm_delete;
-use crate::ui::keyboard::Reach as _;
 use crate::model::placement::MovedKind;
 use crate::model::skills::{NO_OWN, counted, location};
 use crate::state::skills::SkillsModel;
 use crate::ui::harness_mark::harness_mark;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::placement::open_move;
 use crate::ui::settings::parts::{group, note, note_with_code};
 
@@ -187,7 +187,8 @@ fn harness_header(
         .id(SharedString::from(format!(
             "harness-skills-{}",
             harness.word()
-        ))).reachable()
+        )))
+        .reachable()
         .gap_2()
         .px_3()
         .py_2p5()

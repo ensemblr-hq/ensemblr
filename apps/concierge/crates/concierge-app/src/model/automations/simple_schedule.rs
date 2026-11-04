@@ -68,7 +68,6 @@ impl SimpleSchedule {
             self
         }
     }
-
 }
 
 /// Cron's weekday field as days, Monday first: `*`, or numbers and ranges
@@ -148,10 +147,7 @@ mod tests {
     #[test]
     fn lists_and_ranges_round_trip() {
         let schedule = SimpleSchedule::parse("15 18 * * 1,3,5-6").unwrap();
-        assert_eq!(
-            schedule.days,
-            [true, false, true, false, true, true, false]
-        );
+        assert_eq!(schedule.days, [true, false, true, false, true, true, false]);
         assert_eq!(schedule.cron(), "15 18 * * 1,3,5-6");
         let weekend = SimpleSchedule::parse("0 10 * * 6,0").unwrap();
         assert_eq!(weekend.cron(), "0 10 * * 0,6");

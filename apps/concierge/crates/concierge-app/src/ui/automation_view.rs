@@ -139,7 +139,7 @@ impl AutomationView {
                 .line_number(false)
                 .soft_wrap(true)
                 .auto_close(false)
-                .placeholder("What should Claude do each time this runs?")
+                .placeholder("What should the agent do each time this runs?")
                 .default_value(draft.prompt.clone())
         });
         let schedule = cx.new(|cx| {

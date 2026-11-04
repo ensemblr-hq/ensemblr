@@ -225,7 +225,7 @@ pub(super) fn unmapped_refusal(unmapped: &[PathBuf]) -> Failure {
     Failure::new(
         FailureKind::UnmappedFolders,
         format!(
-            "This Machine hasn't mapped {}. Claude can't reach {}. Map {} to a place on this \
+            "This Machine hasn't mapped {}. The agent can't reach {}. Map {} to a place on this \
              Machine, or send the message without {}.",
             names.join(", "),
             if names.len() == 1 { "it" } else { "them" },

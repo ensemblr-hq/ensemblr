@@ -13,8 +13,8 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::QuestionCard;
-use crate::ui::keyboard::Reach as _;
 use crate::model::question::{Answers as _, Draft, QuestionForm, Step};
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{brand, no_answer};
 
 /// How wide the review's column of headers is, so the questions line up.
@@ -129,7 +129,8 @@ fn step(
     let theme = cx.theme();
     let (foreground, muted) = (theme.foreground, theme.muted_foreground);
     v_flex()
-        .id(("question-tab", index)).reachable()
+        .id(("question-tab", index))
+        .reachable()
         .gap_1()
         .pt(px(STEP_MARK + 4.))
         .cursor_pointer()

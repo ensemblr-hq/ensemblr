@@ -1,8 +1,8 @@
 //! The Storage pane's totals: everything added up, a bar split by kind of
 //! file, and a legend with each kind's size.
 
-use ensemblr_ui::parts::SmallText as _;
 use concierge_client::StorageTotals;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, Font, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, Styled as _,
     div, font, hsla, px, relative, rems,

@@ -26,7 +26,7 @@ pub(crate) const INTRO: &str = "Every MCP server Claude Code loads is a Connecto
      So is each of your Codex apps. An allowed Connector works at every Access level.";
 
 /// What the three settings do, under the defaults' title.
-pub(crate) const DEFAULTS_LINE: &str = "Allowed lets Claude use it under the Task's Approval \
+pub(crate) const DEFAULTS_LINE: &str = "Allowed lets the agent use it under the Task's Approval \
      mode. Ask first asks before every call, even in Auto. Off leaves it out. A Project, an \
      Automation or a Task can choose otherwise.";
 
@@ -66,14 +66,14 @@ pub(crate) const AUTOMATION_LINE: &str = "What each Run gets. Turn Other Connect
 
 /// What a Project's list says.
 pub(crate) const PROJECT_LINE: &str = "What every Task in this Project gets, unless the Task \
-     chooses otherwise. A Task's Claude picks a change up the next time it starts.";
+     chooses otherwise. Each Task picks a change up the next time its agent starts.";
 
 /// What each setting does, for its button's tooltip.
 pub(crate) const fn setting_hint(setting: ConnectorSetting) -> &'static str {
     match setting {
-        ConnectorSetting::Allowed => "Claude uses it, and the Task's Approval mode applies",
+        ConnectorSetting::Allowed => "The agent uses it, and the Task's Approval mode applies",
         ConnectorSetting::AskFirst => "Every call asks first, even in Auto",
-        ConnectorSetting::Off => "Claude doesn't get it",
+        ConnectorSetting::Off => "The agent doesn't get it",
     }
 }
 

@@ -10,7 +10,7 @@ Ensemblr and Concierge are sibling apps in one workspace (ADR 0102), and the use
 
 **Text on blurred chrome always reads.** Chrome that carries text is at least 0.88 opaque in light mode and 0.90 in dark mode. Secondary text is dark enough, or light enough, to keep 4.5:1 over any window behind it, from a black terminal to a white page. A test holds the floors.
 
-**One hue, one meaning.** Ensemblr has no brand colour on its chrome. Blue appears only when an agent is waiting for the user: an approval, a question, a plan to review, a pull request ready to merge, a password prompt. Red marks a failed turn and green a finished one. Diffs keep green and red, and code keeps its syntax colours. Links, text selection and the focus ring are ink.
+**One hue, one meaning.** (Superseded by ADR 0129: both apps share one component set, and the accent, amber in Concierge and blue in Ensemblr, covers the primary action, selection, focus ring and links.) Ensemblr has no brand colour on its chrome. Blue appears only when an agent is waiting for the user: an approval, a question, a plan to review, a pull request ready to merge, a password prompt. Red marks a failed turn and green a finished one. Diffs keep green and red, and code keeps its syntax colours. Links, text selection and the focus ring are ink.
 
 **State is a shape first.** Idle is a hollow ring, working is a dot with a turning arc, needs you is a diamond, failed is a triangle, finished is a check. A row shows one mark, its Workspace's most urgent. Appearance offers palettes for protanopia, deuteranopia and tritanopia that move the hues and keep the shapes.
 

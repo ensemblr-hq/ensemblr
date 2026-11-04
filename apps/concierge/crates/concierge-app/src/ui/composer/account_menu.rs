@@ -67,7 +67,7 @@ pub(crate) fn account_picker(
 }
 
 /// How wide the chip grows before its label is cut short.
-pub(crate) const CHIP_MAX_WIDTH: f32 = 220.;
+pub(crate) const CHIP_MAX_WIDTH: f32 = 300.;
 
 /// Every place, with `current` checked. Picking the checked one does
 /// nothing.

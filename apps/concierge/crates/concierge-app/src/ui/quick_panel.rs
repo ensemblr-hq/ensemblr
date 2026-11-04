@@ -11,7 +11,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FontWeight,
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
     canvas, div, px, size,
@@ -23,7 +23,6 @@ use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::ui::keyboard::Reach as _;
 use crate::model::composer::{grow_rows, position_of};
 use crate::model::harness::{ask_anything, next_harness};
 use crate::model::placement::next_account;
@@ -34,6 +33,7 @@ use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::composer::account_menu::{CHIP_MAX_WIDTH, account_icon};
 use crate::ui::harness_mark::harness_mark;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::keyboard::TabStops as _;
 use crate::ui::markdown;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
@@ -457,18 +457,17 @@ impl QuickPanel {
         let answer = state.answer();
         let thinking = state.phase() == Phase::Asking && state.error(cx).is_none();
         // The chat is made on the daemon's default Harness, so it names its
-        // agent once it exists.
-        let agent = state
-            .chat()
-            .map_or("Claude", |chat| chat.read(cx).harness().agent());
+        // agent once it exists; before that, the Harness the panel will ask.
+        let agent = state.harness(cx).map_or("The agent", Harness::agent);
         let content = v_flex()
             .relative()
             .gap_2()
             .child(Self::measure(Part::Answer, cx))
+            // What was asked is an echo; the answer under it leads.
             .children(state.question().map(|question| {
                 div()
                     .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(cx.theme().muted_foreground)
                     .child(question.to_owned())
             }))
             .when(!answer.text.is_empty(), |column| {
@@ -481,22 +480,23 @@ impl QuickPanel {
                         ),
                 )
             })
-            .when(thinking || answer.streaming, |column| {
+            // One line for how the work goes: the spinner while it does,
+            // then what it took.
+            .when(thinking || answer.streaming || answer.tools > 0, |column| {
+                let said = match answer.tools {
+                    0 if answer.text.is_empty() => Some(format!("{agent} is thinking…")),
+                    0 => None,
+                    1 => Some("Used 1 tool.".to_owned()),
+                    count => Some(format!("Used {count} tools.")),
+                };
                 column.child(
                     h_flex()
                         .gap_2()
-                        .child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
-                        .when(answer.text.is_empty(), |row| {
-                            row.child(muted(format!("{agent} is thinking…"), cx))
-                        }),
+                        .when(thinking || answer.streaming, |row| {
+                            row.child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
+                        })
+                        .children(said.map(|said| muted(said, cx))),
                 )
-            })
-            .when(answer.tools > 0, |column| {
-                let tools = match answer.tools {
-                    1 => "Used 1 tool.".to_owned(),
-                    count => format!("Used {count} tools."),
-                };
-                column.child(muted(tools, cx))
             })
             .children(answer.notice.clone().map(|notice| muted(notice, cx)))
             .when(answer.needs_permission, |column| {
@@ -584,7 +584,8 @@ fn problem_line(problem: String, cx: &App) -> impl IntoElement {
 fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
     let color = cx.theme().warning;
     h_flex()
-        .id("quick-setup").reachable()
+        .id("quick-setup")
+        .reachable()
         .gap_1p5()
         .text_small()
         .text_color(color)

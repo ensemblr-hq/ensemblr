@@ -23,7 +23,6 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 use super::confirm::confirm_delete;
 use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, placeholder, section};
-use crate::ui::keyboard::Reach as _;
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::{MovedKind, next_account};
 use crate::model::projects::{DELETION_NOTE, ProjectGroup, deletion_question};
@@ -33,6 +32,7 @@ use crate::ui::composer::account_menu::account_icon;
 use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{CONNECTORS_GLYPH, open_project_connectors};
 use crate::ui::folder_mode::READ_ONLY_GLYPH;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::brand;
 use crate::ui::placement::open_move;
 
@@ -316,7 +316,8 @@ impl MainWindow {
             let next = next_account(naming.account, &accounts.choices());
             let tooltip: SharedString = format!("Click for {}", accounts.name(next)).into();
             h_flex()
-                .id("new-project-account").reachable()
+                .id("new-project-account")
+                .reachable()
                 .gap_1p5()
                 .px_2()
                 .pb_1()
@@ -513,7 +514,8 @@ impl MainWindow {
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         div()
-            .id((row_id.clone(), "fold")).reachable()
+            .id((row_id.clone(), "fold"))
+            .reachable()
             .flex_none()
             .tooltip(move |window, cx| {
                 Tooltip::new(if collapsed {

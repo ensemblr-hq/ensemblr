@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use gpui::assets::IconName as Lucide;
 use gpui::{
-    AnyElement, App, ClipboardItem, Entity, Global, IntoElement,
-    MouseButton, ParentElement, StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, ClipboardItem, Entity, Global, IntoElement, MouseButton, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div,
 };
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName};

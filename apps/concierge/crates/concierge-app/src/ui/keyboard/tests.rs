@@ -61,10 +61,7 @@ fn draw(cx: &mut VisualTestContext) {
 }
 
 /// The Main window on a Task, with Settings open when `settings`.
-fn main_window(
-    settings: bool,
-    cx: &mut TestAppContext,
-) -> (&mut VisualTestContext, Runtime) {
+fn main_window(settings: bool, cx: &mut TestAppContext) -> (&mut VisualTestContext, Runtime) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
     cx.update(|cx| shortcuts::start(None, key_binding, cx));
@@ -153,10 +150,17 @@ fn walks_both_ways(cx: &mut VisualTestContext, least: usize) {
         .map(|stop| forward.iter().position(|other| other == stop).unwrap())
         .collect();
     for (at, stop) in forward.iter().enumerate() {
-        assert!(!forward[at + 1..].contains(stop), "Tab visited a control twice: {order:?}");
+        assert!(
+            !forward[at + 1..].contains(stop),
+            "Tab visited a control twice: {order:?}"
+        );
     }
     let backward = walk("shift-tab", cx);
-    assert_eq!(forward.len(), backward.len(), "Shift+Tab visits another number of controls");
+    assert_eq!(
+        forward.len(),
+        backward.len(),
+        "Shift+Tab visits another number of controls"
+    );
     assert!(
         forward.iter().all(|stop| backward.contains(stop)),
         "Shift+Tab visits other controls"
@@ -187,7 +191,9 @@ fn tab_and_shift_tab_reach_every_control_in_the_quick_panel(cx: &mut TestAppCont
     let chat = chat(&app, false, cx);
     panel.update(cx, |panel, cx| {
         let state = panel.state().clone();
-        state.update(cx, |state, cx| state.show("Make me a report", chat.clone(), cx));
+        state.update(cx, |state, cx| {
+            state.show("Make me a report", chat.clone(), cx);
+        });
     });
     draw(cx);
     walks_both_ways(cx, 2);
@@ -227,15 +233,17 @@ const CONTROLS: [&str; 9] = [
     "DropdownButton",
     "Toggle",
 ];
-const UNDER_THE_FLOOR: [&str; 4] = [
-    ".xsmall()",
-    ".small()",
-    "Size::XSmall",
-    "Size::Small",
-];
+const UNDER_THE_FLOOR: [&str; 4] = [".xsmall()", ".small()", "Size::XSmall", "Size::Small"];
 /// What else takes those sizes: the nearest of these before a size means
 /// the size is the icon's, the tag's or the spinner's, not a control's.
-const NOT_CONTROLS: [&str; 6] = ["Icon::new", "Tag::", "Spinner", "harness_mark", ".icon(", "Kbd"];
+const NOT_CONTROLS: [&str; 6] = [
+    "Icon::new",
+    "Tag::",
+    "Spinner",
+    "harness_mark",
+    ".icon(",
+    "Kbd",
+];
 
 /// Every place in `source` where a control is set under the floor.
 fn small_controls(source: &str) -> Vec<usize> {
@@ -261,9 +269,7 @@ fn sources(dir: &Path, into: &mut Vec<std::path::PathBuf>) {
             if !path.ends_with("snapshots") && !path.ends_with("tests") {
                 sources(&path, into);
             }
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && !path.ends_with("tests.rs")
-        {
+        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("tests.rs") {
             into.push(path);
         }
     }
@@ -281,5 +287,9 @@ fn no_control_is_set_under_the_28_px_floor() {
             misses.push(format!("{}:{line}", file.display()));
         }
     }
-    assert!(misses.is_empty(), "controls under 28 px:\n{}", misses.join("\n"));
+    assert!(
+        misses.is_empty(),
+        "controls under 28 px:\n{}",
+        misses.join("\n")
+    );
 }
