@@ -220,7 +220,7 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> AnyElement {
                 .as_deref()
                 .map(|location| note_with_code(location, cx)),
         )
-        .child(v_flex().gap_1().children(listed))
+        .child(v_flex().gap_2().children(listed))
         .into_any_element()
 }
 

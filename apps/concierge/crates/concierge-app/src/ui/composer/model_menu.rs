@@ -12,7 +12,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName};
 
 use crate::model::composer::{
     is_current_model, model_choice, offered_levels, picker_label, shown_level, shown_name,
@@ -60,7 +60,6 @@ pub(crate) fn model_picker(
     let empty = models.is_empty();
     let state = state.clone();
     Button::new("model")
-        .small()
         .ghost()
         .when(mark, |button| button.icon(harness_mark(task.harness())))
         .label(picker_label(models, current, level))

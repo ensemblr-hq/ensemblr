@@ -507,7 +507,6 @@ impl Composer {
                     .gap_y_0p5()
                     .child(
                         Button::new("attach-files")
-                            .small()
                             .ghost()
                             .icon(gpui::assets::IconName::Paperclip)
                             .tooltip("Attach files")
@@ -549,7 +548,6 @@ impl Composer {
                     .when(working, |row| {
                         row.child(
                             Button::new("stop")
-                                .small()
                                 .outline()
                                 .icon(IconName::Square)
                                 .label("Stop")
@@ -560,7 +558,6 @@ impl Composer {
                     })
                     .child(
                         Button::new("send")
-                            .small()
                             .primary()
                             .icon(IconName::ArrowUp)
                             .label("Send")

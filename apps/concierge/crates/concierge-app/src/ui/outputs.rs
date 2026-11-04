@@ -70,7 +70,6 @@ pub(crate) fn outputs_toggle(
         "Hide Outputs"
     };
     Button::new("toggle-outputs")
-        .small()
         .ghost()
         .icon(OUTPUTS_GLYPH)
         .map(

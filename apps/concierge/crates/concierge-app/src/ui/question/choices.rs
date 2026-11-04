@@ -249,15 +249,17 @@ fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Statefu
         .px_3()
         .py_2()
         .rounded_lg()
-        .border_1()
+        // Two pixels on every row, so the keyboard's heavier edge moves
+        // nothing.
+        .border_2()
         .cursor_pointer()
         // A tinted fill marks what is picked; a strong accent edge marks
         // where the keyboard is, so the two never read as one.
         .map(|row| {
             let edge = if choice.lit() {
-                brand().opacity(0.8)
+                brand()
             } else if choice.picked {
-                brand().opacity(0.3)
+                brand().opacity(0.25)
             } else {
                 gpui::transparent_black()
             };

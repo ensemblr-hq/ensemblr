@@ -35,7 +35,6 @@ pub(crate) fn publish_button(
     cx: &App,
 ) -> AnyElement {
     let glyph = Button::new("task-publish-button")
-        .small()
         .ghost()
         .icon(Lucide::Globe);
     let count = badge(model.read(cx).published_copies());

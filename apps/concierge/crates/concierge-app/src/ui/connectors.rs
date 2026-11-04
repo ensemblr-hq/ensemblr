@@ -168,7 +168,9 @@ pub(crate) fn warning_line(text: &'static str, cx: &App) -> AnyElement {
         .items_start()
         .gap_1p5()
         .text_small()
-        .text_color(cx.theme().muted_foreground)
+        // What a Connector can do to the user's files reads in the body's
+        // ink, above the muted technical lines around it.
+        .text_color(cx.theme().foreground)
         .child(
             div().pt_px().child(
                 Icon::new(IconName::TriangleAlert)

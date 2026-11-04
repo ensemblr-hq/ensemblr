@@ -9,7 +9,7 @@ use gpui::assets::IconName as Lucide;
 use gpui::{Anchor, App, Context, Entity, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _};
+use gpui_component::{ActiveTheme as _, Icon};
 
 use crate::model::approval::is_warning;
 use crate::ui::never_ask::confirm_never_ask;
@@ -55,7 +55,7 @@ pub(super) fn reach_picker(
 ) -> impl IntoElement {
     let model = model.clone();
     let label = reach_label(info.access, info.approval_mode, &info.grants);
-    let button = Button::new("task-reach").small();
+    let button = Button::new("task-reach");
     let button = if is_warning(info.approval_mode) {
         button.custom(warning_variant(cx))
     } else {

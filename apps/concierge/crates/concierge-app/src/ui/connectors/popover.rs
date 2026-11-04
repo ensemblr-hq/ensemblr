@@ -51,7 +51,6 @@ pub(crate) fn connectors_popover(
             .on_open_change(on_open_change)
             .trigger(
                 Button::new("task-connectors-button")
-                    .small()
                     .ghost()
                     .icon(CONNECTORS_GLYPH)
                     .label(count.to_string())

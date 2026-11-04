@@ -67,7 +67,6 @@ pub(super) fn microphone(
     };
     let dictation = dictation.clone();
     let button = Button::new("dictate")
-        .small()
         .icon(IconName::Mic)
         .tooltip(tooltip)
         .disabled(!ours)

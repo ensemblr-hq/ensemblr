@@ -33,7 +33,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
     InteractiveElement, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _,
-    Styled, StyledText, Subscription, Task, Window, actions, div, px,
+    Styled, StyledText, Subscription, Task, Window, actions, div, linear_color_stop,
+    linear_gradient, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -96,6 +97,9 @@ const SEARCH_LIMIT: u32 = 50;
 
 /// The height of the sidebar's foot.
 const FOOTER_HEIGHT: f32 = 40.;
+
+/// How tall the fade is where the sidebar's list meets its footer.
+const SIDEBAR_FADE: f32 = 20.;
 
 /// The sidebar's width.
 pub(crate) const SIDEBAR_WIDTH: f32 = 252.;
@@ -480,10 +484,12 @@ impl MainWindow {
         let connected = *app.connection() == Connection::Ready;
         let held_back = app.new_work_held_back();
         // No background of its own: the sidebar is the frame's chrome.
+        let chrome = window_frame::see_through(cx.theme().sidebar, cx);
         no_text_selection(v_flex())
             .w(px(SIDEBAR_WIDTH))
             .h_full()
             .flex_none()
+            .relative()
             .child(
                 v_flex()
                     .gap_2()
@@ -541,6 +547,21 @@ impl MainWindow {
                     }),
             )
             .child(sidebar_footer(app.connection(), app.settings_open(), cx))
+            // The list fades into the footer, so a row running under it
+            // reads as more to scroll to rather than cut off.
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(FOOTER_HEIGHT))
+                    .h(px(SIDEBAR_FADE))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(chrome.opacity(0.), 0.),
+                        linear_color_stop(chrome, 1.),
+                    )),
+            )
     }
 
     /// The pinned Tasks, the Projects with theirs, the Tasks that stand

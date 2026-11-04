@@ -52,7 +52,6 @@ pub(crate) fn collaborators_button(
 ) -> AnyElement {
     let sharing = model.read(cx).sharing().clone();
     let glyph = Button::new("task-collaborators-button")
-        .small()
         .ghost()
         .icon(Lucide::User);
     if info.project.is_some() {

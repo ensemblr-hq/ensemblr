@@ -56,6 +56,7 @@ pub(super) fn permission_card(
     };
     let lasting = prompt.why == AskReason::PermanentDelete;
     let routine = prompt.why == AskReason::ApprovalMode;
+    let toggle = details_toggle(&prompt.request, details);
     // Its edge in the accent: the Task needs the user here.
     attention_card(cx)
         .border_color(brand().opacity(NEEDS_YOU_EDGE))
@@ -107,7 +108,7 @@ pub(super) fn permission_card(
             )
         })
         .children(why.trigger.clone().map(|trigger| quoted(&trigger, cx)))
-        .child(decision(model, prompt, &why, answering, held_back))
+        .child(decision(model, prompt, &why, (answering, held_back), toggle))
         .children(prompt.reason.clone().map(|reason| {
             div()
                 .text_sm()
@@ -126,7 +127,6 @@ pub(super) fn permission_card(
                     HELD_BACK.trim_end_matches('.')
                 )))
         }))
-        .child(details_toggle(&prompt.request, details))
         .when(details.open, |card| {
             card.child(
                 div()
@@ -169,21 +169,22 @@ fn details_toggle(request: &str, details: &Details) -> AnyElement {
         .into_any_element()
 }
 
-/// Every answer in one row, under what the user decides on: the lasting
-/// one on the left, Deny and Allow on the right. They wrap, still on the
+/// Every answer in one row, under what the user decides on: Details and
+/// the lasting one on the left, Deny and Allow on the right. They wrap, still on the
 /// right, in a card too narrow for one row.
 fn decision(
     model: &Entity<TaskModel>,
     prompt: &PermissionPrompt,
     why: &PromptWhy,
-    answering: bool,
-    held_back: bool,
+    (answering, held_back): (bool, bool),
+    details: AnyElement,
 ) -> AnyElement {
     h_flex()
         .debug_selector(|| "permission-decision".to_owned())
         .flex_wrap()
         .justify_end()
         .gap_2()
+        .child(details)
         .children(allow_for_task(model, prompt, why, answering, held_back))
         .child(div().flex_grow_1())
         .child(answers(model, prompt, why, answering, held_back))

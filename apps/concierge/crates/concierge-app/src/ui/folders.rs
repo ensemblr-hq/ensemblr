@@ -46,7 +46,6 @@ pub(crate) fn attach_button(
     let held_back = model.read(cx).held_back(cx);
     let model = model.clone();
     let button = Button::new("attach-folder")
-        .small()
         .ghost()
         .icon(Lucide::FolderPlus)
         .when(labelled, |button| button.label("Add Folder"))
@@ -81,7 +80,6 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
     let places = task_places(info.project.is_some(), &project_folders, &own);
     let opener = app.clone();
     let button = Button::new("open-scratch")
-        .small()
         .ghost()
         .icon(IconName::FolderOpen)
         .tooltip(OPEN_SCRATCH)
@@ -94,7 +92,6 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
         button.into_any_element()
     } else {
         DropdownButton::new("task-places")
-            .small()
             .ghost()
             .button(button)
             .dropdown_menu(move |menu, _, _| places_menu(menu, task, &places, &app))
