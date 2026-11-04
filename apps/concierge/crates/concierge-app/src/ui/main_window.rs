@@ -549,8 +549,10 @@ impl MainWindow {
             )
             .child(sidebar_footer(app.connection(), app.settings_open(), cx))
             // The list fades into the footer, so a row running under it
-            // reads as more to scroll to rather than cut off.
-            .child(
+            // reads as more to scroll to rather than cut off. Over a blur
+            // the chrome is see-through, and a fade into it would lay a
+            // second, darker tint over the sidebar's own.
+            .when(chrome.a >= 1., |sidebar| sidebar.child(
                 div()
                     .absolute()
                     .left_0()
@@ -562,7 +564,7 @@ impl MainWindow {
                         linear_color_stop(chrome.opacity(0.), 0.),
                         linear_color_stop(chrome, 1.),
                     )),
-            )
+            ))
     }
 
     /// The pinned Tasks, the Projects with theirs, the Tasks that stand
@@ -743,7 +745,7 @@ fn section(
         .gap_0p5()
         .child(
             h_flex()
-                .h(px(24.))
+                .h(px(ensemblr_ui::parts::DENSE_CONTROL))
                 .pl_2()
                 .pr_0p5()
                 .justify_between()

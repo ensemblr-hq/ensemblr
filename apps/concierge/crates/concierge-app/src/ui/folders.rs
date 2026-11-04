@@ -32,6 +32,13 @@ use crate::ui::parts::{brand, file_name};
 /// A chip's height.
 const CHIP_HEIGHT: f32 = 28.;
 
+/// The widest a Folder's chip grows in the Task's header.
+const CHIP_MAX_WIDTH: f32 = 240.;
+
+/// The chips sit in the Task's header, where a missing Folder's note and
+/// its Map… button would crowd out the header's buttons.
+const HEADER_CHIPS: bool = true;
+
 /// The height of the rule between the button that opens the Task's places
 /// and the one that attaches a Folder.
 const RULE_HEIGHT: f32 = 16.;
@@ -83,6 +90,7 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
     let button = Button::new("open-scratch")
         .ghost()
         .icon(IconName::FolderOpen)
+        .label("Open")
         .tooltip(OPEN_SCRATCH)
         .on_click(move |_, window, cx| {
             opener.update(cx, |app, cx| {
@@ -295,7 +303,7 @@ impl Chip<'_> {
         h_flex()
             .id(id)
             .h(px(CHIP_HEIGHT))
-            .max_w_full()
+            .max_w(px(CHIP_MAX_WIDTH))
             .gap_1p5()
             .pl(px(2.))
             .pr(px(if removable || missing.is_some() || forgettable {
@@ -316,10 +324,12 @@ impl Chip<'_> {
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .child(self.mode_button(mode_id, removable && missing.is_none(), model, cx))
             .child(div().min_w_0().truncate().child(file_name(shown)))
-            .children(missing.map(|note| warning_note(note, cx)))
+            // The header's chip names the Folder; the warning above the
+            // composer says what is wrong and offers Map….
+            .children(missing.filter(|_| !HEADER_CHIPS).map(|note| warning_note(note, cx)))
             .children(
                 self.place
-                    .is_some_and(|place| place.here.is_none())
+                    .is_some_and(|place| !HEADER_CHIPS && place.here.is_none())
                     .then(|| {
                         Button::new((map, self.index))
                             .ghost()

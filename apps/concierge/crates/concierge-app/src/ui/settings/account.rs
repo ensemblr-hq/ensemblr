@@ -453,9 +453,12 @@ impl AccountPane {
             )
         });
         let lines = sync_lines(account, now_ms());
+        // A wrong Recovery key says why under its field, which tells the rest.
+        let key_refused = self.model.read(cx).key_failure(id).is_some();
         let problems: Vec<AnyElement> = account
             .problem
             .iter()
+            .filter(|_| !key_refused)
             .chain(lines.problem.iter())
             .map(|problem| {
                 alert(
@@ -633,11 +636,13 @@ impl Render for AccountPane {
             .collect();
         // A card signed out elsewhere says so where its buttons are, so the
         // notice that announced it would say it twice.
+        // So does a locked one, beside its Recovery key field.
+        let model = self.model.read(cx);
         let notice = status.notice.filter(|_| {
-            !status
-                .accounts
-                .iter()
-                .any(|account| account.signed_out_elsewhere)
+            !status.accounts.iter().any(|account| {
+                account.signed_out_elsewhere
+                    || model.key_of(account.account).is_some_and(|key| key.locked)
+            })
         });
         v_flex()
             .w_full()

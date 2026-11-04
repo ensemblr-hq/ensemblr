@@ -290,7 +290,9 @@ impl MainWindow {
         section(
             "Projects",
             Some(
-                Button::new("new-project")
+                // One per Account group: its own id, so each keeps its own
+                // focus and only the one the keyboard is on wears the ring.
+                Button::new(SharedString::from(format!("new-project-{account:?}")))
                     .ghost()
                     .dense()
                     .icon(IconName::Plus)

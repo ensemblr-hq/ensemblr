@@ -509,7 +509,7 @@ impl QuickPanel {
                         .child(div().flex_1().text_sm().child(format!(
                             "{agent} needs permission to go on. Answer it in the Main window."
                         )))
-                        .child(pop_out_button("quick-pop-out-permission", cx)),
+                        .child(pop_out_button("quick-pop-out-permission", "Review permission", cx)),
                 )
             })
             .children(state.error(cx).map(|error| {
@@ -630,7 +630,7 @@ impl Render for QuickPanel {
                     .child(Textarea::new(&self.composer).appearance(false)),
             )
             .when(has_chat, |row| {
-                row.child(pop_out_button("quick-pop-out", cx))
+                row.child(pop_out_button("quick-pop-out", "Pop out", cx))
             })
             .children(harness_picker)
             .children(account_picker);
@@ -695,12 +695,16 @@ impl Render for QuickPanel {
     }
 }
 
-fn pop_out_button(id: &'static str, cx: &Context<'_, QuickPanel>) -> impl IntoElement {
+fn pop_out_button(
+    id: &'static str,
+    label: &'static str,
+    cx: &Context<'_, QuickPanel>,
+) -> impl IntoElement {
     Button::new(id)
         .dense()
         .outline()
         .icon(IconName::ExternalLink)
-        .label("Pop out")
+        .label(label)
         .on_click(cx.listener(|this, _, _, cx| this.pop_out(cx)))
 }
 

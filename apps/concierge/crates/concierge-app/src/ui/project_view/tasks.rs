@@ -19,7 +19,7 @@ use crate::model::projects::screen::{archived_count, project_tasks};
 use crate::model::tasks;
 use crate::ui::main_window::status_mark;
 use crate::ui::parts::{muted, now_ms};
-use crate::ui::settings::parts::section;
+use crate::ui::settings::parts::{group, section};
 
 /// How tall a Task's row is.
 const ROW_HEIGHT: f32 = 40.;
@@ -35,17 +35,36 @@ impl ProjectView {
         let archived = archived_count(app.tasks(), project);
         let shown = project_tasks(app.tasks(), project, show_archived);
         let now = now_ms();
+        let count = shown.len();
         let list = if shown.is_empty() {
             muted("No Tasks in this Project yet. New Task starts one.", cx).into_any_element()
         } else {
-            v_flex()
-                .gap_0p5()
-                .children(shown.into_iter().map(|task| self.task_row(task, now, cx)))
-                .into_any_element()
+            // In the bordered group Settings and the Automation editor use,
+            // so the list keeps one left edge with the heading above it.
+            group(
+                shown
+                    .into_iter()
+                    .map(|task| self.task_row(task, now, cx))
+                    .collect(),
+                cx,
+            )
+            .into_any_element()
         };
+        // How many show, and the switch for the archived ones, on one line
+        // along the list's edges.
+        let summary = h_flex()
+            .justify_between()
+            .child(muted(
+                match count {
+                    1 => "1 Task".to_owned(),
+                    count => format!("{count} Tasks"),
+                },
+                cx,
+            ))
+            .children((archived > 0).then(|| self.archived_switch(show_archived, archived)));
         let body = v_flex()
             .gap_2()
-            .children((archived > 0).then(|| self.archived_switch(show_archived, archived)))
+            .when(count > 0, |body| body.child(summary))
             .child(list);
         section(
             "Tasks",
@@ -59,7 +78,7 @@ impl ProjectView {
     /// The switch that lists the `count` archived Tasks too.
     fn archived_switch(&self, shown: bool, count: usize) -> impl IntoElement {
         let model = self.model.clone();
-        h_flex().justify_end().child(
+        h_flex().child(
             Switch::new("project-show-archived")
                 .label(format!("Show archived ({count})"))
                 .checked(shown)
@@ -81,8 +100,7 @@ impl ProjectView {
             .id(SharedString::from(format!("project-task-{}", task.id)))
             .h(px(ROW_HEIGHT))
             .gap_3()
-            .px_2()
-            .rounded_md()
+            .px_3()
             .child(
                 h_flex()
                     .w(px(MARK_WIDTH))

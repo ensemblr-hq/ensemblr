@@ -3,10 +3,11 @@
 //! Auto. The card opens with why Concierge asks and quotes what made it ask
 //! (ADR 0084). The history keeps each prompt as one line, once it ended.
 
-use concierge_client::{PermissionAnswer, PermissionPrompt};
+use concierge_client::{PermissionAnswer, PermissionPrompt, Resolution};
 use concierge_core::AskReason;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -296,28 +297,57 @@ fn quoted(trigger: &str, cx: &App) -> AnyElement {
 /// A prompt that ended, as one quiet line in the history: a shield, why it
 /// asked, what it quoted and how it ended.
 pub(super) fn permission_line(item: usize, line: &PermissionLine, cx: &App) -> AnyElement {
+    // The outcome sits in one place with a mark of its own; what an
+    // "Allowed for the rest of this Task" covers goes under the command.
+    let (shape, tone, word) = match line.resolution {
+        Resolution::Allowed | Resolution::AllowedForTask => {
+            (Shape::Check, Tone::Finished, "Allowed")
+        }
+        Resolution::Denied => (Shape::Triangle, Tone::Failed, "Denied"),
+        Resolution::Withdrawn => (Shape::Ring, Tone::Idle, "Withdrawn"),
+    };
+    let lasting = (line.resolution == Resolution::AllowedForTask).then(|| line.outcome.clone());
     h_flex()
         .debug_selector(move || format!("permission-line-{item}"))
-        .flex_wrap()
-        .items_center()
-        .gap_x_1p5()
+        .items_start()
+        .gap_2()
         .px_2p5()
         .text_small()
         .text_color(cx.theme().muted_foreground)
-        .child(Icon::new(Lucide::Shield).size(px(12.)).flex_none())
-        .child(line.sentence.clone())
-        .when_some(line.trigger.clone(), |row, trigger| {
-            row.child(
-                div()
-                    .min_w_0()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .child(trigger),
-            )
-        })
         .child(
             div()
-                .font_weight(FontWeight::MEDIUM)
-                .child(line.outcome.clone()),
+                .pt(px(2.))
+                .flex_none()
+                .child(Icon::new(Lucide::Shield).size(px(12.))),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(line.sentence.clone())
+                .when_some(line.trigger.clone(), |column, trigger| {
+                    column.child(
+                        div()
+                            .truncate()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_color(cx.theme().secondary_foreground)
+                            .child(trigger),
+                    )
+                })
+                .children(lasting),
+        )
+        .child(
+            h_flex()
+                .flex_none()
+                .gap_1p5()
+                .child(marks::mark(shape, tone, cx))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(cx.theme().foreground)
+                        .child(word),
+                ),
         )
         .into_any_element()
 }

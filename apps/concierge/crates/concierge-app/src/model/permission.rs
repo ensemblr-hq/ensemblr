@@ -49,6 +49,8 @@ pub(crate) struct PermissionLine {
     pub(crate) trigger: Option<String>,
     /// How it ended: "Allowed", "Denied" and so on.
     pub(crate) outcome: String,
+    /// How it ended, for its mark.
+    pub(crate) resolution: Resolution,
 }
 
 impl PermissionLine {
@@ -71,6 +73,7 @@ impl PermissionLine {
             sentence: why.to_string(),
             trigger: trigger.and_then(cut),
             outcome,
+            resolution,
         }
     }
 }

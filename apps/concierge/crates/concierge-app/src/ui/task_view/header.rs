@@ -5,6 +5,7 @@
 
 use concierge_client::TaskInfo;
 use ensemblr_ui::parts::SmallText as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled, div, px,
@@ -104,6 +105,9 @@ impl TaskView {
                 h_flex()
                     .id("task-controls")
                     .debug_selector(|| "task-controls".to_owned())
+                    // A wide pane gives the Folders way first; a narrow one
+                    // lets the buttons scroll too.
+                    .when(!self.fold.folded, Styled::flex_shrink_0)
                     .min_w_0()
                     .h_full()
                     .overflow_x_scroll()
@@ -118,13 +122,7 @@ impl TaskView {
                             .child(attach_button(&self.model, !self.fold.folded, cx))
                             // The Task's places on one side, what it may do
                             // on the other.
-                            .child(
-                                div()
-                                    .w(px(1.))
-                                    .h(px(16.))
-                                    .mx_1()
-                                    .bg(cx.theme().border),
-                            )
+                            .child(rule(cx))
                             .children(info.map(|info| {
                                 reach_picker(
                                     &self.model,
@@ -136,6 +134,8 @@ impl TaskView {
                                     cx,
                                 )
                             }))
+                            // What it may do, then who else is in it.
+                            .child(rule(cx))
                             .children(self.connectors_button(cx))
                             .children(
                                 info.map(|info| self.collaborators_button(info, dialog_up, cx)),
@@ -289,4 +289,9 @@ fn waiting_strip(line: String, cx: &App) -> impl IntoElement {
         .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(line)
+}
+
+/// A short upright rule between the header's groups of buttons.
+fn rule(cx: &App) -> impl IntoElement {
+    div().w(px(1.)).h(px(16.)).mx_1().bg(cx.theme().border)
 }

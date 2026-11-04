@@ -75,7 +75,8 @@ pub trait TabStops: InteractiveElement + Sized {
 impl<T: InteractiveElement> TabStops for T {}
 
 /// A clickable row or tile that the keyboard reaches too: a tab stop, clicked
-/// by Enter or Space, ringed while the keyboard is on it. A press of the
+/// by Enter or Space, ringed while the keyboard is on it, a button to a
+/// screen reader. A press of the
 /// pointer leaves the keyboard where it was, so clicking a row doesn't take
 /// it from the composer.
 #[derive(IntoElement)]
@@ -134,6 +135,8 @@ impl RenderOnce for Reachable {
             .clone();
         let ringed = focus.is_focused(window) && window.last_input_was_keyboard();
         element
+            // A screen reader announces it as what it is, not the window.
+            .role(gpui::Role::Button)
             .track_focus(&focus.clone().tab_stop(true))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .when(ringed, |element| element.child(ring(corners, cx)))
@@ -156,3 +159,62 @@ fn ring(corners: gpui::CornersRefinement<gpui::AbsoluteLength>, cx: &App) -> Div
 
 /// The ring's name for tests and snapshots.
 pub const RING: &str = "keyboard-ring";
+
+#[cfg(test)]
+mod tests {
+    use gpui::{
+        AppContext as _, Context, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
+        ParentElement as _, Render, Styled as _, TestAppContext, Window, div, point, px,
+    };
+    use gpui_component::menu::{ContextMenuExt as _, PopupMenuItem};
+
+    use super::Reach as _;
+
+    /// A row with a right-click menu, made reachable when `reach`.
+    struct Row {
+        reach: bool,
+    }
+
+    impl Render for Row {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            let row = div().id("row").size(px(120.));
+            let menu =
+                |menu: gpui_component::menu::PopupMenu, _: &mut Window, _: &mut Context<'_, _>| {
+                    menu.item(PopupMenuItem::new("Rename"))
+                        .item(PopupMenuItem::new("Delete"))
+                };
+            let row = if self.reach {
+                row.reachable().context_menu(menu).into_any_element()
+            } else {
+                row.context_menu(menu).into_any_element()
+            };
+            div().size_full().child(row)
+        }
+    }
+
+    fn right_click(reach: bool, cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let row = cx.new(|_| Row { reach });
+            gpui::base::Root::new(row, window, cx)
+        });
+        cx.run_until_parked();
+        let at = point(px(10.), px(10.));
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+    }
+
+    #[gpui::test]
+    fn a_plain_rows_menu_opens(cx: &mut TestAppContext) {
+        right_click(false, cx);
+    }
+
+    #[gpui::test]
+    fn a_reachable_rows_menu_opens(cx: &mut TestAppContext) {
+        right_click(true, cx);
+    }
+}
