@@ -112,6 +112,14 @@ impl QuestionCard {
         true
     }
 
+    /// Arms a decline as the first Esc does, with no timer to disarm it,
+    /// for the snapshot scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn arm_decline(&mut self, cx: &mut Context<'_, Self>) {
+        self.armed = Some(gpui::Task::ready(()));
+        cx.notify();
+    }
+
     /// Esc on the card. In the Main window the first one arms a decline and
     /// a second one while it is armed declines; returns whether it was
     /// taken. The Quick panel closes on Esc before the card sees it.

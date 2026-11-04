@@ -133,7 +133,7 @@ fn account_heading(
         .cursor_pointer()
         .hover(|row| row.bg(cx.theme().sidebar_accent.opacity(0.6)))
         .text_sm()
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().sidebar_foreground)
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .child(

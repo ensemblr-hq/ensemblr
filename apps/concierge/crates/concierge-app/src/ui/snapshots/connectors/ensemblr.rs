@@ -399,7 +399,7 @@ fn fill(scene: Scene, main: &Entity<MainWindow>, now: u64, cx: &mut App) {
             let model = settings.read(cx).connectors_model().cloned().unwrap();
             model.update(cx, |model, cx| {
                 model.loaded_report(settings_report(scene), cx);
-                if matches!(scene, Scene::Allowed | Scene::Picker) {
+                if scene == Scene::Picker {
                     model.toggle(ENSEMBLR_CONNECTOR, cx);
                 }
             });

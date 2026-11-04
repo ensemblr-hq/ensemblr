@@ -34,6 +34,9 @@ const CHIP_HEIGHT: f32 = 28.;
 
 /// The widest a Folder's chip grows in the Task's header.
 const CHIP_MAX_WIDTH: f32 = 240.;
+/// The least a chip shrinks to in a narrow row: its buttons and a few
+/// letters, so it truncates inside its own rounded edge.
+const CHIP_MIN_WIDTH: f32 = 96.;
 
 /// The chips sit in the Task's header, where a missing Folder's note and
 /// its Map… button would crowd out the header's buttons.
@@ -304,6 +307,8 @@ impl Chip<'_> {
             .id(id)
             .h(px(CHIP_HEIGHT))
             .max_w(px(CHIP_MAX_WIDTH))
+            .min_w(px(CHIP_MIN_WIDTH))
+            .flex_shrink(1.)
             .gap_1p5()
             .pl(px(2.))
             .pr(px(if removable || missing.is_some() || forgettable {

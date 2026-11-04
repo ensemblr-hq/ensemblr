@@ -21,17 +21,17 @@ pub(crate) const SETTINGS: [ConnectorSetting; 3] = [
 ];
 
 /// The line at the top of Settings' section.
-pub(crate) const INTRO: &str = "Every MCP server Claude Code loads is a Connector: claude.ai's \
-     connectors, your own servers and your plugins', a Project's `.mcp.json`, and Computer use. \
-     So is each of your Codex apps. An allowed Connector works at every Access level.";
+pub(crate) const INTRO: &str = "Connectors give Tasks their tools: claude.ai's connectors, your \
+     own servers and plugins, a Project's `.mcp.json`, Computer use and your Codex apps. An \
+     allowed Connector works at every Access level.";
 
 /// What the three settings do, under the defaults' title.
 pub(crate) const DEFAULTS_LINE: &str = "What every Task gets, unless its Project, its \
      Automation or the Task itself chooses otherwise.";
 
 /// What shows before any `claude` has reported its servers.
-pub(crate) const EMPTY: &str = "Concierge lists the MCP servers Claude Code loads once a Task \
-     has started, and the apps of your Codex account once Codex reports them.";
+pub(crate) const EMPTY: &str = "Your Connectors show here once a Task has started and its agent \
+     has listed them.";
 
 /// What a Program on this computer that isn't Off says.
 pub(crate) const PROGRAM_WARNING: &str = "Runs on this computer with your permissions. Tasks at \

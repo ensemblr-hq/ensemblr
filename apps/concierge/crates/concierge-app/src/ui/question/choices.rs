@@ -251,13 +251,11 @@ fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Statefu
         // nothing.
         .border_2()
         .cursor_pointer()
-        // A tinted fill marks what is picked; a strong accent edge marks
-        // where the keyboard is, so the two never read as one.
+        // A tinted fill alone marks what is picked; an accent edge alone
+        // marks where the keyboard is, so the two never read as one.
         .map(|row| {
             let edge = if choice.lit() {
                 brand(cx)
-            } else if choice.picked {
-                brand(cx).opacity(0.25)
             } else {
                 gpui::transparent_black()
             };

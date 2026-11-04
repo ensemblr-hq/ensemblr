@@ -46,6 +46,11 @@ pub(crate) fn account_picker(
         return None;
     }
     let current = info.account;
+    let tooltip = format!(
+        "{}\n{}\n{CHIP_TOOLTIP}",
+        accounts.name(current),
+        accounts.detail(current)
+    );
     let state = state.clone();
     let choose: Choose = Rc::new(move |account, cx| {
         state.update(cx, |state, cx| state.set_account(account, cx));
@@ -56,18 +61,19 @@ pub(crate) fn account_picker(
             .ghost()
             .icon(account_icon(current))
             .label(accounts.name(current))
-            // A long address stops short of pushing Send off the row.
+            // A long address stops short of the model picker; the tooltip and
+            // the menu name it in full.
             .max_w(px(CHIP_MAX_WIDTH))
             .dropdown_caret(true)
             .loading(task.is_changing_account())
             .disabled(task.is_sending())
-            .tooltip(CHIP_TOOLTIP)
+            .tooltip(tooltip)
             .dropdown_menu(move |menu, _, _| account_menu(menu, current, &accounts, &choose)),
     )
 }
 
 /// How wide the chip grows before its label is cut short.
-pub(crate) const CHIP_MAX_WIDTH: f32 = 300.;
+pub(crate) const CHIP_MAX_WIDTH: f32 = 200.;
 
 /// Every place, with `current` checked. Picking the checked one does
 /// nothing.

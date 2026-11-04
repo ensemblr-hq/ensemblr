@@ -772,7 +772,11 @@ mod tests {
                 }
             }
         }
-        assert!(apart.is_empty(), "apart beyond the accent:\n{}", apart.join("\n"));
+        assert!(
+            apart.is_empty(),
+            "apart beyond the accent:\n{}",
+            apart.join("\n")
+        );
     }
 
     #[test]
