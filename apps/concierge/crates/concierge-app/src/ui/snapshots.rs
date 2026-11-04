@@ -587,6 +587,18 @@ fn render_the_main_window() {
 /// that changes nothing after the theme would keep its first, light frame;
 /// and the editor wraps its lines on a background thread the test executor
 /// doesn't wait for, so the scene gives it a moment first.
+/// Renders each of `scenes` light and dark into [`directory`], as
+/// `<name>-light.png` and `<name>-dark.png`.
+pub(super) fn render_scenes<S: Copy>(scenes: &[(S, &str)], render: impl Fn(S, ThemeMode, &Path)) {
+    let directory = directory();
+    fs::create_dir_all(&directory).unwrap();
+    for &(scene, name) in scenes {
+        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+        }
+    }
+}
+
 pub(super) fn settle<V: 'static>(view: &Entity<V>, cx: &mut HeadlessAppContext) {
     cx.run_until_parked();
     std::thread::sleep(std::time::Duration::from_millis(150));

@@ -6,7 +6,6 @@
 //! the box a new Project is named in, with the Account it goes in under it;
 //! and the dialog that moves a Task, showing the daemon's refusal.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{AccountEntry, AccountThing, TaskInfo, TaskListEvent};
@@ -218,21 +217,18 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_accounts() {
-    let directory = super::directory();
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Grouped, "accounts-sidebar"),
-        (Scene::GroupedNarrow, "accounts-sidebar-narrow"),
-        (Scene::Folded, "accounts-sidebar-folded"),
-        (Scene::Tabbed(1), "focus-ring-button"),
-        (Scene::Tabbed(4), "focus-ring-row"),
-        (Scene::GroupedWide, "accounts-sidebar-wide"),
-        (Scene::GroupedShort, "accounts-sidebar-short"),
-        (Scene::Naming, "accounts-new-project"),
-        (Scene::MoveRefused, "accounts-move-refused"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            (Scene::Grouped, "accounts-sidebar"),
+            (Scene::GroupedNarrow, "accounts-sidebar-narrow"),
+            (Scene::Folded, "accounts-sidebar-folded"),
+            (Scene::Tabbed(1), "focus-ring-button"),
+            (Scene::Tabbed(4), "focus-ring-row"),
+            (Scene::GroupedWide, "accounts-sidebar-wide"),
+            (Scene::GroupedShort, "accounts-sidebar-short"),
+            (Scene::Naming, "accounts-new-project"),
+            (Scene::MoveRefused, "accounts-move-refused"),
+        ],
+        render,
+    );
 }

@@ -3,7 +3,6 @@
 //! schedule it reads back in words, and after Save with the fields it
 //! found wrong marked and their tabs' dots red.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{GrantAvailability, GrantStatus};
@@ -124,15 +123,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_new_automation_screen() {
-    let directory = super::directory();
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Empty, "automation-new"),
-        (Scene::Filled, "automation-new-filled"),
-        (Scene::Invalid, "automation-new-invalid"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            (Scene::Empty, "automation-new"),
+            (Scene::Filled, "automation-new-filled"),
+            (Scene::Invalid, "automation-new-invalid"),
+        ],
+        render,
+    );
 }

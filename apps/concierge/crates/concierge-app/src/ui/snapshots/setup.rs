@@ -2,7 +2,6 @@
 //! after a sign-in failed, waiting for the browser, and found while the
 //! daemon restarts to use it; and the Quick panel's line pointing to it.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress};
@@ -133,18 +132,16 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_setup_screen() {
+    super::render_scenes(
+        &[
+            (Scene::Missing, "setup-missing"),
+            (Scene::SignInFailed, "setup-sign-in-failed"),
+            (Scene::Waiting, "setup-waiting"),
+            (Scene::Restarting, "setup-restarting"),
+        ],
+        render,
+    );
     let directory = super::directory();
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Missing, "setup-missing"),
-        (Scene::SignInFailed, "setup-sign-in-failed"),
-        (Scene::Waiting, "setup-waiting"),
-        (Scene::Restarting, "setup-restarting"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
     for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
         render_quick_panel(mode, &directory.join(format!("quick-setup-{suffix}.png")));
     }

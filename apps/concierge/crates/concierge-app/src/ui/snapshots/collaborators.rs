@@ -3,7 +3,6 @@
 //! Collaborator whose key changed since they were invited, and as a
 //! Collaborator sees it, with the starter's key changed since they joined.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{
@@ -140,17 +139,14 @@ fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_collaborators_panel() {
-    let directory = super::directory();
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Starter, "collaborators-fingerprints"),
-        (
-            Scene::Collaborator,
-            "collaborators-fingerprints-collaborator",
-        ),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            (Scene::Starter, "collaborators-fingerprints"),
+            (
+                Scene::Collaborator,
+                "collaborators-fingerprints-collaborator",
+            ),
+        ],
+        render,
+    );
 }

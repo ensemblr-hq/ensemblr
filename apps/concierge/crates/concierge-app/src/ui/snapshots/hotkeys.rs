@@ -3,7 +3,6 @@
 //! keystroke and the recorder waiting, and once on a desktop without the
 //! shortcuts portal, sending with Ctrl+Enter.
 
-use std::fs;
 use std::path::Path;
 
 use gpui::{
@@ -93,14 +92,11 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_hotkeys_pane() {
-    let directory = super::directory();
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Bound, "settings-hotkeys"),
-        (Scene::NoPortal, "settings-hotkeys-no-portal"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            (Scene::Bound, "settings-hotkeys"),
+            (Scene::NoPortal, "settings-hotkeys-no-portal"),
+        ],
+        render,
+    );
 }

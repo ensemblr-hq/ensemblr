@@ -74,62 +74,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
         Row::Item { item, .. } if has_text(&view, item, cx) => Some(item),
         _ => None,
     };
-    let content = match row {
-        Row::Item { item, answer, .. } => item_row(&view, item, answer, cx),
-        Row::Tool {
-            item,
-            open,
-            cut_off,
-            ..
-        } => {
-            let model = view.read(cx).model.read(cx);
-            match model.timeline().items().get(item) {
-                Some(Item::Tool(tool)) => tool_row(&view, item, tool, open, cut_off, cx),
-                _ => div().into_any_element(),
-            }
-        }
-        Row::Subagent {
-            item,
-            state,
-            tools,
-            open,
-            stacked,
-        } => subagent_card(
-            &view,
-            item,
-            Card {
-                state,
-                tools,
-                open,
-                stacked,
-            },
-            cx,
-        ),
-        Row::SubagentEnd { item, state } => subagent_end(&view, item, state, cx),
-        Row::Work {
-            turn,
-            summary,
-            open,
-        } => work_row(&view, turn, &summary, open, cx),
-        Row::Outputs { turn, files } => outputs_row(&view, index, turn, &files, cx),
-        Row::Partial => {
-            let model = view.read(cx).model.read(cx);
-            let partial = model.timeline().partial().unwrap_or_default().to_owned();
-            TextView::markdown("partial", partial)
-                .plugin(markdown::Claude)
-                .into_any_element()
-        }
-        Row::Pending { id, .. } => pending_message(&view, id, cx),
-        Row::Elsewhere { machine, by } => elsewhere_row(&machine, by.as_deref(), cx),
-        Row::Held { text, attachments } => held_message(
-            &view,
-            index,
-            (&text, &attachments),
-            held_wait(&view, cx),
-            cx,
-        ),
-        Row::Working => working_row(&view, cx),
-    };
+    let content = row_content(&view, index, row, cx);
     let (turn_starts, run_goes_on) = spacing(&view, index, cx);
     let row = h_flex()
         .w_full()
@@ -146,6 +91,63 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
     match message_at {
         Some(item) => message_row(row, &view, item, cx),
         None => row.into_any_element(),
+    }
+}
+
+/// What the row at `index`, `row`, draws, before the history's spacing and
+/// width.
+fn row_content(view: &Entity<TaskView>, index: usize, row: Row, cx: &mut App) -> AnyElement {
+    match row {
+        Row::Item { item, answer, .. } => item_row(view, item, answer, cx),
+        Row::Tool {
+            item,
+            open,
+            cut_off,
+            ..
+        } => {
+            let model = view.read(cx).model.read(cx);
+            match model.timeline().items().get(item) {
+                Some(Item::Tool(tool)) => tool_row(view, item, tool, open, cut_off, cx),
+                _ => div().into_any_element(),
+            }
+        }
+        Row::Subagent {
+            item,
+            state,
+            tools,
+            open,
+            stacked,
+        } => subagent_card(
+            view,
+            item,
+            Card {
+                state,
+                tools,
+                open,
+                stacked,
+            },
+            cx,
+        ),
+        Row::SubagentEnd { item, state } => subagent_end(view, item, state, cx),
+        Row::Work {
+            turn,
+            summary,
+            open,
+        } => work_row(view, turn, &summary, open, cx),
+        Row::Outputs { turn, files } => outputs_row(view, index, turn, &files, cx),
+        Row::Partial => {
+            let model = view.read(cx).model.read(cx);
+            let partial = model.timeline().partial().unwrap_or_default().to_owned();
+            TextView::markdown("partial", partial)
+                .plugin(markdown::Claude)
+                .into_any_element()
+        }
+        Row::Pending { id, .. } => pending_message(view, id, cx),
+        Row::Elsewhere { machine, by } => elsewhere_row(&machine, by.as_deref(), cx),
+        Row::Held { text, attachments } => {
+            held_message(view, index, (&text, &attachments), held_wait(view, cx), cx)
+        }
+        Row::Working => working_row(view, cx),
     }
 }
 

@@ -2,7 +2,6 @@
 //! Connectors section, and the lists a Task's header, a Project's dialog
 //! and the Automation editor show of them.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{
@@ -319,15 +318,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_connectors() {
-    let directory = super::directory();
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Task, "connectors-task"),
-        (Scene::Project, "connectors-project"),
-        (Scene::Automation, "connectors-automation"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            (Scene::Task, "connectors-task"),
+            (Scene::Project, "connectors-project"),
+            (Scene::Automation, "connectors-automation"),
+        ],
+        render,
+    );
 }

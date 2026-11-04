@@ -26,9 +26,8 @@ pub(crate) const INTRO: &str = "Every MCP server Claude Code loads is a Connecto
      So is each of your Codex apps. An allowed Connector works at every Access level.";
 
 /// What the three settings do, under the defaults' title.
-pub(crate) const DEFAULTS_LINE: &str = "Allowed lets the agent use it under the Task's Approval \
-     mode. Ask first asks before every call, even in Auto. Off leaves it out. A Project, an \
-     Automation or a Task can choose otherwise.";
+pub(crate) const DEFAULTS_LINE: &str = "What every Task gets, unless its Project, its \
+     Automation or the Task itself chooses otherwise.";
 
 /// What shows before any `claude` has reported its servers.
 pub(crate) const EMPTY: &str = "Concierge lists the MCP servers Claude Code loads once a Task \

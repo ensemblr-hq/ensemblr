@@ -24,7 +24,6 @@
 
 mod account;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
@@ -198,14 +197,36 @@ impl Scene {
     /// How tall the window is: tall enough for the pane, so nothing is cut
     /// off by the scroll area.
     const fn height(self) -> f32 {
+        if let Some(height) = self.account_height() {
+            return height;
+        }
         match self {
             Self::Hotkeys => 1180.,
             Self::Diagnostics => 1720.,
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
+            Self::General => 400.,
+            Self::Network => 1560.,
+            Self::NetworkReadOnly => 1240.,
+            Self::NetworkInvalid | Self::StorageEmpty => 760.,
+            Self::Storage | Self::StorageSelected => 1400.,
+            Self::StorageCleaned => 1440.,
+            Self::StorageCleanup
+            | Self::StorageDeleteTasks
+            | Self::Connectors
+            | Self::ConnectorsPointed => 1100.,
+            Self::StorageFailed | Self::ConnectorsUnsupported => 480.,
+            Self::About => 860.,
+            _ => 1280.,
+        }
+    }
+
+    /// [`Self::height`] for the Account pane's scenes.
+    const fn account_height(self) -> Option<f32> {
+        Some(match self {
             Self::Account | Self::AccountRefused => 560.,
             // The least height the Main window has.
             Self::AccountCodeSent | Self::AccountSigningIn | Self::AccountsShort => 520.,
-            Self::AccountWaiting | Self::General => 400.,
+            Self::AccountWaiting => 400.,
             Self::AccountSignedIn => 800.,
             Self::AccountSignOutFailed => 880.,
             Self::AccountsSeveral | Self::AccountSigningOut => 1160.,
@@ -218,18 +239,8 @@ impl Scene {
             Self::AccountSignedOutElsewhereNarrow => 1660.,
             Self::AccountsWide => 1200.,
             Self::AccountLockedNarrow => 1640.,
-            Self::Network => 1560.,
-            Self::NetworkReadOnly => 1240.,
-            Self::NetworkInvalid | Self::StorageEmpty => 760.,
-            Self::Storage | Self::StorageSelected => 1400.,
-            Self::StorageCleaned => 1440.,
-            Self::StorageCleanup
-            | Self::StorageDeleteTasks
-            | Self::Connectors
-            | Self::ConnectorsPointed => 1100.,
-            Self::StorageFailed | Self::ConnectorsUnsupported => 480.,
-            Self::About => 860.,
-        }
+            _ => return None,
+        })
     }
 }
 
@@ -632,91 +643,88 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_settings() {
-    let directory = super::directory();
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::General, "settings-screen-general"),
-        (Scene::Hotkeys, "settings-screen-hotkeys"),
-        (Scene::Defaults, "settings-screen-defaults"),
-        (Scene::Confirming, "settings-screen-defaults-confirm"),
-        (Scene::ModelGone, "settings-screen-defaults-model-gone"),
-        (Scene::Account, "settings-screen-account"),
-        (Scene::AccountRefused, "settings-screen-account-refused"),
-        (Scene::AccountCodeSent, "settings-screen-account-code-sent"),
-        (Scene::AccountSignedIn, "settings-screen-account-signed-in"),
-        (Scene::AccountsSeveral, "settings-screen-accounts-several"),
-        (Scene::AccountsNarrow, "settings-screen-accounts-narrow"),
-        (
-            Scene::AccountSigningOut,
-            "settings-screen-accounts-signing-out",
-        ),
-        (
-            Scene::AccountSigningIn,
-            "settings-screen-account-signing-in",
-        ),
-        (Scene::AccountWaiting, "settings-screen-account-waiting"),
-        (
-            Scene::AccountSignInWithKey,
-            "settings-screen-account-sign-in-with-key",
-        ),
-        (
-            Scene::AccountRecoveryKey,
-            "settings-screen-account-recovery-key",
-        ),
-        (
-            Scene::AccountRecoveryKeyNarrow,
-            "settings-screen-account-recovery-key-narrow",
-        ),
-        (
-            Scene::AccountNewRecoveryKey,
-            "settings-screen-account-new-recovery-key",
-        ),
-        (Scene::AccountLocked, "settings-screen-account-locked"),
-        (
-            Scene::AccountLockedNarrow,
-            "settings-screen-account-locked-narrow",
-        ),
-        (
-            Scene::AccountSignOutFailed,
-            "settings-screen-account-sign-out-failed",
-        ),
-        (
-            Scene::AccountSignedOutElsewhere,
-            "settings-screen-account-signed-out-elsewhere",
-        ),
-        (
-            Scene::AccountSignedOutElsewhereNarrow,
-            "settings-screen-account-signed-out-elsewhere-narrow",
-        ),
-        (Scene::AccountsWide, "settings-screen-accounts-wide"),
-        (Scene::AccountsShort, "settings-screen-accounts-short"),
-        (Scene::Connectors, "settings-screen-connectors"),
-        (
-            Scene::ConnectorsPointed,
-            "settings-screen-connectors-pointed",
-        ),
-        (
-            Scene::ConnectorsUnsupported,
-            "settings-screen-connectors-unsupported",
-        ),
-        (Scene::Network, "settings-screen-network"),
-        (Scene::NetworkReadOnly, "settings-screen-network-read-only"),
-        (Scene::NetworkInvalid, "settings-screen-network-invalid"),
-        (Scene::Storage, "settings-screen-storage"),
-        (Scene::StorageSelected, "settings-screen-storage-selected"),
-        (
-            Scene::StorageDeleteTasks,
-            "settings-screen-storage-delete-tasks",
-        ),
-        (Scene::StorageCleaned, "settings-screen-storage-cleaned"),
-        (Scene::StorageCleanup, "settings-screen-storage-cleanup"),
-        (Scene::StorageEmpty, "settings-screen-storage-empty"),
-        (Scene::StorageFailed, "settings-screen-storage-failed"),
-        (Scene::Diagnostics, "settings-screen-diagnostics"),
-        (Scene::About, "settings-screen-about"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            (Scene::General, "settings-screen-general"),
+            (Scene::Hotkeys, "settings-screen-hotkeys"),
+            (Scene::Defaults, "settings-screen-defaults"),
+            (Scene::Confirming, "settings-screen-defaults-confirm"),
+            (Scene::ModelGone, "settings-screen-defaults-model-gone"),
+            (Scene::Account, "settings-screen-account"),
+            (Scene::AccountRefused, "settings-screen-account-refused"),
+            (Scene::AccountCodeSent, "settings-screen-account-code-sent"),
+            (Scene::AccountSignedIn, "settings-screen-account-signed-in"),
+            (Scene::AccountsSeveral, "settings-screen-accounts-several"),
+            (Scene::AccountsNarrow, "settings-screen-accounts-narrow"),
+            (
+                Scene::AccountSigningOut,
+                "settings-screen-accounts-signing-out",
+            ),
+            (
+                Scene::AccountSigningIn,
+                "settings-screen-account-signing-in",
+            ),
+            (Scene::AccountWaiting, "settings-screen-account-waiting"),
+            (
+                Scene::AccountSignInWithKey,
+                "settings-screen-account-sign-in-with-key",
+            ),
+            (
+                Scene::AccountRecoveryKey,
+                "settings-screen-account-recovery-key",
+            ),
+            (
+                Scene::AccountRecoveryKeyNarrow,
+                "settings-screen-account-recovery-key-narrow",
+            ),
+            (
+                Scene::AccountNewRecoveryKey,
+                "settings-screen-account-new-recovery-key",
+            ),
+            (Scene::AccountLocked, "settings-screen-account-locked"),
+            (
+                Scene::AccountLockedNarrow,
+                "settings-screen-account-locked-narrow",
+            ),
+            (
+                Scene::AccountSignOutFailed,
+                "settings-screen-account-sign-out-failed",
+            ),
+            (
+                Scene::AccountSignedOutElsewhere,
+                "settings-screen-account-signed-out-elsewhere",
+            ),
+            (
+                Scene::AccountSignedOutElsewhereNarrow,
+                "settings-screen-account-signed-out-elsewhere-narrow",
+            ),
+            (Scene::AccountsWide, "settings-screen-accounts-wide"),
+            (Scene::AccountsShort, "settings-screen-accounts-short"),
+            (Scene::Connectors, "settings-screen-connectors"),
+            (
+                Scene::ConnectorsPointed,
+                "settings-screen-connectors-pointed",
+            ),
+            (
+                Scene::ConnectorsUnsupported,
+                "settings-screen-connectors-unsupported",
+            ),
+            (Scene::Network, "settings-screen-network"),
+            (Scene::NetworkReadOnly, "settings-screen-network-read-only"),
+            (Scene::NetworkInvalid, "settings-screen-network-invalid"),
+            (Scene::Storage, "settings-screen-storage"),
+            (Scene::StorageSelected, "settings-screen-storage-selected"),
+            (
+                Scene::StorageDeleteTasks,
+                "settings-screen-storage-delete-tasks",
+            ),
+            (Scene::StorageCleaned, "settings-screen-storage-cleaned"),
+            (Scene::StorageCleanup, "settings-screen-storage-cleanup"),
+            (Scene::StorageEmpty, "settings-screen-storage-empty"),
+            (Scene::StorageFailed, "settings-screen-storage-failed"),
+            (Scene::Diagnostics, "settings-screen-diagnostics"),
+            (Scene::About, "settings-screen-about"),
+        ],
+        render,
+    );
 }

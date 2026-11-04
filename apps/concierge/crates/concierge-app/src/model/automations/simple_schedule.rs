@@ -88,7 +88,9 @@ fn parse_weekdays(field: &str) -> Option<[bool; 7]> {
             return None;
         }
         for day in from..=to {
-            days[usize::from((day + 6) % 7)] = true;
+            if let Some(on) = days.get_mut(usize::from((day + 6) % 7)) {
+                *on = true;
+            }
         }
     }
     Some(days)
@@ -101,24 +103,24 @@ fn weekdays(days: [bool; 7]) -> String {
         return "*".to_owned();
     }
     // Cron's order, Sunday first, so a run can't wrap past Saturday.
-    let cron: Vec<bool> = (0..7).map(|day| days[(day + 6) % 7]).collect();
+    let cron = (0..7).map(|day| days.get((day + 6) % 7).copied().unwrap_or(false));
     let mut parts = Vec::new();
-    let mut day = 0;
-    while day < 7 {
-        if !cron[day] {
-            day += 1;
-            continue;
+    let mut started = None;
+    // A day off after the last ends a run that reaches Saturday.
+    for (day, on) in cron.chain(std::iter::once(false)).enumerate() {
+        match (on, started) {
+            (true, None) => started = Some(day),
+            (false, Some(start)) => {
+                let end = day - 1;
+                parts.push(if start == end {
+                    start.to_string()
+                } else {
+                    format!("{start}-{end}")
+                });
+                started = None;
+            }
+            _ => {}
         }
-        let start = day;
-        while day + 1 < 7 && cron[day + 1] {
-            day += 1;
-        }
-        parts.push(if start == day {
-            start.to_string()
-        } else {
-            format!("{start}-{day}")
-        });
-        day += 1;
     }
     parts.join(",")
 }

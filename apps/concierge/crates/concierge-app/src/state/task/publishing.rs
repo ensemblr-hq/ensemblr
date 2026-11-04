@@ -57,8 +57,11 @@ impl TaskModel {
         copies: Vec<PublishedCopy>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.publishing.signed_in = Some(signed_in);
-        self.publishing.copies = copies;
+        self.publishing = Publishing {
+            copies,
+            signed_in: Some(signed_in),
+            ..Publishing::default()
+        };
         cx.notify();
     }
 

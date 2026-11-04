@@ -46,8 +46,8 @@ pub(crate) const ACCOUNTS_LINE: &str = "Each Account syncs through its own Sync 
      Project, Task, Automation and Skill lives in one of them, or on This Machine only.";
 
 /// What an Account's Alias row says (ADR 0100).
-pub(crate) const ALIAS_ROW_LINE: &str = "The name this Machine shows the Account by in the \
-     Composer, the Quick panel and the sidebar. Leave it empty to show the email address.";
+pub(crate) const ALIAS_ROW_LINE: &str =
+    "Shown on this Machine in place of the email address. Empty shows the address.";
 
 /// What the Default Account row says.
 pub(crate) const DEFAULT_ACCOUNT_LINE: &str = "Where new Chats and Tasks outside a Project start.";
