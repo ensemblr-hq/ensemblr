@@ -6,10 +6,10 @@ use concierge_core::{AccountChoice, TaskId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::task_rows::MenuProjects;
 use super::{MainWindow, placeholder};
@@ -19,6 +19,13 @@ use crate::model::selection::Selection;
 use crate::ui::composer::account_menu::account_icon;
 
 impl MainWindow {
+    /// Folds `account`'s group to its heading, as a click on it does, for
+    /// the snapshots.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn fold_account(&mut self, account: AccountChoice) {
+        self.folded_accounts.insert(account);
+    }
+
     /// One Account's part of the sidebar: its heading, then its Projects,
     /// its Tasks and its Automations, each only when it has some. The
     /// unsaved new Automation shows in the Default Account's group.
@@ -39,6 +46,8 @@ impl MainWindow {
                 Some(Selection::NewAutomation(_))
             );
         let empty = group.is_empty() && !naming_here && !new_automation;
+        // Naming a Project in a folded group opens it again.
+        let folded = self.folded_accounts.contains(&account) && !naming_here;
         // A rule above each group keeps the Accounts apart, so the heading
         // itself can stay quiet.
         v_flex()
@@ -47,25 +56,37 @@ impl MainWindow {
             .mt_1()
             .border_t_1()
             .border_color(cx.theme().sidebar_border)
-            .child(account_heading(
-                account,
-                accounts.name(account),
-                accounts.host(account).map(str::to_owned),
-                cx,
-            ))
-            .when(empty, |column| {
+            .child(
+                account_heading(
+                    account,
+                    accounts.name(account),
+                    accounts.host(account).map(str::to_owned),
+                    folded,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.folded_accounts.remove(&account) {
+                        this.folded_accounts.insert(account);
+                    }
+                    cx.notify();
+                })),
+            )
+            .when(!folded && empty, |column| {
                 column.child(placeholder(IconName::Inbox, "Nothing here yet", cx))
             })
-            .when(!group.projects.is_empty() || naming_here, |column| {
-                column.child(self.projects_section(
-                    &group.projects,
-                    selected,
-                    projects,
-                    Some(account),
-                    cx,
-                ))
-            })
-            .when(!group.standalone.is_empty(), |column| {
+            .when(
+                !folded && (!group.projects.is_empty() || naming_here),
+                |column| {
+                    column.child(self.projects_section(
+                        &group.projects,
+                        selected,
+                        projects,
+                        Some(account),
+                        cx,
+                    ))
+                },
+            )
+            .when(!folded && !group.standalone.is_empty(), |column| {
                 column.child(self.tasks_section(
                     &group.standalone,
                     selected,
@@ -74,13 +95,16 @@ impl MainWindow {
                     cx,
                 ))
             })
-            .when(!group.automations.is_empty() || new_automation, |column| {
-                column.child(self.automations_section(
-                    Some((&group.automations, is_default)),
-                    projects,
-                    cx,
-                ))
-            })
+            .when(
+                !folded && (!group.automations.is_empty() || new_automation),
+                |column| {
+                    column.child(self.automations_section(
+                        Some((&group.automations, is_default)),
+                        projects,
+                        cx,
+                    ))
+                },
+            )
             .into_any_element()
     }
 }
@@ -93,8 +117,9 @@ fn account_heading(
     account: AccountChoice,
     name: String,
     host: Option<String>,
+    folded: bool,
     cx: &App,
-) -> impl IntoElement {
+) -> Stateful<gpui::Div> {
     let tooltip: SharedString = host.map_or_else(
         || THIS_MACHINE_DETAIL.into(),
         |host| format!("Syncs through {host}").into(),
@@ -104,6 +129,9 @@ fn account_heading(
         .h(px(28.))
         .gap_2()
         .px_2()
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|row| row.bg(cx.theme().sidebar_accent.opacity(0.6)))
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().sidebar_foreground)
@@ -128,4 +156,15 @@ fn account_heading(
                 .into_any_element(),
             None => div().min_w_0().truncate().child(name).into_any_element(),
         })
+        // A click folds the group to this heading, or opens it again.
+        .child(div().flex_1())
+        .child(
+            Icon::new(if folded {
+                IconName::ChevronRight
+            } else {
+                IconName::ChevronDown
+            })
+            .xsmall()
+            .text_color(cx.theme().muted_foreground),
+        )
 }

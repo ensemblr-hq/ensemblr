@@ -165,8 +165,8 @@
         "button.danger.foreground": "#ffffff",
         "success.background": "#2f8f52",
         "success.foreground": "#f3fbf6",
-        "warning.background": "#c4911f",
-        "warning.foreground": "#1d1505",
+        "warning.background": "#8f6200",
+        "warning.foreground": "#ffffff",
         "info.background": "#2f78c4",
         "info.foreground": "#f3f8fd",
 

@@ -118,7 +118,7 @@ impl TaskView {
                             .flex_none()
                             // The scroll box clips: keep the end buttons' focus rings in it.
                             .px(px(RING_ROOM))
-                            .gap_1()
+                            .gap_1p5()
                             .children(info.map(|info| places_button(&self.model, info, cx)))
                             .child(attach_button(&self.model, !self.fold.folded, cx))
                             .children(info.map(|info| {

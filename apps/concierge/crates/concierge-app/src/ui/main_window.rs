@@ -142,6 +142,8 @@ pub(crate) struct MainWindow {
     renaming: Option<Renaming>,
     /// The box a Project is being renamed in.
     renaming_project: Option<ProjectRenaming>,
+    /// The Account groups the user folded to their heading, for this run.
+    folded_accounts: std::collections::HashSet<AccountChoice>,
     /// The box an Automation is being renamed in.
     renaming_automation: Option<AutomationRenaming>,
     /// The title bar was pressed; moving the pointer now moves the window.
@@ -244,6 +246,7 @@ impl MainWindow {
             naming: None,
             renaming: None,
             renaming_project: None,
+            folded_accounts: std::collections::HashSet::new(),
             renaming_automation: None,
             moving_window: false,
             _subscriptions: subscriptions,

@@ -40,6 +40,8 @@ enum Scene {
     Naming,
     /// Moving a Task, refused because Computer use runs in it.
     MoveRefused,
+    /// The home Account's group folded to its heading.
+    Folded,
 }
 
 pub(super) fn home() -> AccountChoice {
@@ -127,7 +129,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::GroupedNarrow => (LEAST_WIDTH, HEIGHT),
         Scene::GroupedShort => (LEAST_WIDTH, LEAST_HEIGHT),
         Scene::GroupedWide => (1440., 900.),
-        Scene::Grouped | Scene::Naming | Scene::MoveRefused => (1280., HEIGHT),
+        Scene::Grouped | Scene::Naming | Scene::MoveRefused | Scene::Folded => (1280., HEIGHT),
     };
     let mut main = None;
     let window = cx
@@ -179,6 +181,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             cx.run_until_parked();
             cx.update(|cx| app.update(cx, AppState::toggle_sidebar));
         }
+        Scene::Folded => {
+            cx.update(|cx| main.update(cx, |main, _| main.fold_account(home())));
+        }
         Scene::Grouped | Scene::GroupedWide => {}
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
@@ -198,6 +203,7 @@ pub(super) fn render_the_accounts() {
     for (scene, name) in [
         (Scene::Grouped, "accounts-sidebar"),
         (Scene::GroupedNarrow, "accounts-sidebar-narrow"),
+        (Scene::Folded, "accounts-sidebar-folded"),
         (Scene::GroupedWide, "accounts-sidebar-wide"),
         (Scene::GroupedShort, "accounts-sidebar-short"),
         (Scene::Naming, "accounts-new-project"),
