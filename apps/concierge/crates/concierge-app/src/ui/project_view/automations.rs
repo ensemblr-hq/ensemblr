@@ -4,6 +4,7 @@
 //! click opens the Automation screen.
 
 use concierge_client::AutomationInfo;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -145,7 +146,6 @@ impl ProjectView {
                     "project-automation-enabled-{}",
                     info.id
                 )))
-                    .small()
                     .checked(enabled)
                     .tooltip(match (enabled, held_back) {
                         (true, _) => "Turn off to stop the Trigger starting Runs",
@@ -166,7 +166,7 @@ impl ProjectView {
         let project = self.project(cx);
         let start = self.app.clone();
         Button::new("project-new-automation")
-            .small()
+            .dense()
             .outline()
             .icon(IconName::Plus)
             .label("New Automation")

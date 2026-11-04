@@ -1,6 +1,7 @@
 //! The Run history under the editor.
 
 use concierge_core::AutomationId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -12,6 +13,7 @@ use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::AutomationView;
+use crate::ui::keyboard::Reach as _;
 use crate::model::automations::{RunRow, Tone, run_rows};
 use crate::ui::parts::{brand, muted, now_ms};
 use crate::ui::settings::parts::section;
@@ -76,7 +78,7 @@ impl AutomationView {
             .child(muted(RUNS_FAILED, cx))
             .child(
                 Button::new("retry-runs")
-                    .small()
+                    .dense()
                     .outline()
                     .label("Try again")
                     .on_click(move |_, _, cx| {
@@ -96,7 +98,7 @@ impl AutomationView {
             cx.theme().foreground
         };
         let line = h_flex()
-            .id(("run", index))
+            .id(("run", index)).reachable()
             .h(px(40.))
             .gap_3()
             .px_2()

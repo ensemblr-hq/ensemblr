@@ -27,6 +27,7 @@ use gpui_component::v_flex;
 use crate::model::harness::note_placeholder;
 use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
+use crate::ui::keyboard::{FocusNext, FocusPrevious};
 use crate::ui::parts::{NEEDS_YOU_EDGE, attention_card, brand};
 
 mod choices;
@@ -395,6 +396,10 @@ impl Render for QuestionCard {
             .key_context("QuestionCard")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_action(cx.listener(|card, _: &FocusNext, window, cx| card.on_tab(1, window, cx)))
+            .on_action(cx.listener(|card, _: &FocusPrevious, window, cx| {
+                card.on_tab(-1, window, cx);
+            }))
             .capture_action(cx.listener(Self::on_field_up))
             .capture_action(cx.listener(Self::on_field_down))
             .capture_action(cx.listener(Self::on_field_enter))

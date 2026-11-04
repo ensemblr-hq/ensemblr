@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use concierge_client::{InstructionsPreview, MemoryFile};
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -75,7 +76,7 @@ impl ProjectView {
         let project = self.project(cx);
         let open = self.app.clone();
         Button::new("edit-project-instructions")
-            .small()
+            .dense()
             .outline()
             .icon(Lucide::Pencil)
             .label("Edit in editor")
@@ -203,7 +204,7 @@ impl ProjectView {
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
                 Button::new(SharedString::from(format!("delete-memory-{file_name}")))
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(Lucide::Trash)
                     .tooltip("Delete…")

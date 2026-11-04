@@ -3,6 +3,7 @@
 //! Scratch in the file manager, with a menu of every place the Task reaches
 //! beside it.
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use std::path::Path;
 
@@ -17,7 +18,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use crate::model::file_menu::{TaskPlace, task_places};
 use crate::model::folder_mode::FolderModes;
@@ -29,7 +30,7 @@ use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, m
 use crate::ui::parts::{brand, file_name};
 
 /// A chip's height.
-const CHIP_HEIGHT: f32 = 24.;
+const CHIP_HEIGHT: f32 = 28.;
 
 /// The height of the rule between the button that opens the Task's places
 /// and the one that attaches a Folder.
@@ -340,7 +341,7 @@ impl Chip<'_> {
                     .then(|| {
                         Button::new((map, self.index))
                             .ghost()
-                            .xsmall()
+                            .dense()
                             .label("Map…")
                             .tooltip("Choose where this Folder is on this Machine")
                             .on_click(move |_, _, cx| {
@@ -352,7 +353,7 @@ impl Chip<'_> {
             .children(forgettable.then(|| {
                 Button::new((forget, self.index))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .label("Forget mapping")
                     .tooltip("This Machine stops using the path you chose for it")
                     .on_click(move |_, _, cx| {
@@ -366,7 +367,7 @@ impl Chip<'_> {
                 let folder = folder.to_path_buf();
                 Button::new((detach_id, self.index))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Close)
                     .tooltip("Detach this Folder")
                     .disabled(pending)

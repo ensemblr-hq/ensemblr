@@ -5,6 +5,7 @@
 
 use chrono::Local;
 use concierge_client::{list_names, run_machines_note};
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -140,7 +141,6 @@ impl AutomationView {
         let switch = self.model.clone();
         Some(
             Switch::new("automation-enabled")
-                .small()
                 .label("Enabled")
                 .checked(enabled)
                 .tooltip(match (enabled, held_back) {
@@ -170,7 +170,7 @@ impl AutomationView {
             .filter(|info| !info.runs_here)
             .map(|info| list_names(&info.machine_names));
         Button::new("run-now")
-            .small()
+            .dense()
             .outline()
             .icon(IconName::Play)
             .label("Run now")
@@ -189,7 +189,7 @@ impl AutomationView {
         let held_back = model.held_back(cx);
         let save = self.model.clone();
         Button::new("save-automation")
-            .small()
+            .dense()
             .primary()
             .icon(IconName::Check)
             .label("Save")
@@ -218,7 +218,7 @@ impl AutomationView {
         let delete = self.model.clone();
         Some(
             Button::new("delete-automation")
-                .small()
+                .dense()
                 .ghost()
                 .icon(Lucide::Trash)
                 .text_color(cx.theme().muted_foreground)

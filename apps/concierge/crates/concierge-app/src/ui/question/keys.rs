@@ -78,6 +78,26 @@ impl QuestionCard {
         }
     }
 
+    /// Tab and Shift+Tab step through the Questions and the review. Past the
+    /// last step, or before the first, and from a field that has the
+    /// keyboard, they pass on to the window, so the keyboard can leave the
+    /// card.
+    pub(super) fn on_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.typing(window, cx) {
+            cx.propagate();
+            return;
+        }
+        let step = |card: &Self, cx: &Context<'_, Self>| {
+            card.model.read(cx).question_form().map(QuestionForm::step)
+        };
+        let before = step(self, cx);
+        self.armed = None;
+        self.press(CardKey::Step(delta), window, cx);
+        if step(self, cx) == before {
+            cx.propagate();
+        }
+    }
+
     /// Does what `key`, other than Esc, does; returns whether it was taken.
     fn press(&self, key: CardKey, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
         match key {

@@ -116,7 +116,7 @@
         "foreground": "#1c1b19",
         "border": "#e6e4e0",
         "input.border": "#dcd9d4",
-        "ring": "#d97a2b",
+        "ring": "#cf7225",
         "caret": "#d97a2b",
         "selection.background": "#e8893a40",
         "overlay": "#00000000",
@@ -153,7 +153,7 @@
         "title_bar.background": "#00000000",
         "title_bar.border": "#00000000",
 
-        "link": "#b5611c",
+        "link": "#b05e1b",
         "link.hover": "#9a5218",
         "link.active": "#d97a2b",
 

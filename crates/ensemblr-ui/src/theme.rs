@@ -474,6 +474,122 @@ mod tests {
 
     /// Ensemblr changes Concierge's palette only where the design language
     /// says, so the family stays one (§2.6).
+    /// `color`, `#rrggbb` or `#rrggbbaa`, painted over the opaque `base`.
+    fn over(color: &str, base: u32) -> u32 {
+        let digits = color.trim_start_matches('#');
+        let alpha = digits
+            .get(6..8)
+            .map_or(1., |alpha| f64::from(u8::from_str_radix(alpha, 16).unwrap()) / 255.);
+        let top = hex(color).to_be_bytes();
+        let under = base.to_be_bytes();
+        let mix = |channel: usize| {
+            let value = f64::from(top[channel]) * alpha + f64::from(under[channel]) * (1. - alpha);
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 255")]
+            let byte = value.round() as u8;
+            u32::from(byte)
+        };
+        (mix(1) << 16) | (mix(2) << 8) | mix(3)
+    }
+
+    /// Concierge's colours in each palette, contrast and mode a user can pick.
+    fn concierge_variants() -> Vec<(String, Map<String, Value>)> {
+        let mut variants = Vec::new();
+        for palette in [Palette::Default, Palette::ProtanDeutan, Palette::Tritan] {
+            for contrast in [Contrast::Normal, Contrast::Increased] {
+                let set: Value = serde_json::from_str(Look::Concierge.themes()).unwrap();
+                for theme in set["themes"].as_array().unwrap() {
+                    let dark = theme["mode"] == "dark";
+                    let mut colors = theme["colors"].as_object().unwrap().clone();
+                    palette.paint(&mut colors, dark);
+                    contrast.raise(&mut colors, dark);
+                    let name = format!("{palette:?} {contrast:?} {}", theme["mode"]);
+                    variants.push((name, colors));
+                }
+            }
+        }
+        variants
+    }
+
+    /// Every text colour Concierge sets on every surface it sets it on, as
+    /// (text, surface, the surface's own base when it is see-through).
+    const TEXT_ON_SURFACES: &[(&str, &str, &str)] = &[
+        ("foreground", "background", "background"),
+        ("foreground", "popover.background", "popover.background"),
+        ("foreground", "secondary.background", "background"),
+        ("foreground", "secondary.hover.background", "background"),
+        ("foreground", "muted.background", "background"),
+        ("muted.foreground", "background", "background"),
+        ("muted.foreground", "popover.background", "popover.background"),
+        ("muted.foreground", "secondary.background", "background"),
+        ("muted.foreground", "muted.background", "background"),
+        ("muted.foreground", "sidebar.background", "sidebar.background"),
+        ("foreground", "sidebar.background", "sidebar.background"),
+        ("muted.foreground", "sidebar.accent.background", "sidebar.background"),
+        ("sidebar.foreground", "sidebar.background", "sidebar.background"),
+        ("sidebar.foreground", "sidebar.accent.background", "sidebar.background"),
+        ("sidebar.accent.foreground", "sidebar.accent.background", "sidebar.background"),
+        ("popover.foreground", "popover.background", "popover.background"),
+        ("secondary.foreground", "secondary.background", "background"),
+        ("secondary.foreground", "secondary.hover.background", "background"),
+        ("accent.foreground", "accent.background", "background"),
+        ("primary.foreground", "primary.background", "background"),
+        ("primary.foreground", "primary.hover.background", "background"),
+        ("primary.foreground", "primary.active.background", "background"),
+        ("button.danger.foreground", "button.danger.background", "background"),
+        ("button.danger.foreground", "button.danger.hover.background", "background"),
+        ("button.danger.foreground", "button.danger.active.background", "background"),
+        ("warning.foreground", "warning.background", "background"),
+        ("link", "background", "background"),
+        ("link", "popover.background", "popover.background"),
+        ("danger.background", "background", "background"),
+        ("danger.background", "popover.background", "popover.background"),
+        ("warning.background", "background", "background"),
+        ("warning.background", "popover.background", "popover.background"),
+        ("tab.foreground", "tab_bar.background", "background"),
+        ("tab.active.foreground", "tab.active.background", "background"),
+        ("table.head.foreground", "table.head.background", "background"),
+    ];
+
+    /// What has to stand out from what it sits on at 3:1 (WCAG 1.4.11): the
+    /// keyboard's ring, the primary action's fill, success marks.
+    const MARKS_ON_SURFACES: &[(&str, &str, &str)] = &[
+        ("ring", "background", "background"),
+        ("ring", "sidebar.background", "sidebar.background"),
+        ("ring", "popover.background", "popover.background"),
+        ("primary.background", "background", "background"),
+        ("primary.background", "sidebar.background", "sidebar.background"),
+        ("success.background", "background", "background"),
+    ];
+
+    /// Every pair in `pairs` whose contrast is under `floor`, in every
+    /// variant of Concierge's theme.
+    fn under(pairs: &[(&str, &str, &str)], floor: f64) -> Vec<String> {
+        let mut misses = Vec::new();
+        for (variant, colors) in concierge_variants() {
+            for &(text, surface, base) in pairs {
+                let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+                let under = over(&color(surface), hex(&color(base)));
+                let ratio = contrast(over(&color(text), under), under);
+                if ratio < floor {
+                    misses.push(format!("{variant}: {text} on {surface} is {ratio:.2}"));
+                }
+            }
+        }
+        misses
+    }
+
+    #[test]
+    fn every_text_colour_is_legible_on_its_surfaces() {
+        let misses = under(TEXT_ON_SURFACES, 4.5);
+        assert!(misses.is_empty(), "under 4.5:1:\n{}", misses.join("\n"));
+    }
+
+    #[test]
+    fn focus_rings_and_marks_stand_out() {
+        let misses = under(MARKS_ON_SURFACES, 3.);
+        assert!(misses.is_empty(), "under 3:1:\n{}", misses.join("\n"));
+    }
+
     #[test]
     fn ensemblr_keeps_concierges_keys() {
         let keys = |look: Look| {

@@ -12,6 +12,7 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::ui::keyboard::Reach as _;
 use crate::model::rows::{count, elapsed};
 use crate::model::subagents::{self, Brief, SubagentState};
 use crate::model::timeline::Item;
@@ -60,7 +61,7 @@ pub(super) fn subagent_card(
         .join(" · ");
     let call = call.call.clone();
     let view = view.downgrade();
-    no_text_selection(h_flex().id(("subagent", item)))
+    no_text_selection(h_flex().id(("subagent", item)).reachable())
         .debug_selector(move || format!("subagent-{item}"))
         .h(px(TOOL_ROW_HEIGHT))
         .gap_2()

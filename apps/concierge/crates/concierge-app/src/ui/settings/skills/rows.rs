@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use concierge_client::{AccountThing, ConciergeSkill, HarnessSkill, HarnessSkills};
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -19,6 +20,7 @@ use gpui_component::{
 };
 
 use super::confirm::confirm_delete;
+use crate::ui::keyboard::Reach as _;
 use crate::model::placement::MovedKind;
 use crate::model::skills::{NO_OWN, counted, location};
 use crate::state::skills::SkillsModel;
@@ -53,7 +55,7 @@ pub(super) fn concierge_row(
     let (move_app, moved, from) = (state.app().clone(), skill.name.clone(), skill.account);
     let move_button = offers_move.then(|| {
         Button::new(SharedString::from(format!("move-skill-{}", skill.name)))
-            .small()
+            .dense()
             .ghost()
             .icon(IconName::Globe)
             .tooltip("Move to Account…")
@@ -109,7 +111,7 @@ pub(super) fn concierge_row(
                 )
                 .child(
                     Button::new(SharedString::from(format!("edit-skill-{}", skill.name)))
-                        .small()
+                        .dense()
                         .ghost()
                         .icon(Lucide::Pencil)
                         .tooltip("Edit")
@@ -121,7 +123,7 @@ pub(super) fn concierge_row(
                 .children(move_button)
                 .child(
                     Button::new(SharedString::from(format!("delete-skill-{}", skill.name)))
-                        .small()
+                        .dense()
                         .ghost()
                         .icon(Lucide::Trash)
                         .tooltip("Delete…")
@@ -185,7 +187,7 @@ fn harness_header(
         .id(SharedString::from(format!(
             "harness-skills-{}",
             harness.word()
-        )))
+        ))).reachable()
         .gap_2()
         .px_3()
         .py_2p5()

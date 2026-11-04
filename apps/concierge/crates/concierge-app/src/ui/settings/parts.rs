@@ -12,6 +12,7 @@ pub(crate) use ensemblr_ui::settings_parts::{
     alert, alert_of, caps_of_trigger, chips, code, dimmable_row, fact, group, key_caps, note,
     note_with_code, one_line_row, row, rules, section, with_code,
 };
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
 };
@@ -110,7 +111,7 @@ pub(crate) fn waiting<M: Loading>(model: &Entity<M>, words: &Waiting, cx: &App) 
     };
     let model = model.clone();
     let retry = Button::new(words.retry)
-        .small()
+        .dense()
         .outline()
         .label("Try again")
         .on_click(move |_, _, cx| model.update(cx, M::load));

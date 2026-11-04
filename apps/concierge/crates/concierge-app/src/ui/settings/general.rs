@@ -4,13 +4,14 @@
 //! another installation, it is greyed out and a note says where to change
 //! it instead.
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 
 use super::parts::{alert, dimmable_row, group, note_with_code, section};
 use crate::state::open_at_login::OpenAtLoginModel;
@@ -79,7 +80,7 @@ impl GeneralPane {
     fn unreadable(&self, problem: &str, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.clone();
         let retry = Button::new("reload-open-at-login")
-            .small()
+            .dense()
             .outline()
             .label("Try again")
             .on_click(move |_, _, cx| model.update(cx, OpenAtLoginModel::load));

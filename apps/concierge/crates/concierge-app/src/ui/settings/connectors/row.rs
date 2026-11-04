@@ -7,6 +7,7 @@
 
 use concierge_client::{ConnectorInfo, ConnectorTool, EnsemblrBridge};
 use concierge_core::ConnectorSetting;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -18,6 +19,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use super::super::parts::{code, note, note_with_code};
 use super::ensemblr::{bridge_task, marked_warning, off_line};
+use crate::ui::keyboard::Reach as _;
 use crate::model::connectors::ensemblr::state_status;
 use crate::model::connectors::{ConnectorRow, SETTINGS, tool_hints, warning};
 use crate::model::diagnostics::status::Tone;
@@ -61,7 +63,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
     facts.extend(row.tools.clone());
     let header = no_text_selection(
         h_flex()
-            .id(SharedString::from(format!("connector-{}", info.name)))
+            .id(SharedString::from(format!("connector-{}", info.name))).reachable()
             .flex_wrap()
             .gap_x_2p5()
             .gap_y_1()
@@ -232,7 +234,7 @@ fn tools_toggle(info: &ConnectorInfo, expanded: bool, state: &RowState<'_>) -> A
     h_flex()
         .child(
             Button::new(SharedString::from(format!("connector-tools-{}", info.name)))
-                .xsmall()
+                .dense()
                 .ghost()
                 .icon(if expanded {
                     IconName::ChevronDown

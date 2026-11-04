@@ -5,13 +5,14 @@
 //! every time the pane opens, as long as the daemon holds the key.
 
 use concierge_client::AccountsStatus;
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::super::parts::{alert, note_with_code};
 use super::AccountPane;
@@ -63,7 +64,7 @@ impl AccountPane {
                     .update(cx, |model, cx| model.set_key_kept(checked, cx));
             }));
         let done = Button::new("recovery-key-done")
-            .small()
+            .dense()
             .primary()
             .label("Done")
             .loading(saving)
@@ -138,7 +139,7 @@ impl AccountPane {
         });
         let copied = self.copied;
         let copy = Button::new("copy-recovery-key")
-            .small()
+            .dense()
             .outline()
             .icon(if copied {
                 IconName::Check

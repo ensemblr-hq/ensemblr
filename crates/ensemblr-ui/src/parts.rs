@@ -13,6 +13,13 @@ use gpui_component::{ActiveTheme as _, GlobalState, Icon, IconName};
 /// The size of the smallest text a view sets, in rems: metadata, notes,
 /// hints, small labels and code in a card. At the 15 px UI size it is about
 /// 12 px, where gpui's `text_xs` read at 11 px.
+///
+/// The type scale both apps set, smallest first, and nothing between:
+/// secondary text at this size in the muted colour; body text, rows and
+/// controls at `text_sm` (13 px); section headings at `text_base` (15 px)
+/// semibold; Claude's answers and the composer at 15 px; screen titles at
+/// `text_xl` semibold. Secondary text is never faded below the muted
+/// colour: a disabled control is the one thing drawn fainter.
 pub const SMALL_TEXT: f32 = 0.8125;
 
 /// [`SMALL_TEXT`] on any element, in place of `text_xs`.
@@ -25,6 +32,26 @@ pub trait SmallText: Styled + Sized {
 }
 
 impl<T: Styled> SmallText for T {}
+
+/// The smallest a control either app draws, in px: the floor for a hit
+/// target. A regular control is gpui-component's medium size, 32 px.
+pub const DENSE_CONTROL: f32 = 28.;
+
+/// A control at [`DENSE_CONTROL`], for rows, headers and toolbars where the
+/// regular size is too tall. Its icon and label keep the small size; its box,
+/// and so its hit target, is 28 px tall and at least as wide.
+pub trait Dense: gpui_component::Sizable + Styled + Sized {
+    /// Sets the control to the dense size.
+    #[must_use]
+    fn dense(self) -> Self {
+        self.small()
+            .h(px(DENSE_CONTROL))
+            .min_w(px(DENSE_CONTROL))
+    }
+}
+
+impl Dense for gpui_component::button::Button {}
+impl Dense for gpui_component::input::Input {}
 
 /// The frame of a card that asks the user for something, above the
 /// composer: a permission request or Claude's Questions. It is the
@@ -142,6 +169,50 @@ mod tests {
     use gpui_component::v_flex;
 
     use super::no_text_selection;
+
+    /// Two dense buttons, one with a label and one with only an icon, each
+    /// in a box the size it takes.
+    struct DenseButtons;
+
+    impl Render for DenseButtons {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            use gpui_component::button::Button;
+            use gpui_component::IconName;
+
+            use gpui::InteractiveElement as _;
+
+            use super::Dense as _;
+            gpui_component::h_flex()
+                .items_start()
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "labelled".to_owned())
+                        .child(Button::new("labelled").label("Open").dense()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "icon".to_owned())
+                        .child(Button::new("icon").icon(IconName::Close).dense()),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn a_dense_control_is_never_under_the_floor(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| DenseButtons);
+            Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        for name in ["labelled", "icon"] {
+            let bounds = cx.debug_bounds(name).unwrap();
+            assert!(bounds.size.height >= px(super::DENSE_CONTROL), "{name}: {bounds:?}");
+            assert!(bounds.size.width >= px(super::DENSE_CONTROL), "{name}: {bounds:?}");
+        }
+    }
 
     /// A strip of chrome over a line of selectable text, as the Task's
     /// header sits over its history.

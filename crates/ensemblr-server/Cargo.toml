@@ -3,7 +3,7 @@ name = "ensemblr-server"
 description = "The Sync server Concierge's and Ensemblr's Machines sign in to: Accounts, their Machines, their logs, blobs, turns and run requests"
 # The server releases on its own `server-v<version>` tags, apart from the
 # app's `v<version>` tags (ADR 0065), so it keeps a version of its own.
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true

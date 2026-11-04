@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use concierge_client::ProjectInfo;
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
@@ -13,8 +14,9 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
+use gpui_component::{ActiveTheme as _, Icon, IconName};
 
+use crate::ui::keyboard::Reach as _;
 use crate::desktop::Action;
 use crate::state::app::AppState;
 
@@ -45,7 +47,7 @@ pub(crate) fn conflict_badge(
             .child(
                 Button::new((id, "conflicts-button"))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
                     .tooltip(MESSAGE)
                     .dropdown_menu(move |menu, _, _| copies_menu(menu, &copies, &app)),
@@ -67,7 +69,7 @@ fn copies_menu(menu: PopupMenu, copies: &[PathBuf], app: &Entity<AppState>) -> P
             menu.item(
                 PopupMenuItem::element(move |_, _| {
                     div()
-                        .id(("conflict-copy", index))
+                        .id(("conflict-copy", index)).reachable()
                         .debug_selector(move || format!("conflict-copy-{index}"))
                         .tooltip({
                             let full_path = full_path.clone();

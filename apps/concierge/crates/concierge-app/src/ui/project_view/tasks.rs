@@ -61,7 +61,6 @@ impl ProjectView {
         let model = self.model.clone();
         h_flex().justify_end().child(
             Switch::new("project-show-archived")
-                .small()
                 .label(format!("Show archived ({count})"))
                 .checked(shown)
                 .on_click(move |show, _, cx| {

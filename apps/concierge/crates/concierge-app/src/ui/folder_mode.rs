@@ -5,11 +5,12 @@
 use std::rc::Rc;
 
 use concierge_core::FolderMode;
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{App, Context, ElementId, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_component::{Disableable as _, Icon, Sizable as _};
+use gpui_component::{Disableable as _, Icon};
 
 use crate::model::folder_mode::{ModeChoice, attach_choices};
 use crate::ui::access::choice;
@@ -60,7 +61,7 @@ pub(crate) fn mode_button(
 ) -> impl IntoElement {
     Button::new(id)
         .ghost()
-        .xsmall()
+        .dense()
         .icon(glyph)
         .tooltip(MODE_TOOLTIP)
         .disabled(disabled)

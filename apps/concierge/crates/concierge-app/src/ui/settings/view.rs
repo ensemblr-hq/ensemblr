@@ -5,6 +5,7 @@
 //! visit to Settings.
 
 use concierge_client::{ConnectorScope, Support};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
@@ -364,7 +365,7 @@ impl SettingsView {
             .border_color(cx.theme().border)
             .child(
                 Button::new("settings-back")
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(IconName::ArrowLeft)
                     .tooltip("Back (Esc)")
@@ -397,7 +398,7 @@ impl SettingsView {
     fn section_menu(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = cx.entity().downgrade();
         Button::new("settings-section-menu")
-            .small()
+            .dense()
             .ghost()
             .label(current.label())
             .dropdown_caret(true)

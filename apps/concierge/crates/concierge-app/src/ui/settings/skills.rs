@@ -10,13 +10,14 @@ mod rows;
 
 use std::path::PathBuf;
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
     Render, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::input::EditorState;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use self::editor::editor_card;
 use self::rows::{concierge_row, harness_group};
@@ -132,7 +133,7 @@ impl SkillsPane {
         let list = self.model.read(cx).list()?;
         let editing = self.model.read(cx).editor().is_some();
         let new = Button::new("new-skill")
-            .small()
+            .dense()
             .outline()
             .icon(IconName::Plus)
             .label("New Skill")
@@ -200,7 +201,7 @@ impl Render for SkillsPane {
                 .child(
                     h_flex().child(
                         Button::new("dismiss-skills-refusal")
-                            .small()
+                            .dense()
                             .outline()
                             .label("Dismiss")
                             .on_click(move |_, _, cx| {

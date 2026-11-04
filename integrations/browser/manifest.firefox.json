@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Send to Concierge",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Send a page, link, image or selected text to a Concierge Task.",
   "icons": {
     "16": "icons/icon-16.png",

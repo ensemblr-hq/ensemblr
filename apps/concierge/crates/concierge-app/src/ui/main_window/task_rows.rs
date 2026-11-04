@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use concierge_client::{AccountThing, TaskInfo};
 use concierge_core::{AccountChoice, ProjectId, TaskId};
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -22,6 +23,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 use super::confirm::confirm_delete_task;
 use super::projects::same_account;
 use super::{MainWindow, NESTED_INDENT, ROW_HEIGHT, placeholder, section, status_mark};
+use crate::ui::keyboard::Reach as _;
 use crate::model::file_menu::TaskPlace;
 use crate::model::placement::MovedKind;
 use crate::model::storage::deletion::Deletion;
@@ -277,7 +279,7 @@ impl MainWindow {
                 .py_0p5()
                 .when(nested, |row| row.pl(px(NESTED_INDENT - 8.)))
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming(cx)))
-                .child(Input::new(&renaming.input).small())
+                .child(Input::new(&renaming.input).dense())
                 .into_any_element();
         }
         let id = task.id;
@@ -316,7 +318,7 @@ impl MainWindow {
         });
         let account = task.account;
         h_flex()
-            .id(row_id.clone())
+            .id(row_id.clone()).reachable()
             // Moving into a list of another Account's isn't a drop (ADR 0097).
             .when(place != RowPlace::Pinned, |row| {
                 row.can_drop(move |dragged, _, _| same_account(dragged, account))

@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use concierge_client::{AccountThing, AutomationInfo};
 use concierge_core::{AccountChoice, AutomationId, ProjectId};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -25,6 +26,7 @@ use gpui_component::{
 use super::confirm::confirm_delete;
 use super::task_rows::{MenuProjects, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, callout, placeholder, section};
+use crate::ui::keyboard::Reach as _;
 use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::MovedKind;
@@ -107,7 +109,7 @@ impl MainWindow {
                 )
                 .child(
                     Button::new("keep-editing")
-                        .small()
+                        .dense()
                         .outline()
                         .label("Keep editing")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -116,7 +118,7 @@ impl MainWindow {
                 )
                 .child(
                     Button::new("discard-edits")
-                        .small()
+                        .dense()
                         .ghost()
                         .text_color(cx.theme().danger)
                         .label("Discard")
@@ -129,7 +131,7 @@ impl MainWindow {
                 )
                 .child(
                     Button::new("save-edits")
-                        .small()
+                        .dense()
                         .primary()
                         .label("Save")
                         .when(held_back, |button| button.tooltip(HELD_BACK))
@@ -258,7 +260,7 @@ impl MainWindow {
         }
         rows.push(
             h_flex()
-                .id("new-automation")
+                .id("new-automation").reachable()
                 .h(px(ROW_HEIGHT))
                 .gap_2()
                 .px_2()
@@ -329,7 +331,7 @@ impl MainWindow {
                 .on_action(
                     cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_automation(cx)),
                 )
-                .child(Input::new(&renaming.input).small())
+                .child(Input::new(&renaming.input).dense())
                 .into_any_element();
         }
         let kind = TriggerKind::of(&info.spec.trigger);
@@ -350,7 +352,7 @@ impl MainWindow {
         let app = self.app.clone();
         // A problem gets two lines, so what to do about it isn't cut off.
         h_flex()
-            .id(row_id)
+            .id(row_id).reachable()
             .map(|row| {
                 if line.problem {
                     row.min_h(px(AUTOMATION_ROW_HEIGHT)).py_1()
@@ -386,7 +388,7 @@ impl MainWindow {
                     .text_color(if info.armed {
                         cx.theme().sidebar_foreground
                     } else {
-                        muted.opacity(0.6)
+                        muted
                     }),
             )
             .child(

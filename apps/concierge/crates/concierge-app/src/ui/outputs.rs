@@ -21,6 +21,7 @@ use gpui_component::tag::Tag;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::ui::keyboard::Reach as _;
 use crate::model::harness::work_files_tooltip;
 use crate::model::outputs::{OutputList, PanelRow, work_files_heading};
 use crate::state::app::AppState;
@@ -203,7 +204,7 @@ fn work_files_toggle(
         .justify_end()
         .child(
             h_flex()
-                .id("work-files-toggle")
+                .id("work-files-toggle").reachable()
                 .debug_selector(|| "work-files-toggle".to_owned())
                 .gap_1()
                 .px_2()
@@ -240,6 +241,7 @@ fn file_row(
     let full_path = SharedString::from(full_path);
     let row = h_flex()
         .id(id)
+        .reachable()
         .gap_2()
         .px_2()
         .py_1()

@@ -21,14 +21,15 @@ pub(crate) use ensemblr_ui::title_bar::TRAFFIC_LIGHTS;
 use ensemblr_ui::title_bar::TitleBar as SnapshotTitleBar;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Decorations, Div, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled, Window,
+    AnyElement, App, Context, Decorations, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled, Window,
     div, px,
 };
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::{MainWindow, ToggleSidebar};
+use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::ui::parts::{SIDEBAR_GLYPH, brand_mark, no_text_selection};
@@ -47,7 +48,7 @@ fn leading_padding<E: Styled>(bar: E) -> E {
 }
 
 /// A window control's side.
-const CONTROL_SIZE: f32 = 24.;
+const CONTROL_SIZE: f32 = 28.;
 
 impl MainWindow {
     /// The title bar: the sidebar's button, the brand, then the open
@@ -189,39 +190,48 @@ impl MainWindow {
             .flex_none()
             .gap_1p5()
             .when(offered.minimize, |controls| {
-                controls.child(control(
-                    "minimize",
-                    IconName::WindowMinimize,
-                    false,
-                    |window, _| window.minimize_window(),
-                    cx,
-                ))
+                controls.child(
+                    control(
+                        "minimize",
+                        IconName::WindowMinimize,
+                        false,
+                        |window, _| window.minimize_window(),
+                        cx,
+                    )
+                    .tooltip(|window, cx| Tooltip::new("Minimize").build(window, cx)),
+                )
             })
             .when(offered.maximize, |controls| {
-                let icon = if window.is_maximized() {
-                    IconName::WindowRestore
+                let (icon, label) = if window.is_maximized() {
+                    (IconName::WindowRestore, "Restore")
                 } else {
-                    IconName::WindowMaximize
+                    (IconName::WindowMaximize, "Maximize")
                 };
-                controls.child(control(
-                    "maximize",
-                    icon,
-                    false,
-                    |window, _| window.zoom_window(),
-                    cx,
-                ))
+                controls.child(
+                    control(
+                        "maximize",
+                        icon,
+                        false,
+                        |window, _| window.zoom_window(),
+                        cx,
+                    )
+                    .tooltip(move |window, cx| Tooltip::new(label).build(window, cx)),
+                )
             })
-            .child(control(
-                "close",
-                IconName::WindowClose,
-                true,
-                move |window, cx| {
-                    if closing.update(cx, AppState::ask_to_close) {
-                        window.remove_window();
-                    }
-                },
-                cx,
-            ))
+            .child(
+                control(
+                    "close",
+                    IconName::WindowClose,
+                    true,
+                    move |window, cx| {
+                        if closing.update(cx, AppState::ask_to_close) {
+                            window.remove_window();
+                        }
+                    },
+                    cx,
+                )
+                .tooltip(|window, cx| Tooltip::new("Close").build(window, cx)),
+            )
     }
 }
 
@@ -244,7 +254,7 @@ fn control(
     close: bool,
     press: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
-) -> Stateful<Div> {
+) -> Reachable {
     let theme = cx.theme();
     let (hover, hover_text) = if close {
         (theme.danger, theme.danger_foreground)
@@ -252,7 +262,7 @@ fn control(
         (theme.sidebar_accent, theme.foreground)
     };
     div()
-        .id(id)
+        .id(id).reachable()
         .size(px(CONTROL_SIZE))
         .flex()
         .items_center()

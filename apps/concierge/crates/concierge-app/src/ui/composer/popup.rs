@@ -164,7 +164,7 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
                 div()
                     .flex_none()
                     .text_small()
-                    .text_color(muted.opacity(0.8))
+                    .text_color(muted)
                     .child(TERMINAL_ONLY),
             )
         })

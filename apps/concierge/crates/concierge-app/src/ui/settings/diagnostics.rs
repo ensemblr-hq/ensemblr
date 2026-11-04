@@ -5,6 +5,7 @@
 use concierge_client::report::{human_bytes, human_duration};
 use concierge_client::{Diagnostics, HarnessCheck, LogSink, StorageKind};
 use concierge_core::Harness;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
@@ -12,7 +13,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::parts::{
     alert, code, fact, group, harness_section, note, note_with_code, section, status,
@@ -63,7 +64,7 @@ impl DiagnosticsPane {
                     )))
                     .child(
                         Button::new("refresh-diagnostics")
-                            .small()
+                            .dense()
                             .outline()
                             .icon(IconName::RefreshCw)
                             .label("Refresh")
@@ -134,7 +135,7 @@ impl DiagnosticsPane {
                     .gap_2()
                     .child(
                         Button::new("restart-daemon")
-                            .small()
+                            .dense()
                             .outline()
                             .icon(IconName::RotateCw)
                             .label("Restart daemon")
@@ -153,7 +154,7 @@ impl DiagnosticsPane {
                     .when(waiting, |row| {
                         row.child(
                             Button::new("cancel-restart")
-                                .small()
+                                .dense()
                                 .ghost()
                                 .label("Cancel")
                                 .on_click(move |_, _, cx| {
@@ -329,7 +330,7 @@ impl DiagnosticsPane {
                     .py_2p5()
                     .child(
                         Button::new("open-data-folder")
-                            .small()
+                            .dense()
                             .outline()
                             .icon(IconName::FolderOpen)
                             .label("Open data folder")
@@ -351,7 +352,7 @@ impl DiagnosticsPane {
                 .child(
                     div()
                         .flex_none()
-                        .child(Clipboard::new(id).xsmall().value(text).tooltip(tooltip)),
+                        .child(Clipboard::new(id).value(text).tooltip(tooltip)),
                 )
                 .into_any_element()
         };
@@ -402,7 +403,7 @@ impl DiagnosticsPane {
             .border_color(cx.theme().border)
             .child(
                 Button::new("copy-diagnostics")
-                    .small()
+                    .dense()
                     .outline()
                     .icon(if copied {
                         IconName::Check

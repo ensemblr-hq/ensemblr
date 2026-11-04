@@ -7,6 +7,7 @@
 //! the Main window's composer.
 
 use concierge_core::Harness;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -22,6 +23,7 @@ use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::ui::keyboard::Reach as _;
 use crate::model::composer::{grow_rows, position_of};
 use crate::model::harness::{ask_anything, next_harness};
 use crate::model::placement::next_account;
@@ -32,6 +34,7 @@ use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::composer::account_menu::{CHIP_MAX_WIDTH, account_icon};
 use crate::ui::harness_mark::harness_mark;
+use crate::ui::keyboard::TabStops as _;
 use crate::ui::markdown;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand, brand_mark, muted};
@@ -284,7 +287,7 @@ impl QuickPanel {
         Some(
             div().pt(px(PICKER_TOP)).child(
                 Button::new("quick-harness")
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(harness_mark(current))
                     .label(current.to_string())
@@ -312,7 +315,7 @@ impl QuickPanel {
         Some(
             div().pt(px(PICKER_TOP)).child(
                 Button::new("quick-account")
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(account_icon(current))
                     .label(accounts.name(current))
@@ -581,7 +584,7 @@ fn problem_line(problem: String, cx: &App) -> impl IntoElement {
 fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
     let color = cx.theme().warning;
     h_flex()
-        .id("quick-setup")
+        .id("quick-setup").reachable()
         .gap_1p5()
         .text_small()
         .text_color(color)
@@ -644,6 +647,7 @@ impl Render for QuickPanel {
                 cx,
             ))
             .text_color(cx.theme().foreground)
+            .tab_stops()
             .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(brand()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
@@ -690,7 +694,7 @@ impl Render for QuickPanel {
 
 fn pop_out_button(id: &'static str, cx: &Context<'_, QuickPanel>) -> impl IntoElement {
     Button::new(id)
-        .small()
+        .dense()
         .outline()
         .icon(IconName::ExternalLink)
         .label("Pop out")
@@ -754,4 +758,4 @@ fn height(state: &QuickPanelState, natural: Option<Pixels>, above: Pixels, cx: &
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -229,7 +230,7 @@ fn listening(line: Div, level: f32, elapsed: Duration, cx: &App) -> AnyElement {
     .child(
         words("Enter finishes · Esc cancels")
             .text_small()
-            .text_color(cx.theme().muted_foreground.opacity(0.8)),
+            .text_color(cx.theme().muted_foreground),
     )
     .into_any_element()
 }
@@ -283,7 +284,7 @@ fn failure(
                 .child(
                     Button::new("dictation-dismiss")
                         .ghost()
-                        .xsmall()
+                        .dense()
                         .icon(IconName::Close)
                         .tooltip("Close")
                         .on_click({
@@ -313,7 +314,7 @@ fn action(
 ) -> impl IntoElement {
     let dictation = dictation.clone();
     Button::new(id)
-        .xsmall()
+        .dense()
         .label(label)
         .map(|button| {
             if primary {

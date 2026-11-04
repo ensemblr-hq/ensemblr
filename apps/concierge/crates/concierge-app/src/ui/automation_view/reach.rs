@@ -6,6 +6,7 @@ use std::path::Path;
 
 use concierge_client::ProjectInfo;
 use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -15,7 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::switch::Switch;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use super::AutomationView;
 use crate::model::approval::is_warning;
@@ -33,7 +34,7 @@ use crate::ui::settings::choices::{Pick, picker_marked};
 use crate::ui::settings::parts::{dimmable_row, group, row, section};
 
 /// A Folder chip's height.
-const CHIP_HEIGHT: f32 = 24.;
+const CHIP_HEIGHT: f32 = 28.;
 
 impl AutomationView {
     /// The Project and the Folders each Run gets.
@@ -165,7 +166,7 @@ impl AutomationView {
             .to_owned();
         let model = self.model.clone();
         Button::new("automation-project")
-            .small()
+            .dense()
             .outline()
             .icon(IconName::Folder)
             .max_w_full()
@@ -200,7 +201,7 @@ impl AutomationView {
     fn add_folder(&self, editable: bool) -> impl IntoElement {
         let model = self.model.clone();
         let button = Button::new("add-folder")
-            .small()
+            .dense()
             .outline()
             .icon(IconName::FolderOpen)
             .label("Add Folder")
@@ -266,7 +267,7 @@ impl AutomationView {
     fn access_picker(&self, current: AccessLevel, editable: bool) -> impl IntoElement {
         let model = self.model.clone();
         Button::new("automation-access")
-            .small()
+            .dense()
             .outline()
             .label(current.to_string())
             .dropdown_caret(true)
@@ -362,7 +363,7 @@ impl Chip<'_> {
                 let folder = self.folder.to_path_buf();
                 Button::new(("remove-folder", index))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Close)
                     .tooltip("Take this Folder out")
                     .on_click(move |_, _, cx| {

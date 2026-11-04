@@ -21,13 +21,14 @@ use std::time::Duration;
 
 use concierge_client::{AccountEntry, PendingSignIn};
 use concierge_core::AccountId;
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::parts::{
     Waiting, alert, group, note, note_with_code, one_line_row, row, section, waiting,
@@ -221,7 +222,7 @@ impl AccountPane {
         div()
             .w(px(width))
             .max_w_full()
-            .child(Input::new(field).small().disabled(busy))
+            .child(Input::new(field).dense().disabled(busy))
             .into_any_element()
     }
 
@@ -271,7 +272,7 @@ impl AccountPane {
             cx,
         );
         let send = Button::new("send-account-code")
-            .small()
+            .dense()
             .primary()
             .label(if model.busy() == Some(Action::SendCode) {
                 "Sending…"
@@ -292,7 +293,7 @@ impl AccountPane {
             // A button in a stretched box centres itself, so it sits in a row.
             .child(h_flex().gap_2().child(send).children(has_accounts.then(|| {
                 Button::new("cancel-add-account")
-                    .small()
+                    .dense()
                     .outline()
                     .label("Cancel")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -339,7 +340,7 @@ impl AccountPane {
         }
         let fields = group(rows, cx);
         let sign_in = Button::new("sign-in-account")
-            .small()
+            .dense()
             .primary()
             .label(if model.busy() == Some(Action::SignIn) {
                 "Signing in…"
@@ -349,7 +350,7 @@ impl AccountPane {
             .disabled(!model.can_sign_in())
             .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, AccountModel::sign_in)));
         let another = Button::new("use-another-address")
-            .small()
+            .dense()
             .outline()
             .label("Use another address")
             .disabled(busy)
@@ -357,7 +358,7 @@ impl AccountPane {
                 this.model.update(cx, AccountModel::use_another_address);
             }));
         let cancel = Button::new("cancel-account-sign-in")
-            .small()
+            .dense()
             .outline()
             .label("Cancel")
             .disabled(busy)
@@ -408,7 +409,7 @@ impl AccountPane {
                 if busy_id == id
         );
         let sign_out = Button::new(SharedString::from(format!("sign-out-this-machine-{id}")))
-            .small()
+            .dense()
             .outline()
             .label(if signing_out {
                 "Signing out…"
@@ -436,7 +437,7 @@ impl AccountPane {
                 let model = self.model.clone();
                 h_flex().child(
                     Button::new(SharedString::from(format!("forget-account-{id}")))
-                        .small()
+                        .dense()
                         .outline()
                         .label("Sign out on this Machine only")
                         .disabled(busy)
@@ -502,7 +503,7 @@ impl AccountPane {
         let busy = model.busy().is_some();
         let id = account.account;
         let again = Button::new(SharedString::from(format!("sign-in-again-{id}")))
-            .small()
+            .dense()
             .primary()
             .label("Sign in again")
             .disabled(busy)
@@ -522,7 +523,7 @@ impl AccountPane {
                 if busy_id == id
         );
         let remove = Button::new(SharedString::from(format!("remove-account-{id}")))
-            .small()
+            .dense()
             .outline()
             .label(if removing {
                 "Removing…"
@@ -542,7 +543,7 @@ impl AccountPane {
                 let (model, email) = (self.model.clone(), account.email.clone());
                 h_flex().child(
                     Button::new(SharedString::from(format!("remove-anyway-{id}")))
-                        .small()
+                        .dense()
                         .outline()
                         .label("Remove anyway")
                         .disabled(busy)
@@ -617,7 +618,7 @@ impl Render for AccountPane {
             h_flex()
                 .child(
                     Button::new("add-account")
-                        .small()
+                        .dense()
                         .outline()
                         .icon(IconName::Plus)
                         .label("Add an Account")

@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, Entity, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div,
@@ -62,7 +63,7 @@ pub(super) fn remove_button(
     on_click: impl Fn(&mut gpui::Window, &mut App) + 'static,
 ) -> AnyElement {
     Button::new(SharedString::from(format!("remove-{}-{host}", key(list))))
-        .xsmall()
+        .dense()
         .ghost()
         .icon(IconName::Close)
         .tooltip("Remove")
@@ -91,7 +92,7 @@ pub(super) fn adder(
     let theme = cx.theme();
     let ready = matches!(adder.entry, Entry::Ready { .. });
     let refused = matches!(adder.entry, Entry::Refused(_));
-    let mut input = Input::new(adder.input).small().disabled(adder.locked);
+    let mut input = Input::new(adder.input).dense().disabled(adder.locked);
     if refused {
         input = input.border_color(theme.danger);
     }
@@ -137,7 +138,7 @@ pub(super) fn adder(
                 .child(div().flex_1().min_w_0().child(input))
                 .child(
                     Button::new(SharedString::from(format!("add-{}", key(adder.list))))
-                        .small()
+                        .dense()
                         .outline()
                         .label("Add")
                         .disabled(adder.locked || !ready)

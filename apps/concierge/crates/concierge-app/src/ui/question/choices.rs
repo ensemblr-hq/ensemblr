@@ -9,6 +9,7 @@
 //! cells.
 
 use concierge_client::{Question, QuestionOption};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -17,7 +18,7 @@ use gpui::{
     ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled, div, px,
 };
 use gpui_component::input::Input;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::preview::{self, PREVIEW_HEIGHT, STACKED_PREVIEW_HEIGHT};
 use super::reveal;
@@ -32,8 +33,6 @@ const PREVIEW_WIDTH: f32 = 320.;
 const CELL_SIZE: f32 = 20.;
 const CHECKBOX_SIZE: f32 = 16.;
 
-/// The size of a choice's description, a step under its label.
-const DESCRIPTION_SIZE: f32 = 12.5;
 
 /// What the card's body is guessed to need, so it keeps one height as the
 /// user steps through the Questions: a line of question, the hint under a
@@ -321,7 +320,7 @@ fn option_row(
                 .when(!option.description.is_empty(), |text| {
                     text.child(
                         div()
-                            .text_size(px(DESCRIPTION_SIZE))
+                            .text_small()
                             .text_color(muted_text)
                             .child(option.description.clone()),
                     )
@@ -351,7 +350,7 @@ fn other_row(
             div().flex_1().min_w_0().child(
                 Input::new(&card.other)
                     .appearance(false)
-                    .small()
+                    .dense()
                     .px_0()
                     .text_sm(),
             ),
@@ -430,7 +429,7 @@ fn quiet_number(choice: Choice, cx: &App) -> impl IntoElement {
         .text_color(if choice.lit() {
             brand_text(cx)
         } else {
-            cx.theme().muted_foreground.opacity(0.7)
+            cx.theme().muted_foreground
         })
         .child((choice.index + 1).to_string())
 }
@@ -461,7 +460,7 @@ fn note(card: &QuestionCard, cx: &App) -> AnyElement {
             div().flex_1().min_w_0().child(
                 Input::new(&card.notes)
                     .appearance(false)
-                    .small()
+                    .dense()
                     .px_0()
                     .text_sm(),
             ),

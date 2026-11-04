@@ -5,6 +5,7 @@
 
 use concierge_client::{PermissionAnswer, PermissionPrompt};
 use concierge_core::AskReason;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -154,7 +155,7 @@ fn details_toggle(request: &str, details: &Details) -> AnyElement {
     h_flex()
         .child(
             Button::new(SharedString::from(format!("permission-details-{request}")))
-                .xsmall()
+                .dense()
                 .ghost()
                 .icon(if details.open {
                     IconName::ChevronDown

@@ -42,6 +42,8 @@ enum Scene {
     MoveRefused,
     /// The home Account's group folded to its heading.
     Folded,
+    /// The keyboard moved by this many presses of Tab, its ring showing.
+    Tabbed(usize),
 }
 
 pub(super) fn home() -> AccountChoice {
@@ -129,7 +131,11 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::GroupedNarrow => (LEAST_WIDTH, HEIGHT),
         Scene::GroupedShort => (LEAST_WIDTH, LEAST_HEIGHT),
         Scene::GroupedWide => (1440., 900.),
-        Scene::Grouped | Scene::Naming | Scene::MoveRefused | Scene::Folded => (1280., HEIGHT),
+        Scene::Grouped
+        | Scene::Naming
+        | Scene::MoveRefused
+        | Scene::Folded
+        | Scene::Tabbed(_) => (1280., HEIGHT),
     };
     let mut main = None;
     let window = cx
@@ -184,6 +190,22 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::Folded => {
             cx.update(|cx| main.update(cx, |main, _| main.fold_account(home())));
         }
+        Scene::Tabbed(presses) => {
+            cx.update(crate::ui::keyboard::bind_keys);
+            cx.run_until_parked();
+            for _ in 0..presses {
+                cx.update_window(window.into(), |_, window, cx| {
+                    // Headless, no window is active, so nothing takes a
+                    // press with no focus; Tab from nowhere does this.
+                    if window.focused(cx).is_none() {
+                        window.focus_next(cx);
+                    }
+                    window.dispatch_keystroke(gpui::Keystroke::parse("tab").unwrap(), cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+        }
         Scene::Grouped | Scene::GroupedWide => {}
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
@@ -204,6 +226,9 @@ pub(super) fn render_the_accounts() {
         (Scene::Grouped, "accounts-sidebar"),
         (Scene::GroupedNarrow, "accounts-sidebar-narrow"),
         (Scene::Folded, "accounts-sidebar-folded"),
+        (Scene::Tabbed(1), "focus-ring-button"),
+        (Scene::Tabbed(4), "focus-ring-row"),
+
         (Scene::GroupedWide, "accounts-sidebar-wide"),
         (Scene::GroupedShort, "accounts-sidebar-short"),
         (Scene::Naming, "accounts-new-project"),

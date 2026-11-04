@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -14,12 +15,13 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
 
+use crate::ui::keyboard::Reach as _;
 use crate::state::app::AppState;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
 use crate::ui::parts::{file_icon, file_name};
 
 /// A chip's height.
-const CHIP_HEIGHT: f32 = 24.;
+const CHIP_HEIGHT: f32 = 28.;
 
 /// The widest a chip's name gets before it is cut.
 const NAME_WIDTH: f32 = 220.;
@@ -79,7 +81,7 @@ pub(crate) fn attachment_chip(
             .child(
                 Button::new("remove")
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Close)
                     .tooltip("Remove this Attachment")
                     .on_click(remove),
@@ -88,6 +90,7 @@ pub(crate) fn attachment_chip(
         ChipAction::Show => chip.pr_2p5().into_any_element(),
         ChipAction::Open(host, app) => {
             let chip = chip
+                .reachable()
                 .pr_2p5()
                 .cursor_pointer()
                 .hover(|style| style.bg(cx.theme().secondary_hover));

@@ -2,12 +2,13 @@
 //! Default Account row under the cards (ADR 0065, 0097).
 
 use concierge_core::AccountId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::super::choices::{Pick, picker};
 use super::super::parts::{group, note, row};
@@ -118,7 +119,7 @@ impl AccountPane {
         let sign_out = (!machine.this).then(|| {
             let (model, id, name) = (self.model.clone(), machine.id, machine.name.clone());
             Button::new(SharedString::from(format!("sign-out-machine-{id}")))
-                .xsmall()
+                .dense()
                 .outline()
                 .label(if signing_out {
                     "Signing out…"

@@ -6,6 +6,7 @@ use crate::state::app::AppState;
 use crate::state::shortcuts;
 use crate::ui::parts::{brand, no_text_selection};
 use concierge_client::TaskStatus;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -104,7 +105,7 @@ pub(super) fn sidebar_footer(
         .text_color(cx.theme().muted_foreground)
         .child(
             Button::new("open-settings")
-                .small()
+                .dense()
                 .ghost()
                 .icon(IconName::Settings)
                 .when(settings_open, |button| button.bg(cx.theme().sidebar_accent))
@@ -162,9 +163,10 @@ pub(super) fn notice_banner(
         .when(dismissable, |banner| {
             banner.child(
                 Button::new(SharedString::from(format!("dismiss-{index}")))
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(IconName::Close)
+                    .tooltip("Dismiss")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.app.update(cx, AppState::dismiss_error);
                     })),
@@ -190,7 +192,7 @@ fn remedy_button(
         Remedy::RestartService => "Restart daemon",
     };
     Button::new(SharedString::from(format!("remedy-{index}-{button}")))
-        .small()
+        .dense()
         .outline()
         .label(label)
         .on_click(cx.listener(move |this, _, _, cx| {

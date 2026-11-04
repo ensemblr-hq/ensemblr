@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use concierge_client::Author;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -308,7 +309,7 @@ fn not_sent(
         .child(
             Button::new(("resend", id))
                 .outline()
-                .small()
+                .dense()
                 .label("Retry")
                 .disabled(sending)
                 .on_click(move |_, _, cx| {
@@ -319,7 +320,7 @@ fn not_sent(
             row.child(
                 Button::new(("resend-without-unmapped", id))
                     .ghost()
-                    .small()
+                    .dense()
                     .label("Send without it")
                     .tooltip(wont_reach_unmapped(harness))
                     .disabled(sending)
@@ -331,7 +332,7 @@ fn not_sent(
         .child(
             Button::new(("take-back", id))
                 .ghost()
-                .small()
+                .dense()
                 .label("Edit")
                 .tooltip("Put it back in the message box")
                 .on_click(move |_, _, cx| {
@@ -403,7 +404,7 @@ fn copy_answer(view: &Entity<TaskView>, item: usize, cx: &App) -> AnyElement {
         .child(
             Button::new(("copy-answer", item))
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(if copied {
                     IconName::Check
                 } else {

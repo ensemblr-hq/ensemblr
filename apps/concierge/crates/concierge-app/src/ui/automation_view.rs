@@ -14,6 +14,7 @@ mod history;
 mod machines;
 mod prompt;
 mod reach;
+mod schedule_picker;
 mod standing;
 mod tabs;
 mod trigger;
@@ -104,6 +105,9 @@ pub(crate) struct AutomationView {
     name: Entity<InputState>,
     prompt: Entity<EditorState>,
     schedule: Entity<InputState>,
+    /// Whether the schedule's cron field shows though the picker can show
+    /// the schedule.
+    cron_open: bool,
     /// The Connectors each Run gets.
     connectors: Entity<ConnectorList>,
     _subscriptions: Vec<Subscription>,
@@ -180,6 +184,7 @@ impl AutomationView {
             name,
             prompt,
             schedule,
+            cron_open: false,
             connectors,
             _subscriptions: subscriptions,
         }
@@ -494,7 +499,6 @@ fn field_error(text: impl Into<SharedString>, color: Hsla) -> AnyElement {
 fn copy_button(id: &'static str, what: &'static str, text: String) -> impl IntoElement {
     div().debug_selector(move || id.to_owned()).child(
         Clipboard::new(id)
-            .small()
             .value(text)
             .tooltip(format!("Copy the {what}")),
     )

@@ -6,6 +6,7 @@
 
 use concierge_client::ContextWindowUsage;
 use concierge_core::Harness;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -14,7 +15,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::progress::{Progress, ProgressCircle};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::context_window::{
     fraction, is_mostly_full, nearly_full, percent, summary, tokens,
@@ -39,7 +40,7 @@ pub(crate) fn meter(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Po
         .anchor(Anchor::BottomRight)
         .trigger(
             Button::new("context-window-meter-ring")
-                .small()
+                .dense()
                 .ghost()
                 .compact()
                 .tooltip(label.clone())

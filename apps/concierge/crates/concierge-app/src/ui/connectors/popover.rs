@@ -3,13 +3,14 @@
 //! default or get its own setting for this Task alone.
 
 use concierge_core::Harness;
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     Anchor, App, Entity, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window,
     div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{CONNECTORS_GLYPH, ConnectorList, scrolling_list};
 use crate::model::connectors::{allowed_count, count_label, task_note};
@@ -82,7 +83,7 @@ pub(crate) fn connectors_popover(
                             )
                             .child(
                                 Button::new("task-connectors-defaults")
-                                    .xsmall()
+                                    .dense()
                                     .ghost()
                                     .label("Defaults…")
                                     .tooltip("Open Settings' Connectors section")

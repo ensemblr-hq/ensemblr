@@ -7,11 +7,12 @@
 use std::rc::Rc;
 
 use concierge_core::AccountChoice;
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{App, Entity, IntoElement, Styled as _, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
+use gpui_component::{Disableable as _, Icon, IconName};
 
 use crate::model::placement::{Accounts, CHIP_TOOLTIP, offers_account};
 use crate::state::composer::ComposerState;
@@ -51,7 +52,7 @@ pub(crate) fn account_picker(
     });
     Some(
         Button::new("account")
-            .small()
+            .dense()
             .ghost()
             .icon(account_icon(current))
             .label(accounts.name(current))

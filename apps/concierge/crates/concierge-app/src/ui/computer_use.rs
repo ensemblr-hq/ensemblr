@@ -8,6 +8,7 @@
 //! runs, then opens and closes the windows to match what the daemon says.
 
 use concierge_core::TaskId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, FontWeight, Global,
@@ -268,7 +269,7 @@ impl Render for ConsentPrompt {
                     .gap_2()
                     .child(
                         Button::new("computer-use-deny")
-                            .small()
+                            .dense()
                             .outline()
                             .label("Don't allow")
                             .disabled(answering)
@@ -276,7 +277,7 @@ impl Render for ConsentPrompt {
                     )
                     .child(
                         Button::new("computer-use-allow")
-                            .small()
+                            .dense()
                             .primary()
                             .label("Allow for this turn")
                             .loading(answering)
@@ -350,7 +351,7 @@ impl Render for ComputerUseOverlay {
             )
             .child(
                 Button::new("stop-computer-use")
-                    .small()
+                    .dense()
                     .danger()
                     .icon(IconName::Square)
                     .label("Stop")

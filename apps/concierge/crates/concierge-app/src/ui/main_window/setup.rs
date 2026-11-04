@@ -244,7 +244,6 @@ fn command_chip(command: &'static str, cx: &App) -> impl IntoElement {
         )
         .child(
             Clipboard::new("setup-copy-command")
-                .xsmall()
                 .value(command)
                 .tooltip("Copy the command"),
         )

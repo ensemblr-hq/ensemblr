@@ -5,6 +5,7 @@
 
 use concierge_client::{AccountThing, ProjectInfo};
 use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -22,6 +23,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 use super::confirm::confirm_delete;
 use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, placeholder, section};
+use crate::ui::keyboard::Reach as _;
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::{MovedKind, next_account};
 use crate::model::projects::{DELETION_NOTE, ProjectGroup, deletion_question};
@@ -290,7 +292,7 @@ impl MainWindow {
             Some(
                 Button::new("new-project")
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Plus)
                     .tooltip("New Project")
                     .when(!connected, Styled::invisible)
@@ -314,7 +316,7 @@ impl MainWindow {
             let next = next_account(naming.account, &accounts.choices());
             let tooltip: SharedString = format!("Click for {}", accounts.name(next)).into();
             h_flex()
-                .id("new-project-account")
+                .id("new-project-account").reachable()
                 .gap_1p5()
                 .px_2()
                 .pb_1()
@@ -392,7 +394,7 @@ impl MainWindow {
         let (tasks_app, projects_app) = (self.app.clone(), self.app.clone());
         let account = project.account;
         h_flex()
-            .id(row_id.clone())
+            .id(row_id.clone()).reachable()
             .group(ROW_GROUP)
             // A Task of another Account can't move in: it moves to this
             // Project's Account first (ADR 0097).
@@ -478,7 +480,7 @@ impl MainWindow {
             .child(
                 Button::new((row_id.clone(), "new-task"))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Plus)
                     .tooltip(if held_back {
                         HELD_BACK
@@ -493,7 +495,7 @@ impl MainWindow {
             .child(
                 Button::new((row_id.clone(), "menu"))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Ellipsis)
                     .tooltip("Project actions")
                     .dropdown_menu(move |menu, _, cx| project_menu(menu, &target, cx)),
@@ -511,7 +513,7 @@ impl MainWindow {
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         div()
-            .id((row_id.clone(), "fold"))
+            .id((row_id.clone(), "fold")).reachable()
             .flex_none()
             .tooltip(move |window, cx| {
                 Tooltip::new(if collapsed {
@@ -535,7 +537,7 @@ impl MainWindow {
 fn name_box(input: &Entity<InputState>) -> gpui::Div {
     div().py_0p5().child(
         Input::new(input)
-            .small()
+            .dense()
             .prefix(Icon::new(IconName::Folder).small().text_color(brand())),
     )
 }

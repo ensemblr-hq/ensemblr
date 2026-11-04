@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::NoticeRemedy;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -20,6 +21,7 @@ use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::ui::keyboard::Reach as _;
 use crate::model::file_menu::tool_file;
 use crate::model::rows::{Activity, Row, WorkSummary, activity, elapsed, turn_began};
 use crate::model::subagents::SubagentState;
@@ -242,7 +244,7 @@ fn work_row(
     cx: &App,
 ) -> AnyElement {
     let view = view.downgrade();
-    no_text_selection(h_flex().id(("work", turn)))
+    no_text_selection(h_flex().id(("work", turn)).reachable())
         .debug_selector(move || format!("work-{turn}"))
         .h(px(TOOL_ROW_HEIGHT))
         .gap_2()
@@ -405,7 +407,7 @@ fn tool_row(
         .text_sm()
         .child(
             h_flex()
-                .id(("tool", item))
+                .id(("tool", item)).reachable()
                 .h(px(TOOL_ROW_HEIGHT))
                 .gap_2()
                 .px_2p5()
@@ -567,7 +569,7 @@ fn notice_row(
             .child(
                 Button::new(("notice-remedy", item))
                     .link()
-                    .xsmall()
+                    .dense()
                     .label(label)
                     .on_click(move |_, _, cx| match remedy.clone() {
                         NoticeRemedy::NetworkSettings { refused } => {

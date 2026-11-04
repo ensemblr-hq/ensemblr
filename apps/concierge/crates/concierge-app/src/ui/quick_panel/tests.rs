@@ -40,7 +40,17 @@ fn question(header: &str) -> Question {
 }
 
 /// A Chat waiting on two Questions, with no daemon behind it.
-fn asking_chat(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<TaskModel> {
+pub(crate) fn asking_chat(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<TaskModel> {
+    chat(app, true, cx)
+}
+
+/// A Chat, waiting on two Questions when `asking`, else done; with no daemon
+/// behind it.
+pub(crate) fn chat(
+    app: &Entity<AppState>,
+    asking: bool,
+    cx: &mut VisualTestContext,
+) -> Entity<TaskModel> {
     let id = CHAT.parse::<TaskId>().unwrap();
     let chat = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
     chat.update(cx, |chat, cx| {
@@ -64,7 +74,11 @@ fn asking_chat(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Tas
                         harness: concierge_core::Harness::ClaudeCode,
                         harness_missing: false,
                         can_change_harness: false,
-                        status: TaskStatus::AwaitingAnswer,
+                        status: if asking {
+                            TaskStatus::AwaitingAnswer
+                        } else {
+                            TaskStatus::Idle
+                        },
                         created: 0,
                         last_activity: 0,
                         place: 0,
@@ -75,10 +89,14 @@ fn asking_chat(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Tas
                     last_entry: None,
                     partial: None,
                     prompts: Vec::new(),
-                    questions: vec![QuestionPrompt {
-                        request: "q1".to_owned(),
-                        questions: vec![question("format"), question("length")],
-                    }],
+                    questions: if asking {
+                        vec![QuestionPrompt {
+                            request: "q1".to_owned(),
+                            questions: vec![question("format"), question("length")],
+                        }]
+                    } else {
+                        Vec::new()
+                    },
                     options: ClaudeOptions::default(),
                     context_window: None,
                     subagents: Vec::new(),

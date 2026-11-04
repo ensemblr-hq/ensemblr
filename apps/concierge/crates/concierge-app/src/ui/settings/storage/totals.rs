@@ -1,6 +1,7 @@
 //! The Storage pane's totals: everything added up, a bar split by kind of
 //! file, and a legend with each kind's size.
 
+use ensemblr_ui::parts::SmallText as _;
 use concierge_client::StorageTotals;
 use gpui::{
     AnyElement, App, Font, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, Styled as _,
@@ -16,8 +17,8 @@ use crate::ui::parts::brand;
 /// How big the total is, in rems: `text_xl`.
 const TOTAL_SIZE: f32 = 1.25;
 
-/// How big the "in total" after it is, in rems: `text_xs`.
-const NOTE_SIZE: f32 = 0.75;
+/// How big the "in total" after it is, in rems: the small text.
+const NOTE_SIZE: f32 = ensemblr_ui::parts::SMALL_TEXT;
 
 /// How tall the line the total and its note share is, in rems: Tailwind's
 /// for `text_xl`.
@@ -87,7 +88,7 @@ fn sum(whole: u64, cx: &App) -> impl IntoElement {
             div()
                 .relative()
                 .top(note_drop(cx))
-                .text_size(rems(NOTE_SIZE))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child("in total"),
         )

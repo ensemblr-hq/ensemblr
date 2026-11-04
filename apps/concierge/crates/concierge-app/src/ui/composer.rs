@@ -527,7 +527,7 @@ impl Composer {
                         .truncate()
                         .pl_1()
                         .text_small()
-                        .text_color(cx.theme().muted_foreground.opacity(0.8))
+                        .text_color(cx.theme().muted_foreground)
                         .child(HELD_BACK),
                 )
             })

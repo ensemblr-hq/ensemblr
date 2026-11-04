@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use concierge_client::StorageItem;
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -85,7 +86,7 @@ fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
         actions
             .child(
                 Button::new(id("open"))
-                    .xsmall()
+                    .dense()
                     .ghost()
                     .icon(IconName::ExternalLink)
                     .tooltip("Open")
@@ -93,7 +94,7 @@ fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
             )
             .child(
                 Button::new(id("reveal"))
-                    .xsmall()
+                    .dense()
                     .ghost()
                     .icon(IconName::FolderOpen)
                     .tooltip("Show in file manager")
@@ -113,7 +114,7 @@ fn trash_action(item: &StorageItem, row: &ItemRow<'_>, id: SharedString) -> Opti
     let model = row.model.clone();
     let asked = item.clone();
     let button = Button::new(id)
-        .xsmall()
+        .dense()
         .ghost()
         .icon(Lucide::Trash)
         .tooltip(tooltip)

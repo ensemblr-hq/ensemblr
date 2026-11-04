@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use concierge_client::TaskStorage;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -20,6 +21,7 @@ use super::super::choices::{Pick, picker};
 use super::super::parts::{group, note, section};
 use super::items::{ItemRow, NESTED_INDENT, item_row};
 use super::selection::{CHECKBOX_ROOM, selection_row, task_checkbox};
+use crate::ui::keyboard::Reach as _;
 use crate::model::previews::size;
 use crate::model::storage::{
     ProjectFilter, Shown, Sort, TASKS_LINE, hidden_line, offers_removal, project_label,
@@ -76,7 +78,6 @@ fn filters(model: &Entity<StorageModel>, cx: &App) -> impl IntoElement {
     let segmented = |id: &'static str, labels: Vec<&'static str>, chosen: usize| {
         ButtonGroup::new(id)
             .outline()
-            .small()
             .children(labels.into_iter().enumerate().map(move |(index, label)| {
                 Button::new((id, index))
                     .label(label)
@@ -188,7 +189,7 @@ fn task_summary(
     let toggled = model.downgrade();
     no_text_selection(
         h_flex()
-            .id(SharedString::from(format!("storage-task-{id}")))
+            .id(SharedString::from(format!("storage-task-{id}"))).reachable()
             .flex_1()
             .min_w_0()
             .gap_2p5()
@@ -258,7 +259,7 @@ fn removal_button(
     let (id, model) = (task.id, model.clone());
     Some(
         Button::new(SharedString::from(format!("storage-remove-{id}")))
-            .xsmall()
+            .dense()
             .outline()
             .label("Remove from the server")
             .disabled(locked)

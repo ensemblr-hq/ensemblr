@@ -11,13 +11,14 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use concierge_client::NetworkSettings;
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use self::hosts::{Adder, adder, empty_row, host_row, remove_button, server_header};
 use super::parts::{
@@ -135,7 +136,7 @@ impl NetworkPane {
                 let model = self.model.downgrade();
                 let added = host.clone();
                 let button = Button::new(gpui::SharedString::from(format!("add-refused-{host}")))
-                    .xsmall()
+                    .dense()
                     .outline()
                     .label("Add")
                     .disabled(locked)
@@ -152,7 +153,7 @@ impl NetworkPane {
         let body = v_flex().gap_2().child(group(rows, cx)).child(
             h_flex().child(
                 Button::new("dismiss-refused")
-                    .small()
+                    .dense()
                     .ghost()
                     .label("Dismiss")
                     .on_click(move |_, _, cx| {
@@ -304,7 +305,7 @@ impl NetworkPane {
                         .gap_2()
                         .children(file.map(|file| {
                             Button::new("open-sandbox-settings")
-                                .small()
+                                .dense()
                                 .outline()
                                 .label("Open sandbox.json")
                                 .on_click(move |_, _, cx| cx.open_with_system(&file))
@@ -327,7 +328,7 @@ impl NetworkPane {
 
     fn reload_button(cx: &Context<'_, Self>) -> Button {
         Button::new("reload-network")
-            .small()
+            .dense()
             .outline()
             .label("Try again")
             .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, NetworkModel::load)))

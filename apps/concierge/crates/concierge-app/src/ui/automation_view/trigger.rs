@@ -4,13 +4,14 @@
 
 use chrono::Local;
 use concierge_client::AutomationInfo;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonGroup};
+use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_component::input::Input;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
@@ -19,10 +20,15 @@ use gpui_component::{
 
 use super::{AutomationView, copy_button, field, field_error};
 use crate::model::automations::form::{Field, schedule_line};
+use crate::model::automations::simple_schedule::SimpleSchedule;
 use crate::model::automations::{AutomationDraft, TriggerKind, terminal_command};
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::parts::{RING_ROOM, brand, brand_text, trigger_icon, utc_now};
 use crate::ui::settings::parts::section;
+
+/// How the cron field reads.
+const CRON_HINT: &str = "Minute, hour, day of the month, month and weekday. \
+                         `0 9 * * 1-5` is every weekday at 09:00.";
 
 /// What the secret is drawn as. It is copied, not read off the screen.
 const SECRET_MASK: &str = "••••••••••••••••";
@@ -47,7 +53,6 @@ impl AutomationView {
         let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
         let kinds = ButtonGroup::new("trigger-kinds")
             .outline()
-            .small()
             .disabled(!editable)
             .children(TriggerKind::ALL.into_iter().map(|kind| {
                 Button::new(("trigger-kind", kind as usize))
@@ -154,16 +159,41 @@ impl AutomationView {
         };
         let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
+        let simple =
+            draft.schedule.trim().is_empty() || SimpleSchedule::parse(&draft.schedule).is_some();
+        let cron_shown = !simple || self.cron_open || invalid;
+        let cron = v_flex()
+            .gap_1p5()
+            .child(note(CRON_HINT, cx))
+            .child(
+                Input::new(&self.schedule)
+                    .font_family(mono)
+                    .disabled(!editable)
+                    .when(invalid, |input| input.border_color(danger)),
+            );
+        let advanced = simple.then(|| {
+            Button::new("schedule-advanced")
+                .ghost()
+                .dense()
+                .icon(if cron_shown {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .label("Advanced: cron")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.cron_open = !this.cron_open;
+                    cx.notify();
+                }))
+        });
         field(
             "Schedule",
-            Some(
-                "Minute, hour, day of the month, month and weekday. \
-                 `0 9 * * 1-5` is every weekday at 09:00.",
-            ),
-            Input::new(&self.schedule)
-                .font_family(mono)
-                .disabled(!editable)
-                .when(invalid, |input| input.border_color(danger))
+            None,
+            v_flex()
+                .gap_2()
+                .child(self.schedule_picker(draft, editable, cx))
+                .children(advanced)
+                .when(cron_shown, |content| content.child(cron))
                 .into_any_element(),
             below,
             cx,
@@ -202,7 +232,7 @@ impl AutomationView {
                 )
                 .child(
                     Button::new("choose-watched-folder")
-                        .small()
+                        .dense()
                         .outline()
                         .icon(IconName::FolderOpen)
                         .label(if chosen {
@@ -262,7 +292,7 @@ impl AutomationView {
             .child(
                 h_flex().child(
                     Button::new("rotate-secret")
-                        .small()
+                        .dense()
                         .outline()
                         .icon(IconName::RefreshCw)
                         .label("Make a new secret")

@@ -4,6 +4,7 @@
 //! with the reason, while this Machine isn't signed in to a Sync server.
 
 use concierge_client::PublishedCopy;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -13,7 +14,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::model::publishing::{
     NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge,
@@ -88,7 +89,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
         .child(
             h_flex().child(
                 Button::new("publish-now")
-                    .small()
+                    .dense()
                     .primary()
                     .label(publish_label(copies))
                     .loading(busy)
@@ -172,7 +173,7 @@ fn copy_row(
                 .when(web, |row| {
                     row.child(
                         Button::new(("published-copy-address", index))
-                            .xsmall()
+                            .dense()
                             .ghost()
                             .icon(Lucide::Copy)
                             .label("Copy address")
@@ -182,7 +183,7 @@ fn copy_row(
                     )
                     .child(
                         Button::new(("published-copy-open", index))
-                            .xsmall()
+                            .dense()
                             .ghost()
                             .icon(Lucide::ExternalLink)
                             .label("Open")
@@ -192,7 +193,7 @@ fn copy_row(
                 .child(div().flex_1())
                 .child(
                     Button::new(("published-copy-unpublish", index))
-                        .xsmall()
+                        .dense()
                         .ghost()
                         .label("Unpublish")
                         .disabled(busy)

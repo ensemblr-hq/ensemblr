@@ -14,17 +14,19 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use concierge_core::OutputChange;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ObjectFit, ParentElement as _, SharedString, Stateful,
+    AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ObjectFit, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::model::previews::{Found, PreviewKind, SNIPPET_LINES, file_line};
 use crate::model::rows::{OutputFile, tally};
 use crate::state::app::AppState;
@@ -148,7 +150,7 @@ pub(crate) fn attachment_thumbnail(
     cx: &mut App,
 ) -> AnyElement {
     let preview = previews.update(cx, |previews, cx| previews.latest(path, cx));
-    let thumbnail = clickable(div().id(id), path, cx)
+    let thumbnail = clickable(div().id(id).reachable(), path, cx)
         .size(px(THUMBNAIL_SIDE))
         .flex_none()
         .rounded_lg()
@@ -167,8 +169,8 @@ fn picture_tile(
     (preview, machine): (Option<&Preview>, Option<&str>),
     (width, height): (f32, f32),
     cx: &App,
-) -> Stateful<Div> {
-    output_clickable(v_flex().id(id), file, machine, cx)
+) -> Reachable {
+    output_clickable(v_flex().id(id).reachable(), file, machine, cx)
         .w(px(width))
         .max_w_full()
         .rounded_lg()
@@ -226,7 +228,7 @@ fn file_card(
     (preview, machine): (Option<&Preview>, Option<&str>),
     toggle_lines: &ToggleLines,
     cx: &App,
-) -> Stateful<Div> {
+) -> Reachable {
     let found = if file.gone {
         Found::Missing
     } else {
@@ -242,7 +244,7 @@ fn file_card(
         None => (PreviewKind::of(&file.path) == PreviewKind::Text).then_some(&[]),
     };
     let toggle = lines.map(|_| lines_toggle(id.clone(), file, toggle_lines));
-    output_clickable(v_flex().id(id), file, machine, cx)
+    output_clickable(v_flex().id(id).reachable(), file, machine, cx)
         .w(px(CARD_WIDTH))
         .max_w_full()
         .rounded_lg()
@@ -315,7 +317,7 @@ fn lines_toggle(card: ElementId, file: &OutputFile, toggle_lines: &ToggleLines) 
         .child(
             Button::new((card, "lines-button"))
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(icon)
                 .tooltip(tooltip)
                 .on_click(move |_, _, cx| toggle_lines(&path, cx)),
@@ -441,7 +443,7 @@ where
 /// menu on a right click; a gone one keeps only its menu, which says so, and
 /// one on another Machine neither: there is nothing here to open or show.
 fn output_element(
-    element: Stateful<Div>,
+    element: Reachable,
     file: &OutputFile,
     machine: Option<&str>,
     target: FileTarget,

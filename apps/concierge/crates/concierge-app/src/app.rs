@@ -224,6 +224,7 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     // them keeps it; the menus show the shortcuts, so they come after.
     #[cfg(target_os = "macos")]
     crate::menus::bind_keys(cx);
+    crate::ui::keyboard::bind_keys(cx);
     start_shortcuts(cx);
     #[cfg(target_os = "macos")]
     menu_bar::start(cx);

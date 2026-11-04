@@ -5,6 +5,7 @@
 
 use concierge_client::AccountEntry;
 use concierge_core::AccountId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, SharedString,
@@ -13,7 +14,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex};
 
 use super::super::parts::{alert, row};
 use super::{AccountPane, KEY_FIELD_WIDTH, confirm};
@@ -83,7 +84,7 @@ impl AccountPane {
         let busy = model.busy().is_some();
         let unlocking = model.busy() == Some(Action::Unlock(account));
         let unlock = Button::new(SharedString::from(format!("unlock-account-{account}")))
-            .small()
+            .dense()
             .primary()
             .label(if unlocking { "Unlocking…" } else { "Unlock" })
             .disabled(!model.can_unlock(account))
@@ -98,7 +99,7 @@ impl AccountPane {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(Input::new(field).small().disabled(busy)),
+                    .child(Input::new(field).dense().disabled(busy)),
             )
             .child(div().flex_none().child(unlock))
             .into_any_element();
@@ -138,7 +139,7 @@ impl AccountPane {
             let making = model.busy() == Some(Action::NewRecoveryKey(id));
             let (asking, email) = (self.model.clone(), account.email.clone());
             let button = Button::new(SharedString::from(format!("new-recovery-key-{id}")))
-                .small()
+                .dense()
                 .outline()
                 .label(if making {
                     "Making a new key…"
@@ -194,7 +195,6 @@ pub(super) fn fingerprint(fingerprint: &str, account: AccountId, cx: &gpui::App)
         .child(
             div().flex_none().child(
                 Clipboard::new(SharedString::from(format!("copy-fingerprint-{account}")))
-                    .small()
                     .value(SharedString::from(fingerprint.to_owned()))
                     .tooltip("Copy the fingerprint"),
             ),

@@ -2,6 +2,7 @@
 //! editor, highlighted as Markdown, with Save and Cancel under it and the
 //! daemon's words when it refuses the text.
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, Entity, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     Styled as _, div, px,
@@ -136,7 +137,7 @@ pub(super) fn editor_card(
                 .gap_2()
                 .child(
                     Button::new("save-skill")
-                        .small()
+                        .dense()
                         .primary()
                         .label("Save")
                         .loading(saving)
@@ -148,7 +149,7 @@ pub(super) fn editor_card(
                 )
                 .child(
                     Button::new("cancel-skill")
-                        .small()
+                        .dense()
                         .outline()
                         .label("Cancel")
                         .disabled(saving)

@@ -2,6 +2,7 @@
 //! New Task and the menu beside it, and under them how many Folders, Tasks
 //! and Automations it has.
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -103,7 +104,7 @@ impl ProjectView {
         let project = self.project(cx);
         let start = self.app.clone();
         Button::new("project-new-task")
-            .small()
+            .dense()
             .primary()
             .icon(IconName::Plus)
             .label("New Task")
@@ -129,7 +130,7 @@ impl ProjectView {
             .map(|info| info.name.clone())
             .unwrap_or_default();
         Button::new("project-menu")
-            .small()
+            .dense()
             .ghost()
             .icon(IconName::Ellipsis)
             .tooltip("Project actions")

@@ -7,6 +7,7 @@
 //! can't be shared, so its button is off and says why.
 
 use concierge_client::{Sharing, TaskInfo};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -156,11 +157,11 @@ fn invite_form(model: &Entity<TaskModel>, invite: &Entity<InputState>, cx: &App)
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(invite).small().disabled(inviting)),
+                        .child(Input::new(invite).dense().disabled(inviting)),
                 )
                 .child(
                     Button::new("collaborators-invite-button")
-                        .small()
+                        .dense()
                         .outline()
                         .label("Invite")
                         .loading(inviting)
@@ -291,7 +292,7 @@ fn person(
             row.child(
                 Button::new(("collaborator-remove", index))
                     .debug_selector(move || format!("collaborator-remove-{index}"))
-                    .xsmall()
+                    .dense()
                     .ghost()
                     .label("Remove")
                     .disabled(removing)

@@ -13,9 +13,8 @@ use std::path::{Path, PathBuf};
 
 use gpui::assets::IconName as Lucide;
 use gpui::{
-    AnyElement, App, ClipboardItem, Div, Entity, Global, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div,
+    AnyElement, App, ClipboardItem, Entity, Global, IntoElement,
+    MouseButton, ParentElement, StatefulInteractiveElement, Styled, Window, div,
 };
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName};
@@ -75,12 +74,15 @@ impl Global for Pressed {}
 
 /// `element`, showing a file: a click opens the file as Open does, and a
 /// right click opens its menu, or hands it to the row's.
-pub(crate) fn file_element(
-    element: Stateful<Div>,
+pub(crate) fn file_element<E>(
+    element: E,
     target: FileTarget,
     host: MenuHost,
     app: &Entity<AppState>,
-) -> AnyElement {
+) -> AnyElement
+where
+    E: StatefulInteractiveElement + ParentElement + Styled + IntoElement + 'static,
+{
     let (path, owner) = (target.path.clone(), app.clone());
     let element = element.on_click(move |event, window, cx| {
         if let Some(item) = clicked(event.click_count()) {
@@ -102,12 +104,15 @@ const fn clicked(count: usize) -> Option<FileItem> {
 
 /// `element`, showing a file, with only its menu: a click on it does
 /// something else, as on a tool call's row.
-pub(crate) fn with_menu(
-    element: Stateful<Div>,
+pub(crate) fn with_menu<E>(
+    element: E,
     target: FileTarget,
     host: MenuHost,
     app: &Entity<AppState>,
-) -> AnyElement {
+) -> AnyElement
+where
+    E: StatefulInteractiveElement + ParentElement + Styled + IntoElement + 'static,
+{
     match host {
         MenuHost::Own => {
             let app = app.clone();

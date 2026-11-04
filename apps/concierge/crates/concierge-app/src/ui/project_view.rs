@@ -15,9 +15,10 @@ mod tasks;
 
 use concierge_client::ProjectInfo;
 use concierge_core::{Name, ProjectId};
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString, Stateful,
     Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::button::Button;
@@ -27,6 +28,7 @@ use gpui_component::spinner::Spinner;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
+use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::model::projects::screen::ProjectTab;
 use crate::state::app::AppState;
 use crate::state::project::ProjectModel;
@@ -355,7 +357,7 @@ fn failed(
         ))
         .child(
             Button::new(id)
-                .small()
+                .dense()
                 .outline()
                 .label("Try again")
                 .on_click(move |_, _, cx| model.update(cx, ProjectModel::refresh)),
@@ -365,12 +367,11 @@ fn failed(
 
 /// A row of a list on the screen: the pointer, the hover and the click
 /// that open what it shows, as the Run history's rows have.
-fn clickable<E>(row: E, cx: &App) -> E
-where
-    E: gpui::StatefulInteractiveElement + gpui::Styled,
-{
+fn clickable(row: Stateful<Div>, cx: &App) -> Reachable {
     let hover = cx.theme().accent.opacity(0.5);
-    row.cursor_pointer().hover(move |style| style.bg(hover))
+    row.reachable()
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
 }
 
 #[cfg(test)]

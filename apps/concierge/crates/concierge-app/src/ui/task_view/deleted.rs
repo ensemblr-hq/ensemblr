@@ -3,9 +3,10 @@
 //! stale link. Nothing to follow and nothing to type into, so it is a
 //! plain line and the way back, not an empty Task with a spinner.
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::{AnyElement, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div};
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Sizable as _, v_flex};
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::TaskView;
 
@@ -31,7 +32,7 @@ impl TaskView {
             )
             .child(
                 Button::new("deleted-task-back")
-                    .small()
+                    .dense()
                     .outline()
                     .label("Back")
                     .on_click(move |_, _, cx| {

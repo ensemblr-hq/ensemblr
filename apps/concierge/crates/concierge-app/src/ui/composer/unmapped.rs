@@ -2,9 +2,10 @@
 //! the Task has Folders this Machine hasn't mapped, which Claude then
 //! doesn't reach (ADR 0076): map them, or send without them.
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, WeakEntity};
 use gpui_component::button::Button;
-use gpui_component::{Disableable as _, IconName, Sizable as _, h_flex};
+use gpui_component::{Disableable as _, IconName, h_flex};
 
 use super::Composer;
 use super::strip::warning_strip;
@@ -42,7 +43,7 @@ pub(super) fn strip(
         .map(|(index, folder)| map_button(task, index, folder, several));
     let composer = composer.clone();
     let without = Button::new("send-without-unmapped")
-        .xsmall()
+        .dense()
         .outline()
         .label(if several {
             "Send without them"
@@ -86,7 +87,7 @@ fn map_button(
         "Map…".to_owned()
     };
     Button::new(("map-folder", index))
-        .xsmall()
+        .dense()
         .outline()
         .label(label)
         .tooltip(match &folder.attached_on {

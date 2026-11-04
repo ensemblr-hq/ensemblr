@@ -21,6 +21,7 @@ pub(crate) mod form;
 pub(crate) mod header;
 pub(crate) mod machines;
 pub(crate) mod prompt_file;
+pub(crate) mod simple_schedule;
 pub(crate) mod tabs;
 
 use form::Field;

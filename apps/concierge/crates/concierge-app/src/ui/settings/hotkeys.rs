@@ -8,6 +8,7 @@
 //! the pane loses the keyboard, on a click anywhere else, and when Settings
 //! moves to another section or closes.
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -271,7 +272,7 @@ impl HotkeysPane {
         let body = v_flex().gap_3().child(group(rows, cx)).child(
             h_flex().child(
                 Button::new("reset-all-shortcuts")
-                    .small()
+                    .dense()
                     .outline()
                     .icon(gpui::assets::IconName::Undo2)
                     .label("Reset all to defaults")
@@ -300,7 +301,7 @@ impl HotkeysPane {
             .recording
             .as_ref()
             .filter(|recording| recording.command == command);
-        let keys_button = Button::new(("record", index)).small().map(|button| {
+        let keys_button = Button::new(("record", index)).dense().map(|button| {
             if recording.is_some() {
                 button
                     .outline()
@@ -322,7 +323,7 @@ impl HotkeysPane {
             .when(!shortcuts.is_default(command), |control| {
                 control.child(
                     Button::new(("reset", index))
-                        .xsmall()
+                        .dense()
                         .ghost()
                         .icon(gpui::assets::IconName::Undo2)
                         .tooltip(format!("Back to {}", command.default_keys()))
@@ -391,7 +392,7 @@ fn global_row(
                 .when(can_change, |control| {
                     control.child(
                         Button::new(("change-global", index))
-                            .small()
+                            .dense()
                             .outline()
                             .label("Change…")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -461,7 +462,6 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
                 .child(
                     div().flex_none().child(
                         Clipboard::new(("copy-command", index))
-                            .small()
                             .value(command)
                             .tooltip("Copy the command"),
                     ),

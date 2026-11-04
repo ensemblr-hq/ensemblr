@@ -3,13 +3,14 @@
 //! built on (ADR 0040). Where there is no tray icon to quit from, Quit is
 //! at its foot.
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, FontWeight, IntoElement, ParentElement as _,
     Render, Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::parts::{code, fact, group, note, section};
 use crate::model::about::{BUILT_ON, CRATE_LICENSES, CREATOR, LICENSE, LINKS, VERSION};
@@ -134,7 +135,7 @@ impl Render for AboutPane {
                     .gap_y_2()
                     .child(
                         Button::new("copy-version")
-                            .small()
+                            .dense()
                             .outline()
                             .icon(if self.copied {
                                 IconName::Check
@@ -153,7 +154,7 @@ impl Render for AboutPane {
                             format!("Quit Concierge ({})", shortcuts::keys(Command::Quit, cx))
                         });
                         Button::new("settings-quit")
-                            .small()
+                            .dense()
                             .outline()
                             .label("Quit Concierge")
                             .when_some(tooltip, Button::tooltip)
