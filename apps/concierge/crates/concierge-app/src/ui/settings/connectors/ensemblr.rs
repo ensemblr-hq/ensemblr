@@ -4,10 +4,11 @@
 
 use concierge_client::EnsemblrBridge;
 use concierge_core::TaskId;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
 };
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::super::choices::{Pick, picker};
 use super::super::parts::note;
@@ -65,10 +66,22 @@ pub(super) fn bridge_task(bridge: &EnsemblrBridge, state: &RowState<'_>, cx: &Ap
     } else {
         NO_BRIDGE_HINT
     };
+    // Its own subsection, ruled off from the permission and status above
+    // and the tools under it.
     v_flex()
         .debug_selector(|| "ensemblr-bridge".to_owned())
-        .pt_1()
+        .mt_1()
+        .pt_2()
+        .border_t_1()
+        .border_color(cx.theme().border)
         .gap_1p5()
+        .child(
+            div()
+                .text_small()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(cx.theme().foreground)
+                .child("Messages"),
+        )
         .child(
             h_flex()
                 .flex_wrap()
