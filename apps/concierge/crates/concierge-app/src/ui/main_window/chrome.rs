@@ -33,7 +33,8 @@ pub(super) fn callout<E: Styled + InteractiveElement>(element: E, color: Hsla) -
         .border_color(color.opacity(0.28))
 }
 
-/// What the sidebar shows next to a Task that needs attention. The
+/// What the sidebar shows next to a Task that needs attention: a dot in the
+/// accent while it waits for the user, an alert sign once it failed. The
 /// Project screen's Tasks carry the same.
 pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     let dot = |color| {
@@ -61,7 +62,14 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
         }
         TaskStatus::Working => Some(Spinner::new().xsmall().into_any_element()),
         TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => Some(dot(brand())),
-        TaskStatus::Failed { .. } => Some(dot(cx.theme().danger)),
+        // A shape of its own, not only a colour, so it reads apart from
+        // the dot of a Task that needs the user.
+        TaskStatus::Failed { .. } => Some(
+            Icon::new(IconName::CircleAlert)
+                .xsmall()
+                .text_color(cx.theme().danger)
+                .into_any_element(),
+        ),
     }
 }
 

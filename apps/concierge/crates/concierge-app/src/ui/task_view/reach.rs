@@ -6,7 +6,6 @@
 use concierge_client::TaskInfo;
 use concierge_core::{ApprovalMode, Grant};
 use gpui::assets::IconName as Lucide;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{Anchor, App, Context, Entity, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -17,7 +16,8 @@ use crate::ui::never_ask::confirm_never_ask;
 
 use crate::model::grants::{
     HELD_BACK, access_change_note, access_items, access_row, approval_row, grant_change_note,
-    grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
+    grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, short_reach_label,
+    widens_approval,
 };
 use crate::state::task::TaskModel;
 use crate::ui::access::{SUBMENU_WIDTH, access_menu, grant_menu};
@@ -63,7 +63,11 @@ pub(super) fn reach_picker(
     };
     button
         .icon(Icon::new(REACH_GLYPH))
-        .when(!compact, |button| button.label(label.clone()))
+        .label(if compact {
+            short_reach_label(info.access, info.approval_mode)
+        } else {
+            label.clone()
+        })
         .loading(changing)
         .tooltip(if compact {
             label

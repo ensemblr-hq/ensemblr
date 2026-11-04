@@ -24,7 +24,7 @@ use crate::state::connectors::ConnectorsModel;
 use crate::ui::connectors::{
     kind_icon, setting_index, setting_options, status_dot, switch, warning_line,
 };
-use crate::ui::parts::no_text_selection;
+use crate::ui::parts::{heading, no_text_selection};
 
 /// How far what is under a row's title is indented: past the chevron and
 /// the icon.
@@ -217,27 +217,40 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> AnyElement {
                 .as_deref()
                 .map(|location| note_with_code(location, cx)),
         )
-        .child(v_flex().gap_2().children(listed))
+        .child(
+            v_flex()
+                .gap_1()
+                .when(!info.tools.is_empty(), |list| {
+                    list.child(heading(format!("Tools · {}", info.tools.len()), cx))
+                })
+                .child(v_flex().gap_1().children(listed)),
+        )
         .into_any_element()
 }
 
-/// A tool: its name in the code font with what it says it does to what it
-/// touches, and its description under it.
+/// A tool on one line: its name in the code font, what it says it does to
+/// what it touches, and its description, cut short, beside them.
 fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
-    v_flex()
-        .gap_0p5()
+    h_flex()
+        .gap_1p5()
+        .min_w_0()
         .child(
-            h_flex()
-                .gap_1p5()
-                .child(code(tool.name.clone(), cx).text_color(cx.theme().foreground))
-                .children(tool_hints(tool).into_iter().map(|hint| hint_chip(hint, cx))),
+            code(tool.name.clone(), cx)
+                .flex_none()
+                .text_color(cx.theme().foreground),
         )
+        .children(tool_hints(tool).into_iter().map(|hint| hint_chip(hint, cx)))
         .children(
             tool.description
                 .as_deref()
                 .map(str::trim)
                 .filter(|description| !description.is_empty())
-                .map(|description| note(first_paragraph(description), cx)),
+                .map(|description| {
+                    note(first_paragraph(description), cx)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                }),
         )
         .into_any_element()
 }

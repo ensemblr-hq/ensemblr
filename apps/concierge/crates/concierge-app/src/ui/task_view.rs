@@ -80,8 +80,11 @@ const SHOWN_TOOL_TEXT: usize = 4_000;
 const READING_WIDTH: f32 = 720.;
 
 /// The size of the history's text: Claude's answers and the user's
-/// messages, a step under the UI's base size.
-pub(crate) const CHAT_TEXT_SIZE: f32 = 14.;
+/// messages, at the UI's base size, for reading at length.
+pub(crate) const CHAT_TEXT_SIZE: f32 = 15.;
+
+/// The history's line height, as a share of its text size.
+pub(crate) const CHAT_LINE_HEIGHT: f32 = 1.55;
 
 /// The space between two rows of the history.
 const ROW_GAP: f32 = 12.;

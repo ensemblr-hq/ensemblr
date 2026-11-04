@@ -262,6 +262,14 @@ pub(crate) fn reach_label(level: AccessLevel, approval: ApprovalMode, on: &[Gran
     }
 }
 
+/// [`reach_label`] for a narrow header: the Access level without "access"
+/// and the Approval mode, "Full · Auto"; the Grants stay in the tooltip.
+pub(crate) fn short_reach_label(level: AccessLevel, approval: ApprovalMode) -> String {
+    let level = level.to_string();
+    let level = level.strip_suffix(" access").unwrap_or(&level);
+    format!("{level} · {approval}")
+}
+
 /// The row of the header's menu that opens the Access levels.
 pub(crate) fn access_row(level: AccessLevel) -> String {
     format!("Access level: {level}")
@@ -284,6 +292,20 @@ pub(crate) fn grants_row(on: &[Grant]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_narrow_header_names_the_level_without_access() {
+        use super::short_reach_label;
+        use concierge_core::{AccessLevel, ApprovalMode};
+        assert_eq!(
+            short_reach_label(AccessLevel::FullAccess, ApprovalMode::Auto),
+            "Full · Auto"
+        );
+        assert_eq!(
+            short_reach_label(AccessLevel::Sandboxed, ApprovalMode::Ask),
+            "Sandboxed · Ask"
+        );
+    }
+
     use concierge_client::{GrantAvailability, GrantStatus};
     use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
 

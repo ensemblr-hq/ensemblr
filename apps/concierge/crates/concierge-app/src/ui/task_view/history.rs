@@ -13,6 +13,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled, WeakEntity, div, px,
+    relative,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::spinner::Spinner;
@@ -37,7 +38,7 @@ use crate::ui::task_view::message::{
 use crate::ui::task_view::permission::permission_line;
 use crate::ui::task_view::subagents::{Card, subagent_card, subagent_end};
 use crate::ui::task_view::{
-    CHAT_TEXT_SIZE, ROW_GAP, TaskView, elsewhere_label, readable, shortened,
+    CHAT_LINE_HEIGHT, CHAT_TEXT_SIZE, ROW_GAP, TaskView, elsewhere_label, readable, shortened,
 };
 
 /// The height of a tool call's row, of a finished turn's work row and of a
@@ -148,6 +149,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
         .px_5()
         .when(index == 0, Styled::pt_5)
         .text_size(px(CHAT_TEXT_SIZE))
+        .line_height(relative(CHAT_LINE_HEIGHT))
         .child(readable(if step { step_row(content, cx) } else { content }));
     match message_at {
         Some(item) => message_row(row, &view, item, cx),

@@ -109,6 +109,7 @@ pub(super) fn permission_card(
                 .child(div().flex_1().min_w_0().child(why.sentence.clone())),
         )
         .children(why.trigger.clone().map(|trigger| quoted(&trigger, cx)))
+        .children(allow_for_task(model, prompt, &why, answering, held_back))
         .children(prompt.reason.clone().map(|reason| {
             div()
                 .text_sm()
@@ -168,8 +169,8 @@ fn details_toggle(request: &str, details: &Details) -> AnyElement {
         .into_any_element()
 }
 
-/// Deny, "Allow for the rest of this Task" when the prompt offers it, and
-/// Allow.
+/// Deny and Allow, which reads "Allow once" when the prompt also offers
+/// "Allow for the rest of this Task".
 fn answers(
     model: &Entity<TaskModel>,
     prompt: &PermissionPrompt,
@@ -179,12 +180,10 @@ fn answers(
 ) -> AnyElement {
     let allow = (model.clone(), prompt.request.clone());
     let deny = allow.clone();
-    let for_task = allow.clone();
-    let for_task_id = prompt.request.clone();
     h_flex()
         .debug_selector(|| "permission-answers".to_owned())
-        // The answers wrap among themselves when even a line of their own is
-        // too narrow for all three.
+        // The answers wrap together when even a line of their own is too
+        // narrow for both.
         .flex_wrap()
         .justify_end()
         .max_w_full()
@@ -200,29 +199,16 @@ fn answers(
                     model.update(cx, |model, cx| model.answer(request, false, cx));
                 }),
         )
-        .children(why.allow_for_task.is_some().then(|| {
-            Button::new(SharedString::from(format!(
-                "allow-for-task-{}",
-                prompt.request
-            )))
-            .debug_selector(move || format!("allow-for-task-{for_task_id}"))
-            .small()
-            .outline()
-            .label(ALLOW_FOR_TASK)
-            .tooltip(why.allow_for_task_note().unwrap_or_default())
-            .disabled(answering || held_back)
-            .on_click(move |_, _, cx| {
-                let (model, request) = for_task.clone();
-                model.update(cx, |model, cx| {
-                    model.answer_with(request, PermissionAnswer::AllowForTask, cx);
-                });
-            })
-        }))
         .child(
             Button::new(SharedString::from(format!("allow-{}", prompt.request)))
                 .small()
                 .primary()
-                .label("Allow")
+                // Beside a lasting permission, this one is for this call.
+                .label(if why.allow_for_task.is_some() {
+                    "Allow once"
+                } else {
+                    "Allow"
+                })
                 .loading(answering)
                 .disabled(held_back)
                 .on_click(move |_, _, cx| {
@@ -231,6 +217,43 @@ fn answers(
                 }),
         )
         .into_any_element()
+}
+
+/// "Allow for the rest of this Task", when the prompt offers it: under the
+/// reason, apart from Deny and Allow once, since it allows every later call
+/// of its kind.
+fn allow_for_task(
+    model: &Entity<TaskModel>,
+    prompt: &PermissionPrompt,
+    why: &PromptWhy,
+    answering: bool,
+    held_back: bool,
+) -> Option<AnyElement> {
+    why.allow_for_task.as_ref()?;
+    let for_task = (model.clone(), prompt.request.clone());
+    let for_task_id = prompt.request.clone();
+    Some(
+        h_flex()
+            .child(
+                Button::new(SharedString::from(format!(
+                    "allow-for-task-{}",
+                    prompt.request
+                )))
+                .debug_selector(move || format!("allow-for-task-{for_task_id}"))
+                .small()
+                .outline()
+                .label(ALLOW_FOR_TASK)
+                .tooltip(why.allow_for_task_note().unwrap_or_default())
+                .disabled(answering || held_back)
+                .on_click(move |_, _, cx| {
+                    let (model, request) = for_task.clone();
+                    model.update(cx, |model, cx| {
+                        model.answer_with(request, PermissionAnswer::AllowForTask, cx);
+                    });
+                }),
+            )
+            .into_any_element(),
+    )
 }
 
 /// The part of the call that made Concierge ask, in monospace under the
