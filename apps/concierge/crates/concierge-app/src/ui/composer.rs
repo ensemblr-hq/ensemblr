@@ -28,7 +28,9 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::composer::{Edit, placeholder, position_of, spaced_insert};
+use crate::model::composer::{
+    Edit, GROW_SHARE, grow_rows, placeholder, position_of, spaced_insert,
+};
 use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
 use crate::state::app::{DraftReturned, DraftWaiting};
@@ -50,8 +52,8 @@ mod strip;
 mod unmapped;
 mod voice;
 
-/// The text field's height.
-const FIELD_HEIGHT: f32 = 56.;
+/// The lines the text field starts with, before render measures the window.
+const START_ROWS: usize = 8;
 
 /// The least the note in the button row keeps, cut short, before the
 /// buttons after it drop to a line of their own.
@@ -70,6 +72,8 @@ pub(crate) struct Composer {
     harness: Harness,
     /// Keeps the popup's selected item in view.
     popup_scroll: ScrollHandle,
+    /// The most lines the text field grows to, from the window's height.
+    max_rows: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -87,6 +91,7 @@ impl Composer {
             TextareaState::new(window, cx)
                 .placeholder(empty_text)
                 .submit_on_enter(false)
+                .auto_grow(1, START_ROWS)
         });
         let state = cx.new(|cx| ComposerState::new(task.clone(), cx));
         let dictation = dictation::dictation(cx);
@@ -159,6 +164,7 @@ impl Composer {
             dictation,
             harness,
             popup_scroll: ScrollHandle::new(),
+            max_rows: START_ROWS,
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
@@ -239,6 +245,20 @@ impl Composer {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
+    /// Lets the text field grow to [`GROW_SHARE`] of this window, then
+    /// scroll inside; it shrinks back with its text.
+    fn fit_rows(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let rows = grow_rows(
+            f32::from(window.viewport_size().height) * GROW_SHARE,
+            f32::from(window.line_height()),
+        );
+        if rows != self.max_rows {
+            self.max_rows = rows;
+            self.input
+                .update(cx, |input, cx| input.set_auto_grow(1, rows, cx));
+        }
+    }
+
     /// Whether nothing is typed in the message box.
     pub(crate) fn is_empty(&self, cx: &App) -> bool {
         self.state.read(cx).text().trim().is_empty()
@@ -246,7 +266,7 @@ impl Composer {
 
     /// Types `text` into the field, with the cursor at its end, for the
     /// snapshots.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn type_text(&self, text: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.apply(
             Edit {
@@ -258,7 +278,7 @@ impl Composer {
         );
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn state(&self) -> &Entity<ComposerState> {
         &self.state
     }
@@ -434,11 +454,7 @@ impl Composer {
             .when(!chips.is_empty(), |field| {
                 field.child(h_flex().flex_wrap().gap_1p5().p_0p5().children(chips))
             })
-            .child(
-                Textarea::new(&self.input)
-                    .appearance(false)
-                    .h(px(FIELD_HEIGHT)),
-            )
+            .child(Textarea::new(&self.input).appearance(false))
             .children(problem.map(|problem| {
                 h_flex()
                     .gap_2()
@@ -559,7 +575,8 @@ impl Composer {
 }
 
 impl Render for Composer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.fit_rows(window, cx);
         let view = cx.entity().downgrade();
         let popup = self.state.read(cx).popup().map(|popup| {
             popup::popup(popup, &self.popup_scroll, cx, move |index, window, cx| {

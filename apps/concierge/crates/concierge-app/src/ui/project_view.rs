@@ -149,7 +149,7 @@ impl ProjectView {
     }
 
     /// What the screen reads from the daemon.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn model(&self) -> &Entity<ProjectModel> {
         &self.model
     }

@@ -7,7 +7,7 @@ use concierge_client::AutomationInfo;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonGroup};
 use gpui_component::input::Input;
@@ -20,7 +20,7 @@ use super::{AutomationView, copy_button, field, field_error};
 use crate::model::automations::form::{Field, schedule_line};
 use crate::model::automations::{AutomationDraft, TriggerKind, terminal_command};
 use crate::state::automation::{AutomationModel, Pending};
-use crate::ui::parts::{brand, brand_text, trigger_icon};
+use crate::ui::parts::{RING_ROOM, brand, brand_text, trigger_icon};
 use crate::ui::settings::parts::section;
 
 /// What the secret is drawn as. It is copied, not read off the screen.
@@ -88,7 +88,10 @@ impl AutomationView {
                         .id("trigger-kinds-scroll")
                         .min_w_0()
                         .overflow_x_scroll()
-                        .child(div().flex_none().child(kinds)),
+                        // The scroll box clips: its edge sits a ring's width
+                        // outside the kinds, so a focused one keeps its ring.
+                        .m(px(-RING_ROOM))
+                        .child(div().flex_none().p(px(RING_ROOM)).child(kinds)),
                 )
                 .child(settings),
             cx,

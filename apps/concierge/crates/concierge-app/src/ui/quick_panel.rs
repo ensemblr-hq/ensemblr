@@ -21,7 +21,7 @@ use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::model::composer::position_of;
+use crate::model::composer::{grow_rows, position_of};
 use crate::model::harness::{ask_anything, next_harness};
 use crate::model::placement::next_account;
 use crate::model::quick::Phase;
@@ -77,6 +77,20 @@ pub(crate) const ERROR_HEIGHT: f32 = 24.;
 /// it.
 pub(crate) const ATTACHMENTS_HEIGHT: f32 = 32.;
 
+/// Its border and padding, top and bottom, around the box and what sits
+/// under it.
+const AROUND_ABOVE: f32 = 2. * 1. + 2. * 12.;
+
+/// How much of the display the box may take: less than the Main window's
+/// composer, so the answer still fits under it on screen.
+const BOX_SHARE: f32 = 0.25;
+
+/// The display's height when it isn't known.
+const DISPLAY_FALLBACK: f32 = 900.;
+
+/// The lines the box starts with, before it measures the display.
+const START_ROWS: usize = 8;
+
 /// How far down the screen it sits, as a share of the display's height.
 const TOP_FRACTION: f32 = 0.18;
 
@@ -116,6 +130,8 @@ pub(crate) struct QuickPanel {
     needs_setup: bool,
     /// The Harness the placeholder names.
     harness: Harness,
+    /// The most lines the box grows to, from the display's height.
+    max_rows: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -162,6 +178,7 @@ impl QuickPanel {
             TextareaState::new(window, cx)
                 .placeholder(ask_anything(harness))
                 .submit_on_enter(false)
+                .auto_grow(1, START_ROWS)
         });
         let mut subscriptions = vec![
             setup_changed,
@@ -211,18 +228,26 @@ impl QuickPanel {
             measured: Measured::default(),
             needs_setup,
             harness,
+            max_rows: START_ROWS,
             _subscriptions: subscriptions,
         }
     }
 
+    /// Puts `text` in the box, for the snapshots.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn type_text(&self, text: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.composer
+            .update(cx, |composer, cx| composer.set_value(text, window, cx));
+    }
+
     /// The panel's view model.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn state(&self) -> &Entity<QuickPanelState> {
         &self.state
     }
 
     /// The height the window was last given.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn fitted_height(&self) -> Pixels {
         self.height
     }
@@ -341,10 +366,24 @@ impl QuickPanel {
     /// Gives the window the height of what the panel shows, when it changed.
     fn resize(&mut self, window: &mut Window, cx: &App) {
         let natural = self.asking(cx).map(|_| self.measured.natural_height());
-        let height = height(self.state.read(cx), natural, cx);
+        let height = height(self.state.read(cx), natural, self.measured.above, cx);
         if height != self.height {
             self.height = height;
             overlay::resize(window, size(px(WIDTH), height), cx);
+        }
+    }
+
+    /// Lets the box grow to [`BOX_SHARE`] of the display it floats
+    /// on, then scroll inside; it shrinks back with its text.
+    fn fit_rows(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let display = window.display(cx).map_or(DISPLAY_FALLBACK, |display| {
+            f32::from(display.bounds().size.height)
+        });
+        let rows = grow_rows(display * BOX_SHARE, f32::from(window.line_height()));
+        if rows != self.max_rows {
+            self.max_rows = rows;
+            self.composer
+                .update(cx, |composer, cx| composer.set_auto_grow(1, rows, cx));
         }
     }
 
@@ -518,6 +557,9 @@ impl QuickPanel {
                 .id("quick-attachments")
                 .gap_1p5()
                 .pl(px(MARK_SIZE + MARK_GAP))
+                // Room for a chip's focus ring inside the scroll box's clip.
+                .py_0p5()
+                .pr_0p5()
                 .overflow_x_scroll()
                 .children(chips)
                 .into_any_element(),
@@ -548,6 +590,7 @@ fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
 
 impl Render for QuickPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.fit_rows(window, cx);
         self.resize(window, cx);
         let state = self.state.read(cx);
         let has_chat = state.chat_id(cx).is_some();
@@ -577,7 +620,7 @@ impl Render for QuickPanel {
                     .min_w_0()
                     .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
                     .capture_action(cx.listener(Self::on_enter))
-                    .child(Textarea::new(&self.composer).appearance(false).h(px(44.))),
+                    .child(Textarea::new(&self.composer).appearance(false)),
             )
             .when(has_chat, |row| {
                 row.child(pop_out_button("quick-pop-out", cx))
@@ -675,14 +718,18 @@ impl Measured {
 /// Claude's Questions, as tall as `natural` up to [`ASKING_HEIGHT`], an
 /// answer, or the box with the Attachments, why one was turned away and why
 /// a question didn't go out, each where there is one.
-fn height(state: &QuickPanelState, natural: Option<Pixels>, cx: &App) -> Pixels {
+///
+/// A box taller than its one line, `above` as last drawn, adds to each.
+fn height(state: &QuickPanelState, natural: Option<Pixels>, above: Pixels, cx: &App) -> Pixels {
+    let grown = (above + px(AROUND_ABOVE) - px(COMPACT_HEIGHT)).max(px(0.));
     let asking = natural.filter(|_| state.phase().is_expanded() && state.answer().asks);
     if let Some(natural) = asking {
-        return natural.clamp(px(COMPACT_HEIGHT), px(ASKING_HEIGHT));
+        return natural.clamp(px(COMPACT_HEIGHT), px(ASKING_HEIGHT) + grown);
     }
     if state.phase().is_expanded() {
-        return px(EXPANDED_HEIGHT);
+        return px(EXPANDED_HEIGHT) + grown;
     }
+    let fitted = above + px(AROUND_ABOVE);
     let mut height = COMPACT_HEIGHT;
     if !state.attachments().is_empty() {
         height += ATTACHMENTS_HEIGHT;
@@ -696,7 +743,7 @@ fn height(state: &QuickPanelState, natural: Option<Pixels>, cx: &App) -> Pixels 
     if state.needs_setup(cx) {
         height += ERROR_HEIGHT;
     }
-    px(height)
+    px(height).max(fitted)
 }
 
 #[cfg(test)]

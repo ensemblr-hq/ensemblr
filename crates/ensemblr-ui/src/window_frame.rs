@@ -115,9 +115,20 @@ pub fn bare(window: &Window, cx: &mut App) {
 /// paints it opaque everywhere (phase 15 §1.9).
 #[must_use]
 pub fn see_through(color: Hsla, cx: &App) -> Hsla {
-    let blurred = background_blur::available(cx) && theme::contrast(cx) == theme::Contrast::Normal;
+    let blurred = !cx.has_global::<Offscreen>()
+        && background_blur::available(cx)
+        && theme::contrast(cx) == theme::Contrast::Normal;
     see_through_when(color, blurred)
 }
+
+/// Marks an app whose windows render offscreen, for the snapshots: nothing
+/// is behind them to blur, so [`see_through`] paints the chrome opaque, as
+/// it does where the compositor can't blur. Without it macOS, where blur is
+/// always on offer, composites the translucent chrome over black.
+#[derive(Debug, Default)]
+pub(crate) struct Offscreen;
+
+impl Global for Offscreen {}
 
 fn see_through_when(color: Hsla, blurred: bool) -> Hsla {
     if blurred {

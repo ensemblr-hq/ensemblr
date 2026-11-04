@@ -611,7 +611,7 @@ impl ComposerState {
 
     /// Shows `files` in the open "@" popup as if the daemon found them, for
     /// the snapshots.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_files(&mut self, files: Vec<FileMatch>, cx: &mut Context<'_, Self>) {
         self.found(self.generation, Ok(files), cx);
     }

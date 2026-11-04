@@ -108,7 +108,7 @@ impl DiagnosticsModel {
     }
 
     /// Takes in diagnostics read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded(&mut self, diagnostics: Diagnostics, cx: &mut Context<'_, Self>) {
         self.diagnostics = Some(diagnostics);
         self.layer_shell = LayerShell::Available;

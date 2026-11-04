@@ -23,7 +23,7 @@ use crate::state::connectors::{ConnectorsModel, Target};
 use crate::ui::connectors::show_project_connectors;
 use crate::ui::main_window::MainWindow;
 
-mod ensemblr;
+pub(super) mod ensemblr;
 
 /// A tool: its name, what it does, whether it only reads and whether it
 /// can delete.
@@ -313,10 +313,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     image.save(path).unwrap();
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_connectors() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_connectors() {
+    let directory = super::directory();
     fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Scene::Task, "connectors-task"),

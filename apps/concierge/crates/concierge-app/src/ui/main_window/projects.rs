@@ -97,7 +97,7 @@ impl MainWindow {
 
     /// Shows the box to name a new Project, as the sidebar's "+" does, for
     /// the snapshots.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn start_naming_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.start_naming(window, cx);
     }

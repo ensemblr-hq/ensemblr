@@ -38,9 +38,24 @@ pub(crate) mod transcript;
 /// The time now, in milliseconds since the Unix epoch, as the daemon counts
 /// it.
 pub(crate) fn now_ms() -> u64 {
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    if FROZEN.load(std::sync::atomic::Ordering::Relaxed) {
+        return ensemblr_ui::snapshots::FROZEN_AT;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| {
             u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
         })
+}
+
+/// Whether [`now_ms`] answers the snapshots' frozen instant.
+#[cfg(any(test, feature = "ui-snapshots"))]
+static FROZEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Stops [`now_ms`] at `ensemblr_ui::snapshots::FROZEN_AT` for the rest of
+/// the process, so two renders of a scene read the same times.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) fn freeze_now() {
+    FROZEN.store(true, std::sync::atomic::Ordering::Relaxed);
 }

@@ -101,10 +101,13 @@ fn render_share_picker(scene: Scene, mode: ThemeMode, path: &Path) {
     image.save(path).unwrap();
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_share_picker() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_the_share_picker() {
+    let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Scene::Files, "share-files"),

@@ -125,7 +125,7 @@ matter:
 | `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
 | `just fmt` | Formats Nix and Rust. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
-| `just ui-snapshots` | Linux: renders Concierge's Main window states to `target/ui-snapshots/*.png`, and every Ensemblr scene at five sizes, light and dark, Linux and Mac chrome, to `target/ui-snapshots/ensemblr/`, each twice and byte-compared. `ENSEMBLR_SCENES=settings-,palette-` renders only the Ensemblr scenes whose names start so. Needs a GPU; CI never runs it. |
+| `just ui-snapshots` | Renders Concierge's scenes to `target/ui-snapshots/*.png`, and every Ensemblr scene at five sizes, light and dark, Linux and Mac chrome, to `target/ui-snapshots/ensemblr/`, each twice and byte-compared. On macOS each app runs its main-thread runner (`--ui-snapshots`, feature `ui-snapshots`). `CONCIERGE_SCENES=composer,timeline` renders only the Concierge renderers it names (`ensemblr-connector` for that Connector's scenes at every size); `ENSEMBLR_SCENES=settings-,palette-` renders only the Ensemblr scenes whose names start so. Needs a GPU; CI never runs it. |
 | `just test` | `cargo nextest` plus doctests. |
 | `just coverage` | Line coverage of `concierge-core`, `ensemblr-base`, `ensemblr-harness`, `ensemblr-claude`, `concierge-store` and `ensemblr-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
 | `just test-live-claude` | `ensemblr-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |

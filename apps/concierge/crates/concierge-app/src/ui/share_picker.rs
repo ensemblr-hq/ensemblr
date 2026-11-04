@@ -137,7 +137,7 @@ impl SharePicker {
     }
 
     /// The picker's view model.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn state(&self) -> &Entity<SharePickerState> {
         &self.state
     }
@@ -145,7 +145,7 @@ impl SharePicker {
     /// Puts `query` in the search field as if typed, for the snapshots. A
     /// value set from code doesn't report a change, so the state hears of it
     /// here.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn type_query(&self, query: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.search.update(cx, |search, cx| {
             search.set_value(query.to_owned(), window, cx);

@@ -51,11 +51,11 @@ fn fill(scene: Scene, model: &Entity<AutomationModel>, cx: &mut gpui::App) {
         Scene::Filled => {
             model.edit(
                 |draft| {
-                    draft.name = "Weekday plan".to_owned();
-                    draft.prompt = "Read yesterday's notes in the Folder and write three lines \
+                    "Weekday plan".clone_into(&mut draft.name);
+                    "Read yesterday's notes in the Folder and write three lines \
                                     on what is due today."
-                        .to_owned();
-                    draft.schedule = "30 8 * * 1-5".to_owned();
+                        .clone_into(&mut draft.prompt);
+                    "30 8 * * 1-5".clone_into(&mut draft.schedule);
                     draft.project = Some(project_id(1));
                     draft.folders = vec!["/home/me/Documents/Notes".into()];
                     draft.set_access(AccessLevel::HomeAccess);
@@ -67,7 +67,7 @@ fn fill(scene: Scene, model: &Entity<AutomationModel>, cx: &mut gpui::App) {
             model.leave(Field::Name, cx);
         }
         Scene::Invalid => {
-            model.edit(|draft| draft.schedule = "0 9 * *".to_owned(), cx);
+            model.edit(|draft| "0 9 * *".clone_into(&mut draft.schedule), cx);
             model.save(cx);
         }
     });
@@ -119,10 +119,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     image.save(path).unwrap();
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_new_automation_screen() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_the_new_automation_screen() {
+    let directory = super::directory();
     fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Scene::Empty, "automation-new"),

@@ -9,7 +9,7 @@
 //! simulated executor, reduced motion, and two fresh renders whose PNG
 //! bytes must be the same.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use concierge_client::{
     Author, ConnectorInfo, ConnectorStatus, ConnectorTool, ConnectorsReport, EnsemblrBridge,
@@ -458,7 +458,7 @@ fn attach(main: &Entity<MainWindow>, status: TaskStatus, now: u64, cx: &mut App)
 
 /// The snapshots' directory.
 fn directory() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots")
+    super::super::directory()
 }
 
 /// A view of either kind, so all eight scenes go through one runner.
@@ -528,9 +528,12 @@ fn build(
 
 /// All eight scenes at five sizes, in two themes and both chromes: 160
 /// PNGs, each rendered twice from a fresh deterministic GPUI app.
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_ensemblr_connector_scenes() {
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
     let dir = directory();
     for scene in Scene::ALL {
         for (size_name, width, height) in SIZES {

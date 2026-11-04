@@ -27,8 +27,12 @@ mod question;
 pub(crate) mod quick_panel;
 pub(crate) mod settings;
 pub(crate) mod share_picker;
-#[cfg(test)]
-mod snapshots;
+#[cfg(any(test, feature = "ui-snapshots"))]
+#[expect(
+    clippy::unwrap_used,
+    reason = "fixture scenes: a scene that can't be built should stop the run"
+)]
+pub(crate) mod snapshots;
 pub(crate) mod task_view;
 
 #[cfg(target_os = "macos")]

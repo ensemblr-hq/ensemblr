@@ -198,7 +198,7 @@ impl QuestionCard {
     }
 
     /// "Other"'s field, or with `notes` the note's, for the snapshots.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn field(&self, notes: bool) -> Entity<InputState> {
         if notes {
             self.notes.clone()

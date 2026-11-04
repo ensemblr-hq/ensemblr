@@ -84,6 +84,10 @@ fn mark_path(
     path.build()
 }
 
+/// How far gpui-component draws a focus ring outside its control: what a
+/// scroll box that clips needs inside its edge to keep the ring whole.
+pub(crate) const RING_ROOM: f32 = 3.;
+
 /// The glyph of the button that shows or hides the Main window's sidebar.
 /// Its SVG must be one `crate::ui::assets` serves, or the icon draws nothing.
 pub(crate) const SIDEBAR_GLYPH: Lucide = Lucide::PanelLeft;

@@ -292,21 +292,21 @@ impl StorageModel {
     }
 
     /// Takes in a report read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded(&mut self, report: StorageReport, cx: &mut Context<'_, Self>) {
         self.set_report(report);
         cx.notify();
     }
 
     /// Takes in what a move to the trash did, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_outcome(&mut self, outcome: TrashOutcome, cx: &mut Context<'_, Self>) {
         self.trashed(Ok(outcome));
         cx.notify();
     }
 
     /// Takes in a failure to read the report, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn failed(&mut self, error: &str, cx: &mut Context<'_, Self>) {
         self.load_failed = Some(error.to_owned());
         cx.notify();

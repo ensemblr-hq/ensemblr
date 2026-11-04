@@ -247,7 +247,7 @@ impl DefaultsModel {
 
     /// Takes in defaults and offered models read elsewhere, as the
     /// snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded(
         &mut self,
         defaults: NewTaskDefaults,

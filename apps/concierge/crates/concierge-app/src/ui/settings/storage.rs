@@ -282,7 +282,7 @@ fn cleanup_question(items: Vec<StorageItem>) -> TrashQuestion {
 }
 
 /// Opens the question "Clean up deleted Tasks" asks, as the snapshots do.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn ask_cleanup(model: Entity<StorageModel>, window: &mut Window, cx: &mut gpui::App) {
     let items = model
         .read(cx)
@@ -294,7 +294,7 @@ pub(crate) fn ask_cleanup(model: Entity<StorageModel>, window: &mut Window, cx: 
 
 /// Opens the question before deleting the picked Tasks, as the snapshots
 /// do.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn ask_delete_selected(
     model: Entity<StorageModel>,
     window: &mut Window,

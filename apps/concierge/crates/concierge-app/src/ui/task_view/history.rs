@@ -26,7 +26,7 @@ use crate::state::app::AppState;
 use crate::state::task::{Refused, TaskModel};
 use crate::ui::file_menu::{FileTarget, MenuHost, with_menu};
 use crate::ui::markdown;
-use crate::ui::parts::{brand, heading, no_text_selection, tool_icon};
+use crate::ui::parts::{brand, brand_text, heading, no_text_selection, tool_icon};
 use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::menu::message_row;
@@ -383,8 +383,10 @@ fn tool_row(
 ) -> AnyElement {
     // A call that failed or was refused is marked quietly: Claude usually
     // gets past it, and the work row says so when it didn't.
+    let prompts = view.read(cx).model.read(cx).timeline().prompts();
     let state = match &tool.result {
         None if cut_off => state_mark(SubagentState::Stopped, cx),
+        None if tool.awaits_approval(prompts) => approval_mark(cx),
         None => state_mark(SubagentState::Running, cx),
         Some(result) if result.refused => quiet_mark(IconName::Ban, cx),
         Some(result) if result.failed => quiet_mark(IconName::CircleX, cx),
@@ -420,7 +422,7 @@ fn tool_row(
                         .min_w_0()
                         .truncate()
                         .font_weight(FontWeight::MEDIUM)
-                        .child(tool.tool.clone()),
+                        .child(tool.label()),
                 )
                 .child(
                     div()
@@ -482,6 +484,19 @@ pub(super) fn state_mark(state: SubagentState, cx: &App) -> AnyElement {
             .text_color(cx.theme().success)
             .into_any_element(),
     }
+}
+
+/// A tool call that hasn't run because it waits for the user to allow it:
+/// the bell and the words the header's mark uses, in the brand's color.
+fn approval_mark(cx: &App) -> AnyElement {
+    h_flex()
+        .flex_none()
+        .gap_1()
+        .text_xs()
+        .text_color(brand_text(cx))
+        .child(Icon::new(IconName::Bell).xsmall().text_color(brand()))
+        .child("Needs you")
+        .into_any_element()
 }
 
 /// `icon` in the muted text color, for how a tool call ended when that

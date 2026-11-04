@@ -427,7 +427,7 @@ impl MoveModel {
     }
 
     /// Shows `refusal` as the daemon's answer, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn refused(&mut self, refusal: &str, cx: &mut Context<'_, Self>) {
         self.refusal = Some(refusal.to_owned());
         cx.notify();

@@ -20,7 +20,7 @@ use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::connectors_popover;
 use crate::ui::folders::{attach_button, folder_strip, places_button};
 use crate::ui::outputs::{Outputs, outputs_toggle};
-use crate::ui::parts::no_text_selection;
+use crate::ui::parts::{RING_ROOM, no_text_selection};
 use crate::ui::publishing::publish_button;
 
 impl TaskView {
@@ -77,7 +77,8 @@ impl TaskView {
             .overflow_hidden()
             .gap_1()
             .pl_4()
-            .pr_2()
+            // The rest of the edge is the buttons' ring room.
+            .pr(px(8. - RING_ROOM))
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
@@ -111,6 +112,8 @@ impl TaskView {
                         h_flex()
                             .debug_selector(|| "task-buttons".to_owned())
                             .flex_none()
+                            // The scroll box clips: keep the end buttons' focus rings in it.
+                            .px(px(RING_ROOM))
                             .gap_1()
                             .children(info.map(|info| places_button(&self.model, info, cx)))
                             .child(attach_button(&self.model, cx))

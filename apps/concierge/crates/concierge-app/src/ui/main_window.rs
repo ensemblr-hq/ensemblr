@@ -13,7 +13,7 @@ mod task_rows;
 mod title_bar;
 mod welcome;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use confirm::confirm_delete_task;
 pub(crate) use keys::key_binding;
 #[cfg(target_os = "macos")]
@@ -159,7 +159,7 @@ impl MainWindow {
 
     /// A Main window whose title band draws `chrome`, regardless of the
     /// platform running a snapshot.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn new_for_snapshot(
         app: Entity<AppState>,
         chrome: Chrome,
@@ -252,25 +252,25 @@ impl MainWindow {
     }
 
     /// The Task view open in the window, if any.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn task_view(&self) -> Option<&Entity<TaskView>> {
         self.task.as_ref()
     }
 
     /// Settings, while it is open in the window.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn settings_view(&self) -> Option<&Entity<SettingsView>> {
         self.settings.as_ref()
     }
 
     /// The Project screen open in the window, if any.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn project_view(&self) -> Option<&Entity<ProjectView>> {
         self.project.as_ref()
     }
 
     /// The Automation view open in the window, if any.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn automation_view(&self) -> Option<&Entity<AutomationView>> {
         self.automation.as_ref().map(|(_, view)| view)
     }
@@ -518,6 +518,8 @@ impl MainWindow {
                     .flex_1()
                     .min_h_0()
                     .px_1p5()
+                    // Room for a renamed first row's focus ring.
+                    .pt_0p5()
                     .pb_2()
                     .overflow_y_scrollbar()
                     .child(match &self.results {
@@ -726,7 +728,9 @@ fn placeholder(icon: impl Into<Icon>, text: &'static str, cx: &App) -> AnyElemen
         .gap_2()
         .px_2()
         .text_sm()
-        .text_color(cx.theme().muted_foreground.opacity(0.8))
+        // Full muted ink: over the translucent chrome a fainter grey all
+        // but vanished in a real window.
+        .text_color(cx.theme().muted_foreground)
         .child(Icon::new(icon).small())
         .child(text)
         .into_any_element()

@@ -109,7 +109,7 @@ impl ComposerState {
 
     /// Shows `line` as the daemon's answer about what the composer holds
     /// now, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_reach(&mut self, line: &str, cx: &mut Context<'_, Self>) {
         self.reach_asked = Asked {
             account: self.task.read(cx).info().map(|info| info.account),

@@ -99,7 +99,7 @@ impl TaskModel {
     }
 
     /// Takes in fingerprints read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn collaborator_keys_loaded(
         &mut self,
         keys: Vec<CollaboratorKey>,

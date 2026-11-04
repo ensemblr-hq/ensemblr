@@ -44,7 +44,7 @@ pub(crate) fn start(io: &Io, cx: &mut App) {
 }
 
 /// Tests set the answer directly.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn set_for_test(reduced: bool, cx: &mut App) {
     cx.set_global(ReducedMotion(reduced));
 }

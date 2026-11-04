@@ -24,7 +24,7 @@ use gpui_component::{
 pub(crate) use self::list::{ConnectorList, Place};
 pub(crate) use self::popover::connectors_popover;
 pub(crate) use self::project::open_project_connectors;
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::project::show_project_connectors;
 use crate::model::connectors::{SETTINGS, UNSUPPORTED, setting_hint};
 use crate::model::diagnostics::status::Tone;

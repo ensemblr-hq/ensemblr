@@ -53,7 +53,7 @@ impl TaskView {
 
     /// Selects Claude's newest answer to a turn that is over, for a look at
     /// how a selected message draws.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn select_newest_answer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some(item) = self.newest_answer {
             self.select_message(item, window, cx);

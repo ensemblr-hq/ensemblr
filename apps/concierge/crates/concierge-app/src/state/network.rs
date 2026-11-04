@@ -241,7 +241,7 @@ impl NetworkModel {
     }
 
     /// Takes in settings read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded(&mut self, settings: NetworkSettings, cx: &mut Context<'_, Self>) {
         self.stored = Some(settings);
         cx.notify();

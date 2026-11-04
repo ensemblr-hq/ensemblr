@@ -64,7 +64,7 @@ mod subagents;
 mod tests;
 mod transcript;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::menu::transcript_items;
 
 pub(crate) use self::controls::elsewhere_label;
@@ -413,13 +413,13 @@ impl TaskView {
     }
 
     /// The composer under the history.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn composer(&self) -> &Entity<Composer> {
         &self.composer
     }
 
     /// The card of Claude's Questions above the composer.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn question_card(&self) -> &Entity<QuestionCard> {
         &self.questions
     }
@@ -467,7 +467,7 @@ impl TaskView {
     }
 
     /// The Connectors the Task gets.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn connectors(&self) -> &Entity<ConnectorsModel> {
         &self.connectors
     }
@@ -520,6 +520,9 @@ impl TaskView {
                         )))
                         .min_h_0()
                         .overflow_y_scroll()
+                        // The scroll box clips: room for the card's shadow.
+                        .m(px(-4.))
+                        .p_1()
                         .child(permission_card(
                             &self.model,
                             prompt,

@@ -537,14 +537,14 @@ impl AccountModel {
     }
 
     /// Takes in a status read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded(&mut self, status: AccountsStatus, cx: &mut Context<'_, Self>) {
         self.take(status, cx);
         cx.notify();
     }
 
     /// Why the last request failed, as the snapshots show it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn failed(
         &mut self,
         action: Action,
@@ -561,7 +561,7 @@ impl AccountModel {
     }
 
     /// Shows `action` as on its way, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn sending(&mut self, action: Action, cx: &mut Context<'_, Self>) {
         self.busy = Some(action);
         cx.notify();

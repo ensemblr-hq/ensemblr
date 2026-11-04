@@ -179,10 +179,11 @@ ui-snapshots:
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ "$(uname -s)" == "Darwin" ]]; then
+        cargo run -p concierge-app --locked --features ui-snapshots -- --ui-snapshots
         cargo run -p ensemblr-app --locked --features ui-snapshots -- --ui-snapshots
     else
         cargo nextest run -p concierge-app -p ensemblr-app --locked --run-ignored ignored-only \
-            -E 'package(concierge-app) | test(render_the_ensemblr_app)'
+            -E 'test(render_the_concierge_app) | test(render_the_ensemblr_app)'
     fi
 
 # --- Rust -------------------------------------------------------------------
@@ -197,6 +198,7 @@ clippy:
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo clippy -p ensemblr-app --all-targets --locked --features bench -- -D warnings
     cargo clippy -p ensemblr-app --all-targets --locked --features ui-snapshots -- -D warnings
+    cargo clippy -p concierge-app --all-targets --locked --features ui-snapshots -- -D warnings
 
 # rust-doctor's scan of the whole workspace; any warning fails it.
 doctor *args:

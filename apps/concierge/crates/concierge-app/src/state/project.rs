@@ -277,7 +277,7 @@ impl ProjectModel {
     }
 
     /// Takes in what the daemon would have answered, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded(
         &mut self,
         outputs: Vec<ProjectOutput>,

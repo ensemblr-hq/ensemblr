@@ -97,25 +97,25 @@ impl SettingsView {
     }
 
     /// The Diagnostics model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn diagnostics_model(&self) -> Option<&Entity<DiagnosticsModel>> {
         self.diagnostics.as_ref().map(|(model, _)| model)
     }
 
     /// The Defaults model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn defaults_model(&self) -> Option<&Entity<DefaultsModel>> {
         self.defaults.as_ref().map(|(model, _)| model)
     }
 
     /// The Account model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn account_model(&self) -> Option<&Entity<AccountModel>> {
         self.account.as_ref().map(|(model, _)| model)
     }
 
     /// The Connectors model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn connectors_model(&self) -> Option<&Entity<ConnectorsModel>> {
         self.connectors.as_ref().map(|(model, _)| model)
     }
@@ -133,13 +133,13 @@ impl SettingsView {
     }
 
     /// The Network model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn network_model(&self) -> Option<&Entity<NetworkModel>> {
         self.network.as_ref().map(|(model, _)| model)
     }
 
     /// The Storage model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn storage_model(&self) -> Option<&Entity<StorageModel>> {
         self.storage.as_ref().map(|(model, _)| model)
     }

@@ -170,6 +170,9 @@ fn headless_in(look: Look) -> HeadlessAppContext {
         Arc::new(Assets),
         gpui::platform::current_headless_renderer,
     );
-    cx.update(|cx| theme::init_with(look, cx));
+    cx.update(|cx| {
+        theme::init_with(look, cx);
+        cx.set_global(crate::window_frame::Offscreen);
+    });
     cx
 }

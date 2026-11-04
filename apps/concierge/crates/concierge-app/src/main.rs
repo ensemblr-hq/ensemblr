@@ -78,5 +78,10 @@ mod tray;
 mod ui;
 
 fn main() -> std::process::ExitCode {
+    #[cfg(feature = "ui-snapshots")]
+    if std::env::args().nth(1).as_deref() == Some("--ui-snapshots") {
+        ui::snapshots::render_all();
+        return std::process::ExitCode::SUCCESS;
+    }
     app::run()
 }

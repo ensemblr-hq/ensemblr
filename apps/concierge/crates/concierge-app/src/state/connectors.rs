@@ -416,14 +416,14 @@ impl ConnectorsModel {
     }
 
     /// Takes in a report read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded_report(&mut self, report: ConnectorsReport, cx: &mut Context<'_, Self>) {
         self.loaded(report, (0, 0));
         cx.notify();
     }
 
     /// Takes in a refusal to read them, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn load_refused(
         &mut self,
         error: &concierge_client::ClientError,

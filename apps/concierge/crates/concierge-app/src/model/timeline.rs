@@ -14,6 +14,7 @@
 //! items, each marked with the card it belongs to: the Subagent's call that
 //! Claude made, which a nested Subagent's work counts under too.
 
+mod calls;
 mod ends;
 mod files;
 mod pending;

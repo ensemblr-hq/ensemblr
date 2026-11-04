@@ -109,7 +109,7 @@ pub(crate) fn grant_menu(
 }
 
 /// The menus as they would drop down, side by side, for the snapshots.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn preview(
     access: gpui::Entity<PopupMenu>,
     grants: gpui::Entity<PopupMenu>,
