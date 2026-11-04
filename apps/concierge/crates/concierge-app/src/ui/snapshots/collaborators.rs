@@ -76,7 +76,17 @@ fn keys(scene: Scene) -> Vec<CollaboratorKey> {
 }
 
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
-    let (mut cx, app, _runtime) = headless_app();
+    open(scene, mode).shoot(path);
+}
+
+/// The Collaborators panel open, as the Account that started the Task sees
+/// it.
+pub(super) fn open_as_starter(mode: ThemeMode) -> super::surfaces::Opened {
+    open(Scene::Starter, mode)
+}
+
+fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
+    let (mut cx, app, runtime) = headless_app();
     cx.update(|cx| app.update(cx, |app, cx| app.select(Some(task_id(2)), cx)));
     let mut main = None;
     let window = cx
@@ -121,10 +131,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             model.collaborator_keys_loaded(keys(scene), cx);
         });
     });
-    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::surfaces::Opened::new(cx, app, main, window.into(), runtime)
 }
 
 #[cfg_attr(test, test)]

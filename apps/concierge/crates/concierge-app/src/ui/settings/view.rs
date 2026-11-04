@@ -128,7 +128,7 @@ impl SettingsView {
     }
 
     /// The Skills model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn skills_model(&self) -> Option<&Entity<SkillsModel>> {
         self.skills.as_ref().map(|(model, _)| model)
     }

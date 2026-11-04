@@ -259,6 +259,13 @@ impl DefaultsModel {
         cx.notify();
     }
 
+    /// Takes in the installed Harnesses read elsewhere, as the snapshots do.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn harnesses_loaded(&mut self, installed: Vec<Harness>, cx: &mut Context<'_, Self>) {
+        self.installed_harnesses = installed;
+        cx.notify();
+    }
+
     /// Records why this machine can't sandbox a Task, from diagnostics.
     pub(crate) fn set_no_sandbox(&mut self, reason: Option<String>, cx: &mut Context<'_, Self>) {
         if self.no_sandbox != reason {

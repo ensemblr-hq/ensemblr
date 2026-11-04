@@ -386,6 +386,14 @@ impl SkillsModel {
         }
     }
 
+    /// Shows `list` as the daemon's answer, for the snapshot scenes, which
+    /// run without one.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_list(&mut self, list: SkillsList, cx: &mut Context<'_, Self>) {
+        self.shown.list = Some(list);
+        cx.notify();
+    }
+
     /// Answers come back in any order, so a list from an older request
     /// than one already in is dropped, and the list is read again once the
     /// last request lands: the dropped one may have been the daemon's

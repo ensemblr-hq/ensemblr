@@ -52,7 +52,7 @@ use account::{open_signing_out, show_account};
 
 /// What the window shows.
 #[derive(Clone, Copy)]
-enum Scene {
+pub(super) enum Scene {
     General,
     Hotkeys,
     Defaults,
@@ -533,7 +533,13 @@ fn open_section(scene: Scene, app: &mut AppState, cx: &mut gpui::Context<'_, App
 }
 
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
-    let (mut cx, app, _runtime) = headless_app();
+    open(scene, mode).shoot(path);
+}
+
+/// Opens Settings on `scene`, with what the daemon would have said and the
+/// dialog the scene asks in, if any.
+pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
+    let (mut cx, app, runtime) = headless_app();
     cx.update(|cx| {
         shortcuts::start(None, key_binding, cx);
         app.update(cx, |app, cx| {
@@ -617,10 +623,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         }
     });
     open_dialogs(scene, &mut cx, &app, &settings, window.into());
-    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::surfaces::Opened::new(cx, app, main, window.into(), runtime)
 }
 
 #[cfg_attr(test, test)]

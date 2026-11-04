@@ -114,7 +114,13 @@ fn memory() -> ProjectMemory {
 }
 
 fn render(tab: ProjectTab, mode: ThemeMode, path: &Path) {
-    let (mut cx, app, _runtime) = headless_app();
+    open(tab, mode).shoot(path);
+}
+
+/// The Taxes Project open on `tab`, with its Outputs, Instructions, Memory
+/// and Connectors in.
+pub(super) fn open(tab: ProjectTab, mode: ThemeMode) -> super::surfaces::Opened {
+    let (mut cx, app, runtime) = headless_app();
     cx.update(|cx| {
         app.update(cx, |app, cx| {
             app.receive(
@@ -160,10 +166,7 @@ fn render(tab: ProjectTab, mode: ThemeMode, path: &Path) {
         });
         view.update(cx, |view, cx| view.show_tab(tab, cx));
     });
-    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::surfaces::Opened::new(cx, app, main, window.into(), runtime)
 }
 
 #[cfg_attr(test, test)]
