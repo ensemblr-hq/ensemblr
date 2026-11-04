@@ -139,7 +139,7 @@ fn state_tag(state: &'static str, tone: Tone) -> impl IntoElement {
         Tone::Bad => Tag::danger().outline(),
         Tone::Working => Tag::info().outline(),
         Tone::Attention => Tag::custom(accent.opacity(0.14), accent, accent.opacity(0.4)),
-        Tone::Neutral => Tag::secondary(),
+        Tone::Neutral => Tag::secondary().outline(),
     };
     // A column as wide as the longest state, with each tag only as wide as
     // its word, so the titles beside them line up.

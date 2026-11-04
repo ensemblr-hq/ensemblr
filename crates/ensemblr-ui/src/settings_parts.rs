@@ -12,12 +12,16 @@ pub mod choices;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, StyledText, TextRun, div, px,
+    ParentElement as _, SharedString, Styled as _, StyledText, TextRun, div, px, rems,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 /// A key cap's height.
 const CAP_HEIGHT: f32 = 20.;
+
+/// The size of a note and a row's description, in rems: a step above
+/// `text_xs`, which at the 15 px UI size read at 11 px.
+const NOTE_SIZE: f32 = 0.8125;
 
 /// How wide a fact's label column is.
 const FACT_LABEL_WIDTH: f32 = 150.;
@@ -43,8 +47,8 @@ fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &A
         .gap_3()
         .child(
             v_flex()
-                .gap_0p5()
-                .child(title.text_sm().font_weight(FontWeight::SEMIBOLD))
+                .gap_1()
+                .child(title.text_base().font_weight(FontWeight::SEMIBOLD))
                 .children(line.map(|line| note(line, cx))),
         )
         .child(body)
@@ -133,7 +137,7 @@ fn row_of(
     v_flex()
         .gap_1p5()
         .px_3()
-        .py_2p5()
+        .py_3()
         .child(
             h_flex()
                 .flex_wrap()
@@ -145,7 +149,7 @@ fn row_of(
                         .flex_grow_1()
                         .flex_basis(px(WORDS_ROOM))
                         .min_w_0()
-                        .gap_0p5()
+                        .gap_1()
                         .child(label)
                         .children(description.map(|description| note(description, cx))),
                 )
@@ -224,7 +228,7 @@ pub fn alert_of(icon: IconName, color: Hsla, body: impl IntoElement, cx: &App) -
 /// A line of small muted text.
 pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
-        .text_xs()
+        .text_size(rems(NOTE_SIZE))
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
@@ -234,7 +238,7 @@ pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
 pub fn note_with_code(text: &str, cx: &App) -> Div {
     let color = cx.theme().muted_foreground;
     div()
-        .text_xs()
+        .text_size(rems(NOTE_SIZE))
         .text_color(color)
         .child(with_code(text, color, cx))
 }

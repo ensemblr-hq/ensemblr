@@ -4,6 +4,7 @@
 //! (ADR 0084). The history keeps each prompt as one line, once it ended.
 
 use concierge_client::{PermissionAnswer, PermissionPrompt};
+use concierge_core::AskReason;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -12,7 +13,9 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use super::shortened;
 use crate::model::grants::HELD_BACK;
@@ -34,6 +37,14 @@ pub(super) fn permission_card(
     let why = PromptWhy::of(prompt);
     let agent = model.read(cx).harness().agent();
     let request = prompt.request.clone();
+    // The card leads with what the call does, when Claude said, and names
+    // the tool under it.
+    let asked = format!("{agent} wants to use {tool}");
+    let (title, subtitle) = match prompt.description.clone() {
+        Some(description) => (description, Some(asked)),
+        None => (asked, None),
+    };
+    let lasting = prompt.why == AskReason::PermanentDelete;
     attention_card(cx)
         .debug_selector(move || format!("permission-{request}"))
         // Deny and Allow wrap under the heading, together and still on the
@@ -54,27 +65,35 @@ pub(super) fn permission_card(
                                 .text_color(cx.theme().muted_foreground),
                         )
                         .child(
-                            div()
+                            v_flex()
                                 .min_w_0()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("{agent} wants to use {tool}")),
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                                .children(subtitle.map(|subtitle| {
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(subtitle)
+                                })),
                         ),
                 )
                 .child(answers(model, prompt, &why, answering, held_back)),
         )
         .child(
-            div()
+            h_flex()
                 .debug_selector(|| "permission-why".to_owned())
+                .items_start()
+                .gap_2()
                 .text_sm()
-                .child(why.sentence.clone()),
+                // A delete that can't be undone reads as a warning; every
+                // other reason is the plain why.
+                .when(lasting, |row| {
+                    row.font_weight(FontWeight::MEDIUM)
+                        .text_color(cx.theme().danger)
+                        .child(Icon::new(IconName::TriangleAlert).small().flex_none())
+                })
+                .child(div().flex_1().min_w_0().child(why.sentence.clone())),
         )
         .children(why.trigger.clone().map(|trigger| quoted(&trigger, cx)))
-        .children(
-            prompt
-                .description
-                .clone()
-                .map(|text| div().text_sm().child(text)),
-        )
         .children(prompt.reason.clone().map(|reason| {
             div()
                 .text_sm()

@@ -249,12 +249,11 @@ impl ProjectView {
     }
 
     /// A tab's sections in a column as wide as Settings' panes, scrolling
-    /// on its own.
+    /// on its own, its left edge under the Project's name and tabs.
     fn column(id: &'static str, sections: Vec<AnyElement>) -> AnyElement {
         h_flex()
             .id(id)
             .size_full()
-            .justify_center()
             .items_start()
             .overflow_y_scrollbar()
             .child(
@@ -262,7 +261,7 @@ impl ProjectView {
                     .w_full()
                     .max_w(px(FORM_WIDTH))
                     .gap_8()
-                    .px_6()
+                    .px(px(INSET))
                     .py_5()
                     .children(sections),
             )

@@ -27,3 +27,15 @@ fn a_file_here_says_its_folder_and_its_whole_path() {
         )
     );
 }
+
+#[test]
+fn the_panel_fits_beside_a_wide_history() {
+    assert!(super::outputs_fit(1280., 252.));
+    assert!(super::outputs_fit(800., 0.));
+}
+
+#[test]
+fn the_panel_folds_away_in_a_narrow_window() {
+    assert!(!super::outputs_fit(1000., 252.));
+    assert!(!super::outputs_fit(760., 0.));
+}

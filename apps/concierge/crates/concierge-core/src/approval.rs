@@ -158,7 +158,9 @@ impl fmt::Display for ApprovalMode {
 impl fmt::Display for AskReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::ApprovalMode => "Ask asks before every write, shell command and outbound action.",
+            Self::ApprovalMode => {
+                "The Approval mode Ask checks with you before every write, shell command and outbound action."
+            }
             Self::PermanentDelete => "This deletes something for good.",
             Self::OutsideAccessLevel => "This reaches outside the Task's Access level.",
             Self::ConnectorAsksFirst => "This Connector is set to Ask first.",

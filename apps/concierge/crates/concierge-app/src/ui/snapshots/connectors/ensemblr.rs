@@ -535,10 +535,24 @@ fn build(
 )]
 pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
     let dir = directory();
+    // `CONCIERGE_SIZES=1440x900` and `CONCIERGE_CHROMES=mac` narrow the run,
+    // as a climb round's core pack needs.
+    let pick = |var: &str, name: &str| {
+        std::env::var(var)
+            .ok()
+            .filter(|only| !only.is_empty())
+            .is_none_or(|only| only.split(',').any(|pick| pick == name))
+    };
     for scene in Scene::ALL {
-        for (size_name, width, height) in SIZES {
+        for (size_name, width, height) in SIZES
+            .into_iter()
+            .filter(|(name, ..)| pick("CONCIERGE_SIZES", name))
+        {
             for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
-                for (chrome_name, chrome) in chromes() {
+                for (chrome_name, chrome) in chromes()
+                    .into_iter()
+                    .filter(|(name, _)| pick("CONCIERGE_CHROMES", name))
+                {
                     let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name());
                     let shot = Shot {
                         name: &name,

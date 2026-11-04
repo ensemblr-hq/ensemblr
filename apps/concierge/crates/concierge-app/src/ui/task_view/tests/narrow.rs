@@ -11,7 +11,7 @@ use gpui::{
 
 use super::{Kept, attach, attach_asking, draw, history, task_view};
 use crate::state::task::{Refused, TaskModel};
-use crate::ui::task_view::{HEADER_HEIGHT, TITLE_ROOM};
+use crate::ui::task_view::{HEADER_HEIGHT, TITLE_ROOM, TaskView};
 
 /// Where the header, its title, the strip its buttons scroll in and the
 /// buttons themselves were drawn.
@@ -92,10 +92,13 @@ fn a_wide_window_shows_every_header_button_without_scrolling(cx: &mut TestAppCon
 fn beside_the_outputs_a_narrow_header_stays_one_row_and_scrolls_its_buttons(
     cx: &mut TestAppContext,
 ) {
-    let (_view, model, cx, kept) = task_view(cx);
+    let (view, model, cx, kept) = task_view(cx);
     attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
 
     resize(600., cx);
+    // The window folded the Outputs away; the user opens them anyway.
+    view.update(cx, TaskView::toggle_outputs);
+    draw(cx);
     let header = header(cx);
 
     assert_eq!(header.whole.size.height, px(HEADER_HEIGHT), "{header:?}");
@@ -108,6 +111,22 @@ fn beside_the_outputs_a_narrow_header_stays_one_row_and_scrolls_its_buttons(
     );
     // The title keeps its room rather than vanish.
     assert!(header.title.size.width >= px(TITLE_ROOM), "{header:?}");
+}
+
+#[gpui::test]
+fn a_narrow_window_folds_the_outputs_away_and_their_button_opens_them(cx: &mut TestAppContext) {
+    let (view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+
+    resize(1600., cx);
+    assert!(cx.debug_bounds("outputs").is_some());
+
+    resize(700., cx);
+    assert!(cx.debug_bounds("outputs").is_none());
+
+    view.update(cx, TaskView::toggle_outputs);
+    draw(cx);
+    assert!(cx.debug_bounds("outputs").is_some());
 }
 
 #[gpui::test]

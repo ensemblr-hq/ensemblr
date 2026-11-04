@@ -599,6 +599,13 @@ impl AppState {
         self.client.as_ref()
     }
 
+    /// Holds `client` as if it had connected, for the snapshots: the views
+    /// draw the controls a connected app enables.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn hold_client(&mut self, client: Client) {
+        self.client = Some(client);
+    }
+
     pub(crate) const fn connection(&self) -> &Connection {
         &self.connection
     }

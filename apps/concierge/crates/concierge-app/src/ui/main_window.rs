@@ -97,7 +97,7 @@ const SEARCH_LIMIT: u32 = 50;
 const FOOTER_HEIGHT: f32 = 40.;
 
 /// The sidebar's width.
-const SIDEBAR_WIDTH: f32 = 252.;
+pub(crate) const SIDEBAR_WIDTH: f32 = 252.;
 
 /// The height of a sidebar row.
 pub(super) const ROW_HEIGHT: f32 = 28.;

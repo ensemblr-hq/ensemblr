@@ -6,11 +6,11 @@ use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::quick_panel::{
-    ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
+    ASKING_HEIGHT, ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
 };
 use concierge_client::{Author, Entry, EntryKind, TaskListEvent, TaskState, Update};
 use concierge_core::Harness;
-use gpui::{AppContext as _, Entity, px, size};
+use gpui::{AppContext as _, Entity, Pixels, px, size};
 use gpui_component::{Theme, ThemeMode};
 use std::fs;
 use std::path::Path;
@@ -74,12 +74,28 @@ fn quick_history() -> Vec<Entry> {
 }
 
 fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
+    // A headless window doesn't lay out again when the panel resizes it, so
+    // a grown panel first fits itself in a tall window, then opens again at
+    // the height it chose.
+    let height = match scene {
+        Panel::Idle | Panel::Accounts => px(COMPACT_HEIGHT),
+        Panel::Attaching => px(COMPACT_HEIGHT + ATTACHMENTS_HEIGHT),
+        Panel::Answering => px(EXPANDED_HEIGHT),
+        Panel::Long => show_quick_panel(scene, mode, px(ASKING_HEIGHT), None),
+    };
+    show_quick_panel(scene, mode, height, Some(path));
+}
+
+/// Opens the Quick panel `height` tall in `scene`, saves it to `path` when
+/// there is one, and answers the height the panel fitted itself to.
+fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<&Path>) -> Pixels {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
     let mut cx = super::snapshot_app();
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| {
+            app.hold_client(super::offline_client());
             app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
             if matches!(scene, Panel::Accounts) {
                 app.take_in_accounts(&super::accounts::entries(), cx);
@@ -87,14 +103,9 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
             }
         });
     });
-    let height = match scene {
-        Panel::Idle | Panel::Accounts | Panel::Long => COMPACT_HEIGHT,
-        Panel::Attaching => COMPACT_HEIGHT + ATTACHMENTS_HEIGHT,
-        Panel::Answering => EXPANDED_HEIGHT,
-    };
     let mut panel = None;
     let window = cx
-        .open_window(size(px(WIDTH), px(height)), |window, cx| {
+        .open_window(size(px(WIDTH), height), |window, cx| {
             let view = cx.new(|cx| QuickPanel::new(app.clone(), window, cx));
             panel = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -162,18 +173,17 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
             panel.update(cx, |panel, cx| panel.type_text(LONG_QUESTION, window, cx));
         })
         .unwrap();
-        cx.run_until_parked();
-        // The panel asks its window to grow; a headless window takes the
-        // height here.
-        let height = cx.update(|cx| panel.read(cx).fitted_height());
-        cx.update_window(window.into(), |_, window, _| {
-            window.resize(size(px(WIDTH), height));
-        })
-        .unwrap();
     }
+    // A headless window draws again only when a view in it notifies, so a
+    // scene that changes nothing after the theme keeps its first, light
+    // frame without this.
+    cx.update(|cx| panel.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    if let Some(path) = path {
+        let image = cx.capture_screenshot(window.into()).unwrap();
+        image.save(path).unwrap();
+    }
+    cx.update(|cx| panel.read(cx).fitted_height())
 }
 
 #[cfg_attr(test, test)]

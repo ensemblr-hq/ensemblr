@@ -141,7 +141,7 @@ fn command(name: &str, description: &str, argument_hint: &str) -> CommandOption 
     }
 }
 
-fn options() -> ClaudeOptions {
+pub(super) fn options() -> ClaudeOptions {
     ClaudeOptions {
         models: vec![
             ModelOption {
@@ -401,7 +401,7 @@ fn stage(
         Scene::Long => {
             cx.update_window(window, |_, window, cx| {
                 composer.update(cx, |composer, cx| {
-                    composer.type_text(LONG_PROMPT, window, cx)
+                    composer.type_text(LONG_PROMPT, window, cx);
                 });
             })
             .unwrap();

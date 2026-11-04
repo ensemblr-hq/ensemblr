@@ -31,6 +31,17 @@ use crate::ui::task_view::{HEADER_HEIGHT, TaskView};
 /// The Outputs panel's width.
 const OUTPUTS_WIDTH: f32 = 232.;
 
+/// The least width the Task's history keeps beside the Outputs panel.
+const HISTORY_ROOM: f32 = 560.;
+
+/// Whether the Outputs panel fits beside the Task's history in a window
+/// `window_width` wide whose sidebar takes `sidebar_width` of it. When it
+/// doesn't, the panel folds away and its button opens it over the room the
+/// history would lose.
+pub(crate) fn outputs_fit(window_width: f32, sidebar_width: f32) -> bool {
+    window_width - sidebar_width >= OUTPUTS_WIDTH + HISTORY_ROOM
+}
+
 /// How opaque a Work file's row is: they matter less than Outputs.
 const WORK_FILE_OPACITY: f32 = 0.75;
 
@@ -78,6 +89,7 @@ pub(crate) fn outputs_panel(
 ) -> impl IntoElement {
     let file = rows.iter().position(|row| *row != PanelRow::WorkFiles);
     no_text_selection(v_flex().id("outputs"))
+        .debug_selector(|| "outputs".to_owned())
         .w(px(OUTPUTS_WIDTH))
         .h_full()
         .flex_none()

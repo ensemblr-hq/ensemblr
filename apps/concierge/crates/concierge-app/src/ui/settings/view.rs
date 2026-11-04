@@ -442,14 +442,18 @@ impl Render for SettingsView {
                             .min_w_0()
                             .h_full()
                             .overflow_y_scrollbar()
+                            // The column is centred in a pane wider than it,
+                            // as Linear's preferences are.
                             .child(
-                                v_flex()
-                                    .w_full()
-                                    .max_w(px(PANE_WIDTH))
-                                    .gap_6()
-                                    .px_6()
-                                    .py_5()
-                                    .child(pane),
+                                h_flex().w_full().justify_center().child(
+                                    v_flex()
+                                        .w_full()
+                                        .max_w(px(PANE_WIDTH))
+                                        .gap_6()
+                                        .px_6()
+                                        .py_5()
+                                        .child(pane),
+                                ),
                             ),
                     ),
             )

@@ -45,7 +45,8 @@ use crate::state::transcript::Messages;
 use crate::ui::collaborators::INVITE_PLACEHOLDER;
 use crate::ui::composer::Composer;
 use crate::ui::connectors::{ConnectorList, Place};
-use crate::ui::outputs::Outputs;
+use crate::ui::main_window::SIDEBAR_WIDTH;
+use crate::ui::outputs::{Outputs, outputs_fit};
 use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
@@ -113,6 +114,16 @@ struct LaidOut {
     working: bool,
 }
 
+/// The Outputs panel in a window too narrow for it.
+#[derive(Debug, Default)]
+struct OutputsFold {
+    /// Whether the window was too narrow for the panel when last drawn, so
+    /// it folded away.
+    folded: bool,
+    /// Whether the user opened the folded panel anyway.
+    opened: bool,
+}
+
 /// The open Task.
 #[expect(
     clippy::struct_excessive_bools,
@@ -135,6 +146,8 @@ pub(crate) struct TaskView {
     open_turns: HashSet<usize>,
     /// The tool calls the user opened.
     open_tools: HashSet<String>,
+    /// Whether the window folded the Outputs panel away.
+    fold: OutputsFold,
     /// The Outputs whose first lines the user opened, by their turn's first
     /// item and their path.
     open_lines: HashSet<(usize, PathBuf)>,
@@ -265,6 +278,7 @@ impl TaskView {
             laid_out: None,
             open_turns: HashSet::new(),
             open_tools: HashSet::new(),
+            fold: OutputsFold::default(),
             open_lines: HashSet::new(),
             previews,
             presence,
@@ -433,7 +447,14 @@ impl TaskView {
     /// Shows the Task's Outputs panel if it is hidden, and hides it if it
     /// is shown.
     pub(crate) fn toggle_outputs(&mut self, cx: &mut Context<'_, Self>) {
-        self.model.update(cx, TaskModel::toggle_outputs);
+        // A panel the window folded away opens and closes for this view
+        // only; the saved layout is for windows it fits.
+        if self.fold.folded {
+            self.fold.opened = !self.fold.opened;
+            cx.notify();
+        } else {
+            self.model.update(cx, TaskModel::toggle_outputs);
+        }
     }
 
     /// Opens a tool call to show its input and result, or closes it.
@@ -595,7 +616,19 @@ impl Render for TaskView {
         let attached = model.is_attached();
         let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
-        let outputs_hidden = model.app().read(cx).layout().outputs_hidden(model.id());
+        let layout = model.app().read(cx).layout();
+        let sidebar = if layout.sidebar_hidden() {
+            0.
+        } else {
+            SIDEBAR_WIDTH
+        };
+        let folded = !outputs_fit(f32::from(window.viewport_size().width), sidebar);
+        let outputs_hidden = if folded {
+            !self.fold.opened
+        } else {
+            layout.outputs_hidden(model.id())
+        };
+        self.fold.folded = folded;
         let toggle = (!self.outputs.is_empty()).then_some(Outputs {
             count: self.outputs.outputs.len(),
             hidden: outputs_hidden,

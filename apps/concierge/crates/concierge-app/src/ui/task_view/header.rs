@@ -84,7 +84,10 @@ impl TaskView {
             .child(
                 h_flex()
                     .debug_selector(|| "task-title".to_owned())
-                    .flex_1()
+                    // Its own width is its basis, so in a narrow pane it
+                    // shrinks with the buttons rather than give them all of
+                    // the room first.
+                    .flex_auto()
                     .min_w(px(TITLE_ROOM))
                     .gap_2()
                     .child(

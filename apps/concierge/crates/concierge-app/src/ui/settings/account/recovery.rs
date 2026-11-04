@@ -119,15 +119,22 @@ impl AccountPane {
     }
 
     /// The key in large type, two lines of four groups, with Copy under
-    /// it. In a pane too narrow for four, a line wraps between groups.
+    /// it. In a pane too narrow for four, a line wraps between its two
+    /// pairs, so it reads two and two rather than three and one.
     fn key_box(&self, key: &str, cx: &Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
         let groups = key_groups(key);
         let lines = groups.chunks(GROUPS_PER_LINE).map(|line| {
-            h_flex().flex_wrap().gap_x_3().gap_y_1().children(
-                line.iter()
-                    .map(|group| div().flex_none().child(SharedString::from(group.clone()))),
-            )
+            h_flex()
+                .flex_wrap()
+                .gap_x_3()
+                .gap_y_1()
+                .children(line.chunks(2).map(|pair| {
+                    h_flex().flex_none().gap_x_3().children(
+                        pair.iter()
+                            .map(|group| div().child(SharedString::from(group.clone()))),
+                    )
+                }))
         });
         let copied = self.copied;
         let copy = Button::new("copy-recovery-key")

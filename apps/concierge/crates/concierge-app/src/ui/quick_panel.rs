@@ -657,6 +657,9 @@ impl Render for QuickPanel {
             .child(
                 v_flex()
                     .relative()
+                    // Its own height, never squeezed to the window's: the
+                    // panel measures it to know how tall to grow.
+                    .flex_none()
                     .gap_2()
                     .child(Self::measure(Part::Above, cx))
                     .child(above)
