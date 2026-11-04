@@ -635,10 +635,10 @@ impl Render for TaskView {
         let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
         let layout = model.app().read(cx).layout();
-        let sidebar = if layout.sidebar_hidden() {
-            0.
-        } else {
+        let sidebar = if model.app().read(cx).sidebar_shown() {
             SIDEBAR_WIDTH
+        } else {
+            0.
         };
         let folded = !outputs_fit(f32::from(window.viewport_size().width), sidebar);
         let outputs_hidden = if folded {

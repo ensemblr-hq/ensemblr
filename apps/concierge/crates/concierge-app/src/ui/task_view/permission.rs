@@ -57,36 +57,28 @@ pub(super) fn permission_card(
     let lasting = prompt.why == AskReason::PermanentDelete;
     attention_card(cx)
         .debug_selector(move || format!("permission-{request}"))
-        // Deny and Allow wrap under the heading, together and still on the
-        // right, when the card is too narrow for both on one line.
         .child(
-            h_flex()
-                .flex_wrap()
-                .justify_end()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .debug_selector(|| "permission-heading".to_owned())
-                        .flex_grow_1()
-                        .min_w_0()
-                        .gap_2()
-                        .child(
-                            Icon::new(tool_icon(&prompt.tool))
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .child(
-                            v_flex()
-                                .min_w_0()
-                                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                                .children(subtitle.map(|subtitle| {
-                                    div()
-                                        .text_small()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(subtitle)
-                                })),
-                        ),
-                )
-                .child(answers(model, prompt, &why, answering, held_back)),
+            h_flex().gap_2().child(
+                h_flex()
+                    .debug_selector(|| "permission-heading".to_owned())
+                    .flex_grow_1()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        Icon::new(tool_icon(&prompt.tool)).text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        v_flex()
+                            .min_w_0()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                            .children(subtitle.map(|subtitle| {
+                                div()
+                                    .text_small()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(subtitle)
+                            })),
+                    ),
+            ),
         )
         .child(
             h_flex()
@@ -109,7 +101,7 @@ pub(super) fn permission_card(
                 .child(div().flex_1().min_w_0().child(why.sentence.clone())),
         )
         .children(why.trigger.clone().map(|trigger| quoted(&trigger, cx)))
-        .children(allow_for_task(model, prompt, &why, answering, held_back))
+        .child(decision(model, prompt, &why, answering, held_back))
         .children(prompt.reason.clone().map(|reason| {
             div()
                 .text_sm()
@@ -129,21 +121,23 @@ pub(super) fn permission_card(
                 )))
         }))
         .child(details_toggle(&prompt.request, details))
-        .when(details.open, |card| card.child(
-            div()
-                .id("permission-input")
-                .max_h(px(120.))
-                .px_2p5()
-                .py_2()
-                .rounded_md()
-                .bg(cx.theme().background)
-                .border_1()
-                .border_color(cx.theme().border)
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .overflow_y_scrollbar()
-                .child(shortened(&prompt.input)),
-        ))
+        .when(details.open, |card| {
+            card.child(
+                div()
+                    .id("permission-input")
+                    .max_h(px(120.))
+                    .px_2p5()
+                    .py_2()
+                    .rounded_md()
+                    .bg(cx.theme().background)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_small()
+                    .overflow_y_scrollbar()
+                    .child(shortened(&prompt.input)),
+            )
+        })
 }
 
 /// "Details", which shows the call's raw input under it, or hides it: what
@@ -166,6 +160,27 @@ fn details_toggle(request: &str, details: &Details) -> AnyElement {
                     let _gone = view.update(cx, |view, cx| view.toggle_details(&request, cx));
                 }),
         )
+        .into_any_element()
+}
+
+/// Every answer in one row, under what the user decides on: the lasting
+/// one on the left, Deny and Allow on the right. They wrap, still on the
+/// right, in a card too narrow for one row.
+fn decision(
+    model: &Entity<TaskModel>,
+    prompt: &PermissionPrompt,
+    why: &PromptWhy,
+    answering: bool,
+    held_back: bool,
+) -> AnyElement {
+    h_flex()
+        .debug_selector(|| "permission-decision".to_owned())
+        .flex_wrap()
+        .justify_end()
+        .gap_2()
+        .children(allow_for_task(model, prompt, why, answering, held_back))
+        .child(div().flex_grow_1())
+        .child(answers(model, prompt, why, answering, held_back))
         .into_any_element()
 }
 

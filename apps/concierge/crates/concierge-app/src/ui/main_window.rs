@@ -674,8 +674,11 @@ impl MainWindow {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // The views drawn after this one read whether the sidebar folded.
+        let width = f32::from(window.viewport_size().width);
+        self.app.update(cx, |app, _| app.fit_window(width));
         let app = self.app.read(cx);
-        let sidebar_hidden = app.layout().sidebar_hidden();
+        let sidebar_hidden = !app.sidebar_shown();
         let setup = app.setup();
         // The frame paints the chrome behind the title bar and the sidebar;
         // the open Task or Automation sits on an opaque panel inset from it.

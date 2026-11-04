@@ -90,7 +90,7 @@ impl MainWindow {
         if !app.connected() {
             return;
         }
-        if app.layout().sidebar_hidden() {
+        if !app.sidebar_shown() {
             self.app.update(cx, AppState::toggle_sidebar);
         }
         self.start_naming(window, cx);

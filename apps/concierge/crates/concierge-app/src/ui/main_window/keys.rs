@@ -66,7 +66,7 @@ impl MainWindow {
     /// Puts the cursor in the search box, showing the sidebar first if it
     /// is hidden.
     pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.app.read(cx).layout().sidebar_hidden() {
+        if !self.app.read(cx).sidebar_shown() {
             self.app.update(cx, AppState::toggle_sidebar);
         }
         self.search

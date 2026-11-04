@@ -11,7 +11,43 @@ use super::AppState;
 use crate::layout::{Layout, LayoutFile};
 use crate::model::automations::tabs::AutomationTab;
 
+/// How wide a Main window has to be to keep the sidebar beside a Task: in a
+/// narrower one the sidebar folds away until the user opens it.
+pub(crate) const SIDEBAR_ROOM: f32 = 1024.;
+
+/// The sidebar in a window narrower than [`SIDEBAR_ROOM`].
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct SidebarFold {
+    /// Whether the Main window is that narrow.
+    narrow: bool,
+    /// Whether the user opened the folded sidebar anyway.
+    opened: bool,
+}
+
 impl AppState {
+    /// Whether the sidebar shows: as the layout says, except in a window
+    /// too narrow for it, where it folds away until the user opens it. The
+    /// saved layout is for windows it fits.
+    pub(crate) const fn sidebar_shown(&self) -> bool {
+        if self.sidebar_fold.narrow {
+            self.sidebar_fold.opened
+        } else {
+            !self.layout.sidebar_hidden()
+        }
+    }
+
+    /// Notes how wide the Main window is, as it draws. Widening it past
+    /// [`SIDEBAR_ROOM`] forgets a folded sidebar the user opened.
+    pub(crate) fn fit_window(&mut self, width: f32) {
+        let narrow = width < SIDEBAR_ROOM;
+        if narrow != self.sidebar_fold.narrow {
+            self.sidebar_fold = SidebarFold {
+                narrow,
+                opened: false,
+            };
+        }
+    }
+
     /// Lays the Main window out as `file` says, and keeps every change there
     /// from now on. A file the UI can't read leaves the default layout, and
     /// the next change writes over it.
@@ -33,9 +69,15 @@ impl AppState {
         &self.layout
     }
 
-    /// Shows the sidebar if it is hidden, and hides it if it is shown.
+    /// Shows the sidebar if it is hidden, and hides it if it is shown. A
+    /// folded one opens and closes without changing the saved layout.
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<'_, Self>) {
-        self.change_layout(self.layout.toggle_sidebar(), cx);
+        if self.sidebar_fold.narrow {
+            self.sidebar_fold.opened = !self.sidebar_fold.opened;
+            cx.notify();
+        } else {
+            self.change_layout(self.layout.toggle_sidebar(), cx);
+        }
     }
 
     /// Shows `task`'s Outputs panel if it is hidden, and hides it if it is

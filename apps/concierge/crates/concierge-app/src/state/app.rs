@@ -12,6 +12,8 @@ mod grants;
 mod harness;
 mod hotkey;
 mod layout;
+
+use self::layout::SidebarFold;
 mod projects;
 mod reads;
 mod restart;
@@ -177,6 +179,8 @@ pub(crate) struct AppState {
     /// place of the apps doing it.
     #[cfg(test)]
     desktop_asked: Vec<crate::desktop::Action>,
+    /// The sidebar in a window too narrow for it; see `sidebar_shown`.
+    sidebar_fold: SidebarFold,
     /// Whether the snapshots draw the app as connected; see `show_connected`.
     #[cfg(any(test, feature = "ui-snapshots"))]
     shown_connected: bool,
@@ -295,6 +299,7 @@ impl AppState {
             connectors_revision: 0,
             #[cfg(test)]
             desktop_asked: Vec::new(),
+            sidebar_fold: SidebarFold::default(),
             #[cfg(any(test, feature = "ui-snapshots"))]
             shown_connected: false,
             unsaved_edits: false,

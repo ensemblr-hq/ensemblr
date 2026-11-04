@@ -102,10 +102,10 @@ impl MainWindow {
     /// The button that shows the sidebar, or hides it.
     fn sidebar_toggle(&self, cx: &App) -> impl IntoElement {
         let app = self.app.clone();
-        let tooltip = if app.read(cx).layout().sidebar_hidden() {
-            "Show sidebar"
-        } else {
+        let tooltip = if app.read(cx).sidebar_shown() {
             "Hide sidebar"
+        } else {
+            "Show sidebar"
         };
         control(
             "toggle-sidebar",

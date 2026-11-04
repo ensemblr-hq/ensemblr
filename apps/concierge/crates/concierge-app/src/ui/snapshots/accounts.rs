@@ -173,7 +173,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 });
             });
         }
-        Scene::Grouped | Scene::GroupedNarrow | Scene::GroupedWide | Scene::GroupedShort => {}
+        // A window this narrow folds the sidebar away; the scene opens it,
+        // as its toggle does, to show it grouped by Account.
+        Scene::GroupedNarrow | Scene::GroupedShort => {
+            cx.run_until_parked();
+            cx.update(|cx| app.update(cx, AppState::toggle_sidebar));
+        }
+        Scene::Grouped | Scene::GroupedWide => {}
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();

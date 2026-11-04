@@ -458,10 +458,10 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let current = self.app.read(cx).settings_section();
         let pane = self.pane(current, window, cx);
-        let sidebar = if self.app.read(cx).layout().sidebar_hidden() {
-            0.
-        } else {
+        let sidebar = if self.app.read(cx).sidebar_shown() {
             SIDEBAR_WIDTH
+        } else {
+            0.
         };
         let narrow = f32::from(window.viewport_size().width) - sidebar < LIST_WIDTH + PANE_ROOM;
         self.shown = Some(current);

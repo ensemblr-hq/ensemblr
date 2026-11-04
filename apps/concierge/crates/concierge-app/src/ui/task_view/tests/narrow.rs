@@ -173,14 +173,16 @@ fn card(cx: &mut VisualTestContext) -> (Bounds<Pixels>, Bounds<Pixels>, Bounds<P
 }
 
 #[gpui::test]
-fn a_wide_permission_card_keeps_deny_and_allow_beside_its_heading(cx: &mut TestAppContext) {
+fn a_wide_permission_card_puts_deny_and_allow_under_what_it_asks(cx: &mut TestAppContext) {
     let (_view, model, cx, kept) = task_view(cx);
     attach_waiting_on_a_write(&model, &kept, cx);
 
     resize(1600., cx);
     let (card, heading, answers) = card(cx);
+    let why = cx.debug_bounds("permission-why").unwrap();
 
-    assert!(answers.top() < heading.bottom(), "{heading:?} {answers:?}");
+    assert!(answers.top() >= why.bottom(), "{why:?} {answers:?}");
+    assert!(answers.top() >= heading.bottom(), "{heading:?} {answers:?}");
     assert!(inside(answers, card), "{card:?} {answers:?}");
 }
 

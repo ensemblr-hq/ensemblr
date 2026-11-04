@@ -231,9 +231,10 @@ impl Choice {
     }
 }
 
-/// The frame every choice's row shares: its leading cell, a faint accent
-/// with an edge while the keyboard is on it, and a neutral hover. The row
-/// the keyboard is on reports where it is drawn, to be kept in view.
+/// The frame every choice's row shares: its leading cell, tinted in the
+/// accent once picked, a neutral edge while the keyboard is on it, and a
+/// neutral hover. The row the keyboard is on reports where it is drawn, to
+/// be kept in view.
 fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Stateful<gpui::Div> {
     let hover = cx.theme().secondary;
     let card = cx.entity().downgrade();
@@ -250,10 +251,14 @@ fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Statefu
         .rounded_lg()
         .border_1()
         .cursor_pointer()
+        // The accent marks what is picked; the keyboard's place is a neutral
+        // edge, so the two never read as one.
         .map(|row| {
-            if choice.lit() {
-                row.border_color(brand().opacity(0.45))
-                    .bg(brand().opacity(0.06))
+            if choice.picked {
+                row.border_color(brand().opacity(0.4))
+                    .bg(brand().opacity(0.08))
+            } else if choice.lit() {
+                row.border_color(cx.theme().foreground.opacity(0.3))
             } else {
                 row.border_color(gpui::transparent_black())
                     .hover(move |style| style.bg(hover))
