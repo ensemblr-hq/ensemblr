@@ -709,6 +709,72 @@ mod tests {
         });
     }
 
+    /// The keys that carry an app's accent (ADR 0129): the only ones the two
+    /// looks may set apart.
+    const ACCENT_KEYS: &[&str] = &[
+        "ring",
+        "caret",
+        "selection.background",
+        "primary.background",
+        "primary.hover.background",
+        "primary.active.background",
+        "primary.foreground",
+        "sidebar.accent.background",
+        "link",
+        "link.hover",
+        "link.active",
+        "info.background",
+        "list.active.background",
+        "list.active.border",
+        "table.active.background",
+        "table.active.border",
+        "progress.bar.background",
+        "drag.border",
+        "drop_target.background",
+    ];
+
+    /// What still differs beyond the accent, each with why, until the two
+    /// looks settle on one value: Concierge sets warnings as text where
+    /// Ensemblr fills with them; Ensemblr's dark edges and raised surface
+    /// and its dark labels on status fills wait on Ensemblr's own design
+    /// work.
+    const STILL_APART: &[(&str, &str)] = &[
+        ("light", "warning.background"),
+        ("light", "warning.foreground"),
+        ("dark", "warning.background"),
+        ("dark", "border"),
+        ("dark", "input.border"),
+        ("dark", "status_bar.border"),
+        ("dark", "popover.background"),
+        ("dark", "danger.foreground"),
+        ("dark", "success.foreground"),
+        ("dark", "info.foreground"),
+    ];
+
+    #[test]
+    fn the_two_looks_differ_only_in_their_accent() {
+        let set = |look: Look| -> Value { serde_json::from_str(look.themes()).unwrap() };
+        let (concierge, ensemblr) = (set(Look::Concierge), set(Look::Ensemblr));
+        let mut apart = Vec::new();
+        for (ours, theirs) in concierge["themes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(ensemblr["themes"].as_array().unwrap())
+        {
+            let mode = ours["mode"].as_str().unwrap();
+            for (key, value) in ours["colors"].as_object().unwrap() {
+                let differs = theirs["colors"][key.as_str()] != *value;
+                let allowed = ACCENT_KEYS.contains(&key.as_str())
+                    || STILL_APART.contains(&(mode, key.as_str()));
+                if differs && !allowed {
+                    apart.push(format!("{mode}: {key}"));
+                }
+            }
+        }
+        assert!(apart.is_empty(), "apart beyond the accent:\n{}", apart.join("\n"));
+    }
+
     #[test]
     fn every_text_colour_is_legible_on_its_surfaces() {
         let misses = under(TEXT_ON_SURFACES, 4.5);

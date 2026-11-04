@@ -758,7 +758,12 @@ fn section(
         .gap_0p5()
         .child(
             h_flex()
-                .h(px(ensemblr_ui::parts::DENSE_CONTROL))
+                // Room for a dense button where there is one, no more.
+                .h(px(if action.is_some() {
+                    ensemblr_ui::parts::DENSE_CONTROL
+                } else {
+                    24.
+                }))
                 .pl_2()
                 .pr_0p5()
                 .justify_between()

@@ -123,7 +123,7 @@
         "window.border": "#1c1b191a",
 
         "muted.background": "#f3f2ef",
-        "muted.foreground": "#5f5c57",
+        "muted.foreground": "#524f4a",
         "accent.background": "#f0efec",
         "accent.foreground": "#1c1b19",
         "secondary.background": "#f0efec",
@@ -157,13 +157,13 @@
         "link.hover": "#9a5218",
         "link.active": "#d97a2b",
 
-        "danger.background": "#d4483e",
+        "danger.background": "#c4242a",
         "danger.foreground": "#fff7f6",
         "button.danger.background": "#c43d33",
         "button.danger.hover.background": "#b5362d",
         "button.danger.active.background": "#a3302a",
         "button.danger.foreground": "#ffffff",
-        "success.background": "#2f8f52",
+        "success.background": "#2b7a3a",
         "success.foreground": "#f3fbf6",
         "warning.background": "#7a6500",
         "warning.foreground": "#ffffff",
@@ -182,7 +182,7 @@
         "table.active.border": "#d97a2b80",
         "table.even.background": "#f8f7f5",
         "table.head.background": "#f8f7f5",
-        "table.head.foreground": "#5f5c57",
+        "table.head.foreground": "#524f4a",
         "table.row.border": "#e6e4e0b3",
 
         "scrollbar.background": "#00000000",
@@ -199,7 +199,7 @@
         "tab_bar.segmented.background": "#f0efec",
         "tab.active.background": "#fcfcfb",
         "tab.active.foreground": "#1c1b19",
-        "tab.foreground": "#5f5c57",
+        "tab.foreground": "#524f4a",
         "status_bar.background": "#00000000",
         "status_bar.border": "#e6e4e0"
       }
@@ -333,7 +333,7 @@
         "window.border": "#ffffff14",
 
         "muted.background": "#242321",
-        "muted.foreground": "#a8a49e",
+        "muted.foreground": "#b8b4ae",
         "accent.background": "#2a2927",
         "accent.foreground": "#ebeae7",
         "secondary.background": "#282725",
@@ -367,13 +367,13 @@
         "link.hover": "#f5b77c",
         "link.active": "#e8893a",
 
-        "danger.background": "#e5544b",
+        "danger.background": "#f0646c",
         "danger.foreground": "#fdf3f2",
         "button.danger.background": "#c9433a",
         "button.danger.hover.background": "#bd3d34",
         "button.danger.active.background": "#b33a32",
         "button.danger.foreground": "#ffffff",
-        "success.background": "#4caf6e",
+        "success.background": "#52bd72",
         "success.foreground": "#f2fbf5",
         "warning.background": "#e0bb45",
         "warning.foreground": "#1a1405",
@@ -392,7 +392,7 @@
         "table.active.border": "#e8893a80",
         "table.even.background": "#1f1e1c",
         "table.head.background": "#1f1e1c",
-        "table.head.foreground": "#a8a49e",
+        "table.head.foreground": "#b8b4ae",
         "table.row.border": "#2b2a28b3",
 
         "scrollbar.background": "#00000000",
@@ -409,7 +409,7 @@
         "tab_bar.segmented.background": "#201f1d",
         "tab.active.background": "#1b1a19",
         "tab.active.foreground": "#ebeae7",
-        "tab.foreground": "#a8a49e",
+        "tab.foreground": "#b8b4ae",
         "status_bar.background": "#00000000",
         "status_bar.border": "#34322f"
       }
