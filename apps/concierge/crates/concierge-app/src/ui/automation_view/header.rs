@@ -20,7 +20,9 @@ use gpui_component::{
 };
 
 use super::standing::Standing;
-use super::{AutomationView, FIELD_INSET, INSET, field_error, save_keys};
+use super::{
+    AutomationView, FIELD_INSET, FORM_WIDTH, INSET, PAGE_TITLE_SIZE, field_error, save_keys,
+};
 use crate::model::automations::form::Field;
 use crate::model::automations::header::{run_now_tooltip, trigger_line};
 use crate::model::automations::{DELETION_NOTE, deletion_question, relative, terminal_command};
@@ -41,8 +43,12 @@ impl AutomationView {
         v_flex()
             .id("automation-header")
             .flex_none()
+            // As wide as the content under it, so its buttons end where
+            // the content does.
+            .w_full()
+            .max_w(px(FORM_WIDTH))
             .pl(px(INSET - FIELD_INSET))
-            .pr_2()
+            .pr(px(INSET))
             .pb_1()
             .child(
                 h_flex()
@@ -68,7 +74,7 @@ impl AutomationView {
         div().flex_1().min_w_0().max_w(px(NAME_WIDTH)).child(
             Input::new(&self.name)
                 .disabled(!model.is_editable())
-                .text_base()
+                .text_size(px(PAGE_TITLE_SIZE))
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(!focused && !invalid, |input| {
                     input

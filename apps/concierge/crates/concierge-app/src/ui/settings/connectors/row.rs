@@ -60,7 +60,10 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
     let toggled = state.model.downgrade();
     let name = info.name.clone();
     let mut facts = vec![row.status.word.clone(), row.kind.to_string()];
-    facts.extend(row.tools.clone());
+    // "Tools · N" under the row counts them; the line says only "No tools".
+    if info.tools.is_empty() {
+        facts.extend(row.tools.clone());
+    }
     let header = no_text_selection(
         h_flex()
             .id(SharedString::from(format!("connector-{}", info.name)))

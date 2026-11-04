@@ -67,7 +67,10 @@ pub(crate) const FORM_WIDTH: f32 = 760.;
 
 /// Where the name's text, the tabs and the prompt's editor start, from the
 /// screen's left edge. The Project screen's start there too.
-pub(crate) const INSET: f32 = 16.;
+pub(crate) const INSET: f32 = 24.;
+
+/// The size of a page's title: a Project's or an Automation's name.
+pub(crate) const PAGE_TITLE_SIZE: f32 = 20.;
 
 /// How far a field's text sits inside its box: gpui-component's padding
 /// for a medium field and its border.
@@ -323,10 +326,11 @@ impl AutomationView {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let messages = self.messages(cx);
+        // The same grid as the header and the Project screen: one left
+        // edge, one right edge, the form no wider than Settings' panes.
         h_flex()
             .id(id)
             .size_full()
-            .justify_center()
             .items_start()
             .overflow_y_scrollbar()
             .child(
@@ -334,7 +338,7 @@ impl AutomationView {
                     .w_full()
                     .max_w(px(FORM_WIDTH))
                     .gap_8()
-                    .px_6()
+                    .px(px(INSET))
                     .py_5()
                     .when(!messages.is_empty(), |form| {
                         form.child(v_flex().gap_3().children(messages))

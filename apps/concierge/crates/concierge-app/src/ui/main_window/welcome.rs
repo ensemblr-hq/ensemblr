@@ -109,7 +109,7 @@ fn offline(cx: &Context<'_, MainWindow>) -> AnyElement {
                     div()
                         .text_xl()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Concierge can't reach its daemon"),
+                        .child("Concierge can't connect to its background service"),
                 )
                 .child(
                     div()

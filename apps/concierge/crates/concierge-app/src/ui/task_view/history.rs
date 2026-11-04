@@ -448,7 +448,9 @@ fn tool_row(
         .id(("tool-card", item))
         .rounded_lg()
         .when(expanded, |card| card.bg(cx.theme().muted.opacity(0.5)))
-        .text_sm()
+        // Secondary to the answer: the small size, so a run of calls reads
+        // as one quiet block.
+        .text_small()
         .child(
             h_flex()
                 .id(("tool", item))
@@ -531,11 +533,14 @@ pub(super) fn state_mark(state: SubagentState, cx: &App) -> AnyElement {
 /// A tool call that hasn't run because it waits for the user to allow it:
 /// the bell and the words the header's mark uses, in the brand's color.
 fn approval_mark(cx: &App) -> AnyElement {
-    // The card under the history asks; the row only says it waits on it.
-    div()
+    // The card under the history asks; the row says it waits on it, with
+    // the card's needs-you mark so the two read as one.
+    h_flex()
         .flex_none()
+        .gap_1p5()
         .text_small()
         .text_color(cx.theme().muted_foreground)
+        .child(marks::mark(Shape::Diamond, Tone::Needs, cx))
         .child("Waiting for you")
         .into_any_element()
 }

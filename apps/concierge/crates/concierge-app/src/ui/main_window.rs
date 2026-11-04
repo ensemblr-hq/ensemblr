@@ -48,7 +48,7 @@ use crate::model::placement::groups::by_account;
 use crate::model::projects::{ProjectGroup, sidebar};
 use crate::model::search::snippet;
 use crate::model::selection::Selection;
-use crate::model::status::{Connection, Notice, Severity};
+use crate::model::status::{Connection, Notice, Remedy, Severity};
 use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
@@ -665,6 +665,19 @@ impl MainWindow {
     fn notices(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let mut notices = app.notices();
+        // With nothing open the pane itself says the daemon is gone and
+        // offers Try again; the banner would say it a second time.
+        let pane_says_offline = self.settings.is_none()
+            && self.automation.is_none()
+            && self.project.is_none()
+            && self.task.is_none()
+            && matches!(
+                app.connection(),
+                Connection::Unreachable { .. } | Connection::Unanswered { .. }
+            );
+        if pane_says_offline {
+            notices.retain(|notice| notice.remedy != Some(Remedy::Reconnect));
+        }
         let failed_request = app.error().map(|error| Notice {
             severity: Severity::Error,
             title: error.to_owned(),

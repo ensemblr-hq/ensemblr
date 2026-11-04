@@ -20,7 +20,7 @@ use super::ProjectView;
 use crate::model::grants::HELD_BACK;
 use crate::model::projects::screen::{project_automations, project_tasks, summary};
 use crate::model::projects::{DELETION_NOTE, deletion_question};
-use crate::ui::automation_view::{FIELD_INSET, INSET};
+use crate::ui::automation_view::{FIELD_INSET, FORM_WIDTH, INSET, PAGE_TITLE_SIZE};
 use crate::ui::main_window::confirm::confirm_delete;
 use crate::ui::task_view::HEADER_HEIGHT;
 
@@ -37,8 +37,12 @@ impl ProjectView {
         v_flex()
             .id("project-header")
             .flex_none()
+            // As wide as the content under it, so its buttons end where
+            // the content does.
+            .w_full()
+            .max_w(px(FORM_WIDTH))
             .pl(px(INSET - FIELD_INSET))
-            .pr_2()
+            .pr(px(INSET))
             .pb_1()
             .child(
                 h_flex()
@@ -69,7 +73,7 @@ impl ProjectView {
             }))
             .child(
                 Input::new(&self.name)
-                    .text_base()
+                    .text_size(px(PAGE_TITLE_SIZE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .when(!focused, |input| {
                         input
