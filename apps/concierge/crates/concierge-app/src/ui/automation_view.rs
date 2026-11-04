@@ -19,6 +19,7 @@ mod tabs;
 mod trigger;
 
 use concierge_core::AutomationId;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight, Hsla,
@@ -473,7 +474,7 @@ fn field_error(text: impl Into<SharedString>, color: Hsla) -> AnyElement {
     h_flex()
         .items_start()
         .gap_1p5()
-        .text_xs()
+        .text_small()
         .text_color(color)
         .child(
             div()

@@ -8,6 +8,7 @@
 //! runs, then opens and closes the windows to match what the daemon says.
 
 use concierge_core::TaskId;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, FontWeight, Global,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _,
@@ -345,7 +346,7 @@ impl Render for ComputerUseOverlay {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(overlay_line(&title, harness)),
                     )
-                    .child(hint.truncate().text_xs()),
+                    .child(hint.truncate().text_small()),
             )
             .child(
                 Button::new("stop-computer-use")

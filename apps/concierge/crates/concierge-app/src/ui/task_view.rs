@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -70,7 +71,7 @@ pub(crate) use self::menu::transcript_items;
 
 pub(crate) use self::controls::elsewhere_label;
 use self::controls::shortened;
-use self::permission::permission_card;
+use self::permission::{Details, permission_card};
 
 /// The longest tool input or output the Task view shows before cutting it.
 const SHOWN_TOOL_TEXT: usize = 4_000;
@@ -146,6 +147,8 @@ pub(crate) struct TaskView {
     open_turns: HashSet<usize>,
     /// The tool calls the user opened.
     open_tools: HashSet<String>,
+    /// The permission requests whose raw input the user opened.
+    open_details: HashSet<String>,
     /// Whether the window folded the Outputs panel away.
     fold: OutputsFold,
     /// The Outputs whose first lines the user opened, by their turn's first
@@ -208,8 +211,7 @@ impl TaskView {
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
         let previews = cx.new(Previews::new);
         let presence = cx.new(Presence::new);
-        let app = model.read(cx).app().clone();
-        let task = model.read(cx).id();
+        let (app, task) = (model.read(cx).app().clone(), model.read(cx).id());
         let connectors = cx.new(|cx| {
             ConnectorsModel::new(
                 app.clone(),
@@ -278,6 +280,7 @@ impl TaskView {
             laid_out: None,
             open_turns: HashSet::new(),
             open_tools: HashSet::new(),
+            open_details: HashSet::new(),
             fold: OutputsFold::default(),
             open_lines: HashSet::new(),
             previews,
@@ -457,6 +460,14 @@ impl TaskView {
         }
     }
 
+    /// Shows a permission request's raw input, or hides it again.
+    pub(crate) fn toggle_details(&mut self, request: &str, cx: &mut Context<'_, Self>) {
+        if !self.open_details.remove(request) {
+            self.open_details.insert(request.to_owned());
+        }
+        cx.notify();
+    }
+
     /// Opens a tool call to show its input and result, or closes it.
     pub(crate) fn toggle_tool(&mut self, call: &str, cx: &mut Context<'_, Self>) {
         if !self.open_tools.remove(call) {
@@ -549,6 +560,10 @@ impl TaskView {
                             prompt,
                             model.is_answering(&prompt.request),
                             model.outside_session(cx),
+                            &Details {
+                                open: self.open_details.contains(&prompt.request),
+                                view: cx.entity().downgrade(),
+                            },
                             cx,
                         )),
                 )
@@ -595,7 +610,7 @@ impl TaskView {
                 .id(id)
                 .debug_selector(move || id.to_owned())
                 .w_full()
-                .text_xs()
+                .text_small()
                 .text_color(color)
                 .child(text)
                 .into_any_element(),

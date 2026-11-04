@@ -7,6 +7,7 @@
 
 use concierge_client::{ConnectorInfo, ConnectorTool, EnsemblrBridge};
 use concierge_core::ConnectorSetting;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -254,7 +255,7 @@ fn hint_chip(text: &'static str, cx: &App) -> AnyElement {
         .rounded(cx.theme().radius * 0.5)
         .border_1()
         .border_color(cx.theme().border)
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()

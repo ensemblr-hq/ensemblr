@@ -2,6 +2,7 @@
 //! as Markdown, with its line count and the button that opens it in the
 //! user's own editor (ADR 0062).
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -55,7 +56,7 @@ impl AutomationView {
             .child(
                 h_flex()
                     .gap_3()
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.muted_foreground)
                     .child(div().flex_none().child(lines))
                     .when(elsewhere, |foot| {

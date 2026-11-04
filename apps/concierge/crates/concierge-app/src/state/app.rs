@@ -177,6 +177,9 @@ pub(crate) struct AppState {
     /// place of the apps doing it.
     #[cfg(test)]
     desktop_asked: Vec<crate::desktop::Action>,
+    /// Whether the snapshots draw the app as connected; see `show_connected`.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    shown_connected: bool,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
@@ -292,6 +295,8 @@ impl AppState {
             connectors_revision: 0,
             #[cfg(test)]
             desktop_asked: Vec::new(),
+            #[cfg(any(test, feature = "ui-snapshots"))]
+            shown_connected: false,
             unsaved_edits: false,
             pending_switch: None,
             saving_to_switch: false,
@@ -599,11 +604,29 @@ impl AppState {
         self.client.as_ref()
     }
 
-    /// Holds `client` as if it had connected, for the snapshots: the views
-    /// draw the controls a connected app enables.
+    /// Whether the app has a daemon to ask: the views enable what needs one.
+    pub(crate) fn connected(&self) -> bool {
+        self.client.is_some() || self.shown_connected()
+    }
+
+    /// Whether the snapshots asked to draw the app as connected.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn hold_client(&mut self, client: Client) {
-        self.client = Some(client);
+    fn shown_connected(&self) -> bool {
+        self.shown_connected
+    }
+
+    #[cfg(not(any(test, feature = "ui-snapshots")))]
+    #[expect(clippy::unused_self, reason = "the snapshots' twin reads a field")]
+    const fn shown_connected(&self) -> bool {
+        false
+    }
+
+    /// Draws the app as connected though it has no daemon, for the
+    /// snapshots: the views enable what a connected app does, and nothing
+    /// is asked of a daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_connected(&mut self) {
+        self.shown_connected = true;
     }
 
     pub(crate) const fn connection(&self) -> &Connection {

@@ -1,6 +1,7 @@
 //! The Run history under the editor.
 
 use concierge_core::AutomationId;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
@@ -114,7 +115,7 @@ impl AutomationView {
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("{} · {}", row.cause, row.started)),
             );

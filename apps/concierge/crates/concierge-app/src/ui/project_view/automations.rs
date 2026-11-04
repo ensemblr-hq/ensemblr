@@ -4,6 +4,7 @@
 //! click opens the Automation screen.
 
 use concierge_client::AutomationInfo;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
@@ -104,7 +105,7 @@ impl ProjectView {
                     .child(
                         div()
                             .truncate()
-                            .text_xs()
+                            .text_small()
                             .text_color(line_color)
                             .child(line.text),
                     ),
@@ -112,7 +113,7 @@ impl ProjectView {
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.muted_foreground)
                     .child(last),
             )
@@ -127,7 +128,7 @@ impl ProjectView {
     /// it is the switch's, not the row's.
     fn enabled_switch(&self, info: &AutomationInfo, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
-        let connected = app.client().is_some();
+        let connected = app.connected();
         let held_back = app.new_work_held_back();
         let (id, enabled) = (info.id, info.enabled);
         let switch = self.app.clone();
@@ -170,7 +171,7 @@ impl ProjectView {
             .icon(IconName::Plus)
             .label("New Automation")
             .tooltip("Starts an Automation that runs in this Project")
-            .disabled(self.app.read(cx).client().is_none())
+            .disabled(!self.app.read(cx).connected())
             .on_click(move |_, _, cx| {
                 start.update(cx, |app, cx| app.start_new_automation_in(Some(project), cx));
             })

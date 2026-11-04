@@ -8,6 +8,7 @@ mod popover;
 mod project;
 
 use concierge_core::{ConnectorKind, ConnectorSetting};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -162,7 +163,7 @@ pub(crate) fn warning_line(text: &'static str, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
         .gap_1p5()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(
             div().pt_px().child(

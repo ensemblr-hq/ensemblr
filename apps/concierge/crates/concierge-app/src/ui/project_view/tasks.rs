@@ -3,6 +3,7 @@
 //! archived ones too. A click opens the Task.
 
 use concierge_client::TaskInfo;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -107,7 +108,7 @@ impl ProjectView {
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.muted_foreground)
                     .child(relative(task.last_activity, now)),
             )

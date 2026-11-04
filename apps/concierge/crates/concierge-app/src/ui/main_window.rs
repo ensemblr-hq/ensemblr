@@ -27,6 +27,7 @@ use concierge_core::{AccountChoice, ProjectId, TaskId};
 use ensemblr_ui::chrome::{
     PANEL_INSET, PANEL_RADIUS, panel, raised, raised_edge, raised_fill_color,
 };
+use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -610,7 +611,7 @@ impl MainWindow {
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .line_clamp(3)
                             .child(StyledText::new(text).with_highlights(

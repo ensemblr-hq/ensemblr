@@ -5,11 +5,12 @@
 
 use concierge_client::{PermissionAnswer, PermissionPrompt};
 use concierge_core::AskReason;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, div, px,
+    SharedString, Styled as _, WeakEntity, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
@@ -22,12 +23,21 @@ use crate::model::grants::HELD_BACK;
 use crate::model::permission::{ALLOW_FOR_TASK, PermissionLine, PromptWhy};
 use crate::state::task::TaskModel;
 use crate::ui::parts::{attention_card, tool_icon};
+use crate::ui::task_view::TaskView;
+
+/// Whether a permission request's raw input shows, and the view that
+/// opens and closes it.
+pub(super) struct Details {
+    pub(super) open: bool,
+    pub(super) view: WeakEntity<TaskView>,
+}
 
 pub(super) fn permission_card(
     model: &Entity<TaskModel>,
     prompt: &PermissionPrompt,
     answering: bool,
     held_back: bool,
+    details: &Details,
     cx: &App,
 ) -> impl IntoElement {
     let tool = prompt
@@ -70,7 +80,7 @@ pub(super) fn permission_card(
                                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                                 .children(subtitle.map(|subtitle| {
                                     div()
-                                        .text_xs()
+                                        .text_small()
                                         .text_color(cx.theme().muted_foreground)
                                         .child(subtitle)
                                 })),
@@ -86,6 +96,11 @@ pub(super) fn permission_card(
                 .text_sm()
                 // A delete that can't be undone reads as a warning; every
                 // other reason is the plain why.
+                // The Approval mode's own reason is the routine one: it
+                // reads as a note, under what the call does.
+                .when(prompt.why == AskReason::ApprovalMode, |row| {
+                    row.text_small().text_color(cx.theme().muted_foreground)
+                })
                 .when(lasting, |row| {
                     row.font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().danger)
@@ -112,7 +127,8 @@ pub(super) fn permission_card(
                     HELD_BACK.trim_end_matches('.')
                 )))
         }))
-        .child(
+        .child(details_toggle(&prompt.request, details))
+        .when(details.open, |card| card.child(
             div()
                 .id("permission-input")
                 .max_h(px(120.))
@@ -123,10 +139,33 @@ pub(super) fn permission_card(
                 .border_1()
                 .border_color(cx.theme().border)
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
+                .text_small()
                 .overflow_y_scrollbar()
                 .child(shortened(&prompt.input)),
+        ))
+}
+
+/// "Details", which shows the call's raw input under it, or hides it: what
+/// it does is in the title, and why Concierge asks under that.
+fn details_toggle(request: &str, details: &Details) -> AnyElement {
+    let view = details.view.clone();
+    let request = request.to_owned();
+    h_flex()
+        .child(
+            Button::new(SharedString::from(format!("permission-details-{request}")))
+                .xsmall()
+                .ghost()
+                .icon(if details.open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .label("Details")
+                .on_click(move |_, _, cx| {
+                    let _gone = view.update(cx, |view, cx| view.toggle_details(&request, cx));
+                }),
         )
+        .into_any_element()
 }
 
 /// Deny, "Allow for the rest of this Task" when the prompt offers it, and
@@ -205,7 +244,7 @@ fn quoted(trigger: &str, cx: &App) -> AnyElement {
         .rounded_md()
         .bg(cx.theme().muted.opacity(0.5))
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .overflow_hidden()
         .child(trigger.to_owned())
         .into_any_element()
@@ -220,7 +259,7 @@ pub(super) fn permission_line(item: usize, line: &PermissionLine, cx: &App) -> A
         .items_center()
         .gap_x_1p5()
         .px_2p5()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(Lucide::Shield).size(px(12.)).flex_none())
         .child(line.sentence.clone())

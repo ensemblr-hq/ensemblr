@@ -324,8 +324,8 @@
       "colors": {
         "background": "#1b1a19",
         "foreground": "#ebeae7",
-        "border": "#2b2a28",
-        "input.border": "#353331",
+        "border": "#34322f",
+        "input.border": "#3e3c39",
         "ring": "#e8893a",
         "caret": "#e8893a",
         "selection.background": "#e8893a45",
@@ -345,7 +345,7 @@
         "primary.active.background": "#d9d7d3",
         "primary.foreground": "#161514",
 
-        "popover.background": "#201f1d",
+        "popover.background": "#262523",
         "popover.foreground": "#ebeae7",
         "accordion.background": "#1b1a19",
         "group_box.background": "#201f1d",
@@ -411,7 +411,7 @@
         "tab.active.foreground": "#ebeae7",
         "tab.foreground": "#a8a49e",
         "status_bar.background": "#00000000",
-        "status_bar.border": "#2b2a28"
+        "status_bar.border": "#34322f"
       }
     }
   ]

@@ -6,9 +6,25 @@ use std::path::Path;
 
 use gpui::{
     App, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
-    SharedString, Styled as _, div, px,
+    SharedString, Styled, div, px, rems,
 };
 use gpui_component::{ActiveTheme as _, GlobalState, Icon, IconName};
+
+/// The size of the smallest text a view sets, in rems: metadata, notes,
+/// hints, small labels and code in a card. At the 15 px UI size it is about
+/// 12 px, where gpui's `text_xs` read at 11 px.
+pub const SMALL_TEXT: f32 = 0.8125;
+
+/// [`SMALL_TEXT`] on any element, in place of `text_xs`.
+pub trait SmallText: Styled + Sized {
+    /// Sets the element's text at [`SMALL_TEXT`].
+    #[must_use]
+    fn text_small(self) -> Self {
+        self.text_size(rems(SMALL_TEXT))
+    }
+}
+
+impl<T: Styled> SmallText for T {}
 
 /// The frame of a card that asks the user for something, above the
 /// composer: a permission request or Claude's Questions. It is the
@@ -34,7 +50,7 @@ pub fn keycap(key: impl Into<SharedString>, cx: &App) -> impl IntoElement {
         .border_1()
         .border_color(cx.theme().border)
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().foreground)
         .child(key.into())
 }
@@ -61,7 +77,7 @@ pub fn no_answer(cx: &App) -> gpui::AnyElement {
 /// A small label over a group of rows.
 pub fn heading(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
-        .text_xs()
+        .text_small()
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
         .child(text.into())

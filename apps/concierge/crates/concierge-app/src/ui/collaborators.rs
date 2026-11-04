@@ -7,6 +7,7 @@
 //! can't be shared, so its button is off and says why.
 
 use concierge_client::{Sharing, TaskInfo};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -115,7 +116,7 @@ fn panel(
                 panel.child(
                     div()
                         .debug_selector(|| "collaborators-started-by".to_owned())
-                        .text_xs()
+                        .text_small()
                         .text_color(muted)
                         .child(started_by_line(owner)),
                 )
@@ -125,7 +126,7 @@ fn panel(
             panel.child(
                 div()
                     .debug_selector(|| "collaborators-removed".to_owned())
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().danger)
                     .child(removed_line(
                         sharing.owner.as_deref().unwrap_or("The owner"),
@@ -134,7 +135,7 @@ fn panel(
         })
         .when(owner, |panel| {
             panel
-                .child(div().text_xs().text_color(muted).child(OWNER_NOTE))
+                .child(div().text_small().text_color(muted).child(OWNER_NOTE))
                 .child(invite_form(model, invite, cx))
         })
         .child(people(model, sharing, owner, cx))
@@ -174,7 +175,7 @@ fn invite_form(model: &Entity<TaskModel>, invite: &Entity<InputState>, cx: &App)
         .children(model.read(cx).sharing_error().map(|error| {
             div()
                 .debug_selector(|| "collaborators-error".to_owned())
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().danger)
                 .child(SharedString::from(error.to_owned()))
         }))
@@ -187,7 +188,7 @@ fn invite_form(model: &Entity<TaskModel>, invite: &Entity<InputState>, cx: &App)
 fn people(model: &Entity<TaskModel>, sharing: &Sharing, owner: bool, cx: &App) -> AnyElement {
     if sharing.collaborators.is_empty() {
         return div()
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(NO_COLLABORATORS)
             .into_any_element();
@@ -199,7 +200,7 @@ fn people(model: &Entity<TaskModel>, sharing: &Sharing, owner: bool, cx: &App) -
         .when(fingerprints, |list| {
             list.child(
                 div()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(COMPARE_LINE),
             )
@@ -236,7 +237,7 @@ fn person(
                         line.child(
                             div()
                                 .flex_none()
-                                .text_xs()
+                                .text_small()
                                 .text_color(theme.muted_foreground)
                                 .child("Started the Task"),
                         )
@@ -249,7 +250,7 @@ fn person(
                         .flex_wrap()
                         .gap_x_1()
                         .font_family(theme.mono_font_family.clone())
-                        .text_xs()
+                        .text_small()
                         .text_color(if person.warning.is_some() {
                             theme.warning
                         } else {
@@ -266,7 +267,7 @@ fn person(
                         .debug_selector(move || format!("collaborator-key-changed-{index}"))
                         .items_start()
                         .gap_1()
-                        .text_xs()
+                        .text_small()
                         .text_color(theme.foreground)
                         .child(
                             div().pt_0p5().child(

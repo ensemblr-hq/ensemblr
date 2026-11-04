@@ -7,6 +7,7 @@
 //! the Main window's composer.
 
 use concierge_core::Harness;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FontWeight,
@@ -569,7 +570,10 @@ impl QuickPanel {
 
 /// A line in the danger colour under the box.
 fn problem_line(problem: String, cx: &App) -> impl IntoElement {
-    div().text_xs().text_color(cx.theme().danger).child(problem)
+    div()
+        .text_small()
+        .text_color(cx.theme().danger)
+        .child(problem)
 }
 
 /// The line under the box that points to the Setup screen while Claude
@@ -579,7 +583,7 @@ fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
     h_flex()
         .id("quick-setup")
         .gap_1p5()
-        .text_xs()
+        .text_small()
         .text_color(color)
         .cursor_pointer()
         .hover(move |line| line.text_color(color.opacity(0.75)))
@@ -675,7 +679,7 @@ impl Render for QuickPanel {
                     .when(!asking, |panel| {
                         panel.child(
                             div()
-                                .text_xs()
+                                .text_small()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(send_key(cx).quick_panel_hint()),
                         )

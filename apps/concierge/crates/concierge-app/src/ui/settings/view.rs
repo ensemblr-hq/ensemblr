@@ -12,6 +12,7 @@ use gpui::{
     px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -36,6 +37,7 @@ use crate::state::network::NetworkModel;
 use crate::state::open_at_login::OpenAtLoginModel;
 use crate::state::skills::SkillsModel;
 use crate::state::storage::StorageModel;
+use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::parts::no_text_selection;
 use crate::ui::task_view::HEADER_HEIGHT;
 
@@ -44,6 +46,10 @@ const LIST_WIDTH: f32 = 208.;
 
 /// How wide a pane gets, so lines stay readable.
 const PANE_WIDTH: f32 = 760.;
+
+/// The least room a pane keeps beside the list of sections. With less, the
+/// list folds into the header's section name, a menu of the sections.
+const PANE_ROOM: f32 = 520.;
 
 /// Settings, while it is open.
 pub(crate) struct SettingsView {
@@ -347,7 +353,7 @@ impl SettingsView {
 
     /// The bar over Settings: the way back, and the section shown after
     /// "Settings", muted, as a breadcrumb.
-    fn header(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
+    fn header(current: SettingsSection, narrow: bool, cx: &Context<'_, Self>) -> impl IntoElement {
         no_text_selection(h_flex().id("settings-header"))
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -375,12 +381,42 @@ impl SettingsView {
                     .small()
                     .text_color(cx.theme().muted_foreground),
             )
-            .child(
+            .child(if narrow {
+                Self::section_menu(current, cx).into_any_element()
+            } else {
                 div()
                     .text_base()
                     .text_color(cx.theme().muted_foreground)
-                    .child(current.label()),
-            )
+                    .child(current.label())
+                    .into_any_element()
+            })
+    }
+
+    /// The section's name as a menu of every section, for a window too
+    /// narrow for their list.
+    fn section_menu(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
+        let app = cx.entity().downgrade();
+        Button::new("settings-section-menu")
+            .small()
+            .ghost()
+            .label(current.label())
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                SettingsSection::ALL.iter().fold(menu, |menu, &section| {
+                    let app = app.clone();
+                    menu.item(
+                        PopupMenuItem::new(section.label())
+                            .checked(section == current)
+                            .on_click(move |_, _, cx| {
+                                let _gone = app.update(cx, |this, cx| {
+                                    this.app.update(cx, |app, cx| {
+                                        app.show_settings_section(section, cx);
+                                    });
+                                });
+                            }),
+                    )
+                })
+            })
     }
 
     /// The sections, the current one highlighted.
@@ -422,6 +458,12 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let current = self.app.read(cx).settings_section();
         let pane = self.pane(current, window, cx);
+        let sidebar = if self.app.read(cx).layout().sidebar_hidden() {
+            0.
+        } else {
+            SIDEBAR_WIDTH
+        };
+        let narrow = f32::from(window.viewport_size().width) - sidebar < LIST_WIDTH + PANE_ROOM;
         self.shown = Some(current);
         v_flex()
             .id("settings")
@@ -429,12 +471,12 @@ impl Render for SettingsView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
-            .child(Self::header(current, cx))
+            .child(Self::header(current, narrow, cx))
             .child(
                 h_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(Self::list(current, cx))
+                    .when(!narrow, |row| row.child(Self::list(current, cx)))
                     .child(
                         div()
                             .id("settings-pane")

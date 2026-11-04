@@ -9,6 +9,7 @@
 //! cells.
 
 use concierge_client::{Question, QuestionOption};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -101,7 +102,7 @@ pub(super) fn question(
                 .when(question.multi_select, |text| {
                     text.child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child("Pick as many as you like"),
                     )
@@ -162,7 +163,7 @@ pub(super) fn header_chip(header: &str, cx: &App) -> AnyElement {
         .py(px(1.))
         .rounded_md()
         .bg(cx.theme().secondary)
-        .text_xs()
+        .text_small()
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
         .child(header.to_owned())
@@ -300,7 +301,7 @@ fn option_row(
                                     .px_1p5()
                                     .rounded_md()
                                     .bg(secondary)
-                                    .text_xs()
+                                    .text_small()
                                     .text_color(muted_text)
                                     .child("Recommended"),
                             )
@@ -396,7 +397,7 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
             } else {
                 frame
                     .font_family(theme.mono_font_family.clone())
-                    .text_xs()
+                    .text_small()
                     .text_color(if choice.lit() {
                         brand_text(cx)
                     } else {
@@ -414,7 +415,7 @@ fn quiet_number(choice: Choice, cx: &App) -> impl IntoElement {
         .flex_none()
         .pt(px(2.))
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .text_color(if choice.lit() {
             brand_text(cx)
         } else {

@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use concierge_client::{CommandOption, FileMatch};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -144,7 +145,7 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
                     .min_w_0()
                     .truncate()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(command.argument_hint.clone()),
             )
@@ -154,7 +155,7 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_xs()
+                .text_small()
                 .text_color(muted)
                 .child(command.description.clone()),
         )
@@ -162,7 +163,7 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
             row.child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(muted.opacity(0.8))
                     .child(TERMINAL_ONLY),
             )
@@ -191,7 +192,7 @@ fn file_row(file: &FileMatch, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(place_label(file.place)),
         )

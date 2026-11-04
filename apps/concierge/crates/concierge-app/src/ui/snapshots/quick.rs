@@ -95,7 +95,7 @@ fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| {
-            app.hold_client(super::offline_client());
+            app.show_connected();
             app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
             if matches!(scene, Panel::Accounts) {
                 app.take_in_accounts(&super::accounts::entries(), cx);

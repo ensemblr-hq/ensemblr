@@ -14,6 +14,7 @@
 
 use concierge_client::TaskStatus;
 use concierge_core::Harness;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
@@ -525,7 +526,7 @@ impl Composer {
                         .min_w_0()
                         .truncate()
                         .pl_1()
-                        .text_xs()
+                        .text_small()
                         .text_color(cx.theme().muted_foreground.opacity(0.8))
                         .child(HELD_BACK),
                 )

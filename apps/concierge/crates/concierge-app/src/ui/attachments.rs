@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -56,7 +57,7 @@ pub(crate) fn attachment_chip(
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().secondary)
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().secondary_foreground)
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .child(

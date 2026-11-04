@@ -134,7 +134,7 @@ impl AutomationView {
     fn enabled_switch(&self, cx: &Context<'_, Self>) -> Option<Switch> {
         let model = self.model.read(cx);
         let enabled = model.shows_enabled(cx)?;
-        let connected = self.app.read(cx).client().is_some();
+        let connected = self.app.read(cx).connected();
         let busy = model.pending().is_some();
         let held_back = model.held_back(cx);
         let switch = self.model.clone();
@@ -161,7 +161,7 @@ impl AutomationView {
     fn run_now_button(&self, cx: &Context<'_, Self>) -> Button {
         let model = self.model.read(cx);
         let held_back = model.held_back(cx);
-        let connected = self.app.read(cx).client().is_some();
+        let connected = self.app.read(cx).connected();
         let pending = model.pending();
         let run = self.model.clone();
         let elsewhere = model

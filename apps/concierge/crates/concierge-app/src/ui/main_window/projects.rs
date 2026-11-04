@@ -5,6 +5,7 @@
 
 use concierge_client::{AccountThing, ProjectInfo};
 use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -86,7 +87,7 @@ impl MainWindow {
     )]
     pub(crate) fn new_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
-        if app.client().is_none() {
+        if !app.connected() {
             return;
         }
         if app.layout().sidebar_hidden() {
@@ -283,7 +284,7 @@ impl MainWindow {
         if rows.is_empty() && account.is_none() {
             rows.push(placeholder(IconName::Folder, "No Projects yet", cx));
         }
-        let connected = self.app.read(cx).client().is_some();
+        let connected = self.app.read(cx).connected();
         section(
             "Projects",
             Some(
@@ -317,7 +318,7 @@ impl MainWindow {
                 .gap_1p5()
                 .px_2()
                 .pb_1()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .cursor_pointer()
                 .hover(|style| style.text_color(cx.theme().sidebar_foreground))

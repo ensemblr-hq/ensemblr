@@ -89,7 +89,7 @@ impl ProjectView {
             Some(Mapping::Missing { attached_on }) => missing_note(attached_on),
             None => folder.display().to_string(),
         };
-        let connected = self.app.read(cx).client().is_some();
+        let connected = self.app.read(cx).connected();
         let project = self.project(cx);
         let mut buttons = h_flex()
             .gap_1()
@@ -213,7 +213,7 @@ impl ProjectView {
     fn attach_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let held_back = app.new_work_held_back();
-        let connected = app.client().is_some();
+        let connected = app.connected();
         let project = self.project(cx);
         let attach = self.app.clone();
         let button = Button::new("attach-project-folder")

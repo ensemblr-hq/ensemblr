@@ -4,6 +4,7 @@
 
 use chrono::{Local, Utc};
 use concierge_client::AutomationInfo;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -142,7 +143,7 @@ impl AutomationView {
                             )
                             .child(
                                 div()
-                                    .text_xs()
+                                    .text_small()
                                     .text_color(theme.muted_foreground)
                                     .child(line.next),
                             ),

@@ -623,7 +623,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             | Scene::AutomationRuns
             | Scene::AutomationWebhook
             | Scene::AutomationDisabled => {
-                app.hold_client(offline_client());
+                app.show_connected();
                 app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
                 app.projects_loaded(projects(), cx);
                 app.automations_loaded(automations(), cx);
@@ -762,15 +762,6 @@ fn render_the_main_window() {
     }
 }
 
-/// A client the scenes hold as if connected, so they draw what a connected
-/// app enables. Nothing listens on its socket; the scenes ask it nothing.
-pub(super) fn offline_client() -> concierge_client::Client {
-    concierge_client::Client::unconnected(
-        "/tmp/concierge-ui-snapshots/no-daemon.sock",
-        "concierge-ui-snapshots",
-    )
-}
-
 /// A directory for files a scene's views must find on disk, at the same
 /// path in every run: a temporary directory's random name would show in the
 /// views and change between the two renders.
@@ -806,7 +797,7 @@ fn headless_app() -> (
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| {
-            app.hold_client(offline_client());
+            app.show_connected();
             app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
         });
     });

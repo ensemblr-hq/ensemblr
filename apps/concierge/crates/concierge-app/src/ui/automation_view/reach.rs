@@ -6,6 +6,7 @@ use std::path::Path;
 
 use concierge_client::ProjectInfo;
 use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, px,
@@ -351,7 +352,7 @@ impl Chip<'_> {
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().secondary)
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().secondary_foreground)
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .child(self.mode_button((mode_id, index), model, editable, cx))

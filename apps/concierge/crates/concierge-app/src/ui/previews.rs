@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use concierge_core::OutputChange;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -118,7 +119,7 @@ pub(crate) fn outputs_block(
         .child(
             h_flex()
                 .gap_1p5()
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().muted_foreground)
                 .child(tally(files)),
@@ -193,7 +194,7 @@ fn picture_tile(
                 .h(px(CAPTION_HEIGHT))
                 .px_2p5()
                 .gap_2()
-                .text_xs()
+                .text_small()
                 .border_t_1()
                 .border_color(cx.theme().border)
                 .child(
@@ -279,7 +280,7 @@ fn file_card(
                         )
                         .child(
                             div()
-                                .text_xs()
+                                .text_small()
                                 .truncate()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(match machine {
@@ -338,7 +339,7 @@ fn first_lines(lines: &[String], cx: &App) -> impl IntoElement {
         .rounded_md()
         .bg(cx.theme().background)
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(
             v_flex()

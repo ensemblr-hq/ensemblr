@@ -95,7 +95,7 @@ fn beside_the_outputs_a_narrow_header_stays_one_row_and_scrolls_its_buttons(
     let (view, model, cx, kept) = task_view(cx);
     attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
 
-    resize(600., cx);
+    resize(480., cx);
     // The window folded the Outputs away; the user opens them anyway.
     view.update(cx, TaskView::toggle_outputs);
     draw(cx);
@@ -134,7 +134,7 @@ fn the_mouse_wheel_scrolls_the_last_header_button_into_view(cx: &mut TestAppCont
     let (_view, model, cx, kept) = task_view(cx);
     attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
     model.update(cx, TaskModel::toggle_outputs);
-    resize(400., cx);
+    resize(300., cx);
     let before = header(cx);
     assert!(
         level(before.buttons.left(), before.strip.left()),

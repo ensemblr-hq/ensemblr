@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use concierge_client::{AccountThing, AutomationInfo};
 use concierge_core::{AccountChoice, AutomationId, ProjectId};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -234,7 +235,7 @@ impl MainWindow {
     ) -> AnyElement {
         let app = self.app.read(cx);
         let selection = app.selection();
-        let connected = app.client().is_some();
+        let connected = app.connected();
         let now = now_ms();
         let mut rows: Vec<AnyElement> = Vec::new();
         let new_here = group.is_none_or(|(_, new_here)| new_here);
@@ -396,7 +397,7 @@ impl MainWindow {
                     .child(
                         div()
                             .truncate()
-                            .text_xs()
+                            .text_small()
                             .text_color(second)
                             .child(line.text),
                     ),

@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use concierge_client::Author;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -153,7 +154,7 @@ fn users(
             message.child(
                 div()
                     .debug_selector(move || format!("sender-{item}"))
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(byline),
             )
@@ -267,7 +268,7 @@ pub(super) fn held_message(
         .child(
             h_flex()
                 .gap_1()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(Icon::new(gpui::assets::IconName::Clock).xsmall())
                 .child(wait),
@@ -430,7 +431,7 @@ pub(super) fn command_output(
         .text_color(cx.theme().muted_foreground)
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(label),
         )

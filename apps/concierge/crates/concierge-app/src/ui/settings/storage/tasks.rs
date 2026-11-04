@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use concierge_client::TaskStorage;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -291,7 +292,7 @@ fn deleted_mark(cx: &App) -> AnyElement {
         .border_1()
         .border_color(theme.danger.opacity(0.35))
         .bg(theme.danger.opacity(0.08))
-        .text_xs()
+        .text_small()
         .text_color(theme.danger)
         .child("Deleted")
         .into_any_element()

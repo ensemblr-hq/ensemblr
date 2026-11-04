@@ -5,6 +5,7 @@
 
 use concierge_client::AccountEntry;
 use concierge_core::AccountId;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, SharedString,
     Styled as _, Window, div, px,
@@ -187,7 +188,7 @@ pub(super) fn fingerprint(fingerprint: &str, account: AccountId, cx: &gpui::App)
                 .flex_wrap()
                 .gap_x_1p5()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
+                .text_small()
                 .children(groups),
         )
         .child(

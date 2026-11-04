@@ -5,6 +5,7 @@
 //! the Task's Composer and Esc closes the picker. Nothing is sent.
 
 use concierge_core::Share;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
@@ -268,7 +269,7 @@ impl SharePicker {
                         .when(more_files > 0, |row| {
                             row.child(
                                 div()
-                                    .text_xs()
+                                    .text_small()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(format!("and {more_files} more")),
                             )
@@ -283,7 +284,7 @@ impl SharePicker {
             }))
             .children(links.iter().take(SHOWN_LINKS).map(|link| {
                 div()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .truncate()
                     .child(link.clone())
@@ -291,7 +292,7 @@ impl SharePicker {
             .when(more_links > 0, |preview| {
                 preview.child(
                     div()
-                        .text_xs()
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(format!("and {more_links} more links")),
                 )
@@ -302,10 +303,12 @@ impl SharePicker {
                     .line_clamp(3)
                     .child(text)
             }))
-            .children(
-                left_out_note(share)
-                    .map(|note| div().text_xs().text_color(cx.theme().warning).child(note)),
-            )
+            .children(left_out_note(share).map(|note| {
+                div()
+                    .text_small()
+                    .text_color(cx.theme().warning)
+                    .child(note)
+            }))
             .into_any_element()
     }
 
@@ -382,7 +385,7 @@ impl SharePicker {
                 h_flex()
                     .min_w_0()
                     .gap_1()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(
                         div()
@@ -423,7 +426,7 @@ fn task_row(app: &Entity<AppState>, task: concierge_core::TaskId, cx: &App) -> A
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(meta),
         )
@@ -450,7 +453,7 @@ fn key_cap(key: &'static str, cx: &App) -> impl IntoElement {
         .rounded_sm()
         .border_1()
         .border_color(cx.theme().muted_foreground.opacity(0.4))
-        .text_xs()
+        .text_small()
         .child(key)
 }
 
@@ -491,7 +494,7 @@ impl Render for SharePicker {
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(shared),
                     ),
@@ -507,13 +510,16 @@ impl Render for SharePicker {
                     .small(),
             )
             .child(self.rows(cx))
-            .children(
-                problem.map(|problem| div().text_xs().text_color(cx.theme().danger).child(problem)),
-            )
+            .children(problem.map(|problem| {
+                div()
+                    .text_small()
+                    .text_color(cx.theme().danger)
+                    .child(problem)
+            }))
             .child(
                 v_flex()
                     .gap_0p5()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(HINT)
                     .child("Nothing is sent until you press Send."),

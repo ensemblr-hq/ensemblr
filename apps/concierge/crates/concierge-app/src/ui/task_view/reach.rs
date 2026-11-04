@@ -6,6 +6,7 @@
 use concierge_client::TaskInfo;
 use concierge_core::{ApprovalMode, Grant};
 use gpui::assets::IconName as Lucide;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{Anchor, App, Context, Entity, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -43,13 +44,17 @@ const REACH_GLYPH: Lucide = Lucide::Shield;
 /// Grant that is on. It spins while the Access level changes. Its menu
 /// hangs from its right edge, toward the open Task, since the button sits
 /// at the header's right.
+/// In a `compact` header, the picker shows only its shield, and its label
+/// in the tooltip, so the title keeps its room.
 pub(super) fn reach_picker(
     model: &Entity<TaskModel>,
     info: &TaskInfo,
     changing: bool,
+    compact: bool,
     cx: &App,
 ) -> impl IntoElement {
     let model = model.clone();
+    let label = reach_label(info.access, info.approval_mode, &info.grants);
     let button = Button::new("task-reach").small();
     let button = if is_warning(info.approval_mode) {
         button.custom(warning_variant(cx))
@@ -58,9 +63,13 @@ pub(super) fn reach_picker(
     };
     button
         .icon(Icon::new(REACH_GLYPH))
-        .label(reach_label(info.access, info.approval_mode, &info.grants))
+        .when(!compact, |button| button.label(label.clone()))
         .loading(changing)
-        .tooltip("Access level, Approval mode and Grants")
+        .tooltip(if compact {
+            label
+        } else {
+            "Access level, Approval mode and Grants".to_owned()
+        })
         .dropdown_caret(true)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
             reach_menu(menu, &model, window, cx)

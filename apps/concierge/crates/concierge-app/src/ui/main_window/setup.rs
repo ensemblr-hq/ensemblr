@@ -5,6 +5,7 @@
 
 use concierge_client::SignInMethod;
 use concierge_client::claude::sign_in_command;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, IntoElement, ParentElement as _, Styled as _, div,
@@ -210,7 +211,7 @@ impl MainWindow {
                     .gap_2()
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .text_color(muted_color)
                             .child("Browser didn't open? Run this in a terminal instead:"),
                     )
@@ -237,7 +238,7 @@ fn command_chip(command: &'static str, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().secondary_foreground)
                 .child(command),
         )

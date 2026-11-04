@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::NoticeRemedy;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Entity, FontWeight, InteractiveElement as _,
@@ -430,7 +431,7 @@ fn tool_row(
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_xs()
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(tool.summary()),
                 )
@@ -492,7 +493,7 @@ fn approval_mark(cx: &App) -> AnyElement {
     h_flex()
         .flex_none()
         .gap_1()
-        .text_xs()
+        .text_small()
         .text_color(brand_text(cx))
         .child(Icon::new(IconName::Bell).xsmall().text_color(brand()))
         .child("Needs you")
@@ -518,7 +519,7 @@ fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
             .border_1()
             .border_color(cx.theme().border)
             .font_family(cx.theme().mono_font_family.clone())
-            .text_xs()
+            .text_small()
             .child(shortened(text)),
     )
 }
@@ -592,7 +593,7 @@ fn notice_row(
     });
     h_flex()
         .gap_3()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(rule())
         .child(

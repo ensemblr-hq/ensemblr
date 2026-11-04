@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, Entity, EntityId, IntoElement, ParentElement as _, SharedString,
@@ -228,7 +229,7 @@ fn listening(line: Div, level: f32, elapsed: Duration, cx: &App) -> AnyElement {
     )
     .child(
         words("Enter finishes · Esc cancels")
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().muted_foreground.opacity(0.8)),
     )
     .into_any_element()

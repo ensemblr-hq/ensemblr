@@ -3,6 +3,7 @@
 //! Back and the button that goes on. After a first Esc the keys give way to
 //! what a second one does.
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -60,7 +61,7 @@ pub(super) fn footer(
         + button_width(next);
     let middle = if look.armed {
         div()
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().danger)
             .child("Press Esc again to decline")
             .into_any_element()
@@ -191,7 +192,7 @@ fn key_list(keys: &[Hint], cx: &App) -> AnyElement {
         .children(keys.iter().map(|(key, what)| {
             h_flex()
                 .gap_3()
-                .text_xs()
+                .text_small()
                 .child(h_flex().w(px(64.)).child(keycap(key.clone(), cx)))
                 .child(what.clone())
         }))
@@ -202,7 +203,7 @@ fn hint(key: String, what: String, cx: &App) -> AnyElement {
     h_flex()
         .flex_none()
         .gap_1p5()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(keycap(key, cx))
         .child(what)

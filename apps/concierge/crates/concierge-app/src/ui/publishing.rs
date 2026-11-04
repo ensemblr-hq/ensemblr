@@ -4,6 +4,7 @@
 //! with the reason, while this Machine isn't signed in to a Sync server.
 
 use concierge_client::PublishedCopy;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -72,7 +73,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
         )
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(theme.muted_foreground)
                 .child(NOTE),
         )
@@ -80,7 +81,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
             panel.child(
                 div()
                     .debug_selector(|| "publish-sign-in".to_owned())
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.warning)
                     .child(SIGN_IN_FIRST),
             )
@@ -101,7 +102,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
         .children(task.publishing_error().map(|error| {
             div()
                 .debug_selector(|| "publish-error".to_owned())
-                .text_xs()
+                .text_small()
                 .text_color(theme.danger)
                 .child(SharedString::from(error.to_owned()))
         }))
@@ -116,7 +117,7 @@ fn copy_list(
 ) -> AnyElement {
     if copies.is_empty() {
         return div()
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(NO_COPIES)
             .into_any_element();
@@ -155,7 +156,7 @@ fn copy_row(
         .border_color(theme.border)
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(theme.muted_foreground)
                 .child(published_line(copy, now)),
         )

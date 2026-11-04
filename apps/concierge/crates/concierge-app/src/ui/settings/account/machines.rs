@@ -2,6 +2,7 @@
 //! Default Account row under the cards (ADR 0065, 0097).
 
 use concierge_core::AccountId;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };
@@ -108,7 +109,7 @@ impl AccountPane {
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.secondary)
-                .text_xs()
+                .text_small()
                 .text_color(theme.secondary_foreground)
                 .flex_none()
                 .child("This Machine")

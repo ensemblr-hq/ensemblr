@@ -79,7 +79,7 @@ impl ProjectView {
             .outline()
             .icon(Lucide::Pencil)
             .label("Edit in editor")
-            .disabled(self.app.read(cx).client().is_none())
+            .disabled(!self.app.read(cx).connected())
             .on_click(move |_, _, cx| {
                 open.update(cx, |app, cx| app.open_instructions(project, cx));
             })

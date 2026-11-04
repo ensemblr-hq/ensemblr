@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use concierge_core::Harness;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -199,7 +200,7 @@ fn work_files_toggle(
                 .py_1()
                 .rounded_md()
                 .cursor_pointer()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .hover(|style| style.bg(cx.theme().muted))
                 .tooltip(move |window, cx| {
@@ -249,7 +250,7 @@ fn file_row(
                 .child(div().text_sm().truncate().child(file_name(path)))
                 .child(
                     div()
-                        .text_xs()
+                        .text_small()
                         .truncate()
                         .text_color(cx.theme().muted_foreground)
                         .child(folder),

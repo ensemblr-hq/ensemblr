@@ -6,6 +6,7 @@ use crate::state::app::AppState;
 use crate::state::shortcuts;
 use crate::ui::parts::{brand, no_text_selection};
 use concierge_client::TaskStatus;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement,
@@ -91,7 +92,7 @@ pub(super) fn sidebar_footer(
         .flex_none()
         .gap_2()
         .px_2p5()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(
             Button::new("open-settings")

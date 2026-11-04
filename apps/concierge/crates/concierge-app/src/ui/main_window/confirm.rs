@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use concierge_client::StorageItem;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Window, div, px,
@@ -160,7 +161,7 @@ impl DeletePicks {
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(size(item.size)),
             )
@@ -192,7 +193,7 @@ impl Render for DeletePicks {
 fn path_label(label: String, cx: &App) -> impl IntoElement {
     div()
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().foreground)
         .child(label)
 }

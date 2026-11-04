@@ -80,20 +80,6 @@ impl Client {
         Ok(client)
     }
 
-    /// A client for the daemon at `socket` that hasn't connected yet: it
-    /// connects on its first request, and says then if nothing answers. For
-    /// views shown with no daemon behind them, as the UI's snapshots are.
-    #[must_use]
-    pub fn unconnected(socket: impl Into<PathBuf>, name: impl Into<String>) -> Self {
-        Self {
-            inner: Arc::new(Inner {
-                socket: socket.into(),
-                name: name.into(),
-                connection: tokio::sync::Mutex::default(),
-            }),
-        }
-    }
-
     /// Connects to the daemon at its usual socket; see
     /// [`default_socket_path`].
     ///

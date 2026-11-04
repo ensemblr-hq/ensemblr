@@ -3,6 +3,7 @@
 //! with what the user answered under it, the note they added in italics, or
 //! that they declined.
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, App, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px};
@@ -46,7 +47,7 @@ pub(super) fn answered_questions(asked: &AnsweredQuestions, agent: &str, cx: &Ap
             .gap_0p5()
             .child(
                 div()
-                    .text_xs()
+                    .text_small()
                     .text_color(muted)
                     .child(question.question.clone()),
             )
@@ -55,7 +56,7 @@ pub(super) fn answered_questions(asked: &AnsweredQuestions, agent: &str, cx: &Ap
                 question
                     .notes
                     .clone()
-                    .map(|notes| div().text_xs().italic().text_color(muted).child(notes)),
+                    .map(|notes| div().text_small().italic().text_color(muted).child(notes)),
             )
     });
     v_flex()
@@ -63,7 +64,7 @@ pub(super) fn answered_questions(asked: &AnsweredQuestions, agent: &str, cx: &Ap
         .child(
             h_flex()
                 .gap(px(ICON_GAP))
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
                 .child(

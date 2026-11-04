@@ -99,7 +99,7 @@ impl ProjectView {
     fn new_task_button(&self, cx: &Context<'_, Self>) -> Button {
         let app = self.app.read(cx);
         let held_back = app.new_work_held_back();
-        let blocked = app.client().is_none() || app.start_blocked();
+        let blocked = !app.connected() || app.start_blocked();
         let project = self.project(cx);
         let start = self.app.clone();
         Button::new("project-new-task")

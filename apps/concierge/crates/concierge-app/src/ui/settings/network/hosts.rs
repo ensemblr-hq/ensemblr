@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, Entity, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div,
     px,
@@ -154,7 +155,7 @@ fn line(icon: IconName, icon_color: Hsla, text_color: Hsla, text: &str, cx: &App
     h_flex()
         .items_start()
         .gap_1p5()
-        .text_xs()
+        .text_small()
         .text_color(text_color)
         .child(
             div()

@@ -2,6 +2,7 @@
 //! and the review when there is more than one, the review itself, and the
 //! line that says an answer didn't go out.
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -64,7 +65,7 @@ pub(super) fn header(
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_small()
                 .text_color(muted)
                 .child(progress(form)),
         )
@@ -201,7 +202,7 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
                 .w(px(REVIEW_HEADER_WIDTH))
                 .flex_none()
                 .pt(px(1.))
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
                 .truncate()
@@ -228,7 +229,7 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
                     None => no_answer(cx),
                 })
                 .children(
-                    notes.map(|notes| div().text_xs().italic().text_color(muted).child(notes)),
+                    notes.map(|notes| div().text_small().italic().text_color(muted).child(notes)),
                 ),
         )
         .on_click(cx.listener(move |card, _: &ClickEvent, window, cx| {

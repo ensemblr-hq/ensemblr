@@ -4,6 +4,7 @@
 //! it, drawn as a finished turn's steps are, then its result.
 
 use concierge_client::Author;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -92,7 +93,7 @@ pub(super) fn subagent_card(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .children(brief.kind),
         )
@@ -100,7 +101,7 @@ pub(super) fn subagent_card(
             div()
                 .min_w_0()
                 .truncate()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(facts),
         )
@@ -142,7 +143,7 @@ pub(super) fn subagent_end(
         heading("Refused", cx).into_any_element()
     } else if result.failed {
         div()
-            .text_xs()
+            .text_small()
             .font_weight(FontWeight::MEDIUM)
             .text_color(cx.theme().danger)
             .child("Failed")

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use concierge_client::StorageItem;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -91,7 +92,7 @@ fn body(
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.muted_foreground)
                     .child(size(item.size)),
             )
@@ -158,7 +159,7 @@ fn tasks_body(description: String, bulk: &BulkDeletion, cx: &App) -> impl IntoEl
                 row.child(
                     div()
                         .flex_none()
-                        .text_xs()
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .child("Deleted already"),
                 )
@@ -166,7 +167,7 @@ fn tasks_body(description: String, bulk: &BulkDeletion, cx: &App) -> impl IntoEl
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.muted_foreground)
                     .child(size(goes.size)),
             )

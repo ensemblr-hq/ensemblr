@@ -4,6 +4,7 @@
 //! strip of Folders.
 
 use concierge_client::TaskInfo;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled, div, px,
@@ -125,6 +126,9 @@ impl TaskView {
                                     &self.model,
                                     info,
                                     self.model.read(cx).is_changing_access(),
+                                    // A window too narrow for the Outputs is
+                                    // too narrow for the picker's words.
+                                    self.fold.folded,
                                     cx,
                                 )
                             }))
@@ -254,7 +258,7 @@ impl TaskView {
             div()
                 .flex_none()
                 .debug_selector(|| "subagents-running".to_owned())
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(running_label(running))
         })
@@ -272,7 +276,7 @@ fn waiting_strip(line: String, cx: &App) -> impl IntoElement {
         .py_1()
         .border_b_1()
         .border_color(cx.theme().border)
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(line)
 }

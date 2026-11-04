@@ -6,6 +6,7 @@
 
 use concierge_client::ContextWindowUsage;
 use concierge_core::Harness;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Div, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div, px,
@@ -99,7 +100,7 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_small()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_color(muted)
                         .child(tokens(usage)),
@@ -112,14 +113,14 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
         )
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(muted)
                 .child(format!("{}% used", percent(usage))),
         )
         .when(is_mostly_full(usage), |panel| {
             panel.child(
                 div()
-                    .text_xs()
+                    .text_small()
                     .text_color(muted)
                     .child(nearly_full(harness)),
             )

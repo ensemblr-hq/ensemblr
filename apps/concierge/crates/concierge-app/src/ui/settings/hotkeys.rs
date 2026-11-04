@@ -8,6 +8,7 @@
 //! the pane loses the keyboard, on a click anywhere else, and when Settings
 //! moves to another section or closes.
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, Keystroke,
@@ -454,7 +455,7 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
                         .rounded(cx.theme().radius)
                         .bg(cx.theme().secondary)
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_xs()
+                        .text_small()
                         .child(command),
                 )
                 .child(
@@ -474,7 +475,7 @@ fn warning(message: impl Into<SharedString>, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
         .gap_1p5()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().warning)
         .child(Icon::new(IconName::TriangleAlert).xsmall().flex_none())
         .child(div().flex_1().min_w_0().child(message.into()))

@@ -9,19 +9,16 @@
 
 pub mod choices;
 
+use crate::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, StyledText, TextRun, div, px, rems,
+    ParentElement as _, SharedString, Styled as _, StyledText, TextRun, div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 /// A key cap's height.
 const CAP_HEIGHT: f32 = 20.;
-
-/// The size of a note and a row's description, in rems: a step above
-/// `text_xs`, which at the 15 px UI size read at 11 px.
-const NOTE_SIZE: f32 = 0.8125;
 
 /// How wide a fact's label column is.
 const FACT_LABEL_WIDTH: f32 = 150.;
@@ -193,7 +190,7 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
 pub fn code(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .child(text.into())
 }
 
@@ -228,7 +225,7 @@ pub fn alert_of(icon: IconName, color: Hsla, body: impl IntoElement, cx: &App) -
 /// A line of small muted text.
 pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
-        .text_size(rems(NOTE_SIZE))
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
@@ -238,7 +235,7 @@ pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
 pub fn note_with_code(text: &str, cx: &App) -> Div {
     let color = cx.theme().muted_foreground;
     div()
-        .text_size(rems(NOTE_SIZE))
+        .text_small()
         .text_color(color)
         .child(with_code(text, color, cx))
 }
@@ -285,7 +282,7 @@ pub fn chips(items: &[String], cx: &App) -> Div {
                 .border_color(cx.theme().border)
                 .bg(cx.theme().secondary)
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().secondary_foreground)
                 .child(item.clone())
         }))
@@ -303,7 +300,7 @@ pub fn key_caps(caps: Vec<String>, cx: &App) -> Div {
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().secondary)
-            .text_xs()
+            .text_small()
             .font_weight(FontWeight::MEDIUM)
             .text_color(cx.theme().secondary_foreground)
             .child(cap)

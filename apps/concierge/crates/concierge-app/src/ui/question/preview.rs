@@ -2,6 +2,7 @@
 //! drawing as it is in monospace, on a quiet surface under a small label.
 
 use concierge_client::Question;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px, rems,
@@ -63,7 +64,7 @@ pub(super) fn preview(
         .overflow_y_scrollbar()
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
                 .child("Preview"),
@@ -104,7 +105,7 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
         PreviewStyle::Monospace => div()
             .id(("question-preview-drawing", focus))
             .font_family(cx.theme().mono_font_family.clone())
-            .text_xs()
+            .text_small()
             // Box-drawing lines join up only when the lines touch.
             .line_height(gpui::relative(1.15))
             .whitespace_nowrap()

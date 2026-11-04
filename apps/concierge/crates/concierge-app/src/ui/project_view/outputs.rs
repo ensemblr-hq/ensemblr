@@ -5,6 +5,7 @@
 //! out (ADR 0057). A file only another Machine has says "On" it and opens
 //! nothing (ADR 0076).
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
@@ -86,7 +87,7 @@ impl ProjectView {
                     .child(div().text_sm().truncate().child(file_name(&output.path)))
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .truncate()
                             .text_color(theme.muted_foreground)
                             .child(folder),
@@ -117,7 +118,7 @@ impl ProjectView {
             .id((key, "task"))
             .max_w_full()
             .truncate()
-            .text_xs()
+            .text_small()
             .text_color(theme.muted_foreground)
             .child(output.task_title.clone());
         let title = match output.task {
@@ -145,7 +146,7 @@ impl ProjectView {
             .child(title)
             .children(output.changed.clone().map(|changed| {
                 div()
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.muted_foreground)
                     .child(changed)
             }))

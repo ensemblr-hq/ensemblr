@@ -4,6 +4,7 @@
 
 use concierge_client::ModelOption;
 use concierge_core::{Harness, ThinkingLevel};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -198,7 +199,7 @@ fn note(text: SharedString) -> PopupMenuItem {
         div()
             .ml(px(NAME_INDENT))
             .w(px(MENU_WIDTH - 40. - NAME_INDENT))
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(text.clone())
     })
