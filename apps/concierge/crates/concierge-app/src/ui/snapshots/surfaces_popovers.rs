@@ -27,7 +27,10 @@ fn copies() -> Vec<PublishedCopy> {
         url: format!("https://sync.lovelace-labs.example/p/{id}"),
         published: now - ago,
     };
-    vec![copy("k2r9m4xq", 2 * 60 * 60 * 1000), copy("a7c1d0ve", 3 * DAY)]
+    vec![
+        copy("k2r9m4xq", 2 * 60 * 60 * 1000),
+        copy("a7c1d0ve", 3 * DAY),
+    ]
 }
 
 /// The March invoices Task with its Publish panel open.

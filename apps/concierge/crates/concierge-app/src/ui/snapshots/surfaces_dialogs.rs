@@ -43,13 +43,22 @@ fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
             (opened, (280., 451.))
         }
         Scene::DeleteAutomation => (open_automation(mode, 820.), (1251., 59.)),
-        Scene::Detach => (super::project::open(ProjectTab::Folders, mode), (955., 237.)),
+        Scene::Detach => (
+            super::project::open(ProjectTab::Folders, mode),
+            (955., 237.),
+        ),
         Scene::DeleteMemory => (super::project::open(ProjectTab::Memory, mode), (965., 271.)),
         Scene::Unpublish => (open_publish_panel(mode, true), (1098., 264.)),
         Scene::RemoveCollaborator => (super::collaborators::open_as_starter(mode), (1080., 343.)),
         Scene::DeleteSkill => (open_skills(mode, false), (1196., 271.)),
-        Scene::SignMachineOut => (settings::open(Settings::AccountsSeveral, mode), (1178., 417.)),
-        Scene::NewRecoveryKey => (settings::open(Settings::AccountsSeveral, mode), (1120., 557.)),
+        Scene::SignMachineOut => (
+            settings::open(Settings::AccountsSeveral, mode),
+            (1178., 417.),
+        ),
+        Scene::NewRecoveryKey => (
+            settings::open(Settings::AccountsSeveral, mode),
+            (1120., 557.),
+        ),
         Scene::RemoveHere => (
             settings::open(Settings::AccountSignedOutElsewhere, mode),
             (579., 797.),
@@ -82,7 +91,10 @@ pub(super) fn render_the_dialogs() {
             (Scene::Detach, "surface-detach-folder-dialog"),
             (Scene::DeleteMemory, "surface-delete-memory-file-dialog"),
             (Scene::Unpublish, "surface-unpublish-dialog"),
-            (Scene::RemoveCollaborator, "surface-remove-collaborator-dialog"),
+            (
+                Scene::RemoveCollaborator,
+                "surface-remove-collaborator-dialog",
+            ),
             (Scene::DeleteSkill, "surface-delete-skill-dialog"),
             (Scene::SignMachineOut, "surface-sign-machine-out-dialog"),
             (Scene::NewRecoveryKey, "surface-new-recovery-key-dialog"),

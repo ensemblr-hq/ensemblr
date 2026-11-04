@@ -28,12 +28,13 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::{ScrollableMask, Scrollbar, ScrollbarMode};
 use gpui_component::text::{MarkdownExtensions, MarkdownNode, TextView};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _};
+use gpui_component::{ActiveTheme as _, IconName};
 
 use self::measure::{Measured, measure};
 use crate::model::table::{
     Align, Cell, ColumnNeeds, ColumnWidths, Table, WORD_FLOOR_MAX, column_widths,
 };
+use crate::parts::Dense as _;
 
 /// The name of the node a table is parsed into.
 const NAME: &str = "concierge-table";
@@ -385,7 +386,7 @@ fn copy_table(
         .child(
             Button::new(("copy-table", key))
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(if copied {
                     IconName::Check
                 } else {

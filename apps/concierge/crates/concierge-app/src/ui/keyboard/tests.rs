@@ -277,9 +277,14 @@ fn sources(dir: &Path, into: &mut Vec<std::path::PathBuf>) {
 
 #[test]
 fn no_control_is_set_under_the_28_px_floor() {
-    let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+    // Concierge's views, and the shared parts it draws through.
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    sources(&ui, &mut files);
+    sources(&manifest.join("src/ui"), &mut files);
+    sources(
+        &manifest.join("../../../../crates/ensemblr-ui/src"),
+        &mut files,
+    );
     let mut misses = Vec::new();
     for file in files {
         let source = std::fs::read_to_string(&file).unwrap();

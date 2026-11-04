@@ -12,11 +12,12 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::parts::SmallText as _;
+use crate::parts::{Dense as _, SmallText as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, Keystroke, ParentElement as _, SharedString, Styled as _, Window, div, px,
+    Anchor, AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, KeyDownEvent, Keystroke, ParentElement as _, SharedString, Styled as _, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -256,14 +257,16 @@ pub fn picker_marked(
     choose: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let choose: Choose = Rc::new(choose);
-    let button = Button::new(id).small().outline();
+    let button = Button::new(id).dense().outline();
     let button = if warning { button.warning() } else { button };
     button
         .max_w_full()
         .label(shown)
         .dropdown_caret(true)
         .disabled(disabled)
-        .dropdown_menu(move |menu, _, _| {
+        // Pickers sit at a row's right end: the menu opens leftwards from
+        // there, so it stays over its card and off the window's edge.
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
             // A list of models or Projects can outgrow the window.
             picks.iter().enumerate().fold(
                 menu.min_w(px(MENU_WIDTH))
@@ -407,14 +410,17 @@ pub fn choice_with_icon(
                             .child(title.clone()),
                     ),
             )
-            .child(
-                div()
-                    .ml(px(indent))
-                    .w(px(text))
-                    .text_small()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(detail.clone()),
-            )
+            // An item with nothing to add is one line, not a line and a gap.
+            .when(!detail.is_empty(), |item| {
+                item.child(
+                    div()
+                        .ml(px(indent))
+                        .w(px(text))
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(detail.clone()),
+                )
+            })
     })
     .disabled(disabled)
 }

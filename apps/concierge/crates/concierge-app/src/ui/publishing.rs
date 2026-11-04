@@ -10,10 +10,12 @@ use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, ClipboardItem, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::popover::Popover;
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::model::publishing::{
@@ -160,13 +162,20 @@ fn copy_row(
                 .text_color(theme.muted_foreground)
                 .child(published_line(copy, now)),
         )
-        .child(
+        .child({
+            // Cut short to fit the panel, so the whole of it is a hover away.
+            let whole = SharedString::from(copy.url.clone());
             div()
+                .id(("published-copy-url", index))
                 .text_sm()
                 .font_family(theme.mono_font_family.clone())
                 .truncate()
-                .child(SharedString::from(copy.url.clone())),
-        )
+                .tooltip({
+                    let whole = whole.clone();
+                    move |window, cx| Tooltip::new(whole.clone()).build(window, cx)
+                })
+                .child(whole)
+        })
         .child(
             h_flex()
                 .gap_1()

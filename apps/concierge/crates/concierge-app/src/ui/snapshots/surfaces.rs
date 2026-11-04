@@ -219,10 +219,7 @@ impl Opened {
 }
 
 /// Renders each of `scenes` in light and dark through `render`.
-pub(super) fn render_each<S: Copy>(
-    scenes: &[(S, &str)],
-    render: impl Fn(S, ThemeMode, &Path),
-) {
+pub(super) fn render_each<S: Copy>(scenes: &[(S, &str)], render: impl Fn(S, ThemeMode, &Path)) {
     let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
     for &(scene, name) in scenes {

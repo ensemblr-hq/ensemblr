@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::ProjectInfo;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -56,12 +57,26 @@ pub(crate) fn conflict_badge(
     )
 }
 
+/// How wide the menu of Conflict copies is.
+const MENU_WIDTH: f32 = 320.;
+
 /// The menu of Conflict copies: what they are, then each copy by its file
 /// name, with its path in a tooltip.
 fn copies_menu(menu: PopupMenu, copies: &[PathBuf], app: &Entity<AppState>) -> PopupMenu {
     copies.iter().enumerate().fold(
         menu.scrollable(true)
-            .item(PopupMenuItem::label(MESSAGE))
+            .max_w(px(MENU_WIDTH))
+            // The note wraps at the menu's width rather than run past it.
+            .item(
+                PopupMenuItem::element(|_, cx| {
+                    div()
+                        .w(px(MENU_WIDTH - 24.))
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(MESSAGE)
+                })
+                .disabled(true),
+            )
             .separator(),
         |menu, (index, copy)| {
             let (app, path) = (app.clone(), copy.clone());
