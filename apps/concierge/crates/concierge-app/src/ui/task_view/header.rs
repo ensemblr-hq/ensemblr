@@ -136,11 +136,16 @@ impl TaskView {
                             }))
                             // What it may do, then who else is in it.
                             .child(rule(cx))
-                            .children(self.connectors_button(cx))
+                            // The Connectors it gets, then, apart, who else
+                            // sees it: Collaborators and Published copies.
+                            .when_some(self.connectors_button(cx), |row, button| {
+                                row.child(button).child(rule(cx))
+                            })
                             .children(
                                 info.map(|info| self.collaborators_button(info, dialog_up, cx)),
                             )
                             .children(info.map(|_| self.publish_button(dialog_up, cx)))
+                            .when(outputs.is_some(), |row| row.child(rule(cx)))
                             .children(
                                 outputs.map(|outputs| {
                                     outputs_toggle(

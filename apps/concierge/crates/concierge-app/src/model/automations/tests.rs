@@ -385,8 +385,8 @@ fn a_row_says_the_problem_before_anything_else() {
     assert_eq!(
         summary(&receipts, None, now),
         Summary {
-            text: "The schedule has no next run.".to_owned(),
-            problem: true
+            text: WONT_START.to_owned(),
+            problem: Some("The schedule has no next run.".to_owned())
         }
     );
 
@@ -412,7 +412,7 @@ fn a_row_leads_with_its_projects_name() {
         summary(&receipts, Some("Taxes 2026"), now),
         Summary {
             text: "Taxes 2026 · Next Run in 2 h".to_owned(),
-            problem: false
+            problem: None
         }
     );
     assert_eq!(summary(&receipts, None, now).text, "Next Run in 2 h");
@@ -421,8 +421,8 @@ fn a_row_leads_with_its_projects_name() {
     assert_eq!(
         summary(&receipts, Some("Taxes 2026"), now),
         Summary {
-            text: "Taxes 2026 · The schedule has no next run.".to_owned(),
-            problem: true
+            text: format!("Taxes 2026 · {WONT_START}"),
+            problem: Some("The schedule has no next run.".to_owned())
         }
     );
 }
@@ -440,7 +440,7 @@ fn a_disabled_row_says_so_after_its_project_and_nothing_else() {
         summary(&receipts, None, now),
         Summary {
             text: "Disabled".to_owned(),
-            problem: false
+            problem: None
         }
     );
     assert_eq!(

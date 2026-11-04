@@ -59,7 +59,17 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
     let expanded = state.model.read(cx).is_expanded(&info.name);
     let toggled = state.model.downgrade();
     let name = info.name.clone();
-    let mut facts = vec![row.status.word.clone(), row.kind.to_string()];
+    // A Connector that didn't start says so in its tone's colour, before
+    // the quieter facts: it outranks the setting beside it.
+    let trouble = match row.status.tone {
+        Tone::Warning => Some(theme.warning),
+        Tone::Danger => Some(theme.danger),
+        Tone::Good | Tone::Muted => None,
+    };
+    let mut facts = match trouble {
+        Some(_) => vec![row.kind.to_string()],
+        None => vec![row.status.word.clone(), row.kind.to_string()],
+    };
     // "Tools · N" under the row counts them; the line says only "No tools".
     if info.tools.is_empty() {
         facts.extend(row.tools.clone());
@@ -126,6 +136,14 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
                         h_flex()
                             .gap_1p5()
                             .child(status_dot(row.status.tone, cx))
+                            .children(trouble.map(|color| {
+                                div()
+                                    .flex_none()
+                                    .text_small()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(color)
+                                    .child(row.status.word.clone())
+                            }))
                             .child(note(facts.join(" · "), cx).truncate()),
                     ),
             ),

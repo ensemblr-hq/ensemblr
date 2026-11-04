@@ -23,15 +23,15 @@ use concierge_client::{AccountEntry, PendingSignIn};
 use concierge_core::AccountId;
 use ensemblr_ui::parts::Dense as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Task, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::parts::{
-    Waiting, alert, group, note, note_with_code, one_line_row, row, section, waiting,
+    Waiting, alert, alert_of, group, note, note_with_code, one_line_row, row, section, waiting,
 };
 use crate::model::account::{
     ACCOUNTS_LINE, Action, CODE_PLACEHOLDER, CODE_ROW_LINE, EMAIL_PLACEHOLDER, EMAIL_ROW_LINE,
@@ -397,6 +397,57 @@ impl AccountPane {
             .into_any_element()
     }
 
+    /// A sign-out the Sync server didn't hear, as one block: what failed,
+    /// why, what else the server left unsaid, then Try again and Sign out
+    /// on this Machine only.
+    fn sign_out_failed(
+        &self,
+        account: &AccountEntry,
+        id: AccountId,
+        problems: &[String],
+        busy: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let model = self.model.read(cx);
+        let why = model.failure().map(|failed| failed.message.clone());
+        let (app, retry, entry) = (model.app().clone(), self.model.clone(), account.clone());
+        let forget = self.model.clone();
+        let buttons = h_flex()
+            .gap_2()
+            .pt_1()
+            .child(
+                Button::new(SharedString::from(format!("retry-sign-out-{id}")))
+                    .dense()
+                    .outline()
+                    .label("Try again")
+                    .disabled(busy)
+                    .on_click(move |_, window, cx| {
+                        open_sign_out(app.clone(), retry.clone(), &entry, window, cx);
+                    }),
+            )
+            .child(
+                Button::new(SharedString::from(format!("forget-account-{id}")))
+                    .dense()
+                    .outline()
+                    .label("Sign out on this Machine only")
+                    .disabled(busy)
+                    .on_click(move |_, window, cx| {
+                        confirm::forget_here(id, forget.clone(), window, cx);
+                    }),
+            );
+        let body = v_flex()
+            .gap_0p5()
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Couldn't sign out"),
+            )
+            .children(why.map(|why| note(why, cx)))
+            .children(problems.iter().map(|problem| note(problem.clone(), cx)))
+            .child(buttons);
+        alert_of(IconName::CircleAlert, cx.theme().danger, body, cx)
+    }
+
     /// One Account as a card: its address, its server and how syncing
     /// goes, "Sign out…", and its Machines under it, each other one with its
     /// own "Sign out".
@@ -436,25 +487,6 @@ impl AccountPane {
                     open_sign_out(app.clone(), model.clone(), &entry, window, cx);
                 }
             });
-        // The server couldn't be told: this Machine can still be forgotten
-        // here, if the user accepts what that leaves behind.
-        let forget = model
-            .failure()
-            .and_then(Failed::forgettable)
-            .filter(|forgettable| *forgettable == id)
-            .map(|id| {
-                let model = self.model.clone();
-                h_flex().child(
-                    Button::new(SharedString::from(format!("forget-account-{id}")))
-                        .dense()
-                        .outline()
-                        .label("Sign out on this Machine only")
-                        .disabled(busy)
-                        .on_click(move |_, window, cx| {
-                            confirm::forget_here(id, model.clone(), window, cx);
-                        }),
-                )
-            });
         let failure = self.failure(cx, |action| {
             matches!(
                 action,
@@ -464,28 +496,28 @@ impl AccountPane {
         let lines = sync_lines(account, now_ms());
         // A wrong Recovery key says why under its field, which tells the rest.
         let key_refused = self.model.read(cx).key_failure(id).is_some();
-        let problems: Vec<AnyElement> = account
+        let problems: Vec<String> = account
             .problem
             .iter()
             .filter(|_| !key_refused)
             .chain(lines.problem.iter())
-            .map(|problem| {
-                alert(
-                    IconName::TriangleAlert,
-                    cx.theme().warning,
-                    problem.clone(),
-                    cx,
-                )
-            })
+            .cloned()
             .collect();
-        let below = (!problems.is_empty() || failure.is_some() || forget.is_some()).then(|| {
-            v_flex()
-                .gap_2()
-                .children(problems)
-                .children(failure)
-                .children(forget)
-                .into_any_element()
-        });
+        // The server couldn't be told: one block says so, with why, and
+        // offers to try again or to sign out here alone.
+        let forgettable = model
+            .failure()
+            .and_then(Failed::forgettable)
+            .filter(|forgettable| *forgettable == id);
+        let below = if let Some(id) = forgettable {
+            Some(self.sign_out_failed(account, id, &problems, busy, cx))
+        } else {
+            let problems = problems
+                .into_iter()
+                .map(|problem| alert(IconName::TriangleAlert, cx.theme().warning, problem, cx));
+            let shown: Vec<AnyElement> = problems.chain(failure).collect();
+            (!shown.is_empty()).then(|| v_flex().gap_2().children(shown).into_any_element())
+        };
         let open = !several || self.open.contains(&id);
         let controls = h_flex()
             .gap_1p5()

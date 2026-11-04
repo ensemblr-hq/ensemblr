@@ -68,11 +68,13 @@ impl ProjectView {
         let theme = cx.theme();
         let id = info.id;
         let line = summary(info, None, now);
-        let line_color = if line.problem {
+        let line_color = if line.problem.is_some() {
             theme.warning
         } else {
             theme.muted_foreground
         };
+        // The Project's page has the room to say what is wrong in full.
+        let said = line.problem.unwrap_or(line.text);
         let last = info.last_run.map_or_else(
             || "No Runs yet".to_owned(),
             |last| format!("Last Run {}", relative(last, now)),
@@ -108,7 +110,7 @@ impl ProjectView {
                             .truncate()
                             .text_small()
                             .text_color(line_color)
-                            .child(line.text),
+                            .child(said),
                     ),
             )
             .child(

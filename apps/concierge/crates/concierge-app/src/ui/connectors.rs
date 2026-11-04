@@ -30,7 +30,7 @@ pub(crate) use self::project::show_project_connectors;
 use crate::model::connectors::{SETTINGS, UNSUPPORTED, setting_hint};
 use crate::model::diagnostics::status::Tone;
 use crate::state::connectors::ConnectorsModel;
-use crate::ui::parts::{brand, brand_text, muted};
+use crate::ui::parts::muted;
 use crate::ui::settings::parts::{Waiting, alert, waiting};
 
 /// How wide a status dot is.
@@ -108,8 +108,8 @@ pub(crate) fn status_dot(tone: Tone, cx: &App) -> Div {
 /// One choice of a segmented switch: its label and its tooltip.
 pub(crate) type Choice = (String, &'static str);
 
-/// A segmented switch of `options`, `chosen` checked and tinted with the
-/// app's orange as the Automation editor's Trigger kinds are. `on_pick` gets the index
+/// A segmented switch of `options`, `chosen` checked and raised as the
+/// Automation editor's Trigger kinds are. `on_pick` gets the index
 /// of the option the user clicked.
 pub(crate) fn switch(
     id: SharedString,
@@ -119,7 +119,7 @@ pub(crate) fn switch(
     on_pick: impl Fn(usize, &mut App) + 'static,
     cx: &App,
 ) -> ButtonGroup {
-    let (tint, ink) = (brand(cx).opacity(0.14), brand_text(cx));
+    let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
     ButtonGroup::new(id.clone())
         .outline()
         .disabled(disabled)

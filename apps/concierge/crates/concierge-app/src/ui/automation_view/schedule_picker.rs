@@ -13,7 +13,6 @@ use super::AutomationView;
 use crate::model::automations::AutomationDraft;
 use crate::model::automations::simple_schedule::{DAYS, MINUTES, SimpleSchedule};
 use crate::state::automation::AutomationModel;
-use crate::ui::parts::{brand, brand_text};
 
 impl AutomationView {
     /// The days and the time, when the draft's schedule is days at a time
@@ -76,7 +75,7 @@ fn days(
     editable: bool,
     cx: &Context<'_, AutomationView>,
 ) -> impl IntoElement {
-    let (tint, ink) = (brand(cx).opacity(0.14), brand_text(cx));
+    let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
     let model = model.clone();
     ButtonGroup::new("schedule-days")
         .outline()

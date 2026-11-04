@@ -126,7 +126,7 @@ impl AutomationView {
             .child(
                 // What follows the line drops under it rather than cut it
                 // short; alone on its line, it is cut short.
-                div().flex_grow_1().min_w_0().truncate().child(line),
+                div().min_w_0().truncate().child(line),
             )
             .children(last.map(|last| div().flex_none().child(format!("· {last}"))))
             .children(machines.map(|note| div().flex_none().child(format!("· {note}"))))

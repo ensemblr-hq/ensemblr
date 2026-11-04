@@ -48,6 +48,10 @@ use crate::ui::task_view::{
 /// Subagent card.
 pub(super) const TOOL_ROW_HEIGHT: f32 = 30.;
 
+/// How far a row's padding reaches into the gutter, so its icon lines up
+/// with the answer's text.
+const TOOL_ROW_INSET: f32 = 10.;
+
 /// How far a finished turn's opened steps sit in from its work row.
 const STEP_INDENT: f32 = 14.;
 
@@ -294,8 +298,9 @@ fn work_row(
     no_text_selection(h_flex().id(("work", turn)).reachable())
         .debug_selector(move || format!("work-{turn}"))
         .h(px(TOOL_ROW_HEIGHT))
+        .mx(px(-TOOL_ROW_INSET))
         .gap_2()
-        .px_2p5()
+        .px(px(TOOL_ROW_INSET))
         .rounded_lg()
         .text_sm()
         .text_color(cx.theme().muted_foreground)
@@ -366,7 +371,8 @@ fn working_row(view: &Entity<TaskView>, cx: &App) -> AnyElement {
     };
     no_text_selection(h_flex().id("working"))
         .h(px(TOOL_ROW_HEIGHT))
-        .px_2p5()
+        .mx(px(-TOOL_ROW_INSET))
+        .px(px(TOOL_ROW_INSET))
         .gap_2()
         .text_sm()
         .child(marker)
@@ -439,13 +445,18 @@ fn tool_row(
         None => state_mark(SubagentState::Running, cx),
         Some(result) if result.refused => quiet_mark(IconName::Ban, cx),
         Some(result) if result.failed => quiet_mark(IconName::CircleX, cx),
-        Some(_) => state_mark(SubagentState::Done, cx),
+        // Done is the usual end: a muted check, so only a call that still
+        // runs or waits draws the eye.
+        Some(_) => quiet_mark(IconName::Check, cx),
     };
     let call = tool.call.clone();
     let app = view.read(cx).model.read(cx).app().clone();
     let view = view.downgrade();
     let card = v_flex()
         .id(("tool-card", item))
+        // The row's icon lines up with the answer's text; its padding and
+        // hover reach into the gutter.
+        .mx(px(-TOOL_ROW_INSET))
         .rounded_lg()
         .when(expanded, |card| card.bg(cx.theme().muted.opacity(0.5)))
         // Secondary to the answer: the small size, so a run of calls reads
@@ -457,7 +468,7 @@ fn tool_row(
                 .reachable()
                 .h(px(TOOL_ROW_HEIGHT))
                 .gap_2()
-                .px_2p5()
+                .px(px(TOOL_ROW_INSET))
                 .cursor_pointer()
                 .rounded_lg()
                 .hover(|style| style.bg(cx.theme().muted.opacity(0.8)))
@@ -473,7 +484,7 @@ fn tool_row(
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_color(cx.theme().secondary_foreground)
+                        .text_color(cx.theme().muted_foreground)
                         .child(tool.label()),
                 )
                 .child(
@@ -482,7 +493,7 @@ fn tool_row(
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_small()
+                        .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(tool.summary()),
                 )

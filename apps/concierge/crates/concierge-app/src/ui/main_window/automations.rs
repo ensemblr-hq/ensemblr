@@ -340,7 +340,7 @@ impl MainWindow {
         let line = summary(info, project_name(info, projects), now);
         let row_id = ElementId::from(SharedString::from(format!("automation-{id}")));
         let muted = cx.theme().muted_foreground;
-        let second = if line.problem {
+        let second = if line.problem.is_some() {
             cx.theme().warning
         } else {
             muted
@@ -352,9 +352,9 @@ impl MainWindow {
         };
         let target = self.automation_target(info, projects, cx);
         let app = self.app.clone();
-        // A problem takes one line with its sign, the whole of it in the
-        // tooltip; the Automation's screen says what to do about it.
-        let said = line.problem.then(|| SharedString::from(line.text.clone()));
+        // A problem takes one short line with its sign, the whole of it in
+        // the tooltip; the Automation's screen says what to do about it.
+        let said = line.problem.clone().map(SharedString::from);
         h_flex()
             .id(row_id)
             .reachable()
@@ -411,7 +411,7 @@ impl MainWindow {
                             .min_w_0()
                             .text_small()
                             .text_color(second)
-                            .when(line.problem, |text| {
+                            .when(line.problem.is_some(), |text| {
                                 text.child(Icon::new(IconName::TriangleAlert).xsmall().flex_none())
                             })
                             .child(div().min_w_0().truncate().child(line.text)),

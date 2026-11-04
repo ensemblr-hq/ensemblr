@@ -70,8 +70,8 @@ impl SimpleSchedule {
     }
 }
 
-/// Cron's weekday field as days, Monday first: `*`, or numbers and ranges
-/// joined by commas.
+/// Cron's weekday field as days, Monday first: `*`, or days and ranges
+/// joined by commas, each day a number or its three-letter name.
 fn parse_weekdays(field: &str) -> Option<[bool; 7]> {
     if field == "*" {
         return Some([true; 7]);
@@ -79,9 +79,9 @@ fn parse_weekdays(field: &str) -> Option<[bool; 7]> {
     let mut days = [false; 7];
     for part in field.split(',') {
         let (from, to) = if let Some((from, to)) = part.split_once('-') {
-            (from.parse::<u8>().ok()?, to.parse::<u8>().ok()?)
+            (weekday(from)?, weekday(to)?)
         } else {
-            let day = part.parse::<u8>().ok()?;
+            let day = weekday(part)?;
             (day, day)
         };
         if from > to || to > 7 {
@@ -94,6 +94,18 @@ fn parse_weekdays(field: &str) -> Option<[bool; 7]> {
         }
     }
     Some(days)
+}
+
+/// One day of cron's weekday field as its number, Sunday 0: a number, or
+/// a three-letter name in any case.
+fn weekday(day: &str) -> Option<u8> {
+    const NAMES: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    day.parse::<u8>().ok().or_else(|| {
+        NAMES
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case(day))
+            .and_then(|at| u8::try_from(at).ok())
+    })
 }
 
 /// Days, Monday first, as cron's weekday field: `*` for every day, else
@@ -137,6 +149,24 @@ mod tests {
     }
 
     #[test]
+    fn day_names_read_as_their_numbers() {
+        let monday = SimpleSchedule::parse("0 9 * * MON").unwrap();
+        assert_eq!(
+            monday.days,
+            [true, false, false, false, false, false, false]
+        );
+        assert_eq!(monday.cron(), "0 9 * * 1");
+        let weekdays = SimpleSchedule::parse("30 8 * * mon-fri").unwrap();
+        assert_eq!(weekdays, SimpleSchedule::WEEKDAYS_AT_NINE.at(8, 30));
+        let weekend = SimpleSchedule::parse("0 10 * * Sat,SUN").unwrap();
+        assert_eq!(
+            weekend.days,
+            [false, false, false, false, false, true, true]
+        );
+        assert_eq!(SimpleSchedule::parse("0 9 * * MONDAY"), None);
+    }
+
+    #[test]
     fn every_day_is_a_star_and_sunday_is_zero_or_seven() {
         assert_eq!(SimpleSchedule::parse("30 7 * * *").unwrap().days, [true; 7]);
         let sunday = SimpleSchedule::parse("0 8 * * 7").unwrap();
@@ -162,7 +192,7 @@ mod tests {
             "0 9 1 * *",
             "0 9 * 6 1",
             "0 9-17 * * 1-5",
-            "0 9 * * MON",
+            "0 9 * * MONDAY",
             "60 9 * * 1",
             "0 24 * * 1",
             "0 9 * * 5-1",

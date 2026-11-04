@@ -29,7 +29,7 @@ use crate::model::storage::{
 use crate::state::storage::StorageModel;
 use crate::ui::keyboard::Reach as _;
 use crate::ui::main_window::confirm::{Question, confirm};
-use crate::ui::parts::{brand, brand_text, no_text_selection, now_ms};
+use crate::ui::parts::{no_text_selection, now_ms};
 
 /// The Tasks' section.
 pub(super) fn tasks(
@@ -74,7 +74,7 @@ pub(super) fn tasks(
 /// Which Tasks show, their Project, and their order.
 fn filters(model: &Entity<StorageModel>, cx: &App) -> impl IntoElement {
     let listing = *model.read(cx).listing();
-    let (tint, ink) = (brand(cx).opacity(0.14), brand_text(cx));
+    let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
     let segmented = |id: &'static str, labels: Vec<&'static str>, chosen: usize| {
         ButtonGroup::new(id)
             .outline()

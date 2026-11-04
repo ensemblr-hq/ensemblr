@@ -51,6 +51,14 @@ pub trait Dense: gpui_component::Sizable + Styled + Sized {
 impl Dense for gpui_component::button::Button {}
 impl Dense for gpui_component::input::Input {}
 
+/// The fill and the ink of a segmented control's picked segment: a raised
+/// neutral, not the accent, which stays for primary actions, focus and an
+/// agent needing the user. Pair it with a check or the medium weight, so
+/// the choice doesn't rest on the fill alone.
+pub fn picked_segment(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
+    (cx.theme().secondary_active, cx.theme().foreground)
+}
+
 /// The frame of a card that asks the user for something, above the
 /// composer: a permission request or Claude's Questions. It is the
 /// composer's neutral surface, so the two read as one place to answer in;

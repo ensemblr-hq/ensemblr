@@ -481,9 +481,14 @@ impl AutomationList {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Summary {
     pub(crate) text: String,
-    /// The text is something wrong the user can act on.
-    pub(crate) problem: bool,
+    /// What is wrong, in full, when the text says something is: the row has
+    /// room for [`WONT_START`] only, its tooltip and the Automation's
+    /// screen for this.
+    pub(crate) problem: Option<String>,
 }
+
+/// What an Automation's row says while its Trigger can't fire.
+pub(crate) const WONT_START: &str = "Won't start on its own";
 
 /// What the sidebar says under an Automation's name: the name of its
 /// Project, `project`, when it has one, then "Disabled" for one turned
@@ -497,20 +502,20 @@ pub(crate) fn summary(info: &AutomationInfo, project: Option<&str>, now: u64) ->
     Summary { text, problem }
 }
 
-/// How an Automation stands, for its row, and whether that is a problem.
-fn state(info: &AutomationInfo, now: u64) -> (String, bool) {
+/// How an Automation stands, for its row, and what is wrong, if anything.
+fn state(info: &AutomationInfo, now: u64) -> (String, Option<String>) {
     if !info.enabled {
-        return (DISABLED.to_owned(), false);
+        return (DISABLED.to_owned(), None);
     }
     if let Some(problem) = info.problem.as_deref().filter(|text| !text.is_empty()) {
-        return (problem.to_owned(), true);
+        return (WONT_START.to_owned(), Some(problem.to_owned()));
     }
     let text = match (&info.spec.trigger, info.next_run) {
         (TriggerSpec::Schedule { .. }, Some(next)) => format!("Next Run {}", relative(next, now)),
         (TriggerSpec::WatchedFolder { path }, _) => format!("Watching {}", file_name(path)),
         (trigger, _) => TriggerKind::of(trigger).label().to_owned(),
     };
-    (text, false)
+    (text, None)
 }
 
 fn file_name(path: &Path) -> String {

@@ -23,7 +23,7 @@ use crate::model::automations::form::{Field, schedule_line};
 use crate::model::automations::simple_schedule::SimpleSchedule;
 use crate::model::automations::{AutomationDraft, TriggerKind, terminal_command};
 use crate::state::automation::{AutomationModel, Pending};
-use crate::ui::parts::{RING_ROOM, brand, brand_text, trigger_icon, utc_now};
+use crate::ui::parts::{RING_ROOM, trigger_icon, utc_now};
 use crate::ui::settings::parts::section;
 
 /// How the cron field reads.
@@ -48,9 +48,9 @@ impl AutomationView {
             .id()
             .and_then(|id| self.app.read(cx).automations().get(id).cloned());
         let model = self.model.clone();
-        // The chosen kind is tinted with the app's orange: the group's own
-        // selected style is too faint to find, in dark above all.
-        let (tint, ink) = (brand(cx).opacity(0.14), brand_text(cx));
+        // The chosen kind is raised: the group's own selected style is too
+        // faint to find, in dark above all.
+        let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
         let kinds = ButtonGroup::new("trigger-kinds")
             .outline()
             .disabled(!editable)
@@ -124,9 +124,14 @@ impl AutomationView {
         let enabled = saved.is_none_or(|info| info.enabled);
         let line = schedule_line(&draft.schedule, enabled, utc_now(), &Local);
         let theme = cx.theme();
+        let simple =
+            draft.schedule.trim().is_empty() || SimpleSchedule::parse(&draft.schedule).is_some();
+        let cron_shown = !simple || self.cron_open || invalid;
+        // The picker shows its days and time itself, and the header when it
+        // runs next; only cron needs reading back in words.
         let below = match (error, line) {
             (Some(error), _) => Some(field_error(error, theme.danger)),
-            (None, Some(line)) => Some(
+            (None, Some(line)) if cron_shown => Some(
                 h_flex()
                     .items_start()
                     .gap_2()
@@ -155,13 +160,10 @@ impl AutomationView {
                     )
                     .into_any_element(),
             ),
-            (None, None) => None,
+            (None, _) => None,
         };
         let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
-        let simple =
-            draft.schedule.trim().is_empty() || SimpleSchedule::parse(&draft.schedule).is_some();
-        let cron_shown = !simple || self.cron_open || invalid;
         let cron = v_flex().gap_1p5().child(note(CRON_HINT, cx)).child(
             Input::new(&self.schedule)
                 .font_family(mono)
