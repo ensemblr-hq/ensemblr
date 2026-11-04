@@ -13,6 +13,7 @@ use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::parts::{code, note, note_with_code};
@@ -24,7 +25,7 @@ use crate::state::connectors::ConnectorsModel;
 use crate::ui::connectors::{
     kind_icon, setting_index, setting_options, status_dot, switch, warning_line,
 };
-use crate::ui::parts::{heading, no_text_selection};
+use crate::ui::parts::no_text_selection;
 
 /// How far what is under a row's title is indented: past the chevron and
 /// the icon.
@@ -184,8 +185,9 @@ fn details(
         None => None,
     };
     let bridge = bridge.map(|bridge| bridge_task(bridge, state, cx));
+    let toggle = (!info.tools.is_empty() || expanded).then(|| tools_toggle(info, expanded, state));
     let tools = expanded.then(|| tools(row, info, cx));
-    if reason.is_none() && warning.is_none() && bridge.is_none() && tools.is_none() {
+    if reason.is_none() && warning.is_none() && bridge.is_none() && toggle.is_none() {
         return None;
     }
     Some(
@@ -197,6 +199,7 @@ fn details(
             .children(reason)
             .children(warning)
             .children(bridge)
+            .children(toggle)
             .children(tools)
             .into_any_element(),
     )
@@ -217,13 +220,30 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> AnyElement {
                 .as_deref()
                 .map(|location| note_with_code(location, cx)),
         )
+        .child(v_flex().gap_1().children(listed))
+        .into_any_element()
+}
+
+/// "Tools · N", which shows where the Connector is and the tools it offers
+/// under it, or hides them: the row's settings stay in view either way.
+fn tools_toggle(info: &ConnectorInfo, expanded: bool, state: &RowState<'_>) -> AnyElement {
+    let model = state.model.downgrade();
+    let name = info.name.clone();
+    h_flex()
         .child(
-            v_flex()
-                .gap_1()
-                .when(!info.tools.is_empty(), |list| {
-                    list.child(heading(format!("Tools · {}", info.tools.len()), cx))
+            Button::new(SharedString::from(format!("connector-tools-{}", info.name)))
+                .xsmall()
+                .ghost()
+                .icon(if expanded {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
                 })
-                .child(v_flex().gap_1().children(listed)),
+                .label(format!("Tools · {}", info.tools.len()))
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    let _gone = model.update(cx, |model, cx| model.toggle(&name, cx));
+                }),
         )
         .into_any_element()
 }

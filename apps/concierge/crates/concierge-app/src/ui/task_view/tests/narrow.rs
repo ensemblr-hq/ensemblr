@@ -179,11 +179,11 @@ fn a_wide_permission_card_puts_deny_and_allow_under_what_it_asks(cx: &mut TestAp
 
     resize(1600., cx);
     let (card, heading, answers) = card(cx);
-    let why = cx.debug_bounds("permission-why").unwrap();
 
-    assert!(answers.top() >= why.bottom(), "{why:?} {answers:?}");
     assert!(answers.top() >= heading.bottom(), "{heading:?} {answers:?}");
     assert!(inside(answers, card), "{card:?} {answers:?}");
+    // The Approval mode's routine reason waits under Details.
+    assert!(cx.debug_bounds("permission-why").is_none());
 }
 
 #[gpui::test]

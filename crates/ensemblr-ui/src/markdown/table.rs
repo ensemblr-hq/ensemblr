@@ -22,7 +22,8 @@ use gpui::{
 };
 use gpui::{
     Axis, ClipboardItem, InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, linear_color_stop,
+    linear_gradient, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::{ScrollableMask, Scrollbar, ScrollbarMode};
@@ -43,6 +44,10 @@ const DIVIDER: f32 = 1.;
 /// The room under the rows of a table that scrolls, where its scrollbar
 /// goes.
 const SCROLLBAR_ROOM: f32 = 12.;
+
+/// How wide the fade is at a table's right edge while it has more columns
+/// to scroll to.
+const EDGE_FADE: f32 = 28.;
 /// The hover group of a table's box, which shows its "Copy table".
 const GROUP: &str = "concierge-table";
 
@@ -181,6 +186,15 @@ fn frame(
 ) -> Div {
     let theme = cx.theme();
     let tokens = theme.semantic_tokens();
+    // What the frame stands on, for the fade at its edge.
+    let ground = if surface == Surface::Box {
+        tokens.colors.surface
+    } else {
+        theme.background
+    };
+    // More columns to the right: the scrollbar may sit below the part of a
+    // tall table in view, so the edge says so too.
+    let more = layout.scrolls && -scroll.offset().x < scroll.max_offset().x - px(1.);
     let track = div()
         .flex()
         .flex_col()
@@ -250,6 +264,21 @@ fn frame(
                 // history around the table can, and leaves it a plain wheel.
                 .child(ScrollableMask::new(Axis::Horizontal, scroll).id(("table-mask", key)))
                 .child(Scrollbar::horizontal(scroll).mode(ScrollbarMode::Always))
+        })
+        .when(more, |frame| {
+            frame.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .h_full()
+                    .w(px(EDGE_FADE))
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(ground.opacity(0.), 0.),
+                        linear_color_stop(ground, 1.),
+                    )),
+            )
         })
 }
 

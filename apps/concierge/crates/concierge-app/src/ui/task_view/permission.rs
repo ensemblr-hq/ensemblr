@@ -55,6 +55,7 @@ pub(super) fn permission_card(
         None => (asked, None),
     };
     let lasting = prompt.why == AskReason::PermanentDelete;
+    let routine = prompt.why == AskReason::ApprovalMode;
     // Its edge in the accent: the Task needs the user here.
     attention_card(cx)
         .border_color(brand().opacity(NEEDS_YOU_EDGE))
@@ -82,17 +83,19 @@ pub(super) fn permission_card(
                     ),
             ),
         )
-        .child(
+        // The Approval mode's own reason is the routine one: it waits under
+        // Details with the raw input. A delete, a reach past the Access
+        // level or a Connector set to Ask first says why in the open.
+        .when(!routine || details.open, |card| {
+            card.child(
             h_flex()
                 .debug_selector(|| "permission-why".to_owned())
                 .items_start()
                 .gap_2()
                 .text_sm()
                 // A delete that can't be undone reads as a warning; every
-                // other reason is the plain why.
-                // The Approval mode's own reason is the routine one: it
-                // reads as a note, under what the call does.
-                .when(prompt.why == AskReason::ApprovalMode, |row| {
+                // other reason is the plain why, and the routine one a note.
+                .when(routine, |row| {
                     row.text_small().text_color(cx.theme().muted_foreground)
                 })
                 .when(lasting, |row| {
@@ -101,7 +104,8 @@ pub(super) fn permission_card(
                         .child(Icon::new(IconName::TriangleAlert).small().flex_none())
                 })
                 .child(div().flex_1().min_w_0().child(why.sentence.clone())),
-        )
+            )
+        })
         .children(why.trigger.clone().map(|trigger| quoted(&trigger, cx)))
         .child(decision(model, prompt, &why, answering, held_back))
         .children(prompt.reason.clone().map(|reason| {
