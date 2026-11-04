@@ -348,9 +348,16 @@ impl MainWindow {
         };
         let target = self.automation_target(info, projects, cx);
         let app = self.app.clone();
+        // A problem gets two lines, so what to do about it isn't cut off.
         h_flex()
             .id(row_id)
-            .h(px(AUTOMATION_ROW_HEIGHT))
+            .map(|row| {
+                if line.problem {
+                    row.min_h(px(AUTOMATION_ROW_HEIGHT)).py_1()
+                } else {
+                    row.h(px(AUTOMATION_ROW_HEIGHT))
+                }
+            })
             .gap_2()
             .px_2()
             .rounded_md()
@@ -396,7 +403,13 @@ impl MainWindow {
                     )
                     .child(
                         div()
-                            .truncate()
+                            .map(|text| {
+                                if line.problem {
+                                    text.line_clamp(2)
+                                } else {
+                                    text.truncate()
+                                }
+                            })
                             .text_small()
                             .text_color(second)
                             .child(line.text),

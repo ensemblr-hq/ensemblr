@@ -76,7 +76,8 @@ impl ConnectorList {
     }
 
     /// The row for `info`: its icon, title and kind, what the default comes
-    /// to while it follows it, and Default / Allowed / Ask first / Off.
+    /// to while it follows it, and under them Default / Allowed / Ask first
+    /// / Off.
     fn row(
         &self,
         report: &ConnectorsReport,
@@ -137,11 +138,13 @@ impl ConnectorList {
                                 h_flex()
                                     .gap_1p5()
                                     .children((tone != Tone::Good).then(|| status_dot(tone, cx)))
-                                    .child(note(details.join(" · "), cx).truncate()),
+                                    .child(note(details.join(" · "), cx)),
                             ),
-                    )
-                    .child(control),
+                    ),
             )
+            // The choice under what it is about, past the icon, so neither
+            // squeezes the other.
+            .child(div().pl(px(WARNING_INDENT)).child(control))
             // Under the title, past the icon.
             .children(
                 warning(info, info.effective)

@@ -12,7 +12,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use super::{Look, Placement, QuestionCard};
 use crate::model::question::{QuestionForm, Step};
@@ -100,7 +100,6 @@ pub(super) fn footer(
                 .child(
                     Button::new("question-decline")
                         .outline()
-                        .small()
                         .label("Decline")
                         .when(look.armed, ButtonVariants::danger)
                         .disabled(sending)
@@ -114,7 +113,6 @@ pub(super) fn footer(
                     footer.child(
                         Button::new("question-back")
                             .ghost()
-                            .small()
                             .label("Back")
                             .disabled(sending)
                             .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
@@ -127,7 +125,6 @@ pub(super) fn footer(
                 .child(
                     Button::new("question-next")
                         .primary()
-                        .small()
                         .label(next)
                         .loading(sending)
                         .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {

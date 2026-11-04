@@ -205,7 +205,6 @@ fn answers(
         .gap_2()
         .child(
             Button::new(SharedString::from(format!("deny-{}", prompt.request)))
-                .small()
                 .outline()
                 .label("Deny")
                 .disabled(answering || held_back)
@@ -216,7 +215,6 @@ fn answers(
         )
         .child(
             Button::new(SharedString::from(format!("allow-{}", prompt.request)))
-                .small()
                 .primary()
                 // Beside a lasting permission, this one is for this call.
                 .label(if why.allow_for_task.is_some() {
@@ -255,7 +253,6 @@ fn allow_for_task(
                     prompt.request
                 )))
                 .debug_selector(move || format!("allow-for-task-{for_task_id}"))
-                .small()
                 .outline()
                 .label(ALLOW_FOR_TASK)
                 .tooltip(why.allow_for_task_note().unwrap_or_default())

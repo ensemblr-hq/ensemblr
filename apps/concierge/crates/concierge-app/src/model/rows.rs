@@ -288,7 +288,9 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
         rows.push(Row::Partial);
     }
     rows.extend(refused.into_iter().map(pending));
-    if fold.working {
+    // A Task waiting for the user says so in the card that asks, under
+    // the history; a second line saying it would only repeat it.
+    if fold.working && !timeline.waits_for_user() {
         rows.push(Row::Working);
     }
     rows.extend(timeline.elsewhere().map(|machine| Row::Elsewhere {
