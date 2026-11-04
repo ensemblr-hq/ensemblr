@@ -187,7 +187,7 @@ impl LevelRow {
             (Some(_), _) => (self.label.to_owned(), self.detail.to_owned()),
             (None, Some(level)) => (
                 format!("{harness} default · {level}"),
-                format!("Follows {harness} if its pick changes."),
+                format!("Changes when {harness} picks another."),
             ),
             (None, None) => (
                 format!("{harness} default"),
@@ -315,7 +315,7 @@ mod tests {
             THINKING_ROWS[0].texts_for(Harness::ClaudeCode, Some(ThinkingLevel::Xhigh)),
             (
                 "Claude Code default · Extra high".to_owned(),
-                "Follows Claude Code if its pick changes.".to_owned()
+                "Changes when Claude Code picks another.".to_owned()
             )
         );
         assert_eq!(

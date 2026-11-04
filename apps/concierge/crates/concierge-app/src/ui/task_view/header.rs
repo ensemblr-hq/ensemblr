@@ -121,6 +121,15 @@ impl TaskView {
                             .gap_1p5()
                             .children(info.map(|info| places_button(&self.model, info, cx)))
                             .child(attach_button(&self.model, !self.fold.folded, cx))
+                            // The Task's places on one side, what it may do
+                            // on the other.
+                            .child(
+                                div()
+                                    .w(px(1.))
+                                    .h(px(16.))
+                                    .mx_1()
+                                    .bg(cx.theme().border),
+                            )
                             .children(info.map(|info| {
                                 reach_picker(
                                     &self.model,

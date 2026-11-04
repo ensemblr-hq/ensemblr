@@ -122,7 +122,6 @@ pub(crate) fn switch(
     let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
     ButtonGroup::new(id.clone())
         .outline()
-        .small()
         .disabled(disabled)
         .children(
             options
