@@ -3,7 +3,7 @@
 //! when, in words; and the switch that turns it on and off, Run now, Save
 //! and Delete.
 
-use chrono::{Local, Utc};
+use chrono::Local;
 use concierge_client::{list_names, run_machines_note};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -26,7 +26,7 @@ use crate::model::automations::{DELETION_NOTE, deletion_question, relative, term
 use crate::model::grants::HELD_BACK;
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::main_window::confirm::confirm_delete;
-use crate::ui::parts::{muted, now_ms, trigger_icon};
+use crate::ui::parts::{muted, now_ms, trigger_icon, utc_now};
 use crate::ui::task_view::HEADER_HEIGHT;
 
 /// How wide the name's box gets, so the buttons keep their place.
@@ -89,7 +89,7 @@ impl AutomationView {
         let info = model.id().and_then(|id| app.automations().get(id));
         let enabled = info.is_none_or(|info| info.enabled);
         let command = terminal_command(&draft.name, model.id(), app.automations());
-        let line = trigger_line(draft, enabled, &command, Utc::now(), &Local);
+        let line = trigger_line(draft, enabled, &command, utc_now(), &Local);
         let last = info
             .and_then(|info| info.last_run)
             .map(|last| format!("Last Run {}", relative(last, now_ms())));

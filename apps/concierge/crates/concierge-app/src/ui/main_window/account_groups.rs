@@ -39,9 +39,14 @@ impl MainWindow {
                 Some(Selection::NewAutomation(_))
             );
         let empty = group.is_empty() && !naming_here && !new_automation;
+        // A rule above each group keeps the Accounts apart, so the heading
+        // itself can stay quiet.
         v_flex()
             .gap_1()
-            .pt_1()
+            .pt_2()
+            .mt_1()
+            .border_t_1()
+            .border_color(cx.theme().sidebar_border)
             .child(account_heading(
                 account,
                 accounts.name(account),
@@ -80,9 +85,10 @@ impl MainWindow {
     }
 }
 
-/// The heading of an Account's group: its mark and its name, in the
-/// sidebar's ink, a step above the sections under it. The tooltip names the
-/// server it syncs through.
+/// The heading of an Account's group: its mark and its name, an address's
+/// own part in the sidebar's ink and its domain muted, so the part that
+/// tells two Accounts apart stays when it is cut short. The tooltip names
+/// the server it syncs through.
 fn account_heading(
     account: AccountChoice,
     name: String,
@@ -99,7 +105,7 @@ fn account_heading(
         .gap_2()
         .px_2()
         .text_sm()
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().sidebar_foreground)
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .child(
@@ -107,5 +113,19 @@ fn account_heading(
                 .small()
                 .text_color(cx.theme().muted_foreground),
         )
-        .child(div().min_w_0().truncate().child(name))
+        .child(match name.split_once('@') {
+            Some((own, domain)) => h_flex()
+                .min_w_0()
+                .child(div().flex_none().child(own.to_owned()))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("@{domain}")),
+                )
+                .into_any_element(),
+            None => div().min_w_0().truncate().child(name).into_any_element(),
+        })
 }

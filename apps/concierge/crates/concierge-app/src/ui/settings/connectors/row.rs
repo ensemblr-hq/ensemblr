@@ -228,11 +228,12 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A tool on one line, in columns every tool shares: its name in the code
-/// font, its description cut short, and what it says it does to what it
-/// touches at the end.
+/// A tool, in columns every tool shares: its name in the code font, its
+/// description wrapping in its own column, and what it says it does to what
+/// it touches at the end.
 fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
     h_flex()
+        .items_start()
         .gap_3()
         .min_w_0()
         .child(
@@ -247,12 +248,7 @@ fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
                 .as_deref()
                 .map(str::trim)
                 .filter(|description| !description.is_empty())
-                .map(|description| {
-                    note(first_paragraph(description), cx)
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                }),
+                .map(|description| note(first_paragraph(description), cx).flex_1().min_w_0()),
         )
         .child(
             h_flex()

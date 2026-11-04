@@ -88,6 +88,13 @@ fn mark_path(
 /// permission request or Claude's Questions.
 pub(crate) const NEEDS_YOU_EDGE: f32 = 0.55;
 
+/// The time now, as the daemon counts it (`crate::state::now_ms`), for the
+/// schedule lines' "Next Run in…".
+pub(crate) fn utc_now() -> chrono::DateTime<chrono::Utc> {
+    let ms = i64::try_from(now_ms()).unwrap_or(i64::MAX);
+    chrono::DateTime::from_timestamp_millis(ms).unwrap_or_default()
+}
+
 /// How far gpui-component draws a focus ring outside its control: what a
 /// scroll box that clips needs inside its edge to keep the ring whole.
 pub(crate) const RING_ROOM: f32 = 3.;

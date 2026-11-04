@@ -2,7 +2,7 @@
 //! settings of that kind. A schedule says in words what it means and when
 //! its next Run is, as it is typed.
 
-use chrono::{Local, Utc};
+use chrono::Local;
 use concierge_client::AutomationInfo;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
@@ -21,7 +21,7 @@ use super::{AutomationView, copy_button, field, field_error};
 use crate::model::automations::form::{Field, schedule_line};
 use crate::model::automations::{AutomationDraft, TriggerKind, terminal_command};
 use crate::state::automation::{AutomationModel, Pending};
-use crate::ui::parts::{RING_ROOM, brand, brand_text, trigger_icon};
+use crate::ui::parts::{RING_ROOM, brand, brand_text, trigger_icon, utc_now};
 use crate::ui::settings::parts::section;
 
 /// What the secret is drawn as. It is copied, not read off the screen.
@@ -117,7 +117,7 @@ impl AutomationView {
         let invalid = error.is_some();
         // A turned-off Automation's schedule starts nothing until it is on.
         let enabled = saved.is_none_or(|info| info.enabled);
-        let line = schedule_line(&draft.schedule, enabled, Utc::now(), &Local);
+        let line = schedule_line(&draft.schedule, enabled, utc_now(), &Local);
         let theme = cx.theme();
         let below = match (error, line) {
             (Some(error), _) => Some(field_error(error, theme.danger)),
