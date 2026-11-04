@@ -12,7 +12,7 @@ use gpui::assets::IconName as Lucide;
 use gpui::{App, Entity, IntoElement, Styled as _, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_component::{Disableable as _, Icon, IconName};
+use gpui_component::{Disableable as _, Icon};
 
 use crate::model::placement::{Accounts, CHIP_TOOLTIP, offers_account};
 use crate::state::composer::ComposerState;
@@ -26,7 +26,7 @@ type Choose = Rc<dyn Fn(AccountChoice, &mut App)>;
 /// and a drive for This Machine only.
 pub(crate) fn account_icon(choice: AccountChoice) -> Icon {
     match choice {
-        AccountChoice::Account(_) => Icon::new(IconName::Globe),
+        AccountChoice::Account(_) => Icon::new(Lucide::Cloud),
         AccountChoice::ThisMachineOnly => Icon::new(Lucide::HardDrive),
     }
 }

@@ -473,7 +473,7 @@ fn automation_menu(
     let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
     let (move_app, move_name, from) = (target.app.clone(), target.name.clone(), target.account);
     let move_to = PopupMenuItem::new("Move to Account…")
-        .icon(IconName::Globe)
+        .icon(Lucide::Cloud)
         .on_click(move |_, window, cx| {
             let (app, name) = (move_app.clone(), move_name.clone());
             // After the menu has closed, so the dialog takes the focus.

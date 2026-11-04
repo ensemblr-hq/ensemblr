@@ -430,7 +430,7 @@ fn task_menu(
     let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
     let (move_app, move_title, from) = (target.app.clone(), target.title.clone(), target.account);
     let move_to = PopupMenuItem::new("Move to Account…")
-        .icon(IconName::Globe)
+        .icon(Lucide::Cloud)
         .on_click(move |_, window, cx| {
             let (app, title) = (move_app.clone(), move_title.clone());
             // After the menu has closed, so the dialog takes the focus.

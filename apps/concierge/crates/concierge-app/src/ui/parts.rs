@@ -130,13 +130,13 @@ const fn file_glyph(kind: FileKind) -> Lucide {
 }
 
 /// The icon an Automation shows for what starts its Runs.
-pub(crate) const fn trigger_icon(kind: TriggerKind) -> IconName {
+pub(crate) fn trigger_icon(kind: TriggerKind) -> Icon {
     match kind {
-        TriggerKind::Schedule => IconName::Calendar,
-        TriggerKind::WatchedFolder => IconName::FolderOpen,
-        TriggerKind::LocalWebhook => IconName::Globe,
-        TriggerKind::LoginOrWake => IconName::Sun,
-        TriggerKind::TerminalCommand => IconName::SquareTerminal,
+        TriggerKind::Schedule => Icon::new(IconName::Calendar),
+        TriggerKind::WatchedFolder => Icon::new(IconName::FolderOpen),
+        TriggerKind::LocalWebhook => Icon::new(Lucide::Webhook),
+        TriggerKind::LoginOrWake => Icon::new(IconName::Sun),
+        TriggerKind::TerminalCommand => Icon::new(IconName::SquareTerminal),
     }
 }
 

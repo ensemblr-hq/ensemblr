@@ -281,6 +281,10 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/upload.svg"),
     ),
     (
+        "icons/webhook.svg",
+        include_bytes!("../assets/icons/webhook.svg"),
+    ),
+    (
         "icons/wrench.svg",
         include_bytes!("../assets/icons/wrench.svg"),
     ),

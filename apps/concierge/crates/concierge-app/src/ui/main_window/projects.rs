@@ -681,7 +681,7 @@ fn move_item(target: &ProjectTarget, cx: &App) -> Option<PopupMenuItem> {
     let (app, name) = (target.app.clone(), target.name.clone());
     Some(
         PopupMenuItem::new("Move to…")
-            .icon(IconName::Globe)
+            .icon(Lucide::Cloud)
             .on_click(move |_, window, cx| {
                 let (app, name) = (app.clone(), name.clone());
                 // After the menu has closed, so the dialog takes the focus.
