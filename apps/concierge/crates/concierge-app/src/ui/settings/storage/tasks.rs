@@ -74,7 +74,7 @@ pub(super) fn tasks(
 /// Which Tasks show, their Project, and their order.
 fn filters(model: &Entity<StorageModel>, cx: &App) -> impl IntoElement {
     let listing = *model.read(cx).listing();
-    let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
+    let (tint, ink) = (brand(cx).opacity(0.14), brand_text(cx));
     let segmented = |id: &'static str, labels: Vec<&'static str>, chosen: usize| {
         ButtonGroup::new(id)
             .outline()

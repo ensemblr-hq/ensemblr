@@ -39,7 +39,6 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::spinner::Spinner;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex,
 };
@@ -539,7 +538,7 @@ impl MainWindow {
                         Search::Running => h_flex()
                             .justify_center()
                             .p_6()
-                            .child(Spinner::new().small())
+                            .child(ensemblr_ui::status_mark::spinner(14., cx.theme().muted_foreground))
                             .into_any_element(),
                         Search::Found(hits) => self.results(hits, cx).into_any_element(),
                         Search::Failed(error) => div()
@@ -603,7 +602,7 @@ impl MainWindow {
         let highlight = HighlightStyle {
             font_weight: Some(FontWeight::SEMIBOLD),
             color: Some(cx.theme().foreground),
-            background_color: Some(brand().opacity(0.25)),
+            background_color: Some(brand(cx).opacity(0.25)),
             ..HighlightStyle::default()
         };
         let rows: Vec<AnyElement> = hits

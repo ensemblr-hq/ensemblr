@@ -4,11 +4,10 @@ use concierge_core::AutomationId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::spinner::Spinner;
 use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
@@ -55,7 +54,10 @@ impl AutomationView {
                     h_flex()
                         .justify_center()
                         .p_4()
-                        .child(Spinner::new().small())
+                        .child(ensemblr_ui::status_mark::spinner(
+                            14.,
+                            cx.theme().muted_foreground,
+                        ))
                         .into_any_element()
                 }
             }
@@ -104,7 +106,7 @@ impl AutomationView {
             .gap_3()
             .px_2()
             .rounded_md()
-            .child(state_tag(row.state, row.tone))
+            .child(state_tag(row.state, row.tone, cx))
             .child(
                 div()
                     .flex_1()
@@ -136,8 +138,8 @@ impl AutomationView {
 }
 
 /// How a Run is going, as a small tag.
-fn state_tag(state: &'static str, tone: Tone) -> impl IntoElement {
-    let accent = brand();
+fn state_tag(state: &'static str, tone: Tone, cx: &App) -> impl IntoElement {
+    let accent = brand(cx);
     let tag = match tone {
         Tone::Good => Tag::success().outline(),
         Tone::Bad => Tag::danger().outline(),

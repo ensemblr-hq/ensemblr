@@ -13,7 +13,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
-use gpui_component::spinner::Spinner;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -91,7 +90,10 @@ impl MainWindow {
             Action::Restarting => v_flex()
                 .items_center()
                 .gap_3()
-                .child(Spinner::new())
+                .child(ensemblr_ui::status_mark::spinner(
+                    16.,
+                    cx.theme().muted_foreground,
+                ))
                 .child(div().text_center().child(muted(
                     "Found Claude Code. Concierge is restarting its background service to use it…",
                     cx,

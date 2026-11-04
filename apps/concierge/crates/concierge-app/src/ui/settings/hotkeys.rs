@@ -305,8 +305,8 @@ impl HotkeysPane {
             if recording.is_some() {
                 button
                     .outline()
-                    .border_color(brand())
-                    .text_color(brand())
+                    .border_color(brand(cx))
+                    .text_color(brand(cx))
                     .label(RECORDING)
             } else {
                 // No padding on the right, so the caps end where the

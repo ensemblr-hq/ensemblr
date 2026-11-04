@@ -29,7 +29,6 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::message_scroller::MessageScrollerState;
-use gpui_component::spinner::Spinner;
 use gpui_component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
@@ -96,9 +95,6 @@ pub(crate) const HEADER_HEIGHT: f32 = 44.;
 /// The least room the header leaves its title and status before its
 /// buttons start to scroll.
 const TITLE_ROOM: f32 = 120.;
-
-/// The width of the dot that stands for the spinner under reduced motion.
-const WORKING_DOT: f32 = 8.;
 
 /// How often the working row's clock moves on.
 const TICK: Duration = Duration::from_secs(1);
@@ -666,7 +662,7 @@ impl Render for TaskView {
                     .h_full()
                     .child(self.header(info.as_ref(), toggle, dialog_up, cx))
                     .child(div().flex_1().min_h_0().child(if !attached {
-                        centered(Spinner::new().into_any_element()).into_any_element()
+                        centered(ensemblr_ui::status_mark::spinner(16., cx.theme().muted_foreground).into_any_element()).into_any_element()
                     } else if empty {
                         centered(
                             v_flex()
@@ -674,7 +670,7 @@ impl Render for TaskView {
                                 .px_5()
                                 .items_center()
                                 .gap_2()
-                                .child(Icon::new(IconName::Bot).large().text_color(brand()))
+                                .child(Icon::new(IconName::Bot).large().text_color(brand(cx)))
                                 .child(
                                     div()
                                         .text_sm()

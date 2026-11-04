@@ -76,7 +76,7 @@ fn days(
     editable: bool,
     cx: &Context<'_, AutomationView>,
 ) -> impl IntoElement {
-    let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
+    let (tint, ink) = (brand(cx).opacity(0.14), brand_text(cx));
     let model = model.clone();
     ButtonGroup::new("schedule-days")
         .outline()

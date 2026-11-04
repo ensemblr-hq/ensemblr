@@ -399,10 +399,9 @@ fn the_title_bar_shows_a_spinner_while_claude_works_and_nothing_when_idle(cx: &m
 }
 
 #[gpui::test]
-fn the_title_bar_shows_a_still_dot_when_the_desktop_asks_for_reduced_motion(
-    cx: &mut TestAppContext,
-) {
-    assert_eq!(marks(TaskStatus::Working, true, cx), (false, true, false));
+fn the_working_mark_stays_when_the_desktop_asks_for_reduced_motion(cx: &mut TestAppContext) {
+    // GPUI holds its arc still; the mark itself stays.
+    assert_eq!(marks(TaskStatus::Working, true, cx), (true, false, false));
 }
 
 #[gpui::test]

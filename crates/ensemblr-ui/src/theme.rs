@@ -29,7 +29,7 @@ mod palette;
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use gpui::{App, Global, SharedString};
+use gpui::{App, Global, Hsla, SharedString, hsla};
 use gpui_component::highlighter::HighlightThemeStyle;
 use gpui_component::{ActiveTheme as _, Theme, ThemeConfig, ThemeRegistry, ThemeSet};
 use serde_json::Value;
@@ -164,6 +164,8 @@ pub fn init_with(look: Look, cx: &mut App) {
     if let Err(error) = &fonts {
         tracing::warn!(%error, "couldn't load the bundled fonts; using the system's");
     }
+    let applied = cx.try_global::<Applied>().copied().unwrap_or_default();
+    cx.set_global(Applied { look, ..applied });
     match serde_json::from_str::<ThemeSet>(look.themes()) {
         Ok(set) => install(set, look.mono(), fonts.is_ok(), cx),
         Err(error) => tracing::error!(%error, ?look, "couldn't read the themes"),
@@ -186,6 +188,7 @@ fn install(set: ThemeSet, mono: &'static str, fonts: bool, cx: &mut App) {
 /// defaults.
 #[derive(Debug, Clone, Copy, Default)]
 struct Applied {
+    look: Look,
     palette: Palette,
     contrast: Contrast,
 }
@@ -207,7 +210,11 @@ pub fn apply(look: Look, palette: Palette, contrast: Contrast, code: CodeTheme, 
     };
     let light = &Theme::global(cx).light_theme;
     let (font, mono) = (light.font_family.clone(), light.mono_font_family.clone());
-    cx.set_global(Applied { palette, contrast });
+    cx.set_global(Applied {
+        look,
+        palette,
+        contrast,
+    });
     let configs = configs(
         set,
         font.as_ref(),
@@ -219,10 +226,46 @@ pub fn apply(look: Look, palette: Palette, contrast: Contrast, code: CodeTheme, 
 }
 
 /// The status and diff hues of the palette [`apply`] last set, in the
-/// current mode (the design language, §2.3 to §2.5).
+/// current mode (the design language, §2.3 to §2.5). "Needs you" is the
+/// app's accent (ADR 0129).
 #[must_use]
 pub fn hues(cx: &App) -> Hues {
-    palette(cx).hues(cx.theme().is_dark())
+    let hues = palette(cx).hues(cx.theme().is_dark());
+    match look(cx) {
+        Look::Concierge => Hues {
+            needs: accent(cx),
+            ..hues
+        },
+        Look::Ensemblr => hues,
+    }
+}
+
+/// The look [`init_with`] installed; Concierge's before.
+#[must_use]
+pub fn look(cx: &App) -> Look {
+    cx.try_global::<Applied>()
+        .map_or_else(Look::default, |applied| applied.look)
+}
+
+/// The app's one accent, for fills, marks and edges: the primary action,
+/// the selection, the focus ring and "needs you" (ADR 0129). Concierge's is
+/// the amber of its mark; Ensemblr's is its blue.
+#[must_use]
+pub fn accent(cx: &App) -> Hsla {
+    match look(cx) {
+        Look::Concierge => hsla(28. / 360., 0.79, 0.57, 1.),
+        Look::Ensemblr => palette(cx).hues(cx.theme().is_dark()).needs,
+    }
+}
+
+/// [`accent`] for text: a darker cut in light mode, where the fill's would
+/// be too faint to read.
+#[must_use]
+pub fn accent_text(cx: &App) -> Hsla {
+    match (look(cx), cx.theme().is_dark()) {
+        (Look::Concierge, false) => gpui::rgb(0x009a_5218).into(),
+        _ => accent(cx),
+    }
 }
 
 /// The contrast [`apply`] last set; [`Contrast::Normal`] before.
@@ -652,6 +695,18 @@ mod tests {
             }
         }
         misses
+    }
+
+    #[gpui::test]
+    fn the_accent_follows_the_look(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            super::init_with(Look::Concierge, cx);
+            let amber = super::accent(cx);
+            assert_eq!(hues(cx).needs, amber);
+            super::init_with(Look::Ensemblr, cx);
+            assert_ne!(super::accent(cx), amber);
+            assert_eq!(super::accent(cx), hues(cx).needs);
+        });
     }
 
     #[test]

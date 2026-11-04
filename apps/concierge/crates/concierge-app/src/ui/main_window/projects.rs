@@ -341,7 +341,7 @@ impl MainWindow {
         });
         gpui_component::v_flex()
             .child(
-                name_box(&naming.input)
+                name_box(&naming.input, cx)
                     .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_naming(cx))),
             )
             .children(place)
@@ -371,7 +371,7 @@ impl MainWindow {
             .as_ref()
             .filter(|renaming| renaming.project == id)
         {
-            return name_box(&renaming.input)
+            return name_box(&renaming.input, cx)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_project(cx)))
                 .into_any_element();
         }
@@ -536,11 +536,11 @@ impl MainWindow {
 }
 
 /// The box a Project's name is typed in, with the Project's icon.
-fn name_box(input: &Entity<InputState>) -> gpui::Div {
+fn name_box(input: &Entity<InputState>, cx: &App) -> gpui::Div {
     div().py_0p5().child(
         Input::new(input)
             .dense()
-            .prefix(Icon::new(IconName::Folder).small().text_color(brand())),
+            .prefix(Icon::new(IconName::Folder).small().text_color(brand(cx))),
     )
 }
 

@@ -11,7 +11,6 @@ use gpui::{
     ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, div,
     px, relative,
 };
-use gpui_component::spinner::Spinner;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::composer::place_label;
@@ -113,7 +112,7 @@ fn item(
         .hover(|style| style.bg(cx.theme().list_hover))
         // The picked row in the selection's tint, with the accent's edge,
         // as the sidebar's open Task is.
-        .when(selected, |row| row.bg(brand().opacity(0.14)).border_color(brand()))
+        .when(selected, |row| row.bg(brand(cx).opacity(0.14)).border_color(brand(cx)))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();
@@ -214,7 +213,10 @@ fn empty_row(searching: bool, failed: Option<&str>, cx: &App) -> AnyElement {
         .text_color(cx.theme().muted_foreground);
     match (searching, failed) {
         (true, _) => row
-            .child(Spinner::new().xsmall())
+            .child(ensemblr_ui::status_mark::spinner(
+                12.,
+                cx.theme().muted_foreground,
+            ))
             .child("Looking for files…"),
         (false, Some(failed)) => row
             .text_color(cx.theme().danger)

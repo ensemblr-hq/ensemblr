@@ -25,6 +25,7 @@ pub mod question;
 pub mod settings_parts;
 #[cfg(feature = "test-support")]
 pub mod snapshots;
+pub mod status_mark;
 pub mod theme;
 pub mod title_bar;
 pub mod window_frame;

@@ -60,7 +60,7 @@ pub(super) fn permission_card(
     let toggle = details_toggle(&prompt.request, details);
     // Its edge in the accent: the Task needs the user here.
     attention_card(cx)
-        .border_color(brand().opacity(NEEDS_YOU_EDGE))
+        .border_color(brand(cx).opacity(NEEDS_YOU_EDGE))
         .debug_selector(move || format!("permission-{request}"))
         .child(
             h_flex().gap_2().child(

@@ -14,7 +14,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::progress::Progress;
-use gpui_component::spinner::Spinner;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -152,13 +151,19 @@ pub(super) fn status(
         }
         Phase::Starting => line
             .text_color(cx.theme().muted_foreground)
-            .child(Spinner::new().xsmall())
+            .child(ensemblr_ui::status_mark::spinner(
+                12.,
+                cx.theme().muted_foreground,
+            ))
             .child("Starting the microphone…")
             .into_any_element(),
         Phase::Recording(recording) => listening(line, recording.level(), recording.elapsed(), cx),
         Phase::Transcribing => line
             .text_color(cx.theme().muted_foreground)
-            .child(Spinner::new().xsmall())
+            .child(ensemblr_ui::status_mark::spinner(
+                12.,
+                cx.theme().muted_foreground,
+            ))
             .child(TRANSCRIBING)
             .into_any_element(),
         Phase::Failed {

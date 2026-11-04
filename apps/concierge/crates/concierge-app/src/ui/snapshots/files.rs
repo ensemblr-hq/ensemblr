@@ -69,6 +69,7 @@ fn render(scene: Scene, picture: &Path, mode: ThemeMode, path: &Path) {
                         &["/home/me/Downloads/Bank statements".into()],
                     ),
                     &app,
+                    cx,
                 ),
             });
             let view = cx.new(|_| Menu { menu });

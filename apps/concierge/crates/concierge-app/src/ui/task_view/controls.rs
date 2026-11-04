@@ -1,36 +1,47 @@
 //! What the Task's header and footer hold besides its title: the status mark and the Machine at work.
 
-use crate::state::motion;
-use crate::ui::parts::{brand, brand_text};
+use crate::ui::parts::brand_text;
 use concierge_client::TaskStatus;
+use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use gpui::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
 };
-use gpui_component::spinner::Spinner;
 use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
 
-use super::{SHOWN_TOOL_TEXT, WORKING_DOT};
+use super::SHOWN_TOOL_TEXT;
 
 /// What the title bar says about the Task after its name. Idle says
 /// nothing and Working is a small orange spinner, a still dot when the
 /// desktop asks for reduced motion.
 pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
-    let accent = brand();
-    let needs = |text: &'static str| {
-        Tag::custom(accent.opacity(0.14), brand_text(cx), accent.opacity(0.4)).child(text)
+    // The shared mark, then what it means in words, in its colour.
+    let said = |shape, tone, text: &'static str, color| {
+        h_flex()
+            .flex_none()
+            .gap_1p5()
+            .child(marks::mark(shape, tone, cx))
+            .child(div().text_small().text_color(color).child(text))
+            .into_any_element()
     };
-    let tag = match status {
+    Some(match status {
         TaskStatus::Idle => return None,
-        TaskStatus::Working => return Some(working_mark(motion::reduced(cx))),
-        TaskStatus::AwaitingApproval => needs("Needs you"),
-        TaskStatus::AwaitingAnswer => needs("Needs your answer"),
-        TaskStatus::Failed { .. } => Tag::danger().outline().child("Failed"),
-        TaskStatus::Elsewhere { machine, by } => {
-            return Some(elsewhere_mark(machine, by.as_deref(), cx));
+        TaskStatus::Working => working_mark(cx),
+        TaskStatus::AwaitingApproval => {
+            said(Shape::Diamond, Tone::Needs, "Needs you", brand_text(cx))
         }
-    };
-    Some(tag.xsmall().rounded_full().into_any_element())
+        TaskStatus::AwaitingAnswer => said(
+            Shape::Diamond,
+            Tone::Needs,
+            "Needs your answer",
+            brand_text(cx),
+        ),
+        TaskStatus::Failed { .. } => {
+            said(Shape::Triangle, Tone::Failed, "Failed", cx.theme().danger)
+        }
+        TaskStatus::Elsewhere { machine, by } => elsewhere_mark(machine, by.as_deref(), cx),
+    })
 }
 
 /// Another Machine is at work on the Task: a quiet spinner, not the brand's
@@ -42,7 +53,7 @@ pub(super) fn elsewhere_mark(machine: &str, by: Option<&str>, cx: &App) -> AnyEl
         .debug_selector(|| "elsewhere-mark".to_owned())
         .flex_none()
         .gap_1p5()
-        .child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
+        .child(marks::mark(Shape::Working, Tone::Idle, cx))
         .child(
             Tag::secondary()
                 .outline()
@@ -62,20 +73,15 @@ pub(crate) fn elsewhere_label(machine: &str, by: Option<&str>) -> String {
     }
 }
 
-/// Claude is at work: the brand's orange spinner, or a dot that holds still.
-pub(super) fn working_mark(reduced_motion: bool) -> AnyElement {
-    let mark = div().id("working-mark").flex_none();
-    if reduced_motion {
-        mark.size(px(WORKING_DOT))
-            .rounded_full()
-            .bg(brand())
-            .debug_selector(|| "working-dot".to_owned())
-            .into_any_element()
-    } else {
-        mark.child(Spinner::new().xsmall().color(brand()))
-            .debug_selector(|| "working-spinner".to_owned())
-            .into_any_element()
-    }
+/// The agent is at work: the working mark, whose arc GPUI holds still when
+/// the desktop asks for reduced motion.
+pub(super) fn working_mark(cx: &App) -> AnyElement {
+    div()
+        .id("working-mark")
+        .flex_none()
+        .child(marks::mark(Shape::Working, Tone::Ink, cx))
+        .debug_selector(|| "working-spinner".to_owned())
+        .into_any_element()
 }
 
 /// `text`, cut at [`SHOWN_TOOL_TEXT`] characters with a note saying so.

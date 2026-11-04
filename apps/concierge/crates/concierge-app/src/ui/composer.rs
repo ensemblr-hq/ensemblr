@@ -447,7 +447,10 @@ impl Composer {
             .shadow_sm()
             .p_1p5()
             .gap_1()
-            .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(brand()))
+            .drag_over::<ExternalPaths>({
+                let accent = brand(cx);
+                move |style, _, _, _| style.border_color(accent)
+            })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
                 this.state

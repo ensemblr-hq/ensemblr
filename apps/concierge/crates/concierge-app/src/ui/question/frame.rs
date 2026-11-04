@@ -156,7 +156,7 @@ fn step(
                 .h(px(STEP_MARK))
                 .w_full()
                 .rounded_full()
-                .when(active, |mark| mark.bg(brand())),
+                .when(active, |mark| mark.bg(brand(cx))),
         )
         .tooltip(|window, cx| {
             Tooltip::new("← → or Tab move between the questions").build(window, cx)

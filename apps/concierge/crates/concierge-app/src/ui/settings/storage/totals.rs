@@ -38,7 +38,7 @@ const LEGEND_ENTRY_WIDTH: f32 = 220.;
 /// database in grey as the part no one cleans up.
 fn colors(cx: &App) -> [Hsla; 8] {
     [
-        brand(),
+        brand(cx),
         hsla(44. / 360., 0.78, 0.55, 1.),
         cx.theme().info,
         hsla(162. / 360., 0.48, 0.42, 1.),

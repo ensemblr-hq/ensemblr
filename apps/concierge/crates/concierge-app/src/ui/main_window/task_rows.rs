@@ -447,7 +447,7 @@ fn task_menu(
             });
         });
     let menu = menu.item(rename).item(pin).separator();
-    places_items(menu, target)
+    places_items(menu, target, cx)
         .separator()
         .submenu_with_icon(
             Some(Icon::new(Lucide::FolderInput)),
@@ -463,7 +463,7 @@ fn task_menu(
 
 /// The items that open the Task's Scratch, and its Project's directory when
 /// it is in a Project, in the file manager.
-fn places_items(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
+fn places_items(mut menu: PopupMenu, target: &MenuTarget, cx: &App) -> PopupMenu {
     let task = target.task;
     let places = [
         Some((TaskPlace::Scratch, OPEN_SCRATCH)),
@@ -473,12 +473,14 @@ fn places_items(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
     ];
     for (place, label) in places.into_iter().flatten() {
         let app = target.app.clone();
-        menu = menu.item(PopupMenuItem::new(label).icon(place_icon(&place)).on_click(
-            move |_, window, cx| {
-                let place = place.clone();
-                app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
-            },
-        ));
+        menu = menu.item(
+            PopupMenuItem::new(label)
+                .icon(place_icon(&place, cx))
+                .on_click(move |_, window, cx| {
+                    let place = place.clone();
+                    app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
+                }),
+        );
     }
     menu
 }

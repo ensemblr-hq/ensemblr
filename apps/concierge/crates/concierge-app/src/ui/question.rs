@@ -362,7 +362,7 @@ impl Render for QuestionCard {
                 let most = window.viewport_size().height - px(WINDOW_ROOM);
                 // Its edge in the accent: the Task needs the user here.
                 (
-                    attention_card(cx).border_color(brand().opacity(NEEDS_YOU_EDGE)),
+                    attention_card(cx).border_color(brand(cx).opacity(NEEDS_YOU_EDGE)),
                     Some(most.max(px(LEAST_HEIGHT))),
                 )
             }

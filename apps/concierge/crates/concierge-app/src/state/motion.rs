@@ -1,9 +1,10 @@
 //! Whether the system asks for reduced motion, kept current while the app
 //! runs: from the settings portal on Linux, from the Accessibility setting
-//! on macOS. Views ask [`reduced`]; where nothing started the watcher, or
-//! the system says nothing, motion stays on.
+//! on macOS, and handed to GPUI, which holds every animation still while
+//! the system asks. Where nothing started the watcher, or the system says
+//! nothing, motion stays on.
 
-use gpui::{App, Global};
+use gpui::App;
 
 use crate::runtime::Io;
 
@@ -16,18 +17,6 @@ mod macos;
 use linux as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;
-
-/// The system's current answer.
-#[derive(Debug, Clone, Copy)]
-struct ReducedMotion(bool);
-
-impl Global for ReducedMotion {}
-
-/// Whether the system asks for less motion.
-pub(crate) fn reduced(cx: &App) -> bool {
-    cx.try_global::<ReducedMotion>()
-        .is_some_and(|motion| motion.0)
-}
 
 /// Starts following the system's setting.
 pub(crate) fn start(io: &Io, cx: &mut App) {
@@ -49,11 +38,9 @@ pub(crate) fn set_for_test(reduced: bool, cx: &mut App) {
     apply(reduced, cx);
 }
 
-/// Takes the system's answer: the views read it through [`reduced`], and
-/// GPUI's own animations, gpui-component's spinners among them, stop only
-/// when GPUI hears it too.
+/// Takes the system's answer: GPUI holds every animation still while it
+/// asks for reduced motion, the shared marks' arcs and spinners among them.
 fn apply(reduced: bool, cx: &mut App) {
-    cx.set_global(ReducedMotion(reduced));
     cx.set_reduce_motion(reduced);
 }
 
@@ -61,15 +48,15 @@ fn apply(reduced: bool, cx: &mut App) {
 mod tests {
     use gpui::TestAppContext;
 
-    use super::{apply, reduced};
+    use super::apply;
 
     #[gpui::test]
     fn the_systems_answer_reaches_gpuis_animations_too(cx: &mut TestAppContext) {
         cx.update(|cx| {
             apply(true, cx);
-            assert!(reduced(cx) && cx.reduce_motion());
+            assert!(cx.reduce_motion());
             apply(false, cx);
-            assert!(!reduced(cx) && !cx.reduce_motion());
+            assert!(!cx.reduce_motion());
         });
     }
 }

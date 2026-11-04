@@ -19,18 +19,14 @@ use crate::model::automations::TriggerKind;
 use crate::model::files::FileKind;
 
 /// Concierge's accent: the warm orange of the mark's amber disc.
-pub(crate) fn brand() -> Hsla {
-    hsla(28. / 360., 0.79, 0.57, 1.)
+pub(crate) fn brand(cx: &App) -> Hsla {
+    ensemblr_ui::theme::accent(cx)
 }
 
 /// The brand's orange for text: [`brand`] in dark mode, and a darker burnt
 /// orange in light mode, where the bright one is too faint to read.
 pub(crate) fn brand_text(cx: &App) -> Hsla {
-    if cx.theme().is_dark() {
-        brand()
-    } else {
-        gpui::rgb(0x009a_5218).into()
-    }
+    ensemblr_ui::theme::accent_text(cx)
 }
 
 /// The light where the mark's discs overlap.
@@ -47,7 +43,7 @@ pub(crate) fn brand_mark(size: Pixels) -> impl IntoElement {
             let neutral = cx.theme().foreground.opacity(0.7);
             for (outline, color) in [
                 (mark::FIRST_ALONE, neutral),
-                (mark::SECOND_ALONE, brand()),
+                (mark::SECOND_ALONE, brand(cx)),
                 (mark::LENS, brand_glow()),
             ] {
                 match mark_path(outline, bounds) {

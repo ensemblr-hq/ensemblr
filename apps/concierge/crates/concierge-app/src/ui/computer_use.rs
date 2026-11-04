@@ -238,7 +238,7 @@ impl Render for ConsentPrompt {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(Icon::new(IconName::Eye).text_color(brand()))
+                    .child(Icon::new(IconName::Eye).text_color(brand(cx)))
                     .child(
                         div()
                             .text_base()
@@ -332,10 +332,10 @@ impl Render for ComputerUseOverlay {
             .items_center()
             .rounded_xl()
             .border_2()
-            .border_color(brand())
+            .border_color(brand(cx))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(div().size(px(10.)).flex_none().rounded_full().bg(brand()))
+            .child(div().size(px(10.)).flex_none().rounded_full().bg(brand(cx)))
             .child(
                 v_flex()
                     .flex_1()

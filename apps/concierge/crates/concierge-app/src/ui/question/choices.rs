@@ -255,15 +255,15 @@ fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Statefu
         // where the keyboard is, so the two never read as one.
         .map(|row| {
             let edge = if choice.lit() {
-                brand()
+                brand(cx)
             } else if choice.picked {
-                brand().opacity(0.25)
+                brand(cx).opacity(0.25)
             } else {
                 gpui::transparent_black()
             };
             let row = row.border_color(edge);
             if choice.picked {
-                row.bg(brand().opacity(0.08))
+                row.bg(brand(cx).opacity(0.08))
             } else {
                 row.hover(move |style| style.bg(hover))
             }
@@ -363,9 +363,9 @@ fn other_row(
 fn cell(choice: Choice, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let edge = if choice.picked {
-        brand()
+        brand(cx)
     } else if choice.lit() {
-        brand().opacity(0.7)
+        brand(cx).opacity(0.7)
     } else {
         theme.input
     };
@@ -392,7 +392,7 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
                     .border_1()
                     .border_color(edge)
                     .bg(theme.background)
-                    .when(choice.picked, |frame| frame.bg(brand()).child(check())),
+                    .when(choice.picked, |frame| frame.bg(brand(cx)).child(check())),
             )
             .into_any_element();
     }
@@ -402,7 +402,7 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
         .border_color(edge)
         .map(|frame| {
             if choice.picked {
-                frame.bg(brand()).child(check())
+                frame.bg(brand(cx)).child(check())
             } else {
                 frame
                     .font_family(theme.mono_font_family.clone())

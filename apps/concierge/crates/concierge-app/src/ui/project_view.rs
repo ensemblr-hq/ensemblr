@@ -24,7 +24,6 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::spinner::Spinner;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
@@ -332,11 +331,14 @@ impl Render for ProjectView {
 }
 
 /// What a list shows while its first read is on its way.
-fn loading() -> AnyElement {
+fn loading(cx: &App) -> AnyElement {
     h_flex()
         .justify_center()
         .p_4()
-        .child(Spinner::new().small())
+        .child(ensemblr_ui::status_mark::spinner(
+            14.,
+            cx.theme().muted_foreground,
+        ))
         .into_any_element()
 }
 

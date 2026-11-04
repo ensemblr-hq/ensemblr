@@ -19,7 +19,6 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Paste, Position, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -493,7 +492,7 @@ impl QuickPanel {
                     h_flex()
                         .gap_2()
                         .when(thinking || answer.streaming, |row| {
-                            row.child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
+                            row.child(ensemblr_ui::status_mark::spinner(12., cx.theme().muted_foreground))
                         })
                         .children(said.map(|said| muted(said, cx))),
                 )
@@ -649,7 +648,10 @@ impl Render for QuickPanel {
             ))
             .text_color(cx.theme().foreground)
             .tab_stops()
-            .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(brand()))
+            .drag_over::<ExternalPaths>({
+                let accent = brand(cx);
+                move |style, _, _, _| style.border_color(accent)
+            })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
                 this.state

@@ -95,7 +95,7 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
         DropdownButton::new("task-places")
             .ghost()
             .button(button)
-            .dropdown_menu(move |menu, _, _| places_menu(menu, task, &places, &app))
+            .dropdown_menu(move |menu, _, cx| places_menu(menu, task, &places, &app, cx))
             .into_any_element()
     };
     h_flex()
@@ -119,6 +119,7 @@ pub(crate) fn places_menu(
     task: TaskId,
     places: &[TaskPlace],
     app: &Entity<AppState>,
+    cx: &App,
 ) -> PopupMenu {
     let (own, folders): (Vec<&TaskPlace>, Vec<&TaskPlace>) = places
         .iter()
@@ -126,7 +127,7 @@ pub(crate) fn places_menu(
     let item = |place: &TaskPlace| {
         let (app, place) = (app.clone(), place.clone());
         PopupMenuItem::new(place.label())
-            .icon(place_icon(&place))
+            .icon(place_icon(&place, cx))
             .on_click(move |_, window, cx| {
                 let place = place.clone();
                 app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
@@ -145,10 +146,10 @@ pub(crate) fn places_menu(
 
 /// A place's icon. The Project's directory has the Project's own, as the
 /// sidebar draws it, so it doesn't pass for the Scratch.
-pub(crate) fn place_icon(place: &TaskPlace) -> Icon {
+pub(crate) fn place_icon(place: &TaskPlace, cx: &App) -> Icon {
     match place {
         TaskPlace::Scratch => Icon::new(IconName::FolderOpen),
-        TaskPlace::ProjectDirectory => Icon::new(IconName::Folder).text_color(brand()),
+        TaskPlace::ProjectDirectory => Icon::new(IconName::Folder).text_color(brand(cx)),
         TaskPlace::Folder(_) => Icon::new(IconName::Folder),
     }
 }

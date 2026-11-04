@@ -37,7 +37,7 @@ fn is_instructions_copy(copy: &Path) -> bool {
 impl ProjectView {
     pub(super) fn instructions_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let preview = match self.model.read(cx).instructions() {
-            Read::Loading => loading(),
+            Read::Loading => loading(cx),
             Read::Failed(_) => failed(
                 "retry-project-instructions",
                 "the Instructions",
@@ -88,7 +88,7 @@ impl ProjectView {
 
     pub(super) fn memory_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let body = match self.model.read(cx).memory() {
-            Read::Loading => loading(),
+            Read::Loading => loading(cx),
             Read::Failed(_) => failed("retry-project-memory", "the Memory", &self.model, cx),
             Read::Loaded(memory) if memory.files.is_empty() => {
                 muted(MEMORY_EMPTY, cx).into_any_element()

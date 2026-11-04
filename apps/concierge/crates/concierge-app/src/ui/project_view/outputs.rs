@@ -27,7 +27,7 @@ const TASK_WIDTH: f32 = 200.;
 impl ProjectView {
     pub(super) fn outputs_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let body = match self.model.read(cx).outputs() {
-            Read::Loading => loading(),
+            Read::Loading => loading(cx),
             Read::Failed(_) => failed("retry-project-outputs", "the Outputs", &self.model, cx),
             Read::Loaded(outputs) if outputs.is_empty() => muted(
                 "No Outputs yet. The files this Project's Tasks make or change show up here.",

@@ -119,7 +119,7 @@ pub(crate) fn switch(
     on_pick: impl Fn(usize, &mut App) + 'static,
     cx: &App,
 ) -> ButtonGroup {
-    let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
+    let (tint, ink) = (brand(cx).opacity(0.14), brand_text(cx));
     ButtonGroup::new(id.clone())
         .outline()
         .disabled(disabled)

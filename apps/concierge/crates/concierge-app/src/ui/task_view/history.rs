@@ -11,6 +11,7 @@ use std::time::Duration;
 use concierge_client::NoticeRemedy;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Entity, FontWeight, InteractiveElement as _,
@@ -18,7 +19,6 @@ use gpui::{
     relative,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -31,7 +31,7 @@ use crate::state::task::{Refused, TaskModel};
 use crate::ui::file_menu::{FileTarget, MenuHost, with_menu};
 use crate::ui::keyboard::Reach as _;
 use crate::ui::markdown;
-use crate::ui::parts::{brand, heading, no_text_selection, tool_icon};
+use crate::ui::parts::{heading, no_text_selection, tool_icon};
 use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::menu::message_row;
@@ -173,6 +173,9 @@ fn outputs_row(
         cx,
     )
 }
+
+/// A spinner beside the history's muted words, in px.
+const SPINNER: f32 = 14.;
 
 /// The space above a user's message, which opens a turn.
 const TURN_GAP: f32 = 32.;
@@ -340,12 +343,9 @@ fn working_row(view: &Entity<TaskView>, cx: &App) -> AnyElement {
     let began = turn_began(model.timeline()).filter(|_| live);
     let waiting = activity == Activity::Waiting;
     let marker = if waiting {
-        Icon::new(IconName::Bell)
-            .small()
-            .text_color(brand())
-            .into_any_element()
+        marks::mark(Shape::Diamond, Tone::Needs, cx).into_any_element()
     } else {
-        Spinner::new().small().color(brand()).into_any_element()
+        marks::spinner(SPINNER, cx.theme().muted_foreground).into_any_element()
     };
     let label = div()
         .font_weight(FontWeight::MEDIUM)
@@ -386,7 +386,7 @@ fn elsewhere_row(machine: &str, by: Option<&str>, cx: &App) -> AnyElement {
         .px_2p5()
         .gap_2()
         .text_sm()
-        .child(Spinner::new().small().color(cx.theme().muted_foreground))
+        .child(marks::spinner(SPINNER, cx.theme().muted_foreground))
         .child(
             div()
                 .font_weight(FontWeight::MEDIUM)
@@ -517,21 +517,13 @@ fn tool_row(
 
 /// How a tool call or a Subagent ended, or a spinner while it runs.
 pub(super) fn state_mark(state: SubagentState, cx: &App) -> AnyElement {
-    match state {
-        SubagentState::Running => Spinner::new().xsmall().into_any_element(),
-        SubagentState::Stopped => Icon::new(IconName::Ban)
-            .small()
-            .text_color(cx.theme().muted_foreground)
-            .into_any_element(),
-        SubagentState::Failed => Icon::new(IconName::CircleX)
-            .small()
-            .text_color(cx.theme().danger)
-            .into_any_element(),
-        SubagentState::Done => Icon::new(IconName::Check)
-            .small()
-            .text_color(cx.theme().success)
-            .into_any_element(),
-    }
+    let (shape, tone) = match state {
+        SubagentState::Running => (Shape::Working, Tone::Ink),
+        SubagentState::Stopped => (Shape::Ring, Tone::Idle),
+        SubagentState::Failed => (Shape::Triangle, Tone::Failed),
+        SubagentState::Done => (Shape::Check, Tone::Finished),
+    };
+    marks::mark(shape, tone, cx).into_any_element()
 }
 
 /// A tool call that hasn't run because it waits for the user to allow it:

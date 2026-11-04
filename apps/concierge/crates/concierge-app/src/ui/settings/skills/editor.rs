@@ -9,8 +9,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
-use gpui_component::spinner::Spinner;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use crate::model::skills::editor_title;
 use crate::state::skills::{Editing, Phase, SkillsModel};
@@ -87,7 +86,10 @@ pub(super) fn editor_card(
         h_flex()
             .h(px(EDITOR_HEIGHT))
             .justify_center()
-            .child(Spinner::new().small())
+            .child(ensemblr_ui::status_mark::spinner(
+                14.,
+                cx.theme().muted_foreground,
+            ))
             .into_any_element()
     } else {
         div()

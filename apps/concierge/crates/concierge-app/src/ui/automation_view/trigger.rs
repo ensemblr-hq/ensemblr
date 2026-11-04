@@ -50,7 +50,7 @@ impl AutomationView {
         let model = self.model.clone();
         // The chosen kind is tinted with the app's orange: the group's own
         // selected style is too faint to find, in dark above all.
-        let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
+        let (tint, ink) = (brand(cx).opacity(0.14), brand_text(cx));
         let kinds = ButtonGroup::new("trigger-kinds")
             .outline()
             .disabled(!editable)

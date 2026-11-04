@@ -132,7 +132,7 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
 /// brand's orange once the window is mostly full.
 fn meter_color(usage: ContextWindowUsage, cx: &App) -> Hsla {
     if is_mostly_full(usage) {
-        brand()
+        brand(cx)
     } else {
         cx.theme().muted_foreground
     }

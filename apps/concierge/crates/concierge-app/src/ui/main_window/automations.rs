@@ -576,7 +576,7 @@ fn new_row(cx: &Context<'_, MainWindow>) -> AnyElement {
         .text_color(cx.theme().sidebar_accent_foreground)
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
-        .child(Icon::new(IconName::Plus).small().text_color(brand()))
+        .child(Icon::new(IconName::Plus).small().text_color(brand(cx)))
         .child("New Automation")
         .into_any_element()
 }
