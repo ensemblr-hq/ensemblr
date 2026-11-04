@@ -228,18 +228,20 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A tool on one line: its name in the code font, what it says it does to
-/// what it touches, and its description, cut short, beside them.
+/// A tool on one line, in columns every tool shares: its name in the code
+/// font, its description cut short, and what it says it does to what it
+/// touches at the end.
 fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
     h_flex()
-        .gap_1p5()
+        .gap_3()
         .min_w_0()
         .child(
             code(tool.name.clone(), cx)
+                .w(px(TOOL_NAME_WIDTH))
                 .flex_none()
+                .truncate()
                 .text_color(cx.theme().foreground),
         )
-        .children(tool_hints(tool).into_iter().map(|hint| hint_chip(hint, cx)))
         .children(
             tool.description
                 .as_deref()
@@ -252,8 +254,19 @@ fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
                         .truncate()
                 }),
         )
+        .child(
+            h_flex()
+                .flex_none()
+                .ml_auto()
+                .gap_1()
+                .children(tool_hints(tool).into_iter().map(|hint| hint_chip(hint, cx))),
+        )
         .into_any_element()
 }
+
+/// The width of a tool's name column: an MCP tool's name of about 28
+/// characters in the code font, longer ones cut short.
+const TOOL_NAME_WIDTH: f32 = 236.;
 
 /// The first paragraph of a tool's description: some run to pages.
 fn first_paragraph(text: &str) -> String {

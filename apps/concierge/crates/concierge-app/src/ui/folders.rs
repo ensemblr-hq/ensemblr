@@ -3,6 +3,7 @@
 //! Scratch in the file manager, with a menu of every place the Task reaches
 //! beside it.
 
+use gpui::prelude::FluentBuilder as _;
 use std::path::Path;
 
 use concierge_client::{FolderPlace, FolderTarget, ProjectInfo, TaskInfo};
@@ -35,14 +36,20 @@ const CHIP_HEIGHT: f32 = 24.;
 const RULE_HEIGHT: f32 = 16.;
 
 /// The button in the Task header that attaches a Folder, read and write or
-/// read only as its menu picks.
-pub(crate) fn attach_button(model: &Entity<TaskModel>, cx: &App) -> impl IntoElement {
+/// read only as its menu picks; `labelled` where the header has room for
+/// its words, so it reads apart from the Scratch's folder beside it.
+pub(crate) fn attach_button(
+    model: &Entity<TaskModel>,
+    labelled: bool,
+    cx: &App,
+) -> impl IntoElement {
     let held_back = model.read(cx).held_back(cx);
     let model = model.clone();
     let button = Button::new("attach-folder")
         .small()
         .ghost()
         .icon(Lucide::FolderPlus)
+        .when(labelled, |button| button.label("Add Folder"))
         .tooltip(if held_back {
             HELD_BACK
         } else {

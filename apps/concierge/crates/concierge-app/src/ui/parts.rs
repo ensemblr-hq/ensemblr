@@ -84,6 +84,10 @@ fn mark_path(
     path.build()
 }
 
+/// How strong a card's accent edge is while it asks the user something: a
+/// permission request or Claude's Questions.
+pub(crate) const NEEDS_YOU_EDGE: f32 = 0.55;
+
 /// How far gpui-component draws a focus ring outside its control: what a
 /// scroll box that clips needs inside its edge to keep the ring whole.
 pub(crate) const RING_ROOM: f32 = 3.;

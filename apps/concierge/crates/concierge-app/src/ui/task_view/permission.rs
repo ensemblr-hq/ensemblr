@@ -22,7 +22,7 @@ use super::shortened;
 use crate::model::grants::HELD_BACK;
 use crate::model::permission::{ALLOW_FOR_TASK, PermissionLine, PromptWhy};
 use crate::state::task::TaskModel;
-use crate::ui::parts::{attention_card, tool_icon};
+use crate::ui::parts::{NEEDS_YOU_EDGE, attention_card, brand, tool_icon};
 use crate::ui::task_view::TaskView;
 
 /// Whether a permission request's raw input shows, and the view that
@@ -55,7 +55,9 @@ pub(super) fn permission_card(
         None => (asked, None),
     };
     let lasting = prompt.why == AskReason::PermanentDelete;
+    // Its edge in the accent: the Task needs the user here.
     attention_card(cx)
+        .border_color(brand().opacity(NEEDS_YOU_EDGE))
         .debug_selector(move || format!("permission-{request}"))
         .child(
             h_flex().gap_2().child(

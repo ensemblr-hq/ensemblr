@@ -120,7 +120,7 @@ impl TaskView {
                             .px(px(RING_ROOM))
                             .gap_1()
                             .children(info.map(|info| places_button(&self.model, info, cx)))
-                            .child(attach_button(&self.model, cx))
+                            .child(attach_button(&self.model, !self.fold.folded, cx))
                             .children(info.map(|info| {
                                 reach_picker(
                                     &self.model,
@@ -138,7 +138,13 @@ impl TaskView {
                             )
                             .children(info.map(|_| self.publish_button(dialog_up, cx)))
                             .children(
-                                outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)),
+                                outputs.map(|outputs| {
+                                    outputs_toggle(
+                                        cx.entity().downgrade(),
+                                        outputs,
+                                        !self.fold.folded,
+                                    )
+                                }),
                             ),
                     ),
             )

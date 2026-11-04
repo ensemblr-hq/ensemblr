@@ -27,7 +27,7 @@ use gpui_component::v_flex;
 use crate::model::harness::note_placeholder;
 use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
-use crate::ui::parts::attention_card;
+use crate::ui::parts::{NEEDS_YOU_EDGE, attention_card, brand};
 
 mod choices;
 mod footer;
@@ -359,7 +359,11 @@ impl Render for QuestionCard {
         let (frame, most) = match self.placement {
             Placement::MainWindow => {
                 let most = window.viewport_size().height - px(WINDOW_ROOM);
-                (attention_card(cx), Some(most.max(px(LEAST_HEIGHT))))
+                // Its edge in the accent: the Task needs the user here.
+                (
+                    attention_card(cx).border_color(brand().opacity(NEEDS_YOU_EDGE)),
+                    Some(most.max(px(LEAST_HEIGHT))),
+                )
             }
             // The panel is the card's surface already: a frame of its own
             // would nest one box in another. The panel scrolls the card
