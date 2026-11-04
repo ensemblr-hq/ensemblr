@@ -307,8 +307,8 @@ fn not_sent(
         .gap_1p5()
         .child(
             Button::new(("resend", id))
-                .ghost()
-                .xsmall()
+                .outline()
+                .small()
                 .label("Retry")
                 .disabled(sending)
                 .on_click(move |_, _, cx| {
@@ -319,7 +319,7 @@ fn not_sent(
             row.child(
                 Button::new(("resend-without-unmapped", id))
                     .ghost()
-                    .xsmall()
+                    .small()
                     .label("Send without it")
                     .tooltip(wont_reach_unmapped(harness))
                     .disabled(sending)
@@ -331,19 +331,28 @@ fn not_sent(
         .child(
             Button::new(("take-back", id))
                 .ghost()
-                .xsmall()
+                .small()
                 .label("Edit")
                 .tooltip("Put it back in the message box")
                 .on_click(move |_, _, cx| {
                     model.update(cx, |model, cx| model.take_back(id, cx));
                 }),
         );
+    // A surface of its own, so getting the message out again reads as the
+    // next thing to do.
     h_flex()
         .debug_selector(move || format!("not-sent-{id}"))
         .max_w(px(READING_WIDTH * 0.8))
         .flex_wrap()
         .items_center()
-        .gap_x_1p5()
+        .gap_x_2()
+        .gap_y_1p5()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().danger.opacity(0.3))
+        .bg(cx.theme().danger.opacity(0.06))
         .text_sm()
         .child(
             Icon::new(IconName::CircleAlert)
@@ -357,7 +366,7 @@ fn not_sent(
             div()
                 .flex_grow_1()
                 .min_w(px(NOT_SENT_REASON_MIN_WIDTH))
-                .text_color(cx.theme().danger)
+                .text_color(cx.theme().foreground)
                 .child(format!("Not sent: {reason}")),
         )
         .child(buttons)

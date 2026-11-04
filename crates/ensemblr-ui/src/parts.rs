@@ -37,7 +37,9 @@ pub fn attention_card(cx: &App) -> gpui::Div {
         .rounded_xl()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().background)
+        // The raised surface: a step above the page in dark, where the
+        // shadow doesn't show.
+        .bg(cx.theme().popover)
         .shadow_sm()
 }
 

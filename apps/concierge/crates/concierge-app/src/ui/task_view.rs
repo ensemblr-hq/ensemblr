@@ -124,6 +124,9 @@ struct OutputsFold {
     /// Whether the window was too narrow for the panel when last drawn, so
     /// it folded away.
     folded: bool,
+    /// Whether the Task had a single Output when last drawn: the history's
+    /// card shows it already, so the panel starts closed.
+    single: bool,
     /// Whether the user opened the folded panel anyway.
     opened: bool,
 }
@@ -455,7 +458,7 @@ impl TaskView {
     pub(crate) fn toggle_outputs(&mut self, cx: &mut Context<'_, Self>) {
         // A panel the window folded away opens and closes for this view
         // only; the saved layout is for windows it fits.
-        if self.fold.folded {
+        if self.fold.folded || self.fold.single {
             self.fold.opened = !self.fold.opened;
             cx.notify();
         } else {
@@ -641,12 +644,14 @@ impl Render for TaskView {
             0.
         };
         let folded = !outputs_fit(f32::from(window.viewport_size().width), sidebar);
-        let outputs_hidden = if folded {
+        let single = self.outputs.outputs.len() == 1;
+        let outputs_hidden = if folded || single {
             !self.fold.opened
         } else {
             layout.outputs_hidden(model.id())
         };
         self.fold.folded = folded;
+        self.fold.single = single;
         let toggle = (!self.outputs.is_empty()).then_some(Outputs {
             count: self.outputs.outputs.len(),
             hidden: outputs_hidden,

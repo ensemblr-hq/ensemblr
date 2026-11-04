@@ -442,7 +442,8 @@ impl Composer {
             .rounded_xl()
             .border_1()
             .border_color(cx.theme().input)
-            .bg(cx.theme().background)
+            // The raised surface, as the cards that ask above it.
+            .bg(cx.theme().popover)
             .shadow_sm()
             .p_1p5()
             .gap_1()

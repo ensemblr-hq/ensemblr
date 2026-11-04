@@ -128,8 +128,12 @@ impl AutomationView {
                 .default_value(draft.name.clone())
         });
         let prompt = cx.new(|cx| {
+            // A prompt is prose: wrapped, without line numbers, and set in
+            // the UI's font by its view; the grammar still marks headings.
             EditorState::new(window, cx)
                 .language("markdown")
+                .line_number(false)
+                .soft_wrap(true)
                 .auto_close(false)
                 .placeholder("What should Claude do each time this runs?")
                 .default_value(draft.prompt.clone())

@@ -18,6 +18,11 @@ use crate::model::automations::form::Field;
 use crate::model::automations::tabs::line_count;
 use crate::state::automation::AutomationModel;
 
+use crate::ui::task_view::CHAT_TEXT_SIZE;
+
+/// The widest the prompt's text runs, so its lines stay readable.
+const PROMPT_WIDTH: f32 = 760.;
+
 /// What the foot of the tab says while the prompt is open in the user's
 /// editor.
 const OPEN_ELSEWHERE: &str = "Open in your editor. Saving it there brings it back here.";
@@ -45,9 +50,11 @@ impl AutomationView {
                 tab.child(v_flex().gap_3().children(messages))
             })
             .child(
-                div().flex_1().min_h_0().child(
+                div().flex_1().min_h_0().max_w(px(PROMPT_WIDTH)).child(
                     Editor::new(&self.prompt)
                         .h_full()
+                        .font_family(theme.font_family.clone())
+                        .text_size(px(CHAT_TEXT_SIZE))
                         .disabled(!editable)
                         .when(error.is_some(), |editor| editor.border_color(danger)),
                 ),

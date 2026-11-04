@@ -113,8 +113,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         })
         .unwrap();
     }
-    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
-    cx.run_until_parked();
+    super::settle(&main, &mut cx);
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
 }

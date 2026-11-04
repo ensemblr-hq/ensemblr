@@ -108,8 +108,8 @@ pub(crate) fn status_dot(tone: Tone, cx: &App) -> Div {
 /// One choice of a segmented switch: its label and its tooltip.
 pub(crate) type Choice = (String, &'static str);
 
-/// A segmented switch of `options`, `chosen` tinted with the app's orange
-/// as the Automation editor's Trigger kinds are. `on_pick` gets the index
+/// A segmented switch of `options`, `chosen` checked and tinted with the
+/// app's orange as the Automation editor's Trigger kinds are. `on_pick` gets the index
 /// of the option the user clicked.
 pub(crate) fn switch(
     id: SharedString,
@@ -134,7 +134,11 @@ pub(crate) fn switch(
                         .label(label)
                         .tooltip(hint)
                         .selected(picked)
-                        .when(picked, |button| button.bg(tint).text_color(ink))
+                        // A check as well as the tint, so the choice
+                        // doesn't rest on colour alone.
+                        .when(picked, |button| {
+                            button.icon(IconName::Check).bg(tint).text_color(ink)
+                        })
                 }),
         )
         .on_click(move |picked: &Vec<usize>, _, cx| {

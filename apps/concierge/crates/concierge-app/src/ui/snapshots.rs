@@ -685,11 +685,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         })
         .unwrap();
     }
-    // A headless window draws again only when a view it shows notifies, so
-    // a scene that changes nothing after the theme keeps its first, light
-    // frame without this.
-    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
-    cx.run_until_parked();
+    settle(&main, &mut cx);
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
 }
@@ -760,6 +756,18 @@ fn render_the_main_window() {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
         }
     }
+}
+
+/// Draws `view` once more once everything it waits on has come in. A
+/// headless window draws again only when a view in it notifies, so a scene
+/// that changes nothing after the theme would keep its first, light frame;
+/// and the editor wraps its lines on a background thread the test executor
+/// doesn't wait for, so the scene gives it a moment first.
+pub(super) fn settle<V: 'static>(view: &Entity<V>, cx: &mut HeadlessAppContext) {
+    cx.run_until_parked();
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
 }
 
 /// A directory for files a scene's views must find on disk, at the same
