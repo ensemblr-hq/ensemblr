@@ -23,8 +23,8 @@ use crate::ui::settings::parts::note;
 /// How wide the panel is.
 const PANEL_WIDTH: f32 = 560.;
 
-/// How tall the list gets before it scrolls.
-const LIST_HEIGHT: f32 = 420.;
+/// How tall the list gets before it scrolls, the window allowing.
+const LIST_HEIGHT: f32 = 600.;
 
 /// What the panel leaves free of the window besides the list: the header,
 /// the panel's padding and the title band the button stands in.
