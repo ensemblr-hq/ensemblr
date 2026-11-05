@@ -82,19 +82,6 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
             )
         })
         .children(card.trigger.clone().map(|trigger| quoted(trigger, cx)))
-        // What an answer covers beyond this call, over the answers, so it is
-        // read before the click.
-        .children(card.choices.iter().find_map(|choice| choice.tooltip.clone()).map(
-            |covers| {
-                div()
-                    .debug_selector(|| "permission-covers".to_owned())
-                    .w_full()
-                    .text_right()
-                    .text_small()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(covers)
-            },
-        ))
         .child(
             h_flex()
                 .debug_selector(|| "permission-decision".to_owned())
@@ -108,6 +95,27 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
                 .child(div().flex_grow_1())
                 .child(answers(column, id, card)),
         )
+        // An answer that reaches beyond this call (the lasting allow) sits
+        // on a quieter row of its own, its scope beside it, apart from the
+        // answers to this call.
+        .children(card.choices.iter().filter(|choice| choice.tooltip.is_some()).map(
+            |choice| {
+                h_flex()
+                    .debug_selector(|| "permission-lasting".to_owned())
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_3()
+                    .child(
+                        div()
+                            .debug_selector(|| "permission-covers".to_owned())
+                            .min_w_0()
+                            .text_small()
+                            .text_color(cx.theme().muted_foreground)
+                            .children(choice.tooltip.clone()),
+                    )
+                    .child(answer(column, id, &card.request, choice))
+            },
+        ))
         .children(card.reason.clone().map(|reason| {
             div()
                 .text_body()
@@ -214,6 +222,7 @@ fn answers(column: &Column, id: &Id, card: &ApprovalCard) -> Div {
         .children(
             card.choices
                 .iter()
+                .filter(|choice| choice.tooltip.is_none())
                 .map(|choice| answer(column, id, &card.request, choice)),
         )
 }

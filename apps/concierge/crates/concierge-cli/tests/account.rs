@@ -289,7 +289,7 @@ async fn a_new_account_shows_its_recovery_key_once_and_another_machine_needs_it(
         ])
         .await;
     assert!(!wrong.status.success());
-    assert!(text(&wrong.stderr).contains("didn't work"), "{wrong:?}");
+    assert!(text(&wrong.stderr).contains("didn't match"), "{wrong:?}");
     let unlocked = third
         .concierge(&["account", "unlock", ADA, "--recovery-key", &recovery_key])
         .await;

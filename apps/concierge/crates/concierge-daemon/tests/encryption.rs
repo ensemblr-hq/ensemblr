@@ -479,7 +479,7 @@ async fn a_second_machine_reads_the_account_only_with_its_recovery_key() {
         .unwrap_err();
     let (kind, message) = refusal(wrong);
     assert_eq!(kind, FailureKind::InvalidRequest);
-    assert!(message.contains("didn't work"), "{message}");
+    assert!(message.contains("didn't match"), "{message}");
     let recovery_key = server.recovery_key(ADA).unwrap();
     let unlocked = tc
         .unlock_account(locked.account, recovery_key)
@@ -516,7 +516,7 @@ async fn a_new_recovery_key_replaces_the_old_one() {
 
     let locked = server.sign_in_locked(&sc, ADA).await;
     let (_, message) = refusal(sc.unlock_account(locked.account, old).await.unwrap_err());
-    assert!(message.contains("didn't work"), "{message}");
+    assert!(message.contains("didn't match"), "{message}");
     let unlocked = sc.unlock_account(locked.account, new).await.unwrap();
     assert!(!unlocked[0].locked);
 }

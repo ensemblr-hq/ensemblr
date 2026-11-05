@@ -92,8 +92,8 @@ pub struct Choice {
     pub id: SharedString,
     /// Its label.
     pub label: SharedString,
-    /// What the answer covers beyond this call, when the label can't say:
-    /// its tooltip, and a line under the answers.
+    /// What the answer covers beyond this call: its tooltip, and the line
+    /// beside it on its own row under the answers to this call.
     pub tooltip: Option<SharedString>,
     /// How loud it is.
     pub style: ChoiceStyle,
