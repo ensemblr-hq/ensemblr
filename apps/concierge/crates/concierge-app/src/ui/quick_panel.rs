@@ -315,7 +315,7 @@ impl QuickPanel {
                     .dense()
                     .ghost()
                     .icon(account_icon(current))
-                    .label(accounts.name(current))
+                    .label(crate::model::placement::short_name(&accounts.name(current)))
                     .max_w(px(CHIP_MAX_WIDTH))
                     .tooltip(format!(
                         "Where this Chat syncs. Click for {}.",

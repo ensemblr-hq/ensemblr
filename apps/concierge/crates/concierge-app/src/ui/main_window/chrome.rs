@@ -57,11 +57,25 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
             )
         }
         TaskStatus::Working => Some(drawn(Shape::Working, Tone::Ink)),
+        // The two states that need the user say so in words too, as the
+        // title bar does; routine work keeps the mark alone.
         TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => {
-            Some(drawn(Shape::Diamond, Tone::Needs))
+            Some(worded(Shape::Diamond, Tone::Needs, "Needs you", cx))
         }
-        TaskStatus::Failed { .. } => Some(drawn(Shape::Triangle, Tone::Failed)),
+        TaskStatus::Failed { .. } => Some(worded(Shape::Triangle, Tone::Failed, "Failed", cx)),
     }
+}
+
+/// `shape` in `tone`, then `word` small in the tone's colour.
+fn worded(shape: Shape, tone: Tone, word: &'static str, cx: &App) -> AnyElement {
+    h_flex()
+        .flex_none()
+        .gap_1()
+        .text_small()
+        .text_color(marks::tone_color(tone, cx))
+        .child(marks::mark(shape, tone, cx))
+        .child(word)
+        .into_any_element()
 }
 
 /// The warning or error the foot of the sidebar shows while the daemon isn't

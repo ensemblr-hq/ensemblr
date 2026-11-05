@@ -14,7 +14,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_component::{Disableable as _, Icon};
 
-use crate::model::placement::{Accounts, CHIP_TOOLTIP, offers_account};
+use crate::model::placement::{Accounts, CHIP_TOOLTIP, offers_account, short_name};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
 use crate::ui::access::{MENU_WIDTH, choice_with_icon};
@@ -60,7 +60,7 @@ pub(crate) fn account_picker(
             .dense()
             .ghost()
             .icon(account_icon(current))
-            .label(accounts.name(current))
+            .label(short_name(&accounts.name(current)))
             // A long address stops short of the model picker; the tooltip and
             // the menu name it in full.
             .max_w(px(CHIP_MAX_WIDTH))

@@ -351,5 +351,18 @@ pub(crate) fn reach_line(warnings: &[Option<ReachWarning>], accounts: &Accounts)
     ))
 }
 
+/// `name` where room is short: an address keeps its own part and the first
+/// label of its domain, the part that tells two Accounts apart
+/// (`ada@home.example` is `ada@home`); an Alias stays as it is.
+pub(crate) fn short_name(name: &str) -> String {
+    match name.split_once('@') {
+        Some((own, domain)) => {
+            let label = domain.split('.').next().unwrap_or(domain);
+            format!("{own}@{label}")
+        }
+        None => name.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests;

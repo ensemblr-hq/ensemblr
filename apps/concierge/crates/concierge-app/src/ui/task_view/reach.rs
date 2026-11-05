@@ -12,7 +12,9 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon};
 
 use crate::model::approval::is_warning;
+use crate::model::defaults::APPROVAL_MODES;
 use crate::ui::never_ask::confirm_never_ask;
+use ensemblr_ui::settings_parts::choices::choice;
 
 use crate::model::grants::{
     HELD_BACK, access_change_note, access_items, access_row, approval_row, grant_change_note,
@@ -143,19 +145,28 @@ fn approval_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Pop
     let held_back = task.held_back(cx);
     let menu = ApprovalMode::ALL.into_iter().fold(menu, |menu, mode| {
         let model = model.clone();
+        // What each mode does, as the Automation's picker says it.
+        let detail = APPROVAL_MODES
+            .iter()
+            .find(|(known, _)| *known == mode)
+            .map_or("", |(_, detail)| detail);
         menu.item(
-            PopupMenuItem::new(mode.to_string())
-                .checked(mode == current)
-                .disabled(held_back && widens_approval(current, mode))
-                .on_click(move |_, window, cx| {
-                    let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
-                    if let Some(question) = asked {
-                        let model = model.clone();
-                        confirm_never_ask(question, window, cx, move |cx| {
-                            model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
-                        });
-                    }
-                }),
+            choice(
+                SUBMENU_WIDTH,
+                mode.to_string(),
+                detail,
+                mode == current,
+                held_back && widens_approval(current, mode),
+            )
+            .on_click(move |_, window, cx| {
+                let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
+                if let Some(question) = asked {
+                    let model = model.clone();
+                    confirm_never_ask(question, window, cx, move |cx| {
+                        model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
+                    });
+                }
+            }),
         )
     });
     if held_back {
