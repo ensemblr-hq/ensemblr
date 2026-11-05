@@ -28,6 +28,28 @@ impl MainWindow {
         self.folded_accounts.insert(account);
     }
 
+    /// Whether `account`'s group starts folded, and whether it is folded
+    /// now. An empty group, and one the user isn't working in (`in_use`:
+    /// the Default Account's, or holding the open Task), starts folded to
+    /// its heading and count until the user opens it; naming a Project in
+    /// a folded group opens it again.
+    fn fold_of(
+        &self,
+        account: AccountChoice,
+        empty: bool,
+        in_use: bool,
+        naming_here: bool,
+    ) -> (bool, bool) {
+        let starts_folded = empty || !in_use;
+        let folded = !naming_here
+            && if starts_folded {
+                !self.opened_empty.contains(&account)
+            } else {
+                self.folded_accounts.contains(&account)
+            };
+        (starts_folded, folded)
+    }
+
     /// One Account's part of the sidebar: its heading, then its Projects,
     /// its Tasks and its Automations, each only when it has some. The
     /// unsaved new Automation shows in the Default Account's group.
@@ -48,17 +70,8 @@ impl MainWindow {
                 Some(Selection::NewAutomation(_))
             );
         let empty = group.is_empty() && !naming_here && !new_automation;
-        // An empty group, and one the user isn't working in (not the
-        // Default Account's and not holding the open Task), starts folded to
-        // its heading and count, until the user opens it; naming a Project
-        // in a folded group opens it again.
-        let starts_folded = empty || !(is_default || group.holds(selected) || new_automation);
-        let folded = !naming_here
-            && if starts_folded {
-                !self.opened_empty.contains(&account)
-            } else {
-                self.folded_accounts.contains(&account)
-            };
+        let in_use = is_default || group.holds(selected) || new_automation;
+        let (starts_folded, folded) = self.fold_of(account, empty, in_use, naming_here);
         // A rule above each group keeps the Accounts apart, so the heading
         // itself can stay quiet.
         // What a folded group holds, so folding keeps the overview.
