@@ -254,14 +254,14 @@ impl Render for StoragePane {
         let Some(report) = model.report().cloned() else {
             return v_flex()
                 .w_full()
-                .gap_8()
+                .gap_6()
                 .child(note(INTRO, cx))
                 .child(waiting(&self.model, &WAITING, cx));
         };
         let locked = model.is_trashing() || *model.app().read(cx).connection() != Connection::Ready;
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .child(self.header(cx))
             .children(self.notices(cx))

@@ -46,6 +46,10 @@ use crate::ui::placement::open_sign_out;
 /// How wide a field is.
 const FIELD_WIDTH: f32 = 300.;
 
+/// What a failed sign-out says of the Machines under it while the Sync
+/// server is silent: the failure already says it didn't answer.
+const STALE_MACHINES: &str = "The Machines below are from the last time it answered.";
+
 /// How wide a Recovery key field is: the whole key, 39 characters with its
 /// dashes, shows without scrolling.
 const KEY_FIELD_WIDTH: f32 = 380.;
@@ -307,7 +311,7 @@ impl AccountPane {
             })));
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .children((!has_accounts).then(|| note(SIGNED_OUT_LINE, cx)))
             .children(notice.filter(|_| !has_accounts).map(|notice| {
@@ -385,7 +389,7 @@ impl AccountPane {
             .child(h_flex().gap_2().child(sign_in).child(another).child(cancel));
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .child(
                 v_flex()
@@ -443,7 +447,9 @@ impl AccountPane {
                     .child("Couldn't sign out"),
             )
             .children(why.map(|why| note(why, cx)))
-            .children(problems.iter().map(|problem| note(problem.clone(), cx)))
+            // The server's silence is said once, in the failure; the list
+            // below only needs dating.
+            .children((!problems.is_empty()).then(|| note(STALE_MACHINES, cx)))
             .child(buttons);
         alert_of(IconName::CircleAlert, cx.theme().danger, body, cx)
     }
@@ -718,7 +724,7 @@ impl Render for AccountPane {
         });
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .children(
                 notice.map(|notice| alert(IconName::Info, cx.theme().muted_foreground, notice, cx)),
             )

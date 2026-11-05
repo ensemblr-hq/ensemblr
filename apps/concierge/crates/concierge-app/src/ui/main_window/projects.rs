@@ -284,7 +284,7 @@ impl MainWindow {
             }));
         }
         if rows.is_empty() && account.is_none() {
-            rows.push(placeholder(IconName::Folder, "No Projects yet", cx));
+            rows.push(placeholder(Lucide::Box, "No Projects yet", cx));
         }
         let connected = self.app.read(cx).connected();
         section(

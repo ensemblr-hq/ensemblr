@@ -111,9 +111,9 @@ impl MainWindow {
 }
 
 /// The heading of an Account's group: its mark and its name, an address's
-/// own part in the sidebar's ink and its domain muted, so the part that
-/// tells two Accounts apart stays when it is cut short. The tooltip names
-/// the server it syncs through.
+/// own part in the sidebar's ink and its domain's first label muted, so the
+/// part that tells two Accounts apart stays when it is cut short. The
+/// tooltip names the whole address and the server it syncs through.
 fn account_heading(
     account: AccountChoice,
     name: String,
@@ -123,7 +123,7 @@ fn account_heading(
 ) -> Stateful<gpui::Div> {
     let tooltip: SharedString = host.map_or_else(
         || THIS_MACHINE_DETAIL.into(),
-        |host| format!("Syncs through {host}").into(),
+        |host| format!("{name}\nSyncs through {host}").into(),
     );
     h_flex()
         .id(SharedString::from(format!("account-group-{account}")))
@@ -152,7 +152,10 @@ fn account_heading(
                         .truncate()
                         .font_weight(FontWeight::NORMAL)
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!("@{domain}")),
+                        // The domain's first label tells two addresses
+                        // apart in the room a sidebar has; the tooltip has
+                        // the whole address.
+                        .child(format!("@{}", domain.split('.').next().unwrap_or(domain))),
                 )
                 .into_any_element(),
             None => div().min_w_0().truncate().child(name).into_any_element(),

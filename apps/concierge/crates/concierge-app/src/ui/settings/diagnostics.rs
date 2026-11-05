@@ -439,7 +439,7 @@ impl Render for DiagnosticsPane {
         let diagnostics = self.model.read(cx).diagnostics().cloned();
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .child(self.top(cx))
             .child(self.concierge_section(diagnostics.as_ref(), cx))

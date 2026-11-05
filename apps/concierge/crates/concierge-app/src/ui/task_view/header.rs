@@ -19,7 +19,7 @@ use crate::model::waiting;
 use crate::ui::collaborators::collaborators_button;
 use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::connectors_popover;
-use crate::ui::folders::{attach_button, folder_chips, places_button};
+use crate::ui::folders::{attach_button, folder_chips, folders_overflow, places_button};
 use crate::ui::outputs::{Outputs, outputs_toggle};
 use crate::ui::parts::{RING_ROOM, no_text_selection};
 use crate::ui::publishing::publish_button;
@@ -118,8 +118,20 @@ impl TaskView {
                             // The scroll box clips: keep the end buttons' focus rings in it.
                             .px(px(RING_ROOM))
                             .gap_2()
-                            .children(info.map(|info| places_button(&self.model, info, cx)))
-                            .child(attach_button(&self.model, !self.fold.folded, cx))
+                            // A narrow header folds Open and Add Folder into
+                            // one menu, so the Folders and the Access level
+                            // keep their room.
+                            .when(!self.fold.folded, |row| {
+                                row.children(
+                                    info.map(|info| places_button(&self.model, info, cx)),
+                                )
+                                .child(attach_button(&self.model, true, cx))
+                            })
+                            .when(self.fold.folded, |row| {
+                                row.children(
+                                    info.map(|info| folders_overflow(&self.model, info, cx)),
+                                )
+                            })
                             // The Task's places on one side, what it may do
                             // on the other.
                             .child(rule(cx))

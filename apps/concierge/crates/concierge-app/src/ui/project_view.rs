@@ -261,7 +261,7 @@ impl ProjectView {
                 v_flex()
                     .w_full()
                     .max_w(px(FORM_WIDTH))
-                    .gap_8()
+                    .gap_6()
                     .px(px(INSET))
                     .py_6()
                     .children(sections),

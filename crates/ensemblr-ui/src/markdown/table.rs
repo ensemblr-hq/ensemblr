@@ -17,7 +17,7 @@ mod measure;
 mod parse;
 
 use gpui::{
-    AnyElement, App, Div, Entity, HitboxBehavior, Hsla, MouseButton, MouseMoveEvent, Point,
+    AnyElement, App, Div, Entity, HitboxBehavior, MouseButton, MouseMoveEvent, Point,
     prelude::FluentBuilder as _,
 };
 use gpui::{
@@ -28,7 +28,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::{ScrollableMask, Scrollbar, ScrollbarMode};
 use gpui_component::text::{MarkdownExtensions, MarkdownNode, TextView};
-use gpui_component::{ActiveTheme as _, IconName};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use self::measure::{Measured, measure};
 use crate::model::table::{
@@ -60,17 +60,6 @@ pub(super) enum Surface {
     /// The surface around it, as in a pane that is its own box: the
     /// Question preview's, which is the theme's muted.
     Pane,
-}
-
-impl Surface {
-    /// What the table's corner is filled with, behind its "Copy table", so
-    /// that it matches what the table is on.
-    fn corner(self, cx: &App) -> Hsla {
-        match self {
-            Self::Box => cx.theme().semantic_tokens().colors.surface,
-            Self::Pane => cx.theme().muted,
-        }
-    }
 }
 
 /// The Markdown extensions that parse tables into `Table`s and draw them on
@@ -153,11 +142,13 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
     let rows = rows(table, &layout, state.read(cx).armed, cx);
     let frame = frame(&state, &layout, rows, &scroll, key, surface, cx);
     let leaving = state.clone();
-    div()
+    // "Copy table" sits in a strip of its own above the box, never over a
+    // heading the rows show.
+    v_flex()
         .id(("table", key))
         .group(GROUP)
-        .relative()
         .w_full()
+        .gap_1()
         .on_hover(move |hovered, _, cx| {
             if !hovered {
                 leaving.update(cx, |state, cx| {
@@ -168,8 +159,12 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
                 });
             }
         })
+        .child(
+            h_flex()
+                .justify_end()
+                .child(copy_table(&state, table, copied, key)),
+        )
         .child(frame)
-        .child(copy_table(&state, table, copied, key, surface, cx))
         .into_any_element()
 }
 
@@ -361,25 +356,18 @@ fn rows(table: &Table, layout: &ColumnWidths, armed: bool, cx: &App) -> Vec<AnyE
         .collect()
 }
 
-/// "Copy table", in the corner of the table's box while the pointer is over
-/// it: copies the table as Markdown, built from its cells, so that a table in
-/// a quote or a list copies without them.
+/// "Copy table", above the table's box at its right while the pointer is
+/// over the table: copies the table as Markdown, built from its cells, so
+/// that a table in a quote or a list copies without them.
 fn copy_table(
     state: &Entity<TableState>,
     table: &Table,
     copied: bool,
     key: usize,
-    surface: Surface,
-    cx: &App,
 ) -> impl IntoElement {
     let markdown = table.markdown.clone();
     let state = state.clone();
     div()
-        .absolute()
-        .top(px(4.))
-        .right(px(4.))
-        .rounded(cx.theme().radius)
-        .bg(surface.corner(cx))
         .when(!copied, |corner| {
             corner.invisible().group_hover(GROUP, gpui::Styled::visible)
         })

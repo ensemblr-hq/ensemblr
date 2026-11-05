@@ -382,7 +382,7 @@ impl Render for DefaultsPane {
         let scope = note_with_code(APPLIES_TO, cx);
         let model = self.model.read(cx);
         let Some(defaults) = model.shown().cloned() else {
-            return v_flex().w_full().gap_8().child(scope).child(waiting(
+            return v_flex().w_full().gap_6().child(scope).child(waiting(
                 &self.model,
                 &WAITING,
                 cx,
@@ -397,7 +397,7 @@ impl Render for DefaultsPane {
         let switched = model.note().map(str::to_owned);
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .child(scope)
             .children(

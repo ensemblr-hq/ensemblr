@@ -122,7 +122,7 @@ impl Render for ConnectorsPane {
         let body = self.rows(cx).unwrap_or_else(|| not_shown(&self.model, cx));
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .child(note_with_code(INTRO, cx))
             .children(refusal)

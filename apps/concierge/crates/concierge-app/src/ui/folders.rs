@@ -16,12 +16,13 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _, DropdownButton};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use crate::model::file_menu::{TaskPlace, task_places};
 use crate::model::folder_mode::FolderModes;
+use crate::model::folder_mode::attach_choices;
 use crate::model::folders::{Mapping, can_forget, mapping, missing_note, place_of, reachable};
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
@@ -81,14 +82,7 @@ pub(crate) const OPEN_SCRATCH: &str = "Open Scratch";
 pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App) -> AnyElement {
     let task = info.id;
     let app = model.read(cx).app().clone();
-    let project = info.project.and_then(|id| app.read(cx).projects().get(id));
-    // Each Folder opens where it is on this Machine, and one that isn't
-    // here has nowhere to open.
-    let project_folders = project
-        .map(|project| reachable(&project.folders, &project.places))
-        .unwrap_or_default();
-    let own = reachable(&info.folders, &info.places);
-    let places = task_places(info.project.is_some(), &project_folders, &own);
+    let places = places_of(info, &app, cx);
     let opener = app.clone();
     let button = Button::new("open-scratch")
         .ghost()
@@ -120,6 +114,46 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
                 .mx_0p5()
                 .bg(cx.theme().border),
         )
+        .into_any_element()
+}
+
+/// The places `info`'s Task can open here: its own, then its Project's
+/// and its own Folders. Each Folder opens where it is on this Machine, and
+/// one that isn't here has nowhere to open.
+fn places_of(info: &TaskInfo, app: &Entity<AppState>, cx: &App) -> Vec<TaskPlace> {
+    let project = info.project.and_then(|id| app.read(cx).projects().get(id));
+    let project_folders = project
+        .map(|project| reachable(&project.folders, &project.places))
+        .unwrap_or_default();
+    let own = reachable(&info.folders, &info.places);
+    task_places(info.project.is_some(), &project_folders, &own)
+}
+
+/// What a narrow header shows in place of Open and Add Folder: one button
+/// whose menu opens the Task's places and, under a label, attaches a
+/// Folder. The Folders and the Access level keep the room.
+pub(crate) fn folders_overflow(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App) -> AnyElement {
+    let task = info.id;
+    let app = model.read(cx).app().clone();
+    let places = places_of(info, &app, cx);
+    let held_back = model.read(cx).held_back(cx);
+    let model = model.clone();
+    Button::new("task-folders-overflow")
+        .ghost()
+        .icon(IconName::Ellipsis)
+        .tooltip("Open or attach a Folder")
+        .dropdown_menu(move |menu, _, cx| {
+            let menu = places_menu(menu, task, &places, &app, cx)
+                .separator()
+                .label("Add Folder");
+            if held_back {
+                return menu.item(PopupMenuItem::new(HELD_BACK).disabled(true));
+            }
+            let model = model.clone();
+            mode_menu(menu, attach_choices(), move |mode, _, cx| {
+                model.update(cx, |model, cx| model.attach_folder(mode, cx));
+            })
+        })
         .into_any_element()
 }
 

@@ -122,7 +122,7 @@ impl Render for AboutPane {
         let show_quit = !matches!(self.app.read(cx).tray(), Tray::Shown);
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .child(Self::title(cx))
             .child(self.facts(cx))

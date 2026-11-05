@@ -104,7 +104,7 @@ impl Render for GeneralPane {
         let problem = model.shown().and(model.problem()).map(str::to_owned);
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .children(
                 problem.map(|problem| alert(IconName::CircleAlert, cx.theme().danger, problem, cx)),

@@ -16,10 +16,11 @@ pub const STACK: f32 = 12.;
 /// A card's or a dialog's padding; between groups in a pane.
 pub const CARD: f32 = 16.;
 
-/// A page's inset; nesting under a parent row.
+/// A page's inset and the gap between its sections; nesting under a parent
+/// row.
 pub const PAGE: f32 = 24.;
 
-/// Between a page's sections.
+/// Room around a page's own title block, and a dialog's lead.
 pub const SECTION: f32 = 32.;
 
 /// An empty state's or a welcome's padding.

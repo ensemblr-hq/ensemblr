@@ -488,7 +488,7 @@ impl Render for HotkeysPane {
             .id("hotkeys")
             .track_focus(&self.focus)
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .child(self.global_section(cx))
             .child(self.send_key_section(window, cx))

@@ -362,7 +362,7 @@ impl Render for NetworkPane {
         let Some(settings) = self.model.read(cx).shown().cloned() else {
             return v_flex()
                 .w_full()
-                .gap_8()
+                .gap_6()
                 .child(scope)
                 .child(self.waiting(cx));
         };
@@ -378,7 +378,7 @@ impl Render for NetworkPane {
         let readable = settings.problem.is_none();
         v_flex()
             .w_full()
-            .gap_8()
+            .gap_6()
             .text_color(cx.theme().foreground)
             .child(scope)
             .children(
