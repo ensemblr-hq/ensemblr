@@ -5,13 +5,14 @@
 //! copies the data as tab-separated text. A spec that doesn't parse shows
 //! as the code block it is, with "Couldn't draw this chart." under it.
 
-use ensemblr_chart::{ChartSpec, Mark as SpecMark, Marker, to_tsv};
+use ensemblr_chart::{ChartError, ChartSpec, Mark as SpecMark, Marker, to_tsv};
 use gpui::{
     AnyElement, App, ClipboardItem, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, canvas, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{MarkdownNode, TextView};
+use gpui::prelude::FluentBuilder as _;
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::parse;
@@ -47,12 +48,15 @@ pub(super) fn render(node: &MarkdownNode, window: &mut Window, cx: &mut App) -> 
     let key = node.source_range().map_or(0, |range| range.start);
     match &chart.spec {
         Ok(spec) => drawn(spec, key, window, cx),
-        Err(_) => undrawn(&chart.source, key, cx),
+        // A block still being written shows as code until it closes.
+        Err(ChartError::Unfinished) => undrawn(&chart.source, key, false, cx),
+        Err(_) => undrawn(&chart.source, key, true, cx),
     }
 }
 
-/// The spec that didn't parse: its code block, and a muted line under it.
-fn undrawn(source: &str, key: usize, cx: &App) -> AnyElement {
+/// The spec that didn't parse: its code block, and a muted line under it
+/// when it is `wrong` rather than unfinished.
+fn undrawn(source: &str, key: usize, wrong: bool, cx: &App) -> AnyElement {
     v_flex()
         .debug_selector(move || format!("chart-failed-{key}"))
         .w_full()
@@ -65,12 +69,14 @@ fn undrawn(source: &str, key: usize, cx: &App) -> AnyElement {
             .selectable(true)
             .plugin(super::Plain),
         )
-        .child(
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(UNDRAWN),
-        )
+        .when(wrong, |block| {
+            block.child(
+                div()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(UNDRAWN),
+            )
+        })
         .into_any_element()
 }
 

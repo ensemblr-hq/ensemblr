@@ -55,7 +55,7 @@ pub(crate) struct Media {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Chart {
     /// The spec, or the parser's complaint.
-    pub spec: Result<ChartSpec, String>,
+    pub spec: Result<ChartSpec, ensemblr_chart::ChartError>,
     /// The block as written, fences and all.
     pub source: String,
 }
@@ -141,7 +141,7 @@ pub(super) fn chart(node: &Node, cx: &MarkdownParseContext<'_>) -> Option<Markdo
         || format!("```{LANGUAGE}\n{}\n```", code.value),
         str::to_owned,
     );
-    let spec = ensemblr_chart::parse(&code.value).map_err(|error| error.to_string());
+    let spec = ensemblr_chart::parse(&code.value);
     Some(
         MarkdownNode::new(
             CHART,

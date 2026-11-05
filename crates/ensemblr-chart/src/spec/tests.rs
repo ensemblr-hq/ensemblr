@@ -90,7 +90,7 @@ fn dates_parse_in_every_form_a_temporal_field_takes() {
 
 #[test]
 fn bad_json_is_an_error() {
-    assert!(matches!(parse("{\"mark\": "), Err(ChartError::Json(_))));
+    assert!(matches!(parse("{\"mark\": ]"), Err(ChartError::Json(_))));
     assert_eq!(parse("[1, 2]"), Err(ChartError::NotAnObject));
 }
 
@@ -257,4 +257,13 @@ fn no_input_panics() {
             );
         }
     }
+}
+
+#[test]
+fn a_spec_that_stops_part_way_is_unfinished_not_wrong() {
+    assert_eq!(parse("{\"mark\": "), Err(ChartError::Unfinished));
+    assert_eq!(
+        parse("{\"mark\": \"bar\", \"data\": {\"values\": [{"),
+        Err(ChartError::Unfinished)
+    );
 }

@@ -214,8 +214,13 @@ impl ChartSpec {
 ///
 /// A [`ChartError`] naming the first thing wrong with it.
 pub fn parse(json: &str) -> Result<ChartSpec, ChartError> {
-    let root: Value =
-        serde_json::from_str(json).map_err(|error| ChartError::Json(error.to_string()))?;
+    let root: Value = serde_json::from_str(json).map_err(|error| {
+        if error.is_eof() {
+            ChartError::Unfinished
+        } else {
+            ChartError::Json(error.to_string())
+        }
+    })?;
     let root = root.as_object().ok_or(ChartError::NotAnObject)?;
     let mark = mark(root.get("mark"))?;
     let rows = rows(root)?;

@@ -30,6 +30,9 @@ pub enum ChartError {
     /// The text isn't JSON.
     #[error("the spec isn't JSON: {0}")]
     Json(String),
+    /// The JSON stops part-way, as a block still being written does.
+    #[error("the spec stops before its end")]
+    Unfinished,
     /// The JSON isn't an object.
     #[error("the spec isn't a JSON object")]
     NotAnObject,
