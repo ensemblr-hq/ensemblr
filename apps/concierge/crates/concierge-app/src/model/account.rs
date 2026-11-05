@@ -43,8 +43,7 @@ pub(crate) const CODE_ROW_LINE: &str = "Six digits, from the email.";
 
 /// What the Accounts section says.
 pub(crate) const ACCOUNTS_LINE: &str = "Each Account syncs through its own Sync server. Every \
-     Project, Task, Automation and Skill lives in one of them, or on This Machine only. If a \
-     Collaborator sees another key fingerprint for you, share nothing until it matches.";
+     Project, Task, Automation and Skill lives in one of them, or on This Machine only.";
 
 /// What an Account's Alias row says (ADR 0100).
 pub(crate) const ALIAS_ROW_LINE: &str = "Shown here in place of the email address.";

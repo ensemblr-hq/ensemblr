@@ -1,5 +1,5 @@
 //! The 12 px state marks both apps draw (ADR 0119, ADR 0129): a shape per
-//! state, so colour is never the only cue, and the working arc and spinner,
+//! state, so colour is never the only cue, and the spinner,
 //! synced at 8 frames a second so fifty of them cost one redraw. Each honours
 //! reduced motion: GPUI holds their animations still.
 
@@ -17,23 +17,22 @@ use crate::theme;
 /// The mark's box.
 pub const SIZE: f32 = 12.;
 
-/// One turn of the working arc.
+/// One turn of the spinner.
 const TURN: Duration = Duration::from_millis(1200);
 
 /// How often the arc redraws.
 const FPS: f32 = 8.;
 
-/// The five shapes and the arc, as 12 px masks the text colour fills.
+/// The still shapes, as 12 px masks the text colour fills; working is the
+/// [`spinner`].
 const RING: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><circle cx="6" cy="6" r="3.5" fill="none" stroke="#000" stroke-width="1.5"/></svg>"##;
-const DOT: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><circle cx="6" cy="6" r="2.5" fill="#000"/></svg>"##;
-const ARC: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M6 1A5 5 0 0 1 11 6" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg>"##;
 const DIAMOND: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M6 1.2 10.8 6 6 10.8 1.2 6Z" fill="#000" stroke="#000" stroke-width="0.6" stroke-linejoin="round"/></svg>"##;
 const TRIANGLE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M6 1.8 10.8 10.2H1.2Z" fill="#000" stroke="#000" stroke-width="1" stroke-linejoin="round"/></svg>"##;
 const CHECK: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M2.4 6.3 4.9 8.7 9.6 3.6" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
 thread_local! {
     /// The icons, built once: a clone shares its bytes.
-    static ICONS: [Icon; 6] = [RING, DOT, ARC, DIAMOND, TRIANGLE, CHECK]
+    static ICONS: [Icon; 4] = [RING, DIAMOND, TRIANGLE, CHECK]
         .map(|svg| Icon::default().data(svg));
 }
 
@@ -41,11 +40,9 @@ thread_local! {
 #[derive(Clone, Copy)]
 enum Glyph {
     Ring = 0,
-    Dot = 1,
-    Arc = 2,
-    Diamond = 3,
-    Triangle = 4,
-    Check = 5,
+    Diamond = 1,
+    Triangle = 2,
+    Check = 3,
 }
 
 fn icon(glyph: Glyph) -> Icon {
@@ -57,7 +54,7 @@ fn icon(glyph: Glyph) -> Icon {
 pub enum Shape {
     /// A hollow ring: idle.
     Ring,
-    /// A dot and an arc that turns: working.
+    /// The spinner: working.
     Working,
     /// A filled diamond: an agent needs the user.
     Diamond,
@@ -131,21 +128,8 @@ pub fn mark(shape: Shape, tone: Tone, cx: &App) -> impl IntoElement {
             Shape::Diamond => mark_box.child(glyph(Glyph::Diamond)),
             Shape::Triangle => mark_box.child(glyph(Glyph::Triangle)),
             Shape::Check => mark_box.child(glyph(Glyph::Check)),
-            Shape::Working => {
-                mark_box
-                    .child(glyph(Glyph::Dot))
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .child(glyph(Glyph::Arc).with_animation(
-                                "working",
-                                Animation::new(TURN).repeat_synced().with_max_fps(FPS),
-                                |arc, turned| {
-                                    arc.transform(Transformation::rotate(percentage(turned)))
-                                },
-                            )),
-                    )
-            }
+            // The one spinner every progress row turns, so working reads the
+            // same in a list as beside "Thinking" or "Running".
+            Shape::Working => mark_box.child(spinner(SIZE, color)),
         })
 }

@@ -19,7 +19,8 @@ pub(crate) const SIGN_IN_KEY_LINE: &str = "Everything in the Account is encrypte
 pub(crate) const UNLOCK_LINE: &str = "32 letters and digits, as you wrote it down.";
 
 /// What the fingerprint row says.
-pub(crate) const FINGERPRINT_LINE: &str = "What Collaborators see for you.";
+pub(crate) const FINGERPRINT_LINE: &str =
+    "What Collaborators see for you. If theirs differs, share nothing until it matches.";
 
 /// What the Recovery key row of an Account that can make a new one says.
 pub(crate) const RECOVERY_ROW_LINE: &str = "Opens this Account on a new Machine.";

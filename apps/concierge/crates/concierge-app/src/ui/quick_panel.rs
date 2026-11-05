@@ -32,7 +32,6 @@ use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::composer::account_menu::{CHIP_MAX_WIDTH, account_icon};
 use crate::ui::harness_mark::harness_mark;
-use crate::ui::keyboard::Reach as _;
 use crate::ui::keyboard::TabStops as _;
 use crate::ui::markdown;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
@@ -577,21 +576,28 @@ fn problem_line(problem: String, cx: &App) -> impl IntoElement {
         .child(problem)
 }
 
-/// The line under the box that points to the Setup screen while Claude
-/// Code isn't set up, and opens it.
+/// The line under the box while Claude Code isn't set up: what is wrong,
+/// and the button that opens the Setup screen in Concierge.
 fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
-    let color = cx.theme().warning;
     h_flex()
         .id("quick-setup")
-        .reachable()
         .gap_2()
         .text_small()
-        .text_color(color)
-        .cursor_pointer()
-        .hover(move |line| line.text_color(color.opacity(0.75)))
+        .text_color(cx.theme().warning)
         .child(Icon::new(IconName::TriangleAlert).xsmall())
-        .child("Claude Code isn't set up yet. Open Concierge to finish.")
-        .on_click(cx.listener(|_, _, _, cx| cx.emit(PopOut)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child("Claude Code isn't set up yet."),
+        )
+        .child(
+            Button::new("quick-open-setup")
+                .dense()
+                .outline()
+                .label("Open Concierge")
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(PopOut))),
+        )
 }
 
 impl Render for QuickPanel {

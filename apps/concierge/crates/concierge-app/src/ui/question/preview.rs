@@ -45,6 +45,12 @@ pub(super) fn preview(
         .as_deref()
         .is_none_or(|text| PreviewStyle::of(text) != PreviewStyle::Code);
     let muted = cx.theme().muted_foreground;
+    // Named for the choice it shows, which follows the keyboard, not what
+    // is picked.
+    let heading = question.options.get(focus).map_or_else(
+        || "Preview".to_owned(),
+        |option| format!("Preview · {}", option.label),
+    );
     let content = match text {
         Some(text) => preview_text(focus, &text, cx),
         None => div()
@@ -67,7 +73,8 @@ pub(super) fn preview(
                 .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
-                .child("Preview"),
+                .truncate()
+                .child(heading),
         )
         .child(content);
     Some(if framed {
