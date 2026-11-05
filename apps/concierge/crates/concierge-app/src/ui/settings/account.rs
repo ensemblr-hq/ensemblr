@@ -330,10 +330,17 @@ impl AccountPane {
     fn code_sent(&self, pending: &PendingSignIn, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
+        // With a Recovery key to type too, the code's field takes the key
+        // field's width, so the two start on one edge.
+        let width = if asks_for_key(pending) {
+            KEY_FIELD_WIDTH
+        } else {
+            FIELD_WIDTH
+        };
         let mut rows = vec![row(
             "Code",
             Some(CODE_ROW_LINE.into()),
-            Self::control(&self.code, busy),
+            Self::control_of(&self.code, width, busy),
             None,
             cx,
         )];
@@ -390,8 +397,10 @@ impl AccountPane {
         sections()
             .text_color(cx.theme().foreground)
             .child(
+                // On the headings' edge, inside the groups' padding.
                 v_flex()
                     .gap_1()
+                    .px(px(ensemblr_ui::space::CARD))
                     .child(note_with_code(&code_sent_line(pending), cx))
                     .children(new_account_line(pending).map(|line| note_with_code(&line, cx))),
             )
