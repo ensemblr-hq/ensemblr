@@ -355,7 +355,8 @@ So Claude's tables are drawn by Concierge (ADR 0061).
 block parser and a block renderer through `MarkdownExtensions`, and every `TextView` of Claude's text takes them
 with `.plugin(markdown::Claude)`. The Question preview takes
 `markdown::pane_tables()` instead, which leaves the table on the pane's
-surface. Build each `MarkdownExtensions` once and clone it: every new set
+surface. The Task history's answers take `.plugin(markdown::History)`,
+whose tables may grow past the reading column (ADR 0130). Build each `MarkdownExtensions` once and clone it: every new set
 gets a new revision, and a `TextView` given one it hasn't seen parses its
 text again.
 
@@ -367,10 +368,17 @@ text again.
   exactly as wide as a word wraps before the space after it, and the next
   line starts with that space. GPUI also breaks after `/`, so a URL wraps
   more readily than we measure.
-- A block renderer gets no layout. A `canvas` in the table's box records
-  its width in the table's keyed state (`window.use_keyed_state`, which
-  re-renders the view that drew it on `notify`), so the layout is right
-  from the second frame. The snapshots draw twice for this.
+- A block renderer gets no layout. A `canvas` in the wrapper around the
+  table's box records the wrapper's width in the table's keyed state
+  (`window.use_keyed_state`, which re-renders the view that drew it on
+  `notify`), so the layout is right from the second frame. The snapshots
+  draw twice for this. Measure the wrapper, which never grows, not the
+  box: a history table's box grows from what is measured, and measuring
+  the box would feed its growth back into itself.
+- A history table learns how far it may grow from a GPUI global the
+  history's own `canvas` fills in prepaint, keyed by `WindowId`. That
+  canvas comes before the rows, so the rows, which `list` renders during
+  its own prepaint, read the same frame's edges.
 - The sideways scroll is gpui-base's own recipe: a box with
   `overflow_hidden` and `track_scroll`, and a `ScrollableMask` beside the
   scrolled element, not in it, which takes a sideways swipe or Shift+wheel

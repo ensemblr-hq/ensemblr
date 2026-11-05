@@ -10,13 +10,16 @@
 //! So `table` takes Markdown tables over and draws them itself (ADR 0061):
 //! no column is narrower than its longest word while wrapping the others
 //! between words still fits, and a table that doesn't fit scrolls sideways
-//! in its own box, with a scrollbar. `docs/gpui.md` has the details.
+//! in its own box, with a scrollbar. In the Task's history ([`History`])
+//! a table too wide for the reading column first grows into the room beside
+//! it. `docs/gpui.md` has the details.
 
 mod table;
 mod verbatim;
 
 use std::sync::LazyLock;
 
+use gpui::IntoElement;
 use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextViewStyle};
 
 use self::table::Surface;
@@ -41,6 +44,28 @@ impl TextViewPlugin for Claude {
     fn setup(self, view: TextView) -> TextView {
         view.style(style()).markdown_extensions(tables())
     }
+}
+
+/// Claude's text in the Task's history: as [`Claude`], but a table that
+/// needs more width than its column grows into the room beside it, out to
+/// the edges [`history_edges`] marks, before it wraps.
+#[derive(Debug)]
+pub struct History;
+
+impl TextViewPlugin for History {
+    fn setup(self, view: TextView) -> TextView {
+        static TABLES: LazyLock<MarkdownExtensions> =
+            LazyLock::new(|| table::extensions(Surface::History));
+        view.style(style()).markdown_extensions(TABLES.clone())
+    }
+}
+
+/// Marks the edges [`History`]'s tables may grow out to in this window: lay
+/// it over the history, inside its gutter, before the history's rows, so
+/// they read this frame's edges.
+#[must_use]
+pub fn history_edges() -> impl IntoElement {
+    table::edges()
 }
 
 /// The Markdown extensions that draw tables in a box of their own.

@@ -67,7 +67,7 @@ pub(super) fn message(
             let state = messages.state(item, text, Shown::Markdown, cx);
             let body = TextView::new(&state)
                 .selectable(true)
-                .plugin(markdown::Claude);
+                .plugin(markdown::History);
             if answer {
                 v_flex()
                     .gap_1()

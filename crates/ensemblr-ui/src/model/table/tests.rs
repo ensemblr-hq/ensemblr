@@ -1,5 +1,6 @@
 use super::{
-    Align, Cell, ColumnNeeds, ColumnWidths, Look, Run, Table, WORD_FLOOR_MAX, column_widths, words,
+    Align, Cell, ColumnNeeds, ColumnWidths, Look, Run, Table, WORD_FLOOR_MAX, column_widths,
+    grown_width, room_beside, words,
 };
 
 fn needs(columns: &[(f32, f32)]) -> Vec<ColumnNeeds> {
@@ -148,6 +149,46 @@ fn a_table_with_no_columns_takes_no_room() {
 fn a_column_of_empty_cells_shares_the_room_equally() {
     let layout = column_widths(&needs(&[(0., 0.), (0., 0.)]), 300., WORD_FLOOR_MAX);
     assert_widths(&layout, &[150., 150.]);
+}
+
+#[test]
+fn a_table_that_fits_its_column_does_not_grow() {
+    let columns = needs(&[(40., 100.), (60., 300.)]);
+    assert!((grown_width(&columns, 700., 100.) - 700.).abs() < 0.01);
+}
+
+#[test]
+fn a_table_grows_only_as_wide_as_its_cells_need() {
+    let columns = needs(&[(40., 300.), (60., 500.)]);
+    let width = grown_width(&columns, 700., 100.);
+    assert!((width - 800.).abs() < 0.01, "{width}");
+    let layout = column_widths(&columns, width, WORD_FLOOR_MAX);
+    assert!(!layout.scrolls);
+    assert_widths(&layout, &[300., 500.]);
+}
+
+#[test]
+fn a_table_wider_than_all_the_room_grows_into_it_and_still_wraps() {
+    let columns = needs(&[(60., 100.), (80., 600.), (90., 600.)]);
+    let width = grown_width(&columns, 700., 100.);
+    assert!((width - 900.).abs() < 0.01, "{width}");
+    let layout = column_widths(&columns, width, WORD_FLOOR_MAX);
+    assert!(!layout.scrolls);
+    assert_widths(&layout, &[100., 400., 400.]);
+}
+
+#[test]
+fn without_room_a_table_keeps_its_column() {
+    let columns = needs(&[(60., 100.), (80., 600.), (90., 600.)]);
+    assert!((grown_width(&columns, 700., 0.) - 700.).abs() < 0.01);
+    assert!((grown_width(&columns, 700., -20.) - 700.).abs() < 0.01);
+}
+
+#[test]
+fn the_room_beside_a_table_is_the_nearer_edge() {
+    assert!((room_beside(300., 1000., (100., 1100.)) - 100.).abs() < 0.01);
+    assert!((room_beside(150., 1000., (100., 1100.)) - 50.).abs() < 0.01);
+    assert!(room_beside(80., 1000., (100., 1100.)).abs() < 0.01);
 }
 
 fn run(text: &str, strong: bool) -> Run {

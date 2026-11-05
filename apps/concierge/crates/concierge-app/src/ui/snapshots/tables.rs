@@ -3,7 +3,9 @@
 //! width and at a narrow one, and in the Quick panel, where the room is
 //! smallest. Every name stays on one line, every column is there, and a
 //! table that doesn't fit scrolls sideways in its own box, with a scrollbar
-//! under it. And THE-280's table of prose in the Quick panel, which wraps
+//! under it. In the Main window the wide table first grows past the reading
+//! column into the room beside it, and a narrow one under it keeps the
+//! column. And THE-280's table of prose in the Quick panel, which wraps
 //! between words instead of scrolling.
 
 use std::path::Path;
@@ -35,6 +37,14 @@ const ANSWER: &str = "Five names came up, all for a helper who does the work in 
 | Keep \"assistant\" | - | 1. No new name to learn | # of users who mind: none | > 5 ms to type | - |\n\n\
 Factotum says the most in the fewest words.";
 
+/// A table that fits the reading column, under the wide one in the Main
+/// window's answer: it stays the column's width.
+const NARROW: &str = "And the two to choose between:\n\n\
+| Name | Verdict |\n\
+| --- | --- |\n\
+| Factotum | Favourite |\n\
+| Servan | Runner-up |";
+
 /// Claude's answer: a table of nine columns, too many for the Quick panel
 /// even with every column at its longest word.
 const WIDE: &str = "Each name, by how it would wear.\n\n\
@@ -61,8 +71,9 @@ The monthly batch is the usual middle ground.";
 /// Where the table is shown.
 #[derive(Clone, Copy)]
 enum Scene {
-    /// The Main window at `width`, the history beside the sidebar.
-    Main { width: f32 },
+    /// The Main window at `width` by `height`, the history beside the
+    /// sidebar.
+    Main { width: f32, height: f32 },
     /// The Quick panel answering.
     Quick,
     /// The Quick panel answering with a table too wide for it, scrolled
@@ -74,11 +85,12 @@ enum Scene {
 
 impl Scene {
     /// Claude's answer in this scene.
-    fn answer(self) -> &'static str {
+    fn answer(self) -> String {
         match self {
-            Self::QuickProse => PROSE,
-            Self::QuickScrolled => WIDE,
-            Self::Main { .. } | Self::Quick => ANSWER,
+            Self::QuickProse => PROSE.to_owned(),
+            Self::QuickScrolled => WIDE.to_owned(),
+            Self::Main { .. } => format!("{ANSWER}\n\n{NARROW}"),
+            Self::Quick => ANSWER.to_owned(),
         }
     }
 }
@@ -121,7 +133,7 @@ fn attached(task: concierge_client::TaskInfo, answer: &str) -> TaskFeed {
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let (width, height) = match scene {
-        Scene::Main { width } => (width, 820.),
+        Scene::Main { width, height } => (width, height),
         Scene::Quick | Scene::QuickScrolled | Scene::QuickProse => (WIDTH, EXPANDED_HEIGHT),
     };
     if matches!(scene, Scene::Main { .. }) {
@@ -165,7 +177,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 .map(|view| view.read(cx).model().clone())
                 .unwrap();
             model.update(cx, |model, cx| {
-                model.receive(attached(idle(tasks().remove(0)), scene.answer()), cx);
+                model.receive(attached(idle(tasks().remove(0)), &scene.answer()), cx);
                 model.receive(
                     TaskFeed::Update(Update::Status {
                         status: TaskStatus::Idle,
@@ -177,7 +189,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         if let Some(panel) = &panel {
             let chat = cx.new(|cx| TaskModel::new(task_id(2), app.clone(), cx));
             chat.update(cx, |chat, cx| {
-                chat.receive(attached(idle(tasks().remove(1)), scene.answer()), cx);
+                chat.receive(attached(idle(tasks().remove(1)), &scene.answer()), cx);
             });
             let state = panel.read(cx).state().clone();
             state.update(cx, |state, cx| state.show(QUESTION, chat, cx));
@@ -222,8 +234,28 @@ pub(super) fn render_the_tables() {
     let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
-        (Scene::Main { width: 1280. }, "table-main"),
-        (Scene::Main { width: 900. }, "table-narrow"),
+        (
+            Scene::Main {
+                width: 1280.,
+                height: 820.,
+            },
+            "table-main",
+        ),
+        (
+            Scene::Main {
+                width: 900.,
+                height: 820.,
+            },
+            "table-narrow",
+        ),
+        // The Main window's smallest size (`app::main_window_options`).
+        (
+            Scene::Main {
+                width: 760.,
+                height: 520.,
+            },
+            "table-min",
+        ),
         (Scene::Quick, "table-quick"),
         (Scene::QuickScrolled, "table-quick-scrolled"),
         (Scene::QuickProse, "table-quick-prose"),

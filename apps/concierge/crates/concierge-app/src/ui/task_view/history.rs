@@ -139,7 +139,7 @@ fn row_content(view: &Entity<TaskView>, index: usize, row: Row, cx: &mut App) ->
             let model = view.read(cx).model.read(cx);
             let partial = model.timeline().partial().unwrap_or_default().to_owned();
             TextView::markdown("partial", partial)
-                .plugin(markdown::Claude)
+                .plugin(markdown::History)
                 .into_any_element()
         }
         Row::Pending { id, .. } => pending_message(view, id, cx),
