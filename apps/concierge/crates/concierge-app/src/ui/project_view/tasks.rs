@@ -19,7 +19,7 @@ use crate::model::projects::screen::{archived_count, project_tasks};
 use crate::model::tasks;
 use crate::ui::main_window::status_mark;
 use crate::ui::parts::{muted, now_ms};
-use crate::ui::settings::parts::{group, section};
+use crate::ui::settings::parts::group;
 
 /// How tall a Task's row is.
 const ROW_HEIGHT: f32 = 40.;
@@ -59,7 +59,7 @@ impl ProjectView {
             .child(muted(
                 match count {
                     1 => "1 Task".to_owned(),
-                    count => format!("{count} Tasks"),
+                    count => format!("{count} Tasks, most recently active first"),
                 },
                 cx,
             ))
@@ -68,13 +68,8 @@ impl ProjectView {
             .gap_2()
             .when(count > 0, |body| body.child(summary))
             .child(list);
-        section(
-            "Tasks",
-            Some("Every Task in this Project, the most recently active first."),
-            body,
-            cx,
-        )
-        .into_any_element()
+        // The tab names the list, so it starts at its count and switch.
+        body.into_any_element()
     }
 
     /// The switch that lists the `count` archived Tasks too.

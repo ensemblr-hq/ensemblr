@@ -57,12 +57,12 @@ impl PromptWhy {
     }
 
     /// The lasting allow's label: what it covers when that is short enough
-    /// for a button, `Allow "rm" for this Task`; otherwise the plain label,
+    /// for a button, `Allow every "rm" in this Task`; otherwise the plain label,
     /// the line above the answers naming it in full.
     pub(crate) fn allow_for_task_label(&self) -> String {
         match &self.allow_for_task {
             Some(what) if what.chars().count() <= LABEL_SCOPE => {
-                format!("Allow \"{what}\" for this Task")
+                format!("Allow every \"{what}\" in this Task")
             }
             _ => ALLOW_FOR_TASK.to_owned(),
         }
@@ -144,7 +144,7 @@ mod tests {
         };
         assert_eq!(
             why("rm").allow_for_task_label(),
-            "Allow \"rm\" for this Task"
+            "Allow every \"rm\" in this Task"
         );
         assert_eq!(
             why("claude.ai Slack send_message").allow_for_task_label(),

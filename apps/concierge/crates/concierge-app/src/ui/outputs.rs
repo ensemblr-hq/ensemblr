@@ -67,8 +67,10 @@ pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> im
     Button::new("toggle-outputs")
         .ghost()
         .icon(OUTPUTS_GLYPH)
+        // Its word beside its count: the one header icon named outright,
+        // since a panel glyph and a number alone don't say what they hold.
         .when(outputs.hidden && outputs.count > 0, |button| {
-            button.label(outputs.count.to_string())
+            button.label(format!("Outputs {}", outputs.count))
         })
         .tooltip_with_action(tooltip, &ToggleOutputs, None)
         .on_click(move |_, _, cx| {
