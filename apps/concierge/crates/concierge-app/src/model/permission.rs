@@ -122,7 +122,10 @@ fn cut(trigger: &str) -> Option<String> {
 mod tests {
     #[test]
     fn a_known_tool_is_asked_for_in_words_and_any_other_by_name() {
-        assert_eq!(super::asked("Claude", "Bash", "Bash"), "Claude wants to run a command");
+        assert_eq!(
+            super::asked("Claude", "Bash", "Bash"),
+            "Claude wants to run a command"
+        );
         assert_eq!(
             super::asked("Codex", "mcp__slack__send", "Slack send"),
             "Codex wants to use Slack send"

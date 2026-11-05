@@ -90,11 +90,7 @@ mod tests {
     #[test]
     fn a_schedule_says_its_next_run_or_in_words_why_it_has_none() {
         for (schedule, enabled, said) in [
-            (
-                "0 9 * * 1-5",
-                true,
-                "Next Run Monday at 09:00, in 2 d",
-            ),
+            ("0 9 * * 1-5", true, "Next Run Monday at 09:00, in 2 d"),
             (
                 "0 9 * * 1-5",
                 false,

@@ -7,11 +7,11 @@
 use concierge_client::{ConnectorInfo, ConnectorsReport};
 use concierge_core::ConnectorSetting;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
-use gpui::prelude::FluentBuilder as _;
 use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
