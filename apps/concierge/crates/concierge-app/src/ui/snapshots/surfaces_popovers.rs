@@ -49,7 +49,13 @@ pub(super) fn open_publish_panel(mode: ThemeMode, signed_in: bool) -> Opened {
         });
     });
     opened.redraw();
-    opened.click(1197., 59.);
+    // Opened as its button does, not by a press at a point: the header's
+    // buttons move as their labels change.
+    opened.cx.update(|cx| {
+        let view = main.read(cx).task_view().cloned().unwrap();
+        view.update(cx, |view, cx| view.set_publish_open(true, cx));
+    });
+    opened.redraw();
     opened
 }
 
