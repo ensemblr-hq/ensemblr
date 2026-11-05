@@ -38,6 +38,15 @@ pub(crate) async fn resolve(places: &Places, base: &Path, path: &Path) -> Media 
     {
         return missing();
     }
+    // Only a picture or a video, by what the file really is called once
+    // links are followed: the UI hands what it shows to the system's own
+    // app, which must never be asked to run a script named `clip.mp4`.
+    if !is_picture_or_video(&file) {
+        return Media::Blocked {
+            name,
+            reason: BlockReason::Failed(MediaProblem::NotAnImage),
+        };
+    }
     if reaches(places, &file).await {
         Media::File { path: file }
     } else {
@@ -72,4 +81,21 @@ async fn reaches(places: &Places, file: &Path) -> bool {
         }
     }
     false
+}
+
+/// The extensions a shown file may have: pictures and videos.
+const SHOWN: [&str; 17] = [
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff", "avif", "heic", "svg", "mp4",
+    "mov", "m4v", "webm", "mkv",
+];
+
+/// Whether `file` is called as a picture or a video is.
+fn is_picture_or_video(file: &Path) -> bool {
+    file.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            SHOWN
+                .iter()
+                .any(|shown| shown.eq_ignore_ascii_case(extension))
+        })
 }

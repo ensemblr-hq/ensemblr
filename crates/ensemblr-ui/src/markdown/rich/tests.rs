@@ -407,3 +407,13 @@ fn the_renderer_reads_only_files_the_resolver_returned(cx: &mut TestAppContext) 
     assert_eq!(fake.asked("https://x.test/a.png"), 1);
     assert_eq!(fake.asked("https://tracker.test/p.gif"), 0);
 }
+
+#[test]
+fn only_a_picture_or_a_video_goes_to_the_systems_app() {
+    use std::path::Path;
+    assert!(super::media::openable(Path::new("/task/chart.PNG")));
+    assert!(super::media::openable(Path::new("/task/clip.mp4")));
+    assert!(!super::media::openable(Path::new("/task/run.command")));
+    assert!(!super::media::openable(Path::new("/task/drawing.svg")));
+    assert!(!super::media::openable(Path::new("/task/no-extension")));
+}

@@ -114,6 +114,7 @@ pub(crate) const fn why(reason: BlockReason) -> &'static str {
         BlockReason::OutsideFolders => "It's outside this Task's Folders.",
         BlockReason::WebOff => "Pictures from the web are off in Settings.",
         BlockReason::NotHttps => "Its address isn't secure, so it wasn't loaded.",
+        BlockReason::OutsideReach => "This Task's Access level doesn't reach the web.",
         BlockReason::Failed(MediaProblem::Missing) => "There's no such file.",
         BlockReason::Failed(MediaProblem::TooLarge) => "It's larger than 10 MB.",
         BlockReason::Failed(MediaProblem::NotAnImage) => "It isn't a picture.",

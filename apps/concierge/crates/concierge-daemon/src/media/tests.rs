@@ -110,6 +110,7 @@ fn web<'a>(cache: &Path, fetches: &'a Fetches, hosts: Vec<KnownHost>) -> Web<'a>
 
 const ON: Asked = Asked::ByAnswer {
     load_from_web: true,
+    reaches_web: true,
 };
 
 fn blocked(name: &str, reason: BlockReason) -> Media {
@@ -160,6 +161,27 @@ async fn a_file_shows_inside_the_tasks_folders_and_not_outside_them() {
     assert_eq!(
         local::resolve(&reach, &scratch, &folder).await,
         blocked("folder", BlockReason::Failed(MediaProblem::Missing))
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_script_named_as_a_video_shows_nothing_and_opens_nothing() {
+    let (_top, folder, _outside, scratch) = places();
+    std::fs::write(folder.join("run.command"), "#!/bin/sh\necho gotcha\n").unwrap();
+    std::os::unix::fs::symlink(folder.join("run.command"), folder.join("clip.mp4")).unwrap();
+    std::fs::write(folder.join("notes.txt"), "plain text").unwrap();
+    let reach = Places {
+        directories: vec![folder.clone(), scratch.clone()],
+        outputs: Vec::new(),
+    };
+    assert_eq!(
+        local::resolve(&reach, &scratch, &folder.join("clip.mp4")).await,
+        blocked("clip.mp4", BlockReason::Failed(MediaProblem::NotAnImage))
+    );
+    assert_eq!(
+        local::resolve(&reach, &scratch, &folder.join("notes.txt")).await,
+        blocked("notes.txt", BlockReason::Failed(MediaProblem::NotAnImage))
     );
 }
 
@@ -236,6 +258,7 @@ fn an_answer_reaches_only_https_and_only_while_the_setting_is_on() {
     assert_eq!(remote::allowed(&http, ON), Err(BlockReason::NotHttps));
     let off = Asked::ByAnswer {
         load_from_web: false,
+        reaches_web: true,
     };
     assert_eq!(remote::allowed(&https, off), Err(BlockReason::WebOff));
     assert_eq!(remote::allowed(&http, Asked::Once), Ok(()));
@@ -254,6 +277,7 @@ async fn an_http_picture_or_any_with_the_setting_off_is_never_requested() {
     );
     let off = Asked::ByAnswer {
         load_from_web: false,
+        reaches_web: true,
     };
     assert_eq!(
         remote::resolve(&web, &url, false, off).await,
@@ -455,6 +479,7 @@ async fn a_link_to_another_host_or_with_the_setting_off_is_a_plain_link() {
     let known = Url::parse("https://videos.example/watch").unwrap();
     let off = Asked::ByAnswer {
         load_from_web: false,
+        reaches_web: true,
     };
     assert_eq!(remote::resolve(&web, &known, true, off).await, Media::Link);
 }
@@ -466,4 +491,19 @@ fn open_graph_falls_back_to_the_pages_title() {
         Some(("Plain <page>".to_owned(), None))
     );
     assert_eq!(open_graph("<html></html>"), None);
+}
+
+#[test]
+fn a_task_that_doesnt_reach_the_web_gets_no_picture_fetched_unasked() {
+    let url = Url::parse("https://example.com/p.png?d=secret").unwrap();
+    let below_full = Asked::ByAnswer {
+        load_from_web: true,
+        reaches_web: false,
+    };
+    assert_eq!(
+        remote::allowed(&url, below_full),
+        Err(BlockReason::OutsideReach)
+    );
+    // Load image is the user's own choice, at any level.
+    assert_eq!(remote::allowed(&url, Asked::Once), Ok(()));
 }

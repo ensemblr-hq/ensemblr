@@ -20,7 +20,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
-use concierge_core::TaskId;
+use concierge_core::{AccessLevel, TaskId};
 use concierge_protocol::{
     BlockReason, Failure, Media, MediaProblem, MediaRequest, MediaSettings, Response,
 };
@@ -164,6 +164,7 @@ async fn resolve(
         Reference::Web(url) => {
             let asked = Asked::ByAnswer {
                 load_from_web: settings(&registry.shared).await?.load_from_web,
+                reaches_web: reaches_web(registry, task).await?,
             };
             Ok(remote::resolve(&web(registry, task), &url, link, asked).await)
         }
@@ -201,6 +202,29 @@ fn web(registry: &Registry, task: TaskId) -> Web<'_> {
         hosts: cards::known_hosts(),
         fetches: &registry.shared.media,
     }
+}
+
+/// Whether `task`'s own sandbox reaches the web: Full access. Below it the
+/// network is an allowlist, and a picture an answer names isn't fetched
+/// for it unasked, or the fetch would carry what it wrote past its sandbox.
+///
+/// # Errors
+///
+/// A [`Failure`] for a Task the daemon doesn't know, or a store that can't
+/// be read.
+async fn reaches_web(registry: &Registry, task: TaskId) -> Result<bool, Failure> {
+    let level = registry
+        .shared
+        .store
+        .read(move |reader| {
+            Ok(reader
+                .task(task)?
+                .map(|summary| summary.task.access().level()))
+        })
+        .await
+        .map_err(|error| internal(&error))?
+        .ok_or_else(|| unknown_task(task))?;
+    Ok(level == AccessLevel::FullAccess)
 }
 
 /// The places `task` reaches and the directory its relative paths start

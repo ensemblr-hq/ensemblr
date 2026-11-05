@@ -100,8 +100,14 @@ pub trait Resolver: Send + Sync + 'static {
     /// video in its player, a page in the browser.
     fn open(&self, opened: Opened<'_>, cx: &mut App) {
         match opened {
-            Opened::Picture(path) | Opened::Video(path) => cx.open_with_system(path),
-            Opened::Page(url) => cx.open_url(url),
+            // Only a file called as a picture or a video goes to the
+            // system's app: never a script, whatever an answer names it.
+            Opened::Picture(path) | Opened::Video(path) if openable(path) => {
+                cx.open_with_system(path);
+            }
+            Opened::Picture(_) | Opened::Video(_) => {}
+            Opened::Page(url) if is_web(url) => cx.open_url(url),
+            Opened::Page(_) => {}
         }
     }
 }
@@ -182,4 +188,24 @@ fn web_rest(reference: &str) -> Option<&str> {
             .filter(|start| start.eq_ignore_ascii_case(scheme))
             .and_then(|_| reference.get(scheme.len()..))
     })
+}
+
+/// What the system's own app may open from an answer: pictures and videos.
+/// SVG shows in the answer but never opens, since a browser runs its
+/// scripts.
+const OPENABLE: [&str; 16] = [
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff", "avif", "heic", "mp4", "mov",
+    "m4v", "webm", "mkv",
+];
+
+/// Whether `path` may go to the system's app.
+#[must_use]
+pub(crate) fn openable(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            OPENABLE
+                .iter()
+                .any(|openable| openable.eq_ignore_ascii_case(extension))
+        })
 }

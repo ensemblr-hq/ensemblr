@@ -37,6 +37,8 @@ pub(crate) enum Asked {
     ByAnswer {
         /// Whether the setting is on.
         load_from_web: bool,
+        /// Whether the Task's own sandbox reaches the web: Full access.
+        reaches_web: bool,
     },
     /// The user, with *Load image*: once, whatever the setting, `http`
     /// too.
@@ -52,7 +54,11 @@ pub(crate) fn allowed(url: &Url, asked: Asked) -> Result<(), BlockReason> {
     match asked {
         Asked::ByAnswer {
             load_from_web: false,
+            ..
         } => Err(BlockReason::WebOff),
+        Asked::ByAnswer {
+            reaches_web: false, ..
+        } => Err(BlockReason::OutsideReach),
         Asked::ByAnswer { .. } if url.scheme() != "https" => Err(BlockReason::NotHttps),
         Asked::ByAnswer { .. } | Asked::Once => Ok(()),
     }
@@ -358,17 +364,34 @@ fn is_local_v4(address: Ipv4Addr) -> bool {
     address.is_loopback()
         || address.is_private()
         || address.is_link_local()
-        || address.is_unspecified()
         || address.is_broadcast()
+        // 0.0.0.0/8, "this network".
+        || first == 0
         // 100.64.0.0/10, carrier-grade NAT and tailnets.
         || (first == 100 && (64..128).contains(&second))
+        // 198.18.0.0/15, benchmarking, which some networks route inside.
+        || (first == 198 && (18..20).contains(&second))
 }
 
 fn is_local_v6(address: Ipv6Addr) -> bool {
     if let Some(mapped) = address.to_ipv4_mapped() {
         return is_local_v4(mapped);
     }
-    let first = address.segments().first().copied().unwrap_or_default();
+    let segments = address.segments();
+    let embedded = |high: u16, low: u16| {
+        let [a, b] = high.to_be_bytes();
+        let [c, d] = low.to_be_bytes();
+        Ipv4Addr::new(a, b, c, d)
+    };
+    // Forms that carry an IPv4 address lead to it: NAT64 (64:ff9b::/96),
+    // 6to4 (2002::/16) and the old IPv4-compatible ::a.b.c.d.
+    if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0] || segments[..6] == [0; 6] {
+        return is_local_v4(embedded(segments[6], segments[7]));
+    }
+    if segments[0] == 0x2002 {
+        return is_local_v4(embedded(segments[1], segments[2]));
+    }
+    let first = segments[0];
     address.is_loopback()
         || address.is_unspecified()
         // fc00::/7, unique local; fe80::/10, link local.
@@ -420,6 +443,18 @@ mod resolver_tests {
         assert!(!super::resolves_public(&url("http://192.168.1.1/a.png")));
         assert!(!super::resolves_public(&url("http://[::1]/a.png")));
         assert!(super::resolves_public(&url("https://93.184.215.14/a.png")));
+    }
+
+    #[test]
+    fn an_ipv4_address_carried_in_ipv6_is_checked_as_itself() {
+        let local = |text: &str| super::is_local_ip(text.parse().expect("an address"));
+        assert!(local("64:ff9b::10.0.0.1"));
+        assert!(local("2002:c0a8:0101::1"));
+        assert!(local("::127.0.0.1"));
+        assert!(local("0.1.2.3"));
+        assert!(local("198.18.0.5"));
+        assert!(!local("64:ff9b::93.184.215.14"));
+        assert!(!local("2606:4700::1111"));
     }
 
     #[test]

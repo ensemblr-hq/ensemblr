@@ -107,6 +107,10 @@ pub enum BlockReason {
     WebOff,
     /// The address isn't `https`.
     NotHttps,
+    /// The Task's Access level doesn't reach the web, so an answer's own
+    /// picture isn't fetched for it: a fetch would carry what the Task
+    /// wrote past its sandbox.
+    OutsideReach,
     /// It was tried and didn't work.
     Failed(MediaProblem),
 }
