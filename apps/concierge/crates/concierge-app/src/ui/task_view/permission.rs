@@ -51,7 +51,7 @@ pub(super) fn permission_card(
     let request = prompt.request.clone();
     // The card leads with what the call does, when Claude said, and says
     // under it what kind of thing it is; the tool's name is in Details.
-    let asked = crate::model::permission::asked(&agent.to_string(), &prompt.tool, &tool);
+    let asked = crate::model::permission::asked(agent, &prompt.tool, &tool);
     let (title, subtitle) = match prompt.description.clone() {
         Some(description) => (description, Some(asked)),
         None => (asked, None),
