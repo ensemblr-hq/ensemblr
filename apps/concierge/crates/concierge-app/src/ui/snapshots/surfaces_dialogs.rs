@@ -42,40 +42,43 @@ fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
             opened.right_click(230., 251.);
             (opened, (280., 451.))
         }
-        Scene::DeleteAutomation => (open_automation(mode, 820.), (1251., 59.)),
+        Scene::DeleteAutomation => (open_automation(mode, 820.), (975., 59.)),
         Scene::Detach => (
             super::project::open(ProjectTab::Folders, mode),
             (955., 237.),
         ),
-        Scene::DeleteMemory => (super::project::open(ProjectTab::Memory, mode), (965., 271.)),
-        Scene::Unpublish => (open_publish_panel(mode, true), (1098., 264.)),
-        Scene::RemoveCollaborator => (super::collaborators::open_as_starter(mode), (1080., 343.)),
-        Scene::DeleteSkill => (open_skills(mode, false), (1196., 271.)),
-        Scene::SignMachineOut => (
-            settings::open(Settings::AccountsSeveral, mode),
-            (1178., 417.),
-        ),
-        Scene::NewRecoveryKey => (
-            settings::open(Settings::AccountsSeveral, mode),
-            (1120., 557.),
-        ),
+        Scene::DeleteMemory => (super::project::open(ProjectTab::Memory, mode), (962., 287.)),
+        Scene::Unpublish => (open_publish_panel(mode, true), (1082., 273.)),
+        Scene::RemoveCollaborator => (super::collaborators::open_as_starter(mode), (1003., 355.)),
+        Scene::DeleteSkill => (open_skills(mode, false), (1075., 258.)),
+        Scene::SignMachineOut => (accounts_with_details(mode), (1055., 490.)),
+        Scene::NewRecoveryKey => (accounts_with_details(mode), (997., 634.)),
         Scene::RemoveHere => (
             settings::open(Settings::AccountSignedOutElsewhere, mode),
-            (579., 797.),
+            (560., 540.),
         ),
         Scene::ForgetHere => (
             settings::open(Settings::AccountSignOutFailed, mode),
-            (620., 328.),
+            (620., 413.),
         ),
-        Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1202., 727.)),
+        Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1079., 728.)),
     }
 }
 
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut opened, (x, y)) = opened(scene, mode);
     opened.redraw();
-    opened.click(x, y);
+    opened.click_for_dialog(x, y);
     opened.save(path);
+}
+
+/// Settings' Account pane with two Accounts, the first one's Details open
+/// on its Machines and Recovery key.
+fn accounts_with_details(mode: ThemeMode) -> Opened {
+    let mut opened = settings::open(Settings::AccountsSeveral, mode);
+    opened.redraw();
+    opened.click(975., 296.);
+    opened
 }
 
 #[cfg_attr(test, test)]

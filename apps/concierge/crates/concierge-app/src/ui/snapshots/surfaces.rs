@@ -3,13 +3,15 @@
 //! person drives it, so each menu, popover and dialog opens from its own
 //! button or row with the app's own anchoring.
 
-use std::path::Path;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 
 use gpui::{
     AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, InputEvent, Modifiers,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Point, px, size,
 };
-use gpui_component::{Theme, ThemeMode};
+use gpui_component::{Theme, ThemeMode, WindowExt as _};
+use image::RgbaImage;
 
 use concierge_client::{TaskInfo, TaskState};
 
@@ -156,8 +158,28 @@ impl Opened {
         self.cx.run_until_parked();
     }
 
-    /// Moves the pointer to `(x, y)`, in the window's pixels.
-    pub(super) fn hover(&mut self, x: f32, y: f32) {
+    /// What the window shows now.
+    fn frame(&mut self) -> RgbaImage {
+        self.cx.capture_screenshot(self.window).unwrap()
+    }
+
+    /// Panics, naming the scene and the point, when the window shows
+    /// `before` still: the control the scene aims at has moved away.
+    fn changed(&mut self, before: &RgbaImage, what: &str, x: f32, y: f32) {
+        let after = self.frame();
+        if after != *before {
+            return;
+        }
+        let missed = missed(&after);
+        panic!(
+            "{}: the {what} at ({x}, {y}) changed nothing on screen; has its control moved? \
+             The window is in {}",
+            scene(),
+            missed.display(),
+        );
+    }
+
+    fn move_to(&mut self, x: f32, y: f32) {
         self.dispatch(MouseMoveEvent {
             position: Point::new(px(x), px(y)),
             pressed_button: None,
@@ -166,9 +188,24 @@ impl Opened {
         self.redraw();
     }
 
-    /// Clicks `button` at `(x, y)`, the pointer moving there first.
+    /// Moves the pointer to `(x, y)`, in the window's pixels, to open a
+    /// submenu or show a row's buttons; panics when nothing changes.
+    pub(super) fn hover(&mut self, x: f32, y: f32) {
+        let before = self.frame();
+        self.move_to(x, y);
+        self.changed(&before, "hover", x, y);
+    }
+
+    /// Clicks `button` at `(x, y)`, the pointer moving there first; panics
+    /// when the click changes nothing on screen.
     pub(super) fn press(&mut self, x: f32, y: f32, button: MouseButton) {
-        self.hover(x, y);
+        self.press_seen(x, y, button);
+    }
+
+    /// [`Self::press`], answering what the window showed before it.
+    fn press_seen(&mut self, x: f32, y: f32, button: MouseButton) -> RgbaImage {
+        self.move_to(x, y);
+        let before = self.frame();
         let position = Point::new(px(x), px(y));
         self.dispatch(MouseDownEvent {
             position,
@@ -184,6 +221,27 @@ impl Opened {
             click_count: 1,
         });
         self.redraw();
+        self.changed(&before, "press", x, y);
+        before
+    }
+
+    /// A left click at `(x, y)` that must open a dialog, as gpui-component's
+    /// Root holds it; panics when none is open after it.
+    pub(super) fn click_for_dialog(&mut self, x: f32, y: f32) {
+        let before = self.press_seen(x, y, MouseButton::Left);
+        let open = self
+            .cx
+            .update_window(self.window, |_, window, cx| window.has_active_dialog(cx))
+            .unwrap();
+        if !open {
+            let missed = missed(&before);
+            panic!(
+                "{}: the click at ({x}, {y}) opened no dialog; has its button moved? \
+                 The window before it is in {}",
+                scene(),
+                missed.display(),
+            );
+        }
     }
 
     /// A left click at `(x, y)`.
@@ -218,13 +276,32 @@ impl Opened {
     }
 }
 
+thread_local! {
+    /// The scene [`render_each`] is rendering, for a press that misses to name.
+    static SCENE: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn scene() -> String {
+    SCENE.with_borrow(Clone::clone)
+}
+
+/// Writes `frame` beside the scenes as `<scene>-missed.png`, so a scene
+/// whose press missed shows where its controls are.
+fn missed(frame: &RgbaImage) -> PathBuf {
+    let path = super::directory().join(format!("{}-missed.png", scene()));
+    frame.save(&path).unwrap();
+    path
+}
+
 /// Renders each of `scenes` in light and dark through `render`.
 pub(super) fn render_each<S: Copy>(scenes: &[(S, &str)], render: impl Fn(S, ThemeMode, &Path)) {
     let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
     for &(scene, name) in scenes {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+            let file = format!("{name}-{suffix}");
+            SCENE.set(file.clone());
+            render(scene, mode, &directory.join(format!("{file}.png")));
         }
     }
 }

@@ -141,13 +141,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     };
     opened.redraw();
     match scene {
-        Scene::Section => opened.click(410., 58.),
-        Scene::Model => opened.click(1168., 1029.),
-        Scene::Harness => opened.click(1151., 1028.),
-        Scene::Thinking => opened.click(1180., 1092.),
-        Scene::DefaultAccount => opened.click(1133., 1084.),
-        Scene::StorageProject => opened.click(721., 445.),
-        Scene::SkillAccount => opened.click(711., 259.),
+        Scene::Section => opened.click(170., 58.),
+        Scene::Model => opened.click(1045., 1056.),
+        Scene::Harness => opened.click(1030., 1057.),
+        Scene::Thinking => opened.click(1050., 1121.),
+        Scene::DefaultAccount => opened.click(1000., 136.),
+        Scene::StorageProject => opened.click(600., 438.),
+        Scene::SkillAccount => opened.click(585., 245.),
         Scene::SignOutTarget => opened.click(637., 303.),
         Scene::MoveTarget => opened.click(602., 136.),
     }

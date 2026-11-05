@@ -91,10 +91,10 @@ pub(super) fn open_automation(mode: ThemeMode, height: f32) -> Opened {
 fn sidebar_scene(scene: Scene, mode: ThemeMode) -> Opened {
     let mut opened = sidebar(mode);
     match scene {
-        Scene::TaskRow => opened.right_click(230., 406.),
+        Scene::TaskRow => opened.right_click(230., 421.),
         Scene::TaskRowMove => {
-            opened.right_click(230., 406.);
-            opened.hover(300., 523.);
+            opened.right_click(230., 421.);
+            opened.hover(300., 537.);
         }
         Scene::ProjectRow => opened.right_click(230., 251.),
         Scene::ProjectActions => {
@@ -114,12 +114,12 @@ fn sidebar_scene(scene: Scene, mode: ThemeMode) -> Opened {
 fn task_scene(scene: Scene, mode: ThemeMode) -> Opened {
     let mut opened = open_task(mode);
     match scene {
-        Scene::Reach => opened.click(1005., 58.),
+        Scene::Reach => opened.click(900., 58.),
         Scene::ReachApproval => {
-            opened.click(1005., 58.);
+            opened.click(900., 58.);
             opened.hover(900., 121.);
         }
-        Scene::AttachFolder => opened.click(848., 58.),
+        Scene::AttachFolder => opened.click(760., 58.),
         Scene::FolderChip => opened.click(385., 58.),
         Scene::Harness => opened.click(506., 774.),
         _ => opened.click(704., 774.),
@@ -131,7 +131,7 @@ fn project_scene(scene: Scene, mode: ThemeMode) -> Opened {
     let mut opened = super::project::open(ProjectTab::Folders, mode);
     opened.redraw();
     match scene {
-        Scene::ProjectViewActions => opened.click(1251., 59.),
+        Scene::ProjectViewActions => opened.click(975., 59.),
         Scene::ProjectFolderMode => opened.click(858., 237.),
         _ => opened.click(335., 294.),
     }
@@ -163,11 +163,11 @@ fn automation_scene(scene: Scene, mode: ThemeMode) -> Opened {
     let tall = matches!(scene, Scene::AutomationApproval);
     let mut opened = open_automation(mode, if tall { 1500. } else { 820. });
     match scene {
-        Scene::AutomationProject => opened.click(1048., 547.),
-        Scene::AutomationAddFolder => opened.click(1050., 610.),
-        Scene::AutomationFolderChip => opened.click(534., 650.),
-        Scene::AutomationAccess => opened.click(1048., 791.),
-        _ => opened.click(1048., 870.),
+        Scene::AutomationProject => opened.click(915., 459.),
+        Scene::AutomationAddFolder => opened.click(917., 524.),
+        Scene::AutomationFolderChip => opened.click(410., 562.),
+        Scene::AutomationAccess => opened.click(910., 697.),
+        _ => opened.click(937., 771.),
     }
     opened
 }
