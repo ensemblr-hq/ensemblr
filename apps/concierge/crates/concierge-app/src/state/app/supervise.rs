@@ -190,7 +190,7 @@ mod tests {
         start_is(&app, cx, &ServiceStart::Started { times: 1 });
         assert_eq!(starts.load(Ordering::SeqCst), 1);
         let title = app.read_with(cx, |app, _| app.notices().remove(0).title);
-        assert_eq!(title, "Starting the Concierge daemon…");
+        assert_eq!(title, "Starting Concierge…");
     }
 
     #[gpui::test]
@@ -217,7 +217,7 @@ mod tests {
         start_is(&app, cx, &ServiceStart::Started { times: 2 });
         assert_eq!(starts.load(Ordering::SeqCst), 2);
         let title = app.read_with(cx, |app, _| app.notices().remove(0).title);
-        assert_eq!(title, "The Concierge daemon stops right after it starts.");
+        assert_eq!(title, "Concierge keeps stopping in the background.");
     }
 
     #[gpui::test]
@@ -229,7 +229,7 @@ mod tests {
 
         start_is(&app, cx, &ServiceStart::Failed { message: refusal });
         let notice = app.read_with(cx, |app, _| app.notices().remove(0));
-        assert_eq!(notice.title, "Concierge couldn't start its daemon.");
+        assert_eq!(notice.title, "Couldn't start Concierge in the background.");
     }
 
     #[gpui::test]
@@ -291,7 +291,7 @@ mod tests {
             assert_eq!(app.service_start(), &ServiceStart::Idle);
             assert_eq!(
                 app.notices()[0].title,
-                "The Concierge daemon isn't running."
+                "Concierge isn't running in the background."
             );
         });
     }

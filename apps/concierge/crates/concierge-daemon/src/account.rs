@@ -495,7 +495,7 @@ impl Accounts {
                 tracing::error!(%error, %account, "couldn't read what an Account holds here");
                 Failure::new(
                     FailureKind::Internal,
-                    format!("Couldn't read what the Account holds here: {error}."),
+                    format!("Couldn't read what the Account holds here. ({error})"),
                 )
             })
     }

@@ -231,7 +231,10 @@ fn copy_image(path: &Path, app: &Entity<AppState>, cx: &mut App) {
     cx.spawn(async move |cx| {
         if let Err(reason) = copied.await {
             let _gone = app.update(cx, |app, cx| {
-                app.report(format!("Couldn't copy the picture: {reason}"), cx);
+                app.report(
+                    format!("Couldn't copy the picture. Try again. ({reason})"),
+                    cx,
+                );
             });
         }
     })

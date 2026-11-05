@@ -25,23 +25,29 @@ pub(crate) fn servers_failed(
     level: AccessLevel,
     refused: &[String],
 ) -> (String, NoticeRemedy) {
-    let described: Vec<String> = failed.iter().map(describe).collect();
-    let which = match described.as_slice() {
-        [one] => format!("The Connector {one} didn't start at {level}."),
+    let which = match failed {
+        [one] => {
+            let reason = reason(one)
+                .map(|reason| format!(" ({reason})"))
+                .unwrap_or_default();
+            format!(
+                "\"{}\" isn't available in this Task at {level}. Check it in Settings > \
+                 Connectors.{reason}",
+                one.name
+            )
+        }
         many => format!(
-            "These Connectors didn't start at {level}: {}.",
-            many.join("; ")
+            "Some Connectors aren't available in this Task at {level}. Check them in Settings > \
+             Connectors. ({})",
+            many.iter().map(describe).collect::<Vec<_>>().join("; ")
         ),
     };
     let blocked = match refused {
         [] => String::new(),
-        hosts => format!(" The sandbox refused {}.", hosts.join(", ")),
+        hosts => format!(" Tasks at {level} can't reach {}.", hosts.join(", ")),
     };
-    let them = if failed.len() == 1 { "it" } else { "each" };
     let text = format!(
-        "{which}{blocked} Concierge's Settings list {them} under Connectors, with why {them} \
-         didn't start, where you can switch {them} off for this Task or for every Task. An expert \
-         can still give a server an exception under \"mcpServers\" in {settings_file}."
+        "{which}{blocked} For an exception, add it under \"mcpServers\" in {settings_file}."
     );
     let remedy = NoticeRemedy::Connectors {
         connectors: failed.iter().map(|failed| failed.name.clone()).collect(),
@@ -51,21 +57,24 @@ pub(crate) fn servers_failed(
 
 /// `"name"`, with Claude Code's reason after it when it gave one.
 fn describe(failed: &Failed) -> String {
+    match reason(failed) {
+        Some(reason) => format!("\"{}\": {reason}", failed.name),
+        None => format!("\"{}\"", failed.name),
+    }
+}
+
+/// Claude Code's reason on one line and shortened, when it gave one.
+fn reason(failed: &Failed) -> Option<String> {
     let reason = failed
         .reason
         .as_deref()
         .map(|reason| reason.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|reason| !reason.is_empty());
-    match reason {
-        Some(reason) => {
-            let mut shortened: String = reason.chars().take(REASON).collect();
-            if shortened.len() < reason.len() {
-                shortened.push('…');
-            }
-            format!("\"{}\" ({shortened})", failed.name)
-        }
-        None => format!("\"{}\"", failed.name),
+        .filter(|reason| !reason.is_empty())?;
+    let mut shortened: String = reason.chars().take(REASON).collect();
+    if shortened.len() < reason.len() {
+        shortened.push('…');
     }
+    Some(shortened)
 }
 
 #[cfg(test)]
@@ -93,8 +102,8 @@ mod tests {
 
         assert!(
             text.starts_with(
-                "The Connector \"plugin:hm:n8n-mcp\" (Error POSTing 502) didn't start at Folder \
-                 access. Concierge's Settings list it under Connectors"
+                "\"plugin:hm:n8n-mcp\" isn't available in this Task at Folder access. Check it \
+                 in Settings > Connectors. (Error POSTing 502)"
             ),
             "{text}"
         );
@@ -121,11 +130,14 @@ mod tests {
         );
 
         assert!(
-            text.starts_with("These Connectors didn't start at Sandboxed: \"a\"; \"b\" ("),
+            text.starts_with(
+                "Some Connectors aren't available in this Task at Sandboxed. Check them in \
+                 Settings > Connectors. (\"a\"; \"b\": x"
+            ),
             "{text}"
         );
         assert!(
-            text.contains("…). The sandbox refused mcp.linear.app."),
+            text.contains("…) Tasks at Sandboxed can't reach mcp.linear.app."),
             "{text}"
         );
         assert!(!text.contains(&long), "{text}");

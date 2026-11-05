@@ -240,7 +240,9 @@ impl DefaultsModel {
         self.asked = None;
         if let Err(error) = saved {
             self.note = None;
-            self.refusal = Some(format!("Couldn't change the defaults: {error}"));
+            self.refusal = Some(format!(
+                "Couldn't change the defaults. Try again. ({error})"
+            ));
         }
         cx.notify();
     }

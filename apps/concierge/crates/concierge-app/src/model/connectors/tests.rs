@@ -135,7 +135,10 @@ fn a_row_says_how_the_connector_did_the_last_time_claude_loaded_it() {
     let row = ConnectorRow::of(&failed);
     assert_eq!(row.status.word, "Didn't start");
     assert_eq!(row.status.tone, Tone::Warning);
-    assert_eq!(row.status.reason.as_deref(), Some("Answered 502."));
+    assert_eq!(
+        row.status.reason.as_deref(),
+        Some("Couldn't connect to it. (answered 502)")
+    );
     // It never connected, so it offered no tools to count.
     assert_eq!(row.tools, None);
 

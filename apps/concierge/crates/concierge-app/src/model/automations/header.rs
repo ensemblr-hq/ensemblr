@@ -12,13 +12,9 @@ use super::{AutomationDraft, TriggerKind, file_name};
 /// 0092).
 pub(crate) fn run_now_tooltip(dirty: bool, elsewhere: Option<&str>) -> String {
     match (elsewhere, dirty) {
-        (Some(machines), _) => format!(
-            "Asks {machines}, where this Automation runs, to start a Run of the saved Automation"
-        ),
-        (None, true) => {
-            "Starts a Run of the saved Automation, without your unsaved changes".to_owned()
-        }
-        (None, false) => "Starts a Run now, without waiting for the Trigger".to_owned(),
+        (Some(machines), _) => format!("Start a Run on {machines}"),
+        (None, true) => "Start a Run of the saved version".to_owned(),
+        (None, false) => "Start a Run without waiting for the Trigger".to_owned(),
     }
 }
 
@@ -142,16 +138,15 @@ mod tests {
     fn run_now_on_a_machine_that_isnt_a_run_machine_asks_the_ones_that_are() {
         assert_eq!(
             run_now_tooltip(false, Some("desktop and laptop")),
-            "Asks desktop and laptop, where this Automation runs, to start a Run of the saved \
-             Automation"
+            "Start a Run on desktop and laptop"
         );
         assert_eq!(
             run_now_tooltip(true, None),
-            "Starts a Run of the saved Automation, without your unsaved changes"
+            "Start a Run of the saved version"
         );
         assert_eq!(
             run_now_tooltip(false, None),
-            "Starts a Run now, without waiting for the Trigger"
+            "Start a Run without waiting for the Trigger"
         );
     }
 

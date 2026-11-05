@@ -79,10 +79,9 @@ pub(crate) fn skew_notice(
         Skew::Matching => None,
         Skew::DaemonNewer => Some(Notice::new(
             Severity::Info,
-            "This app is older than Concierge's background service.",
+            "Quit and open Concierge to update it.",
             Some(format!(
-                "The service runs {daemon} and this app {app}. Quit this app and start Concierge \
-                 again to get the newer one."
+                "This app is {app} and its background service {daemon}."
             )),
             None,
         )),
@@ -148,27 +147,23 @@ pub(crate) fn incompatible_notice(daemon: u32, reason: &str) -> Notice {
     match daemon.cmp(&PROTOCOL_VERSION) {
         Ordering::Greater => Notice::new(
             Severity::Error,
-            "This app is older than the Concierge daemon.",
+            "Update Concierge to keep working.",
             Some(format!(
-                "The daemon speaks protocol version {daemon} and this app {PROTOCOL_VERSION}. \
-                 Update Concierge, then start it again."
+                "Then open it again. This app is older than its background service \
+                 ({PROTOCOL_VERSION} and {daemon})."
             )),
             Some(Remedy::Reconnect),
         ),
         Ordering::Less => Notice::new(
             Severity::Error,
-            "The Concierge daemon is older than this app.",
-            Some(format!(
-                "The daemon speaks protocol version {daemon} and this app {PROTOCOL_VERSION}. \
-                 Restarting the daemon loads the update. Tasks that are working stop, and \
-                 continue with your next message."
-            )),
+            "Restart the service to finish updating.",
+            Some("Working Tasks stop and continue with your next message.".to_owned()),
             Some(Remedy::RestartService),
         )
         .also(Remedy::Reconnect),
         Ordering::Equal => Notice::new(
             Severity::Error,
-            "This app and the Concierge daemon are different versions.",
+            "Restart Concierge to match versions.",
             Some(reason.to_owned()),
             Some(Remedy::Reconnect),
         ),
@@ -254,10 +249,7 @@ mod tests {
     fn a_daemon_updated_under_its_app_says_to_update_the_app() {
         let notice = skew_notice("0.1.0", Some("0.2.0"), &Restart::None, 0).unwrap();
 
-        assert_eq!(
-            notice.title,
-            "This app is older than Concierge's background service."
-        );
+        assert_eq!(notice.title, "Quit and open Concierge to update it.");
         assert_eq!(notice.severity, Severity::Info);
         assert_eq!(notice.remedy, None);
     }
@@ -266,7 +258,7 @@ mod tests {
     fn a_newer_daemon_protocol_says_to_update_the_app() {
         let notice = incompatible_notice(PROTOCOL_VERSION + 1, "reason");
 
-        assert_eq!(notice.title, "This app is older than the Concierge daemon.");
+        assert_eq!(notice.title, "Update Concierge to keep working.");
         assert_eq!(notice.remedy, Some(Remedy::Reconnect));
         assert_eq!(notice.also, None);
     }
@@ -275,7 +267,7 @@ mod tests {
     fn an_older_daemon_protocol_offers_to_restart_the_service() {
         let notice = incompatible_notice(PROTOCOL_VERSION - 1, "reason");
 
-        assert_eq!(notice.title, "The Concierge daemon is older than this app.");
+        assert_eq!(notice.title, "Restart the service to finish updating.");
         assert_eq!(notice.remedy, Some(Remedy::RestartService));
         assert_eq!(notice.also, Some(Remedy::Reconnect));
         assert!(

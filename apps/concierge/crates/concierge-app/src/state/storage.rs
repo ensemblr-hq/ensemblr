@@ -189,7 +189,9 @@ impl StorageModel {
                     }
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't remove a Task from the Sync server");
-                        this.refusal = Some(format!("Couldn't remove it from the server: {error}"));
+                        this.refusal = Some(format!(
+                            "Couldn't remove it from the server. Try again. ({error})"
+                        ));
                     }
                     None => {}
                 }
@@ -213,7 +215,9 @@ impl StorageModel {
             }
             Err(error) => {
                 tracing::warn!(%error, "couldn't move files to the trash");
-                self.refusal = Some(format!("Couldn't move them to the trash: {error}"));
+                self.refusal = Some(format!(
+                    "Couldn't move them to the trash. Try again. ({error})"
+                ));
             }
         }
     }

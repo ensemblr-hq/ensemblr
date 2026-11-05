@@ -240,7 +240,7 @@ pub(super) fn new_secret() -> Result<WebhookSecret, Failure> {
     getrandom::fill(&mut bytes).map_err(|error| {
         Failure::new(
             FailureKind::Internal,
-            format!("Couldn't get random bytes for a webhook secret: {error}"),
+            format!("Couldn't get random bytes for a webhook secret. ({error})"),
         )
     })?;
     let hex = bytes

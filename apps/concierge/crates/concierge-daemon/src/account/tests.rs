@@ -150,7 +150,7 @@ fn an_unreachable_server_is_named_with_the_reason() {
     };
     assert_eq!(
         explain(&error, &server()),
-        "Couldn't reach https://sync.example.com: Connection refused (os error 111)."
+        "Couldn't reach https://sync.example.com. (Connection refused (os error 111))"
     );
 }
 
@@ -165,8 +165,8 @@ fn not_sync_server(status: u16, by: Option<&str>) -> SyncError {
 fn a_404_names_the_status_the_server_header_and_what_to_check() {
     assert_eq!(
         explain(&not_sync_server(404, Some("cloudflare")), &server()),
-        "https://sync.example.com answered HTTP 404 (server: cloudflare), which isn't an \
-         answer from a Concierge Sync server. Check that the proxy or tunnel in front of it \
+        "Check the address. https://sync.example.com doesn't answer like a Sync server (HTTP \
+         404, server: cloudflare). If a proxy or tunnel sits in front of it, check that it \
          sends this hostname to the Sync server."
     );
 }
@@ -175,9 +175,9 @@ fn a_404_names_the_status_the_server_header_and_what_to_check() {
 fn a_404_without_a_server_header_leaves_that_part_out() {
     assert_eq!(
         explain(&not_sync_server(404, None), &server()),
-        "https://sync.example.com answered HTTP 404, which isn't an answer from a Concierge \
-         Sync server. Check that the proxy or tunnel in front of it sends this hostname to the \
-         Sync server."
+        "Check the address. https://sync.example.com doesn't answer like a Sync server (HTTP \
+         404). If a proxy or tunnel sits in front of it, check that it sends this hostname to \
+         the Sync server."
     );
 }
 
@@ -185,9 +185,9 @@ fn a_404_without_a_server_header_leaves_that_part_out() {
 fn a_success_that_isnt_json_still_names_its_status() {
     assert_eq!(
         explain(&not_sync_server(200, Some("nginx")), &server()),
-        "https://sync.example.com answered HTTP 200 (server: nginx), but not with what a \
-         Concierge Sync server sends. Check that the address is the Sync server's and that the \
-         proxy or tunnel in front of it passes its answers through."
+        "Check the address. https://sync.example.com doesn't answer like a Sync server (HTTP \
+         200, server: nginx). If a proxy or tunnel sits in front of it, check that it passes \
+         the answers through."
     );
 }
 
@@ -198,7 +198,7 @@ fn a_file_that_cant_be_used_blames_this_computer_not_the_server() {
     };
     assert_eq!(
         explain(&error, &server()),
-        "Couldn't use a file on this computer: couldn't write /tmp/a: No space left on device."
+        "Couldn't use a file on this computer. (couldn't write /tmp/a: No space left on device)"
     );
 }
 

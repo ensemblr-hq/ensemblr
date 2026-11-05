@@ -141,7 +141,7 @@ pub(crate) fn spawn(
             background.push(tokio::spawn(webhook::serve(listener, port, hits_sender)));
             None
         }
-        WebhookListener::Off => Some("Webhooks are turned off in this daemon.".to_owned()),
+        WebhookListener::Off => Some("Webhooks are off on this Machine.".to_owned()),
         WebhookListener::Failed(problem) => Some(problem),
     };
     let (power, detecting) = match triggers.power {
@@ -514,8 +514,8 @@ impl Engine {
             Power::Gone => {
                 if self.detecting_power {
                     self.wake_problem = Some(
-                        "Concierge can't hear the machine wake, so only login fires this. \
-                         The daemon's log says why."
+                        "Only logging in starts a Run on this computer. Concierge can't \
+                         detect waking from sleep."
                             .to_owned(),
                     );
                     self.publish();

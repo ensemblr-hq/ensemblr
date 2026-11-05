@@ -160,8 +160,9 @@ impl AppState {
                     Ok(()) => this.connect(cx),
                     Err(message) => {
                         tracing::warn!(%message, "couldn't restart the daemon's service");
-                        this.error =
-                            Some(format!("Couldn't restart the Concierge daemon: {message}"));
+                        this.error = Some(format!(
+                            "Couldn't restart the service. Try again. ({message})"
+                        ));
                     }
                 }
                 cx.notify();

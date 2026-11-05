@@ -47,7 +47,9 @@ fn checked(path: &Path) -> Result<Option<ControlFile>, String> {
                 && metadata.permissions().mode() & 0o022 == 0;
             if !private {
                 return Err(
-                    "The directory of Ensemblr's control file isn't private to you".to_owned(),
+                    "Other users on this computer can reach the folder Concierge uses to reach \
+                     Ensemblr. Restart Ensemblr, then check again."
+                        .to_owned(),
                 );
             }
         }
@@ -58,20 +60,34 @@ fn checked(path: &Path) -> Result<Option<ControlFile>, String> {
         Ok(file) => file,
         Err(Opened::Missing) => return Ok(None),
         Err(Opened::Link) => {
-            return Err("Ensemblr's control file is a link, which Concierge doesn't follow".into());
+            return Err(
+                "The file Concierge uses to reach Ensemblr is a link, which Concierge \
+                        doesn't follow. Restart Ensemblr, then check again."
+                    .into(),
+            );
         }
         Err(Opened::Failed(error)) => return Err(unreadable(&error)),
     };
     let metadata = file.metadata().map_err(|error| unreadable(&error))?;
     if !metadata.is_file() {
-        return Err("Ensemblr's control file isn't a regular file".to_owned());
+        return Err(
+            "The file Concierge uses to reach Ensemblr isn't a regular file. Restart \
+                    Ensemblr, then check again."
+                .to_owned(),
+        );
     }
     if metadata.uid() != own_uid() {
-        return Err("Ensemblr's control file belongs to another user".to_owned());
+        return Err(
+            "The file Concierge uses to reach Ensemblr belongs to another user. Restart \
+                    Ensemblr, then check again."
+                .to_owned(),
+        );
     }
     if metadata.permissions().mode() & 0o077 != 0 {
         return Err(
-            "Ensemblr's control file isn't private to you: other users can read it".to_owned(),
+            "Other users on this computer can read the file Concierge uses to reach \
+                    Ensemblr. Restart Ensemblr, then check again."
+                .to_owned(),
         );
     }
     if metadata.len() > FILE_MAX_BYTES {
@@ -112,7 +128,7 @@ fn open(path: &Path) -> Result<File, Opened> {
 
 /// Why the file couldn't be read, in words that name no content of it.
 fn unreadable(error: &io::Error) -> String {
-    format!("Couldn't read Ensemblr's control file: {error}")
+    format!("Couldn't reach Ensemblr. Make sure it's running, then check again. ({error})")
 }
 
 #[cfg(test)]

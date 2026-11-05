@@ -86,7 +86,7 @@ impl AppState {
             };
             if let Some(Err(error)) = done {
                 let _gone = this.update(cx, |this, cx| {
-                    this.report(format!("{failure}: {error}"), cx);
+                    this.report(format!("{failure}. Try again. ({error})"), cx);
                 });
             }
         })

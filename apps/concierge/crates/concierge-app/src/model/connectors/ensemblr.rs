@@ -62,7 +62,7 @@ pub(crate) fn state_status(state: &EnsemblrState) -> Status {
         }
         EnsemblrState::Untrusted { reason } => (
             Tone::Danger,
-            "Ensemblr's control file isn't private to you",
+            "Ensemblr is blocked to keep it safe",
             Some(reason),
         ),
     };

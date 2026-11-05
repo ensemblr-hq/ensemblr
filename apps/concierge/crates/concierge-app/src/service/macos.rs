@@ -315,7 +315,7 @@ mod tests {
 
         assert_eq!(
             outcome.unwrap_err(),
-            "the app doesn't carry the daemon's launchd agent"
+            "this copy of Concierge is missing a part; reinstall it"
         );
         assert_eq!(*calls.borrow(), NONE);
     }

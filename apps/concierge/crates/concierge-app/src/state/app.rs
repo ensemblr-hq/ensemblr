@@ -64,7 +64,7 @@ const CLIENT_NAME: &str = concat!("concierge-app ", env!("CARGO_PKG_VERSION"));
 const RETRY: Duration = Duration::from_secs(2);
 
 /// What a request says when there is no daemon to send it to.
-pub(crate) const NOT_CONNECTED: &str = "Concierge isn't connected to its daemon.";
+pub(crate) const NOT_CONNECTED: &str = "Can't reach Concierge in the background.";
 
 /// What starting a Task says when another is already being started.
 pub(crate) const ALREADY_STARTING: &str = "Concierge is already starting a Task.";
@@ -550,7 +550,7 @@ impl AppState {
                 settled(this);
                 match finished {
                     Some(Ok(answer)) => done(this, answer, cx),
-                    Some(Err(error)) => this.report(format!("{failure}: {error}"), cx),
+                    Some(Err(error)) => this.report(format!("{failure}. Try again. ({error})"), cx),
                     // The runtime is shutting down with the app.
                     None => {}
                 }

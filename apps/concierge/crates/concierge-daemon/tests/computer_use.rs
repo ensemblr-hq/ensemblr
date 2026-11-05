@@ -408,7 +408,10 @@ async fn a_wrong_token_or_task_is_refused() {
         let Err(reason) = refused else {
             panic!("expected a refusal");
         };
-        assert!(reason.contains("token"), "{reason}");
+        assert!(
+            reason.contains("Computer use stopped this request"),
+            "{reason}"
+        );
     }
     assert_eq!(rig.backend.calls(), []);
 }

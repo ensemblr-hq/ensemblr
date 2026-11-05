@@ -194,7 +194,7 @@ fn never_ask_as_the_default_waits_for_its_own_confirmation(cx: &mut TestAppConte
     assert!(
         asked
             .detail
-            .contains("delete files for good without asking")
+            .contains("deletes files for good without asking")
     );
     cx.run_until_parked();
     assert_eq!(fake.requests("set_new_task_defaults").len(), 0);
@@ -226,7 +226,7 @@ fn a_refusal_shows_and_the_stored_defaults_come_back(cx: &mut TestAppContext) {
         assert_eq!(model.shown().unwrap().access, AccessLevel::FullAccess);
         assert_eq!(
             model.refusal(),
-            Some("Couldn't change the defaults: bubblewrap isn't installed")
+            Some("Couldn't change the defaults. Try again. (bubblewrap isn't installed)")
         );
         assert_eq!(model.no_sandbox(), Some("bubblewrap isn't installed"));
         assert_eq!(model.note(), None);
@@ -348,7 +348,10 @@ fn a_refusal_of_the_last_save_shows_and_the_stored_defaults_come_back(cx: &mut T
 
     assert_eq!(fake.requests("set_new_task_defaults").len(), 2);
     model.read_with(cx, |model, _| {
-        assert_eq!(model.refusal(), Some("Couldn't change the defaults: nope"));
+        assert_eq!(
+            model.refusal(),
+            Some("Couldn't change the defaults. Try again. (nope)")
+        );
         assert!(model.shown().unwrap().follow_last_choice);
     });
 }

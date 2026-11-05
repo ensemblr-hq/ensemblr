@@ -73,7 +73,7 @@ impl AppState {
             let created = match started {
                 Ok(created) => match created.await {
                     Some(Ok(task)) => Ok(task),
-                    Some(Err(error)) => Err(format!("Couldn't start a Chat: {error}")),
+                    Some(Err(error)) => Err(format!("Couldn't start a Chat. Try again. ({error})")),
                     None => Err(NOT_CONNECTED.to_owned()),
                 },
                 Err(message) => Err(message),

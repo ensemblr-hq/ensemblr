@@ -108,11 +108,7 @@ fn each_state_has_its_words_and_tone_and_never_more_than_its_reason() {
     });
     assert_eq!(
         (untrusted.tone, untrusted.word.as_str(), untrusted.reason),
-        (
-            Tone::Danger,
-            "Ensemblr's control file isn't private to you",
-            None
-        )
+        (Tone::Danger, "Ensemblr is blocked to keep it safe", None)
     );
 }
 

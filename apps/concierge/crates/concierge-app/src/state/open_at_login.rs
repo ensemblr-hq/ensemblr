@@ -108,9 +108,11 @@ impl OpenAtLoginModel {
             Err(error) => {
                 tracing::warn!(%error, "couldn't read or change whether Concierge opens at login");
                 self.problem = Some(if changed {
-                    format!("Couldn't change whether Concierge opens at login: {error}")
+                    format!(
+                        "Couldn't change whether Concierge opens at login. Try again. ({error})"
+                    )
                 } else {
-                    format!("Couldn't read what starts at login: {error}")
+                    format!("Couldn't read what starts at login. ({error})")
                 });
                 if changed {
                     // The switch moved before the system refused; read where
@@ -205,7 +207,10 @@ mod tests {
             assert_eq!(model.shown(), Some(OpenAtLogin::OFF));
             assert_eq!(
                 model.problem(),
-                Some("Couldn't change whether Concierge opens at login: Operation not permitted")
+                Some(
+                    "Couldn't change whether Concierge opens at login. Try again. (Operation not \
+                     permitted)"
+                )
             );
             assert!(!model.changing());
         });

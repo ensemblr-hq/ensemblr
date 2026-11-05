@@ -138,7 +138,7 @@ impl DiagnosticsPane {
                             .dense()
                             .outline()
                             .icon(IconName::RotateCw)
-                            .label("Restart daemon")
+                            .label("Restart service")
                             .loading(restarting)
                             .disabled(restarting || waiting)
                             .on_click(move |_, _, cx| {

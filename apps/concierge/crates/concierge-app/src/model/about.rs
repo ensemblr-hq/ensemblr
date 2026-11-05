@@ -176,7 +176,7 @@ impl VersionInfo {
         lines.extend(
             self.daemon
                 .as_ref()
-                .map(|daemon| format!("Daemon: {daemon}")),
+                .map(|daemon| format!("Background service: {daemon}")),
         );
         lines.join("\n")
     }
@@ -241,7 +241,7 @@ mod tests {
             info.text(),
             format!(
                 "Concierge {VERSION}\nDevelopment build\nInstalled: Nix\n\
-                 App id: dev.soldunov.concierge\nDaemon: 0.1.0"
+                 App id: dev.soldunov.concierge\nBackground service: 0.1.0"
             )
         );
     }

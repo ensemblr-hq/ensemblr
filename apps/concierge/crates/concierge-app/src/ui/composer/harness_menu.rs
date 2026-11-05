@@ -48,7 +48,7 @@ pub(crate) fn harness_picker(
             .dropdown_caret(true)
             .loading(task.is_changing_harness())
             .disabled(task.is_sending())
-            .tooltip("The program this Task runs on. It can change until the first message.")
+            .tooltip("The agent for this Task. Set before sending.")
             .dropdown_menu(move |menu, _, _| harness_menu(menu, current, &offered, &choose)),
     )
 }

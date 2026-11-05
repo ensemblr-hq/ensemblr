@@ -69,10 +69,10 @@ fn connection_problem(connection: &Connection, cx: &App) -> Option<(Hsla, &'stat
     match connection {
         Connection::Ready | Connection::Connecting => None,
         Connection::Reconnecting => Some((cx.theme().warning, "Reconnecting…")),
-        Connection::Unreachable { .. } => Some((cx.theme().danger, "The daemon isn't running")),
-        Connection::Unanswered { .. } => Some((cx.theme().warning, "The daemon isn't answering")),
+        Connection::Unreachable { .. } => Some((cx.theme().danger, "Concierge isn't running")),
+        Connection::Unanswered { .. } => Some((cx.theme().warning, "Concierge isn't responding")),
         Connection::Incompatible { .. } | Connection::Failed { .. } => {
-            Some((cx.theme().danger, "Can't talk to the daemon"))
+            Some((cx.theme().danger, "Can't reach Concierge"))
         }
     }
 }
@@ -178,7 +178,7 @@ fn remedy_button(
         Remedy::RestartWhenIdle => "Restart when idle",
         Remedy::RestartNow => "Restart now",
         Remedy::CancelRestart => "Cancel",
-        Remedy::RestartService => "Restart daemon",
+        Remedy::RestartService => "Restart service",
     };
     Button::new(SharedString::from(format!("remedy-{index}-{button}")))
         .dense()

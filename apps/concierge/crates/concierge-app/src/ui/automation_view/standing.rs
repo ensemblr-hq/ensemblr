@@ -25,8 +25,8 @@ impl Standing {
 
     pub(super) fn tag(self) -> Tag {
         match self {
-            Self::Armed => Tag::success().outline().child("Armed"),
-            Self::NotArmed => Tag::secondary().child("Not armed"),
+            Self::Armed => Tag::success().outline().child("Listening"),
+            Self::NotArmed => Tag::secondary().child("Not listening"),
             Self::Disabled => Tag::secondary().child(DISABLED),
         }
         .xsmall()

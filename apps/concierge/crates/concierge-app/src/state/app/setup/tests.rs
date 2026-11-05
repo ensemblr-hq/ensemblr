@@ -220,10 +220,7 @@ fn a_failed_check_keeps_the_screen_and_says_why(cx: &mut TestAppContext) {
     assert_eq!(shown(&app, cx), Some(Action::Install));
     app.read_with(cx, |app, _| {
         assert_eq!(*app.connection(), Connection::Ready);
-        assert_eq!(
-            app.notices()[0].title,
-            "Concierge couldn't ask its daemon about Claude Code."
-        );
+        assert_eq!(app.notices()[0].title, "Couldn't check Claude Code.");
     });
 }
 

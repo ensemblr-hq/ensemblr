@@ -101,7 +101,10 @@ impl AboutPane {
             ),
             fact("App id", code(info.app_id, cx), cx),
         ];
-        rows.extend(info.daemon.map(|daemon| fact("Daemon", daemon, cx)));
+        rows.extend(
+            info.daemon
+                .map(|daemon| fact("Background service", daemon, cx)),
+        );
         rows.push(fact("License", LICENSE, cx));
         group(rows, cx)
     }

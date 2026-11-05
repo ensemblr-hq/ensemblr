@@ -122,7 +122,7 @@ impl Actor {
         let sealed = seal_task_key(keys.pair(), public, task, epoch, &key).map_err(|error| {
             Failure::new(
                 FailureKind::Internal,
-                format!("Couldn't seal the Task's key: {error}."),
+                format!("Couldn't seal the Task's key. ({error})"),
             )
         })?;
         Ok(SealedKey {

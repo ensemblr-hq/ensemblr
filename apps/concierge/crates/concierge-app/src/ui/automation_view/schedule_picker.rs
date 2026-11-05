@@ -169,7 +169,7 @@ fn cron_only(
             div()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .child("This schedule is more than days and a time, so it is set in cron below."),
+                .child("Edit this schedule in cron below. It needs more than days and a time."),
         )
         .child(
             Button::new("schedule-simple")

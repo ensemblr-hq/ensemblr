@@ -67,14 +67,14 @@ pub(crate) fn attach(
     }
     let Some(mcp) = broker.mcp() else {
         return Ok(Attachment::Missing(format!(
-            "Computer use isn't installed: {} isn't next to the daemon's binary. Install it \
-             alongside concierge-daemon, then restart the daemon.",
+            "Computer use isn't installed. Reinstall Concierge to add it. ({} is missing)",
             concierge_computer_use::MCP_BINARY
         )));
     };
     let (Some(command), Some(socket)) = (mcp.to_str(), broker.socket().to_str()) else {
         return Ok(Attachment::Missing(
-            "Computer use can't start: the path of its server or its socket isn't UTF-8."
+            "Computer use can't start from this folder. Move Concierge to a path without \
+             unusual characters."
                 .to_owned(),
         ));
     };
@@ -113,7 +113,7 @@ fn config(command: &str, socket: &str, task: TaskId, token: &str) -> String {
 pub(super) fn new_token() -> Result<String, String> {
     let mut bytes = [0_u8; TOKEN_BYTES];
     getrandom::fill(&mut bytes)
-        .map_err(|error| format!("Couldn't get random bytes for Computer use: {error}"))?;
+        .map_err(|error| format!("Couldn't get random bytes for Computer use. ({error})"))?;
     Ok(bytes
         .iter()
         .fold(String::with_capacity(TOKEN_BYTES * 2), |mut hex, byte| {

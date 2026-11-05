@@ -249,7 +249,7 @@ impl NetworkPane {
             .gap_3()
             .children(groups)
             .children(editable(settings).then(|| note_with_code(LOCALHOST_NOTE, cx)));
-        Some(section("MCP servers", Some(SERVERS_LINE), body, cx).into_any_element())
+        Some(section("Connectors", Some(SERVERS_LINE), body, cx).into_any_element())
     }
 
     fn built_in(settings: &NetworkSettings, cx: &Context<'_, Self>) -> AnyElement {
@@ -307,7 +307,7 @@ impl NetworkPane {
                             Button::new("open-sandbox-settings")
                                 .dense()
                                 .outline()
-                                .label("Open sandbox.json")
+                                .label("Open settings file")
                                 .on_click(move |_, _, cx| cx.open_with_system(&file))
                         }))
                         .child(Self::reload_button(cx)),
@@ -346,7 +346,7 @@ impl NetworkPane {
                 .child(alert(
                     IconName::CircleAlert,
                     cx.theme().danger,
-                    format!("Couldn't read the network settings: {failed}"),
+                    format!("Couldn't read the network settings. Try again. ({failed})"),
                     cx,
                 ))
                 .child(div().child(Self::reload_button(cx)))

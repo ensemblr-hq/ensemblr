@@ -27,7 +27,7 @@ use crate::storage::measure::{measure, measure_database};
 /// once a provider other than Anthropic offers it a model (ADR 0089), and
 /// the daemon lists Pi's models when it starts and when a Pi Task runs.
 const NO_PI_MODELS: &str = "Pi hasn't listed a model besides Anthropic's. Add a provider in Pi, \
-                            for example with /login in pi, then restart the daemon";
+                            for example with /login in pi, then restart Concierge";
 
 /// How long the walk of one place may take before that place's size is left
 /// out. A Projects directory on a slow or network disk can be very large.

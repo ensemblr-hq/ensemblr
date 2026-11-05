@@ -353,7 +353,9 @@ const fn no_shared_cursor(shared: usize, through: Option<u64>) -> bool {
 
 /// What the server sent as bad.
 fn bad_event(error: impl std::fmt::Display) -> Failed {
-    Failed::Problem(format!("The Sync server sent a bad event: {error}."))
+    Failed::Problem(format!(
+        "Couldn't sync one change. Concierge tries again. ({error})"
+    ))
 }
 
 /// Events a pull brought.
@@ -507,7 +509,7 @@ fn local_failure(error: StoreFailure) -> Failed {
         StoreFailure::Store(StoreError::EventOutOfSequence { .. }) => {
             "The Sync server sent events out of order. This Machine asks again shortly.".to_owned()
         }
-        other => format!("The history store failed: {other}."),
+        other => format!("Couldn't save the synced changes. ({other})"),
     })
 }
 

@@ -244,7 +244,11 @@ pub(crate) async fn refresh(shared: &Shared) -> Link {
     };
     let read = tokio::task::spawn_blocking(move || file::read(&path))
         .await
-        .unwrap_or_else(|_| file::Read::Untrusted("Couldn't read Ensemblr's control file".into()));
+        .unwrap_or_else(|_| {
+            file::Read::Untrusted(
+                "Couldn't reach Ensemblr. Make sure it's running, then check again.".into(),
+            )
+        });
     let (state, endpoint) = match read {
         file::Read::Missing => (EnsemblrState::NotRunning, None),
         file::Read::Untrusted(reason) => (EnsemblrState::Untrusted { reason }, None),

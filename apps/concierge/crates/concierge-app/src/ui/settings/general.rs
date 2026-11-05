@@ -19,11 +19,11 @@ use crate::ui::parts::muted;
 
 /// What opening at login does.
 const OPEN_AT_LOGIN: &str = if cfg!(target_os = "macos") {
-    "Concierge starts in the menu bar when you log in, with no window open. The daemon \
-     starts at login either way, so Automations still run."
+    "Concierge starts in the menu bar when you log in, with no window open. \
+     Automations run at login either way."
 } else {
-    "Concierge starts in the tray when you log in, with no window open. The daemon starts \
-     at login either way, so Automations still run."
+    "Concierge starts in the tray when you log in, with no window open. \
+     Automations run at login either way."
 };
 
 /// What the pane says while the system hasn't answered yet.

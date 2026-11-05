@@ -289,7 +289,7 @@ fn crypto_failure(error: &CryptoError) -> Failure {
     tracing::error!(%error, "a key operation failed");
     Failure::new(
         FailureKind::Internal,
-        format!("Couldn't make or open a key: {error}."),
+        format!("Couldn't make or open a key. ({error})"),
     )
 }
 

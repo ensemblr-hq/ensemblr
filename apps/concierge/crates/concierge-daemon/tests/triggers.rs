@@ -835,7 +835,7 @@ async fn the_list_shows_what_the_engine_knows_about_each_trigger() {
         hooked
             .problem
             .as_deref()
-            .is_some_and(|problem| problem.contains("turned off")),
+            .is_some_and(|problem| problem.contains("off on this Machine")),
         "{hooked:?}"
     );
     assert!(waking.armed);

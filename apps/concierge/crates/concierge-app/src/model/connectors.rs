@@ -9,7 +9,7 @@ use concierge_client::{
 };
 use concierge_core::{ConnectorKind, ConnectorName, ConnectorOrigin, ConnectorSetting, Harness};
 
-use crate::model::diagnostics::status::{Status, Tone, sentence};
+use crate::model::diagnostics::status::{Status, Tone};
 
 pub(crate) mod ensemblr;
 
@@ -21,9 +21,8 @@ pub(crate) const SETTINGS: [ConnectorSetting; 3] = [
 ];
 
 /// The line at the top of Settings' section.
-pub(crate) const INTRO: &str = "Connectors give Tasks their tools: claude.ai's connectors, your \
-     own servers and plugins, a Project's `.mcp.json`, Computer use and your Codex apps. An \
-     allowed Connector works at every Access level.";
+pub(crate) const INTRO: &str =
+    "Connectors give Tasks their tools. An allowed Connector works at every Access level.";
 
 /// What the three settings do, under the defaults' title.
 pub(crate) const DEFAULTS_LINE: &str = "What every Task gets, unless its Project, its \
@@ -45,8 +44,7 @@ pub(crate) const SIGN_IN: &str = "Sign in to it with `/mcp` in Claude Code.";
 pub(crate) const CODEX_SIGN_IN: &str = "Sign in to Codex with `codex login`.";
 
 /// What a daemon that doesn't know Connectors yet comes to.
-pub(crate) const UNSUPPORTED: &str = "The Concierge daemon running now doesn't know Connectors \
-     yet. They show here once it is updated and restarted.";
+pub(crate) const UNSUPPORTED: &str = "Restart the service to see your Connectors here.";
 
 /// The row for every Connector a scope doesn't name.
 pub(crate) const OTHERS: &str = "Other Connectors";
@@ -153,7 +151,7 @@ pub(crate) fn status(info: &ConnectorInfo) -> Status {
             info.error
                 .as_deref()
                 .filter(|error| !error.trim().is_empty())
-                .map(sentence),
+                .map(|error| format!("Couldn't connect to it. ({})", error.trim())),
         ),
         ConnectorStatus::Starting => (Tone::Muted, "Starting", None),
         ConnectorStatus::Disabled => (

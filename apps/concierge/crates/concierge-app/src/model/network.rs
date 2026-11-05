@@ -15,9 +15,8 @@ pub(crate) const APPLIES_TO: &str = "Applies to every Task and Run below Home ac
      time its agent starts. One already running keeps the hosts it started with.";
 
 /// What no list can do.
-pub(crate) const PORTS_NOTE: &str = "Below Home access only ports 80 and 443 leave the sandbox. A \
-     service on another port, such as Paperless on `:28981`, needs Home access whatever this list \
-     says.";
+pub(crate) const PORTS_NOTE: &str = "Below Home access, Tasks reach ports 80 and 443 only. For \
+     another port, such as Paperless on `:28981`, use Home access.";
 
 /// Why a host on this computer can stay blocked after it was added.
 pub(crate) const LOCALHOST_NOTE: &str = "A name that points only at this computer stays blocked \
@@ -27,23 +26,23 @@ pub(crate) const LOCALHOST_NOTE: &str = "A name that points only at this compute
 pub(crate) const YOUR_HOSTS_LINE: &str =
     "Folder access reaches these. Sandboxed doesn't: it keeps to the hosts its Harness needs.";
 
-/// Who gets an MCP server's hosts.
+/// Who gets a Connector's hosts.
 pub(crate) const SERVERS_LINE: &str =
-    "Each server reaches its hosts at every level below Home access, Sandboxed included.";
+    "Each Connector reaches its hosts at every level below Home access, Sandboxed included.";
 
 /// What the built-in hosts are.
 pub(crate) const BUILT_IN_LINE: &str = "Every Task gets these already.";
 
 /// What the hosts a Task's proxy refused are doing in Settings.
 pub(crate) const REFUSED_LINE: &str =
-    "A Task's proxy turned these hosts away. Add one so Folder access can reach it.";
+    "Add a host to let Folder access reach it. Tasks tried these and were refused.";
 
 /// What an invalid settings file stops.
 pub(crate) const PROBLEM_NOTE: &str =
     "Tasks below Full access can't start until the file is fixed.";
 
 /// What the field shows while it is empty.
-pub(crate) const PLACEHOLDER: &str = "mcp.example.com";
+pub(crate) const PLACEHOLDER: &str = "example.com";
 
 /// One list of hosts the section edits.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

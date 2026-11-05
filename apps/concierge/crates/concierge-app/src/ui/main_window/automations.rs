@@ -734,7 +734,7 @@ mod tests {
         rename("Tax receipts", cx);
         assert_eq!(
             app.read_with(cx, |app, _| app.error().map(str::to_owned)),
-            Some("Concierge isn't connected to its daemon.".to_owned())
+            Some("Can't reach Concierge in the background.".to_owned())
         );
     }
 }

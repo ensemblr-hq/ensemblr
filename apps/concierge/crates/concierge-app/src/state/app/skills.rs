@@ -38,7 +38,7 @@ impl AppState {
                         || path.display().to_string(),
                         |name| name.to_string_lossy().into_owned(),
                     );
-                    this.report(format!("Couldn't add {name} to the Skills: {reason}"), cx);
+                    this.report(format!("Couldn't add {name} to the Skills. ({reason})"), cx);
                 }
             });
         })

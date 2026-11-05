@@ -503,7 +503,7 @@ impl AppState {
 fn refusal(failure: &str, error: &ClientError) -> String {
     match error {
         ClientError::Daemon(refused) => refused.message.clone(),
-        other => format!("{failure}: {other}"),
+        other => format!("{failure}. Try again. ({other})"),
     }
 }
 

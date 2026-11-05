@@ -352,7 +352,7 @@ impl Chip<'_> {
                     .ghost()
                     .dense()
                     .label("Forget mapping")
-                    .tooltip("This Machine stops using the path you chose for it")
+                    .tooltip("Forget this path on this Machine")
                     .on_click(move |_, _, cx| {
                         let folder = original.clone();
                         forgetter.update(cx, |model, cx| model.forget_mapping(target, folder, cx));

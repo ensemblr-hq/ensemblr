@@ -24,7 +24,7 @@ impl Registry {
             Some(token) => Some(record::parse_cursor(&token).ok_or_else(|| {
                 Failure::new(
                     FailureKind::InvalidRequest,
-                    "That history cursor didn't come from this daemon.",
+                    "Couldn't load more. Reopen the Task.",
                 )
             })?),
             None => None,

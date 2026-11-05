@@ -20,8 +20,7 @@ pub(crate) const THIS_MACHINE_DETAIL: &str = "Stays on this Machine. No Sync ser
 const UNKNOWN_ACCOUNT: &str = "Another Account";
 
 /// The composer chip's tooltip.
-pub(crate) const CHIP_TOOLTIP: &str =
-    "Where this Task syncs. It can change until the first message.";
+pub(crate) const CHIP_TOOLTIP: &str = "Where this Task syncs. Set before sending.";
 
 /// One Account, as the app names it.
 #[derive(Debug, Clone, PartialEq, Eq)]

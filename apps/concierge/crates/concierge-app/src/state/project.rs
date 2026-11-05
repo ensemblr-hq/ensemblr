@@ -231,7 +231,8 @@ impl ProjectModel {
                     Ok(memory) => this.memory = Read::Loaded(memory),
                     Err(error) => {
                         tracing::warn!(%error, "couldn't delete a Memory file");
-                        this.memory_refusal = Some(format!("Couldn't delete {name}: {error}"));
+                        this.memory_refusal =
+                            Some(format!("Couldn't delete {name}. Try again. ({error})"));
                     }
                 }
                 cx.notify();

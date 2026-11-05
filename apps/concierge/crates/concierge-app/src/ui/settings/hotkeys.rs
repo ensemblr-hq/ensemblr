@@ -406,7 +406,7 @@ fn global_row(
                     v_flex()
                         .gap_1()
                         .child(warning(
-                            format!("Couldn't open your desktop's shortcut settings: {failure}"),
+                            format!("Couldn't open your desktop's shortcut settings. ({failure})"),
                             cx,
                         ))
                         .child(note(CHANGE_IN_DESKTOP, cx))

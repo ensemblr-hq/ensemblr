@@ -37,7 +37,7 @@ pub(crate) async fn resolve(path: &Path) -> Result<Folder, Failure> {
 async fn real_directory(path: &Path) -> Result<PathBuf, Failure> {
     let resolved = tokio::fs::canonicalize(path).await.map_err(|error| {
         invalid(format!(
-            "Couldn't find the Folder {}: {error}.",
+            "Couldn't find the Folder {}. ({error})",
             path.display()
         ))
     })?;

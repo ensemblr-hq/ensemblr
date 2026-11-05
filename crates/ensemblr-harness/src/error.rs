@@ -12,7 +12,7 @@ pub enum StartError {
     /// The user isn't logged in to Claude Code. The UIs offer to start
     /// `claude auth login`, which signs them in; Concierge never sees how
     /// (ADR 0001, ADR 0050).
-    #[error("Claude Code isn't signed in; sign in from Concierge, or run `claude auth login`")]
+    #[error("Sign in to Claude Code to continue, or run `claude auth login`")]
     NotLoggedIn,
     /// The working directory is missing or isn't a directory.
     #[error("can't run the agent in {}", path.display())]
@@ -45,7 +45,7 @@ pub enum StartError {
     },
     /// The process exited before it finished starting, for example because
     /// it didn't accept its command line.
-    #[error("the agent exited while starting{}", exit_summary(*code, stderr))]
+    #[error("The agent couldn't start ({})", exit_summary(*code, stderr))]
     Exited {
         /// Its exit code, or `None` if a signal ended it.
         code: Option<i32>,
@@ -62,8 +62,8 @@ pub enum StartError {
 
 fn exit_summary(code: Option<i32>, stderr: &str) -> String {
     let code = code.map_or_else(
-        || " after a signal".to_owned(),
-        |code| format!(" with code {code}"),
+        || "stopped by a signal".to_owned(),
+        |code| format!("exit code {code}"),
     );
     match stderr.trim().lines().last() {
         Some(line) => format!("{code}: {line}"),
@@ -75,7 +75,7 @@ fn exit_summary(code: Option<i32>, stderr: &str) -> String {
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
     /// The process has exited or closed its pipes.
-    #[error("the harness process has exited")]
+    #[error("The agent stopped. Send a message to start it again")]
     Exited,
     /// Claude Code turned a control request down.
     #[error("the agent turned the request down: {0}")]
@@ -85,14 +85,14 @@ pub enum SessionError {
     Timeout(Duration),
     /// No permission request with this id is waiting: it was answered
     /// already, or Claude Code withdrew it.
-    #[error("no permission request {0} is waiting for an answer")]
+    #[error("This request isn't waiting for an answer anymore ({0})")]
     UnknownPermissionRequest(PermissionRequestId),
     /// Writing to the process failed.
-    #[error("couldn't write to the agent")]
-    Write(#[source] io::Error),
+    #[error("The agent stopped responding. Send a message to try again ({0})")]
+    Write(io::Error),
     /// Waiting for the process to exit failed.
-    #[error("couldn't wait for the agent to exit")]
-    Wait(#[source] io::Error),
+    #[error("The agent stopped responding. Send a message to try again ({0})")]
+    Wait(io::Error),
     /// A model name that can't be one: empty, too long, or with whitespace
     /// or control characters in it.
     #[error("{0:?} isn't a model name")]
@@ -157,7 +157,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "the agent exited while starting with code 1: error: unknown option '--frobnicate'"
+            "The agent couldn't start (exit code 1: error: unknown option '--frobnicate')"
         );
     }
 
@@ -170,7 +170,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "the agent exited while starting after a signal"
+            "The agent couldn't start (stopped by a signal)"
         );
     }
 }

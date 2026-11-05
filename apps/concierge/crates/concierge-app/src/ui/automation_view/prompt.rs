@@ -77,10 +77,7 @@ impl AutomationView {
                             .ghost()
                             .icon(Lucide::ExternalLink)
                             .label("Open in editor")
-                            .tooltip(
-                                "Opens the prompt in the app your desktop opens Markdown with. \
-                                 What you save there comes back here.",
-                            )
+                            .tooltip("Edit in your Markdown app")
                             .disabled(!editable)
                             .on_click(move |_, _, cx| {
                                 open.update(cx, AutomationModel::open_prompt_in_editor);

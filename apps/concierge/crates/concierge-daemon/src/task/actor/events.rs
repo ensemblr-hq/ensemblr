@@ -324,6 +324,6 @@ fn describe_result(result: &TurnResult, agent: &str) -> String {
         (Some(text), _) if !text.trim().is_empty() => record::sanitize(text),
         (_, ResultSubtype::ErrorMaxTurns) => format!("{agent} took as many steps as it may."),
         (_, ResultSubtype::ErrorMaxBudgetUsd) => format!("{agent} reached its spending limit."),
-        _ => format!("{agent}'s turn ended in an error."),
+        _ => format!("{agent} stopped with an error. Send a message to try again."),
     }
 }

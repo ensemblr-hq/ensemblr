@@ -35,11 +35,11 @@ pub(crate) fn explain(error: &SyncError, server: &ServerAddress) -> String {
             _ => sentence(&body.message),
         },
         SyncError::Unreachable { reason } => {
-            sentence(&format!("Couldn't reach {server}: {reason}"))
+            format!("Couldn't reach {server}. ({reason})")
         }
         // The server did nothing wrong: say what happened here.
         SyncError::Local { reason } => {
-            sentence(&format!("Couldn't use a file on this computer: {reason}"))
+            format!("Couldn't use a file on this computer. ({reason})")
         }
         SyncError::NotSyncServer { status, server: by } => {
             not_sync_server(server, *status, by.as_deref())
@@ -50,17 +50,16 @@ pub(crate) fn explain(error: &SyncError, server: &ServerAddress) -> String {
 
 /// What an answer that isn't from a Sync server says, and what to check.
 fn not_sync_server(server: &ServerAddress, status: u16, by: Option<&str>) -> String {
-    let by = by.map_or_else(String::new, |by| format!(" (server: {by})"));
+    let by = by.map_or_else(String::new, |by| format!(", server: {by}"));
     if (200..300).contains(&status) {
         format!(
-            "{server} answered HTTP {status}{by}, but not with what a Concierge Sync server \
-             sends. Check that the address is the Sync server's and that the proxy or tunnel in \
-             front of it passes its answers through."
+            "Check the address. {server} doesn't answer like a Sync server (HTTP {status}{by}). \
+             If a proxy or tunnel sits in front of it, check that it passes the answers through."
         )
     } else {
         format!(
-            "{server} answered HTTP {status}{by}, which isn't an answer from a Concierge Sync \
-             server. Check that the proxy or tunnel in front of it sends this hostname to the \
+            "Check the address. {server} doesn't answer like a Sync server (HTTP {status}{by}). \
+             If a proxy or tunnel sits in front of it, check that it sends this hostname to the \
              Sync server."
         )
     }

@@ -235,7 +235,7 @@ impl NetworkModel {
         }
         self.asked = None;
         if let Err(error) = saved {
-            self.refusal = Some(format!("Couldn't change the hosts: {error}"));
+            self.refusal = Some(format!("Couldn't change the hosts. Try again. ({error})"));
         }
         cx.notify();
     }

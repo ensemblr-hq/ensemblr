@@ -114,7 +114,7 @@ impl AutomationModel {
                     }
                     Err(error) => {
                         tracing::warn!(path = %path.display(), %error, "couldn't write the prompt's file");
-                        this.error = Some(format!("{NOT_OPENED}: {error}"));
+                        this.error = Some(format!("{NOT_OPENED}. Try again. ({error})"));
                     }
                 }
                 cx.notify();

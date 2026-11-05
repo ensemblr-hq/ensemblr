@@ -37,7 +37,7 @@ fn failure(rows: &[Row]) -> Option<String> {
 
 #[test]
 fn a_turn_whose_claude_died_says_why_once() {
-    let reason = "Claude was stopped by a signal.";
+    let reason = "Claude stopped. Send a message to start it again. (stopped by a signal)";
     let mut timeline = timeline(vec![
         says(Author::User, "Count the files"),
         calls("c1", "Bash"),
@@ -69,11 +69,8 @@ fn a_turn_the_daemon_cut_off_reads_back_failed_with_its_notice() {
     let timeline = timeline(vec![
         says(Author::User, "Count the files"),
         calls("c1", "Bash"),
-        cut_off(
-            "c1",
-            "The Concierge daemon stopped before this call finished.",
-        ),
-        notice("The turn was cut off: the Concierge daemon stopped while Claude worked on it."),
+        cut_off("c1", "Concierge stopped before this step finished."),
+        notice("Send a message to continue. Concierge stopped while Claude was working."),
     ]);
     let open_turns = HashSet::from([0]);
 
@@ -81,7 +78,7 @@ fn a_turn_the_daemon_cut_off_reads_back_failed_with_its_notice() {
 
     assert_eq!(
         failure(&rows).as_deref(),
-        Some("Bash failed: The Concierge daemon stopped before this call finished.")
+        Some("Bash failed: Concierge stopped before this step finished.")
     );
     assert!(rows.contains(&Row::Tool {
         item: 1,

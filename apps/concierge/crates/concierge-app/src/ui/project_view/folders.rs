@@ -117,7 +117,7 @@ impl ProjectView {
                     .dense()
                     .ghost()
                     .label("Forget mapping")
-                    .tooltip("This Machine stops using the path you chose for it")
+                    .tooltip("Forget this path on this Machine")
                     .disabled(!connected)
                     .on_click(move |_, _, cx| {
                         let folder = folder.clone();

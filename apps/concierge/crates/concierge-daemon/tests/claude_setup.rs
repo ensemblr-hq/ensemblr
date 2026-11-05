@@ -213,7 +213,9 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
         failed.sign_in,
         Some(SignInProgress::Failed {
             method: SignInMethod::Console,
-            message: "claude auth login exited with code 1: OAuth error: access denied".to_owned(),
+            message: "Sign-in didn't finish. Try again. (claude auth login, exit code 1: OAuth \
+                      error: access denied)"
+                .to_owned(),
         })
     );
     assert_eq!(failed.status, ClaudeStatus::LoggedOut);

@@ -335,7 +335,7 @@ impl ComposerState {
             let found = match request {
                 Some(request) => match request.await {
                     Some(Ok(files)) => Ok(files),
-                    Some(Err(error)) => Err(format!("Couldn't look for files: {error}")),
+                    Some(Err(error)) => Err(format!("Couldn't look for files. ({error})")),
                     // The runtime is shutting down with the app.
                     None => return,
                 },

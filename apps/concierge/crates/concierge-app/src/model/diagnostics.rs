@@ -104,11 +104,11 @@ pub(crate) fn portal_text(hotkey: &Hotkey) -> String {
 pub(crate) fn restart_text(restart: &Restart, busy: usize) -> Option<String> {
     match restart {
         Restart::None => None,
-        Restart::Asking => Some("Asking the daemon to restart…".to_owned()),
+        Restart::Asking => Some("Restarting the service…".to_owned()),
         Restart::Waiting if busy == 1 => Some("Restarting once 1 Task finishes…".to_owned()),
         Restart::Waiting if busy > 1 => Some(format!("Restarting once {busy} Tasks finish…")),
         Restart::Waiting | Restart::Restarting => Some("Restarting…".to_owned()),
-        Restart::Failed { message } => Some(format!("Couldn't restart the daemon: {message}")),
+        Restart::Failed { message } => Some(format!("Couldn't restart the service. {message}")),
     }
 }
 

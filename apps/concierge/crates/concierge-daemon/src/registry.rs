@@ -944,7 +944,7 @@ pub(crate) fn internal(error: &StoreFailure) -> Failure {
     tracing::error!(%error, "the history store failed");
     Failure::new(
         FailureKind::Internal,
-        format!("The history store failed: {error}"),
+        format!("Couldn't reach this Task's history. Restart Concierge. ({error})"),
     )
 }
 

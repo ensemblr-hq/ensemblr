@@ -21,7 +21,7 @@ use crate::state::folder_chooser::choose_folder;
 
 const MODEL_FAILED: &str = "Couldn't change the model";
 const LEVEL_FAILED: &str = "Couldn't change the thinking level";
-const HARNESS_FAILED: &str = "Couldn't change the program this Task runs on";
+const HARNESS_FAILED: &str = "Couldn't change the agent for this Task";
 const ACCOUNT_FAILED: &str = "Couldn't change where this Task syncs";
 
 /// A step of a change that failed, and why: the error reads "`step`: why",
@@ -30,7 +30,7 @@ struct Failed(&'static str, ClientError);
 
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.0, self.1)
+        write!(f, "{}. Try again. ({})", self.0, self.1)
     }
 }
 

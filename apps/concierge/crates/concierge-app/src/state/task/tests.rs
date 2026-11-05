@@ -520,8 +520,8 @@ fn a_grant_the_daemon_refuses_says_why_and_can_be_asked_again(cx: &mut TestAppCo
         assert_eq!(
             model.error(),
             Some(
-                "Couldn't switch Computer use on: Computer use needs Full access or higher, \
-                 and this Task has Home access"
+                "Couldn't switch Computer use on. Try again. (Computer use needs Full access or \
+                 higher, and this Task has Home access)"
             )
         );
     });

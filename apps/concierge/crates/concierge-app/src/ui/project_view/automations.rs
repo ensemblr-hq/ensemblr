@@ -150,9 +150,9 @@ impl ProjectView {
                 )))
                     .checked(enabled)
                     .tooltip(match (enabled, held_back) {
-                        (true, _) => "Turn off to stop the Trigger starting Runs",
+                        (true, _) => "Pause the Trigger. Run now still works.",
                         (false, true) => HELD_BACK,
-                        (false, false) => "Turn on to let the Trigger start Runs again",
+                        (false, false) => "Let the Trigger start Runs again",
                     })
                     // Turning one off stays possible.
                     .disabled(!connected || (held_back && !enabled))
