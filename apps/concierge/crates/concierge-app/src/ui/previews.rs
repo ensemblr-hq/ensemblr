@@ -38,7 +38,8 @@ use crate::ui::parts::{file_icon, file_name, no_text_selection};
 const GAP: f32 = 8.;
 
 /// A picture tile's size when a turn made several pictures, three to a row
-/// of the history, and when it made one.
+/// of the history, and when it made one, two or four: two to a row, so
+/// they make whole rows rather than leave one tile alone under three.
 const TILE: (f32, f32) = (232., 150.);
 const LONE_TILE: (f32, f32) = (352., 220.);
 
@@ -73,7 +74,11 @@ pub(crate) fn outputs_block(
     let (pictures, others): (Vec<&OutputFile>, Vec<&OutputFile>) = files
         .iter()
         .partition(|file| PreviewKind::of(&file.path) == PreviewKind::Image);
-    let tile = if pictures.len() == 1 { LONE_TILE } else { TILE };
+    let tile = if matches!(pictures.len(), 1 | 2 | 4) {
+        LONE_TILE
+    } else {
+        TILE
+    };
     let tiles: Vec<AnyElement> = pictures
         .iter()
         .enumerate()
@@ -381,12 +386,13 @@ fn picture(
             // tall, and GPUI takes that ratio from the picture, so a picture
             // taller than its box would stretch past it, over the caption
             // and the cards under it. Given its box's shape it can't come
-            // out taller than the box; Cover still crops by the picture's own.
+            // out taller than the box; Contain shows the whole of it, a portrait on
+            // the tile's matte rather than cut to a landscape.
             let picture = img(image.clone())
                 .debug_selector(|| "picture".to_owned())
                 .size_full()
                 .aspect_ratio(shape)
-                .object_fit(ObjectFit::Cover);
+                .object_fit(ObjectFit::Contain);
             match corners {
                 Corners::All => picture.rounded_lg(),
                 Corners::Top => picture.rounded_t_lg(),

@@ -88,7 +88,7 @@ pub(crate) const HEADER_HEIGHT: f32 = 44.;
 /// The history's column a header needs for its words: two Folder chips,
 /// Open, Add Folder, the Access level, the Connectors, Invite, Publish and
 /// Outputs. Narrower, it folds to its compact form.
-const HEADER_ROOM: f32 = 960.;
+const HEADER_ROOM: f32 = 1024.;
 
 /// The least room the header leaves its title and status before its
 /// buttons start to scroll.

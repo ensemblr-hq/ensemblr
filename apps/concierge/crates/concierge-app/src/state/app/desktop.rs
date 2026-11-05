@@ -86,11 +86,27 @@ impl AppState {
             };
             if let Some(Err(error)) = done {
                 let _gone = this.update(cx, |this, cx| {
-                    this.report(format!("{failure}. Try again. ({error})"), cx);
+                    this.report(failure_line(failure, &error), cx);
                 });
             }
         })
         .detach();
+    }
+}
+
+/// What the notice says when an action on a file failed: a file that is no
+/// longer there says so by its name, with nothing to try again; anything
+/// else says what failed, then why.
+fn failure_line(failure: &str, error: &desktop::DesktopError) -> String {
+    match error {
+        desktop::DesktopError::Missing(path) => {
+            let name = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            format!("{name} is no longer on disk. It may have moved or been deleted.")
+        }
+        _ => format!("{failure}. Try again. ({error})"),
     }
 }
 
