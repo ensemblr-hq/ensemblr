@@ -114,15 +114,16 @@ fn sidebar_scene(scene: Scene, mode: ThemeMode) -> Opened {
 fn task_scene(scene: Scene, mode: ThemeMode) -> Opened {
     let mut opened = open_task(mode);
     match scene {
-        Scene::Reach => opened.click(900., 58.),
+        Scene::Reach => opened.click(501., 58.),
         Scene::ReachApproval => {
-            opened.click(900., 58.);
-            opened.hover(900., 121.);
+            opened.click(501., 58.);
+            opened.hover(501., 121.);
         }
-        Scene::AttachFolder => opened.click(760., 58.),
-        Scene::FolderChip => opened.click(385., 58.),
-        Scene::Harness => opened.click(506., 774.),
-        _ => opened.click(704., 774.),
+        // At 1280 px the header folds the chips, Open and Add Folder into
+        // the one Folders menu, which both scenes open.
+        Scene::AttachFolder | Scene::FolderChip => opened.click(333., 58.),
+        Scene::Harness => opened.click(460., 774.),
+        _ => opened.click(566., 774.),
     }
     opened
 }
