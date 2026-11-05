@@ -633,12 +633,18 @@ impl AccountPane {
                         confirm::remove_here(id, &email, model.clone(), window, cx);
                     })
             });
-        let failure = self.failure(cx, |action| {
-            matches!(
-                action,
-                Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
-            )
-        });
+        // Why the last removal was refused, if it was: it says what removing
+        // now would lose.
+        let refused = model
+            .failure()
+            .filter(|failed| {
+                matches!(
+                    failed.action,
+                    Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
+                )
+            })
+            .map(|failed| failed.message.clone());
+        let unsent = sync_lines(account, now_ms()).unsent;
         let actions = h_flex()
             .flex_wrap()
             .gap_2()
@@ -647,17 +653,28 @@ impl AccountPane {
                 Some(anyway) => row.child(anyway),
                 None => row.child(remove),
             });
-        // The address and how it stands across the card's width; what
-        // happened and what to do under it, then the two ways out.
+        // One notice: what happened and what is at stake in its title, then
+        // the one explanation that matters, then the two ways out.
+        let at_stake = unsent.is_some() || refused.is_some();
+        let title = match &unsent {
+            Some(unsent) => format!("Signed out elsewhere · {unsent}"),
+            None => "Signed out elsewhere".to_owned(),
+        };
+        let body = v_flex()
+            .gap_1()
+            .child(div().font_weight(FontWeight::MEDIUM).child(title))
+            .child(note(
+                refused.unwrap_or_else(|| SIGNED_OUT_ELSEWHERE_LINE.to_owned()),
+                cx,
+            ));
+        let notice = if at_stake {
+            alert_of(IconName::TriangleAlert, cx.theme().warning, body, cx)
+        } else {
+            alert_of(IconName::Info, cx.theme().muted_foreground, body, cx)
+        };
         let below = v_flex()
             .gap_2()
-            .child(alert(
-                IconName::Info,
-                cx.theme().muted_foreground,
-                SIGNED_OUT_ELSEWHERE_LINE.to_owned(),
-                cx,
-            ))
-            .children(failure)
+            .child(notice)
             .child(actions)
             .into_any_element();
         let header = one_line_row(

@@ -34,6 +34,9 @@ const PREVIEW_WIDTH: f32 = 320.;
 const CELL_SIZE: f32 = 20.;
 const CHECKBOX_SIZE: f32 = 16.;
 
+/// The dot a picked radio holds.
+const RADIO_DOT: f32 = 8.;
+
 /// What the card's body is guessed to need, so it keeps one height as the
 /// user steps through the Questions: a line of question, the hint under a
 /// multi-select one, an option with its description, an option without,
@@ -323,7 +326,7 @@ fn option_row(
                     )
                 }),
         )
-        .when(choice.multi, |row| row.child(quiet_number(choice, cx)))
+        .child(quiet_number(choice, cx))
         .into_any_element()
 }
 
@@ -356,8 +359,8 @@ fn other_row(
         .into_any_element()
 }
 
-/// The cell that leads a choice: the number that picks it, filled with a
-/// check once picked, or a checkbox in a multi-select Question.
+/// The cell that leads a choice: a radio in a single-choice Question, a
+/// checkbox in a multi-select one; the number that picks it sits beside.
 fn cell(choice: Choice, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let edge = if choice.picked {
@@ -369,7 +372,7 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
     };
     let check = || {
         Icon::new(IconName::Check)
-            .size(px(12.))
+            .xsmall()
             .text_color(theme.primary_foreground)
     };
     let frame = div()
@@ -394,29 +397,27 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
             )
             .into_any_element();
     }
+    // One answer of several: a radio, round where a checkbox is square, so
+    // the marker says how many may be picked; its number sits beside it.
     frame
-        .rounded(px(5.))
-        .border_1()
-        .border_color(edge)
-        .map(|frame| {
-            if choice.picked {
-                frame.bg(brand(cx)).child(check())
-            } else {
-                frame
-                    .font_family(theme.mono_font_family.clone())
-                    .text_small()
-                    .text_color(if choice.lit() {
-                        brand_text(cx)
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .child((choice.index + 1).to_string())
-            }
-        })
+        .child(
+            div()
+                .size(px(CHECKBOX_SIZE))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(edge)
+                .bg(theme.background)
+                .when(choice.picked, |radio| {
+                    radio.child(div().size(px(RADIO_DOT)).rounded_full().bg(brand(cx)))
+                }),
+        )
         .into_any_element()
 }
 
-/// The number that toggles a multi-select choice, quiet at the row's end.
+/// The number that picks or toggles a choice, quiet at the row's end.
 fn quiet_number(choice: Choice, cx: &App) -> impl IntoElement {
     div()
         .flex_none()

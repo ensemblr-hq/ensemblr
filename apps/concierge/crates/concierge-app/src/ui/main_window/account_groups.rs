@@ -47,8 +47,14 @@ impl MainWindow {
                 Some(Selection::NewAutomation(_))
             );
         let empty = group.is_empty() && !naming_here && !new_automation;
-        // Naming a Project in a folded group opens it again.
-        let folded = self.folded_accounts.contains(&account) && !naming_here;
+        // An empty group starts folded, its heading enough, until the user
+        // opens it; naming a Project in a folded group opens it again.
+        let folded = !naming_here
+            && if empty {
+                !self.opened_empty.contains(&account)
+            } else {
+                self.folded_accounts.contains(&account)
+            };
         // A rule above each group keeps the Accounts apart, so the heading
         // itself can stay quiet.
         // What a folded group holds, so folding keeps the overview.
@@ -69,8 +75,13 @@ impl MainWindow {
                     cx,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.folded_accounts.remove(&account) {
-                        this.folded_accounts.insert(account);
+                    let set = if empty {
+                        &mut this.opened_empty
+                    } else {
+                        &mut this.folded_accounts
+                    };
+                    if !set.remove(&account) {
+                        set.insert(account);
                     }
                     cx.notify();
                 })),
