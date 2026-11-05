@@ -370,10 +370,10 @@ fn other_row(
 /// checkbox in a multi-select one; the number that picks it sits beside.
 fn cell(choice: Choice, cx: &App) -> AnyElement {
     let theme = cx.theme();
+    // Amber marks what is picked; the row's focus ring alone says where the
+    // keyboard is, so the two never look alike.
     let edge = if choice.picked {
         brand(cx)
-    } else if choice.lit() {
-        brand(cx).opacity(0.7)
     } else {
         theme.input
     };

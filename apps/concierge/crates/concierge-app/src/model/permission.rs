@@ -163,7 +163,7 @@ mod tests {
             Some("rm -rf old"),
             None,
         ));
-        assert_eq!(why.sentence, "This deletes something for good.");
+        assert_eq!(why.sentence, "This permanently deletes files.");
         assert_eq!(why.trigger.as_deref(), Some("rm -rf old"));
     }
 
@@ -234,7 +234,7 @@ mod tests {
             "Allowed for the rest of this Task"
         );
         let allowed = line(Resolution::Allowed, None);
-        assert_eq!(allowed.sentence, "This deletes something for good.");
+        assert_eq!(allowed.sentence, "This permanently deletes files.");
         assert_eq!(allowed.trigger.as_deref(), Some("rm -rf old"));
     }
 }

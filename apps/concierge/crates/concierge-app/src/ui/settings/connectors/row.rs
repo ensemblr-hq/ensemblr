@@ -121,7 +121,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
                                     .map(|origin| note(origin, cx).flex_none()),
                             ),
                     )
-                    .child(status_line(&row, info, cx)),
+                    .child(status_line(&row, info, expanded, cx)),
             ),
     )
     .child(default_switch(info, state, cx));
@@ -135,7 +135,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
 /// The dot and what the row's Connector is and how it did. One that didn't
 /// start says so first, in its tone's colour: it outranks the setting
 /// beside it.
-fn status_line(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> gpui::Div {
+fn status_line(row: &ConnectorRow, info: &ConnectorInfo, expanded: bool, cx: &App) -> gpui::Div {
     let theme = cx.theme();
     let trouble = match row.status.tone {
         Tone::Warning => Some(theme.warning),
@@ -146,8 +146,9 @@ fn status_line(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> gpui::Div 
         Some(_) => vec![row.kind.to_string()],
         None => vec![row.status.word.clone(), row.kind.to_string()],
     };
-    // "Tools · N" under the row counts them; the line says only "No tools".
-    if info.tools.is_empty() {
+    // Folded, the line counts the tools; opened, "Tools · N" heads their
+    // list under the row.
+    if info.tools.is_empty() || !expanded {
         facts.extend(row.tools.clone());
     }
     h_flex()
@@ -240,7 +241,7 @@ fn details(
             bridge_summary(bridge, state, cx)
         }
     });
-    let toggle = (!info.tools.is_empty() || expanded).then(|| tools_toggle(info, expanded, state));
+    let toggle = expanded.then(|| tools_toggle(info, expanded, state));
     let tools = expanded.then(|| tools(row, info, cx));
     if reason.is_none() && warning.is_none() && bridge.is_none() && toggle.is_none() {
         return None;

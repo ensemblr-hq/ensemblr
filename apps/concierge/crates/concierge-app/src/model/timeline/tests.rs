@@ -808,7 +808,7 @@ fn a_prompt_that_ended_is_one_line_with_its_reason_trigger_and_outcome() {
             _ => None,
         })
         .collect();
-    let sentence = "This deletes something for good.";
+    let sentence = "This permanently deletes files.";
     assert_eq!(
         lines,
         [

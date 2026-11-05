@@ -161,7 +161,7 @@ impl fmt::Display for AskReason {
             Self::ApprovalMode => {
                 "The Approval mode Ask checks with you before every write, shell command and outbound action."
             }
-            Self::PermanentDelete => "This deletes something for good.",
+            Self::PermanentDelete => "This permanently deletes files.",
             Self::OutsideAccessLevel => "This reaches outside the Task's Access level.",
             Self::ConnectorAsksFirst => "This Connector is set to Ask first.",
         })

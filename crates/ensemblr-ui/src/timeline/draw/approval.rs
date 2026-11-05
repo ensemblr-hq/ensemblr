@@ -82,6 +82,19 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
             )
         })
         .children(card.trigger.clone().map(|trigger| quoted(trigger, cx)))
+        // What an answer covers beyond this call, over the answers, so it is
+        // read before the click.
+        .children(card.choices.iter().find_map(|choice| choice.tooltip.clone()).map(
+            |covers| {
+                div()
+                    .debug_selector(|| "permission-covers".to_owned())
+                    .w_full()
+                    .text_right()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(covers)
+            },
+        ))
         .child(
             h_flex()
                 .debug_selector(|| "permission-decision".to_owned())
@@ -95,18 +108,6 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
                 .child(div().flex_grow_1())
                 .child(answers(column, id, card)),
         )
-        // What an answer covers beyond this call, read before the click.
-        .children(card.choices.iter().find_map(|choice| choice.tooltip.clone()).map(
-            |covers| {
-                div()
-                    .debug_selector(|| "permission-covers".to_owned())
-                    .w_full()
-                    .text_right()
-                    .text_small()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(covers)
-            },
-        ))
         .children(card.reason.clone().map(|reason| {
             div()
                 .text_body()
