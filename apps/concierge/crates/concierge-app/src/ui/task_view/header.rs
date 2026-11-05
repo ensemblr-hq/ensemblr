@@ -91,8 +91,15 @@ impl TaskView {
                     // Its own width is its basis, so in a narrow pane it
                     // shrinks with the buttons rather than give them all of
                     // the room first.
-                    .flex_auto()
-                    .min_w(px(if self.fold.compact { 0. } else { TITLE_ROOM }))
+                    // Compact, it holds no chips: it takes no room, and the
+                    // buttons start at the header's left edge.
+                    .map(|places| {
+                        if self.fold.compact {
+                            places.flex_none().min_w_0()
+                        } else {
+                            places.flex_auto().min_w(px(TITLE_ROOM))
+                        }
+                    })
                     .h_full()
                     .overflow_x_scroll()
                     .gap_2()
