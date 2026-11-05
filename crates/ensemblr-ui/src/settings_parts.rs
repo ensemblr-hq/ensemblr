@@ -50,14 +50,38 @@ pub fn page(
     body: impl IntoElement,
     cx: &App,
 ) -> Div {
+    page_sized(title, line, body, false, cx)
+}
+
+/// How tall a window is, at most, for its Settings page to be [`short`]: a
+/// laptop's half-height window.
+///
+/// [`short`]: page_sized
+pub const SHORT_WINDOW: f32 = 640.;
+
+/// A [`page`] that, when `short`, keeps a page's inset above its title and
+/// between its title and its sections, not the larger room it has in a tall
+/// window, so the first sections' controls stay in view.
+pub fn page_sized(
+    title: impl Into<SharedString>,
+    line: Option<AnyElement>,
+    body: impl IntoElement,
+    short: bool,
+    cx: &App,
+) -> Div {
+    let (around, under_title) = if short {
+        (space::PAGE, space::PAGE)
+    } else {
+        (space::HERO, space::SECTION)
+    };
     h_flex().w_full().justify_center().child(
         v_flex()
             .w_full()
             .max_w(px(PAGE_WIDTH + 2. * space::PAGE))
             .px(px(space::PAGE))
-            .pt(px(space::HERO))
-            .pb(px(space::HERO))
-            .gap(px(space::SECTION))
+            .pt(px(around))
+            .pb(px(around))
+            .gap(px(under_title))
             .child(
                 v_flex()
                     .px(px(space::CARD))

@@ -72,8 +72,9 @@ pub(crate) fn account_picker(
     )
 }
 
-/// How wide the chip grows before its label is cut short.
-pub(crate) const CHIP_MAX_WIDTH: f32 = 200.;
+/// How wide the chip grows before its label is cut short: room for an
+/// address's own part and its domain's first label, as the sidebar shows them.
+pub(crate) const CHIP_MAX_WIDTH: f32 = 260.;
 
 /// Every place, with `current` checked. Picking the checked one does
 /// nothing.

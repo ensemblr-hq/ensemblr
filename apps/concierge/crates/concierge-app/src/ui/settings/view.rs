@@ -450,7 +450,12 @@ impl SettingsView {
 
     /// The section's page: its title, the line under it, and its pane, in
     /// the column every page shares.
-    fn page(current: SettingsSection, pane: AnyElement, cx: &Context<'_, Self>) -> AnyElement {
+    fn page(
+        current: SettingsSection,
+        pane: AnyElement,
+        short: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let line = page_line(current)
             .map(|line| with_code(line, cx.theme().muted_foreground, cx).into_any_element());
         div()
@@ -459,7 +464,13 @@ impl SettingsView {
             .min_h_0()
             .w_full()
             .overflow_y_scrollbar()
-            .child(settings_parts::page(current.label(), line, pane, cx))
+            .child(settings_parts::page_sized(
+                current.label(),
+                line,
+                pane,
+                short,
+                cx,
+            ))
             .into_any_element()
     }
 }
@@ -503,6 +514,7 @@ impl Render for SettingsView {
         // In a window too narrow for the nav beside a page, the nav folds
         // into the header's section name.
         let narrow = f32::from(window.viewport_size().width) - SIDEBAR_WIDTH < PANE_ROOM;
+        let short = f32::from(window.viewport_size().height) < settings_parts::SHORT_WINDOW;
         self.shown = Some(current);
         h_flex()
             .id("settings")
@@ -516,7 +528,7 @@ impl Render for SettingsView {
                 v_flex()
                     .size_full()
                     .when(narrow, |column| column.child(Self::header(current, cx)))
-                    .child(Self::page(current, pane, cx))
+                    .child(Self::page(current, pane, short, cx))
                     .into_any_element(),
                 cx,
             ))

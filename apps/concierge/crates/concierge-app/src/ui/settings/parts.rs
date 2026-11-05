@@ -123,7 +123,9 @@ pub(crate) fn waiting<M: Loading>(model: &Entity<M>, words: &Waiting, cx: &App) 
             format!("{}: {failed}", words.failed),
             cx,
         ))
-        .child(div().child(retry))
+        // As wide as its label, at the start of the line, as Settings'
+        // other recovery buttons are.
+        .child(h_flex().child(retry))
         .into_any_element()
 }
 

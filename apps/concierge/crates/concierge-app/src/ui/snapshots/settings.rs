@@ -494,7 +494,9 @@ fn show_storage(scene: Scene, model: &Entity<StorageModel>, cx: &mut gpui::App) 
     let now = now_ms();
     model.update(cx, |model, cx| match scene {
         Scene::StorageEmpty => model.loaded(storage::empty_report(), cx),
-        Scene::StorageFailed => model.failed("The daemon stopped answering.", cx),
+        Scene::StorageFailed => {
+            model.failed("Concierge's background service isn't responding.", cx);
+        }
         Scene::StorageCleaned => {
             model.show_outcome(storage::cleanup_outcome(now), cx);
             model.toggle(task_id(3), cx);
