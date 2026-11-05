@@ -43,14 +43,14 @@ pub(crate) fn harness_section(
     cx: &App,
 ) -> Div {
     let title = h_flex()
-        .gap_1p5()
+        .gap_2()
         .child(harness_mark(harness).small())
         .child(harness.to_string());
     v_flex()
         .gap_3()
         .child(
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(title.text_body().font_weight(FontWeight::SEMIBOLD))
                 .children(line.map(|line| note(line, cx))),
         )
@@ -67,7 +67,7 @@ pub(super) fn status(status: &Status, cx: &App) -> AnyElement {
         Tone::Muted => cx.theme().muted_foreground,
     };
     v_flex()
-        .gap_0p5()
+        .gap_1()
         .child(
             h_flex()
                 .gap(px(DOT_GAP))

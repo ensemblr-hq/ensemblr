@@ -187,7 +187,7 @@ pub(super) fn fingerprint(fingerprint: &str, account: AccountId, cx: &gpui::App)
                 .flex_1()
                 .min_w_0()
                 .flex_wrap()
-                .gap_x_1p5()
+                .gap_x_2()
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_small()
                 .children(groups),

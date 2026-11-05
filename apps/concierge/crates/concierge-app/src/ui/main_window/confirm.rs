@@ -146,7 +146,7 @@ impl DeletePicks {
             .items_start()
             .gap_3()
             .px_3()
-            .py_1p5()
+            .py_2()
             .child(
                 Checkbox::new(("delete-output", index))
                     .checked(self.picked.contains(&item.path))

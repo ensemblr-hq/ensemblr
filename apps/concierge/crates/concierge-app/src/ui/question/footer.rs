@@ -146,7 +146,7 @@ fn note_button(cx: &mut Context<'_, QuestionCard>) -> AnyElement {
         .id("question-add-note")
         .reachable()
         .flex_none()
-        .gap_1p5()
+        .gap_2()
         .px_3()
         .py_1()
         .rounded_md()
@@ -171,7 +171,7 @@ fn keys_button(form: &QuestionForm, placement: Placement, cx: &App) -> AnyElemen
     div()
         .id("question-keys")
         .flex_none()
-        .p_1p5()
+        .p_2()
         .rounded_md()
         .text_color(theme.muted_foreground)
         .hover(move |style| style.bg(hover).text_color(foreground))
@@ -187,7 +187,7 @@ fn keys_button(form: &QuestionForm, placement: Placement, cx: &App) -> AnyElemen
 fn key_list(keys: &[Hint], cx: &App) -> AnyElement {
     v_flex()
         .gap_1()
-        .py_0p5()
+        .py_1()
         .children(keys.iter().map(|(key, what)| {
             h_flex()
                 .gap_3()
@@ -201,7 +201,7 @@ fn key_list(keys: &[Hint], cx: &App) -> AnyElement {
 fn hint(key: String, what: String, cx: &App) -> AnyElement {
     h_flex()
         .flex_none()
-        .gap_1p5()
+        .gap_2()
         .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(keycap(key, cx))

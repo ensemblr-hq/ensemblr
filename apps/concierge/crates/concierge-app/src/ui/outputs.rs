@@ -140,7 +140,7 @@ pub(crate) fn outputs_panel(
                     .with_width_from_item(file)
                     .track_scroll(scroll)
                     .size_full()
-                    .p_1p5(),
+                    .p_2(),
                 )
                 .vertical_scrollbar(scroll),
         )

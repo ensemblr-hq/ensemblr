@@ -108,7 +108,7 @@ fn panel(
     v_flex()
         .debug_selector(|| "collaborators-panel".to_owned())
         .w(px(PANEL_WIDTH))
-        .gap_2p5()
+        .gap_3()
         .child(heading("Collaborators"))
         .when_some(
             sharing.owner.as_deref().filter(|_| !starter_listed),
@@ -149,10 +149,10 @@ fn invite_form(model: &Entity<TaskModel>, invite: &Entity<InputState>, cx: &App)
     let (send_model, send_field) = (model.clone(), invite.clone());
     v_flex()
         .debug_selector(|| "collaborators-invite".to_owned())
-        .gap_1p5()
+        .gap_1()
         .child(
             h_flex()
-                .gap_1p5()
+                .gap_2()
                 .child(
                     div()
                         .flex_1()
@@ -227,11 +227,11 @@ fn person(
         v_flex()
             .flex_1()
             .min_w_0()
-            .gap_0p5()
+            .gap_1()
             .child(
                 h_flex()
                     .min_w_0()
-                    .gap_1p5()
+                    .gap_2()
                     .child(div().min_w_0().truncate().child(person.email.clone()))
                     .when(person.starter, |line| {
                         line.child(

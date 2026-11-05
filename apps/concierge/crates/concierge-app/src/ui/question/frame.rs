@@ -215,7 +215,7 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
                 .flex_grow_1()
                 .flex_basis(px(REVIEW_TEXT_ROOM))
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .text_body()

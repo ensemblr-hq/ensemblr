@@ -82,7 +82,7 @@ fn body(
             .items_start()
             .gap_3()
             .px_3()
-            .py_1p5()
+            .py_2()
             .child(
                 code(shown_path(&item.path, home), cx)
                     .flex_1()
@@ -144,7 +144,7 @@ fn tasks_body(description: String, bulk: &BulkDeletion, cx: &App) -> impl IntoEl
         h_flex()
             .gap_3()
             .px_3()
-            .py_1p5()
+            .py_2()
             .child(
                 div()
                     .flex_1()

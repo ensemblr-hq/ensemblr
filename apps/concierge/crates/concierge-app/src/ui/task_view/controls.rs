@@ -20,7 +20,7 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     let said = |shape, tone, text: &'static str, color| {
         h_flex()
             .flex_none()
-            .gap_1p5()
+            .gap_2()
             .child(marks::mark(shape, tone, cx))
             .child(div().text_small().text_color(color).child(text))
             .into_any_element()
@@ -52,7 +52,7 @@ pub(super) fn elsewhere_mark(machine: &str, by: Option<&str>, cx: &App) -> AnyEl
         .id("elsewhere-mark")
         .debug_selector(|| "elsewhere-mark".to_owned())
         .flex_none()
-        .gap_1p5()
+        .gap_2()
         .child(marks::mark(Shape::Working, Tone::Idle, cx))
         .child(
             Tag::secondary()

@@ -36,7 +36,7 @@ impl ProjectView {
             muted("No Automations run in this Project yet.", cx).into_any_element()
         } else {
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .children(
                     shown
                         .into_iter()

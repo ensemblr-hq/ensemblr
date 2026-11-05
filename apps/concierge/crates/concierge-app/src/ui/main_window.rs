@@ -110,7 +110,7 @@ pub(super) const ROW_HEIGHT: f32 = 28.;
 
 /// How far a Task row under a Project is indented, so its title lines up
 /// with the Project's name.
-const NESTED_INDENT: f32 = 30.;
+const NESTED_INDENT: f32 = ensemblr_ui::space::PAGE;
 
 /// What the search box has found.
 enum Search {
@@ -494,7 +494,7 @@ impl MainWindow {
             .child(
                 v_flex()
                     .gap_2()
-                    .px_2p5()
+                    .px_2()
                     .pt_1()
                     .pb_2()
                     .child(
@@ -528,7 +528,7 @@ impl MainWindow {
                     .id("sidebar-list")
                     .flex_1()
                     .min_h_0()
-                    .px_1p5()
+                    .px_2()
                     // Room for a renamed first row's focus ring.
                     .pt_0p5()
                     .pb_2()
@@ -621,9 +621,9 @@ impl MainWindow {
                 v_flex()
                     .id(("hit", index))
                     .reachable()
-                    .gap_0p5()
+                    .gap_1()
                     .px_2()
-                    .py_1p5()
+                    .py_2()
                     .rounded_md()
                     .cursor_pointer()
                     .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
@@ -755,7 +755,7 @@ fn section(
     cx: &App,
 ) -> impl IntoElement {
     v_flex()
-        .gap_0p5()
+        .gap_1()
         .child(
             h_flex()
                 // Room for a dense button where there is one, no more.

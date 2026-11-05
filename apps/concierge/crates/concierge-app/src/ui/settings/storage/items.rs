@@ -21,7 +21,7 @@ use crate::model::storage::{TrashButton, item_facts, kind_label, trash_button};
 use crate::state::storage::StorageModel;
 
 /// How far an item's row is indented under its Task, past the chevron.
-pub(super) const NESTED_INDENT: f32 = 30.;
+pub(super) const NESTED_INDENT: f32 = ensemblr_ui::space::PAGE;
 
 /// What an item's row needs besides the item.
 pub(super) struct ItemRow<'a> {
@@ -52,7 +52,7 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
     };
     h_flex()
         .items_start()
-        .gap_2p5()
+        .gap_2()
         .pl(px(12. + row.indent))
         .pr_2()
         .py_2()
@@ -82,7 +82,7 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
 fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
     let id = |what: &str| SharedString::from(format!("{what}-{}", row.key));
     let (opened, revealed) = (item.path.clone(), item.path.clone());
-    h_flex().flex_none().gap_0p5().when(item.exists, |actions| {
+    h_flex().flex_none().gap_1().when(item.exists, |actions| {
         actions
             .child(
                 Button::new(id("open"))

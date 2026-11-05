@@ -131,7 +131,7 @@ pub fn radios(
                     clicked.set(Some(index));
                     choose(index, window, cx);
                 });
-            div().px_3().py_2p5().child(radio).into_any_element()
+            div().px_3().py_3().child(radio).into_any_element()
         })
         .collect();
     let keys = enabled.clone();
@@ -342,7 +342,7 @@ pub fn brief_choice(
         let name = title.clone();
         h_flex()
             .debug_selector(move || format!("choice-{name}"))
-            .py_0p5()
+            .py_1()
             .gap(px(CHECK_GAP))
             .child(check.xsmall())
             .child(
@@ -395,8 +395,8 @@ pub fn choice_with_icon(
         let name = title.clone();
         v_flex()
             .debug_selector(move || format!("choice-{name}"))
-            .py_0p5()
-            .gap_0p5()
+            .py_1()
+            .gap_1()
             .child(
                 h_flex()
                     .gap(px(CHECK_GAP))

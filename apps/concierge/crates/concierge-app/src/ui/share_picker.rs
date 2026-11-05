@@ -242,8 +242,8 @@ impl SharePicker {
         let text = (!share.text().is_empty()).then(|| excerpt(share.text()));
         v_flex()
             .id("share-preview")
-            .gap_1p5()
-            .p_2p5()
+            .gap_1()
+            .p_3()
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
@@ -260,7 +260,7 @@ impl SharePicker {
                 preview.child(
                     h_flex()
                         .flex_wrap()
-                        .gap_1p5()
+                        .gap_2()
                         .children(files.iter().take(SHOWN_FILES).enumerate().map(
                             |(index, path)| {
                                 attachment_chip(("share-file", index), path, ChipAction::Show, cx)
@@ -333,7 +333,7 @@ impl SharePicker {
                     .w_full()
                     .gap_2()
                     .px_2()
-                    .py_1p5()
+                    .py_2()
                     .rounded_md()
                     .cursor_pointer()
                     .when(index == selected, |item| item.bg(cx.theme().accent))
@@ -518,7 +518,7 @@ impl Render for SharePicker {
             }))
             .child(
                 v_flex()
-                    .gap_0p5()
+                    .gap_1()
                     .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(HINT)

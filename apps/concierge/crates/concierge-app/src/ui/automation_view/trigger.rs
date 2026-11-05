@@ -144,7 +144,7 @@ impl AutomationView {
                     )
                     .child(
                         v_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                                 div()
                                     .text_body()
@@ -164,7 +164,7 @@ impl AutomationView {
         };
         let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
-        let cron = v_flex().gap_1p5().child(note(CRON_HINT, cx)).child(
+        let cron = v_flex().gap_1().child(note(CRON_HINT, cx)).child(
             Input::new(&self.schedule)
                 .font_family(mono)
                 .disabled(!editable)
@@ -330,7 +330,7 @@ fn value_row(text: String, copy: impl IntoElement, cx: &gpui::App) -> AnyElement
     h_flex()
         .gap_2()
         .px_3()
-        .py_1p5()
+        .py_2()
         .rounded_md()
         .border_1()
         .border_color(cx.theme().border)

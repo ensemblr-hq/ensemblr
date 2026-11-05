@@ -439,7 +439,7 @@ fn global_row(
 /// command to bind, and a button that copies it.
 fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(note(
             "Bind this command to a key in your desktop's settings:",
             cx,
@@ -474,7 +474,7 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
 fn warning(message: impl Into<SharedString>, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
-        .gap_1p5()
+        .gap_2()
         .text_small()
         .text_color(cx.theme().warning)
         .child(Icon::new(IconName::TriangleAlert).xsmall().flex_none())

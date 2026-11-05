@@ -79,7 +79,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
             .id(SharedString::from(format!("connector-{}", info.name)))
             .reachable()
             .flex_wrap()
-            .gap_x_2p5()
+            .gap_x_2()
             .gap_y_1()
             .px_3()
             .py_2()
@@ -94,7 +94,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
             .flex_grow_1()
             .flex_basis(px(TEXT_ROOM))
             .min_w_0()
-            .gap_2p5()
+            .gap_2()
             .child(
                 Icon::new(if expanded {
                     IconName::ChevronDown
@@ -113,11 +113,11 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_1()
                     .child(
                         h_flex()
                             .min_w_0()
-                            .gap_1p5()
+                            .gap_2()
                             .child(
                                 div()
                                     .min_w_0()
@@ -134,7 +134,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
                     )
                     .child(
                         h_flex()
-                            .gap_1p5()
+                            .gap_2()
                             .child(status_dot(row.status.tone, cx))
                             .children(trouble.map(|color| {
                                 div()
@@ -216,10 +216,10 @@ fn details(
     }
     Some(
         v_flex()
-            .gap_1p5()
+            .gap_1()
             .pl(px(INDENT))
             .pr_3()
-            .pb_2p5()
+            .pb_3()
             .children(reason)
             .children(warning)
             .children(bridge)
@@ -306,7 +306,7 @@ fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .children(
                     description
                         .map(|description| note(description, cx).text_color(cx.theme().foreground)),

@@ -47,10 +47,10 @@ pub(super) const TOOL_ROW_HEIGHT: f32 = 30.;
 
 /// How far a row's padding reaches into the gutter, so its icon lines up
 /// with the answer's text.
-const TOOL_ROW_INSET: f32 = 10.;
+const TOOL_ROW_INSET: f32 = ensemblr_ui::space::INLINE;
 
 /// How far a finished turn's opened steps sit in from its work row.
-const STEP_INDENT: f32 = 14.;
+const STEP_INDENT: f32 = ensemblr_ui::space::STACK;
 
 /// The shortest a notice's rules get beside a notice that wraps.
 const NOTICE_RULE: f32 = 24.;
@@ -80,7 +80,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
     let row = h_flex()
         .w_full()
         .justify_center()
-        .px_5()
+        .px_6()
         .when(index == 0, Styled::pt_5)
         // A turn opens with room above it; a run of tool calls holds
         // together as one quiet block.
@@ -387,7 +387,7 @@ fn elsewhere_row(machine: &str, by: Option<&str>, cx: &App) -> AnyElement {
     no_text_selection(h_flex().id("elsewhere-row"))
         .debug_selector(|| "elsewhere-row".to_owned())
         .h(px(TOOL_ROW_HEIGHT))
-        .px_2p5()
+        .px_2()
         .gap_2()
         .text_body()
         .child(marks::spinner(SPINNER, cx.theme().muted_foreground))
@@ -508,9 +508,9 @@ fn tool_row(
             row.child(
                 v_flex()
                     .gap_2()
-                    .px_2p5()
+                    .px_2()
                     .pt_0p5()
-                    .pb_2p5()
+                    .pb_3()
                     .child(code_block("Input", &tool.input, cx))
                     .children(
                         tool.result
@@ -544,7 +544,7 @@ fn approval_mark(cx: &App) -> AnyElement {
     // the card's needs-you mark so the two read as one.
     h_flex()
         .flex_none()
-        .gap_1p5()
+        .gap_2()
         .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(marks::mark(Shape::Diamond, Tone::Needs, cx))
@@ -564,7 +564,7 @@ fn quiet_mark(icon: IconName, cx: &App) -> AnyElement {
 fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
     v_flex().gap_1().child(heading(label, cx)).child(
         div()
-            .px_2p5()
+            .px_2()
             .py_2()
             .rounded_md()
             .bg(cx.theme().background)
@@ -652,7 +652,7 @@ fn notice_row(
             v_flex()
                 .min_w_0()
                 .items_center()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .debug_selector(move || format!("notice-{item}"))

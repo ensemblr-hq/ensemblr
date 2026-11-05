@@ -64,7 +64,7 @@ impl AboutPane {
     fn title(cx: &App) -> impl IntoElement {
         h_flex().gap_4().child(brand_mark(px(MARK_SIZE))).child(
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(div().text_title().child("Concierge"))
                 .child(muted(format!("Version {VERSION}"), cx)),
         )

@@ -445,7 +445,7 @@ impl Composer {
             // The raised surface, as the cards that ask above it.
             .bg(cx.theme().popover)
             .shadow_sm()
-            .p_1p5()
+            .p_2()
             .gap_1()
             .drag_over::<ExternalPaths>({
                 let accent = brand(cx);
@@ -457,7 +457,7 @@ impl Composer {
                     .update(cx, |state, cx| state.add_attachments(paths, cx));
             }))
             .when(!chips.is_empty(), |field| {
-                field.child(h_flex().flex_wrap().gap_1p5().p_0p5().children(chips))
+                field.child(h_flex().flex_wrap().gap_2().p_1().children(chips))
             })
             .child(Textarea::new(&self.input).appearance(false))
             .children(problem.map(|problem| {
@@ -499,7 +499,7 @@ impl Composer {
         h_flex()
             .flex_wrap()
             .gap_x_1()
-            .gap_y_0p5()
+            .gap_y_1()
             // Before the first message the Harness and Account chips join the
             // row; in a narrow composer they wrap rather than run past the edge.
             .child(
@@ -507,7 +507,7 @@ impl Composer {
                     .min_w_0()
                     .flex_wrap()
                     .gap_x_1()
-                    .gap_y_0p5()
+                    .gap_y_1()
                     .child(
                         Button::new("attach-files")
                             .ghost()

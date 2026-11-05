@@ -235,7 +235,7 @@ impl AutomationView {
         Some(
             h_flex()
                 .flex_wrap()
-                .gap_1p5()
+                .gap_2()
                 .children(inherited.iter().enumerate().map(|(index, folder)| {
                     let modes = FolderModes::of(folder, &draft.read_only, project_marks);
                     let chip = Chip {
@@ -346,7 +346,7 @@ impl Chip<'_> {
         h_flex()
             .id((id, index))
             .h(px(CHIP_HEIGHT))
-            .gap_1p5()
+            .gap_2()
             .pl(px(2.))
             .pr(px(if removable { 2. } else { 10. }))
             .rounded_full()

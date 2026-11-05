@@ -329,7 +329,7 @@ impl MainWindow {
             .filter(|renaming| renaming.automation == id)
         {
             return div()
-                .py_0p5()
+                .py_1()
                 .on_action(
                     cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_automation(cx)),
                 )

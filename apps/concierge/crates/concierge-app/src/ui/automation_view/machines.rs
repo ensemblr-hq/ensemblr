@@ -76,7 +76,7 @@ impl AutomationView {
             )
         });
         let rows = iter::once(every_row).chain(switches).collect();
-        let body = v_flex().gap_1p5().child(group(rows, cx)).children(error);
+        let body = v_flex().gap_1().child(group(rows, cx)).children(error);
         Some(
             section(
                 "Machines",

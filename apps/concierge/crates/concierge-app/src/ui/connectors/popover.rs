@@ -72,7 +72,7 @@ pub(crate) fn connectors_popover(
                             .gap_3()
                             .child(
                                 v_flex()
-                                    .gap_0p5()
+                                    .gap_1()
                                     .child(
                                         div()
                                             .text_body()

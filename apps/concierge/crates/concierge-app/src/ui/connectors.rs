@@ -165,7 +165,7 @@ pub(crate) fn setting_index(setting: ConnectorSetting) -> Option<usize> {
 pub(crate) fn warning_line(text: &'static str, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
-        .gap_1p5()
+        .gap_2()
         .text_small()
         // What a Connector can do to the user's files reads in the body's
         // ink, above the muted technical lines around it.
@@ -194,7 +194,7 @@ pub(crate) fn not_shown(model: &gpui::Entity<ConnectorsModel>, cx: &App) -> AnyE
 pub(crate) fn empty(text: &'static str, cx: &App) -> AnyElement {
     div()
         .px_3()
-        .py_2p5()
+        .py_3()
         .child(muted(text, cx))
         .into_any_element()
 }

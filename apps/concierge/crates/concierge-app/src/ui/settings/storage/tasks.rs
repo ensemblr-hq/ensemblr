@@ -54,13 +54,7 @@ pub(super) fn tasks(
             Some(report) if report.hidden_deleted_tasks > 0 => "No Tasks keep anything on disk.",
             _ => "No Tasks yet.",
         };
-        rows.push(
-            div()
-                .px_3()
-                .py_2p5()
-                .child(note(text, cx))
-                .into_any_element(),
-        );
+        rows.push(div().px_3().py_3().child(note(text, cx)).into_any_element());
     }
     let hidden = report.and_then(|report| hidden_line(report, model.read(cx).listing()));
     let body = gpui_component::v_flex()
@@ -168,7 +162,7 @@ fn task_row(
     // lets its click through to what holds it.
     h_flex()
         .pl_3()
-        .gap_2p5()
+        .gap_2()
         .hover(|row| row.bg(theme.muted.opacity(0.6)))
         .child(task_checkbox(task, model, cx))
         .child(task_summary(task, model, now, locked, cx))
@@ -193,7 +187,7 @@ fn task_summary(
             .reachable()
             .flex_1()
             .min_w_0()
-            .gap_2p5()
+            .gap_2()
             .pr_3()
             .py_2()
             .cursor_pointer()
@@ -289,7 +283,7 @@ fn deleted_mark(cx: &App) -> AnyElement {
     let theme = cx.theme();
     div()
         .flex_none()
-        .px_1p5()
+        .px_2()
         .rounded(theme.radius * 0.5)
         .border_1()
         .border_color(theme.danger.opacity(0.35))

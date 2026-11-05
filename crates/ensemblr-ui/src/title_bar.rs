@@ -285,7 +285,7 @@ fn window_controls(controls: WindowControls, window: &Window, cx: &App) -> impl 
     };
     h_flex()
         .flex_none()
-        .gap_1p5()
+        .gap_2()
         .when(controls.minimize, |row| {
             row.child(control(
                 "minimize",

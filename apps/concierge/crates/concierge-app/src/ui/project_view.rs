@@ -263,7 +263,7 @@ impl ProjectView {
                     .max_w(px(FORM_WIDTH))
                     .gap_8()
                     .px(px(INSET))
-                    .py_5()
+                    .py_6()
                     .children(sections),
             )
             .into_any_element()

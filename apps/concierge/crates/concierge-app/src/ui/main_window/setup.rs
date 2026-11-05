@@ -51,7 +51,7 @@ impl MainWindow {
                             .child(
                                 v_flex()
                                     .items_center()
-                                    .gap_1p5()
+                                    .gap_1()
                                     .child(div().text_title().child("Set up Claude Code"))
                                     .child(div().text_center().child(muted(
                                         "Concierge needs Claude Code installed on this computer \
@@ -227,7 +227,7 @@ fn command_chip(command: &'static str, cx: &App) -> impl IntoElement {
         .gap_2()
         .pl_2()
         .pr_1()
-        .py_0p5()
+        .py_1()
         .rounded(cx.theme().radius)
         .border_1()
         .border_color(cx.theme().border)
@@ -263,7 +263,7 @@ fn status_row(row: &Row, cx: &App) -> impl IntoElement {
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .text_body()

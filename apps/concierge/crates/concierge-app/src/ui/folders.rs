@@ -309,7 +309,7 @@ impl Chip<'_> {
             .max_w(px(CHIP_MAX_WIDTH))
             .min_w(px(CHIP_MIN_WIDTH))
             .flex_shrink(1.)
-            .gap_1p5()
+            .gap_2()
             .pl(px(2.))
             .pr(px(if removable || missing.is_some() || forgettable {
                 2.

@@ -149,7 +149,7 @@ fn users(
     });
     v_flex()
         .items_end()
-        .gap_1p5()
+        .gap_1()
         .pt_1()
         .when_some(byline, |message, byline| {
             message.child(
@@ -166,7 +166,7 @@ fn users(
                     .max_w(px(READING_WIDTH * 0.8))
                     .flex_wrap()
                     .justify_end()
-                    .gap_1p5()
+                    .gap_2()
                     .children(thumbnails),
             )
         })
@@ -175,7 +175,7 @@ fn users(
                 div()
                     .debug_selector(move || format!("user-message-{item}"))
                     .max_w(px(READING_WIDTH * 0.8))
-                    .px_3p5()
+                    .px_4()
                     .py_2()
                     .rounded_xl()
                     .bg(cx.theme().secondary)
@@ -188,7 +188,7 @@ fn users(
                     .max_w(px(READING_WIDTH * 0.8))
                     .flex_wrap()
                     .justify_end()
-                    .gap_1p5()
+                    .gap_2()
                     .children(chips),
             )
         })
@@ -305,7 +305,7 @@ fn not_sent(
     let without = model.clone();
     let buttons = h_flex()
         .flex_none()
-        .gap_1p5()
+        .gap_2()
         .child(
             Button::new(("resend", id))
                 .outline()
@@ -347,7 +347,7 @@ fn not_sent(
         .flex_wrap()
         .items_center()
         .gap_x_2()
-        .gap_y_1p5()
+        .gap_y_1()
         .px_3()
         .py_2()
         .rounded_lg()
@@ -433,7 +433,7 @@ pub(super) fn command_output(
     let messages = view.read(cx).messages.clone();
     let state = messages.state(item, text, Shown::Markdown, cx);
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .pl_3()
         .border_l_2()
         .border_color(cx.theme().border)

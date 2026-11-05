@@ -165,7 +165,7 @@ impl ProjectView {
             )))
             .gap_3()
             .px_3()
-            .py_2p5()
+            .py_3()
             .child(
                 file_icon(&file.path)
                     .small()
@@ -175,7 +175,7 @@ impl ProjectView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_1()
                     .child(div().text_body().truncate().child(memory_name(&file.path)))
                     .children(
                         file.description
@@ -232,7 +232,7 @@ impl ProjectView {
 /// tab's column scrolls. A note under it says when the file goes on.
 fn preview_box(preview: &InstructionsPreview, cx: &Context<'_, ProjectView>) -> AnyElement {
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(
             div()
                 .id("project-instructions-preview")

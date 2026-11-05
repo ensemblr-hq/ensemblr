@@ -138,7 +138,7 @@ fn legend(shares: &[Share; 8], colors: &[Hsla; 8], cx: &App) -> impl IntoElement
     h_flex()
         .flex_wrap()
         .gap_x_4()
-        .gap_y_1p5()
+        .gap_y_1()
         .children(shares.iter().zip(colors).map(|(share, color)| {
             h_flex()
                 .w(px(LEGEND_ENTRY_WIDTH))

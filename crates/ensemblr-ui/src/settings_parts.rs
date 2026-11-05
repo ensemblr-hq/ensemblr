@@ -132,14 +132,14 @@ fn row_of(
     cx: &App,
 ) -> AnyElement {
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .px_3()
         .py_3()
         .child(
             h_flex()
                 .flex_wrap()
                 .gap_x_4()
-                .gap_y_1p5()
+                .gap_y_1()
                 .child(
                     v_flex()
                         .debug_selector(|| "row-words".to_owned())
@@ -164,7 +164,7 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
         .flex_wrap()
         .items_start()
         .gap_x_4()
-        .gap_y_0p5()
+        .gap_y_1()
         .px_3()
         .py_2()
         .child(
@@ -272,11 +272,11 @@ pub fn with_code(text: &str, color: Hsla, cx: &App) -> StyledText {
 pub fn chips(items: &[String], cx: &App) -> Div {
     h_flex()
         .flex_wrap()
-        .gap_1p5()
+        .gap_2()
         .children(items.iter().map(|item| {
             div()
-                .px_1p5()
-                .py_0p5()
+                .px_2()
+                .py_1()
                 .rounded(cx.theme().radius * 0.5)
                 .border_1()
                 .border_color(cx.theme().border)
@@ -294,7 +294,7 @@ pub fn key_caps(caps: Vec<String>, cx: &App) -> Div {
         h_flex()
             .h(px(CAP_HEIGHT))
             .min_w(px(CAP_HEIGHT))
-            .px_1p5()
+            .px_2()
             .justify_center()
             .rounded(cx.theme().radius * 0.5)
             .border_1()

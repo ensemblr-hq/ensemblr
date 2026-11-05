@@ -520,10 +520,10 @@ impl TaskView {
         no_text_selection(v_flex())
             .min_h_0()
             .w_full()
-            .px_5()
+            .px_6()
             .pb_4()
             .pt_1()
-            .gap_2p5()
+            .gap_3()
             .items_center()
             .when(self.questions.read(cx).is_asking(cx), |footer| {
                 footer.child(
@@ -660,7 +660,7 @@ impl Render for TaskView {
                         centered(
                             v_flex()
                                 .max_w_full()
-                                .px_5()
+                                .px_6()
                                 .items_center()
                                 .gap_2()
                                 .child(Icon::new(IconName::Bot).large().text_color(brand(cx)))

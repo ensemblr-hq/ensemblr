@@ -74,7 +74,7 @@ pub(super) fn bridge_task(bridge: &EnsemblrBridge, state: &RowState<'_>, cx: &Ap
         .pt_2()
         .border_t_1()
         .border_color(cx.theme().border)
-        .gap_1p5()
+        .gap_1()
         .child(
             div()
                 .text_small()

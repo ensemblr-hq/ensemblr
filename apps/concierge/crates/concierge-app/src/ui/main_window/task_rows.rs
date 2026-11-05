@@ -277,7 +277,7 @@ impl MainWindow {
             .filter(|renaming| renaming.task == task.id)
         {
             return div()
-                .py_0p5()
+                .py_1()
                 .when(nested, |row| row.pl(px(NESTED_INDENT - 8.)))
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming(cx)))
                 .child(Input::new(&renaming.input).dense())

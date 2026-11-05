@@ -37,7 +37,7 @@ impl ProjectView {
             Read::Loaded(outputs) => {
                 let rows = output_rows(outputs, self.app.read(cx).tasks(), now_ms());
                 v_flex()
-                    .gap_0p5()
+                    .gap_1()
                     .children(rows.into_iter().map(|row| self.output_row(&row, cx)))
                     .into_any_element()
             }
@@ -72,7 +72,7 @@ impl ProjectView {
             .id(key.clone())
             .gap_3()
             .px_2()
-            .py_1p5()
+            .py_2()
             .rounded_md()
             .tooltip(move |window, cx| Tooltip::new(full_path.clone()).build(window, cx))
             .child(

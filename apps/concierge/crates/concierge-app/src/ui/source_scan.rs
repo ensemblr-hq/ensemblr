@@ -102,3 +102,47 @@ fn every_text_is_set_on_the_type_ramp() {
         misses.join("\n")
     );
 }
+
+/// Spacing helpers off the 4/8 scale (`_0p5` is 2 px, `_1p5` 6, `_2p5` 10,
+/// `_3p5` 14, `_5` 20), but the 2 px optical nudges that line an icon up
+/// with text: a drop from the top and a shift from the right.
+fn off_the_scale() -> Vec<String> {
+    const PROPS: [&str; 17] = [
+        "p", "px", "py", "pt", "pb", "pl", "pr", "m", "mx", "my", "mt", "mb", "ml", "mr", "gap",
+        "gap_x", "gap_y",
+    ];
+    const STEPS: [&str; 5] = ["0p5", "1p5", "2p5", "3p5", "5"];
+    const NUDGES: [&str; 4] = [".pt_0p5()", ".mt_0p5()", ".pr_0p5()", ".mx_0p5()"];
+    PROPS
+        .iter()
+        .flat_map(|prop| STEPS.iter().map(move |step| format!(".{prop}_{step}()")))
+        .filter(|call| !NUDGES.contains(&call.as_str()))
+        .collect()
+}
+
+/// Gaps written in px that are off the scale.
+const OFF_SCALE_GAPS: [&str; 6] = [
+    ".gap(px(2.",
+    ".gap(px(6.",
+    ".gap(px(10.",
+    ".gap(px(14.",
+    ".gap(px(18.",
+    ".gap(px(20.",
+];
+
+/// The window frame's insets come from each platform's own chrome; the
+/// storage bar's 2 px seams are drawn, not spacing.
+const SCALE_EXEMPT: [&str; 2] = ["ensemblr-ui/src/window_frame.rs", "storage/totals.rs"];
+
+#[test]
+fn every_padding_gap_and_margin_is_on_the_scale() {
+    let mut banned = off_the_scale();
+    banned.extend(OFF_SCALE_GAPS.iter().map(|gap| (*gap).to_owned()));
+    let banned: Vec<&str> = banned.iter().map(String::as_str).collect();
+    let misses = misses(&views(), &banned, &SCALE_EXEMPT);
+    assert!(
+        misses.is_empty(),
+        "spacing off the 4/8 scale:\n{}",
+        misses.join("\n")
+    );
+}

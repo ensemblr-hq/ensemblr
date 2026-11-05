@@ -58,7 +58,7 @@ pub(super) fn strip(
         });
     let actions = h_flex()
         .flex_wrap()
-        .gap_1p5()
+        .gap_2()
         .children(maps)
         .child(without)
         .into_any_element();

@@ -82,7 +82,7 @@ pub(super) fn question(
         .gap_3()
         .child(
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     h_flex()
                         .items_start()
@@ -156,7 +156,7 @@ pub(super) fn header_chip(header: &str, cx: &App) -> AnyElement {
     div()
         .flex_none()
         .mt(px(2.))
-        .px_1p5()
+        .px_2()
         .py(px(1.))
         .rounded_md()
         .bg(cx.theme().secondary)
@@ -286,7 +286,7 @@ fn option_row(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .pt(px(1.))
                 .child(
                     h_flex()
@@ -304,7 +304,7 @@ fn option_row(
                             label.child(
                                 div()
                                     .flex_none()
-                                    .px_1p5()
+                                    .px_2()
                                     .rounded_md()
                                     .bg(secondary)
                                     .text_small()

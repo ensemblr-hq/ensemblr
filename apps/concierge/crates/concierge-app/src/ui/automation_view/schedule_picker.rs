@@ -39,7 +39,7 @@ impl AutomationView {
             .child(days(&self.model, schedule, editable, cx))
             .child(
                 h_flex()
-                    .gap_1p5()
+                    .gap_2()
                     .child(
                         div()
                             .text_body()
@@ -164,7 +164,7 @@ fn cron_only(
     let model = model.clone();
     v_flex()
         .items_start()
-        .gap_1p5()
+        .gap_1()
         .child(
             div()
                 .text_small()

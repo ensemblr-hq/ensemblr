@@ -79,12 +79,12 @@ pub(super) fn concierge_row(
         .debug_selector(move || format!("skill-{row_name}"))
         .gap_3()
         .px_3()
-        .py_2p5()
+        .py_3()
         .child(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .text_body()
@@ -192,7 +192,7 @@ fn harness_header(
         .reachable()
         .gap_2()
         .px_3()
-        .py_2p5()
+        .py_3()
         .cursor_pointer()
         .hover(|style| style.bg(theme.accent.opacity(0.5)))
         .child(
@@ -223,7 +223,7 @@ fn own_row(skill: &HarnessSkill, home: Option<&Path>, cx: &App) -> AnyElement {
             skill.path.display()
         )))
         .debug_selector(move || format!("own-skill-{own_name}"))
-        .gap_0p5()
+        .gap_1()
         .px_3()
         .py_2()
         .tooltip(move |window, cx| Tooltip::new(place.clone()).build(window, cx))

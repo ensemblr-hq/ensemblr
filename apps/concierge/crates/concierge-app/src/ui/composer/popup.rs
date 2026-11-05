@@ -21,7 +21,7 @@ use crate::ui::parts::{brand, file_icon};
 const MAX_HEIGHT: f32 = 280.;
 
 /// The space between the popup and the composer under it.
-const GAP: f32 = 6.;
+const GAP: f32 = ensemblr_ui::space::INLINE;
 
 /// The tag on a slash command that only works in Claude Code's terminal.
 const TERMINAL_ONLY: &str = "Terminal only";

@@ -222,7 +222,7 @@ impl Render for ConsentPrompt {
         v_flex()
             .id("computer-use-consent")
             .size_full()
-            .p_5()
+            .p_6()
             .gap_3()
             .rounded_xl()
             .border_1()

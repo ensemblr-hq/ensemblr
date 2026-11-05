@@ -94,7 +94,7 @@ impl TaskView {
                     .min_w(px(TITLE_ROOM))
                     .h_full()
                     .overflow_x_scroll()
-                    .gap_1p5()
+                    .gap_2()
                     .children(self.subagents_running(cx))
                     .children(self.project_conflicts(info, cx))
                     .children(chips),
@@ -117,7 +117,7 @@ impl TaskView {
                             .flex_none()
                             // The scroll box clips: keep the end buttons' focus rings in it.
                             .px(px(RING_ROOM))
-                            .gap_1p5()
+                            .gap_2()
                             .children(info.map(|info| places_button(&self.model, info, cx)))
                             .child(attach_button(&self.model, !self.fold.folded, cx))
                             // The Task's places on one side, what it may do

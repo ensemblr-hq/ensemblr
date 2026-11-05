@@ -88,7 +88,7 @@ impl ProjectView {
         let automations = project_automations(app.automations(), project).len();
         h_flex()
             .id("project-counts")
-            .gap_1p5()
+            .gap_2()
             .pl(px(FIELD_INSET))
             .text_body()
             .text_color(cx.theme().muted_foreground)

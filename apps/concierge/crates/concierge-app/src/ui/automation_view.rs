@@ -336,7 +336,7 @@ impl AutomationView {
                     .max_w(px(FORM_WIDTH))
                     .gap_8()
                     .px(px(INSET))
-                    .py_5()
+                    .py_6()
                     .when(!messages.is_empty(), |form| {
                         form.child(v_flex().gap_3().children(messages))
                     })
@@ -467,10 +467,10 @@ fn field(
     cx: &App,
 ) -> AnyElement {
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .text_body()
@@ -488,7 +488,7 @@ fn field(
 fn field_error(text: impl Into<SharedString>, color: Hsla) -> AnyElement {
     h_flex()
         .items_start()
-        .gap_1p5()
+        .gap_2()
         .text_small()
         .text_color(color)
         .child(

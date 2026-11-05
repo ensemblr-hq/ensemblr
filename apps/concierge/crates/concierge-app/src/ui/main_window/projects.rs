@@ -320,7 +320,7 @@ impl MainWindow {
             h_flex()
                 .id("new-project-account")
                 .reachable()
-                .gap_1p5()
+                .gap_2()
                 .px_2()
                 .pb_1()
                 .text_small()
@@ -474,7 +474,7 @@ impl MainWindow {
         let id = target.project;
         h_flex()
             .id((row_id.clone(), "actions"))
-            .gap_0p5()
+            .gap_1()
             .when(hidden, |actions| {
                 actions.invisible().group_hover(ROW_GROUP, Styled::visible)
             })
@@ -539,7 +539,7 @@ impl MainWindow {
 
 /// The box a Project's name is typed in, with the Project's icon.
 fn name_box(input: &Entity<InputState>, cx: &App) -> gpui::Div {
-    div().py_0p5().child(
+    div().py_1().child(
         Input::new(input)
             .dense()
             .prefix(Icon::new(IconName::Folder).small().text_color(brand(cx))),

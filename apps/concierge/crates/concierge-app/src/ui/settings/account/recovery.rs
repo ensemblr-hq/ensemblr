@@ -86,7 +86,7 @@ impl AccountPane {
                 .debug_selector(|| "recovery-key-screen".to_owned())
                 .w_full()
                 .max_w(px(SCREEN_WIDTH))
-                .gap_5()
+                .gap_6()
                 .text_color(cx.theme().foreground)
                 .child(
                     v_flex()
@@ -152,7 +152,7 @@ impl AccountPane {
             .child(
                 v_flex()
                     .debug_selector(|| "recovery-key".to_owned())
-                    .gap_1p5()
+                    .gap_1()
                     .px_4()
                     .py_3()
                     .rounded_lg()

@@ -134,7 +134,7 @@ pub(super) fn permission_card(
                 div()
                     .id("permission-input")
                     .max_h(px(120.))
-                    .px_2p5()
+                    .px_2()
                     .py_2()
                     .rounded_md()
                     .bg(cx.theme().background)
@@ -283,8 +283,8 @@ fn quoted(trigger: &str, cx: &App) -> AnyElement {
     div()
         .debug_selector(|| "permission-trigger".to_owned())
         .min_w_0()
-        .px_2p5()
-        .py_1p5()
+        .px_2()
+        .py_2()
         .rounded_md()
         .bg(cx.theme().muted.opacity(0.5))
         .font_family(cx.theme().mono_font_family.clone())
@@ -311,7 +311,7 @@ pub(super) fn permission_line(item: usize, line: &PermissionLine, cx: &App) -> A
         .debug_selector(move || format!("permission-line-{item}"))
         .items_start()
         .gap_2()
-        .px_2p5()
+        .px_2()
         .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(
@@ -324,7 +324,7 @@ pub(super) fn permission_line(item: usize, line: &PermissionLine, cx: &App) -> A
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(line.sentence.clone())
                 .when_some(line.trigger.clone(), |column, trigger| {
                     column.child(
@@ -340,7 +340,7 @@ pub(super) fn permission_line(item: usize, line: &PermissionLine, cx: &App) -> A
         .child(
             h_flex()
                 .flex_none()
-                .gap_1p5()
+                .gap_2()
                 .child(marks::mark(shape, tone, cx))
                 .child(
                     div()

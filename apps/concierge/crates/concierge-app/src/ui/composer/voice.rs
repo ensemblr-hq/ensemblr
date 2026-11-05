@@ -269,7 +269,7 @@ fn failure(
         .gap_x_2()
         .gap_y_1()
         .px_2()
-        .py_0p5()
+        .py_1()
         .text_body()
         .child(Icon::new(icon).small().flex_none().text_color(colour))
         .child(words(message.to_owned()).text_color(colour))

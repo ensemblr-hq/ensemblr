@@ -127,9 +127,9 @@ impl DiagnosticsPane {
         let app_entity = self.model.read(cx).app().clone();
         let cancel = app_entity.clone();
         v_flex()
-            .gap_1p5()
+            .gap_1()
             .px_3()
-            .py_2p5()
+            .py_3()
             .child(
                 h_flex()
                     .gap_2()
@@ -284,7 +284,7 @@ impl DiagnosticsPane {
     fn environment_section(diagnostics: &Diagnostics, cx: &App) -> impl IntoElement {
         let value: AnyElement = match &diagnostics.path {
             Some(path) => v_flex()
-                .gap_0p5()
+                .gap_1()
                 .children(
                     path_entries(path)
                         .into_iter()
@@ -316,7 +316,7 @@ impl DiagnosticsPane {
                 fact(
                     storage_label(usage.kind),
                     v_flex()
-                        .gap_0p5()
+                        .gap_1()
                         .child(code(usage.path.display().to_string(), cx))
                         .child(note(size, cx)),
                     cx,
@@ -327,7 +327,7 @@ impl DiagnosticsPane {
             rows.push(
                 h_flex()
                     .px_3()
-                    .py_2p5()
+                    .py_3()
                     .child(
                         Button::new("open-data-folder")
                             .dense()
@@ -379,7 +379,7 @@ impl DiagnosticsPane {
                     fact(
                         "This app",
                         v_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .child(APP_LOG)
                             .child(code(APP_LOG_COMMAND, cx)),
                         cx,

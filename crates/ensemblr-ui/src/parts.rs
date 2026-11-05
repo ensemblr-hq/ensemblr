@@ -74,7 +74,7 @@ pub fn keycap(key: impl Into<SharedString>, cx: &App) -> impl IntoElement {
 /// A Question left unanswered: plain italic text behind a warning sign.
 pub fn no_answer(cx: &App) -> gpui::AnyElement {
     gpui_component::h_flex()
-        .gap_1p5()
+        .gap_2()
         .text_body()
         .child(
             Icon::new(IconName::TriangleAlert)

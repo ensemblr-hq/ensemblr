@@ -31,7 +31,7 @@ impl AccountPane {
             return vec![
                 div()
                     .px_3()
-                    .py_2p5()
+                    .py_3()
                     .child(note(NO_MACHINES, cx))
                     .into_any_element(),
             ];
@@ -104,8 +104,8 @@ impl AccountPane {
         let theme = cx.theme();
         let tag = machine.this.then(|| {
             div()
-                .px_1p5()
-                .py_0p5()
+                .px_2()
+                .py_1()
                 .rounded(theme.radius * 0.5)
                 .border_1()
                 .border_color(theme.border)
@@ -143,7 +143,7 @@ impl AccountPane {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                                 h_flex()
                                     .min_w_0()

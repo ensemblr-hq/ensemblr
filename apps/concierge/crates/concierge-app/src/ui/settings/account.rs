@@ -436,7 +436,7 @@ impl AccountPane {
                     }),
             );
         let body = v_flex()
-            .gap_0p5()
+            .gap_1()
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
@@ -520,7 +520,7 @@ impl AccountPane {
         };
         let open = !several || self.open.contains(&id);
         let controls = h_flex()
-            .gap_1p5()
+            .gap_2()
             .children(several.then(|| Self::details_toggle(id, open, cx)))
             .child(sign_out);
         let header = one_line_row(

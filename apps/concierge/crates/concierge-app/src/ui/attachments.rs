@@ -53,7 +53,7 @@ pub(crate) fn attachment_chip(
         .id(id)
         .max_w_full()
         .h(px(CHIP_HEIGHT))
-        .gap_1p5()
+        .gap_2()
         .pl_2()
         .rounded_full()
         .border_1()
@@ -87,11 +87,11 @@ pub(crate) fn attachment_chip(
                     .on_click(remove),
             )
             .into_any_element(),
-        ChipAction::Show => chip.pr_2p5().into_any_element(),
+        ChipAction::Show => chip.pr_2().into_any_element(),
         ChipAction::Open(host, app) => {
             let chip = chip
                 .reachable()
-                .pr_2p5()
+                .pr_2()
                 .cursor_pointer()
                 .hover(|style| style.bg(cx.theme().secondary_hover));
             file_element(chip, FileTarget::file(path), host, &app)

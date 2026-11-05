@@ -44,7 +44,7 @@ pub(super) fn answered_questions(asked: &AnsweredQuestions, agent: &str, cx: &Ap
             (None, false) => Some(no_answer(cx)),
         };
         v_flex()
-            .gap_0p5()
+            .gap_1()
             .child(
                 div()
                     .text_small()
@@ -77,7 +77,7 @@ pub(super) fn answered_questions(asked: &AnsweredQuestions, agent: &str, cx: &Ap
         .child(
             v_flex()
                 // Declined, each Question is one line.
-                .map(|rows| if asked.declined { rows.gap_1p5() } else { rows.gap_3() })
+                .map(|rows| if asked.declined { rows.gap_1() } else { rows.gap_3() })
                 .pl(px(ICON_SIZE + ICON_GAP))
                 .children(rows),
         )

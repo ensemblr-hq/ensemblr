@@ -557,10 +557,10 @@ impl QuickPanel {
         Some(
             h_flex()
                 .id("quick-attachments")
-                .gap_1p5()
+                .gap_2()
                 .pl(px(MARK_SIZE + MARK_GAP))
                 // Room for a chip's focus ring inside the scroll box's clip.
-                .py_0p5()
+                .py_1()
                 .pr_0p5()
                 .overflow_x_scroll()
                 .children(chips)
@@ -584,7 +584,7 @@ fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
     h_flex()
         .id("quick-setup")
         .reachable()
-        .gap_1p5()
+        .gap_2()
         .text_small()
         .text_color(color)
         .cursor_pointer()

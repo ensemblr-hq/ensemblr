@@ -199,7 +199,7 @@ impl MainWindow {
         let closing = self.app.clone();
         h_flex()
             .flex_none()
-            .gap_1p5()
+            .gap_2()
             .when(offered.minimize, |controls| {
                 controls.child(
                     control(

@@ -89,7 +89,7 @@ pub(super) fn sidebar_footer(
         .h(px(FOOTER_HEIGHT))
         .flex_none()
         .gap_2()
-        .px_2p5()
+        .px_2()
         .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(
@@ -128,7 +128,7 @@ pub(super) fn notice_banner(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .text_body()

@@ -133,11 +133,11 @@ impl ConnectorList {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_0p5()
+                            .gap_1()
                             .child(title_line(&row, cx))
                             .child(
                                 h_flex()
-                                    .gap_1p5()
+                                    .gap_2()
                                     .children((tone != Tone::Good).then(|| status_dot(tone, cx)))
                                     .child(note(details.join(" · "), cx)),
                             ),
@@ -193,7 +193,7 @@ impl ConnectorList {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_1()
                     .child(
                         div()
                             .text_body()
@@ -211,7 +211,7 @@ impl ConnectorList {
 fn title_line(row: &ConnectorRow, cx: &App) -> impl IntoElement {
     h_flex()
         .min_w_0()
-        .gap_1p5()
+        .gap_2()
         .child(
             div()
                 .min_w_0()

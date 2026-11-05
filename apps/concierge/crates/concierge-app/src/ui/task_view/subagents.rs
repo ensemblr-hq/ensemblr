@@ -65,7 +65,7 @@ pub(super) fn subagent_card(
         .debug_selector(move || format!("subagent-{item}"))
         .h(px(TOOL_ROW_HEIGHT))
         .gap_2()
-        .px_2p5()
+        .px_2()
         .rounded_lg()
         .bg(cx.theme().muted.opacity(0.5))
         .text_body()

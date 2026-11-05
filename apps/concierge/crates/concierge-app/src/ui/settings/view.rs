@@ -426,9 +426,9 @@ impl SettingsView {
             .w(px(LIST_WIDTH))
             .flex_none()
             .h_full()
-            .gap_0p5()
+            .gap_1()
             // The sidebar's own padding, so the labels line up the same way.
-            .px_1p5()
+            .px_2()
             .py_2()
             .border_r_1()
             .border_color(cx.theme().border)
@@ -494,7 +494,7 @@ impl Render for SettingsView {
                                         .max_w(px(PANE_WIDTH))
                                         .gap_6()
                                         .px_6()
-                                        .py_5()
+                                        .py_6()
                                         .child(pane),
                                 ),
                             ),

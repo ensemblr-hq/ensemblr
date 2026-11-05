@@ -35,13 +35,13 @@ impl MainWindow {
             .size_full()
             .justify_center()
             .items_center()
-            .gap_5()
+            .gap_6()
             .p_8()
             .child(brand_mark(px(44.)))
             .child(
                 v_flex()
                     .items_center()
-                    .gap_1p5()
+                    .gap_1()
                     .child(
                         div()
                             .text_title()
@@ -96,13 +96,13 @@ fn offline(cx: &Context<'_, MainWindow>) -> AnyElement {
         .size_full()
         .justify_center()
         .items_center()
-        .gap_5()
+        .gap_6()
         .p_8()
         .child(brand_mark(px(44.)))
         .child(
             v_flex()
                 .items_center()
-                .gap_1p5()
+                .gap_1()
                 .child(
                     div()
                         .text_title()

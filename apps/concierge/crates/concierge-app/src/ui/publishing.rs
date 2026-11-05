@@ -65,7 +65,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
     v_flex()
         .debug_selector(|| "publish-panel".to_owned())
         .w(px(PANEL_WIDTH))
-        .gap_2p5()
+        .gap_3()
         .child(
             div()
                 .text_body()

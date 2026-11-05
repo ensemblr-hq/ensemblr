@@ -120,7 +120,7 @@ pub(crate) fn outputs_block(
         .pt_1()
         .child(
             h_flex()
-                .gap_1p5()
+                .gap_2()
                 .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().muted_foreground)
@@ -194,7 +194,7 @@ fn picture_tile(
         .child(
             h_flex()
                 .h(px(CAPTION_HEIGHT))
-                .px_2p5()
+                .px_2()
                 .gap_2()
                 .text_small()
                 .border_t_1()
@@ -254,7 +254,7 @@ fn file_card(
         .when(found == Found::Missing, |card| card.opacity(GONE_OPACITY))
         .child(
             h_flex()
-                .gap_2p5()
+                .gap_2()
                 .p_2()
                 .child(
                     h_flex()
@@ -336,8 +336,8 @@ fn first_lines(lines: &[String], cx: &App) -> impl IntoElement {
         .debug_selector(|| "first-lines".to_owned())
         .mx_2()
         .mb_2()
-        .px_2p5()
-        .py_1p5()
+        .px_2()
+        .py_2()
         .rounded_md()
         .bg(cx.theme().background)
         .font_family(cx.theme().mono_font_family.clone())

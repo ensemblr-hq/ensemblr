@@ -40,7 +40,7 @@ impl AutomationView {
                         muted(NO_RUNS, cx).into_any_element()
                     } else {
                         v_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .children(
                                 rows.into_iter()
                                     .enumerate()

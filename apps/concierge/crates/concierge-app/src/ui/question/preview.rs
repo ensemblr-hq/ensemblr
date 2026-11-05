@@ -72,7 +72,7 @@ pub(super) fn preview(
         .child(content);
     Some(if framed {
         pane.px_3()
-            .py_2p5()
+            .py_3()
             .rounded_lg()
             .bg(cx.theme().muted)
             .into_any_element()
