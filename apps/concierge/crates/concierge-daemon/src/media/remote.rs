@@ -2,13 +2,17 @@
 //! under the user's setting, into the Task's cache.
 
 use std::io::Read as _;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_core::TaskId;
 use concierge_protocol::{BlockReason, Media, MediaProblem};
 use ureq::ResponseExt as _;
+use ureq::config::Config;
+use ureq::http::Uri;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use url::{Host, Url};
 
 use super::Fetches;
@@ -201,7 +205,18 @@ impl Fetcher {
         if self.local {
             config = config.proxy(None);
         }
-        let agent: ureq::Agent = config.build().into();
+        // Every connection, redirects included, goes through a resolver that
+        // drops this computer's and its network's addresses, so a public name
+        // that resolves to one, or a hop through one, reaches nothing.
+        let agent = if self.local {
+            ureq::Agent::new_with_config(config.build())
+        } else {
+            ureq::Agent::with_parts(
+                config.build(),
+                DefaultConnector::new(),
+                PublicOnly::default(),
+            )
+        };
         let response = agent
             .get(url.as_str())
             .header("Accept", accept)
@@ -247,10 +262,48 @@ impl Fetcher {
     }
 }
 
+/// The system resolver, keeping only public addresses. A name that
+/// resolves to nothing else isn't found. The proxy the environment names is
+/// the user's own and resolves as it is: what it reaches is up to it.
+#[derive(Debug, Default)]
+struct PublicOnly(DefaultResolver);
+
+impl Resolver for PublicOnly {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let found = self.0.resolve(uri, config, timeout)?;
+        if config
+            .proxy()
+            .is_some_and(|proxy| uri.host() == Some(proxy.host()))
+        {
+            return Ok(found);
+        }
+        let mut kept = self.empty();
+        for address in found.iter().filter(|address| !is_local_ip(address.ip())) {
+            kept.push(*address);
+        }
+        if kept.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(kept)
+    }
+}
+
+/// Whether `address` is this computer's or its local network's.
+pub(crate) fn is_local_ip(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(address) => is_local_v4(address),
+        IpAddr::V6(address) => is_local_v6(address),
+    }
+}
+
 /// Whether `url` names this computer or its local network by name or
-/// address. A public name that resolves to one isn't caught.
-// shortcut: names are checked as written, not as DNS resolves them; check
-// the resolved address if answers turn out to point at local services.
+/// address, as written. What a name resolves to is checked when the fetch
+/// connects ([`PublicOnly`]).
 pub(crate) fn is_local(url: &Url) -> bool {
     match url.host() {
         Some(Host::Domain(name)) => {
@@ -285,4 +338,49 @@ fn is_local_v6(address: Ipv6Addr) -> bool {
         // fc00::/7, unique local; fe80::/10, link local.
         || (first & 0xfe00) == 0xfc00
         || (first & 0xffc0) == 0xfe80
+}
+
+#[cfg(test)]
+mod resolver_tests {
+    use ureq::unversioned::transport::time::Duration;
+
+    use ureq::Timeout;
+    use ureq::config::Config;
+    use ureq::http::Uri;
+    use ureq::unversioned::resolver::Resolver as _;
+    use ureq::unversioned::transport::NextTimeout;
+
+    use super::PublicOnly;
+
+    fn resolve(address: &str) -> Result<Vec<std::net::SocketAddr>, ureq::Error> {
+        let uri: Uri = address.parse().expect("a URI");
+        let timeout = NextTimeout {
+            after: Duration::from_secs(5),
+            reason: Timeout::Resolve,
+            per_read: None,
+            per_write: None,
+        };
+        PublicOnly::default()
+            .resolve(&uri, &Config::default(), timeout)
+            .map(|found| found.to_vec())
+    }
+
+    #[test]
+    fn a_name_that_resolves_to_this_computer_reaches_nothing() {
+        assert!(matches!(
+            resolve("https://localhost/a.png"),
+            Err(ureq::Error::HostNotFound)
+        ));
+        assert!(matches!(
+            resolve("http://10.0.0.7/a.png"),
+            Err(ureq::Error::HostNotFound)
+        ));
+    }
+
+    #[test]
+    fn a_public_address_resolves_as_it_is() {
+        let found = resolve("https://93.184.215.14/a.png").expect("a public address");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].port(), 443);
+    }
 }

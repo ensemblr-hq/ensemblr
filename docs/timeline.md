@@ -181,7 +181,14 @@ daemon's.
   placeholder carries the host and a *Load image* action, which asks the
   daemon to fetch that one image once.
 - **A link card's title and thumbnail** come the same way, from the page's
-  oEmbed or Open Graph data.
+  oEmbed or Open Graph data, for YouTube, Vimeo, GitHub and Wikipedia. A link
+  to anywhere else stays a link.
+- **The daemon reaches only public addresses.** A name that resolves to this
+  computer or its local network reaches nothing, and neither does a
+  redirect through one. The check happens where the fetch connects. A proxy
+  the environment names is the user's own, so what it reaches is up to it.
+- **Each fetch carries no cookie and no referrer.** It follows at most 5
+  redirects, and it goes through the system proxy.
 
 ### Charts
 
