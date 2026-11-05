@@ -164,8 +164,11 @@ fn a_saved_automation_opens_on_the_tab_it_last_showed(cx: &mut TestAppContext) {
 fn edits_survive_switching_tabs_and_the_save_keys_save_them(cx: &mut TestAppContext) {
     let (view, model, _app, cx, _runtime) =
         editor(Some(receipts("Receipts", "Sort them")), |_, _| {}, cx);
-    // The Prompt tab gives its editor the keyboard.
-    cx.simulate_keystrokes(END_OF_TEXT);
+    // A saved prompt opens to read, the keyboard on it; Enter gives the
+    // editor the keyboard at the end of the text.
+    assert!(reading(cx));
+    cx.simulate_keystrokes("enter");
+    assert!(!reading(cx));
     cx.simulate_input(" by month");
 
     // The keys work from inside the editor too.
@@ -174,13 +177,17 @@ fn edits_survive_switching_tabs_and_the_save_keys_save_them(cx: &mut TestAppCont
     for keys in ["secondary-3", "secondary-4", "secondary-1"] {
         cx.simulate_keystrokes(keys);
     }
+    // Back on the Prompt tab the editor still has the keyboard.
     assert_eq!(tab(&view, cx), AutomationTab::Prompt);
+    assert!(!reading(cx));
+    cx.simulate_keystrokes(END_OF_TEXT);
+    cx.simulate_input(" and year");
     assert_eq!(
         view.read_with(cx, AutomationView::texts).1,
-        "Sort them by month"
+        "Sort them by month and year"
     );
     model.read_with(cx, |model, _| {
-        assert_eq!(model.draft().prompt, "Sort them by month");
+        assert_eq!(model.draft().prompt, "Sort them by month and year");
         assert!(model.is_dirty());
     });
 
@@ -189,8 +196,43 @@ fn edits_survive_switching_tabs_and_the_save_keys_save_them(cx: &mut TestAppCont
     cx.run_until_parked();
     model.read_with(cx, |model, _| {
         assert_eq!(model.error(), Some(crate::state::app::NOT_CONNECTED));
-        assert_eq!(model.draft().prompt, "Sort them by month");
+        assert_eq!(model.draft().prompt, "Sort them by month and year");
     });
+}
+
+#[gpui::test]
+fn typing_in_a_saved_prompts_reading_edits_it_where_the_text_ends(cx: &mut TestAppContext) {
+    let (view, model, _app, cx, _runtime) =
+        editor(Some(receipts("Receipts", "Sort them")), |_, _| {}, cx);
+    assert!(reading(cx));
+
+    // The first key turns the reading to the editor and lands; the rest
+    // follow it there.
+    cx.simulate_input("x now");
+    assert!(!reading(cx));
+    assert_eq!(
+        view.read_with(cx, AutomationView::texts).1,
+        "Sort themx now"
+    );
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.draft().prompt, "Sort themx now");
+    });
+}
+
+#[gpui::test]
+fn a_new_automation_opens_its_prompt_in_the_editor(cx: &mut TestAppContext) {
+    let (_view, _model, _app, cx, _runtime) = editor(None, |_, _| {}, cx);
+    cx.simulate_keystrokes("secondary-1");
+    assert!(!reading(cx));
+}
+
+/// Whether the Prompt tab shows the prompt formatted, to read.
+fn reading(cx: &mut VisualTestContext) -> bool {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    cx.debug_bounds("automation-prompt-reading").is_some()
 }
 
 #[gpui::test]

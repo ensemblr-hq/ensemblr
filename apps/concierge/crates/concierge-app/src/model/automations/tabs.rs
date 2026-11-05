@@ -128,11 +128,38 @@ pub(crate) fn line_count(text: &str) -> String {
     }
 }
 
+/// Where the cursor goes in `text` when the user turns from reading the
+/// prompt to editing it `share` of the way down what they read, 0 at the
+/// top and 1 at the bottom: the end of the line about that far down, as a
+/// line and a character. `None` puts it at the end of the text, where
+/// typing in the reading carries on.
+pub(crate) fn edit_point(text: &str, share: Option<f32>) -> (u32, u32) {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let last = lines.len().saturating_sub(1);
+    let line = share.map_or(last, |share| {
+        // The text's own lines, not the editor's last empty row.
+        let written = text.lines().count().max(1);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a share of a prompt's lines, clamped to them"
+        )]
+        let at = (share.clamp(0., 1.) * written as f32) as usize;
+        at.min(written - 1)
+    });
+    let characters = lines.get(line).map_or(0, |line| line.chars().count());
+    (
+        u32::try_from(line).unwrap_or(u32::MAX),
+        u32::try_from(characters).unwrap_or(u32::MAX),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use concierge_core::{AccessLevel, Grant};
 
-    use super::{AutomationTab, Mark, line_count, mark};
+    use super::{AutomationTab, Mark, edit_point, line_count, mark};
     use crate::model::automations::AutomationDraft;
     use crate::model::automations::form::{Field, Shown};
 
@@ -235,5 +262,16 @@ mod tests {
         assert_eq!(line_count("Sort them"), "1 line");
         assert_eq!(line_count("Sort them\n"), "1 line");
         assert_eq!(line_count("# Step 1\n\nRead\n# Step 2"), "4 lines");
+    }
+
+    #[test]
+    fn editing_starts_at_the_end_or_at_the_line_the_user_pointed_at() {
+        let prompt = "# Receipts\n\nSort them by month.\nThen total them.\n";
+        assert_eq!(edit_point(prompt, None), (4, 0));
+        assert_eq!(edit_point("Sort them", None), (0, 9));
+        assert_eq!(edit_point(prompt, Some(0.)), (0, 10));
+        assert_eq!(edit_point(prompt, Some(0.6)), (2, 19));
+        assert_eq!(edit_point(prompt, Some(1.)), (3, 16));
+        assert_eq!(edit_point("", Some(0.5)), (0, 0));
     }
 }
