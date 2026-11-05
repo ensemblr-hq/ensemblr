@@ -121,7 +121,7 @@ struct OutputsFold {
 /// The open Task.
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "each flag is whether one header panel is open, and they change independently"
+    reason = "each flag is whether one of the Task's panels is open, and they change independently"
 )]
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
@@ -169,10 +169,10 @@ pub(crate) struct TaskView {
     /// The answer copied a moment ago, by its item.
     copied: Option<usize>,
     clearing: Option<Task<()>>,
-    /// The Connectors the Task gets, and its list in the header's panel.
+    /// The Connectors the Task gets, and its list in the context line's panel.
     connectors: Entity<ConnectorsModel>,
     connector_list: Entity<ConnectorList>,
-    /// Whether the header's Connectors panel is open.
+    /// Whether the context line's Connectors panel is open.
     connectors_open: bool,
     /// The address field of the header's Collaborators panel.
     invite: Entity<InputState>,
