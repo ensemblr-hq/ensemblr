@@ -81,11 +81,17 @@ impl Column {
             .px(px(GUTTER))
             .pt(px(gap))
             .text_reading()
-            .child(div().w_full().max_w(px(READING_WIDTH)).child(if line.step {
-                step(content, cx)
-            } else {
-                content
-            }))
+            .child(
+                div()
+                    .debug_selector(|| "timeline-column".to_owned())
+                    .w_full()
+                    .max_w(px(READING_WIDTH))
+                    .child(if line.step {
+                        step(content, cx)
+                    } else {
+                        content
+                    }),
+            )
     }
 
     /// The Markdown plugin an answer in this column draws with: the rich

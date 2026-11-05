@@ -104,9 +104,11 @@ impl TaskView {
                     render_row(&view, index, cx)
                 })
                 // The rows' room comes from the shared timeline's spacing
-                // (`ensemblr_ui::timeline::spacing`), not the scroller's own
-                // 32 px between rows.
-                .with_row_style(StyleRefinement::default().pb(px(0.)))
+                // (`ensemblr_ui::timeline::spacing`) and gutter, not the
+                // scroller's own 32 px between rows and 12 px at the sides:
+                // so the rows share their edges with the footer's cards and
+                // composer.
+                .with_row_style(StyleRefinement::default().pb(px(0.)).px(px(0.)))
                 .size_full(),
             )
     }

@@ -252,3 +252,26 @@ fn a_narrow_not_sent_line_stays_inside_the_window(cx: &mut TestAppContext) {
 
     assert!(line.right() <= px(400.), "{line:?}");
 }
+
+#[gpui::test]
+fn the_history_the_permission_card_and_the_composer_share_their_edges_wide_or_narrow(
+    cx: &mut TestAppContext,
+) {
+    let (_view, model, cx, kept) = task_view(cx);
+    attach_waiting_on_a_write(&model, &kept, cx);
+    model.update(cx, TaskModel::toggle_outputs);
+
+    for width in [1600., 600.] {
+        resize(width, cx);
+        let column = cx.debug_bounds("timeline-column").unwrap();
+        let (card, _, _) = card(cx);
+        let composer = cx.debug_bounds("task-composer").unwrap();
+
+        for (name, part) in [("card", card), ("composer", composer)] {
+            assert!(
+                level(part.left(), column.left()) && level(part.right(), column.right()),
+                "{width}: the {name} {part:?} against the history's column {column:?}"
+            );
+        }
+    }
+}
