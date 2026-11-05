@@ -30,10 +30,12 @@ pub(super) fn preview(
     side_by_side: bool,
     cx: &App,
 ) -> Option<AnyElement> {
-    if !question
-        .options
-        .iter()
-        .any(|option| option.preview.is_some())
+    // Something else has nothing to preview: its field takes the room.
+    if focus >= question.options.len()
+        || !question
+            .options
+            .iter()
+            .any(|option| option.preview.is_some())
     {
         return None;
     }

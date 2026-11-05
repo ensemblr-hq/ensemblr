@@ -85,7 +85,7 @@ impl AutomationView {
         };
         section(
             "Trigger",
-            Some("What starts a Run without you. Run now works whatever it is."),
+            Some("When this Automation runs on its own. Run now always works."),
             v_flex()
                 .gap_4()
                 // Nothing here is boxed, so it all starts where the

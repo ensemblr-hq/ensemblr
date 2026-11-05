@@ -22,6 +22,7 @@ use crate::model::publishing::{
     NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge,
     is_web_address, publish_label, published_line,
 };
+use crate::model::selection::SettingsSection;
 use crate::state::task::TaskModel;
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::now_ms;
@@ -89,19 +90,29 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
                     .child(SIGN_IN_FIRST),
             )
         })
-        .child(
-            h_flex().child(
-                Button::new("publish-now")
-                    .dense()
-                    .primary()
-                    .label(publish_label(copies))
-                    .loading(busy)
-                    .disabled(busy || signed_out)
-                    .on_click(move |_, _, cx| {
-                        publish_model.update(cx, TaskModel::publish);
-                    }),
-            ),
-        )
+        // Signed out, the way to sign in takes Publish's place.
+        .child(h_flex().child(if signed_out {
+            let app = task.app().clone();
+            Button::new("publish-sign-in-open")
+                .dense()
+                .outline()
+                .label("Open Account settings")
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| {
+                        app.show_settings_section(SettingsSection::Account, cx);
+                    });
+                })
+        } else {
+            Button::new("publish-now")
+                .dense()
+                .primary()
+                .label(publish_label(copies))
+                .loading(busy)
+                .disabled(busy)
+                .on_click(move |_, _, cx| {
+                    publish_model.update(cx, TaskModel::publish);
+                })
+        }))
         .children(task.publishing_error().map(|error| {
             div()
                 .debug_selector(|| "publish-error".to_owned())
