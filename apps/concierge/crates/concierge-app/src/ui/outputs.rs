@@ -296,7 +296,7 @@ fn folder_end(folder: &Path) -> String {
         .collect();
     match names.len() {
         0..=2 => folder.display().to_string(),
-        count => format!("…/{}", names[count - 2..].join("/")),
+        count => format!("…/{}", names.get(count - 2..).unwrap_or_default().join("/")),
     }
 }
 
