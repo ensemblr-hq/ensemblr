@@ -9,6 +9,7 @@ use concierge_client::{AccountEntry, AccountThing};
 use concierge_core::AccountChoice;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
@@ -285,10 +286,17 @@ impl Render for MoveDialog {
             )
         });
         let confirm = self.model.clone();
+        // Refused, Move gives up the accent to the reason above it; it stays
+        // pressable, for once the user has dealt with that.
+        let refused = refusal.is_some();
         let button = Button::new("move-confirm")
             .dense()
-            .primary()
-            .label(if busy { "Moving…" } else { "Move" })
+            .when(!refused, gpui_component::button::ButtonVariants::primary)
+            .label(match (busy, refused) {
+                (true, _) => "Moving…",
+                (false, true) => "Try again",
+                (false, false) => "Move",
+            })
             .loading(busy)
             .disabled(busy)
             .on_click(move |_, _, cx| confirm.update(cx, MoveModel::confirm));

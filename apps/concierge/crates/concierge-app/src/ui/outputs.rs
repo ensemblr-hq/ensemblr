@@ -269,8 +269,8 @@ fn file_row(
 }
 
 /// What a file of the panel says about where it is: its whole path for the
-/// tooltip, and the line under its name, which is its folder, or "On" the
-/// Machine that has it when it isn't here.
+/// tooltip, and the line under its name, which is the end of its folder's
+/// path, or "On" the Machine that has it when it isn't here.
 pub(crate) fn file_location(path: &Path, machine: Option<&str>) -> (String, String) {
     match machine {
         Some(machine) => (
@@ -279,10 +279,24 @@ pub(crate) fn file_location(path: &Path, machine: Option<&str>) -> (String, Stri
         ),
         None => (
             path.display().to_string(),
-            path.parent()
-                .map(|parent| parent.display().to_string())
-                .unwrap_or_default(),
+            path.parent().map(folder_end).unwrap_or_default(),
         ),
+    }
+}
+
+/// The last two folders of `folder`, after "…/" when there are more: the
+/// end of a path tells files apart, where its start is the same for each.
+fn folder_end(folder: &Path) -> String {
+    let names: Vec<String> = folder
+        .components()
+        .filter_map(|part| match part {
+            std::path::Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    match names.len() {
+        0..=2 => folder.display().to_string(),
+        count => format!("…/{}", names[count - 2..].join("/")),
     }
 }
 

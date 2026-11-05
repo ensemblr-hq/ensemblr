@@ -44,7 +44,19 @@ pub(crate) fn meter(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Po
                 .ghost()
                 .compact()
                 .tooltip(label.clone())
-                .child(ring(usage, label.into(), cx)),
+                .child(h_flex()
+                        .gap_1()
+                        .child(ring(usage, label.into(), cx))
+                        // Mostly full, it says how full in words too, so
+                        // the ring reads as a gauge and not as a spinner.
+                        .when(is_mostly_full(usage), |meter| {
+                            meter.child(
+                                div()
+                                    .text_small()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!("{}%", percent(usage))),
+                            )
+                        })),
         )
         .content(move |_, _, cx| panel(usage, harness, cx))
 }

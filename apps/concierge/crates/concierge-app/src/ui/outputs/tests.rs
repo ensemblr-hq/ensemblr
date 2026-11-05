@@ -16,16 +16,17 @@ fn a_file_only_another_machine_has_says_on_that_machine_instead_of_its_folder() 
 }
 
 #[test]
-fn a_file_here_says_its_folder_and_its_whole_path() {
-    let path = Path::new("/home/ada/Taxes/a.pdf");
+fn a_file_here_says_the_end_of_its_folder_and_its_whole_path() {
+    let path = Path::new("/home/ada/Taxes/2026/a.pdf");
 
     assert_eq!(
         file_location(path, None),
         (
-            "/home/ada/Taxes/a.pdf".to_owned(),
-            "/home/ada/Taxes".to_owned()
+            "/home/ada/Taxes/2026/a.pdf".to_owned(),
+            "…/Taxes/2026".to_owned()
         )
     );
+    assert_eq!(file_location(Path::new("/srv/a.pdf"), None).1, "/srv");
 }
 
 #[test]
