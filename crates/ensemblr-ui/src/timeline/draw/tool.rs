@@ -113,6 +113,13 @@ fn end(column: &Column, call: &ToolCall, cx: &App) -> Div {
             call.duration
                 .map(|took| frame::figure(words::duration(took), cx)),
         ),
+        // Stopped and refused say so in words, so the mark isn't read alone.
+        CallState::Stopped => row
+            .children(frame::state_mark(&call.state, cx))
+            .child(frame::label("Stopped", cx)),
+        CallState::Refused => row
+            .children(frame::state_mark(&call.state, cx))
+            .child(frame::label("Refused", cx)),
         state => row
             .children(frame::state_mark(state, cx))
             .children(duration),

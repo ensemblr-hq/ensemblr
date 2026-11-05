@@ -6,6 +6,7 @@
 //! Once resolved, one line: the shield, the outcome word in ink, and why it
 //! asked.
 
+use crate::timeline::ApprovalOutcome;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -36,12 +37,18 @@ pub(super) fn approval(column: &Column, id: &Id, approval: &Approval, cx: &App) 
     match approval {
         Approval::Pending(card) => approval_card(column, id, card, cx).into_any_element(),
         Approval::Resolved {
+            outcome,
             word,
             sentence,
             trigger,
             lasting,
-            ..
-        } => resolved(id, (word, sentence), trigger.as_ref(), lasting.as_ref(), cx),
+        } => resolved(
+            id,
+            (*outcome, word, sentence),
+            trigger.as_ref(),
+            lasting.as_ref(),
+            cx,
+        ),
     }
 }
 
@@ -88,6 +95,18 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
                 .child(div().flex_grow_1())
                 .child(answers(column, id, card)),
         )
+        // What an answer covers beyond this call, read before the click.
+        .children(card.choices.iter().find_map(|choice| choice.tooltip.clone()).map(
+            |covers| {
+                div()
+                    .debug_selector(|| "permission-covers".to_owned())
+                    .w_full()
+                    .text_right()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(covers)
+            },
+        ))
         .children(card.reason.clone().map(|reason| {
             div()
                 .text_body()
@@ -249,7 +268,7 @@ fn quoted(trigger: SharedString, cx: &App) -> AnyElement {
 /// covers goes under it.
 fn resolved(
     id: &Id,
-    (word, sentence): (&SharedString, &SharedString),
+    (outcome, word, sentence): (ApprovalOutcome, &SharedString, &SharedString),
     trigger: Option<&SharedString>,
     lasting: Option<&SharedString>,
     cx: &App,
@@ -263,7 +282,16 @@ fn resolved(
             h_flex()
                 .min_h(px(frame::LINE))
                 .gap_2()
-                .child(frame::icon(gpui::assets::IconName::Shield, cx))
+                // Each outcome has its own shield, so a run of them reads
+                // without the words.
+                .child(frame::icon(
+                    match outcome {
+                        ApprovalOutcome::Allowed => frame::Drawn::ShieldCheck,
+                        ApprovalOutcome::Denied => frame::Drawn::ShieldX,
+                        ApprovalOutcome::Withdrawn => frame::Drawn::ShieldMinus,
+                    },
+                    cx,
+                ))
                 .child(frame::strong(word.clone(), cx))
                 .child(div().min_w_0().truncate().child(sentence.clone()))
                 .children(trigger.map(|trigger| frame::mono(trigger.clone(), cx).flex_1())),

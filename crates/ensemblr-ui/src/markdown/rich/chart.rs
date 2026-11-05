@@ -6,13 +6,13 @@
 //! as the code block it is, with "Couldn't draw this chart." under it.
 
 use ensemblr_chart::{ChartError, ChartSpec, Mark as SpecMark, Marker, to_tsv};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, canvas, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{MarkdownNode, TextView};
-use gpui::prelude::FluentBuilder as _;
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::parse;
