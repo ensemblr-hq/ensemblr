@@ -57,8 +57,6 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
             )
         }
         TaskStatus::Working => Some(drawn(Shape::Working, Tone::Ink)),
-        // The two states that need the user say so in words too, as the
-        // title bar does; routine work keeps the mark alone.
         TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => {
             Some(worded(Shape::Diamond, Tone::Needs, "Needs you", cx))
         }
@@ -66,15 +64,14 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     }
 }
 
-/// `shape` in `tone`, then `word` small in the tone's colour.
+/// `shape` in `tone`, its word in a tooltip: a row has no room for the
+/// word beside its title, and the title bar says it in full.
 fn worded(shape: Shape, tone: Tone, word: &'static str, cx: &App) -> AnyElement {
-    h_flex()
+    div()
+        .id(word)
         .flex_none()
-        .gap_1()
-        .text_small()
-        .text_color(marks::tone_color(tone, cx))
+        .tooltip(move |window, cx| Tooltip::new(word).build(window, cx))
         .child(marks::mark(shape, tone, cx))
-        .child(word)
         .into_any_element()
 }
 

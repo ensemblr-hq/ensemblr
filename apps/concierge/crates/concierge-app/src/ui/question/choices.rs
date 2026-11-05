@@ -66,7 +66,14 @@ pub(super) fn question(
         look.keys.lit(),
         cx,
     );
-    let preview = preview::preview(question, form.focus(), look.side_by_side, cx);
+    // A single choice previews what is picked, so the preview never
+    // describes an answer other than the one given; until then, and for
+    // several choices, it follows the keyboard.
+    let shown = match draft.picked() {
+        [picked] if !question.multi_select => *picked,
+        _ => form.focus(),
+    };
+    let preview = preview::preview(question, shown, look.side_by_side, cx);
     let body = match preview {
         Some(preview) if look.side_by_side => h_flex()
             .items_start()

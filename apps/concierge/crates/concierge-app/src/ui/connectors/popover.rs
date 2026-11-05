@@ -23,7 +23,7 @@ use crate::ui::parts::quiet;
 use crate::ui::settings::parts::note;
 
 /// How wide the panel is.
-const PANEL_WIDTH: f32 = 560.;
+const PANEL_WIDTH: f32 = 480.;
 
 /// How tall the list gets before it scrolls, the window allowing.
 const LIST_HEIGHT: f32 = 600.;

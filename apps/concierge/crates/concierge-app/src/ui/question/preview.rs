@@ -19,7 +19,7 @@ use crate::ui::markdown;
 pub(super) const PREVIEW_HEIGHT: f32 = 260.;
 pub(super) const STACKED_PREVIEW_HEIGHT: f32 = 160.;
 
-/// The preview of the choice the keyboard is on, when any of the Question's
+/// The preview of the choice `focus` names, when any of the Question's
 /// options has one, on a quiet surface under a small label. It stays in
 /// place while the keyboard is on a choice without one, so the list doesn't
 /// jump. One code block needs no surface of its own: Markdown sets it on a
@@ -45,8 +45,7 @@ pub(super) fn preview(
         .as_deref()
         .is_none_or(|text| PreviewStyle::of(text) != PreviewStyle::Code);
     let muted = cx.theme().muted_foreground;
-    // Named for the choice it shows, which follows the keyboard, not what
-    // is picked.
+    // Named for the choice it shows.
     let heading = question.options.get(focus).map_or_else(
         || "Preview".to_owned(),
         |option| format!("Preview · {}", option.label),

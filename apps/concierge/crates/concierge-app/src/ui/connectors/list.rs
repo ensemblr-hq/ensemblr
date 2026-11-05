@@ -11,6 +11,9 @@ use gpui::{
     AnyElement, App, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
+use gpui::prelude::FluentBuilder as _;
+use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{Choice, empty, kind_icon, not_shown, status_dot, switch, warning_line};
@@ -88,10 +91,9 @@ impl ConnectorList {
     ) -> AnyElement {
         let row = ConnectorRow::of(info);
         let chosen = own(report, &info.name);
-        let mut details = vec![row.kind.to_string()];
-        if row.status.tone != Tone::Good {
-            details.push(row.status.word.clone());
-        }
+        // The kind is the icon's, named in its tooltip; the line under the
+        // title is for a Connector that needs the user.
+        let kind = SharedString::from(row.kind.to_string());
         // One picker naming what the row comes to: its own setting, or the
         // default it follows and what that is now.
         let followed_now = followed(report, info);
@@ -113,7 +115,7 @@ impl ConnectorList {
         let model = self.model.downgrade();
         let name = info.name.clone();
         let id = SharedString::from(format!("{}-connector-{}", self.place.key(), info.name));
-        let control = picker(id, shown, locked, picks, move |picked, _, cx| {
+        let control = picker(id.clone(), shown, locked, picks, move |picked, _, cx| {
             let setting = picked
                 .checked_sub(1)
                 .and_then(|index| SETTINGS.get(index).copied());
@@ -129,9 +131,15 @@ impl ConnectorList {
                 h_flex()
                     .gap_3()
                     .child(
-                        kind_icon(row.kind)
-                            .small()
-                            .text_color(cx.theme().muted_foreground),
+                        div()
+                            .id(SharedString::from(format!("{id}-kind")))
+                            .flex_none()
+                            .tooltip(move |window, cx| Tooltip::new(kind.clone()).build(window, cx))
+                            .child(
+                                kind_icon(row.kind)
+                                    .small()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     )
                     .child(
                         v_flex()
@@ -139,12 +147,14 @@ impl ConnectorList {
                             .min_w_0()
                             .gap_1()
                             .child(title_line(&row, cx))
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .children((tone != Tone::Good).then(|| status_dot(tone, cx)))
-                                    .child(note(details.join(" · "), cx)),
-                            ),
+                            .when(tone != Tone::Good, |text| {
+                                text.child(
+                                    h_flex()
+                                        .gap_2()
+                                        .child(status_dot(tone, cx))
+                                        .child(note(row.status.word.clone(), cx)),
+                                )
+                            }),
                     )
                     // The choice at the row's end, as a Setting's picker is.
                     .child(div().flex_none().child(control)),
