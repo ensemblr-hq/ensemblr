@@ -177,7 +177,7 @@ fn approval_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Pop
 const fn approval_brief(mode: ApprovalMode) -> &'static str {
     match mode {
         ApprovalMode::Ask => "asks before acting",
-        ApprovalMode::Auto => "asks before deleting",
+        ApprovalMode::Auto => "asks before deleting for good",
         ApprovalMode::NeverAsk => "asks only for Connectors",
     }
 }

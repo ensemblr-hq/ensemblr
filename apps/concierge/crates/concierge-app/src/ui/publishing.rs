@@ -48,7 +48,13 @@ pub(crate) fn publish_button(
         .anchor(Anchor::TopRight)
         .open(open)
         .on_open_change(on_open_change)
-        .trigger(glyph.when_some(count, Button::label).tooltip(TOOLTIP))
+        // The globe alone doesn't say what it is: its word and count beside
+        // it, the header's one other named icon after Outputs.
+        .trigger(
+            glyph
+                .label(count.map_or_else(|| "Publish".to_owned(), |count| format!("Published {count}")))
+                .tooltip(TOOLTIP),
+        )
         .content(move |_, _, cx| panel(&model, cx));
     div()
         .debug_selector(|| "publish-button".to_owned())

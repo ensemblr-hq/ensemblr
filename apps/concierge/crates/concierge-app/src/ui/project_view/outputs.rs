@@ -7,7 +7,7 @@
 
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton,
+    AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::tooltip::Tooltip;
@@ -84,7 +84,13 @@ impl ProjectView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().text_body().truncate().child(file_name(&output.path)))
+                    .child(
+                        div()
+                            .text_body()
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate()
+                            .child(file_name(&output.path)),
+                    )
                     .child(
                         div()
                             .text_small()
