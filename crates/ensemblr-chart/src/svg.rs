@@ -17,12 +17,15 @@ const LINE: f64 = 18.0;
 const DOT: f64 = 3.5;
 
 /// The colours an SVG chart is drawn in, as CSS colours. `currentColor`
-/// works, so text and gridlines can follow the page's colour in light and
-/// dark.
+/// works for `text` only where the SVG is inline: one shown in an `<img>`
+/// can't read the page's colours, so it carries its own for dark mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Palette {
     /// Titles, labels and, faded, the gridlines.
     pub text: String,
+    /// What `text` becomes when the viewer prefers dark, or `None` to keep
+    /// it.
+    pub text_dark: Option<String>,
     /// The series, in order; it repeats past its end. Empty draws every
     /// series in `text`.
     pub series: Vec<String>,
@@ -31,11 +34,11 @@ pub struct Palette {
 impl Palette {
     fn series(&self, index: usize) -> &str {
         match self.series.len() {
-            0 => &self.text,
+            0 => "currentColor",
             len => self
                 .series
                 .get(index % len)
-                .map_or(&self.text, String::as_str),
+                .map_or("currentColor", String::as_str),
         }
     }
 }
@@ -72,11 +75,19 @@ pub fn to_svg(spec: &ChartSpec, palette: &Palette, width: f64, height: f64) -> S
     let label = spec.title.as_deref().unwrap_or("Chart");
     let _ = write!(
         svg,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.1} {height:.1}" width="{width:.1}" height="{height:.1}" role="img" aria-label="{}" font-family="system-ui, sans-serif" font-size="{FONT_SIZE}" fill="{}">"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.1} {height:.1}" width="{width:.1}" height="{height:.1}" role="img" aria-label="{}" font-family="system-ui, sans-serif" font-size="{FONT_SIZE}" color="{}" fill="currentColor">"#,
         escape(label),
         escape(&palette.text),
     );
     let _ = write!(svg, "<title>{}</title>", escape(label));
+    if let Some(dark) = &palette.text_dark {
+        // A rule wins over the `color` attribute.
+        let _ = write!(
+            svg,
+            "<style>@media (prefers-color-scheme: dark){{svg{{color:{}}}}}</style>",
+            escape(dark)
+        );
+    }
     if let Some(title) = &spec.title {
         let _ = write!(
             svg,
@@ -85,7 +96,7 @@ pub fn to_svg(spec: &ChartSpec, palette: &Palette, width: f64, height: f64) -> S
             escape(title)
         );
     }
-    axes(&mut svg, spec, palette, &placed);
+    axes(&mut svg, spec, &placed);
     for series in &placed.series {
         let colour = escape(palette.series(series.index));
         marks(
@@ -104,13 +115,12 @@ pub fn to_svg(spec: &ChartSpec, palette: &Palette, width: f64, height: f64) -> S
 }
 
 /// The gridlines, the tick labels and the axis titles.
-fn axes(svg: &mut String, spec: &ChartSpec, palette: &Palette, placed: &Plot) {
+fn axes(svg: &mut String, spec: &ChartSpec, placed: &Plot) {
     let area = placed.area;
-    let grid = escape(&palette.text);
     for tick in &placed.y_ticks {
         let _ = write!(
             svg,
-            r#"<line x1="{:.1}" y1="{at:.1}" x2="{:.1}" y2="{at:.1}" stroke="{grid}" stroke-opacity="0.15"/><text x="{:.1}" y="{:.1}" text-anchor="end" fill-opacity="0.7">{}</text>"#,
+            r#"<line x1="{:.1}" y1="{at:.1}" x2="{:.1}" y2="{at:.1}" stroke="currentColor" stroke-opacity="0.15"/><text x="{:.1}" y="{:.1}" text-anchor="end" fill-opacity="0.7">{}</text>"#,
             area.x,
             area.x + area.width,
             area.x - 6.0,
@@ -302,7 +312,8 @@ mod tests {
 
     fn palette() -> Palette {
         Palette {
-            text: "currentColor".to_owned(),
+            text: "#333".to_owned(),
+            text_dark: None,
             series: vec!["#0072B2".to_owned(), "#E69F00".to_owned()],
         }
     }
@@ -316,7 +327,7 @@ mod tests {
         )
         .unwrap();
         let expected = concat!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300.0 200.0" width="300.0" height="200.0" role="img" aria-label="Spend" font-family="system-ui, sans-serif" font-size="12" fill="currentColor">"#,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300.0 200.0" width="300.0" height="200.0" role="img" aria-label="Spend" font-family="system-ui, sans-serif" font-size="12" color="#333" fill="currentColor">"##,
             "<title>Spend</title>",
             r#"<text x="47.0" y="16.0" font-weight="600">Spend</text>"#,
             r#"<line x1="47.0" y1="160.0" x2="288.0" y2="160.0" stroke="currentColor" stroke-opacity="0.15"/><text x="41.0" y="164.0" text-anchor="end" fill-opacity="0.7">0</text>"#,
@@ -334,6 +345,24 @@ mod tests {
             "</svg>",
         );
         assert_eq!(to_svg(&spec, &palette(), 300.0, 200.0), expected);
+    }
+
+    #[test]
+    fn a_dark_text_colour_follows_the_viewers_preference() {
+        let spec = parse(
+            r#"{"mark":"point","data":{"values":[{"a":"x","b":1}]},
+            "encoding":{"x":{"field":"a","type":"nominal"},"y":{"field":"b","type":"quantitative"}}}"#,
+        )
+        .unwrap();
+        let palette = Palette {
+            text_dark: Some("#eee".to_owned()),
+            ..palette()
+        };
+        let svg = to_svg(&spec, &palette, 300.0, 200.0);
+        assert!(
+            svg.contains("<style>@media (prefers-color-scheme: dark){svg{color:#eee}}</style>"),
+            "{svg}"
+        );
     }
 
     #[test]

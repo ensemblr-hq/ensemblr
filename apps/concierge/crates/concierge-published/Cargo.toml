@@ -10,8 +10,12 @@ license = "LicenseRef-Proprietary"
 
 [dependencies]
 chrono.workspace = true
+# Draws a `chart` block as an SVG (ADR 0132).
+ensemblr-chart.workspace = true
 ensemblr-sync.workspace = true
 markdown.workspace = true
+# Reads the path a Markdown image names.
+percent-encoding.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

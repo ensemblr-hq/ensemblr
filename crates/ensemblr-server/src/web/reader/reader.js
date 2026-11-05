@@ -27,7 +27,7 @@
     'agent', 'agent-group', 'agent-steps', 'failure', 'file', 'lines', 'missing',
     'outputs', 'prose', 'questions', 'quiet', 'tool', 'turn', 'user', 'work',
   ])
-  const DATA = ['data-file', 'data-download']
+  const DATA = ['data-file', 'data-download', 'data-svg']
   // The rest of what a copy's HTML carries: what the renderer and the Markdown in a copy write.
   const KEPT = ['alt', 'title', 'align', 'start', 'open', 'type', 'disabled', 'checked']
 
@@ -148,7 +148,7 @@
   // Defence in depth. The page's policy already runs nothing from the copy.
   // A copy keeps no `style` and no `id`, so it can't cover the page or take
   // the look of a message of the server's, and only the classes its renderer
-  // writes and the two data attributes the reader uses.
+  // writes and the three data attributes the reader uses.
   function clean(root) {
     root.querySelectorAll(DROPPED).forEach((node) => node.remove())
     for (const node of root.querySelectorAll('*')) {
@@ -223,6 +223,19 @@
     }
   }
 
+  // A chart the copy's renderer drew (ADR 0132), shown as a picture: an
+  // SVG in an <img> runs no script and loads nothing.
+  function drawChart(img) {
+    const url = URL.createObjectURL(new Blob([img.dataset.svg], { type: 'image/svg+xml' }))
+    img.removeAttribute('data-svg')
+    img.addEventListener('load', () => URL.revokeObjectURL(url), { once: true })
+    img.addEventListener('error', () => {
+      URL.revokeObjectURL(url)
+      leaveOut(img)
+    }, { once: true })
+    img.src = url
+  }
+
   async function openFile(link) {
     const file = fileOf(link)
     if (!file) return say("That file isn't part of this copy.")
@@ -275,6 +288,7 @@
     for (const link of template.content.querySelectorAll('a[data-file]')) link.href = location.href // keeps it a real link
     main.setAttribute('aria-busy', 'false')
     main.replaceChildren(template.content)
+    main.querySelectorAll('img[data-svg]').forEach(drawChart)
     const jobs = [...main.querySelectorAll('img[data-file]')].map((img) => () => loadPicture(img))
     for (let i = 0; i < 4; i++) worker(jobs)
   }

@@ -249,6 +249,7 @@ fn no_input_panics() {
                 &spec,
                 &crate::Palette {
                     text: "black".to_owned(),
+                    text_dark: None,
                     series: Vec::new(),
                 },
                 10.0,

@@ -1501,8 +1501,10 @@ version = "0.3.0"
 dependencies = [
  "chrono",
  "concierge-event",
+ "ensemblr-chart",
  "ensemblr-sync",
  "markdown",
+ "percent-encoding",
  "serde_json",
 ]
 
