@@ -146,3 +146,85 @@ Both apps keep everything else the same:
 
 A knob changes words and density, never layout rules. A new difference
 between the apps is added as a preset field with a row in this table.
+
+## Rich answers (ADR 0132)
+
+A final answer shows what it is about, not only text about it. The shared
+Markdown renderer in `ensemblr-ui` draws images, video, link cards and charts
+inline, so both apps get them. Each app's preset sets which are on by
+default.
+
+| Piece | Shown | Concierge | Ensemblr |
+| --- | --- | --- | --- |
+| Image | Markdown image syntax and image Outputs, as a preview at the column's width or narrower, at most 360 tall, `rounded_lg`, its alt text as the caption. One click opens it in the system viewer. | On | On |
+| Video | A poster frame when the daemon has one; otherwise a neutral tile with the file name and the duration when known. A play button opens the file in the system player. There is no inline player, because GPUI has none. | On | On |
+| Link card | A link alone on its line to a known video or page host shows as a card: the title, a thumbnail, the host. One click opens it in the browser. | On | Off |
+| Chart | A fenced `chart` block, drawn natively. | On | On |
+
+### Where pictures come from
+
+The UI never fetches anything itself. Every image, poster and thumbnail
+comes to it as a file the daemon resolved (ADR 0002, 0003). The rules are the
+daemon's.
+
+- **A local file** shows only when it is inside one of the Task's Folders or
+  among its Outputs. Any other path shows a placeholder that names the file
+  and says it is outside the Task's Folders.
+- **A remote URL** is fetched by the daemon:
+  - Only under the setting *Load images from the web*. It is on by default,
+    for `https` only.
+  - With no cookies and no referrer, at most 10 MB, and only image content
+    types.
+  - Into the Task's cache, so a picture is fetched once.
+- **A remote URL the daemon doesn't fetch** shows a placeholder: an
+  `http` one, any URL while the setting is off, or one that failed. The
+  placeholder carries the host and a *Load image* action, which asks the
+  daemon to fetch that one image once.
+- **A link card's title and thumbnail** come the same way, from the page's
+  oEmbed or Open Graph data.
+
+### Charts
+
+A fenced block whose language is `chart` holds a small JSON spec, a subset of
+Vega-Lite:
+
+```chart
+{ "mark": "bar",
+  "title": "Spend by month",
+  "data": { "values": [ { "month": "Jan", "spend": 1240 }, { "month": "Feb", "spend": 980 } ] },
+  "encoding": {
+    "x": { "field": "month", "type": "ordinal", "title": "Month" },
+    "y": { "field": "spend", "type": "quantitative", "title": "Spend", "unit": "€" },
+    "color": { "field": "vendor" } } }
+```
+
+- **What a spec may hold:**
+  - `mark`: `bar`, `line`, `area` or `point`.
+  - Inline `data.values`.
+  - `encoding` with `x` and `y`, each a `field`, a `type` and an optional
+    `title` (`y` also takes an optional `unit`), and an optional `color`
+    field for series.
+  - An optional `title`.
+  Anything else is ignored. A spec is at most 1,000 points.
+- **How it is drawn:**
+  - In the theme's chart colours, a colour-blind-safe series palette that is
+    legible in light and dark.
+  - The axes take labels and ticks from the shared type ramp.
+  - The chart is the column's width at most and 240 tall.
+  - With more than one series, a legend sits under the chart, and a line
+    chart also gets a different mark per series.
+- **Its actions:** *View data* swaps the chart for its data as a table,
+  drawn by the shared table renderer, and back. *Copy* puts the data on the
+  clipboard as tab-separated text.
+- **A spec that doesn't parse** shows as the code block it is, with a muted
+  line under it: "Couldn't draw this chart." It never panics.
+- **How the agent learns the format:** each app's daemon adds one line to
+  the extra system prompt it already gives a Task (ADR 0001; nothing narrows
+  where settings come from). The line says a fenced `chart` block with this
+  spec draws a chart.
+
+The parser and the chart's layout arithmetic live in a crate with no GPUI,
+so Concierge's Published copy draws the same chart as an SVG. A Published
+copy also shows images:
+- a local image, from the bytes published with the copy;
+- a remote one as a link, never fetched for the reader.
