@@ -88,6 +88,9 @@ impl AutomationView {
             Some("What starts a Run without you. Run now works whatever it is."),
             v_flex()
                 .gap_4()
+                // Nothing here is boxed, so it all starts where the
+                // heading's words do, as the rows in a group do.
+                .px(px(ensemblr_ui::space::CARD))
                 // The five kinds don't fit a narrow column: they scroll.
                 .child(
                     div()

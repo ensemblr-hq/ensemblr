@@ -39,7 +39,7 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex,
 };
@@ -155,6 +155,8 @@ pub(crate) struct MainWindow {
     renaming_automation: Option<AutomationRenaming>,
     /// The title bar was pressed; moving the pointer now moves the window.
     moving_window: bool,
+    /// Where the sidebar's list is scrolled to.
+    sidebar_scroll: gpui::ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -258,6 +260,7 @@ impl MainWindow {
             opened_empty: std::collections::HashSet::new(),
             renaming_automation: None,
             moving_window: false,
+            sidebar_scroll: gpui::ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         this.open_selected(window, cx);
@@ -528,15 +531,22 @@ impl MainWindow {
                     ),
             )
             .child(
-                v_flex()
-                    .id("sidebar-list")
+                // Its scrollbar shows while there is more to scroll to, so
+                // a short window says the list goes on.
+                div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
+                    .child(
+                v_flex()
+                    .id("sidebar-list")
+                    .size_full()
                     .px_2()
                     // Room for a renamed first row's focus ring.
                     .pt_0p5()
                     .pb_2()
-                    .overflow_y_scrollbar()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.sidebar_scroll)
                     .child(match &self.results {
                         Search::Idle => self.sections(cx).into_any_element(),
                         Search::Running => h_flex()
@@ -550,6 +560,8 @@ impl MainWindow {
                             .child(muted(error.clone(), cx))
                             .into_any_element(),
                     }),
+                    )
+                    .child(Scrollbar::vertical(&self.sidebar_scroll).mode(ScrollbarMode::Always)),
             )
             .child(sidebar_footer(app.connection(), app.settings_open(), cx))
             // The list fades into the footer, so a row running under it
