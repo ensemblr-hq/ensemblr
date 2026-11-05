@@ -261,7 +261,7 @@ fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Statefu
             };
             let row = row.border_color(edge);
             if choice.picked {
-                row.bg(brand(cx).opacity(0.08))
+                row.bg(cx.theme().list_active)
             } else {
                 row.hover(move |style| style.bg(hover))
             }

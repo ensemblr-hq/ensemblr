@@ -15,7 +15,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use crate::model::composer::place_label;
 use crate::state::composer::{Popup, Suggestions};
-use crate::ui::parts::{brand, file_icon};
+use crate::ui::parts::file_icon;
 
 /// The tallest the popup gets before it scrolls.
 const MAX_HEIGHT: f32 = 280.;
@@ -105,14 +105,11 @@ fn item(
         .px_2()
         .py_1()
         .rounded_md()
-        // Every row keeps the edge, so the picked one doesn't shift.
-        .border_l_2()
-        .border_color(gpui::transparent_black())
         .cursor_pointer()
         .hover(|style| style.bg(cx.theme().list_hover))
-        // The picked row in the selection's tint, with the accent's edge,
-        // as the sidebar's open Task is.
-        .when(selected, |row| row.bg(brand(cx).opacity(0.14)).border_color(brand(cx)))
+        // The picked row in the selection's neutral, as the sidebar's open
+        // Task is: the accent stays for focus and for what needs the user.
+        .when(selected, |row| row.bg(cx.theme().list_active))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();
