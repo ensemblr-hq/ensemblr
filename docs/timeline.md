@@ -61,19 +61,26 @@ for the work, then the answer.
   line. The last line of the column is the working row: the mark, what is
   under way ("Running a command · 55s") and the elapsed time. It is the only
   thing that moves.
-- **Once it ends:** the thinking, tool calls and sub-agents between the
-  prompt and the answer fold into one line (Concierge's): "Worked for 9s ·
-  4 tool calls", with a failure count in the triangle's colour when any
-  failed. One click opens the ledger in place, and another folds it again.
-  What still needs the user never folds. A failed call stays visible as its
-  own line under the fold.
+- **Once it ends:** everything up to its last tool call folds into one
+  line (Concierge's): "Worked for 9s · 4 tool calls", with a failure count
+  in the triangle's colour when any failed. One click opens the ledger in
+  place, and another folds it again. Three things stay in view:
+  - The answer, what the agent said last, even when a tool call came after
+    it.
+  - Sub-agent cards and answered Questions, which record work and
+    decisions. They sit under the work line, before the answer.
+  - What still needs the user, which never folds.
+  A failed call stays visible on the work line: its count is in the
+  triangle's colour, and when the last call failed with nothing said after
+  it, the work line says why. A call that failed on the way, which the agent
+  got past, folds with the rest.
 - **The final answer is set apart:** it follows the work line with nothing
   between. Under it sits a row of quiet actions: Copy (the answer as
   Markdown), and Copy as plain text in its menu. The row is visible on the
   latest turn and shows on hover on earlier turns. The turn's Changes follow
   the actions.
-- **A turn that ends in a failure** keeps its ledger open, so the call that
-  failed is in view.
+- **A turn that ends in a failure** folds like any other. Its work line
+  says why it failed, so the failure shows without opening it.
 
 ## The view-model
 
@@ -142,14 +149,17 @@ Drawing Concierge's history through it settled these points:
   answer. Both show on the newest answer and on hover on earlier ones, and
   their line is there either way, so the row keeps its height.
 - An approval card with no input has no Details.
-- Concierge folds its own turns. Its daemon's history needs rules `settle`
-  doesn't have: the answer is what Claude said last even when a tool call
-  came after it, answered Questions and Subagent cards stay in view, a
-  failure that mattered shows on the work line, and each turn's Outputs come
-  at its end. `model::rows` keeps those rules, pinned by its tests, and
-  Concierge maps each of its rows to a line. `settle` follows this spec, so
-  sub-agents fold and a failed call stays under the fold, for an app that
-  hands in whole turns, as Ensemblr will in climb 4.
+- Both apps fold a settled turn by one rule, `timeline::fold`, which
+  works on `Part`s: `Said`, `Call { failed }`, `Kept` (a sub-agent card,
+  answered Questions, what waits for the user, a failure) and `Other`. It
+  returns what folds, what stays in view and in which order, the answer,
+  the call counts, and the last call when it failed with nothing said
+  after. `settle` applies it to an app's `Line`s, as Ensemblr will in
+  climb 4. Concierge applies it to its daemon's items in `model::rows`,
+  which keeps only what is Concierge's own: why a turn failed from how
+  its daemon ended it, the failure notice the work line replaces, where a
+  Subagent card's steps go, and each turn's Outputs at its end. The rule's
+  tests are in `ensemblr-ui`, and Concierge's tests still pin its rows.
 
 Words that differ per Harness come from the app ("Claude", "Codex", "Pi"), and
 the components take them as text. The Markdown plugin is renamed from
@@ -175,6 +185,10 @@ components, never a fork of them. Each knob below is a field of the preset.
 | `durations` | `Hover`: a call's duration shows on hover and on the working row. The work line says the turn's total. | `Always`: every line ends in its duration, the ledger's right edge. |
 | `sub_agents` | `Card`, the shared card with its steps folded. | `Card`, the same card, with its steps open while it runs. |
 | `sending` | `WorkingRow`: the working row says "Sending", and the prompt keeps the height its recorded copy will have, so nothing moves when the copy takes its place (ADR 0052). | `Under`: "Sending…" under the prompt. |
+| `images` | On: an answer's pictures show inline, resolved by the daemon. | On: each shows its placeholder until Ensemblr has a resolver. |
+| `video` | On: a video shows as its poster or a tile with a play button. | On, the same way. |
+| `link_cards` | On: a link alone on its line to a known host shows as a card. | Off: it stays a link. |
+| `charts` | On: a fenced `chart` block shows as its chart. | On, the same way. |
 
 Both apps keep everything else the same:
 - The column, the spacing and the type ramp.
@@ -203,6 +217,38 @@ default.
 | Video | A poster frame when the daemon has one; otherwise a neutral tile with the file name and the duration when known. A play button opens the file in the system player. There is no inline player, because GPUI has none. | On | On |
 | Link card | A link alone on its line to a known video or page host shows as a card: the title, a thumbnail, the host. One click opens it in the browser. | On | Off |
 | Chart | A fenced `chart` block, drawn natively. | On | On |
+
+### What the code settled
+
+The renderer is `ensemblr_ui::markdown::Answers`, which the timeline's
+column picks from its preset (`Preset::shown`). `markdown::Answer` and
+`markdown::History` draw the defaults, pictures, video and charts without
+link cards, with every picture a placeholder: that is what Ensemblr's
+transcript gets.
+
+- **The resolver.** An app supplies a `markdown::Resolver`, through the
+  timeline's `Actions::media` or `Answers::media`. Its `resolve(reference,
+  link)` and `load_once(url)` answer a `Media` later, on the UI's thread:
+  `File { path, poster, duration }`, `Blocked { name, reason, load }`,
+  `Pending`, `LinkCard { title, thumbnail, host, url }` or `Link`. Its
+  `open` opens a picture in the system viewer, a video in the system player
+  and a page in the browser. `NoMedia` is the resolver of an app that has
+  none. Concierge's asks its daemon for the Task (`state::pictures`).
+- **The cache.** Each answer is kept per resolver's `scope` and reference,
+  asked once, drawn as pending until it comes, and asked again 500 ms after
+  a `Pending`. The view that showed it redraws when it comes.
+- **Nothing else loads a picture.** The renderer reads only files the
+  resolver handed back. A picture inside a line of text shows as its alt
+  text, and raw HTML that would load one shows as its text.
+- **A video on the web** is asked about as a link, so it is never fetched
+  as a picture: a known host gives a card, anything else a tile whose play
+  button opens the address.
+- **The chart's colours** are the theme's `chart.1` to `chart.5`, the same
+  in both looks. A test holds each at 3:1 on every surface in light and
+  dark, and every pair apart under protanopia, deuteranopia and
+  tritanopia.
+- **A chart's data** shows through the shared table renderer, its values
+  aligned right.
 
 ### Where pictures come from
 

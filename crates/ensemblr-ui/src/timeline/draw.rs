@@ -88,6 +88,13 @@ impl Column {
             }))
     }
 
+    /// The Markdown plugin an answer in this column draws with: the rich
+    /// pieces its preset turns on, pictures through its `media`.
+    #[must_use]
+    pub fn answers(&self) -> crate::markdown::Answers {
+        crate::markdown::Answers::history(self.preset.shown()).media(self.actions.media.clone())
+    }
+
     /// `line`'s entry, drawn alone, without the column's spacing or width.
     pub fn entry(&self, line: &Line, cx: &mut App) -> AnyElement {
         let id = &line.id;

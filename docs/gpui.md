@@ -455,6 +455,32 @@ listens with `cx.on_focus_in`/`on_focus_out` on a handle the button's
 wrapper tracks, and shows it while the keyboard is on it
 (`window.last_input_was_keyboard()`).
 
+## Markdown pictures and charts
+
+gpui-base draws a Markdown image with `img(url)`, which loads a web
+address itself. Its `TextView::image_source` can override that, but
+gpui-component's `TextView` doesn't pass it on. So
+`crates/ensemblr-ui/src/markdown/rich.rs` takes every picture over with
+parsers instead: a paragraph of only pictures, or a lone link, becomes a
+block of its own; a picture inside a line of text becomes its alt text
+(an inline `MarkdownPlugin`); and raw HTML holding `<img` and its kin
+becomes its text.
+
+A `MarkdownExtensions` rebuilt every frame doesn't parse the text again
+as long as its parsers keep their count and its `parser_revision` stays
+the same: the renderers may capture something new each frame, such as
+the app's resolver. A parser that reads a setting needs the setting in
+`parser_revision`, or the view keeps the tree it parsed under the old one.
+
+A block renderer that draws Markdown again, as a chart's fallback code
+block and its data table do, must not use a plugin whose parser takes
+the same block, or it draws itself forever. `rich::Plain` is the plugin
+without the rich parsers.
+
+A picture's size comes from `window.use_asset::<ImgResourceLoader>`,
+which redraws the view once the file is read, so the preview is given
+its exact width and height and never stretches (see "Images").
+
 ## Icons
 
 `gpui::assets::IconName` names the whole Lucide catalog, but

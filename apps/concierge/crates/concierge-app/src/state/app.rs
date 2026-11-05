@@ -184,6 +184,10 @@ pub(crate) struct AppState {
     /// Whether the snapshots draw the app as connected; see `show_connected`.
     #[cfg(any(test, feature = "ui-snapshots"))]
     shown_connected: bool,
+    /// What the snapshots resolve answers' pictures with, in place of the
+    /// daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pictures_override: Option<Arc<dyn ensemblr_ui::markdown::Resolver>>,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
@@ -302,6 +306,8 @@ impl AppState {
             sidebar_fold: SidebarFold::default(),
             #[cfg(any(test, feature = "ui-snapshots"))]
             shown_connected: false,
+            #[cfg(any(test, feature = "ui-snapshots"))]
+            pictures_override: None,
             unsaved_edits: false,
             pending_switch: None,
             saving_to_switch: false,
@@ -632,6 +638,20 @@ impl AppState {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_connected(&mut self) {
         self.shown_connected = true;
+    }
+
+    /// Resolves answers' pictures with `resolver`, for the snapshots.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn override_pictures(&mut self, resolver: Arc<dyn ensemblr_ui::markdown::Resolver>) {
+        self.pictures_override = Some(resolver);
+    }
+
+    /// The snapshots' resolver of answers' pictures, when they set one.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn pictures_override(
+        &self,
+    ) -> Option<&Arc<dyn ensemblr_ui::markdown::Resolver>> {
+        self.pictures_override.as_ref()
     }
 
     pub(crate) const fn connection(&self) -> &Connection {

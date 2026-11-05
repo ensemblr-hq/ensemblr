@@ -12,8 +12,8 @@ use ensemblr_ui::timeline::{
     Actions, Column, FileAction, FilePlace, Id, Preset, TextPart, verbatim_style,
 };
 use gpui::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, WeakEntity, Window, div,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, WeakEntity, Window, div,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::text::TextView;
@@ -21,6 +21,7 @@ use gpui_component::text::TextView;
 use crate::model::previews::PreviewKind;
 use crate::model::rows::Row;
 use crate::model::timeline::Item;
+use crate::state::pictures;
 use crate::state::task::Refused;
 use crate::state::transcript::Shown;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element, open_file, with_menu};
@@ -220,12 +221,18 @@ fn has_words(item: Option<&Item>) -> bool {
 fn text(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawText {
     Rc::new(
         move |id: &Id, part: TextPart, text: &SharedString, cx: &mut App| {
+            let answers = view.upgrade().map(|view| answers(&view, cx));
             if part == TextPart::Streaming || id.key.as_ref() == PARTIAL {
-                return TextView::markdown(PARTIAL, text.clone())
-                    .plugin(markdown::History)
-                    .into_any_element();
+                let body = TextView::markdown(PARTIAL, text.clone());
+                return match answers {
+                    Some(answers) => body.plugin(answers),
+                    None => body.plugin(markdown::History),
+                }
+                .into_any_element();
             }
-            let (Some(view), Ok(item)) = (view.upgrade(), id.key.parse::<usize>()) else {
+            let (Some(view), Ok(item), Some(answers)) =
+                (view.upgrade(), id.key.parse::<usize>(), answers)
+            else {
                 return TextView::markdown(
                     SharedString::from(format!("text-{}", id.key)),
                     text.clone(),
@@ -249,11 +256,19 @@ fn text(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawText 
                 .text_color(cx.theme().muted_foreground)
                 .into_any_element(),
                 TextPart::Answer | TextPart::Report | TextPart::Streaming => {
-                    body.plugin(markdown::History).into_any_element()
+                    body.plugin(answers).into_any_element()
                 }
             }
         },
     )
+}
+
+/// How the history draws an answer: the rich pieces Concierge's preset
+/// turns on, pictures resolved by the daemon for the view's Task.
+fn answers(view: &Entity<TaskView>, cx: &App) -> markdown::Answers {
+    let model = view.read(cx).model().read(cx);
+    let media = pictures::resolver(model.app(), model.id(), cx);
+    markdown::Answers::history(Preset::concierge().shown()).media(Some(media))
 }
 
 /// The slots the view fills itself: the card of Claude's Questions.

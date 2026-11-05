@@ -16,6 +16,7 @@
 //! a table too wide for the reading column first grows into the room beside
 //! it. `docs/gpui.md` has the details.
 
+mod rich;
 mod table;
 mod verbatim;
 
@@ -24,6 +25,10 @@ use std::sync::LazyLock;
 use gpui::IntoElement;
 use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextViewStyle};
 
+pub use self::rich::{
+    Answers, LOAD_IMAGE, Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, Shown, UNDRAWN,
+    is_web, name_of,
+};
 use self::table::Surface;
 pub use self::verbatim::verbatim;
 
@@ -41,17 +46,22 @@ fn style() -> TextViewStyle {
         .code_block(verbatim::block_style())
 }
 
+/// `view` in [`style`], its code blocks' headers by `verbatim::header`.
+fn styled(view: TextView) -> TextView {
+    view.style(style()).code_block_actions(verbatim::header)
+}
+
 /// An agent's answer, whichever Harness wrote it: [`style`], with its
-/// tables drawn by [`tables`] and its code blocks' headers by
-/// `verbatim::header`.
+/// tables drawn by [`tables`], its code blocks' headers by
+/// `verbatim::header`, and the rich pieces on by default ([`Shown`]), every
+/// picture a placeholder. [`Answers`] resolves pictures and picks the
+/// pieces.
 #[derive(Debug)]
 pub struct Answer;
 
 impl TextViewPlugin for Answer {
     fn setup(self, view: TextView) -> TextView {
-        view.style(style())
-            .markdown_extensions(tables())
-            .code_block_actions(verbatim::header)
+        styled(view).markdown_extensions(rich::defaults(Surface::Box))
     }
 }
 
@@ -63,11 +73,7 @@ pub struct History;
 
 impl TextViewPlugin for History {
     fn setup(self, view: TextView) -> TextView {
-        static TABLES: LazyLock<MarkdownExtensions> =
-            LazyLock::new(|| table::extensions(Surface::History));
-        view.style(style())
-            .markdown_extensions(TABLES.clone())
-            .code_block_actions(verbatim::header)
+        styled(view).markdown_extensions(rich::defaults(Surface::History))
     }
 }
 
