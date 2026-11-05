@@ -237,9 +237,20 @@ pub(super) fn placeholder(icon: impl Into<Icon>, text: &'static str, cx: &App) -
         .into_any_element()
 }
 
-/// The box a row is renamed in, in its row's place and at its indent.
-pub(super) fn rename_box(depth: Depth, input: Input) -> Div {
-    div().py_1().pl(px(depth.indent())).child(input.dense())
+/// The box a row is renamed in, in its row's place. Its text starts where
+/// the row's title does: past the leading slot, or, with `icon` in the box,
+/// after it, the icon where the slot's was.
+pub(super) fn rename_box(depth: Depth, input: Input, icon: Option<Icon>) -> Div {
+    // The box pads its text by one gap of its own.
+    let lead = if icon.is_some() { 0. } else { INDENT_STEP };
+    let input = match icon {
+        Some(icon) => input.prefix(icon),
+        None => input,
+    };
+    div()
+        .py_1()
+        .pl(px(depth.indent() + lead))
+        .child(input.dense())
 }
 
 #[cfg(test)]

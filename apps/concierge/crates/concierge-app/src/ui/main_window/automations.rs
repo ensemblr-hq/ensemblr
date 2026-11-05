@@ -311,7 +311,7 @@ impl MainWindow {
             .as_ref()
             .filter(|renaming| renaming.automation == id)
         {
-            return rename_box(Depth::Top, Input::new(&renaming.input))
+            return rename_box(Depth::Top, Input::new(&renaming.input), None)
                 .on_action(
                     cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_automation(cx)),
                 )

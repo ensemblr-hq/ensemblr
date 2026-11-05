@@ -509,7 +509,8 @@ impl MainWindow {
 fn name_box(input: &Entity<InputState>, cx: &App) -> gpui::Div {
     rename_box(
         Depth::Top,
-        Input::new(input).prefix(Icon::new(Lucide::Box).small().text_color(brand(cx))),
+        Input::new(input),
+        Some(Icon::new(Lucide::Box).medium().text_color(brand(cx))),
     )
 }
 

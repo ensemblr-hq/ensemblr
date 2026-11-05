@@ -279,7 +279,7 @@ impl MainWindow {
             .as_ref()
             .filter(|renaming| renaming.task == task.id)
         {
-            return rename_box(depth, Input::new(&renaming.input))
+            return rename_box(depth, Input::new(&renaming.input), None)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming(cx)))
                 .into_any_element();
         }
