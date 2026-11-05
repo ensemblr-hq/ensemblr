@@ -14,6 +14,7 @@ use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled, div, px,
 };
+use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
@@ -123,7 +124,7 @@ pub(super) fn notice_banner(
         Severity::Error => (cx.theme().danger, IconName::CircleAlert),
     };
     callout(h_flex().id(("notice", index)), color)
-        .child(Icon::new(icon).text_color(color))
+        .child(Icon::new(icon).small().text_color(color))
         .child(
             v_flex()
                 .flex_1()

@@ -135,7 +135,7 @@ pub(crate) fn trigger_icon(kind: TriggerKind) -> Icon {
         TriggerKind::Schedule => Icon::new(IconName::Calendar),
         TriggerKind::WatchedFolder => Icon::new(IconName::FolderOpen),
         TriggerKind::LocalWebhook => Icon::new(Lucide::Webhook),
-        TriggerKind::LoginOrWake => Icon::new(IconName::Sun),
+        TriggerKind::LoginOrWake => Icon::new(Lucide::Sunrise),
         TriggerKind::TerminalCommand => Icon::new(IconName::SquareTerminal),
     }
 }

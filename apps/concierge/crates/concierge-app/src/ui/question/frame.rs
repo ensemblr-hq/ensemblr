@@ -2,6 +2,7 @@
 //! and the review when there is more than one, the review itself, and the
 //! line that says an answer didn't go out.
 
+use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -9,6 +10,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_component::Sizable as _;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
@@ -36,7 +38,7 @@ pub(super) fn header(
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let icon = Icon::new(Lucide::MessageCircleQuestionMark)
-        .size(px(15.))
+        .medium()
         .text_color(muted);
     if !form.has_review() {
         return h_flex()
@@ -147,7 +149,7 @@ fn step(
             h_flex()
                 .gap_1()
                 .when(answered, |line| {
-                    line.child(Icon::new(IconName::Check).size(px(12.)))
+                    line.child(Icon::new(IconName::Check).xsmall())
                 })
                 .child(label),
         )
@@ -257,7 +259,7 @@ pub(super) fn failure(cx: &App) -> AnyElement {
         .text_color(cx.theme().foreground)
         .child(
             Icon::new(IconName::CircleAlert)
-                .size(px(14.))
+                .small()
                 .flex_none()
                 .text_color(cx.theme().danger),
         )

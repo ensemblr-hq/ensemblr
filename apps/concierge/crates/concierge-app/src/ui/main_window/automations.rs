@@ -99,7 +99,7 @@ impl MainWindow {
         let color = cx.theme().warning;
         Some(
             callout(h_flex().id("discard-prompt"), color)
-                .child(Icon::new(IconName::TriangleAlert).text_color(color))
+                .child(Icon::new(IconName::TriangleAlert).small().text_color(color))
                 .child(
                     div()
                         .flex_1()
@@ -257,7 +257,7 @@ impl MainWindow {
             return section("Automations", None, rows, cx).into_any_element();
         }
         if rows.is_empty() {
-            rows.push(placeholder(IconName::Calendar, "No Automations yet", cx));
+            rows.push(placeholder(Lucide::Zap, "No Automations yet", cx));
         }
         rows.push(
             h_flex()
@@ -473,7 +473,7 @@ fn automation_menu(
     let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
     let (move_app, move_name, from) = (target.app.clone(), target.name.clone(), target.account);
     let move_to = PopupMenuItem::new("Move to Account…")
-        .icon(Lucide::Cloud)
+        .icon(Lucide::ArrowRightLeft)
         .on_click(move |_, window, cx| {
             let (app, name) = (move_app.clone(), move_name.clone());
             // After the menu has closed, so the dialog takes the focus.

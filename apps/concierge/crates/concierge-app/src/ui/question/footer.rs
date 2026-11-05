@@ -3,6 +3,7 @@
 //! Back and the button that goes on. After a first Esc the keys give way to
 //! what a second one does.
 
+use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -10,6 +11,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
@@ -154,7 +156,7 @@ fn note_button(cx: &mut Context<'_, QuestionCard>) -> AnyElement {
         .text_color(theme.muted_foreground)
         .cursor_pointer()
         .hover(move |style| style.bg(hover).text_color(foreground))
-        .child(Icon::new(Lucide::StickyNote).size(px(14.)))
+        .child(Icon::new(Lucide::StickyNote).small())
         .child("Add a note")
         .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
             card.armed = None;
@@ -175,7 +177,7 @@ fn keys_button(form: &QuestionForm, placement: Placement, cx: &App) -> AnyElemen
         .rounded_md()
         .text_color(theme.muted_foreground)
         .hover(move |style| style.bg(hover).text_color(foreground))
-        .child(Icon::new(Lucide::Keyboard).size(px(16.)))
+        .child(Icon::new(Lucide::Keyboard).medium())
         .tooltip(move |window, cx| {
             let keys = keys.clone();
             Tooltip::element(move |_, cx| key_list(&keys, cx)).build(window, cx)

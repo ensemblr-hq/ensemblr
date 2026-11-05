@@ -504,7 +504,7 @@ impl QuickPanel {
                         .p_2()
                         .rounded_lg()
                         .bg(cx.theme().warning.opacity(0.12))
-                        .child(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
+                        .child(Icon::new(IconName::TriangleAlert).small().text_color(cx.theme().warning))
                         .child(div().flex_1().text_body().child(format!(
                             "{agent} needs permission to go on. Answer it in the Main window."
                         )))

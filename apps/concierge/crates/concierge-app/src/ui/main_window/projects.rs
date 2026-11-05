@@ -551,9 +551,9 @@ fn name_box(input: &Entity<InputState>, cx: &App) -> gpui::Div {
 /// pointer the chevron that says what a click does.
 fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
     let (folder, chevron) = if collapsed {
-        (IconName::Folder, IconName::ChevronRight)
+        (Lucide::Box, IconName::ChevronRight)
     } else {
-        (IconName::FolderOpen, IconName::ChevronDown)
+        (Lucide::Box, IconName::ChevronDown)
     };
     let color = cx.theme().muted_foreground;
     div()
@@ -681,7 +681,7 @@ fn move_item(target: &ProjectTarget, cx: &App) -> Option<PopupMenuItem> {
     let (app, name) = (target.app.clone(), target.name.clone());
     Some(
         PopupMenuItem::new("Move to…")
-            .icon(Lucide::Cloud)
+            .icon(Lucide::ArrowRightLeft)
             .on_click(move |_, window, cx| {
                 let (app, name) = (app.clone(), name.clone());
                 // After the menu has closed, so the dialog takes the focus.
@@ -779,7 +779,7 @@ fn start_menu(
     .when(grouped, |menu| {
         menu.item(
             PopupMenuItem::new("New Automation")
-                .icon(IconName::Calendar)
+                .icon(Lucide::Zap)
                 .on_click(move |_, _, cx| {
                     automation.update(cx, AppState::start_new_automation);
                 }),

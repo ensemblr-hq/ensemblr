@@ -7,6 +7,7 @@ use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, App, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_component::Sizable as _;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use concierge_client::plain_label;
@@ -16,7 +17,7 @@ use crate::ui::parts::no_answer;
 
 /// The size of the icon before the block's title, and the gap after it:
 /// how far the Questions sit in, to line up with the title.
-const ICON_SIZE: f32 = 14.;
+const ICON_SIZE: f32 = ensemblr_ui::icon_size::INLINE;
 const ICON_GAP: f32 = 8.;
 
 /// The Questions and their answers as one compact block.
@@ -69,7 +70,7 @@ pub(super) fn answered_questions(asked: &AnsweredQuestions, agent: &str, cx: &Ap
                 .text_color(muted)
                 .child(
                     Icon::new(Lucide::MessageCircleQuestionMark)
-                        .size(px(ICON_SIZE))
+                        .small()
                         .flex_none(),
                 )
                 .child(div().min_w_0().child(title)),

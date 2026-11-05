@@ -22,12 +22,12 @@ use crate::ui::access::{MENU_WIDTH, choice_with_icon};
 /// What picking a place does.
 type Choose = Rc<dyn Fn(AccountChoice, &mut App)>;
 
-/// The icon for `choice`: a globe for an Account, which reaches a server,
-/// and a drive for This Machine only.
+/// The icon for `choice`: a person for an Account, a screen for This
+/// Machine only.
 pub(crate) fn account_icon(choice: AccountChoice) -> Icon {
     match choice {
-        AccountChoice::Account(_) => Icon::new(Lucide::Cloud),
-        AccountChoice::ThisMachineOnly => Icon::new(Lucide::HardDrive),
+        AccountChoice::Account(_) => Icon::new(Lucide::CircleUser),
+        AccountChoice::ThisMachineOnly => Icon::new(Lucide::Monitor),
     }
 }
 

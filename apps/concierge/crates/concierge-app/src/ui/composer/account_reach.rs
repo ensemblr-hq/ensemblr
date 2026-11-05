@@ -15,7 +15,7 @@ pub(super) fn strip(state: &Entity<ComposerState>, cx: &App) -> Option<AnyElemen
     let line = state.read(cx).reach()?.to_owned();
     Some(warning_strip(
         "account-reach",
-        Lucide::Cloud,
+        Lucide::CircleUser,
         line,
         None,
         cx,

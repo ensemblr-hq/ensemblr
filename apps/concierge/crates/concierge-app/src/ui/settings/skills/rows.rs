@@ -58,7 +58,7 @@ pub(super) fn concierge_row(
         Button::new(SharedString::from(format!("move-skill-{}", skill.name)))
             .dense()
             .ghost()
-            .icon(Lucide::Cloud)
+            .icon(Lucide::ArrowRightLeft)
             .tooltip("Move to Account…")
             .on_click(move |_, window, cx| {
                 open_move(

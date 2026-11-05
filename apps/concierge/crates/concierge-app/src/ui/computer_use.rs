@@ -8,6 +8,7 @@
 //! runs, then opens and closes the windows to match what the daemon says.
 
 use concierge_core::TaskId;
+use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
@@ -15,10 +16,9 @@ use gpui::{
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _,
     Subscription, Window, WindowBackgroundAppearance, div, px, size,
 };
+use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use crate::model::computer_use::{consent_body, consent_question, overlay_line};
 use crate::state::app::AppState;
@@ -238,7 +238,7 @@ impl Render for ConsentPrompt {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(Icon::new(IconName::Eye).text_color(brand(cx)))
+                    .child(Icon::new(IconName::Eye).medium().text_color(brand(cx)))
                     .child(div().text_heading().child(consent_question(harness))),
             )
             .child(div().text_body().child(consent_body(&title, harness)))

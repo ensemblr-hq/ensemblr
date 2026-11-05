@@ -5,6 +5,7 @@
 
 use concierge_client::{PermissionAnswer, PermissionPrompt, Resolution};
 use concierge_core::AskReason;
+use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
@@ -14,11 +15,10 @@ use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, WeakEntity, div, px,
 };
+use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::shortened;
 use crate::model::grants::HELD_BACK;
@@ -71,7 +71,9 @@ pub(super) fn permission_card(
                     .min_w_0()
                     .gap_2()
                     .child(
-                        Icon::new(tool_icon(&prompt.tool)).text_color(cx.theme().muted_foreground),
+                        Icon::new(tool_icon(&prompt.tool))
+                            .medium()
+                            .text_color(cx.theme().muted_foreground),
                     )
                     .child(
                         v_flex()
@@ -318,7 +320,7 @@ pub(super) fn permission_line(item: usize, line: &PermissionLine, cx: &App) -> A
             div()
                 .pt(px(2.))
                 .flex_none()
-                .child(Icon::new(Lucide::Shield).size(px(12.))),
+                .child(Icon::new(Lucide::Shield).xsmall()),
         )
         .child(
             v_flex()

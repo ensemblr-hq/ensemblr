@@ -285,6 +285,30 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/webhook.svg"),
     ),
     (
+        "icons/circle-user.svg",
+        include_bytes!("../assets/icons/circle-user.svg"),
+    ),
+    (
+        "icons/external-link.svg",
+        include_bytes!("../assets/icons/external-link.svg"),
+    ),
+    (
+        "icons/folder-lock.svg",
+        include_bytes!("../assets/icons/folder-lock.svg"),
+    ),
+    (
+        "icons/folder-sync.svg",
+        include_bytes!("../assets/icons/folder-sync.svg"),
+    ),
+    (
+        "icons/sunrise.svg",
+        include_bytes!("../assets/icons/sunrise.svg"),
+    ),
+    (
+        "icons/users.svg",
+        include_bytes!("../assets/icons/users.svg"),
+    ),
+    (
         "icons/wrench.svg",
         include_bytes!("../assets/icons/wrench.svg"),
     ),

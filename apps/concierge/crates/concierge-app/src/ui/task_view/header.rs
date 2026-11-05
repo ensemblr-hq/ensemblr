@@ -192,6 +192,7 @@ impl TaskView {
             info,
             &self.invite,
             self.collaborators_open && !dialog_up,
+            !self.fold.folded,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_collaborators_open(open, cx));
@@ -209,6 +210,7 @@ impl TaskView {
         publish_button(
             &self.model,
             self.publish_open && !dialog_up,
+            !self.fold.folded,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_publish_open(open, cx));

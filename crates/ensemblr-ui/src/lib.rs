@@ -18,6 +18,7 @@ mod background_blur;
 pub mod chrome;
 pub mod clock;
 pub mod focus;
+pub mod icon_size;
 pub mod markdown;
 mod model;
 pub mod parts;

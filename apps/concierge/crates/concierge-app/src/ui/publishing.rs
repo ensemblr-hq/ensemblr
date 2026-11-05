@@ -30,10 +30,12 @@ use crate::ui::parts::now_ms;
 const PANEL_WIDTH: f32 = 360.;
 
 /// The button and its panel. `open` is whether the panel shows;
-/// `on_open_change` hears the user open or close it.
+/// `on_open_change` hears the user open or close it. A `wide` header says
+/// "Publish" beside the globe until there is a copy to count.
 pub(crate) fn publish_button(
     model: &Entity<TaskModel>,
     open: bool,
+    wide: bool,
     on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
@@ -46,7 +48,12 @@ pub(crate) fn publish_button(
         .anchor(Anchor::TopRight)
         .open(open)
         .on_open_change(on_open_change)
-        .trigger(glyph.when_some(count, Button::label).tooltip(TOOLTIP))
+        .trigger(
+            glyph
+                .when_some(count.clone(), Button::label)
+                .when(wide && count.is_none(), |button| button.label("Publish"))
+                .tooltip(TOOLTIP),
+        )
         .content(move |_, _, cx| panel(&model, cx));
     div()
         .debug_selector(|| "publish-button".to_owned())

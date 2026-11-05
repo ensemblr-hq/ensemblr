@@ -8,7 +8,7 @@ use gpui::{
     App, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
     SharedString, Styled, div, px,
 };
-use gpui_component::{ActiveTheme as _, GlobalState, Icon, IconName};
+use gpui_component::{ActiveTheme as _, GlobalState, Icon, IconName, Sizable as _};
 
 /// The ramp's roles, under the name views have imported it by. The ramp
 /// itself is in [`crate::type_ramp`].
@@ -78,7 +78,7 @@ pub fn no_answer(cx: &App) -> gpui::AnyElement {
         .text_body()
         .child(
             Icon::new(IconName::TriangleAlert)
-                .size(px(13.))
+                .small()
                 .text_color(cx.theme().warning),
         )
         .child(

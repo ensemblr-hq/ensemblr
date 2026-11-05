@@ -146,3 +146,73 @@ fn every_padding_gap_and_margin_is_on_the_scale() {
         misses.join("\n")
     );
 }
+
+/// The methods of the chain that starts at `at` (an `Icon::new(`): each
+/// `.name(` after the call closes, while the chain goes on.
+fn chain(code: &str, at: usize) -> Vec<&str> {
+    let bytes = code.as_bytes();
+    let mut depth = 0usize;
+    let mut i = at;
+    let mut methods = Vec::new();
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    let rest = code[i + 1..].trim_start();
+                    let Some(next) = rest.strip_prefix('.') else {
+                        break;
+                    };
+                    let name_end = next
+                        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .unwrap_or(next.len());
+                    methods.push(&next[..name_end]);
+                    i = code.len() - rest.len();
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    methods
+}
+
+/// The sizes an icon takes: gpui-component's steps, which are
+/// `ensemblr_ui::icon_size`'s. A `.size(px(..))` of its own isn't one.
+const ICON_SIZES: [&str; 4] = ["xsmall", "small", "medium", "large"];
+
+/// Every `Icon::new(` in `views` with no size in its chain, but one a
+/// function hands back for its caller to size (`=> Icon::new(` in a match
+/// arm, or the function's tail).
+fn unsized_icons(views: &[(PathBuf, String)]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (file, source) in views {
+        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        for (at, _) in code.match_indices("Icon::new(") {
+            let before = code[..at].trim_end();
+            // Handed back for the caller to size, or sized by the button
+            // or the menu it goes on.
+            let handed_back = before.ends_with("=>")
+                || before.ends_with('{')
+                || before.ends_with(".icon(")
+                || before.ends_with("Some(");
+            let methods = chain(code, at);
+            if !handed_back && !methods.iter().any(|m| ICON_SIZES.contains(m)) {
+                found.push(format!("{}:{}", file.display(), code[..at].lines().count()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn every_icon_is_set_at_a_size_for_its_context() {
+    let misses = unsized_icons(&views());
+    assert!(
+        misses.is_empty(),
+        "icons with no size:\n{}",
+        misses.join("\n")
+    );
+}

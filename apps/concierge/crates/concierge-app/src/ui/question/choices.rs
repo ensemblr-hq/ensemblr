@@ -17,6 +17,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled, div, px,
 };
+use gpui_component::Sizable as _;
 use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
@@ -448,7 +449,7 @@ fn note(card: &QuestionCard, cx: &App) -> AnyElement {
                 .justify_center()
                 .child(
                     Icon::new(Lucide::StickyNote)
-                        .size(px(14.))
+                        .small()
                         .text_color(cx.theme().muted_foreground),
                 ),
         )

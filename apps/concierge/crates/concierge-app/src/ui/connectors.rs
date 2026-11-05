@@ -80,7 +80,7 @@ const WAITING: Waiting = Waiting {
 /// `crate::ui::assets` serves, or the icon draws nothing.
 pub(crate) fn kind_icon(kind: ConnectorKind) -> Icon {
     match kind {
-        ConnectorKind::OnlineService => Icon::new(IconName::Globe),
+        ConnectorKind::OnlineService => Icon::new(Lucide::Cloud),
         ConnectorKind::AppOnThisComputer => Icon::new(Lucide::AppWindow),
         ConnectorKind::ProgramOnThisComputer => Icon::new(IconName::SquareTerminal),
     }
