@@ -92,8 +92,7 @@ pub(super) fn question(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_heading()
                                 .child(question.question.clone()),
                         ),
                 )
@@ -297,7 +296,7 @@ fn option_row(
                             div()
                                 .flex_grow_1()
                                 .min_w_0()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(option.plain_label().to_owned()),
                         )
@@ -349,7 +348,7 @@ fn other_row(
                     .appearance(false)
                     .dense()
                     .px_0()
-                    .text_sm(),
+                    .text_body(),
             ),
         )
         .when(choice.multi, |row| row.child(quiet_number(choice, cx)))
@@ -459,7 +458,7 @@ fn note(card: &QuestionCard, cx: &App) -> AnyElement {
                     .appearance(false)
                     .dense()
                     .px_0()
-                    .text_sm(),
+                    .text_body(),
             ),
         )
         .into_any_element()

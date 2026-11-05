@@ -6,11 +6,12 @@
 use chrono::Local;
 use concierge_client::{list_names, run_machines_note};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window, div, px, transparent_black,
+    Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    Window, div, px, transparent_black,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
@@ -20,9 +21,7 @@ use gpui_component::{
 };
 
 use super::standing::Standing;
-use super::{
-    AutomationView, FIELD_INSET, FORM_WIDTH, INSET, PAGE_TITLE_SIZE, field_error, save_keys,
-};
+use super::{AutomationView, FIELD_INSET, FORM_WIDTH, INSET, field_error, save_keys};
 use crate::model::automations::form::Field;
 use crate::model::automations::header::{run_now_tooltip, trigger_line};
 use crate::model::automations::{DELETION_NOTE, deletion_question, relative, terminal_command};
@@ -74,8 +73,7 @@ impl AutomationView {
         div().flex_1().min_w_0().max_w(px(NAME_WIDTH)).child(
             Input::new(&self.name)
                 .disabled(!model.is_editable())
-                .text_size(px(PAGE_TITLE_SIZE))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_title()
                 .when(!focused && !invalid, |input| {
                     input
                         .border_color(transparent_black())
@@ -116,7 +114,7 @@ impl AutomationView {
             .gap_y_0p5()
             .pl(px(FIELD_INSET))
             .pr_1()
-            .text_sm()
+            .text_body()
             .text_color(theme.muted_foreground)
             .children(
                 name_error.map(|error| div().flex_none().child(field_error(error, theme.danger))),

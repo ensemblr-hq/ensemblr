@@ -111,7 +111,7 @@ pub(super) fn status(
         .gap_y_1()
         .px_2()
         .min_h(px(28.))
-        .text_sm();
+        .text_body();
     let element = match model.phase() {
         Phase::Idle => return None,
         Phase::Confirming => line
@@ -270,7 +270,7 @@ fn failure(
         .gap_y_1()
         .px_2()
         .py_0p5()
-        .text_sm()
+        .text_body()
         .child(Icon::new(icon).small().flex_none().text_color(colour))
         .child(words(message.to_owned()).text_color(colour))
         .child(

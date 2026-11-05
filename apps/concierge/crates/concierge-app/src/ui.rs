@@ -34,6 +34,8 @@ pub(crate) mod share_picker;
     reason = "fixture scenes: a scene that can't be built should stop the run"
 )]
 pub(crate) mod snapshots;
+#[cfg(test)]
+mod source_scan;
 pub(crate) mod task_view;
 
 #[cfg(target_os = "macos")]

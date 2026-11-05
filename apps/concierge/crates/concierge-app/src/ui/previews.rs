@@ -275,7 +275,7 @@ fn file_card(
                         .min_w_0()
                         .child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .truncate()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(file_name(&file.path)),

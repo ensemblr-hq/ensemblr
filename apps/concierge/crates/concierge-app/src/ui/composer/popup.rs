@@ -130,7 +130,7 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
         .flex_1()
         .min_w_0()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(
             Icon::new(IconName::SquareTerminal)
                 .small()
@@ -180,7 +180,7 @@ fn file_row(file: &FileMatch, cx: &App) -> impl IntoElement {
         .flex_1()
         .min_w_0()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(
             file_icon(&file.path)
                 .small()
@@ -209,7 +209,7 @@ fn empty_row(searching: bool, failed: Option<&str>, cx: &App) -> AnyElement {
         .gap_2()
         .px_2()
         .py_1()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground);
     match (searching, failed) {
         (true, _) => row

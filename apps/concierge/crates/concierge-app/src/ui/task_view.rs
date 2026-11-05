@@ -79,13 +79,6 @@ const SHOWN_TOOL_TEXT: usize = 4_000;
 /// How wide the Task's history gets, so lines stay readable.
 const READING_WIDTH: f32 = 720.;
 
-/// The size of the history's text: Claude's answers and the user's
-/// messages, at the UI's base size, for reading at length.
-pub(crate) const CHAT_TEXT_SIZE: f32 = 15.;
-
-/// The history's line height, as a share of its text size.
-pub(crate) const CHAT_LINE_HEIGHT: f32 = 1.55;
-
 /// The space between two rows of the history.
 const ROW_GAP: f32 = 12.;
 
@@ -579,7 +572,7 @@ impl TaskView {
                     h_flex()
                         .items_start()
                         .gap_2()
-                        .text_sm()
+                        .text_body()
                         .text_color(cx.theme().danger)
                         .child(Icon::new(IconName::CircleAlert).small().flex_none())
                         .child(div().flex_1().min_w_0().child(error)),
@@ -673,7 +666,7 @@ impl Render for TaskView {
                                 .child(Icon::new(IconName::Bot).large().text_color(brand(cx)))
                                 .child(
                                     div()
-                                        .text_sm()
+                                        .text_body()
                                         .text_center()
                                         .text_color(cx.theme().muted_foreground)
                                         .child(format!(

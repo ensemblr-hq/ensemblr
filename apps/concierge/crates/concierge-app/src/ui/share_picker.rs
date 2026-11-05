@@ -248,7 +248,7 @@ impl SharePicker {
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().secondary.opacity(0.6))
-            .text_sm()
+            .text_body()
             .when(reading, |preview| {
                 preview.child(
                     div()
@@ -373,7 +373,7 @@ impl SharePicker {
             .flex_1()
             .min_w_0()
             .gap_2()
-            .text_sm()
+            .text_body()
             .child(leading(Some(IconName::Plus), cx))
             .child(
                 div()
@@ -414,7 +414,7 @@ fn task_row(app: &Entity<AppState>, task: concierge_core::TaskId, cx: &App) -> A
         .flex_1()
         .min_w_0()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(leading(None, cx))
         .child(
             div()

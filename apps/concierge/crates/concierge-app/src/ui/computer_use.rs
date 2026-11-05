@@ -239,14 +239,9 @@ impl Render for ConsentPrompt {
                 h_flex()
                     .gap_2()
                     .child(Icon::new(IconName::Eye).text_color(brand(cx)))
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(consent_question(harness)),
-                    ),
+                    .child(div().text_heading().child(consent_question(harness))),
             )
-            .child(div().text_sm().child(consent_body(&title, harness)))
+            .child(div().text_body().child(consent_body(&title, harness)))
             .child(muted(
                 format!(
                     "A bar stays at the top of the screen the whole time. Its Stop button ends \
@@ -257,7 +252,7 @@ impl Render for ConsentPrompt {
             .children(error.map(|error| {
                 h_flex()
                     .gap_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small().flex_none())
                     .child(div().flex_1().min_w_0().child(error))
@@ -343,7 +338,7 @@ impl Render for ComputerUseOverlay {
                     .child(
                         div()
                             .truncate()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(overlay_line(&title, harness)),
                     )

@@ -101,7 +101,7 @@ impl ProjectView {
                     .child(
                         div()
                             .truncate()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(info.spec.name.clone()),
                     )

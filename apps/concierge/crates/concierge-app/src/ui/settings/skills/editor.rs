@@ -3,6 +3,7 @@
 //! daemon's words when it refuses the text.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, Entity, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     Styled as _, div, px,
@@ -53,7 +54,7 @@ fn account_row(
             .items_center()
             .gap_x_2()
             .gap_y_1()
-            .text_sm()
+            .text_body()
             .child("Account")
             .child(picker(
                 "skill-account",
@@ -120,7 +121,7 @@ pub(super) fn editor_card(
                 .gap_0p5()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(editor_title(editing.previous.as_deref())),
                 )

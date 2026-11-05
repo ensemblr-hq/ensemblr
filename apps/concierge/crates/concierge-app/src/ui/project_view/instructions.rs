@@ -3,6 +3,7 @@
 //! can be deleted; and its Connectors, inline rather than in the sidebar
 //! menu's dialog.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use concierge_client::{InstructionsPreview, MemoryFile};
@@ -175,7 +176,7 @@ impl ProjectView {
                     .flex_1()
                     .min_w_0()
                     .gap_0p5()
-                    .child(div().text_sm().truncate().child(memory_name(&file.path)))
+                    .child(div().text_body().truncate().child(memory_name(&file.path)))
                     .children(
                         file.description
                             .clone()
@@ -240,7 +241,7 @@ fn preview_box(preview: &InstructionsPreview, cx: &Context<'_, ProjectView>) -> 
                 .border_color(cx.theme().border)
                 .px_4()
                 .py_3()
-                .text_sm()
+                .text_body()
                 .child(
                     TextView::markdown("project-instructions-text", preview.text.clone())
                         // Headings stay small: the screen's own header is

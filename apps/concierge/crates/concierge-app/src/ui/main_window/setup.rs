@@ -52,12 +52,7 @@ impl MainWindow {
                                 v_flex()
                                     .items_center()
                                     .gap_1p5()
-                                    .child(
-                                        div()
-                                            .text_xl()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child("Set up Claude Code"),
-                                    )
+                                    .child(div().text_title().child("Set up Claude Code"))
                                     .child(div().text_center().child(muted(
                                         "Concierge needs Claude Code installed on this computer \
                                          and signed in. Codex and Pi are optional: Concierge \
@@ -110,7 +105,7 @@ impl MainWindow {
         v_flex()
             .items_center()
             .gap_4()
-            .child(div().text_sm().text_center().child(muted(
+            .child(div().text_body().text_center().child(muted(
                 "There are several ways to install it. Follow the guide, and Concierge carries \
                  on by itself once Claude Code is installed.",
                 cx,
@@ -151,7 +146,7 @@ impl MainWindow {
                 h_flex()
                     .items_start()
                     .gap_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small().mt_0p5())
                     .child(div().flex_1().min_w_0().child(failed))
@@ -271,7 +266,7 @@ fn status_row(row: &Row, cx: &App) -> impl IntoElement {
                 .gap_0p5()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .when(waiting, |label| {
                             label.text_color(cx.theme().muted_foreground)
@@ -280,7 +275,7 @@ fn status_row(row: &Row, cx: &App) -> impl IntoElement {
                 )
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .text_color(detail_color)
                         .child(row.detail.clone()),
                 ),

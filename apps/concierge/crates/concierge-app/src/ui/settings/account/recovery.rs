@@ -6,9 +6,10 @@
 
 use concierge_client::AccountsStatus;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
@@ -90,18 +91,13 @@ impl AccountPane {
                 .child(
                     v_flex()
                         .gap_1()
-                        .child(
-                            div()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
+                        .child(div().text_heading().child(title))
                         .children(entry.map(|entry| {
                             note_with_code(&for_line(&entry.email, host(&entry.server)), cx)
                         })),
                 )
                 .child(self.key_box(key, cx))
-                .child(div().text_sm().child(words))
+                .child(div().text_body().child(words))
                 .child(alert(
                     IconName::TriangleAlert,
                     cx.theme().warning,
@@ -164,8 +160,7 @@ impl AccountPane {
                     .border_color(theme.border)
                     .bg(theme.secondary)
                     .font_family(theme.mono_font_family.clone())
-                    .text_xl()
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_reading()
                     .children(lines),
             )
             .child(h_flex().child(copy))

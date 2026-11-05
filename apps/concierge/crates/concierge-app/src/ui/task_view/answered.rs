@@ -35,7 +35,7 @@ pub(super) fn answered_questions(asked: &AnsweredQuestions, agent: &str, cx: &Ap
             (_, true) => None,
             (Some(answer), false) => Some(
                 div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.foreground)
                     .child(shown_answer(answer))

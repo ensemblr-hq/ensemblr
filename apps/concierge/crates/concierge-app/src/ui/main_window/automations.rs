@@ -104,7 +104,7 @@ impl MainWindow {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(DISCARD_QUESTION),
                 )
@@ -267,7 +267,7 @@ impl MainWindow {
                 .gap_2()
                 .px_2()
                 .rounded_md()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .when(connected, |row| {
                     row.cursor_pointer()
@@ -400,7 +400,7 @@ impl MainWindow {
                     .child(
                         div()
                             .truncate()
-                            .text_sm()
+                            .text_body()
                             .when(open, |name| name.font_weight(FontWeight::MEDIUM))
                             .when(!info.enabled, |name| name.text_color(muted))
                             .child(name),
@@ -572,7 +572,7 @@ fn new_row(cx: &Context<'_, MainWindow>) -> AnyElement {
         .rounded_md()
         .bg(cx.theme().sidebar_accent)
         .text_color(cx.theme().sidebar_accent_foreground)
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::MEDIUM)
         .child(Icon::new(IconName::Plus).small().text_color(brand(cx)))
         .child("New Automation")

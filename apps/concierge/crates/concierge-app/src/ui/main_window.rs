@@ -632,7 +632,7 @@ impl MainWindow {
                     }))
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(title),
@@ -778,7 +778,7 @@ fn placeholder(icon: impl Into<Icon>, text: &'static str, cx: &App) -> AnyElemen
         .h(px(ROW_HEIGHT))
         .gap_2()
         .px_2()
-        .text_sm()
+        .text_body()
         // Full muted ink: over the translucent chrome a fainter grey all
         // but vanished in a real window.
         .text_color(cx.theme().muted_foreground)

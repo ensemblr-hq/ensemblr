@@ -3,6 +3,7 @@
 //! file manager, the box a Task is renamed in, and dragging a Task to pin
 //! it, order a list or move it into a Project.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use concierge_client::{AccountThing, TaskInfo};
@@ -68,7 +69,7 @@ pub(super) fn drag_preview(title: SharedString, cx: &App) -> impl IntoElement {
         .py_1()
         .rounded_md()
         .truncate()
-        .text_sm()
+        .text_body()
         .bg(cx.theme().popover)
         .text_color(cx.theme().popover_foreground)
         .border_1()
@@ -329,7 +330,7 @@ impl MainWindow {
             .when(nested, |row| row.pl(px(NESTED_INDENT)))
             .rounded_md()
             .cursor_pointer()
-            .text_sm()
+            .text_body()
             .when(selected, |row| {
                 row.bg(cx.theme().sidebar_accent)
                     .text_color(cx.theme().sidebar_accent_foreground)

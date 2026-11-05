@@ -19,8 +19,6 @@ use crate::model::automations::form::Field;
 use crate::model::automations::tabs::line_count;
 use crate::state::automation::AutomationModel;
 
-use crate::ui::task_view::CHAT_TEXT_SIZE;
-
 /// The widest the prompt's text runs, so its lines stay readable.
 const PROMPT_WIDTH: f32 = 760.;
 
@@ -55,7 +53,7 @@ impl AutomationView {
                     Editor::new(&self.prompt)
                         .h_full()
                         .font_family(theme.font_family.clone())
-                        .text_size(px(CHAT_TEXT_SIZE))
+                        .text_reading()
                         .disabled(!editable)
                         .when(error.is_some(), |editor| editor.border_color(danger)),
                 ),

@@ -8,6 +8,7 @@
 use concierge_client::{AccountEntry, AccountThing};
 use concierge_core::AccountChoice;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
@@ -212,7 +213,7 @@ impl Render for SignOutDialog {
         let busy = model.is_running();
         v_flex()
             .gap_3()
-            .text_sm()
+            .text_body()
             .child(div().text_color(cx.theme().foreground).child(leaving))
             .children(last)
             .children(self.move_choice(cx))
@@ -293,7 +294,7 @@ impl Render for MoveDialog {
             .on_click(move |_, _, cx| confirm.update(cx, MoveModel::confirm));
         v_flex()
             .gap_3()
-            .text_sm()
+            .text_body()
             .child(place)
             .children(
                 (!said.is_empty()).then(|| div().text_color(cx.theme().foreground).child(said)),

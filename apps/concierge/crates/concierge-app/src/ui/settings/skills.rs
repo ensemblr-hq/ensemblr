@@ -8,6 +8,7 @@ mod confirm;
 mod editor;
 mod rows;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 
 use ensemblr_ui::parts::Dense as _;
@@ -116,7 +117,7 @@ impl SkillsPane {
                             .gap_0p5()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_body()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(title),
                             )

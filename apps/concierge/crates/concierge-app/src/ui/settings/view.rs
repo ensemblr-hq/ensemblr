@@ -6,6 +6,7 @@
 
 use concierge_client::{ConnectorScope, Support};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
@@ -373,8 +374,8 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_body()
+                    .text_color(cx.theme().muted_foreground)
                     .child("Settings"),
             )
             .child(
@@ -386,8 +387,7 @@ impl SettingsView {
                 Self::section_menu(current, cx).into_any_element()
             } else {
                 div()
-                    .text_base()
-                    .text_color(cx.theme().muted_foreground)
+                    .text_heading()
                     .child(current.label())
                     .into_any_element()
             })

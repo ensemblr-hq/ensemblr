@@ -464,7 +464,7 @@ impl Composer {
                 h_flex()
                     .gap_2()
                     .px_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small())
                     .child(div().flex_1().child(problem))

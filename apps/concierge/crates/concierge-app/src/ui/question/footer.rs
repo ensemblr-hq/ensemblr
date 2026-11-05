@@ -150,7 +150,7 @@ fn note_button(cx: &mut Context<'_, QuestionCard>) -> AnyElement {
         .px_3()
         .py_1()
         .rounded_md()
-        .text_sm()
+        .text_body()
         .text_color(theme.muted_foreground)
         .cursor_pointer()
         .hover(move |style| style.bg(hover).text_color(foreground))

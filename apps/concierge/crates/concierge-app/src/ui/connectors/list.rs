@@ -6,6 +6,7 @@
 
 use concierge_client::{ConnectorInfo, ConnectorsReport};
 use concierge_core::ConnectorSetting;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
@@ -195,7 +196,7 @@ impl ConnectorList {
                     .gap_0p5()
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(OTHERS),
                     )
@@ -215,7 +216,7 @@ fn title_line(row: &ConnectorRow, cx: &App) -> impl IntoElement {
             div()
                 .min_w_0()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(row.title.clone()),
         )

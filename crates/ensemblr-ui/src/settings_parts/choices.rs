@@ -352,7 +352,7 @@ pub fn brief_choice(
                     .gap_2()
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(title.clone()),
                     )
@@ -405,7 +405,7 @@ pub fn choice_with_icon(
                     .child(
                         div()
                             .w(px(text))
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(title.clone()),
                     ),

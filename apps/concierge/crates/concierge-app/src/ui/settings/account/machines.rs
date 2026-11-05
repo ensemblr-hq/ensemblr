@@ -152,7 +152,7 @@ impl AccountPane {
                                         div()
                                             .min_w_0()
                                             .truncate()
-                                            .text_sm()
+                                            .text_body()
                                             .font_weight(gpui::FontWeight::MEDIUM)
                                             .child(machine.name.clone()),
                                     )

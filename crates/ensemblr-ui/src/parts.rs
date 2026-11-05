@@ -6,32 +6,13 @@ use std::path::Path;
 
 use gpui::{
     App, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
-    SharedString, Styled, div, px, rems,
+    SharedString, Styled, div, px,
 };
 use gpui_component::{ActiveTheme as _, GlobalState, Icon, IconName};
 
-/// The size of the smallest text a view sets, in rems: metadata, notes,
-/// hints, small labels and code in a card. At the 15 px UI size it is about
-/// 12 px, where gpui's `text_xs` read at 11 px.
-///
-/// The type scale both apps set, smallest first, and nothing between:
-/// secondary text at this size in the muted colour; body text, rows and
-/// controls at `text_sm` (13 px); section headings at `text_base` (15 px)
-/// semibold; Claude's answers and the composer at 15 px; screen titles at
-/// `text_xl` semibold. Secondary text is never faded below the muted
-/// colour: a disabled control is the one thing drawn fainter.
-pub const SMALL_TEXT: f32 = 0.8125;
-
-/// [`SMALL_TEXT`] on any element, in place of `text_xs`.
-pub trait SmallText: Styled + Sized {
-    /// Sets the element's text at [`SMALL_TEXT`].
-    #[must_use]
-    fn text_small(self) -> Self {
-        self.text_size(rems(SMALL_TEXT))
-    }
-}
-
-impl<T: Styled> SmallText for T {}
+/// The ramp's roles, under the name views have imported it by. The ramp
+/// itself is in [`crate::type_ramp`].
+pub use crate::type_ramp::TypeRamp as SmallText;
 
 /// The smallest a control either app draws, in px: the floor for a hit
 /// target. A regular control is gpui-component's medium size, 32 px.
@@ -94,7 +75,7 @@ pub fn keycap(key: impl Into<SharedString>, cx: &App) -> impl IntoElement {
 pub fn no_answer(cx: &App) -> gpui::AnyElement {
     gpui_component::h_flex()
         .gap_1p5()
-        .text_sm()
+        .text_body()
         .child(
             Icon::new(IconName::TriangleAlert)
                 .size(px(13.))
@@ -121,7 +102,7 @@ pub fn heading(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
 /// Secondary text.
 pub fn muted(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }

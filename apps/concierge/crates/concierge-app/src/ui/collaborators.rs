@@ -93,7 +93,7 @@ fn panel(
     let muted = cx.theme().muted_foreground;
     let heading = |text: &'static str| {
         div()
-            .text_sm()
+            .text_body()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(cx.theme().foreground)
             .child(text)
@@ -286,7 +286,7 @@ fn person(
         .items_start()
         .justify_between()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(words)
         .when(removable, |row| {
             row.child(

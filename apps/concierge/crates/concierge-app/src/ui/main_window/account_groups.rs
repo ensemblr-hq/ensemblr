@@ -3,6 +3,7 @@
 //! Automations.
 
 use concierge_core::{AccountChoice, TaskId};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -132,7 +133,7 @@ fn account_heading(
         .rounded_md()
         .cursor_pointer()
         .hover(|row| row.bg(cx.theme().sidebar_accent.opacity(0.6)))
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().sidebar_foreground)
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))

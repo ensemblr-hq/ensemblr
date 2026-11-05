@@ -44,7 +44,7 @@ pub(super) fn header(
             .child(icon)
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
                     .child(format!("{agent} has a question")),
@@ -134,7 +134,7 @@ fn step(
         .gap_1()
         .pt(px(STEP_MARK + 4.))
         .cursor_pointer()
-        .text_sm()
+        .text_body()
         .map(|step| {
             if active {
                 step.font_weight(FontWeight::MEDIUM).text_color(foreground)
@@ -218,13 +218,13 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
                 .gap_0p5()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .text_color(muted)
                         .child(question.question.clone()),
                 )
                 .child(match form.summary(index) {
                     Some(answer) => div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(answer)
                         .into_any_element(),
@@ -251,7 +251,7 @@ pub(super) fn failure(cx: &App) -> AnyElement {
         .py_2()
         .rounded_lg()
         .bg(cx.theme().danger.opacity(0.08))
-        .text_sm()
+        .text_body()
         // Red text on its own tint reads too faintly in light mode; the
         // icon carries the colour.
         .text_color(cx.theme().foreground)

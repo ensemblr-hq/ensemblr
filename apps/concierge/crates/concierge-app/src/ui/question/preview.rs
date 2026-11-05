@@ -48,7 +48,7 @@ pub(super) fn preview(
     let content = match text {
         Some(text) => preview_text(focus, &text, cx),
         None => div()
-            .text_sm()
+            .text_body()
             .text_color(muted)
             .child("Nothing to preview for this choice.")
             .into_any_element(),
@@ -87,7 +87,7 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
     let text = unwrapped(text).to_owned();
     match PreviewStyle::of(&text) {
         PreviewStyle::Markdown | PreviewStyle::Code => div()
-            .text_sm()
+            .text_body()
             .child(
                 TextView::markdown(("question-preview-text", focus), text)
                     .style(

@@ -203,7 +203,7 @@ pub(super) fn server_header(
         .py_2p5()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(name.to_owned()),
         )

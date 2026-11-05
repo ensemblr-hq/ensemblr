@@ -4,6 +4,7 @@
 
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Anchor, App, Entity, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window,
     div, px,
@@ -74,7 +75,7 @@ pub(crate) fn connectors_popover(
                                     .gap_0p5()
                                     .child(
                                         div()
-                                            .text_sm()
+                                            .text_body()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(cx.theme().foreground)
                                             .child("Connectors for this Task"),

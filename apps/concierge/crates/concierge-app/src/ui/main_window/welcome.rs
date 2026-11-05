@@ -1,10 +1,9 @@
 //! What the content pane shows while nothing is open: the brand, a line, and
 //! the buttons that start a Chat or a Cowork task.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
-};
+use gpui::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
 
@@ -45,8 +44,7 @@ impl MainWindow {
                     .gap_1p5()
                     .child(
                         div()
-                            .text_xl()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_title()
                             .child(welcome_question(app.new_task_harness().chosen())),
                     )
                     .child(
@@ -107,8 +105,7 @@ fn offline(cx: &Context<'_, MainWindow>) -> AnyElement {
                 .gap_1p5()
                 .child(
                     div()
-                        .text_xl()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_title()
                         .child("Concierge can't connect to its background service"),
                 )
                 .child(

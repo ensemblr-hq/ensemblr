@@ -119,6 +119,7 @@ pub(crate) fn outputs_panel(
                 .child(
                     Tag::secondary()
                         .xsmall()
+                        .text_small()
                         .rounded_full()
                         .child(count.to_string()),
                 ),
@@ -260,7 +261,7 @@ fn file_row(
         .child(
             v_flex()
                 .min_w_0()
-                .child(div().text_sm().truncate().child(file_name(path)))
+                .child(div().text_body().truncate().child(file_name(path)))
                 .child(
                     div()
                         .text_small()

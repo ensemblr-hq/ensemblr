@@ -113,15 +113,18 @@ impl ProjectView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .when(task.archived, |title| title.text_color(muted_color))
                     .child(tasks::title(task).to_owned()),
             )
-            .children(
-                task.archived
-                    .then(|| Tag::secondary().xsmall().rounded_full().child("Archived")),
-            )
+            .children(task.archived.then(|| {
+                Tag::secondary()
+                    .xsmall()
+                    .text_small()
+                    .rounded_full()
+                    .child("Archived")
+            }))
             .child(
                 div()
                     .flex_none()

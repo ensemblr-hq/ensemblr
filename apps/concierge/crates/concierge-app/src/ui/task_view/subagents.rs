@@ -68,7 +68,7 @@ pub(super) fn subagent_card(
         .px_2p5()
         .rounded_lg()
         .bg(cx.theme().muted.opacity(0.5))
-        .text_sm()
+        .text_body()
         .cursor_pointer()
         .hover(|style| style.bg(cx.theme().muted.opacity(0.8)))
         // Under the row's own gap, so the group reads as one stack.

@@ -84,7 +84,7 @@ impl ProjectView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().text_sm().truncate().child(file_name(&output.path)))
+                    .child(div().text_body().truncate().child(file_name(&output.path)))
                     .child(
                         div()
                             .text_small()

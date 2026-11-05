@@ -2,6 +2,7 @@
 //! Delete…, and each Harness's own skills, folded under its name and
 //! read-only.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use concierge_client::{AccountThing, ConciergeSkill, HarnessSkill, HarnessSkills};
@@ -86,7 +87,7 @@ pub(super) fn concierge_row(
                 .gap_0p5()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .truncate()
                         .when(!on, |name| name.text_color(theme.muted_foreground))
@@ -202,7 +203,7 @@ fn harness_header(
         .child(harness_mark(harness).small())
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(harness.to_string()),
         )
@@ -226,7 +227,7 @@ fn own_row(skill: &HarnessSkill, home: Option<&Path>, cx: &App) -> AnyElement {
         .px_3()
         .py_2()
         .tooltip(move |window, cx| Tooltip::new(place.clone()).build(window, cx))
-        .child(div().text_sm().truncate().child(skill.name.clone()))
+        .child(div().text_body().truncate().child(skill.name.clone()))
         .children(
             skill
                 .description

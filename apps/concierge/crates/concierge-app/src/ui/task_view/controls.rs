@@ -58,6 +58,7 @@ pub(super) fn elsewhere_mark(machine: &str, by: Option<&str>, cx: &App) -> AnyEl
             Tag::secondary()
                 .outline()
                 .xsmall()
+                .text_small()
                 .rounded_full()
                 .child(elsewhere_label(machine, by)),
         )

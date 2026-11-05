@@ -147,7 +147,7 @@ impl AutomationView {
                             .gap_0p5()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_body()
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(line.words),
                             )
@@ -223,7 +223,7 @@ impl AutomationView {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .when(!chosen, |text| text.text_color(cx.theme().muted_foreground))
                         .child(draft.watched.as_ref().map_or_else(
                             || "No Folder chosen".to_owned(),
@@ -341,7 +341,7 @@ fn value_row(text: String, copy: impl IntoElement, cx: &gpui::App) -> AnyElement
                 .min_w_0()
                 .truncate()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_sm()
+                .text_body()
                 .child(text),
         )
         .child(copy)
@@ -352,7 +352,7 @@ fn value_row(text: String, copy: impl IntoElement, cx: &gpui::App) -> AnyElement
 fn note(text: &'static str, cx: &gpui::App) -> AnyElement {
     h_flex()
         .gap_2()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(IconName::Info).small().flex_none())
         .child(div().flex_1().min_w_0().child(text))

@@ -1,5 +1,6 @@
 //! What the header's tag says about a saved Automation.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::ParentElement as _;
 use gpui_component::Sizable as _;
 use gpui_component::tag::Tag;
@@ -30,6 +31,7 @@ impl Standing {
             Self::Disabled => Tag::secondary().child(DISABLED),
         }
         .xsmall()
+        .text_small()
         .rounded_full()
     }
 }

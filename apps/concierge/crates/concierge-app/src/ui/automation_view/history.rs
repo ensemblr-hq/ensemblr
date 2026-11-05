@@ -112,7 +112,7 @@ impl AutomationView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .text_color(title_color)
                     .font_weight(FontWeight::MEDIUM)
                     .child(row.title),
@@ -152,5 +152,5 @@ fn state_tag(state: &'static str, tone: Tone, cx: &App) -> impl IntoElement {
     h_flex()
         .w(px(88.))
         .flex_none()
-        .child(tag.child(state).xsmall().rounded_full())
+        .child(tag.child(state).xsmall().text_small().rounded_full())
 }

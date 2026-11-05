@@ -45,7 +45,7 @@ fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &A
         .child(
             v_flex()
                 .gap_1()
-                .child(title.text_base().font_weight(FontWeight::SEMIBOLD))
+                .child(title.text_heading())
                 .children(line.map(|line| note(line, cx))),
         )
         .child(body)
@@ -96,7 +96,7 @@ pub fn dimmable_row(
     cx: &App,
 ) -> AnyElement {
     let label = div()
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::MEDIUM)
         .when(!enabled, |label| {
             label.text_color(cx.theme().muted_foreground)
@@ -117,7 +117,7 @@ pub fn one_line_row(
 ) -> AnyElement {
     let label = div()
         .truncate()
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::MEDIUM)
         .child(label.into());
     row_of(label, description, control, below, cx)
@@ -171,7 +171,7 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
             div()
                 .w(px(FACT_LABEL_WIDTH))
                 .flex_none()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(label.into()),
         )
@@ -180,7 +180,7 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
                 .flex_grow_1()
                 .flex_basis(px(WORDS_ROOM))
                 .min_w_0()
-                .text_sm()
+                .text_body()
                 .child(value),
         )
         .into_any_element()
@@ -211,7 +211,7 @@ pub fn alert_of(icon: IconName, color: Hsla, body: impl IntoElement, cx: &App) -
         .border_1()
         .border_color(color.opacity(0.28))
         .bg(color.opacity(0.08))
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().foreground)
         .child(
             div()

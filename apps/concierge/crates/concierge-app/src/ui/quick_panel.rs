@@ -39,7 +39,6 @@ use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand, brand_mark, muted};
 use crate::ui::paste::PasteCatcher;
 use crate::ui::question::{Placement, QuestionCard};
-use crate::ui::task_view::CHAT_TEXT_SIZE;
 use crate::ui::window_frame;
 
 /// How far the mark sits below the top of the field, so it centres on the
@@ -465,14 +464,14 @@ impl QuickPanel {
             // What was asked is an echo; the answer under it leads.
             .children(state.question().map(|question| {
                 div()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().muted_foreground)
                     .child(question.to_owned())
             }))
             .when(!answer.text.is_empty(), |column| {
                 column.child(
                     div()
-                        .text_size(px(CHAT_TEXT_SIZE))
+                        .text_reading()
                         .child(
                             TextView::markdown("quick-answer-text", answer.text.clone())
                                 .plugin(markdown::Claude),
@@ -506,7 +505,7 @@ impl QuickPanel {
                         .rounded_lg()
                         .bg(cx.theme().warning.opacity(0.12))
                         .child(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
-                        .child(div().flex_1().text_sm().child(format!(
+                        .child(div().flex_1().text_body().child(format!(
                             "{agent} needs permission to go on. Answer it in the Main window."
                         )))
                         .child(pop_out_button("quick-pop-out-permission", "Review permission", cx)),
@@ -515,7 +514,7 @@ impl QuickPanel {
             .children(state.error(cx).map(|error| {
                 h_flex()
                     .gap_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small())
                     .child(error.to_owned())

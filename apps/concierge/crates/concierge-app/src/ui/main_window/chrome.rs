@@ -131,13 +131,13 @@ pub(super) fn notice_banner(
                 .gap_0p5()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(notice.title),
                 )
                 .children(notice.detail.map(|detail| {
                     div()
-                        .text_sm()
+                        .text_body()
                         .text_color(cx.theme().muted_foreground)
                         .child(detail)
                 })),

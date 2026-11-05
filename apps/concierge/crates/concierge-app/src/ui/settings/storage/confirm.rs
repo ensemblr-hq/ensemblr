@@ -150,7 +150,7 @@ fn tasks_body(description: String, bulk: &BulkDeletion, cx: &App) -> impl IntoEl
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.foreground)
                     .child(goes.title.clone()),
@@ -197,7 +197,7 @@ fn listing(id: &'static str, rows: impl Iterator<Item = AnyElement>, cx: &App) -
 /// "Total: 3 items, 2.1 MB" under the list.
 fn total(summary: &str, cx: &App) -> impl IntoElement {
     div()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().foreground)
         .child(format!("Total: {summary}"))
 }

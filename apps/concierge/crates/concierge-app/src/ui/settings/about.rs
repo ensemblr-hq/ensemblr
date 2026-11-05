@@ -4,10 +4,11 @@
 //! at its foot.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, Styled as _, Subscription, Task, Window, div, px,
+    AnyElement, App, ClipboardItem, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
@@ -64,12 +65,7 @@ impl AboutPane {
         h_flex().gap_4().child(brand_mark(px(MARK_SIZE))).child(
             v_flex()
                 .gap_0p5()
-                .child(
-                    div()
-                        .text_xl()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Concierge"),
-                )
+                .child(div().text_title().child("Concierge"))
                 .child(muted(format!("Version {VERSION}"), cx)),
         )
     }

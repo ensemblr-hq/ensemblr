@@ -19,6 +19,7 @@ use ensemblr_ui::title_bar::LEADING_RESERVE;
 #[cfg(target_os = "macos")]
 pub(crate) use ensemblr_ui::title_bar::TRAFFIC_LIGHTS;
 use ensemblr_ui::title_bar::TitleBar as SnapshotTitleBar;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Decorations, FontWeight, InteractiveElement as _, IntoElement,
@@ -170,7 +171,7 @@ impl MainWindow {
             .flex_1()
             .min_w_0()
             .gap_2()
-            .text_sm()
+            .text_body()
             .child(brand_mark(px(14.)))
             .child(
                 div()

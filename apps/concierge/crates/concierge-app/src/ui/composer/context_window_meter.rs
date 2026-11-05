@@ -94,7 +94,7 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
                 .gap_3()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().foreground)
                         .child("Context window"),

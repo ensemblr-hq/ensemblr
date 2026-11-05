@@ -3,11 +3,12 @@
 //! and Automations it has.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window, div, px, transparent_black,
+    Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    Window, div, px, transparent_black,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input};
@@ -20,7 +21,7 @@ use super::ProjectView;
 use crate::model::grants::HELD_BACK;
 use crate::model::projects::screen::{project_automations, project_tasks, summary};
 use crate::model::projects::{DELETION_NOTE, deletion_question};
-use crate::ui::automation_view::{FIELD_INSET, FORM_WIDTH, INSET, PAGE_TITLE_SIZE};
+use crate::ui::automation_view::{FIELD_INSET, FORM_WIDTH, INSET};
 use crate::ui::main_window::confirm::confirm_delete;
 use crate::ui::task_view::HEADER_HEIGHT;
 
@@ -71,16 +72,11 @@ impl ProjectView {
                 }
                 this.focus(window, cx);
             }))
-            .child(
-                Input::new(&self.name)
-                    .text_size(px(PAGE_TITLE_SIZE))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .when(!focused, |input| {
-                        input
-                            .border_color(transparent_black())
-                            .bg(transparent_black())
-                    }),
-            )
+            .child(Input::new(&self.name).text_title().when(!focused, |input| {
+                input
+                    .border_color(transparent_black())
+                    .bg(transparent_black())
+            }))
     }
 
     /// How many Folders, Tasks and Automations the Project has.
@@ -94,7 +90,7 @@ impl ProjectView {
             .id("project-counts")
             .gap_1p5()
             .pl(px(FIELD_INSET))
-            .text_sm()
+            .text_body()
             .text_color(cx.theme().muted_foreground)
             .child(Icon::new(IconName::Folder).small())
             .child(summary(folders, tasks, automations))

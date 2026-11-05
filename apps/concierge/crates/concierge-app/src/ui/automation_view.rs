@@ -69,9 +69,6 @@ pub(crate) const FORM_WIDTH: f32 = 760.;
 /// screen's left edge. The Project screen's start there too.
 pub(crate) const INSET: f32 = 24.;
 
-/// The size of a page's title: a Project's or an Automation's name.
-pub(crate) const PAGE_TITLE_SIZE: f32 = 20.;
-
 /// How far a field's text sits inside its box: gpui-component's padding
 /// for a medium field and its border.
 pub(crate) const FIELD_INSET: f32 = 11.;
@@ -474,7 +471,12 @@ fn field(
         .child(
             v_flex()
                 .gap_0p5()
-                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
+                .child(
+                    div()
+                        .text_body()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label),
+                )
                 .children(hint.map(|hint| note_with_code(hint, cx))),
         )
         .child(content)

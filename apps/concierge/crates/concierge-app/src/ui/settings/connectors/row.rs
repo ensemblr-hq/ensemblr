@@ -122,7 +122,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .text_sm()
+                                    .text_body()
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(row.title.clone()),
                             )
@@ -294,7 +294,7 @@ fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
         .truncate()
         .text_color(cx.theme().muted_foreground);
     let name = if description.is_some() {
-        name.text_xs()
+        name.text_small()
     } else {
         name
     };

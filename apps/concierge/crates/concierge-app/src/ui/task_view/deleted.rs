@@ -4,6 +4,7 @@
 //! plain line and the way back, not an empty Task with a spinner.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{AnyElement, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div};
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, v_flex};
@@ -25,7 +26,7 @@ impl TaskView {
             .gap_3()
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cx.theme().muted_foreground)
                     .child(DELETED),

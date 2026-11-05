@@ -42,7 +42,7 @@ impl AutomationView {
                     .gap_1p5()
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child("at"),
                     )

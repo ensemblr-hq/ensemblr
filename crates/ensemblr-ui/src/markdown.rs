@@ -22,9 +22,15 @@ use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextVie
 use self::table::Surface;
 pub use self::verbatim::verbatim;
 
-/// The style every `TextView` of Claude's text starts from.
+/// The style every `TextView` of Claude's text starts from: headings on
+/// the type ramp, h1 and h2 at its title, the rest at its heading.
 fn style() -> TextViewStyle {
-    TextViewStyle::default()
+    TextViewStyle::default().heading_font_size(|level, _| {
+        gpui::px(match level {
+            1 | 2 => crate::type_ramp::TITLE.size,
+            _ => crate::type_ramp::HEADING.size,
+        })
+    })
 }
 
 /// Claude's text: [`style`], with its tables drawn by [`tables`].

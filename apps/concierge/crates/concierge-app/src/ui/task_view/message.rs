@@ -29,7 +29,7 @@ use crate::ui::file_menu::MenuHost;
 use crate::ui::markdown;
 use crate::ui::previews::attachment_thumbnail;
 use crate::ui::task_view::menu::ROW_GROUP;
-use crate::ui::task_view::{CHAT_TEXT_SIZE, READING_WIDTH, TaskView};
+use crate::ui::task_view::{READING_WIDTH, TaskView};
 
 /// The files a user's message shows: what was sent with it, then what it
 /// mentions with "@" (ADR 0059).
@@ -354,7 +354,7 @@ fn not_sent(
         .border_1()
         .border_color(cx.theme().danger.opacity(0.3))
         .bg(cx.theme().danger.opacity(0.06))
-        .text_sm()
+        .text_body()
         .child(
             Icon::new(IconName::CircleAlert)
                 .small()
@@ -382,7 +382,7 @@ fn verbatim_style(cx: &App) -> TextViewStyle {
         .p_0()
         .bg(transparent_black())
         .font_family(cx.theme().font_family.clone())
-        .text_size(px(CHAT_TEXT_SIZE))
+        .text_body()
         .text_color(cx.theme().secondary_foreground);
     TextViewStyle::default().code_block(block)
 }
@@ -437,7 +437,7 @@ pub(super) fn command_output(
         .pl_3()
         .border_l_2()
         .border_color(cx.theme().border)
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(
             div()

@@ -28,4 +28,5 @@ pub mod snapshots;
 pub mod status_mark;
 pub mod theme;
 pub mod title_bar;
+pub mod type_ramp;
 pub mod window_frame;

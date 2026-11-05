@@ -423,7 +423,7 @@ impl MainWindow {
             .px_2()
             .rounded_md()
             .cursor_pointer()
-            .text_sm()
+            .text_body()
             .font_weight(FontWeight::MEDIUM)
             .when(open, |row| {
                 row.bg(cx.theme().sidebar_accent)

@@ -221,7 +221,7 @@ fn task_summary(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .when(task.title.is_none(), |title| {
                                 title.text_color(theme.muted_foreground)
@@ -236,7 +236,7 @@ fn task_summary(
     .child(
         div()
             .flex_none()
-            .text_sm()
+            .text_body()
             .text_color(theme.muted_foreground)
             .child(size(task.size)),
     )

@@ -16,7 +16,6 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled, WeakEntity, div, px,
-    relative,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::TextView;
@@ -40,9 +39,7 @@ use crate::ui::task_view::message::{
 };
 use crate::ui::task_view::permission::permission_line;
 use crate::ui::task_view::subagents::{Card, subagent_card, subagent_end};
-use crate::ui::task_view::{
-    CHAT_LINE_HEIGHT, CHAT_TEXT_SIZE, ROW_GAP, TaskView, elsewhere_label, readable, shortened,
-};
+use crate::ui::task_view::{ROW_GAP, TaskView, elsewhere_label, readable, shortened};
 
 /// The height of a tool call's row, of a finished turn's work row and of a
 /// Subagent card.
@@ -89,8 +86,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
         // together as one quiet block.
         .when(index > 0 && turn_starts, |row| row.pt(px(TURN_GAP - ROW_GAP)))
         .when(run_goes_on, |row| row.mb(px(TOOL_GAP - ROW_GAP)))
-        .text_size(px(CHAT_TEXT_SIZE))
-        .line_height(relative(CHAT_LINE_HEIGHT))
+        .text_reading()
         .child(readable(if step { step_row(content, cx) } else { content }));
     match message_at {
         Some(item) => message_row(row, &view, item, cx),
@@ -302,7 +298,7 @@ fn work_row(
         .gap_2()
         .px(px(TOOL_ROW_INSET))
         .rounded_lg()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .cursor_pointer()
         .hover(|style| {
@@ -374,7 +370,7 @@ fn working_row(view: &Entity<TaskView>, cx: &App) -> AnyElement {
         .mx(px(-TOOL_ROW_INSET))
         .px(px(TOOL_ROW_INSET))
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(marker)
         .child(h_flex().gap_1().child(label).children(began.map(|began| {
             div().text_color(cx.theme().muted_foreground).child(format!(
@@ -393,7 +389,7 @@ fn elsewhere_row(machine: &str, by: Option<&str>, cx: &App) -> AnyElement {
         .h(px(TOOL_ROW_HEIGHT))
         .px_2p5()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(marks::spinner(SPINNER, cx.theme().muted_foreground))
         .child(
             div()
@@ -493,7 +489,7 @@ fn tool_row(
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_xs()
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(tool.summary()),
                 )

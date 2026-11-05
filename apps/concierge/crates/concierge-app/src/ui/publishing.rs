@@ -68,7 +68,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
         .gap_2p5()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.foreground)
                 .child("Published copies"),
@@ -167,7 +167,7 @@ fn copy_row(
             let whole = SharedString::from(copy.url.clone());
             div()
                 .id(("published-copy-url", index))
-                .text_sm()
+                .text_body()
                 .font_family(theme.mono_font_family.clone())
                 .truncate()
                 .tooltip({

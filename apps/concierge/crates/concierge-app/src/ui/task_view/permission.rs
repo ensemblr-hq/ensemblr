@@ -95,7 +95,7 @@ pub(super) fn permission_card(
                 .debug_selector(|| "permission-why".to_owned())
                 .items_start()
                 .gap_2()
-                .text_sm()
+                .text_body()
                 // A delete that can't be undone reads as a warning; every
                 // other reason is the plain why, and the routine one a note.
                 .when(routine, |row| {
@@ -113,7 +113,7 @@ pub(super) fn permission_card(
         .child(decision(model, prompt, &why, (answering, held_back), toggle))
         .children(prompt.reason.clone().map(|reason| {
             div()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(reason)
         }))
@@ -121,7 +121,7 @@ pub(super) fn permission_card(
             h_flex()
                 .items_start()
                 .gap_2()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(Icon::new(IconName::Eye).small().flex_none())
                 .child(div().flex_1().min_w_0().child(format!(
