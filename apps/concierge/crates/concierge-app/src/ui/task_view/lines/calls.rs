@@ -9,10 +9,10 @@ use ensemblr_ui::timeline::{
 };
 use gpui::{App, Entity};
 
+use crate::model::file_menu::tool_file;
 use crate::model::rows::{Activity, WorkSummary, activity, turn_began};
 use crate::model::subagents::{self, Brief, SubagentState};
 use crate::model::timeline::{Item, ToolResult};
-use crate::model::file_menu::tool_file;
 use crate::model::tool_words::words;
 use crate::ui::parts::now_ms;
 use crate::ui::task_view::{TaskView, elsewhere_label};
@@ -28,7 +28,10 @@ pub(super) fn tool(
 ) -> Line {
     let id = Id::new(item.to_string(), index);
     let model = view.read(cx).model.read(cx);
-    let folders = model.info().map(|info| info.folders.clone()).unwrap_or_default();
+    let folders = model
+        .info()
+        .map(|info| info.folders.clone())
+        .unwrap_or_default();
     let timeline = model.timeline();
     let Some(Item::Tool(call)) = timeline.items().get(item) else {
         return Line::new(id, Entry::Slot);

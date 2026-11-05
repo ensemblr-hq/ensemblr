@@ -107,7 +107,10 @@ fn counts_and_facts_read_in_words() {
     assert_eq!(words::files_changed(1), "1 file changed");
     assert_eq!(words::countdown(Duration::from_secs(245)), "4:05");
     assert_eq!(words::countdown(Duration::from_secs(6_130)), "1:42:10");
-    assert_eq!(words::thought_for(Some(Duration::from_secs(12))), "Thought for 12s");
+    assert_eq!(
+        words::thought_for(Some(Duration::from_secs(12))),
+        "Thought for 12s"
+    );
 }
 
 #[test]
@@ -185,7 +188,10 @@ fn an_opened_work_line_shows_its_steps_in_place() {
         ],
         TurnState::Done,
     );
-    assert_eq!(keys(&settle(&done, true)), ["p", "work:p", "step:a", "step:b", "x"]);
+    assert_eq!(
+        keys(&settle(&done, true)),
+        ["p", "work:p", "step:a", "step:b", "x"]
+    );
 }
 
 #[test]
@@ -214,7 +220,12 @@ fn what_needs_the_user_never_folds() {
         Entry::Questions(Questions::Waiting("Waiting for your answer".into())),
     );
     let done = turn(
-        vec![prompt("p"), call("a", CallState::Done), waiting, answer("x")],
+        vec![
+            prompt("p"),
+            call("a", CallState::Done),
+            waiting,
+            answer("x"),
+        ],
         TurnState::Done,
     );
     assert_eq!(keys(&settle(&done, false)), ["p", "work:p", "q", "x"]);
@@ -226,7 +237,10 @@ fn a_failed_turn_keeps_its_ledger_open() {
         vec![prompt("p"), call("a", CallState::Done), answer("x")],
         TurnState::Failed,
     );
-    assert_eq!(keys(&settle(&failed, false)), ["p", "work:p", "step:a", "x"]);
+    assert_eq!(
+        keys(&settle(&failed, false)),
+        ["p", "work:p", "step:a", "x"]
+    );
 }
 
 #[test]

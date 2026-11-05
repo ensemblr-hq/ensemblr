@@ -13,8 +13,8 @@ use super::column::{ALLOW, ALLOW_FOR_TASK, DENY};
 use super::shortened;
 use crate::model::grants::HELD_BACK;
 use crate::model::permission::{self, PromptWhy};
-use crate::model::tool_words::words;
 use crate::model::timeline::ToolCall;
+use crate::model::tool_words::words;
 
 /// What the card of `prompt` shows: `answering` while its answer is on its
 /// way, `held_back` while Computer use holds the Task's prompts back, and

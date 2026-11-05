@@ -24,7 +24,9 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
         let this = view.read(cx);
         (
             this.column.clone(),
-            index.checked_sub(1).and_then(|before| this.shown.get(before).cloned()),
+            index
+                .checked_sub(1)
+                .and_then(|before| this.shown.get(before).cloned()),
             this.shown.get(index).cloned(),
             index + 1 == this.shown.len(),
         )
@@ -42,7 +44,9 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
         .row(&lines, lines.len() - 1, cx)
         .when(last, |row| row.pb(px(END_GAP)));
     match row {
-        Row::Item { item, .. } if has_text(&view, item, cx) => message_row(element, &view, item, cx),
+        Row::Item { item, .. } if has_text(&view, item, cx) => {
+            message_row(element, &view, item, cx)
+        }
         _ => element.into_any_element(),
     }
 }

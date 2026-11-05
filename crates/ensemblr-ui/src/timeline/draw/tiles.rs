@@ -6,9 +6,9 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, div, img, px, rems,
+    AnyElement, App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, div, img, px, rems,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{TextView, TextViewStyle};
@@ -82,7 +82,13 @@ pub(super) fn thumbnail(id: String, file: &Attachment, cx: &App) -> AnyElement {
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted.opacity(0.4))
-        .child(picture(file.picture.as_ref(), file.icon, Corners::All, 1., cx))
+        .child(picture(
+            file.picture.as_ref(),
+            file.icon,
+            Corners::All,
+            1.,
+            cx,
+        ))
         .into_any_element()
 }
 
@@ -267,7 +273,8 @@ pub(super) fn file_card(
 /// tooltip names it or says where it is.
 fn openable(element: Reachable, column: &Column, id: &Id, file: &FileTile, cx: &App) -> Reachable {
     let tooltip = file.tooltip.clone();
-    let element = element.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
+    let element =
+        element.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
     let element = match file.marker {
         Some(marker) => element.debug_selector(move || marker.to_owned()),
         None => element,
@@ -289,7 +296,13 @@ fn openable(element: Reachable, column: &Column, id: &Id, file: &FileTile, cx: &
 }
 
 /// `element` with what the app adds to a tile, such as its menu.
-fn wrap(column: &Column, id: &Id, file: &FileTile, element: AnyElement, cx: &mut App) -> AnyElement {
+fn wrap(
+    column: &Column,
+    id: &Id,
+    file: &FileTile,
+    element: AnyElement,
+    cx: &mut App,
+) -> AnyElement {
     let place = if file.openable {
         FilePlace::Tile
     } else {
@@ -303,7 +316,12 @@ fn wrap(column: &Column, id: &Id, file: &FileTile, element: AnyElement, cx: &mut
 
 /// The button on a text file's card that opens its first lines, or folds
 /// them. Its press is its own: it doesn't open the file.
-fn lines_toggle(column: &Column, id: &Id, (card, file): (&ElementId, &FileTile), open: bool) -> AnyElement {
+fn lines_toggle(
+    column: &Column,
+    id: &Id,
+    (card, file): (&ElementId, &FileTile),
+    open: bool,
+) -> AnyElement {
     let (icon, tooltip) = if open {
         (IconName::ChevronDown, "Hide first lines")
     } else {
@@ -322,7 +340,12 @@ fn lines_toggle(column: &Column, id: &Id, (card, file): (&ElementId, &FileTile),
 
 /// The quiet switch on an opened Markdown file's card between the file
 /// formatted and its source.
-fn source_toggle(column: &Column, id: &Id, (card, file): (&ElementId, &FileTile), source: bool) -> AnyElement {
+fn source_toggle(
+    column: &Column,
+    id: &Id,
+    (card, file): (&ElementId, &FileTile),
+    source: bool,
+) -> AnyElement {
     let (label, tooltip) = if source {
         ("Formatted", "Show it formatted")
     } else {
@@ -340,7 +363,13 @@ fn source_toggle(column: &Column, id: &Id, (card, file): (&ElementId, &FileTile)
 }
 
 /// `button`, asking `action` of `file` on a click.
-fn on_file(button: Button, column: &Column, id: &Id, file: &FileTile, action: FileAction) -> Button {
+fn on_file(
+    button: Button,
+    column: &Column,
+    id: &Id,
+    file: &FileTile,
+    action: FileAction,
+) -> Button {
     match column.actions.file.clone() {
         Some(act) => {
             let (id, path) = (id.clone(), file.path.clone());
@@ -363,7 +392,12 @@ fn own_press(id: impl Into<ElementId>, button: Button) -> AnyElement {
 
 /// An opened Markdown file: its start formatted, or its source line by
 /// line; a note says when the file goes on.
-fn document_lines(card: &ElementId, (text, more): (&SharedString, bool), source: bool, cx: &App) -> AnyElement {
+fn document_lines(
+    card: &ElementId,
+    (text, more): (&SharedString, bool),
+    source: bool,
+    cx: &App,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let shown = if source {
         div()

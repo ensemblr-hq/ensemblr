@@ -25,7 +25,13 @@ pub(super) fn changes(column: &Column, id: &Id, changes: &Changes, cx: &mut App)
 }
 
 /// The files as tiles: the pictures first, then every other file as a card.
-fn files(column: &Column, id: &Id, tally: &SharedString, files: &[FileTile], cx: &mut App) -> AnyElement {
+fn files(
+    column: &Column,
+    id: &Id,
+    tally: &SharedString,
+    files: &[FileTile],
+    cx: &mut App,
+) -> AnyElement {
     let (pictures, others): (Vec<&FileTile>, Vec<&FileTile>) =
         files.iter().partition(|file| tiles::is_picture(file));
     let size = tiles::tile_size(pictures.len());
@@ -62,7 +68,13 @@ fn files(column: &Column, id: &Id, tally: &SharedString, files: &[FileTile], cx:
             block.child(h_flex().flex_wrap().gap(px(GAP)).children(picture_tiles))
         })
         .when(!cards.is_empty(), |block| {
-            block.child(h_flex().flex_wrap().items_start().gap(px(GAP)).children(cards))
+            block.child(
+                h_flex()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(px(GAP))
+                    .children(cards),
+            )
         })
         .into_any_element()
 }
@@ -85,17 +97,27 @@ fn diff_summary(column: &Column, id: &Id, files: &[FileDiff], cx: &App) -> AnyEl
                 .child(frame::plus_minus(added, removed, cx)),
         )
         .children(files.iter().enumerate().map(|(n, file)| {
-            let line = frame::line("diff-file", &Id::new(format!("{}-{n}", id.key), id.source), cx)
-                .child(frame::icon(IconName::FileText, cx))
-                .child(frame::mono(file.path.clone(), cx).flex_1().text_color(cx.theme().foreground))
-                .child(frame::plus_minus(file.added, file.removed, cx));
+            let line = frame::line(
+                "diff-file",
+                &Id::new(format!("{}-{n}", id.key), id.source),
+                cx,
+            )
+            .child(frame::icon(IconName::FileText, cx))
+            .child(
+                frame::mono(file.path.clone(), cx)
+                    .flex_1()
+                    .text_color(cx.theme().foreground),
+            )
+            .child(frame::plus_minus(file.added, file.removed, cx));
             match column.actions.file.clone() {
                 Some(act) => {
                     let (id, path) = (id.clone(), std::path::PathBuf::from(file.path.as_ref()));
                     let hover = cx.theme().muted.opacity(0.5);
                     line.cursor_pointer()
                         .hover(move |style| style.bg(hover))
-                        .on_click(move |_, window, cx| act(&id, &path, FileAction::Open, window, cx))
+                        .on_click(move |_, window, cx| {
+                            act(&id, &path, FileAction::Open, window, cx)
+                        })
                         .reachable()
                         .into_any_element()
                 }

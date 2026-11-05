@@ -18,7 +18,8 @@ pub fn settle(turn: &Turn, open: bool) -> Vec<Line> {
         return turn.lines.clone();
     }
     let lines = &turn.lines;
-    let start = usize::from(matches!(lines.first(), Some(line) if matches!(line.entry, Entry::Prompt(_))));
+    let start =
+        usize::from(matches!(lines.first(), Some(line) if matches!(line.entry, Entry::Prompt(_))));
     let answer = lines
         .iter()
         .rposition(|line| matches!(line.entry, Entry::Answer(_)))
@@ -37,10 +38,9 @@ pub fn settle(turn: &Turn, open: bool) -> Vec<Line> {
         .count();
     let failed_calls = folded.iter().filter(|line| is_failed_call(line)).count();
     let head = lines.get(..start).unwrap_or_default();
-    let work_id = head.first().map_or_else(
-        || Id::new("turn", 0),
-        |prompt| prompt.id.clone(),
-    );
+    let work_id = head
+        .first()
+        .map_or_else(|| Id::new("turn", 0), |prompt| prompt.id.clone());
     let work = Line::new(
         work_id,
         Entry::Work(WorkLine {
@@ -52,7 +52,10 @@ pub fn settle(turn: &Turn, open: bool) -> Vec<Line> {
         }),
     );
     let steps: Vec<Line> = if open {
-        folded.iter().map(|line| (*line).clone().as_step()).collect()
+        folded
+            .iter()
+            .map(|line| (*line).clone().as_step())
+            .collect()
     } else {
         // A failed call stays in view under the fold.
         folded

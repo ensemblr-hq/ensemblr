@@ -11,8 +11,7 @@ mod tiles;
 
 use concierge_client::{Author, NoticeRemedy, Resolution, plain_label};
 use ensemblr_ui::timeline::{
-    Answer, Answered, Approval, ApprovalOutcome, Asked, Entry, Id, Line, Notice, Printed,
-    Questions,
+    Answer, Answered, Approval, ApprovalOutcome, Asked, Entry, Id, Line, Notice, Printed, Questions,
 };
 use gpui::{App, Entity};
 
@@ -81,7 +80,13 @@ pub(super) fn line_of(view: &Entity<TaskView>, index: usize, row: &Row, cx: &mut
 
 /// The line of the item at `item`, a message or a notice; `answer` when it
 /// is Claude's answer to a turn that is over.
-fn item_line(view: &Entity<TaskView>, index: usize, item: usize, answer: bool, cx: &mut App) -> Line {
+fn item_line(
+    view: &Entity<TaskView>,
+    index: usize,
+    item: usize,
+    answer: bool,
+    cx: &mut App,
+) -> Line {
     let id = Id::new(item.to_string(), index);
     let this = view.read(cx);
     let model = this.model.read(cx);
@@ -93,7 +98,13 @@ fn item_line(view: &Entity<TaskView>, index: usize, item: usize, answer: bool, c
             mentions,
             sender,
         }) => {
-            return prompts::sent(view, id, (&text, sender.as_deref()), (&attachments, &mentions), cx);
+            return prompts::sent(
+                view,
+                id,
+                (&text, sender.as_deref()),
+                (&attachments, &mentions),
+                cx,
+            );
         }
         Some(Item::Message { text, .. }) => Entry::Answer(Answer {
             markdown: text.into(),
@@ -105,7 +116,8 @@ fn item_line(view: &Entity<TaskView>, index: usize, item: usize, answer: bool, c
         Some(Item::Notice { text, remedy }) => {
             // A turn the user picked up again needs no second Continue.
             let remedy = remedy.filter(|remedy| {
-                !matches!(remedy, NoticeRemedy::Continue) || !model.timeline().user_wrote_after(item)
+                !matches!(remedy, NoticeRemedy::Continue)
+                    || !model.timeline().user_wrote_after(item)
             });
             Entry::Notice(Notice {
                 text: text.into(),
@@ -118,9 +130,10 @@ fn item_line(view: &Entity<TaskView>, index: usize, item: usize, answer: bool, c
                 .into(),
             markdown: text.into(),
         }),
-        Some(Item::Questions(asked)) => {
-            Entry::Questions(Questions::Answered(answered(&asked, model.harness().agent())))
-        }
+        Some(Item::Questions(asked)) => Entry::Questions(Questions::Answered(answered(
+            &asked,
+            model.harness().agent(),
+        ))),
         Some(Item::Permission(line)) => Entry::Approval(resolved(&line)),
         Some(Item::Tool(_) | Item::Output { .. }) | None => Entry::Slot,
     };
@@ -153,7 +166,10 @@ fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
             .iter()
             .map(|question| Asked {
                 question: question.question.clone().into(),
-                answer: question.answer.as_deref().map(|answer| shown_answer(answer).into()),
+                answer: question
+                    .answer
+                    .as_deref()
+                    .map(|answer| shown_answer(answer).into()),
                 notes: question.notes.clone().map(Into::into),
             })
             .collect(),
@@ -185,7 +201,8 @@ fn resolved(line: &PermissionLine) -> Approval {
         word: word.into(),
         sentence: line.sentence.clone().into(),
         trigger: line.trigger.clone().map(Into::into),
-        lasting: (line.resolution == Resolution::AllowedForTask).then(|| line.outcome.clone().into()),
+        lasting: (line.resolution == Resolution::AllowedForTask)
+            .then(|| line.outcome.clone().into()),
     }
 }
 

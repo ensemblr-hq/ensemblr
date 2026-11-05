@@ -16,9 +16,7 @@ use super::{Column, frame, text};
 use crate::parts::Dense as _;
 use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::actions::TextPart;
-use crate::timeline::model::{
-    Checkpoint, ChoiceStyle, Failure, Id, Notice, Recovery, Thinking,
-};
+use crate::timeline::model::{Checkpoint, ChoiceStyle, Failure, Id, Notice, Recovery, Thinking};
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
 
@@ -114,7 +112,12 @@ pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> Any
 }
 
 /// A checkpoint: a notice line with Restore.
-pub(super) fn checkpoint(column: &Column, id: &Id, checkpoint: &Checkpoint, cx: &App) -> AnyElement {
+pub(super) fn checkpoint(
+    column: &Column,
+    id: &Id,
+    checkpoint: &Checkpoint,
+    cx: &App,
+) -> AnyElement {
     let restore = column
         .actions
         .restore
@@ -189,9 +192,12 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
                         .child(div().min_w_0().child(failure.title.clone()))
                         .children(countdown.map(|left| frame::figure(left, cx))),
                 )
-                .children(failure.next.clone().map(|next| {
-                    div().text_color(cx.theme().muted_foreground).child(next)
-                }))
+                .children(
+                    failure
+                        .next
+                        .clone()
+                        .map(|next| div().text_color(cx.theme().muted_foreground).child(next)),
+                )
                 .when(!failure.recoveries.is_empty(), |column_| {
                     column_.child(recoveries(column, id, &failure.recoveries).pt_1())
                 }),
@@ -243,10 +249,13 @@ fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery]) -> Div {
         .flex_wrap()
         .gap_2()
         .children(recoveries.iter().map(|recovery| {
-            let button = Button::new(SharedString::from(format!("recover-{}-{}", id.key, recovery.id)))
-                .dense()
-                .label(recovery.label.clone())
-                .disabled(recovery.disabled);
+            let button = Button::new(SharedString::from(format!(
+                "recover-{}-{}",
+                id.key, recovery.id
+            )))
+            .dense()
+            .label(recovery.label.clone())
+            .disabled(recovery.disabled);
             let button = match recovery.style {
                 ChoiceStyle::Primary => button.primary(),
                 ChoiceStyle::Outline => button.outline(),

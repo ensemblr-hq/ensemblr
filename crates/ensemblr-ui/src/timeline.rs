@@ -19,11 +19,11 @@ pub mod spacing;
 pub mod words;
 
 pub use self::actions::{Actions, FileAction, FilePlace, TextPart};
-pub use self::draw::{
-    Column, GUTTER, LONE_TILE, NEEDS_YOU_EDGE, READING_WIDTH, ROW_GROUP, SNIPPET_LINES, STEP_INDENT,
-    TILE, approval_card, tile_size, verbatim_style,
-};
 pub use self::draw::work_breath as breath;
+pub use self::draw::{
+    Column, GUTTER, LONE_TILE, NEEDS_YOU_EDGE, READING_WIDTH, ROW_GROUP, SNIPPET_LINES,
+    STEP_INDENT, TILE, approval_card, tile_size, verbatim_style,
+};
 pub use self::model::*;
 pub use self::preset::{
     ChangesShown, Durations, InputShown, Preset, RichResults, Sending, SubAgents, Target, ToolLine,

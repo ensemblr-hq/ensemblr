@@ -25,7 +25,11 @@ pub(super) fn text(
     if let Some(draw) = &column.actions.text {
         return draw(id, part, text, cx);
     }
-    let key = ElementId::from(SharedString::from(format!("{}-{}", part_name(part), id.key)));
+    let key = ElementId::from(SharedString::from(format!(
+        "{}-{}",
+        part_name(part),
+        id.key
+    )));
     match part {
         TextPart::Prompt => TextView::markdown(key, markdown::verbatim(text))
             .selectable(true)

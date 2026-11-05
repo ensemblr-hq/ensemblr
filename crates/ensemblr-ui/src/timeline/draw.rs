@@ -31,9 +31,9 @@ use super::spacing::gap_above;
 use crate::type_ramp::TypeRamp as _;
 
 pub use self::approval::{NEEDS_YOU_EDGE, approval_card};
-pub use self::tiles::{LONE_TILE, SNIPPET_LINES, TILE, tile_size};
 pub use self::frame::ROW_GROUP;
 pub use self::text::verbatim_style;
+pub use self::tiles::{LONE_TILE, SNIPPET_LINES, TILE, tile_size};
 pub use self::work::breath as work_breath;
 
 /// The reading column's widest, in px. The composer and the cards match it.
@@ -81,12 +81,11 @@ impl Column {
             .px(px(GUTTER))
             .pt(px(gap))
             .text_reading()
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(READING_WIDTH))
-                    .child(if line.step { step(content, cx) } else { content }),
-            )
+            .child(div().w_full().max_w(px(READING_WIDTH)).child(if line.step {
+                step(content, cx)
+            } else {
+                content
+            }))
     }
 
     /// `line`'s entry, drawn alone, without the column's spacing or width.

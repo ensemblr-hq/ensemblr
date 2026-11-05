@@ -32,8 +32,10 @@ const HELD_OPACITY: f32 = 0.6;
 pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> AnyElement {
     let key = id.key.clone();
     let body = bubble(column, id, prompt, cx);
-    let (pictures, files): (Vec<&Attachment>, Vec<&Attachment>) =
-        prompt.attachments.iter().partition(|file| file.is_picture && !file.mentioned);
+    let (pictures, files): (Vec<&Attachment>, Vec<&Attachment>) = prompt
+        .attachments
+        .iter()
+        .partition(|file| file.is_picture && !file.mentioned);
     let thumbnails: Vec<AnyElement> = pictures
         .iter()
         .enumerate()
@@ -223,7 +225,13 @@ fn chips(column: &Column, id: &Id, files: &[&Attachment], cx: &mut App) -> Vec<A
 }
 
 /// `element`, a prompt's file, with what the app adds to it.
-fn wrap(column: &Column, id: &Id, file: &Attachment, element: AnyElement, cx: &mut App) -> AnyElement {
+fn wrap(
+    column: &Column,
+    id: &Id,
+    file: &Attachment,
+    element: AnyElement,
+    cx: &mut App,
+) -> AnyElement {
     match &column.actions.wrap_file {
         Some(wrap) => wrap(id, &file.path, FilePlace::Attachment, element, cx),
         None => element,
@@ -231,13 +239,7 @@ fn wrap(column: &Column, id: &Id, file: &Attachment, element: AnyElement, cx: &m
 }
 
 /// `content` with what its state says under it.
-fn state_under(
-    column: &Column,
-    id: &Id,
-    prompt: &Prompt,
-    content: Div,
-    cx: &App,
-) -> AnyElement {
+fn state_under(column: &Column, id: &Id, prompt: &Prompt, content: Div, cx: &App) -> AnyElement {
     let muted = |text: SharedString| {
         h_flex()
             .gap_1()

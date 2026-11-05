@@ -25,7 +25,10 @@ pub(super) fn outputs(
 ) -> Line {
     let (previews, elsewhere) = {
         let this = view.read(cx);
-        (this.previews.clone(), this.model.read(cx).elsewhere_files().clone())
+        (
+            this.previews.clone(),
+            this.model.read(cx).elsewhere_files().clone(),
+        )
     };
     let tiles = files
         .iter()
@@ -33,7 +36,9 @@ pub(super) fn outputs(
             // A file only another Machine has has nothing to read here.
             let machine = elsewhere.get(&file.path).cloned();
             let preview = if machine.is_none() {
-                previews.update(cx, |previews, cx| previews.get(&file.path, file.revision, cx))
+                previews.update(cx, |previews, cx| {
+                    previews.get(&file.path, file.revision, cx)
+                })
             } else {
                 None
             };
@@ -103,7 +108,9 @@ fn lines(file: &OutputFile, preview: Option<&Preview>, machine: Option<&str>) ->
         return None;
     }
     let opened = match preview.map(|preview| &preview.content) {
-        Some(Content::Text(lines)) => FileLines::Lines(lines.iter().map(|line| line.clone().into()).collect()),
+        Some(Content::Text(lines)) => {
+            FileLines::Lines(lines.iter().map(|line| line.clone().into()).collect())
+        }
         Some(Content::Markdown { text, more }) => FileLines::Markdown {
             text: text.clone(),
             source: file.source,

@@ -4,8 +4,7 @@
 //! italics; declined, one line that says so.
 
 use gpui::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
-    px,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px,
 };
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
@@ -46,11 +45,12 @@ fn answered_lines(id: &Id, answered: &Answered, cx: &App) -> AnyElement {
     if answered.declined {
         return column
             .child(
-                h_flex()
-                    .h(px(frame::LINE))
-                    .gap_2()
-                    .child(mark())
-                    .child(div().min_w_0().truncate().child(answered.declined_line.clone())),
+                h_flex().h(px(frame::LINE)).gap_2().child(mark()).child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .child(answered.declined_line.clone()),
+                ),
             )
             .into_any_element();
     }
@@ -66,7 +66,12 @@ fn answered_lines(id: &Id, answered: &Answered, cx: &App) -> AnyElement {
                             .xsmall()
                             .text_color(cx.theme().warning),
                     )
-                    .child(div().italic().text_color(cx.theme().foreground).child(NO_ANSWER)),
+                    .child(
+                        div()
+                            .italic()
+                            .text_color(cx.theme().foreground)
+                            .child(NO_ANSWER),
+                    ),
             };
             h_flex()
                 .min_h(px(frame::LINE))

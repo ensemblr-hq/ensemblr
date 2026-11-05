@@ -13,7 +13,9 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use super::{Column, frame};
 use crate::icon_size::Row as _;
@@ -79,7 +81,10 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
                 .flex_wrap()
                 .justify_end()
                 .gap_2()
-                .child(details_toggle(column, id, card))
+                // Details opens the raw input; a card with none has no Details.
+                .when(!card.input.is_empty(), |row| {
+                    row.child(details_toggle(column, id, card))
+                })
                 .child(div().flex_grow_1())
                 .child(answers(column, id, card)),
         )
@@ -98,7 +103,7 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
                 .child(Icon::new(IconName::Eye).small().flex_none())
                 .child(div().flex_1().min_w_0().child(held))
         }))
-        .when(card.details_open, |card_| {
+        .when(card.details_open && !card.input.is_empty(), |card_| {
             card_.child(
                 div()
                     .id(SharedString::from(format!("permission-input-{}", card.request)))
@@ -136,7 +141,11 @@ fn heading(card: &ApprovalCard, cx: &App) -> Div {
                 .child(
                     v_flex()
                         .min_w_0()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(card.title.clone()))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(card.title.clone()),
+                        )
                         .children(card.subtitle.clone().map(|subtitle| {
                             div()
                                 .text_small()
@@ -145,28 +154,32 @@ fn heading(card: &ApprovalCard, cx: &App) -> Div {
                         })),
                 ),
         )
-        .children(card.position.map(|(at, of)| {
-            frame::figure(format!("{at} of {of}"), cx)
-        }))
+        .children(
+            card.position
+                .map(|(at, of)| frame::figure(format!("{at} of {of}"), cx)),
+        )
 }
 
 /// "Details", which shows the call's raw input under the card, or hides it.
 fn details_toggle(column: &Column, id: &Id, card: &ApprovalCard) -> AnyElement {
     let toggle = column.actions.toggle.clone();
     let id = id.clone();
-    Button::new(SharedString::from(format!("permission-details-{}", card.request)))
-        .dense()
-        .ghost()
-        .icon(if card.details_open {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        })
-        .label(words::DETAILS)
-        .when_some(toggle, |button, toggle| {
-            button.on_click(move |_, window, cx| toggle(&id, window, cx))
-        })
-        .into_any_element()
+    Button::new(SharedString::from(format!(
+        "permission-details-{}",
+        card.request
+    )))
+    .dense()
+    .ghost()
+    .icon(if card.details_open {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    })
+    .label(words::DETAILS)
+    .when_some(toggle, |button, toggle| {
+        button.on_click(move |_, window, cx| toggle(&id, window, cx))
+    })
+    .into_any_element()
 }
 
 /// The answers, which wrap together, still on the right, when a line of
@@ -178,7 +191,11 @@ fn answers(column: &Column, id: &Id, card: &ApprovalCard) -> Div {
         .justify_end()
         .max_w_full()
         .gap_2()
-        .children(card.choices.iter().map(|choice| answer(column, id, &card.request, choice)))
+        .children(
+            card.choices
+                .iter()
+                .map(|choice| answer(column, id, &card.request, choice)),
+        )
 }
 
 /// One answer's button, named `<choice>-<request>`.

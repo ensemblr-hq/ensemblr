@@ -10,8 +10,8 @@ use std::rc::Rc;
 
 use concierge_core::Harness;
 use ensemblr_ui::timeline::{
-    Actions, Answer, Approval, ApprovalCard, Choice, ChoiceStyle, Column, Entry, Failure, Id,
-    Line, Notice, Preset, Prompt, ToolKind, Why, WhyTone, WorkLine, Working,
+    Actions, Answer, Approval, ApprovalCard, Choice, ChoiceStyle, Column, Entry, Failure, Id, Line,
+    Notice, Preset, Prompt, ToolKind, Why, WhyTone, WorkLine, Working,
 };
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -122,9 +122,12 @@ impl QuickPanel {
                 }),
             )
         });
-        let permission = answer
-            .needs_permission
-            .then(|| line(PERMISSION, Entry::Approval(Approval::Pending(permission(agent)))));
+        let permission = answer.needs_permission.then(|| {
+            line(
+                PERMISSION,
+                Entry::Approval(Approval::Pending(permission(agent))),
+            )
+        });
         let problem = state.error(cx).map(|error| {
             line(
                 PROBLEM,
@@ -163,7 +166,9 @@ impl QuickPanel {
         let slot = cx.entity().downgrade();
         let actions = Actions {
             toggle: Some(Rc::new(move |_, _: &mut Window, cx: &mut App| toggle(cx))),
-            answer: Some(Rc::new(move |_, _, _: &mut Window, cx: &mut App| answer(cx))),
+            answer: Some(Rc::new(move |_, _, _: &mut Window, cx: &mut App| {
+                answer(cx)
+            })),
             copy: Some(Rc::new(move |_, _: &mut Window, cx: &mut App| {
                 let _gone = copy.update(cx, QuickPanel::copy_answer);
             })),

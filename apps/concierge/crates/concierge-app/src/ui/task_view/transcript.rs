@@ -5,7 +5,7 @@
 use gpui::base::TextSelection;
 use gpui::{
     ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window, div,
+    StyleRefinement, Styled as _, Window, div, px,
 };
 use gpui_component::input::SelectAll;
 use gpui_component::message_scroller::MessageScroller;
@@ -13,8 +13,8 @@ use gpui_component::message_scroller::MessageScroller;
 use crate::model::timeline::Item;
 use crate::state::diagnostics::COPIED_FOR;
 use crate::ui::markdown;
-use crate::ui::task_view::history::render_row;
 use crate::ui::task_view::TaskView;
+use crate::ui::task_view::history::render_row;
 
 /// The key context of the history.
 const TRANSCRIPT: &str = "Transcript";
@@ -103,6 +103,10 @@ impl TaskView {
                 MessageScroller::new("timeline", self.rows.clone(), move |index, _, cx| {
                     render_row(&view, index, cx)
                 })
+                // The rows' room comes from the shared timeline's spacing
+                // (`ensemblr_ui::timeline::spacing`), not the scroller's own
+                // 32 px between rows.
+                .with_row_style(StyleRefinement::default().pb(px(0.)))
                 .size_full(),
             )
     }

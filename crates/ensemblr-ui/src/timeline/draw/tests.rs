@@ -32,6 +32,7 @@ fn line(key: &str, entry: Entry) -> Line {
 }
 
 /// One line of every kind, in a state that draws the most.
+#[expect(clippy::too_many_lines, reason = "one line of every kind, spelled out")]
 fn every_kind() -> Vec<Line> {
     let mut read = ToolCall::new(ToolKind::Read, "Read");
     read.target = Some("march.pdf".into());
@@ -53,7 +54,11 @@ fn every_kind() -> Vec<Line> {
         line(
             "p",
             Entry::Prompt(Prompt {
-                text: (0..20).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n").into(),
+                text: (0..20)
+                    .map(|n| format!("line {n}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    .into(),
                 state: PromptState::Refused {
                     reason: "Not sent: the daemon is gone".into(),
                     recoveries: vec![Recovery {
@@ -176,8 +181,17 @@ fn every_entry_kind_draws_under_either_preset(cx: &mut TestAppContext) {
             Root::new(view, window, cx)
         });
         cx.run_until_parked();
-        for selector in ["user-message-p", "not-sent-p", "work-w", "tool-r", "subagent-s"] {
-            assert!(cx.debug_bounds(selector).is_some(), "{selector} under {preset:?}");
+        for selector in [
+            "user-message-p",
+            "not-sent-p",
+            "work-w",
+            "tool-r",
+            "subagent-s",
+        ] {
+            assert!(
+                cx.debug_bounds(selector).is_some(),
+                "{selector} under {preset:?}"
+            );
         }
         assert!(cx.debug_bounds("copy-answer-a").is_some());
         assert!(cx.debug_bounds("notice-remedy-n").is_some());
@@ -228,7 +242,14 @@ impl Render for Tile {
             marker: None,
         };
         let (column, picture, size) = (self.column.clone(), self.picture.clone(), self.size);
-        super::tiles::picture_tile(&column, &Id::new("t", 0), (0, &tile), Some(&picture), size, cx)
+        super::tiles::picture_tile(
+            &column,
+            &Id::new("t", 0),
+            (0, &tile),
+            Some(&picture),
+            size,
+            cx,
+        )
     }
 }
 

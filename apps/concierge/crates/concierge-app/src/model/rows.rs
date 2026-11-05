@@ -22,10 +22,10 @@ use concierge_client::Author;
 use concierge_core::OutputChange;
 
 use crate::model::subagents::{self, SubagentState, is_subagent_call};
-use crate::model::tool_words::under_way;
 use crate::model::timeline::{
     ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall, TurnEnd, is_subagent_tool,
 };
+use crate::model::tool_words::under_way;
 
 /// One row of the Task view's history.
 #[derive(Debug, Clone, PartialEq, Eq)]

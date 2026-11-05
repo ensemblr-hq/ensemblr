@@ -4,8 +4,8 @@
 //! input and the start of its output under it (`tool_detail`).
 
 use gpui::{
-    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, div,
 };
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -109,12 +109,12 @@ fn end(column: &Column, call: &ToolCall, cx: &App) -> Div {
                     .child(words::WAITING_FOR_YOU),
             ),
         // A failed call's duration shows with its mark, whatever the preset.
-        CallState::Failed { .. } => row
-            .children(frame::state_mark(&call.state, cx))
-            .children(
-                call.duration
-                    .map(|took| frame::figure(words::duration(took), cx)),
-            ),
-        state => row.children(frame::state_mark(state, cx)).children(duration),
+        CallState::Failed { .. } => row.children(frame::state_mark(&call.state, cx)).children(
+            call.duration
+                .map(|took| frame::figure(words::duration(took), cx)),
+        ),
+        state => row
+            .children(frame::state_mark(state, cx))
+            .children(duration),
     }
 }

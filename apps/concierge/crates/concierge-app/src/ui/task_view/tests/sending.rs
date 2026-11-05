@@ -219,10 +219,7 @@ fn the_continue_link_of_a_stopped_turn_sends_continue_and_then_goes(cx: &mut Tes
 /// The selector of the line under the first refused message, which is
 /// keyed by the item its copy would become: the one after the history's
 /// last.
-pub(super) fn not_sent(
-    model: &Entity<TaskModel>,
-    cx: &mut VisualTestContext,
-) -> &'static str {
+pub(super) fn not_sent(model: &Entity<TaskModel>, cx: &mut VisualTestContext) -> &'static str {
     let key = model.read_with(cx, |model, _| model.timeline().items().len());
     Box::leak(format!("not-sent-{key}").into_boxed_str())
 }

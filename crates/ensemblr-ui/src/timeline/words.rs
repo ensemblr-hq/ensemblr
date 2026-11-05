@@ -72,7 +72,10 @@ pub fn failed_calls(work: &WorkLine) -> Option<String> {
 /// A thinking block's line once it is done.
 #[must_use]
 pub fn thought_for(took: Option<Duration>) -> String {
-    took.map_or_else(|| "Thought".to_owned(), |took| format!("Thought for {}", duration(took)))
+    took.map_or_else(
+        || "Thought".to_owned(),
+        |took| format!("Thought for {}", duration(took)),
+    )
 }
 
 /// A sub-agent card's facts: "14 steps · 2m 11s".
@@ -184,8 +187,15 @@ pub fn plain_text(markdown: &str) -> String {
 /// Whether `line` is a table's rule or a thematic break.
 fn is_rule(line: &str) -> bool {
     let line = line.trim();
-    !line.is_empty() && line.chars().all(|c| matches!(c, '-' | '|' | ':' | ' ' | '*' | '_'))
-        && line.chars().filter(|c| matches!(c, '-' | '*' | '_')).count() >= 3
+    !line.is_empty()
+        && line
+            .chars()
+            .all(|c| matches!(c, '-' | '|' | ':' | ' ' | '*' | '_'))
+        && line
+            .chars()
+            .filter(|c| matches!(c, '-' | '*' | '_'))
+            .count()
+            >= 3
 }
 
 /// `line` without a heading's hashes or a quote's marker; a table row's
@@ -216,7 +226,9 @@ fn inline_plain(text: &str) -> String {
     while let Some(c) = chars.next() {
         match c {
             '*' | '`' | '[' => {}
-            '_' if out.is_empty() || out.ends_with(' ') || chars.peek().is_none_or(|n| *n == ' ') => {}
+            '_' if out.is_empty()
+                || out.ends_with(' ')
+                || chars.peek().is_none_or(|n| *n == ' ') => {}
             '!' if chars.peek() == Some(&'[') => {}
             ']' if chars.peek() == Some(&'(') => {
                 for skipped in chars.by_ref() {

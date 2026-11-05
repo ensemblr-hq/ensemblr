@@ -49,12 +49,17 @@ pub(super) fn detail(column: &Column, _id: &Id, call: &ToolCall, cx: &App) -> An
                 .text_color(marks::tone_color(Tone::Failed, cx))
                 .child(reason)
         }))
-        .children(input(&call.input, cx).map(|input| {
+        // An edit whose result is its diff shows the diff once.
+        .children(
+            input(&call.input, cx)
+                .filter(|_| !matches!(rich, Some(RichResult::Diff(_))))
+                .map(|input| {
             v_flex()
                 .gap_1()
                 .child(frame::label(input_label, cx))
                 .child(input)
-        }))
+                }),
+        )
         .children(output.map(|output| {
             v_flex()
                 .gap_1()

@@ -40,7 +40,9 @@ pub(super) fn answer(column: &Column, id: &Id, answer: &Answer, cx: &mut App) ->
         .gap_1()
         .child(body)
         .children(stopped)
-        .when(answer.last, |column_| column_.child(actions(column, id, answer)))
+        .when(answer.last, |column_| {
+            column_.child(actions(column, id, answer))
+        })
         .into_any_element()
 }
 
@@ -84,7 +86,8 @@ fn actions(column: &Column, id: &Id, answer: &Answer) -> AnyElement {
         .debug_selector(move || format!("copy-answer-{key}"))
         .gap_1()
         .when(!shown, |row| {
-            row.invisible().group_hover(ROW_GROUP, gpui::Styled::visible)
+            row.invisible()
+                .group_hover(ROW_GROUP, gpui::Styled::visible)
         })
         .children(copy)
         .children(plain)

@@ -56,7 +56,10 @@ pub(super) fn card(column: &Column, id: &Id, card: &SubAgent, cx: &App) -> AnyEl
                 .text_small()
                 .children(card.kind.clone()),
         )
-        .child(frame::figure(words::sub_agent_facts(card.steps, card.took), cx))
+        .child(frame::figure(
+            words::sub_agent_facts(card.steps, card.took),
+            cx,
+        ))
         .children(mark)
         .child(frame::chevron(card.open, cx));
     frame::toggles(line, column, id, cx).into_any_element()
@@ -64,7 +67,12 @@ pub(super) fn card(column: &Column, id: &Id, card: &SubAgent, cx: &App) -> AnyEl
 
 /// An opened card's end: its report as Markdown under how it ended, or a
 /// word on why there is nothing to show.
-pub(super) fn result(column: &Column, id: &Id, result: &SubAgentResult, cx: &mut App) -> AnyElement {
+pub(super) fn result(
+    column: &Column,
+    id: &Id,
+    result: &SubAgentResult,
+    cx: &mut App,
+) -> AnyElement {
     match result {
         SubAgentResult::Nothing(why) => div()
             .text_body()
@@ -74,7 +82,9 @@ pub(super) fn result(column: &Column, id: &Id, result: &SubAgentResult, cx: &mut
         SubAgentResult::Reported { markdown, state } => {
             let label = match state {
                 CallState::Refused => frame::label("Refused", cx),
-                CallState::Failed { .. } => frame::label("Failed", cx).text_color(cx.theme().danger),
+                CallState::Failed { .. } => {
+                    frame::label("Failed", cx).text_color(cx.theme().danger)
+                }
                 _ => frame::label("Result", cx),
             };
             let body = text::text(column, id, TextPart::Report, markdown, cx);

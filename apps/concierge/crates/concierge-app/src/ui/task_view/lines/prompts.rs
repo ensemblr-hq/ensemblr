@@ -40,7 +40,10 @@ pub(super) fn sent(
     cx: &mut App,
 ) -> Line {
     let shared = view.read(cx).model.read(cx).sharing().is_shared();
-    let expanded = id.key.parse().is_ok_and(|item| view.read(cx).expanded.contains(&item));
+    let expanded = id
+        .key
+        .parse()
+        .is_ok_and(|item| view.read(cx).expanded.contains(&item));
     let files = files(view, attachments, mentions, cx);
     Line::new(
         id,
@@ -108,7 +111,13 @@ fn recoveries(sending: bool, unmapped: bool, unmapped_note: String) -> Vec<Recov
         disabled,
     };
     [
-        Some(recovery(RETRY, "Retry", ChoiceStyle::Outline, None, sending)),
+        Some(recovery(
+            RETRY,
+            "Retry",
+            ChoiceStyle::Outline,
+            None,
+            sending,
+        )),
         unmapped.then(|| {
             recovery(
                 WITHOUT_UNMAPPED,

@@ -101,16 +101,28 @@ pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Word
         ),
         tool if is_subagent_tool(tool) => (
             ToolKind::SubAgent,
-            tense("Asking a helper", "Asked a helper"),
+            tense("Asking a helper:", "Asked a helper:"),
             field("description"),
             json,
         ),
         tool => match mcp(tool) {
             Some((server, name)) => {
                 let (verb, target) = mcp_words(&server, &name, &input, running);
-                (ToolKind::Mcp { server: server_name(&server).into() }, verb, target, json)
+                (
+                    ToolKind::Mcp {
+                        server: server_name(&server).into(),
+                    },
+                    verb,
+                    target,
+                    json,
+                )
             }
-            None => (ToolKind::Other, call.tool.clone(), Some(call.summary()), json),
+            None => (
+                ToolKind::Other,
+                call.tool.clone(),
+                Some(call.summary()),
+                json,
+            ),
         },
     };
     Words {
@@ -307,12 +319,18 @@ mod tests {
         let done = words(&read, false, &folders);
         assert_eq!(sentence(&done), "Read 2026/march.pdf");
         assert_eq!(done.full.as_deref(), Some("/home/u/Taxes/2026/march.pdf"));
-        assert_eq!(sentence(&words(&read, true, &folders)), "Reading 2026/march.pdf");
+        assert_eq!(
+            sentence(&words(&read, true, &folders)),
+            "Reading 2026/march.pdf"
+        );
     }
 
     #[test]
     fn a_file_outside_the_folders_is_named_by_its_file_name() {
-        let write = call("Write", r#"{"file_path": "/tmp/s/totals.csv", "content": "a,b"}"#);
+        let write = call(
+            "Write",
+            r#"{"file_path": "/tmp/s/totals.csv", "content": "a,b"}"#,
+        );
         let done = words(&write, false, &[]);
         assert_eq!(sentence(&done), "Created totals.csv");
         assert_eq!(done.file.as_deref(), Some(Path::new("/tmp/s/totals.csv")));
@@ -324,14 +342,25 @@ mod tests {
         let search = call("mcp__gmail__search_emails", r#"{"query": "invoices"}"#);
         let done = words(&search, false, &[]);
         assert_eq!(sentence(&done), "Searched Gmail for invoices");
-        assert_eq!(done.kind, ToolKind::Mcp { server: "Gmail".into() });
+        assert_eq!(
+            done.kind,
+            ToolKind::Mcp {
+                server: "Gmail".into()
+            }
+        );
         let issue = call("mcp__github__create_issue", r#"{"title": "x"}"#);
-        assert_eq!(sentence(&words(&issue, false, &[])), "Used GitHub: create issue");
+        assert_eq!(
+            sentence(&words(&issue, false, &[])),
+            "Used GitHub: create issue"
+        );
     }
 
     #[test]
     fn a_command_keeps_its_text_behind_details() {
-        let bash = call("Bash", r#"{"command": "ls -la", "description": "List the files"}"#);
+        let bash = call(
+            "Bash",
+            r#"{"command": "ls -la", "description": "List the files"}"#,
+        );
         let running = words(&bash, true, &[]);
         assert_eq!(sentence(&running), "Running a command");
         assert_eq!(running.input, CallInput::Command("ls -la".into()));
@@ -367,7 +396,10 @@ mod tests {
     #[test]
     fn web_calls_name_what_they_read_or_asked() {
         let fetch = call("WebFetch", r#"{"url": "https://example.com/rates/"}"#);
-        assert_eq!(sentence(&words(&fetch, false, &[])), "Read example.com/rates");
+        assert_eq!(
+            sentence(&words(&fetch, false, &[])),
+            "Read example.com/rates"
+        );
         let search = call("WebSearch", r#"{"query": "ECB rates"}"#);
         assert_eq!(
             sentence(&words(&search, false, &[])),
