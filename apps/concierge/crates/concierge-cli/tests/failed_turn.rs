@@ -21,13 +21,10 @@ async fn chat_says_a_failed_turn_once_and_fails() {
 
     let stderr = text(&output.stderr);
     assert!(!output.status.success(), "{output:?}");
-    assert_eq!(
-        stderr.matches("Claude exited with code 3: boom").count(),
-        1,
-        "{stderr:?}"
-    );
+    let failure = "Claude stopped. Send a message to start it again. (exit code 3: boom)";
+    assert_eq!(stderr.matches(failure).count(), 1, "{stderr:?}");
     assert!(
-        stderr.contains("(The turn failed: Claude exited with code 3: boom)"),
+        stderr.contains(&format!("(The turn failed: {failure})")),
         "{stderr:?}"
     );
     harness.stop().await;
