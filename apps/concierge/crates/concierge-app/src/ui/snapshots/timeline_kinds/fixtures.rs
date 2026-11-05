@@ -622,6 +622,10 @@ pub(super) fn working() -> Vec<Line> {
 /// An Ensemblr session through the shared module with Ensemblr's preset:
 /// technical lines with durations, an edit with its counts and diff, a
 /// test run, a checkpoint and a diff summary.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one session, spelled out line by line"
+)]
 pub(super) fn ensemblr() -> Vec<Line> {
     let timed = |mut call: ToolCall, ms: u64| {
         call.duration = Some(Duration::from_millis(ms));

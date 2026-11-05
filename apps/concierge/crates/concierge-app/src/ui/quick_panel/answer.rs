@@ -167,7 +167,7 @@ impl QuickPanel {
         let actions = Actions {
             toggle: Some(Rc::new(move |_, _: &mut Window, cx: &mut App| toggle(cx))),
             answer: Some(Rc::new(move |_, _, _: &mut Window, cx: &mut App| {
-                answer(cx)
+                answer(cx);
             })),
             copy: Some(Rc::new(move |_, _: &mut Window, cx: &mut App| {
                 let _gone = copy.update(cx, QuickPanel::copy_answer);

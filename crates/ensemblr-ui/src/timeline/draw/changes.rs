@@ -116,7 +116,7 @@ fn diff_summary(column: &Column, id: &Id, files: &[FileDiff], cx: &App) -> AnyEl
                     line.cursor_pointer()
                         .hover(move |style| style.bg(hover))
                         .on_click(move |_, window, cx| {
-                            act(&id, &path, FileAction::Open, window, cx)
+                            act(&id, &path, FileAction::Open, window, cx);
                         })
                         .reachable()
                         .into_any_element()

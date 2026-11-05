@@ -281,7 +281,7 @@ pub(super) fn cards(view: WeakEntity<TaskView>) -> Column {
                     view.model.update(cx, |model, cx| match choice.as_ref() {
                         DENY => model.answer(request, false, cx),
                         ALLOW_FOR_TASK => {
-                            model.answer_with(request, PermissionAnswer::AllowForTask, cx)
+                            model.answer_with(request, PermissionAnswer::AllowForTask, cx);
                         }
                         ALLOW => model.answer(request, true, cx),
                         _ => {}
