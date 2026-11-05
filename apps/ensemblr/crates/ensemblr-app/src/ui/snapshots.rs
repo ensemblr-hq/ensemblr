@@ -134,17 +134,24 @@ impl Render for Shown {
 /// same; then how many files changed since the last run.
 /// `ENSEMBLR_SCENES=settings-,palette-` renders only the scenes whose
 /// names start with one of its comma-separated prefixes.
+/// `ENSEMBLR_PACK=core` renders only the design council's core pack (1440x900
+/// on the Mac, light and dark), `ENSEMBLR_PACK=full` adds its full-pack shots
+/// (the minimum, 2560x1440 and 1440x900 on Linux, in dark).
 pub(crate) fn run() {
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
     let before = read_manifest(&dir);
     let only = std::env::var("ENSEMBLR_SCENES").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|p| name.starts_with(p));
+    let pack = std::env::var("ENSEMBLR_PACK").unwrap_or_default();
     let (mut taken, mut changed) = (0_usize, 0_usize);
     for scene in scenes().into_iter().filter(|scene| wanted(scene.name)) {
         for &(size_name, width, height) in scene.sizes {
             for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
                 for (chrome_name, chrome) in scene.chromes.each() {
+                    if !in_pack(&pack, size_name, mode_name, chrome_name) {
+                        continue;
+                    }
                     let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
                     let shot = Shot {
                         name: &name,
@@ -176,6 +183,33 @@ pub(crate) fn run() {
         "{taken} snapshots in {}; {changed} changed since the last run",
         dir.display()
     );
+}
+
+/// Whether a shot belongs to `pack`: everything when it is empty, else the
+/// design council's core or full pack.
+fn in_pack(pack: &str, size: &str, mode: &str, chrome: &str) -> bool {
+    let core = size == "1440x900" && chrome == "mac";
+    let full = mode == "dark"
+        && matches!(
+            (size, chrome),
+            ("min" | "2560x1440", "mac") | ("1440x900", "linux")
+        );
+    match pack {
+        "core" => core,
+        "full" => core || full,
+        _ => true,
+    }
+}
+
+#[test]
+fn the_full_pack_holds_the_core_pack_and_the_dark_extremes() {
+    assert!(in_pack("", "min", "light", "linux"));
+    assert!(in_pack("core", "1440x900", "light", "mac"));
+    assert!(!in_pack("core", "1440x900", "dark", "linux"));
+    assert!(in_pack("full", "1440x900", "dark", "linux"));
+    assert!(in_pack("full", "2560x1440", "dark", "mac"));
+    assert!(!in_pack("full", "2560x1440", "light", "mac"));
+    assert!(!in_pack("full", "1920x1080", "dark", "mac"));
 }
 
 #[test]
