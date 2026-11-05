@@ -13,6 +13,7 @@ use gpui_component::{ActiveTheme as _, Icon};
 
 use crate::model::approval::is_warning;
 use crate::ui::never_ask::confirm_never_ask;
+use ensemblr_ui::settings_parts::choices::brief_choice;
 
 use crate::model::grants::{
     HELD_BACK, access_change_note, access_items, access_row, approval_row, grant_change_note,
@@ -143,25 +144,41 @@ fn approval_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Pop
     let held_back = task.held_back(cx);
     let menu = ApprovalMode::ALL.into_iter().fold(menu, |menu, mode| {
         let model = model.clone();
+        // What each mode does in a word or two, on its own line, so the
+        // submenu keeps its height and opens beside its item.
         menu.item(
-            PopupMenuItem::new(mode.to_string())
-                .checked(mode == current)
-                .disabled(held_back && widens_approval(current, mode))
-                .on_click(move |_, window, cx| {
-                    let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
-                    if let Some(question) = asked {
-                        let model = model.clone();
-                        confirm_never_ask(question, window, cx, move |cx| {
-                            model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
-                        });
-                    }
-                }),
+            brief_choice(
+                SUBMENU_WIDTH,
+                mode.to_string(),
+                approval_brief(mode),
+                mode == current,
+                held_back && widens_approval(current, mode),
+            )
+            .on_click(move |_, window, cx| {
+                let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
+                if let Some(question) = asked {
+                    let model = model.clone();
+                    confirm_never_ask(question, window, cx, move |cx| {
+                        model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
+                    });
+                }
+            }),
         )
     });
     if held_back {
         menu.separator().item(PopupMenuItem::label(HELD_BACK))
     } else {
         menu
+    }
+}
+
+/// When `mode` stops to ask, in a few words; Settings and the Automation
+/// picker say it in full.
+const fn approval_brief(mode: ApprovalMode) -> &'static str {
+    match mode {
+        ApprovalMode::Ask => "asks before acting",
+        ApprovalMode::Auto => "asks before deleting",
+        ApprovalMode::NeverAsk => "asks only for Connectors",
     }
 }
 

@@ -251,9 +251,11 @@ fn details(
             .pl(px(INDENT))
             .pr_3()
             .pb_3()
+            // What it does and where its messages go, then what it can
+            // reach, set apart, then its tools.
             .children(reason)
-            .children(warning)
             .children(bridge)
+            .children(warning)
             .children(toggle)
             .children(tools)
             .into_any_element(),

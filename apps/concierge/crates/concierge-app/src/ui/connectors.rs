@@ -20,6 +20,7 @@ use gpui_component::button::{Button, ButtonGroup};
 use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
+    v_flex,
 };
 
 pub(crate) use self::list::{ConnectorList, Place};
@@ -163,11 +164,16 @@ pub(crate) fn setting_index(setting: ConnectorSetting) -> Option<usize> {
 }
 
 /// The line a Program on this computer, or the Ensemblr Connector, that
-/// isn't Off carries: `text` after a warning sign.
+/// isn't Off carries: `text` after a warning sign, on a faint warning
+/// tint, so what it can reach stands apart from the muted lines around it.
 pub(crate) fn warning_line(text: &'static str, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
         .gap_2()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .bg(cx.theme().warning.opacity(0.08))
         .text_small()
         // What a Connector can do to the user's files reads in the body's
         // ink, above the muted technical lines around it.
@@ -187,7 +193,27 @@ pub(crate) fn warning_line(text: &'static str, cx: &App) -> AnyElement {
 /// daemon doesn't know them yet, calmly, or what [`waiting`] says.
 pub(crate) fn not_shown(model: &gpui::Entity<ConnectorsModel>, cx: &App) -> AnyElement {
     if model.read(cx).is_unsupported() {
-        return alert(IconName::Info, cx.theme().muted_foreground, UNSUPPORTED, cx);
+        // The way to fix it next to what is wrong, as Diagnostics offers it.
+        let app = model.read(cx).app().clone();
+        return v_flex()
+            .items_start()
+            .gap_2()
+            .child(alert(
+                IconName::Info,
+                cx.theme().muted_foreground,
+                UNSUPPORTED,
+                cx,
+            ))
+            .child(
+                Button::new("connectors-restart-service")
+                    .outline()
+                    .label("Restart service")
+                    .tooltip("Restarts Concierge's background service, after any running Task")
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, |app, cx| app.restart_daemon(false, cx));
+                    }),
+            )
+            .into_any_element();
     }
     waiting(model, &WAITING, cx)
 }

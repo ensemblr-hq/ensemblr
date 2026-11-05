@@ -44,7 +44,7 @@ pub(crate) const SIGN_IN: &str = "Sign in to it with `/mcp` in Claude Code.";
 pub(crate) const CODEX_SIGN_IN: &str = "Sign in to Codex with `codex login`.";
 
 /// What a daemon that doesn't know Connectors yet comes to.
-pub(crate) const UNSUPPORTED: &str = "Restart the service to see your Connectors here.";
+pub(crate) const UNSUPPORTED: &str = "Concierge's background service is older than this app. Restart it to see your Connectors here.";
 
 /// The row for every Connector a scope doesn't name.
 pub(crate) const OTHERS: &str = "Other Connectors";

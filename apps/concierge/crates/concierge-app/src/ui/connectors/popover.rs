@@ -69,37 +69,40 @@ pub(crate) fn connectors_popover(
                 v_flex()
                     .w(px(PANEL_WIDTH))
                     .gap_3()
+                    // The title and Defaults on one line, the note wrapping
+                    // under both, so nothing runs past the panel's edge.
                     .child(
-                        h_flex()
-                            .justify_between()
-                            .gap_3()
+                        v_flex()
+                            .gap_1()
                             .child(
-                                v_flex()
-                                    .gap_1()
+                                h_flex()
+                                    .justify_between()
+                                    .gap_3()
                                     .child(
                                         div()
+                                            .min_w_0()
                                             .text_body()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(cx.theme().foreground)
                                             .child("Connectors for this Task"),
                                     )
-                                    .child(note(task_note(harness), cx)),
+                                    .child(
+                                        Button::new("task-connectors-defaults")
+                                            .dense()
+                                            .ghost()
+                                            .label("Defaults…")
+                                            .tooltip("Open Settings' Connectors section")
+                                            .on_click(move |_, _, cx| {
+                                                app.update(cx, |app, cx| {
+                                                    app.show_settings_section(
+                                                        SettingsSection::Connectors,
+                                                        cx,
+                                                    );
+                                                });
+                                            }),
+                                    ),
                             )
-                            .child(
-                                Button::new("task-connectors-defaults")
-                                    .dense()
-                                    .ghost()
-                                    .label("Defaults…")
-                                    .tooltip("Open Settings' Connectors section")
-                                    .on_click(move |_, _, cx| {
-                                        app.update(cx, |app, cx| {
-                                            app.show_settings_section(
-                                                SettingsSection::Connectors,
-                                                cx,
-                                            );
-                                        });
-                                    }),
-                            ),
+                            .child(note(task_note(harness), cx)),
                     )
                     .child(scrolling_list(
                         "task-connectors-list",
