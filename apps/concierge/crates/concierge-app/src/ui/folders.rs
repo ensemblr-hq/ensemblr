@@ -58,7 +58,7 @@ pub(crate) fn attach_button(
     let model = model.clone();
     let button = Button::new("attach-folder")
         .ghost()
-        .icon(Lucide::FolderPlus)
+        .icon(IconName::Plus)
         .when(labelled, |button| button.label("Add Folder"))
         .tooltip(if held_back {
             HELD_BACK
@@ -92,7 +92,7 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
     let opener = app.clone();
     let button = Button::new("open-scratch")
         .ghost()
-        .icon(IconName::FolderOpen)
+        .icon(Lucide::ExternalLink)
         .label("Open")
         .tooltip(OPEN_SCRATCH)
         .on_click(move |_, window, cx| {
@@ -160,7 +160,7 @@ pub(crate) fn places_menu(
 pub(crate) fn place_icon(place: &TaskPlace, cx: &App) -> Icon {
     match place {
         TaskPlace::Scratch => Icon::new(IconName::FolderOpen),
-        TaskPlace::ProjectDirectory => Icon::new(IconName::Folder).text_color(brand(cx)),
+        TaskPlace::ProjectDirectory => Icon::new(Lucide::Box).text_color(brand(cx)),
         TaskPlace::Folder(_) => Icon::new(IconName::Folder),
     }
 }

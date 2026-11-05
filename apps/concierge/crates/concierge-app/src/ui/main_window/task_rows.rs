@@ -499,7 +499,7 @@ fn project_menu(menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
         let app = target.app.clone();
         menu = menu.item(
             PopupMenuItem::new(name.clone())
-                .icon(IconName::Folder)
+                .icon(Lucide::Box)
                 .checked(target.project == Some(project))
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| app.move_task(task, Some(project), cx));

@@ -542,7 +542,7 @@ fn name_box(input: &Entity<InputState>, cx: &App) -> gpui::Div {
     div().py_1().child(
         Input::new(input)
             .dense()
-            .prefix(Icon::new(IconName::Folder).small().text_color(brand(cx))),
+            .prefix(Icon::new(Lucide::Box).small().text_color(brand(cx))),
     )
 }
 
@@ -584,7 +584,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
     let view = target.view.clone();
     let screen = target.app.clone();
     let open = PopupMenuItem::new("Open Project")
-        .icon(IconName::FolderOpen)
+        .icon(Lucide::Box)
         .on_click(move |_, _, cx| {
             screen.update(cx, |app, cx| app.select_project(project, cx));
         });
@@ -768,7 +768,7 @@ fn start_menu(
     )
     .item(
         PopupMenuItem::new("New Project")
-            .icon(IconName::Folder)
+            .icon(Lucide::Box)
             .on_click(move |_, window, cx| {
                 // The window is gone only when it closed.
                 let _gone = naming.update(cx, |this, cx| this.start_naming(window, cx));

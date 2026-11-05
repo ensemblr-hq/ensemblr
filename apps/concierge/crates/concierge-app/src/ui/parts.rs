@@ -133,7 +133,7 @@ const fn file_glyph(kind: FileKind) -> Lucide {
 pub(crate) fn trigger_icon(kind: TriggerKind) -> Icon {
     match kind {
         TriggerKind::Schedule => Icon::new(IconName::Calendar),
-        TriggerKind::WatchedFolder => Icon::new(IconName::FolderOpen),
+        TriggerKind::WatchedFolder => Icon::new(Lucide::FolderSync),
         TriggerKind::LocalWebhook => Icon::new(Lucide::Webhook),
         TriggerKind::LoginOrWake => Icon::new(Lucide::Sunrise),
         TriggerKind::TerminalCommand => Icon::new(IconName::SquareTerminal),

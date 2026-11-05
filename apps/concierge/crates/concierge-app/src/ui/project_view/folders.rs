@@ -220,7 +220,7 @@ impl ProjectView {
         let button = Button::new("attach-project-folder")
             .dense()
             .outline()
-            .icon(IconName::FolderOpen)
+            .icon(IconName::Plus)
             .label("Attach Folder")
             .dropdown_caret(true)
             .tooltip(if held_back {

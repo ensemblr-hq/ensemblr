@@ -550,7 +550,7 @@ fn project_menu(menu: PopupMenu, target: &AutomationTarget, held_back: bool) -> 
         let app = target.app.clone();
         menu = menu.item(
             PopupMenuItem::new(name.clone())
-                .icon(IconName::Folder)
+                .icon(Lucide::Box)
                 .checked(target.project == Some(project))
                 .disabled(held_back)
                 .on_click(move |_, _, cx| {

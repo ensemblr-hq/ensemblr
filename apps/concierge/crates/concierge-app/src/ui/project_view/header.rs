@@ -92,7 +92,7 @@ impl ProjectView {
             .pl(px(FIELD_INSET))
             .text_body()
             .text_color(cx.theme().muted_foreground)
-            .child(Icon::new(IconName::Folder).small())
+            .child(Icon::new(Lucide::Box).small())
             .child(summary(folders, tasks, automations))
     }
 

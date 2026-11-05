@@ -2,6 +2,7 @@
 //! Folders, each read and write or read only, the Access level and Approval mode with a line on what the
 //! chosen one does, and a switch for each Grant.
 
+use gpui::assets::IconName as Lucide;
 use std::path::Path;
 
 use concierge_client::ProjectInfo;
@@ -168,7 +169,7 @@ impl AutomationView {
         Button::new("automation-project")
             .dense()
             .outline()
-            .icon(IconName::Folder)
+            .icon(Lucide::Box)
             .max_w_full()
             .label(label)
             .dropdown_caret(true)
@@ -203,7 +204,7 @@ impl AutomationView {
         let button = Button::new("add-folder")
             .dense()
             .outline()
-            .icon(IconName::FolderOpen)
+            .icon(IconName::Plus)
             .label("Add Folder")
             .dropdown_caret(true);
         attach_menu_button(button, !editable, move |mode, _, cx| {
