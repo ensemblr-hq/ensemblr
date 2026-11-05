@@ -117,7 +117,7 @@ impl TaskView {
                     .debug_selector(|| "task-controls".to_owned())
                     // A wide pane gives the Folders way first; a narrow one
                     // lets the buttons scroll too.
-                    .when(!self.fold.compact, Styled::flex_shrink_0)
+                    .when(!self.fold.tight, Styled::flex_shrink_0)
                     .min_w_0()
                     .h_full()
                     .overflow_x_scroll()
@@ -152,7 +152,7 @@ impl TaskView {
                                     self.model.read(cx).is_changing_access(),
                                     // A window too narrow for the Outputs is
                                     // too narrow for the picker's words.
-                                    self.fold.compact,
+                                    self.fold.tight,
                                     cx,
                                 )
                             }))
@@ -212,7 +212,7 @@ impl TaskView {
             info,
             &self.invite,
             self.collaborators_open && !dialog_up,
-            !self.fold.compact,
+            !self.fold.tight,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_collaborators_open(open, cx));
@@ -230,7 +230,7 @@ impl TaskView {
         publish_button(
             &self.model,
             self.publish_open && !dialog_up,
-            !self.fold.compact,
+            !self.fold.tight,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_publish_open(open, cx));

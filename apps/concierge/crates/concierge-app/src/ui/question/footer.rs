@@ -211,20 +211,15 @@ fn hint(key: String, what: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The two keys the footer shows where the user is: how to choose, and
-/// where Enter goes.
+/// The one key the footer shows where the user is: where Enter goes,
+/// beside the button it presses. The arrows, numbers and the rest are in
+/// the keyboard button's legend.
 fn hints(form: &QuestionForm) -> Vec<Hint> {
     let hint = |key: &str, what: &str| (key.to_owned(), what.to_owned());
-    let Some((_, question, _)) = form.current() else {
-        return vec![hint("←", "back"), hint("Enter", "send")];
-    };
-    let numbers = format!("↑↓ 1-{}", (question.options.len() + 1).min(9));
-    let choose = if question.multi_select {
-        "toggle"
-    } else {
-        "choose"
-    };
-    vec![(numbers, choose.to_owned()), hint("Enter", enter(form))]
+    if form.current().is_none() {
+        return vec![hint("Enter", "send")];
+    }
+    vec![hint("Enter", enter(form))]
 }
 
 /// What Enter does on the open Question.

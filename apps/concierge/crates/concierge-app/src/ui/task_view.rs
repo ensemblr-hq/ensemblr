@@ -85,10 +85,15 @@ const ROW_GAP: f32 = 12.;
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
 
-/// The history's column a header needs for its words: two Folder chips,
-/// Open, Add Folder, the Access level, the Connectors, Invite, Publish and
-/// Outputs. Narrower, it folds to its compact form.
-const HEADER_ROOM: f32 = 1024.;
+/// The history's column the Task header needs to show its Folders as chips
+/// beside every action: below it, a 1280 px window included, they fold
+/// into one Folders button, so the header reads as a few groups, not one
+/// band of equal controls.
+const HEADER_ROOM: f32 = 1200.;
+
+/// The column the header needs for its words: below it the Access level
+/// shortens and Invite and Publish keep only their glyphs.
+const TIGHT_ROOM: f32 = 800.;
 
 /// The least room the header leaves its title and status before its
 /// buttons start to scroll.
@@ -129,8 +134,12 @@ struct OutputsFold {
     /// Whether the user opened the folded panel anyway.
     opened: bool,
     /// Whether the history's column, beside an open Outputs panel or not,
-    /// is too narrow for the header's words: it folds to its compact form.
+    /// is too narrow for the Folder chips: they fold into one Folders
+    /// button with Open and Add Folder.
     compact: bool,
+    /// Whether it is too narrow for the header's words as well: the Access
+    /// level shortens and Invite and Publish keep only their glyphs.
+    tight: bool,
 }
 
 /// The open Task.
@@ -653,6 +662,7 @@ impl Render for TaskView {
         };
         let column = f32::from(window.viewport_size().width) - sidebar - panel;
         self.fold.compact = folded || column < HEADER_ROOM;
+        self.fold.tight = folded || column < TIGHT_ROOM;
         let toggle = (!self.outputs.is_empty()).then_some(Outputs {
             count: self.outputs.outputs.len(),
             hidden: outputs_hidden,

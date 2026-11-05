@@ -53,10 +53,11 @@ impl MainWindow {
         // itself can stay quiet.
         // What a folded group holds, so folding keeps the overview.
         let held = group.projects.len() + group.standalone.len() + group.automations.len();
+        // Tight inside an Account, the larger break between Accounts.
         v_flex()
             .gap_1()
-            .pt_1()
-            .mt_1()
+            .pt_2()
+            .mt_2()
             .border_t_1()
             .border_color(cx.theme().sidebar_border)
             .child(
