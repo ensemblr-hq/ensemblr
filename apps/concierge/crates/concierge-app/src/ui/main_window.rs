@@ -130,6 +130,10 @@ pub(crate) struct MainWindow {
     /// The platform title band a snapshot asks to draw. Real windows read
     /// theirs from the window itself.
     snapshot_chrome: Option<Chrome>,
+    /// Whether the search takes the keyboard after the next frame: the
+    /// search shortcut left Settings, and the Task it went back to claims
+    /// the keyboard as it draws.
+    claim_search: bool,
     task: Option<Entity<TaskView>>,
     /// The Project whose screen is open in the window.
     project: Option<Entity<ProjectView>>,
@@ -246,6 +250,7 @@ impl MainWindow {
             automation: None,
             settings: None,
             search,
+            claim_search: false,
             results: Search::Idle,
             searching: None,
             naming: None,
@@ -716,10 +721,19 @@ impl MainWindow {
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         // The views drawn after this one read whether the sidebar folded.
+        if std::mem::take(&mut self.claim_search) {
+            cx.defer_in(window, |this, window, cx| {
+                this.search
+                    .update(cx, |search, cx| search.focus(window, cx));
+            });
+        }
         let width = f32::from(window.viewport_size().width);
         self.app.update(cx, |app, _| app.fit_window(width));
         let app = self.app.read(cx);
-        let sidebar_hidden = !app.sidebar_shown();
+        // Settings has its own navigation and a way back: the Task sidebar
+        // steps aside, so there is one navigation column, not two.
+        let in_settings = matches!(app.selection(), Some(Selection::Settings(_)));
+        let sidebar_hidden = !app.sidebar_shown() || in_settings;
         let setup = app.setup();
         // The frame paints the chrome behind the title bar and the sidebar;
         // the open Task or Automation sits on an opaque panel inset from it.
