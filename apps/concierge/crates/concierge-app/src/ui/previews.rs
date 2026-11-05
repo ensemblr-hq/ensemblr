@@ -7,7 +7,9 @@
 //! A picture's tile has a fixed size, read or not. A text file's card folds
 //! its first lines away until the user opens them, and once open keeps room
 //! for them until they're read; the Task view measures a turn's Outputs
-//! again whenever a preview arrives or the user opens or folds a card.
+//! again whenever a preview arrives or the user opens or folds a card. An
+//! opened Markdown file reads as a document: its start formatted, across
+//! the row, with a quiet switch to its source.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,9 +22,10 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
     MouseButton, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, div, img, px,
+    Styled as _, StyledImage as _, div, img, px, rems,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::text::{TextView, TextViewStyle};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
@@ -32,6 +35,7 @@ use crate::state::app::AppState;
 use crate::state::previews::{Content, Preview, Previews};
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element, with_menu};
 use crate::ui::keyboard::{Reach as _, Reachable};
+use crate::ui::markdown;
 use crate::ui::parts::{file_icon, file_name, no_text_selection};
 
 /// The space between tiles and cards.
@@ -49,6 +53,9 @@ const CAPTION_HEIGHT: f32 = 30.;
 /// A file card's width, two to a row of the history.
 const CARD_WIDTH: f32 = 352.;
 
+/// An opened Markdown file's card: the whole row, to read as a document.
+const DOCUMENT_WIDTH: f32 = CARD_WIDTH * 2. + GAP;
+
 /// The height of one line of a text file's first lines.
 const SNIPPET_LINE: f32 = 16.;
 
@@ -58,8 +65,26 @@ const THUMBNAIL_SIDE: f32 = 112.;
 /// How opaque a missing file's tile or card is.
 const GONE_OPACITY: f32 = 0.6;
 
-/// Opens or folds the first lines of the text file at the path it's given.
-pub(crate) type ToggleLines = Rc<dyn Fn(&Path, &mut App)>;
+/// What a press on a text file's card switches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Toggle {
+    /// Opens its first lines, or folds them again.
+    Lines,
+    /// Shows an opened Markdown file's source, or formatted again.
+    Source,
+}
+
+/// Switches the card of the text file at the path it's given.
+pub(crate) type ToggleLines = Rc<dyn Fn(&Path, Toggle, &mut App)>;
+
+/// What a text file's card opens to.
+#[derive(Clone, Copy)]
+enum Opened<'a> {
+    /// Its first lines, as written.
+    Lines(&'a [String]),
+    /// The start of a Markdown file, and whether the file goes on past it.
+    Markdown(&'a SharedString, bool),
+}
 
 /// The Outputs of one turn: a heading that tallies them, the pictures as
 /// tiles, and every other file as a card.
@@ -242,15 +267,22 @@ fn file_card(
     // A text file has first lines to open before it's read, and loses them
     // when it turns out to be missing or not text after all. A file found
     // gone has none to open, whatever its last preview showed.
-    let lines: Option<&[String]> = match preview.map(|preview| &preview.content) {
+    let opened: Option<Opened<'_>> = match preview.map(|preview| &preview.content) {
         _ if file.gone || machine.is_some() => None,
-        Some(Content::Text(lines)) => Some(lines),
+        Some(Content::Text(lines)) => Some(Opened::Lines(lines)),
+        Some(Content::Markdown { text, more }) => Some(Opened::Markdown(text, *more)),
         Some(_) => None,
-        None => (PreviewKind::of(&file.path) == PreviewKind::Text).then_some(&[]),
+        None => (PreviewKind::of(&file.path) == PreviewKind::Text).then_some(Opened::Lines(&[])),
     };
-    let toggle = lines.map(|_| lines_toggle(id.clone(), file, toggle_lines));
+    let document = file.open && matches!(opened, Some(Opened::Markdown(..)));
+    let source = document.then(|| source_toggle(id.clone(), file, toggle_lines));
+    let toggle = opened.map(|_| lines_toggle(id.clone(), file, toggle_lines));
+    let body = opened.filter(|_| file.open).map(|opened| match opened {
+        Opened::Lines(lines) => first_lines(lines, cx).into_any_element(),
+        Opened::Markdown(text, more) => document_lines(&id, (text, more), file.source, cx),
+    });
     output_clickable(v_flex().id(id).reachable(), file, machine, cx)
-        .w(px(CARD_WIDTH))
+        .w(px(if document { DOCUMENT_WIDTH } else { CARD_WIDTH }))
         .max_w_full()
         .rounded_lg()
         .border_1()
@@ -296,11 +328,10 @@ fn file_card(
                                 }),
                         ),
                 )
+                .children(source)
                 .children(toggle),
         )
-        .when_some(lines.filter(|_| file.open), |card, lines| {
-            card.child(first_lines(lines, cx))
-        })
+        .children(body)
 }
 
 /// The button on a text file's card that opens its first lines, or folds
@@ -314,19 +345,110 @@ fn lines_toggle(card: ElementId, file: &OutputFile, toggle_lines: &ToggleLines) 
     };
     let path = file.path.clone();
     let toggle_lines = Rc::clone(toggle_lines);
+    own_press(
+        (card.clone(), "lines"),
+        Button::new((card, "lines-button"))
+            .ghost()
+            .dense()
+            .icon(icon)
+            .tooltip(tooltip)
+            .on_click(move |_, _, cx| toggle_lines(&path, Toggle::Lines, cx)),
+    )
+}
+
+/// The quiet switch on an opened Markdown file's card between the file
+/// formatted and its source.
+fn source_toggle(card: ElementId, file: &OutputFile, toggle_lines: &ToggleLines) -> AnyElement {
+    let (label, tooltip) = if file.source {
+        ("Formatted", "Show it formatted")
+    } else {
+        ("Source", "Show its source")
+    };
+    let path = file.path.clone();
+    let toggle_lines = Rc::clone(toggle_lines);
+    own_press(
+        (card.clone(), "source"),
+        Button::new((card, "source-button"))
+            .ghost()
+            .dense()
+            .label(label)
+            .tooltip(tooltip)
+            .on_click(move |_, _, cx| toggle_lines(&path, Toggle::Source, cx)),
+    )
+}
+
+/// `button` on a card, its press and click its own: they don't open the
+/// file.
+fn own_press(id: impl Into<ElementId>, button: Button) -> AnyElement {
     h_flex()
-        .id((card.clone(), "lines"))
+        .id(id.into())
         .flex_none()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(|_, _, cx| cx.stop_propagation())
-        .child(
-            Button::new((card, "lines-button"))
-                .ghost()
-                .dense()
-                .icon(icon)
-                .tooltip(tooltip)
-                .on_click(move |_, _, cx| toggle_lines(&path, cx)),
-        )
+        .child(button)
+        .into_any_element()
+}
+
+/// An opened Markdown file: its start formatted as Claude's text is, on
+/// the box's own surface, or its source, line by line, when the user asked
+/// for it. As tall as it is; a note says when the file goes on, and a
+/// click on the card opens all of it.
+fn document_lines(
+    card: &ElementId,
+    (text, more): (&SharedString, bool),
+    source: bool,
+    cx: &App,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let shown = if source {
+        div()
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_small()
+            .text_color(muted)
+            .children(text.lines().map(|line| {
+                div()
+                    .min_h(px(SNIPPET_LINE))
+                    .child(SharedString::from(line.to_owned()))
+            }))
+            .into_any_element()
+    } else {
+        div()
+            .debug_selector(|| "formatted-lines".to_owned())
+            .text_body()
+            .child(
+                TextView::markdown((card.clone(), "formatted"), text.clone())
+                    // Headings stay small: the card's name is above them.
+                    .style(
+                        TextViewStyle::default()
+                            .paragraph_gap(rems(0.5))
+                            .heading_font_size(|level, base| match level {
+                                1 | 2 => base + px(1.),
+                                _ => base,
+                            }),
+                    )
+                    // Tables on the box's own surface, not on one of their own.
+                    .markdown_extensions(markdown::pane_tables()),
+            )
+            .into_any_element()
+    };
+    v_flex()
+        .debug_selector(|| "first-lines".to_owned())
+        .mx_2()
+        .mb_2()
+        .px_3()
+        .py_2()
+        .gap_2()
+        .rounded_md()
+        .bg(cx.theme().background)
+        .child(shown)
+        .when(more, |lines| {
+            lines.child(
+                div()
+                    .text_small()
+                    .text_color(muted)
+                    .child("Showing the start. Open the file to read all of it."),
+            )
+        })
         .into_any_element()
 }
 
@@ -498,6 +620,7 @@ mod tests {
                 change: OutputChange::Created,
                 revision: 1,
                 open: false,
+                source: false,
                 gone: false,
             };
             picture_tile(

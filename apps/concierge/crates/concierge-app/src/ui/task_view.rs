@@ -144,9 +144,8 @@ pub(crate) struct TaskView {
     open_details: HashSet<String>,
     /// Whether the window folded the Outputs panel away.
     fold: OutputsFold,
-    /// The Outputs whose first lines the user opened, by their turn's first
-    /// item and their path.
-    open_lines: HashSet<(usize, PathBuf)>,
+    /// The Outputs whose lines the user opened, and how they show.
+    lines: OpenLines,
     /// The previews of the pictures and files the history shows.
     previews: Entity<Previews>,
     /// Which of the Task's Outputs and Work files are gone.
@@ -181,6 +180,15 @@ pub(crate) struct TaskView {
     /// Whether the header's Publish panel is open.
     publish_open: bool,
     _subscriptions: Vec<Subscription>,
+}
+
+/// The Outputs whose lines the user opened among a turn's, by the turn's
+/// first item and their path, and the opened Markdown ones they turned back
+/// to their source.
+#[derive(Default)]
+struct OpenLines {
+    open: HashSet<(usize, PathBuf)>,
+    source: HashSet<(usize, PathBuf)>,
 }
 
 impl TaskView {
@@ -275,7 +283,7 @@ impl TaskView {
             open_tools: HashSet::new(),
             open_details: HashSet::new(),
             fold: OutputsFold::default(),
-            open_lines: HashSet::new(),
+            lines: OpenLines::default(),
             previews,
             presence,
             outputs: OutputList::default(),
@@ -331,7 +339,7 @@ impl TaskView {
         // the turns the user opened may start elsewhere now.
         if rebuilt {
             self.open_turns.clear();
-            self.open_lines.clear();
+            self.lines = OpenLines::default();
             self.messages.clear();
             self.pointed.set(None);
             self.copied = None;
@@ -348,7 +356,8 @@ impl TaskView {
                 working,
                 open_turns: &self.open_turns,
                 open_tools: &self.open_tools,
-                open_lines: &self.open_lines,
+                open_lines: &self.lines.open,
+                source_lines: &self.lines.source,
                 gone: self.presence.read(cx).gone(),
             },
         );
@@ -476,9 +485,31 @@ impl TaskView {
     /// Opens a text file's first lines among the Outputs of the turn whose
     /// first item is `turn`, or folds them again.
     pub(crate) fn toggle_lines(&mut self, turn: usize, path: &Path, cx: &mut Context<'_, Self>) {
+        self.flip_lines(false, (turn, path), cx);
+    }
+
+    /// Shows an opened Markdown Output of the turn whose first item is
+    /// `turn` as its source, or formatted again.
+    pub(crate) fn toggle_source(&mut self, turn: usize, path: &Path, cx: &mut Context<'_, Self>) {
+        self.flip_lines(true, (turn, path), cx);
+    }
+
+    /// Flips whether an Output's lines are open, or shown as their source
+    /// when `source`, and lays the history out again.
+    fn flip_lines(
+        &mut self,
+        source: bool,
+        (turn, path): (usize, &Path),
+        cx: &mut Context<'_, Self>,
+    ) {
+        let set = if source {
+            &mut self.lines.source
+        } else {
+            &mut self.lines.open
+        };
         let key = (turn, path.to_path_buf());
-        if !self.open_lines.remove(&key) {
-            self.open_lines.insert(key);
+        if !set.remove(&key) {
+            set.insert(key);
         }
         self.lay_out_again(cx);
         cx.notify();

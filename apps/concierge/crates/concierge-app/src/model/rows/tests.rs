@@ -115,6 +115,7 @@ fn fold<'a>(
         open_turns,
         open_tools,
         open_lines: &NO_OPEN_LINES,
+        source_lines: &NO_OPEN_LINES,
         gone: &NOTHING_GONE,
     }
 }
@@ -352,6 +353,7 @@ fn a_turns_outputs_come_together_at_its_end_each_file_once() {
                     change: OutputChange::Created,
                     revision: 3,
                     open: false,
+                    source: false,
                     gone: false,
                 },
                 OutputFile {
@@ -359,6 +361,7 @@ fn a_turns_outputs_come_together_at_its_end_each_file_once() {
                     change: OutputChange::Changed,
                     revision: 1,
                     open: false,
+                    source: false,
                     gone: false,
                 },
             ],
@@ -373,6 +376,7 @@ fn a_turns_outputs_come_together_at_its_end_each_file_once() {
                 change: OutputChange::Changed,
                 revision: 3,
                 open: false,
+                source: false,
                 gone: false,
             }],
         }
@@ -593,6 +597,7 @@ fn a_turns_files_are_tallied_by_what_happened_to_them() {
         change,
         revision: 1,
         open: false,
+        source: false,
         gone: false,
     };
     assert_eq!(tally(&[file(OutputChange::Created)]), "1 file created");

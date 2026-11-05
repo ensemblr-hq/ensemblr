@@ -138,6 +138,9 @@ pub(crate) struct OutputFile {
     /// Whether the user opened its first lines. Only a text file has them,
     /// and they start folded.
     pub(crate) open: bool,
+    /// Whether the user turned its opened lines back to their source: a
+    /// Markdown file's open formatted until then.
+    pub(crate) source: bool,
     /// Whether the file is gone from where the Task left it, so it can't be
     /// opened.
     pub(crate) gone: bool,
@@ -233,6 +236,9 @@ pub(crate) struct Fold<'a> {
     /// The Outputs whose first lines the user opened, by their turn's first
     /// item and their path.
     pub(crate) open_lines: &'a HashSet<(usize, PathBuf)>,
+    /// The opened Markdown Outputs the user turned back to their source, by
+    /// their turn's first item and their path.
+    pub(crate) source_lines: &'a HashSet<(usize, PathBuf)>,
     /// The Outputs found to be gone from where the Task left them.
     pub(crate) gone: &'a HashSet<PathBuf>,
 }
@@ -750,6 +756,7 @@ fn outputs(
             },
             revision: revisions.get(path).copied().unwrap_or_default(),
             open: fold.open_lines.contains(&(start, path.to_path_buf())),
+            source: fold.source_lines.contains(&(start, path.to_path_buf())),
             gone: fold.gone.contains(path),
         })
         .collect()
