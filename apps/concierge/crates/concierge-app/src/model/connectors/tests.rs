@@ -5,9 +5,9 @@ use concierge_client::{
 use concierge_core::{ConnectorKind, ConnectorSetting, Harness};
 
 use super::{
-    CODEX_SIGN_IN, ConnectorRow, PROGRAM_WARNING, all_said, allowed_count, change_subject,
-    count_label, followed, is_unsupported, origin, own, task_note, title, tool_hints, unsaid,
-    warning, warns, with_change,
+    CODEX_SIGN_IN, COULDNT_CONNECT, ConnectorRow, PROGRAM_WARNING, all_said, allowed_count,
+    change_subject, count_label, followed, is_unsupported, origin, own, task_note, title,
+    tool_hints, unsaid, warning, warns, with_change,
 };
 use crate::model::connectors::ensemblr::WARNING as ENSEMBLR_WARNING;
 use crate::model::diagnostics::status::Tone;
@@ -137,7 +137,8 @@ fn a_row_says_how_the_connector_did_the_last_time_claude_loaded_it() {
     assert_eq!(row.status.tone, Tone::Warning);
     assert_eq!(
         row.status.reason.as_deref(),
-        Some("Couldn't connect to it. (answered 502)")
+        Some(COULDNT_CONNECT),
+        "the row leads with what happens next; the raw error is its tooltip"
     );
     // It never connected, so it offered no tools to count.
     assert_eq!(row.tools, None);

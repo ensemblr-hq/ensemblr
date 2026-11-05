@@ -50,10 +50,10 @@ impl AutomationView {
             })
             .child(
                 div().flex_1().min_h_0().max_w(px(PROMPT_WIDTH)).child(
+                    // Source, as the Skill editor shows it: the code font
+                    // and Markdown's own marks, never half rendered.
                     Editor::new(&self.prompt)
                         .h_full()
-                        .font_family(theme.font_family.clone())
-                        .text_reading()
                         .disabled(!editable)
                         .when(error.is_some(), |editor| editor.border_color(danger)),
                 ),

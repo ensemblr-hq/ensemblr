@@ -131,6 +131,11 @@ pub(crate) fn origin(name: &str) -> Option<String> {
     }
 }
 
+/// What a Connector that didn't start says under its name. What it
+/// answered, raw, is the line's tooltip.
+pub(crate) const COULDNT_CONNECT: &str =
+    "Couldn't connect. Concierge tries again with the next Task.";
+
 /// Whether it worked the last time a `claude` loaded it, as a dot's tone,
 /// a word and the reason.
 pub(crate) fn status(info: &ConnectorInfo) -> Status {
@@ -151,7 +156,7 @@ pub(crate) fn status(info: &ConnectorInfo) -> Status {
             info.error
                 .as_deref()
                 .filter(|error| !error.trim().is_empty())
-                .map(|error| format!("Couldn't connect to it. ({})", error.trim())),
+                .map(|_| COULDNT_CONNECT.to_owned()),
         ),
         ConnectorStatus::Starting => (Tone::Muted, "Starting", None),
         ConnectorStatus::Disabled => (

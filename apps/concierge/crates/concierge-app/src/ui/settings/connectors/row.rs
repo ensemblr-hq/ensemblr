@@ -15,10 +15,11 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::parts::{code, note, note_with_code};
-use super::ensemblr::{bridge_task, marked_warning, off_line};
+use super::ensemblr::{bridge_summary, bridge_task, marked_warning, off_line};
 use crate::model::connectors::ensemblr::state_status;
 use crate::model::connectors::{ConnectorRow, SETTINGS, tool_hints, warning};
 use crate::model::diagnostics::status::Tone;
@@ -200,7 +201,22 @@ fn details(
             Tone::Danger => cx.theme().danger,
             Tone::Good | Tone::Muted => cx.theme().muted_foreground,
         };
-        note_with_code(reason, cx).text_color(color)
+        // What it answered, raw, for whoever needs the detail.
+        let raw = info
+            .error
+            .as_deref()
+            .map(str::trim)
+            .filter(|error| !error.is_empty())
+            .map(|error| SharedString::from(error.to_owned()));
+        note_with_code(reason, cx)
+            .text_color(color)
+            .id(SharedString::from(format!(
+                "connector-reason-{}",
+                info.name
+            )))
+            .when_some(raw, |line, raw| {
+                line.tooltip(move |window, cx| Tooltip::new(raw.clone()).build(window, cx))
+            })
     });
     let warning = match warning(info, info.default) {
         Some(text) if bridge.is_some() => Some(marked_warning(text, cx)),
@@ -208,7 +224,15 @@ fn details(
         None if bridge.is_some() && info.default == ConnectorSetting::Off => Some(off_line(cx)),
         None => None,
     };
-    let bridge = bridge.map(|bridge| bridge_task(bridge, state, cx));
+    // Folded, the row says where messages go in one line; open, it offers
+    // the picker.
+    let bridge = bridge.map(|bridge| {
+        if expanded {
+            bridge_task(bridge, state, cx)
+        } else {
+            bridge_summary(bridge, state, cx)
+        }
+    });
     let toggle = (!info.tools.is_empty() || expanded).then(|| tools_toggle(info, expanded, state));
     let tools = expanded.then(|| tools(row, info, cx));
     if reason.is_none() && warning.is_none() && bridge.is_none() && toggle.is_none() {

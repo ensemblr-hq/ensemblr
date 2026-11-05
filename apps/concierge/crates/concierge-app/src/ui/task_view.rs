@@ -46,7 +46,7 @@ use crate::ui::collaborators::INVITE_PLACEHOLDER;
 use crate::ui::composer::Composer;
 use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::main_window::SIDEBAR_WIDTH;
-use crate::ui::outputs::{Outputs, outputs_fit};
+use crate::ui::outputs::{OUTPUTS_WIDTH, Outputs, outputs_fit};
 use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
@@ -85,6 +85,11 @@ const ROW_GAP: f32 = 12.;
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
 
+/// The history's column a header needs for its words: two Folder chips,
+/// Open, Add Folder, the Access level, the Connectors, Invite, Publish and
+/// Outputs. Narrower, it folds to its compact form.
+const HEADER_ROOM: f32 = 960.;
+
 /// The least room the header leaves its title and status before its
 /// buttons start to scroll.
 const TITLE_ROOM: f32 = 120.;
@@ -110,6 +115,10 @@ struct LaidOut {
 
 /// The Outputs panel in a window too narrow for it.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact of the last frame's width, read apart"
+)]
 struct OutputsFold {
     /// Whether the window was too narrow for the panel when last drawn, so
     /// it folded away.
@@ -119,6 +128,9 @@ struct OutputsFold {
     single: bool,
     /// Whether the user opened the folded panel anyway.
     opened: bool,
+    /// Whether the history's column, beside an open Outputs panel or not,
+    /// is too narrow for the header's words: it folds to its compact form.
+    compact: bool,
 }
 
 /// The open Task.
@@ -642,6 +654,13 @@ impl Render for TaskView {
         };
         self.fold.folded = folded;
         self.fold.single = single;
+        let panel = if self.outputs.is_empty() || outputs_hidden {
+            0.
+        } else {
+            OUTPUTS_WIDTH
+        };
+        let column = f32::from(window.viewport_size().width) - sidebar - panel;
+        self.fold.compact = folded || column < HEADER_ROOM;
         let toggle = (!self.outputs.is_empty()).then_some(Outputs {
             count: self.outputs.outputs.len(),
             hidden: outputs_hidden,

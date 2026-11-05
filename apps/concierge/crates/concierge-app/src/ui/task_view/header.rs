@@ -107,7 +107,7 @@ impl TaskView {
                     .debug_selector(|| "task-controls".to_owned())
                     // A wide pane gives the Folders way first; a narrow one
                     // lets the buttons scroll too.
-                    .when(!self.fold.folded, Styled::flex_shrink_0)
+                    .when(!self.fold.compact, Styled::flex_shrink_0)
                     .min_w_0()
                     .h_full()
                     .overflow_x_scroll()
@@ -121,13 +121,13 @@ impl TaskView {
                             // A narrow header folds Open and Add Folder into
                             // one menu, so the Folders and the Access level
                             // keep their room.
-                            .when(!self.fold.folded, |row| {
+                            .when(!self.fold.compact, |row| {
                                 row.children(
                                     info.map(|info| places_button(&self.model, info, cx)),
                                 )
                                 .child(attach_button(&self.model, true, cx))
                             })
-                            .when(self.fold.folded, |row| {
+                            .when(self.fold.compact, |row| {
                                 row.children(
                                     info.map(|info| folders_overflow(&self.model, info, cx)),
                                 )
@@ -142,7 +142,7 @@ impl TaskView {
                                     self.model.read(cx).is_changing_access(),
                                     // A window too narrow for the Outputs is
                                     // too narrow for the picker's words.
-                                    self.fold.folded,
+                                    self.fold.compact,
                                     cx,
                                 )
                             }))
@@ -163,7 +163,7 @@ impl TaskView {
                                     outputs_toggle(
                                         cx.entity().downgrade(),
                                         outputs,
-                                        !self.fold.folded,
+                                        !self.fold.compact,
                                     )
                                 }),
                             ),
@@ -204,7 +204,7 @@ impl TaskView {
             info,
             &self.invite,
             self.collaborators_open && !dialog_up,
-            !self.fold.folded,
+            !self.fold.compact,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_collaborators_open(open, cx));
@@ -222,7 +222,7 @@ impl TaskView {
         publish_button(
             &self.model,
             self.publish_open && !dialog_up,
-            !self.fold.folded,
+            !self.fold.compact,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_publish_open(open, cx));

@@ -31,7 +31,7 @@ use crate::ui::parts::{OUTPUTS_GLYPH, file_icon, file_name, heading, no_text_sel
 use crate::ui::task_view::{HEADER_HEIGHT, TaskView};
 
 /// The Outputs panel's width.
-const OUTPUTS_WIDTH: f32 = 232.;
+pub(crate) const OUTPUTS_WIDTH: f32 = 232.;
 
 /// The least width the Task's history keeps beside the Outputs panel.
 const HISTORY_ROOM: f32 = 560.;

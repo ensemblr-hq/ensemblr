@@ -63,9 +63,9 @@ const AROUND: &str = "Before the table.\n\n\
 | Name | Tone |\n| --- | --- |\n| Servan | Warm |\n| Heinzel | Playful |\n\n\
 After the table.";
 
-/// How far a table's box sits below where the table starts: the strip
-/// "Copy table" sits in, a dense button and the gap under it.
-const STRIP: f32 = 32.;
+/// How far a table's box sits below where the table starts: nothing, as
+/// "Copy table" floats above it.
+const STRIP: f32 = 0.;
 
 /// The middle of a table's first row, from the top of its box.
 const FIRST_ROW: f32 = 12. + STRIP;

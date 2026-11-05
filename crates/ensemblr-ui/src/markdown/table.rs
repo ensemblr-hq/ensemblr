@@ -28,7 +28,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::{ScrollableMask, Scrollbar, ScrollbarMode};
 use gpui_component::text::{MarkdownExtensions, MarkdownNode, TextView};
-use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName};
 
 use self::measure::{Measured, measure};
 use crate::model::table::{
@@ -85,6 +85,9 @@ struct TableState {
     armed: bool,
     /// Whether "Copy table" just copied it, until the pointer leaves.
     copied: bool,
+    /// Whether the pointer is on "Copy table", which floats outside the
+    /// table, so it stays while the pointer moves onto it.
+    over_copy: bool,
 }
 
 impl TableState {
@@ -122,6 +125,7 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
         scroll: ScrollHandle::default(),
         armed: false,
         copied: false,
+        over_copy: false,
     });
     let needs = needs(&state, table, window, cx);
     // The first frame doesn't know the box's width yet: the columns take what
@@ -131,9 +135,9 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
         .width
         .unwrap_or_else(|| needs.iter().map(|column| column.cell).sum());
     let layout = column_widths(&needs, width, WORD_FLOOR_MAX);
-    let (scroll, copied) = {
+    let (scroll, copied, over_copy) = {
         let state = state.read(cx);
-        (state.scroll.clone(), state.copied)
+        (state.scroll.clone(), state.copied, state.over_copy)
     };
     if !layout.scrolls && scroll.offset() != Point::default() {
         // A table that fits again shows its first column.
@@ -142,13 +146,14 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
     let rows = rows(table, &layout, state.read(cx).armed, cx);
     let frame = frame(&state, &layout, rows, &scroll, key, surface, cx);
     let leaving = state.clone();
-    // "Copy table" sits in a strip of its own above the box, never over a
-    // heading the rows show.
-    v_flex()
+    // "Copy table" floats above the box's top right while the pointer is
+    // over the table: over no cell, and taking no room between the table and
+    // the paragraph before it.
+    div()
         .id(("table", key))
         .group(GROUP)
+        .relative()
         .w_full()
-        .gap_1()
         .on_hover(move |hovered, _, cx| {
             if !hovered {
                 leaving.update(cx, |state, cx| {
@@ -159,12 +164,13 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
                 });
             }
         })
-        .child(
-            h_flex()
-                .justify_end()
-                .child(copy_table(&state, table, copied, key)),
-        )
         .child(frame)
+        .child(copy_table(
+            &state,
+            table,
+            (copied, copied || over_copy),
+            key,
+        ))
         .into_any_element()
 }
 
@@ -356,19 +362,33 @@ fn rows(table: &Table, layout: &ColumnWidths, armed: bool, cx: &App) -> Vec<AnyE
         .collect()
 }
 
-/// "Copy table", above the table's box at its right while the pointer is
-/// over the table: copies the table as Markdown, built from its cells, so
-/// that a table in a quote or a list copies without them.
+/// "Copy table", floating just above the table's box at its right while the
+/// pointer is over the table: copies the table as Markdown, built from its
+/// cells, so that a table in a quote or a list copies without them.
 fn copy_table(
     state: &Entity<TableState>,
     table: &Table,
-    copied: bool,
+    (copied, shown): (bool, bool),
     key: usize,
 ) -> impl IntoElement {
     let markdown = table.markdown.clone();
     let state = state.clone();
+    let hovered = state.clone();
     div()
-        .when(!copied, |corner| {
+        .id(("copy-table-corner", key))
+        .absolute()
+        .bottom(gpui::relative(1.))
+        .right_0()
+        .on_hover(move |over, _, cx| {
+            let over = *over;
+            hovered.update(cx, |state, cx| {
+                if state.over_copy != over {
+                    state.over_copy = over;
+                    cx.notify();
+                }
+            });
+        })
+        .when(!shown, |corner| {
             corner.invisible().group_hover(GROUP, gpui::Styled::visible)
         })
         .child(
