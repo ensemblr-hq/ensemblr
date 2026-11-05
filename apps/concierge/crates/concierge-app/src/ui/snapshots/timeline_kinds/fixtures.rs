@@ -384,7 +384,7 @@ pub(super) fn approvals() -> Vec<Line> {
         subtitle: Some("Claude wants to run a command".into()),
         position: Some((1, 2)),
         why: Some(Why {
-            sentence: "It deletes files for good: they don't go to the Trash.".into(),
+            sentence: "This permanently deletes files.".into(),
             tone: WhyTone::Warning,
         }),
         trigger: Some("rm drafts/march-*.pdf".into()),
@@ -394,11 +394,14 @@ pub(super) fn approvals() -> Vec<Line> {
         details_open: true,
         choices: vec![
             choice("deny", "Deny", ChoiceStyle::Outline),
-            choice(
-                "allow-for-task",
-                "Allow for the rest of this Task",
-                ChoiceStyle::Outline,
-            ),
+            Choice {
+                tooltip: Some("Allows every later \"rm\" in this Task without asking.".into()),
+                ..choice(
+                    "allow-for-task",
+                    "Allow every \"rm\" in this Task",
+                    ChoiceStyle::Outline,
+                )
+            },
             choice("allow", "Allow once", ChoiceStyle::Primary),
         ],
     };
@@ -408,7 +411,7 @@ pub(super) fn approvals() -> Vec<Line> {
             Entry::Approval(Approval::Resolved {
                 outcome,
                 word: word.to_owned().into(),
-                sentence: "It deletes files for good.".into(),
+                sentence: "This permanently deletes files.".into(),
                 trigger: Some("rm drafts/march-*.pdf".into()),
                 lasting: lasting.map(|lasting| lasting.to_owned().into()),
             }),

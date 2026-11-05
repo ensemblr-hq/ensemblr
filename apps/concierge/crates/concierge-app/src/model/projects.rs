@@ -13,7 +13,7 @@ use crate::model::tasks::TaskList;
 
 /// What the question before deleting a Project says goes with it.
 pub(crate) const DELETION_NOTE: &str =
-    "Its Instructions are deleted. Its Tasks stay, among the Tasks outside any Project.";
+    "The Project's Instructions will be deleted. Its Tasks will remain outside any Project.";
 
 /// The question before deleting the Project called `name`.
 pub(crate) fn deletion_question(name: &str) -> String {

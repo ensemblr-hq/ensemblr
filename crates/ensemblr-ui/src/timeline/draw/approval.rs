@@ -154,7 +154,7 @@ fn heading(card: &ApprovalCard, cx: &App) -> Div {
                 .min_w_0()
                 .gap_2()
                 .child(
-                    Icon::new(frame::kind_icon(&card.kind))
+                    frame::kind_icon(&card.kind)
                         .medium()
                         .text_color(cx.theme().muted_foreground),
                 )
