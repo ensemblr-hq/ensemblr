@@ -472,7 +472,10 @@ impl Composer {
             .children(voice)
             .child(self.buttons(cx))
     }
+}
 
+// The row of controls under the box, apart from the box's own behaviour.
+impl Composer {
     /// Attach, the Harness, the Account and the model, why some choices wait while
     /// Claude uses the computer, the context window meter, the microphone,
     /// Stop and Send.
