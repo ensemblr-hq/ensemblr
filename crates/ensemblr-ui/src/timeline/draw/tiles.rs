@@ -45,10 +45,13 @@ const DOCUMENT_WIDTH: f32 = CARD_WIDTH * 2. + GAP;
 const SNIPPET_LINE: f32 = 16.;
 
 /// How many first lines a text file's card shows.
-pub const SNIPPET_LINES: usize = 8;
+pub const SNIPPET_LINES: usize = 6;
 
 /// A picture a prompt carries, as a square thumbnail.
 const THUMBNAIL_SIDE: f32 = 112.;
+
+/// The widest a chip's name gets before it is cut.
+const CHIP_NAME: f32 = 220.;
 
 /// How opaque a faded tile is.
 const FADED: f32 = 0.6;
@@ -92,22 +95,30 @@ pub(super) fn chip(id: &str, file: &Attachment, cx: &App) -> AnyElement {
         .reachable()
         .cursor_pointer()
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .h(px(22.))
+        .h(px(crate::parts::DENSE_CONTROL))
         .max_w_full()
-        .gap_1()
+        .gap_2()
         .px_2()
         .rounded_full()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.4))
+        .bg(cx.theme().secondary)
+        .hover(|style| style.bg(cx.theme().secondary_hover))
         .text_small()
+        .text_color(cx.theme().secondary_foreground)
         .child(
             Icon::new(file.icon)
                 .xsmall()
                 .flex_none()
                 .text_color(cx.theme().muted_foreground),
         )
-        .child(div().min_w_0().truncate().child(file_name(&file.path)))
+        .child(
+            div()
+                .max_w(px(CHIP_NAME))
+                .min_w_0()
+                .truncate()
+                .child(file_name(&file.path)),
+        )
         .into_any_element()
 }
 
@@ -172,7 +183,7 @@ pub(super) fn picture_tile(
                     .child(file.detail.clone()),
             ),
     );
-    wrap(column, file, element.into_any_element(), cx)
+    wrap(column, id, file, element.into_any_element(), cx)
 }
 
 /// One other file a turn made: its icon, name and detail, and for a text
@@ -249,7 +260,7 @@ pub(super) fn file_card(
                 .children(toggle),
         )
         .children(body);
-    wrap(column, file, element.into_any_element(), cx)
+    wrap(column, id, file, element.into_any_element(), cx)
 }
 
 /// `element`, a tile: a click opens its file when it can be opened, and the
@@ -278,14 +289,14 @@ fn openable(element: Reachable, column: &Column, id: &Id, file: &FileTile, cx: &
 }
 
 /// `element` with what the app adds to a tile, such as its menu.
-fn wrap(column: &Column, file: &FileTile, element: AnyElement, cx: &mut App) -> AnyElement {
+fn wrap(column: &Column, id: &Id, file: &FileTile, element: AnyElement, cx: &mut App) -> AnyElement {
     let place = if file.openable {
         FilePlace::Tile
     } else {
         FilePlace::ClosedTile
     };
     match &column.actions.wrap_file {
-        Some(wrap) => wrap(&file.path, place, element, cx),
+        Some(wrap) => wrap(id, &file.path, place, element, cx),
         None => element,
     }
 }

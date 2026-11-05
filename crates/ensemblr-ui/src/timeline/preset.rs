@@ -21,6 +21,8 @@ pub struct Preset {
     pub durations: Durations,
     /// How a sub-agent's card starts.
     pub sub_agents: SubAgents,
+    /// Where a prompt on its way says so.
+    pub sending: Sending,
 }
 
 impl Preset {
@@ -38,6 +40,7 @@ impl Preset {
             changes: ChangesShown::Files,
             durations: Durations::Hover,
             sub_agents: SubAgents::Folded,
+            sending: Sending::WorkingRow,
         }
     }
 
@@ -55,6 +58,7 @@ impl Preset {
             changes: ChangesShown::Diff,
             durations: Durations::Always,
             sub_agents: SubAgents::OpenWhileRunning,
+            sending: Sending::Under,
         }
     }
 }
@@ -121,4 +125,15 @@ pub enum SubAgents {
     Folded,
     /// Its steps open while it runs.
     OpenWhileRunning,
+}
+
+/// Where a prompt on its way says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sending {
+    /// "Sending…" under the prompt.
+    Under,
+    /// The working row, which already says it: the prompt keeps the height
+    /// its recorded copy will have, so nothing moves when the copy takes its
+    /// place.
+    WorkingRow,
 }

@@ -207,3 +207,59 @@ fn a_click_on_a_line_hands_its_id_to_the_app(cx: &mut TestAppContext) {
     cx.simulate_click(work.center(), Modifiers::default());
     assert_eq!(*toggled.borrow(), [Id::new(SharedString::from("w"), 7)]);
 }
+
+/// One picture's tile, at `size`.
+struct Tile {
+    column: Column,
+    picture: Picture,
+    size: (f32, f32),
+}
+
+impl Render for Tile {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let tile = FileTile {
+            path: "/s/picture.png".into(),
+            name: "picture.png".into(),
+            detail: "Created".into(),
+            kind: TileKind::Picture(Some(self.picture.clone())),
+            openable: true,
+            faded: false,
+            tooltip: "/s/picture.png".into(),
+            marker: None,
+        };
+        let (column, picture, size) = (self.column.clone(), self.picture.clone(), self.size);
+        super::tiles::picture_tile(&column, &Id::new("t", 0), (0, &tile), Some(&picture), size, cx)
+    }
+}
+
+#[gpui::test]
+fn a_picture_of_any_shape_fills_its_tile_and_no_more(cx: &mut TestAppContext) {
+    use gpui::RenderImage;
+    use image::{Frame, RgbaImage};
+
+    cx.update(gpui_component::init);
+    for size in [crate::timeline::TILE, crate::timeline::LONE_TILE] {
+        for (width, height) in [(100, 400), (300, 300), (400, 100)] {
+            let thumbnail = RgbaImage::new(width, height);
+            let picture = std::sync::Arc::new(RenderImage::new(vec![Frame::new(thumbnail)]));
+            let column = Column::new(Preset::concierge(), Actions::default());
+            let (_, cx) = cx.add_window_view(|_, _| Tile {
+                column,
+                picture,
+                size,
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                let _drawn = window.draw(cx);
+            });
+
+            let space = cx.debug_bounds("picture-box");
+            assert!(space.is_some());
+            assert_eq!(
+                cx.debug_bounds("picture"),
+                space,
+                "a {width} × {height} picture in a {size:?} tile"
+            );
+        }
+    }
+}

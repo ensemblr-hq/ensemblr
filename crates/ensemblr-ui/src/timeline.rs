@@ -26,7 +26,7 @@ pub use self::draw::{
 pub use self::draw::work_breath as breath;
 pub use self::model::*;
 pub use self::preset::{
-    ChangesShown, Durations, InputShown, Preset, RichResults, SubAgents, Target, ToolLine,
+    ChangesShown, Durations, InputShown, Preset, RichResults, Sending, SubAgents, Target, ToolLine,
 };
 pub use self::settle::settle;
 

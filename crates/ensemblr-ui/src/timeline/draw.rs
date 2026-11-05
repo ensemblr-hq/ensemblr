@@ -18,7 +18,10 @@ mod work;
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Div, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui::{
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    div, px,
+};
 use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::actions::Actions;
@@ -72,6 +75,7 @@ impl Column {
         let gap = gap_above(before, line);
         let content = self.entry(line, cx);
         h_flex()
+            .group(ROW_GROUP)
             .w_full()
             .justify_center()
             .px(px(GUTTER))

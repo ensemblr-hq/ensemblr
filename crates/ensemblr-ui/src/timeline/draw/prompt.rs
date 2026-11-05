@@ -18,6 +18,7 @@ use super::{Column, READING_WIDTH, frame, notes, text, tiles};
 use crate::parts::Dense as _;
 use crate::timeline::actions::{FilePlace, TextPart};
 use crate::timeline::model::{Attachment, Id, PROMPT_LINES, Prompt, PromptState, Stored};
+use crate::timeline::preset::Sending;
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
 
@@ -38,7 +39,7 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
         .enumerate()
         .map(|(n, file)| {
             let element = tiles::thumbnail(format!("sent-picture-{key}-{n}"), file, cx);
-            wrap(column, file, element, cx)
+            wrap(column, id, file, element, cx)
         })
         .collect();
     let chips = chips(column, id, &files, cx);
@@ -210,7 +211,7 @@ fn chips(column: &Column, id: &Id, files: &[&Attachment], cx: &mut App) -> Vec<A
                 format!("sent-{}-{}", id.key, sent - 1)
             };
             let chip = tiles::chip(&selector, file, cx);
-            let chip = wrap(column, file, chip, cx);
+            let chip = wrap(column, id, file, chip, cx);
             div()
                 .flex_none()
                 .max_w_full()
@@ -222,9 +223,9 @@ fn chips(column: &Column, id: &Id, files: &[&Attachment], cx: &mut App) -> Vec<A
 }
 
 /// `element`, a prompt's file, with what the app adds to it.
-fn wrap(column: &Column, file: &Attachment, element: AnyElement, cx: &mut App) -> AnyElement {
+fn wrap(column: &Column, id: &Id, file: &Attachment, element: AnyElement, cx: &mut App) -> AnyElement {
     match &column.actions.wrap_file {
-        Some(wrap) => wrap(&file.path, FilePlace::Attachment, element, cx),
+        Some(wrap) => wrap(id, &file.path, FilePlace::Attachment, element, cx),
         None => element,
     }
 }
@@ -246,6 +247,9 @@ fn state_under(
     };
     match &prompt.state {
         PromptState::Sent => content.into_any_element(),
+        PromptState::Sending if column.preset.sending == Sending::WorkingRow => {
+            content.into_any_element()
+        }
         PromptState::Sending => v_flex()
             .items_end()
             .gap_1()

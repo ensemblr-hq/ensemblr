@@ -48,7 +48,6 @@ fn files(column: &Column, id: &Id, tally: &SharedString, files: &[FileTile], cx:
         })
         .collect();
     no_text_selection(v_flex().id(frame::element_id("outputs", id)))
-        .debug_selector(|| "outputs".to_owned())
         .gap(px(GAP))
         .pt_1()
         .child(

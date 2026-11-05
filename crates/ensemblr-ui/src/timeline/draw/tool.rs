@@ -33,7 +33,7 @@ pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> A
     }
     let line = frame::toggles(line, column, id, cx).into_any_element();
     let line = match (&call.file, &column.actions.wrap_file) {
-        (Some(path), Some(wrap)) => wrap(path, FilePlace::Call, line, cx),
+        (Some(path), Some(wrap)) => wrap(id, path, FilePlace::Call, line, cx),
         _ => line,
     };
     if !call.open {

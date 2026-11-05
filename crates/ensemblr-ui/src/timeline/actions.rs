@@ -23,12 +23,11 @@ pub type OnFile = Rc<dyn Fn(&Id, &Path, FileAction, &mut Window, &mut App)>;
 /// selection that spans messages.
 pub type DrawText = Rc<dyn Fn(&Id, TextPart, &SharedString, &mut App) -> AnyElement>;
 
-/// Draws what the app puts in a slot, or wraps a file's element with what
-/// the app adds to it, such as its menu.
+/// Draws what the app puts in a slot.
 pub type DrawSlot = Rc<dyn Fn(&Id, &mut App) -> AnyElement>;
 
 /// Wraps an element that shows a file.
-pub type WrapFile = Rc<dyn Fn(&Path, FilePlace, AnyElement, &mut App) -> AnyElement>;
+pub type WrapFile = Rc<dyn Fn(&Id, &Path, FilePlace, AnyElement, &mut App) -> AnyElement>;
 
 /// What a press on a file asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
