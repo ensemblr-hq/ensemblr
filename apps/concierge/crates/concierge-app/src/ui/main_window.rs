@@ -600,7 +600,7 @@ impl MainWindow {
                 .gap_3()
                 .children(pinned)
                 .child(self.projects_section(&groups, selected, &projects, None, cx))
-                .child(self.tasks_section(&sidebar.standalone, selected, &projects, None, cx))
+                .child(self.tasks_section(&sidebar.standalone, selected, &projects, None, true, cx))
                 .child(self.automations_section(None, &projects, cx));
         }
         let default = accounts.default_choice();

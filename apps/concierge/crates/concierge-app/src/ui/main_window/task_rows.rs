@@ -18,7 +18,7 @@ use gpui::{
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, v_flex};
 
 use super::confirm::confirm_delete_task;
 use super::projects::same_account;
@@ -226,6 +226,7 @@ impl MainWindow {
         selected: Option<TaskId>,
         projects: &MenuProjects,
         account: Option<AccountChoice>,
+        headed: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let rows: Vec<AnyElement> = if standalone.is_empty() && account.is_none() {
@@ -251,7 +252,13 @@ impl MainWindow {
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 app.update(cx, |app, cx| app.drop_on_tasks(dragged.id, cx));
             })
-            .child(section("Tasks", None, rows, cx))
+            .map(|target| {
+                if headed {
+                    target.child(section("Tasks", None, rows, cx))
+                } else {
+                    target.child(v_flex().gap_1().children(rows))
+                }
+            })
             .into_any_element()
     }
 

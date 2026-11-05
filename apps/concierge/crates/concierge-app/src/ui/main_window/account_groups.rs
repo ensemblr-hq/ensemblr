@@ -60,6 +60,12 @@ impl MainWindow {
         // itself can stay quiet.
         // What a folded group holds, so folding keeps the overview.
         let held = group.projects.len() + group.standalone.len() + group.automations.len();
+        // A group of Tasks alone needs no "Tasks" heading under its own:
+        // the Account's heading says whose they are.
+        let only_tasks = group.projects.is_empty()
+            && group.automations.is_empty()
+            && !naming_here
+            && !new_automation;
         // Tight inside an Account; the list's own gap and the rule are the
         // break between Accounts, so a short window reaches the next one.
         v_flex()
@@ -108,6 +114,7 @@ impl MainWindow {
                     selected,
                     projects,
                     Some(account),
+                    !only_tasks,
                     cx,
                 ))
             })

@@ -6,13 +6,19 @@
 
 use concierge_client::TaskInfo;
 use ensemblr_ui::parts::SmallText as _;
-use gpui::{Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _};
+use gpui::{
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px,
+};
 use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::TaskView;
 use super::reach::reach_picker;
 use crate::ui::connectors::connectors_popover;
 use crate::ui::folders::{attach_button, folder_chips};
+
+/// How tall the hairline between the line's groups is: a control's
+/// text, not its whole height.
+const SEPARATOR_HEIGHT: f32 = 14.;
 
 impl TaskView {
     /// The line for the Task `info`: what it may do and the Connectors it
@@ -44,6 +50,15 @@ impl TaskView {
                         cx,
                     ))
                     .children(self.connectors_button(cx)),
+            )
+            // A hairline between what the Task may do and where it works,
+            // so the two groups read apart.
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(1.))
+                    .h(px(SEPARATOR_HEIGHT))
+                    .bg(cx.theme().border),
             )
             .child(
                 h_flex()

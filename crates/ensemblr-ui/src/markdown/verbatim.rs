@@ -213,6 +213,8 @@ fn copy_code(
                 } else {
                     IconName::Copy
                 })
+                // Copied says so in words beside its check.
+                .when(copied, |button| button.label("Copied"))
                 .tooltip(if copied { "Copied" } else { "Copy code" })
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
