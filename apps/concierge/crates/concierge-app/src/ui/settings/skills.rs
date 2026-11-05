@@ -13,8 +13,8 @@ use std::path::PathBuf;
 
 use ensemblr_ui::parts::Dense as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, Styled as _, Subscription, Window, div,
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::input::EditorState;
@@ -108,20 +108,17 @@ impl SkillsPane {
         v_flex()
             .gap_3()
             .child(
+                // Inset as a section's heading is, to the rows' words.
                 h_flex()
                     .items_start()
+                    .pl_4()
                     .gap_3()
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
                             .gap_1()
-                            .child(
-                                div()
-                                    .text_body()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(title),
-                            )
+                            .child(div().text_heading().child(title))
                             .child(note(line, cx)),
                     )
                     .children(action.map(|action| div().flex_none().child(action))),

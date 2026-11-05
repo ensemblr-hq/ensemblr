@@ -49,7 +49,7 @@ pub(super) fn open_publish_panel(mode: ThemeMode, signed_in: bool) -> Opened {
         });
     });
     opened.redraw();
-    opened.click(1120., 58.);
+    opened.click(670., 58.);
     opened
 }
 

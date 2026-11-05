@@ -301,7 +301,7 @@ impl ScriptsPane {
         if rows.is_empty() {
             rows.push(
                 h_flex()
-                    .px_3()
+                    .px_4()
                     .py_2p5()
                     .child(note(words::NO_RUN_SCRIPTS, cx))
                     .into_any_element(),

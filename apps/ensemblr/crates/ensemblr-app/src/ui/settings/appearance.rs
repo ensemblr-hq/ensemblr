@@ -199,7 +199,7 @@ impl AppearancePane {
         }
         Some(
             h_flex()
-                .px_3()
+                .px_4()
                 .py_2()
                 .gap_2()
                 .child(
@@ -241,7 +241,7 @@ fn swatches(cx: &App) -> AnyElement {
         .flex_wrap()
         .gap_x_4()
         .gap_y_2()
-        .px_3()
+        .px_4()
         .py_2p5()
         .child(
             div()

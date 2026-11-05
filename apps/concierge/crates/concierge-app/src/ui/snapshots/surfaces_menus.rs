@@ -114,12 +114,12 @@ fn sidebar_scene(scene: Scene, mode: ThemeMode) -> Opened {
 fn task_scene(scene: Scene, mode: ThemeMode) -> Opened {
     let mut opened = open_task(mode);
     match scene {
-        Scene::Reach => opened.click(900., 58.),
+        Scene::Reach => opened.click(500., 58.),
         Scene::ReachApproval => {
-            opened.click(900., 58.);
-            opened.hover(900., 121.);
+            opened.click(500., 58.);
+            opened.hover(500., 121.);
         }
-        Scene::AttachFolder => opened.click(760., 58.),
+        Scene::AttachFolder => opened.click(335., 58.),
         Scene::FolderChip => opened.click(385., 58.),
         Scene::Harness => opened.click(506., 774.),
         _ => opened.click(704., 774.),
@@ -157,7 +157,7 @@ fn open_new_automation(mode: ThemeMode) -> Opened {
 fn automation_scene(scene: Scene, mode: ThemeMode) -> Opened {
     if matches!(scene, Scene::AutomationAccount) {
         let mut opened = open_new_automation(mode);
-        opened.click(975., 443.);
+        opened.click(843., 442.);
         return opened;
     }
     let tall = matches!(scene, Scene::AutomationApproval);
