@@ -189,7 +189,7 @@ fn opened(
                     div().text_size(px(frame::READ)).line_height(px(20.)).child(
                         TextView::new(&state)
                             .selectable(true)
-                            .plugin(ensemblr_ui::markdown::Claude),
+                            .plugin(ensemblr_ui::markdown::Answer),
                     ),
                 )
                 .into_any_element()

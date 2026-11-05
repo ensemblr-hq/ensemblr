@@ -65,7 +65,7 @@ fn live_block(index: usize, block: &LiveView, cx: &App) -> AnyElement {
                 .line_height(px(20.));
             match &block.view {
                 Some(view) => text
-                    .child(TextView::new(view).plugin(ensemblr_ui::markdown::Claude))
+                    .child(TextView::new(view).plugin(ensemblr_ui::markdown::Answer))
                     .into_any_element(),
                 None => text.child(block.text.clone()).into_any_element(),
             }

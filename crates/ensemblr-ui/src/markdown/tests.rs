@@ -5,7 +5,7 @@ use gpui::{
 };
 use gpui_component::text::TextView;
 
-use super::Claude;
+use super::Answer as AnswerPlugin;
 
 /// Claude's text, a table in it, drawn wide enough for every cell.
 struct Answer(&'static str);
@@ -15,7 +15,7 @@ impl Render for Answer {
         div().size_full().child(
             TextView::markdown("answer", self.0)
                 .selectable(true)
-                .plugin(Claude),
+                .plugin(AnswerPlugin),
         )
     }
 }

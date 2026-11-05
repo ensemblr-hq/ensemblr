@@ -209,7 +209,7 @@ impl LinearView {
                 v_flex()
                     .gap_2()
                     .child(section_title(words::DESCRIPTION))
-                    .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Claude))
+                    .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Answer))
                     .when(description.contains("uploads.linear.app"), |body| {
                         let images = model.assets.values().map(|path| {
                             img(path.clone())

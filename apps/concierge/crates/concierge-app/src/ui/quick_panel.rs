@@ -481,7 +481,7 @@ impl QuickPanel {
                         .text_reading()
                         .child(
                             TextView::markdown("quick-answer-text", answer.text.clone())
-                                .plugin(markdown::Claude),
+                                .plugin(markdown::Answer),
                         ),
                 )
             })

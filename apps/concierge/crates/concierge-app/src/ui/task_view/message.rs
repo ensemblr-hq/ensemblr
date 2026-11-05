@@ -448,7 +448,7 @@ pub(super) fn command_output(
         .child(
             TextView::new(&state)
                 .selectable(true)
-                .plugin(markdown::Claude)
+                .plugin(markdown::Answer)
                 // A style of its own stops the text taking its colour from
                 // around it.
                 .text_color(cx.theme().muted_foreground),

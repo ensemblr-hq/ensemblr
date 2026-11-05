@@ -353,7 +353,7 @@ Its scroll handle is private, so nothing outside can draw one.
 So Claude's tables are drawn by Concierge (ADR 0061).
 `crates/ensemblr-ui/src/markdown/table.rs` registers a
 block parser and a block renderer through `MarkdownExtensions`, and every `TextView` of Claude's text takes them
-with `.plugin(markdown::Claude)`. The Question preview takes
+with `.plugin(markdown::Answer)`. The Question preview takes
 `markdown::pane_tables()` instead, which leaves the table on the pane's
 surface. The Task history's answers take `.plugin(markdown::History)`,
 whose tables may grow past the reading column (ADR 0130). Build each `MarkdownExtensions` once and clone it: every new set

@@ -7,7 +7,7 @@ use gpui::{
 use gpui_component::text::{TextView, TextViewStyle};
 
 use super::verbatim;
-use crate::markdown::Claude;
+use crate::markdown::Answer;
 
 #[test]
 fn a_message_is_fenced_as_it_was_typed() {
@@ -37,7 +37,7 @@ impl Render for Shown {
     fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
         let view = TextView::markdown("shown", self.markdown.clone()).selectable(true);
         let view = if self.claude {
-            view.plugin(Claude)
+            view.plugin(Answer)
         } else {
             view.style(TextViewStyle::default().code_block(StyleRefinement::default().p_0()))
         };

@@ -1,6 +1,6 @@
 //! A code block in the agent's answer with the pointer over it, which
 //! shows its "Copy code" in the header beside its language: the shared
-//! Markdown draws it (`ensemblr_ui::markdown::Claude`), as in Concierge.
+//! Markdown draws it (`ensemblr_ui::markdown::Answer`), as in Concierge.
 //! The `timeline-kinds` scene with the pointer on its TypeScript block,
 //! at 1280×800.
 
