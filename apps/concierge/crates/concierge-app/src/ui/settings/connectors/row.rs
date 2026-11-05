@@ -151,18 +151,33 @@ fn status_line(row: &ConnectorRow, info: &ConnectorInfo, expanded: bool, cx: &Ap
     if info.tools.is_empty() || !expanded {
         facts.extend(row.tools.clone());
     }
-    h_flex()
-        .gap_2()
-        .child(status_dot(row.status.tone, cx))
-        .children(trouble.map(|color| {
-            div()
-                .flex_none()
-                .text_small()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(color)
-                .child(row.status.word.clone())
-        }))
-        .child(note(facts.join(" · "), cx).truncate())
+    let facts = note(facts.join(" · "), cx).truncate();
+    let Some(color) = trouble else {
+        return h_flex()
+            .gap_2()
+            .child(status_dot(row.status.tone, cx))
+            .child(facts);
+    };
+    // Trouble takes a line of its own that wraps, so it is never cut
+    // short beside the picker; what the Connector is goes under it.
+    v_flex()
+        .gap_1()
+        .child(
+            h_flex()
+                .items_start()
+                .gap_2()
+                .child(div().pt_1().child(status_dot(row.status.tone, cx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_small()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(color)
+                        .child(row.status.word.clone()),
+                ),
+        )
+        .child(facts)
 }
 
 /// Allowed / Ask first / Off for the default, in a box that keeps its

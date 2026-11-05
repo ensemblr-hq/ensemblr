@@ -12,7 +12,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName};
+use gpui_component::{ActiveTheme as _, Icon, IconName};
 
 use crate::model::composer::{
     is_current_model, model_choice, offered_levels, picker_label, shown_level, shown_name,
@@ -66,7 +66,8 @@ pub(crate) fn model_picker(
         .label(picker_label(models, current, level))
         .dropdown_caret(true)
         .loading(task.is_changing_model())
-        .disabled(empty)
+        // Never greyed out: before the Harness starts, the menu says when
+        // the models come, so "Default" doesn't read as broken.
         .tooltip(if empty {
             format!(
                 "The models show up once {} has started",
@@ -92,6 +93,12 @@ pub(crate) fn model_menu(
     });
     let harness = task.info().map_or(Harness::ClaudeCode, |info| info.harness);
     let models = task.options().models.clone();
+    if models.is_empty() {
+        let agent = harness.agent();
+        return menu.min_w(px(MODELS_WIDTH)).item(note(
+            format!("The models show up once {agent} has started.").into(),
+        ));
+    }
     // The level each row is checked at: the Task's, as it runs on the
     // current model.
     let running = shown_level(&models, current.model.as_deref(), current.level);

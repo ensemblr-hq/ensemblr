@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use concierge_client::StorageItem;
+use concierge_client::{StorageItem, StorageItemKind};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::file_name;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -49,7 +49,21 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
     } else {
         IconName::File
     };
-    let facts = if row.labelled {
+    // A Scratch or a session file is named by an id: it leads with what it
+    // is, and its id is in its path. An Output names itself.
+    let named_by_id = matches!(
+        item.kind,
+        StorageItemKind::Scratch { .. }
+            | StorageItemKind::ClaudeCode
+            | StorageItemKind::Codex
+            | StorageItemKind::Pi
+    );
+    let title = if named_by_id {
+        kind_label(item).to_owned()
+    } else {
+        file_name(&item.path)
+    };
+    let facts = if row.labelled && !named_by_id {
         format!("{} · {}", kind_label(item), item_facts(item))
     } else {
         item_facts(item)
@@ -80,7 +94,7 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
                         } else {
                             theme.muted_foreground
                         })
-                        .child(file_name(&item.path)),
+                        .child(title),
                 )
                 .child(note(facts, cx).when(!item.exists, |line| line.text_color(theme.warning)))
                 .child(
