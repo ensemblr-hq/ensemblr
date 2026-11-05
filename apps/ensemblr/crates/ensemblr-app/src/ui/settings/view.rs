@@ -9,12 +9,11 @@ use std::collections::BTreeMap;
 
 use ensemblr_client::settings::FileState;
 use ensemblr_core::ProjectId;
-use ensemblr_ui::chrome;
-use gpui::prelude::FluentBuilder as _;
+use ensemblr_ui::{chrome, settings_parts};
 use gpui::{
-    Action as _, AnyElement, AnyView, App, Context, Entity, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    Action as _, AnyElement, AnyView, App, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -29,13 +28,6 @@ use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::strings::settings as names;
 use crate::strings::settings_rows as words;
-
-/// How wide a pane's column gets, the timeline's measure (the design
-/// language, §3.1).
-pub(crate) const COLUMN: f32 = 720.;
-
-/// The column's padding at each side.
-pub(crate) const COLUMN_PADDING: f32 = 24.;
 
 /// What of the app's state Settings draws: the route, the selection that
 /// picks the Repository panes' Project, and the Projects' names.
@@ -167,27 +159,6 @@ impl SettingsView {
         self.panes.insert(key, view);
     }
 
-    /// The header: the pane's name and what it is for.
-    fn header(pane: Pane, cx: &App) -> AnyElement {
-        v_flex()
-            .gap_1()
-            .child(
-                div()
-                    .text_xl()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(names::pane_name(pane)),
-            )
-            .when(!words::pane_line(pane).is_empty(), |header| {
-                header.child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(words::pane_line(pane)),
-                )
-            })
-            .into_any_element()
-    }
-
     /// The error over every You pane while `config.json` doesn't parse.
     fn block_error(cx: &App) -> Option<AnyElement> {
         let config = Prefs::get(cx)?.config.read(cx);
@@ -260,25 +231,19 @@ impl SettingsView {
         let error = (!route.pane.is_repo())
             .then(|| Self::block_error(cx))
             .flatten();
+        let line = Some(words::pane_line(route.pane)).filter(|line| !line.is_empty());
         div()
             .id("settings-pane")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(
-                h_flex().w_full().justify_center().child(
-                    v_flex()
-                        .w_full()
-                        .max_w(px(COLUMN + 2. * COLUMN_PADDING))
-                        .px(px(COLUMN_PADDING))
-                        .pt(px(28.))
-                        .pb(px(48.))
-                        .gap(px(28.))
-                        .child(Self::header(route.pane, cx))
-                        .children(error)
-                        .children(pane),
-                ),
-            )
+            // The column every Settings page shares, Concierge's too.
+            .child(settings_parts::page(
+                names::pane_name(route.pane),
+                line.map(IntoElement::into_any_element),
+                settings_parts::sections().children(error).children(pane),
+                cx,
+            ))
             .into_any_element()
     }
 }

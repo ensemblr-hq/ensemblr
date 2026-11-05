@@ -11,12 +11,13 @@ use gpui::{
     AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window,
 };
-use gpui_component::{ActiveTheme as _, IconName, v_flex};
+use gpui_component::{ActiveTheme as _, IconName};
 
 use self::row::{RowState, connector_row};
-use super::parts::{alert, group, note_with_code, section};
+use super::parts::sections;
+use super::parts::{alert, group, section};
 use crate::model::connectors::ensemblr::is_ensemblr;
-use crate::model::connectors::{DEFAULTS_LINE, EMPTY, INTRO};
+use crate::model::connectors::{DEFAULTS_LINE, EMPTY};
 use crate::model::grants::HELD_BACK;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::connectors::{empty, not_shown};
@@ -120,11 +121,8 @@ impl Render for ConnectorsPane {
             .is_held_back(cx)
             .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx));
         let body = self.rows(cx).unwrap_or_else(|| not_shown(&self.model, cx));
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .text_color(cx.theme().foreground)
-            .child(note_with_code(INTRO, cx))
             .children(refusal)
             .children(held_back)
             .child(body)

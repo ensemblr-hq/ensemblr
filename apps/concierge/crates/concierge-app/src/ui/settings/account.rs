@@ -31,6 +31,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
+use super::parts::sections;
 use super::parts::{
     Waiting, alert, alert_of, group, note, note_with_code, one_line_row, row, section, waiting,
 };
@@ -310,9 +311,7 @@ impl AccountPane {
                         cx.notify();
                     }))
             })));
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .text_color(cx.theme().foreground)
             .children((!has_accounts).then(|| note(SIGNED_OUT_LINE, cx)))
             .children(notice.filter(|_| !has_accounts).map(|notice| {
@@ -388,9 +387,7 @@ impl AccountPane {
                 )
             }))
             .child(h_flex().gap_2().child(sign_in).child(another).child(cancel));
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .text_color(cx.theme().foreground)
             .child(
                 v_flex()
@@ -743,9 +740,7 @@ impl Render for AccountPane {
                     || model.key_of(account.account).is_some_and(|key| key.locked)
             })
         });
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .children(
                 notice.map(|notice| alert(IconName::Info, cx.theme().muted_foreground, notice, cx)),
             )

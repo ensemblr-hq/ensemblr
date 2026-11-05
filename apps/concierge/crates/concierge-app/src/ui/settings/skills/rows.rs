@@ -78,7 +78,7 @@ pub(super) fn concierge_row(
     h_flex()
         .debug_selector(move || format!("skill-{row_name}"))
         .gap_3()
-        .px_3()
+        .px_4()
         .py_3()
         .child(
             v_flex()
@@ -151,7 +151,7 @@ pub(super) fn harness_group(
     if open {
         rows.extend(location(&skills.directories, home).map(|text| {
             div()
-                .px_3()
+                .px_4()
                 .py_2()
                 .child(note_with_code(&text, cx))
                 .into_any_element()
@@ -159,7 +159,7 @@ pub(super) fn harness_group(
         if skills.skills.is_empty() {
             rows.push(
                 div()
-                    .px_3()
+                    .px_4()
                     .py_2()
                     .child(note(NO_OWN, cx))
                     .into_any_element(),
@@ -191,7 +191,7 @@ fn harness_header(
         )))
         .reachable()
         .gap_2()
-        .px_3()
+        .px_4()
         .py_3()
         .cursor_pointer()
         .hover(|style| style.bg(theme.accent.opacity(0.5)))
@@ -224,7 +224,7 @@ fn own_row(skill: &HarnessSkill, home: Option<&Path>, cx: &App) -> AnyElement {
         )))
         .debug_selector(move || format!("own-skill-{own_name}"))
         .gap_1()
-        .px_3()
+        .px_4()
         .py_2()
         .tooltip(move |window, cx| Tooltip::new(place.clone()).build(window, cx))
         .child(div().text_body().truncate().child(skill.name.clone()))

@@ -59,18 +59,36 @@ pub(crate) enum SettingsSection {
 }
 
 impl SettingsSection {
-    /// Every section, in the list's order.
+    /// Every section, in the list's order: [`Self::GROUPS`] one after the
+    /// other.
     pub(crate) const ALL: [Self; 10] = [
         Self::General,
         Self::Hotkeys,
+        Self::Storage,
         Self::Defaults,
-        Self::Account,
         Self::Connectors,
         Self::Skills,
         Self::Network,
-        Self::Storage,
+        Self::Account,
         Self::Diagnostics,
         Self::About,
+    ];
+
+    /// The list's groups, each under its heading: the app itself, what new
+    /// Tasks start with and may reach, the user's Account, and help.
+    pub(crate) const GROUPS: [(&'static str, &'static [Self]); 4] = [
+        ("App", &[Self::General, Self::Hotkeys, Self::Storage]),
+        (
+            "Tasks",
+            &[
+                Self::Defaults,
+                Self::Connectors,
+                Self::Skills,
+                Self::Network,
+            ],
+        ),
+        ("You", &[Self::Account]),
+        ("Help", &[Self::Diagnostics, Self::About]),
     ];
 
     /// The section's name in the list.
@@ -103,5 +121,19 @@ impl SettingsSection {
             Self::Diagnostics => "settings-diagnostics",
             Self::About => "settings-about",
         }
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::SettingsSection;
+
+    #[test]
+    fn the_groups_hold_every_section_once_in_the_lists_order() {
+        let grouped: Vec<SettingsSection> = SettingsSection::GROUPS
+            .iter()
+            .flat_map(|(_, sections)| sections.iter().copied())
+            .collect();
+        assert_eq!(grouped, SettingsSection::ALL);
     }
 }

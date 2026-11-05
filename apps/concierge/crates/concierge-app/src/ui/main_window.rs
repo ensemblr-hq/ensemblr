@@ -704,12 +704,9 @@ impl MainWindow {
         )
     }
 
-    /// The open Task, Project or Automation, Settings, or the welcome, on
-    /// the panel.
+    /// The open Task, Project or Automation, or the welcome, on the panel.
     fn content(&self, sidebar_hidden: bool, cx: &Context<'_, Self>) -> impl IntoElement {
-        let shown = if let Some(settings) = &self.settings {
-            settings.clone().into_any_element()
-        } else if let Some((_, automation)) = &self.automation {
+        let shown = if let Some((_, automation)) = &self.automation {
             automation.clone().into_any_element()
         } else if let Some(project) = &self.project {
             project.clone().into_any_element()
@@ -745,6 +742,11 @@ impl Render for MainWindow {
         let body = match setup {
             Some(setup) => {
                 panel(true, self.setup_screen(setup, cx).into_any_element(), cx).into_any_element()
+            }
+            // Settings draws its own nav in the sidebar's place, beside its
+            // own panel.
+            None if in_settings && let Some(settings) = &self.settings => {
+                settings.clone().into_any_element()
             }
             None => h_flex()
                 .size_full()

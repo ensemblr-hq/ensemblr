@@ -14,10 +14,6 @@ pub(crate) const CLAUDE_CODE_DEFAULT: &str = "Claude Code default";
 /// What the model group says while no `claude` has said what it offers.
 pub(crate) const MODELS_UNKNOWN: &str = "The models show up once Claude has started.";
 
-/// What the thinking level group says under its rows.
-pub(crate) const THINKING_NOTE: &str = "A model that doesn't offer the level uses the closest \
-     one it does, and one without thinking levels starts without one.";
-
 /// The value Claude Code lists for its own pick, which the first row
 /// already stands for.
 const CLAUDE_CODES_PICK: &str = "default";

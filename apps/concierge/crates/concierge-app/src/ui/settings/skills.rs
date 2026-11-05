@@ -22,8 +22,9 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_fle
 
 use self::editor::editor_card;
 use self::rows::{concierge_row, harness_group};
-use super::parts::{Waiting, alert, group, note, note_with_code, waiting};
-use crate::model::skills::{CONCIERGE_LINE, HARNESSES_LINE, INTRO, NONE_YET};
+use super::parts::sections;
+use super::parts::{Waiting, alert, group, note, waiting};
+use crate::model::skills::{CONCIERGE_LINE, HARNESSES_LINE, NONE_YET};
 use crate::state::skills::{Phase, SkillsModel};
 use crate::ui::parts::muted;
 
@@ -220,11 +221,8 @@ impl Render for SkillsPane {
         let waiting = concierge
             .is_none()
             .then(|| waiting(&self.model, &WAITING, cx));
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .text_color(cx.theme().foreground)
-            .child(note_with_code(INTRO, cx))
             .children(refusal)
             .children(editor)
             .children(concierge)

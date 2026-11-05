@@ -30,7 +30,7 @@ impl AccountPane {
         if machines.is_empty() {
             return vec![
                 div()
-                    .px_3()
+                    .px_4()
                     .py_3()
                     .child(note(NO_MACHINES, cx))
                     .into_any_element(),
@@ -136,7 +136,7 @@ impl AccountPane {
             .child(
                 h_flex()
                     .gap_3()
-                    .px_3()
+                    .px_4()
                     .py_2()
                     .min_h(px(ROW_HEIGHT))
                     .child(
@@ -162,7 +162,7 @@ impl AccountPane {
                     )
                     .children(sign_out),
             )
-            .children(failure.map(|failure| div().px_3().pb_2().child(failure)))
+            .children(failure.map(|failure| div().px_4().pb_2().child(failure)))
             .into_any_element()
     }
 }
