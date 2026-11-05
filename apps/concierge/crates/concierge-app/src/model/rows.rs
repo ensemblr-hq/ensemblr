@@ -120,6 +120,9 @@ pub(crate) enum Row {
     },
     /// Claude is at work.
     Working,
+    /// The agent's Questions, as the card that asks them, at the end of the
+    /// history under the turn that asked: never docked apart from it.
+    Asking,
 }
 
 /// A file a turn created or changed.

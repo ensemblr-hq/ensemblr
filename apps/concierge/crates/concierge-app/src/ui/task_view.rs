@@ -356,7 +356,7 @@ impl TaskView {
         let touches = outputs::touches(model.timeline());
         let listed = OutputList::of(model.timeline(), self.presence.read(cx).gone())
             .with_elsewhere(model.elsewhere_files());
-        let shown = rows(
+        let mut shown = rows(
             model.timeline(),
             &Fold {
                 live,
@@ -367,6 +367,9 @@ impl TaskView {
                 gone: self.presence.read(cx).gone(),
             },
         );
+        if self.questions.read(cx).is_asking(cx) {
+            shown.push(Row::Asking);
+        }
         self.newest_answer = shown.iter().rev().find_map(|row| match row {
             Row::Item {
                 item, answer: true, ..
@@ -537,17 +540,6 @@ impl TaskView {
             .pt_1()
             .gap_3()
             .items_center()
-            .when(self.questions.read(cx).is_asking(cx), |footer| {
-                footer.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_h_0()
-                        .w_full()
-                        .max_w(px(READING_WIDTH))
-                        .child(self.questions.clone()),
-                )
-            })
             // A permission request gives way too, scrolling inside its own
             // box, so a composer whose chips wrap in a narrow window stays
             // whole.

@@ -148,6 +148,7 @@ fn row_content(view: &Entity<TaskView>, index: usize, row: Row, cx: &mut App) ->
             held_message(view, index, (&text, &attachments), held_wait(view, cx), cx)
         }
         Row::Working => working_row(view, cx),
+        Row::Asking => view.read(cx).questions.clone().into_any_element(),
     }
 }
 
