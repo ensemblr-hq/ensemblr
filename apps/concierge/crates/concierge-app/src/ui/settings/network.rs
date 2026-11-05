@@ -6,6 +6,7 @@
 //! from, and one it can't read shows its error with a way to open it.
 
 mod hosts;
+mod pictures;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,12 +33,15 @@ use crate::model::network::{
 };
 use crate::model::status::Connection;
 use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::media::MediaSettingsModel;
 use crate::state::network::NetworkModel;
 use crate::ui::parts::muted;
 
 /// The pane.
 pub(crate) struct NetworkPane {
     model: Entity<NetworkModel>,
+    /// *Load images from the web* (ADR 0132).
+    media: Entity<MediaSettingsModel>,
     /// Each editable list's field, made the first time the list shows.
     fields: HashMap<HostList, Entity<InputState>>,
     /// The user's home, to show paths under it from `~`.
@@ -48,17 +52,22 @@ pub(crate) struct NetworkPane {
 impl NetworkPane {
     pub(crate) fn new(
         model: Entity<NetworkModel>,
+        media: Entity<MediaSettingsModel>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         // The fields follow the drafts, so a host that was added leaves its
         // field empty.
-        let subscriptions = vec![cx.observe_in(&model, window, |this, _, window, cx| {
-            this.show_drafts(window, cx);
-            cx.notify();
-        })];
+        let subscriptions = vec![
+            cx.observe_in(&model, window, |this, _, window, cx| {
+                this.show_drafts(window, cx);
+                cx.notify();
+            }),
+            cx.observe(&media, |_, _, cx| cx.notify()),
+        ];
         Self {
             model,
+            media,
             fields: HashMap::new(),
             home: std::env::var_os("HOME").map(PathBuf::from),
             subscriptions,
@@ -392,6 +401,7 @@ impl Render for NetworkPane {
                     .then(|| self.servers(&settings, locked, cx))
                     .flatten(),
             )
+            .children(pictures::pictures(&self.media, cx))
             .child(Self::built_in(&settings, cx))
             .child(
                 v_flex()

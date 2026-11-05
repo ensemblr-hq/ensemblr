@@ -93,6 +93,7 @@ mod grants;
 mod harness;
 mod layout;
 mod leftovers;
+mod media;
 mod memory;
 mod model_probe;
 mod network;
