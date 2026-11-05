@@ -15,7 +15,8 @@ use gpui::{
     Anchor, AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _, DropdownButton};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
@@ -71,6 +72,9 @@ pub(crate) fn attach_button(
 /// Folder (GLOSSARY.md), so the words don't call it one.
 pub(crate) const OPEN_SCRATCH: &str = "Open Scratch";
 
+/// What the arrow beside it opens: the Task's other places.
+const OPEN_PLACE: &str = "Open a Folder of this Task";
+
 /// The header's icon that opens the Task's Scratch in the file manager.
 /// When the Task reaches more, its Project's directory or Folders, a menu
 /// beside it lists them all.
@@ -91,12 +95,19 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
     if places.len() == 1 {
         return button.into_any_element();
     }
-    DropdownButton::new("task-places")
-        .ghost()
-        .button(button)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-            places_menu(menu, task, &places, &app, cx)
-        })
+    // Two buttons, not a split one: the split button's arrow can't carry
+    // a tooltip, and every icon-only button has one.
+    h_flex()
+        .child(button)
+        .child(
+            Button::new("task-places")
+                .ghost()
+                .dropdown_caret(true)
+                .tooltip(OPEN_PLACE)
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+                    places_menu(menu, task, &places, &app, cx)
+                }),
+        )
         .into_any_element()
 }
 
