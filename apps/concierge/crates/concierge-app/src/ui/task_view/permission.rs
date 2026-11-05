@@ -84,7 +84,7 @@ pub(super) fn permission_card(
 fn choices(why: &PromptWhy, answering: bool, held_back: bool) -> Vec<Choice> {
     let lasting = why.allow_for_task.is_some().then(|| Choice {
         id: ALLOW_FOR_TASK.into(),
-        label: permission::ALLOW_FOR_TASK.into(),
+        label: why.allow_for_task_label().into(),
         tooltip: why.allow_for_task_note().map(Into::into),
         style: ChoiceStyle::Outline,
         disabled: answering || held_back,

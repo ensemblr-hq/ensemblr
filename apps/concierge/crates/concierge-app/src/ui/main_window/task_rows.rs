@@ -437,9 +437,10 @@ fn task_menu(
                 );
             });
         });
+    // Three groups: the Task itself, where it is and where it goes, and
+    // Delete apart.
     let menu = menu.item(rename).item(pin).separator();
     places_items(menu, target, cx)
-        .separator()
         .submenu_with_icon(
             Some(Icon::new(Lucide::FolderInput)),
             "Move to Project",

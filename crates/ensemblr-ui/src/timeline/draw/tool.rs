@@ -16,7 +16,6 @@ use crate::timeline::actions::FilePlace;
 use crate::timeline::model::{CallState, Id, RichResult, ToolCall};
 use crate::timeline::preset::{RichResults, ToolLine};
 use crate::timeline::words;
-use crate::type_ramp::TypeRamp as _;
 
 /// The line of `call`, and once opened what it opens to.
 pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> AnyElement {
@@ -100,14 +99,8 @@ fn end(column: &Column, call: &ToolCall, cx: &App) -> Div {
         .map(|took| frame::timed(frame::figure(words::duration(took), cx), column));
     let row = h_flex().flex_none().gap_2();
     match &call.state {
-        CallState::AwaitingApproval => row
-            .child(marks::mark(Shape::Diamond, Tone::Needs, cx))
-            .child(
-                div()
-                    .text_small()
-                    .text_color(marks::tone_color(Tone::Needs, cx))
-                    .child(words::WAITING_FOR_YOU),
-            ),
+        // The card that asks says so in words; the line keeps the mark.
+        CallState::AwaitingApproval => row.child(marks::mark(Shape::Diamond, Tone::Needs, cx)),
         // A failed call's duration shows with its mark, whatever the preset.
         CallState::Failed { .. } => row.children(frame::state_mark(&call.state, cx)).children(
             call.duration

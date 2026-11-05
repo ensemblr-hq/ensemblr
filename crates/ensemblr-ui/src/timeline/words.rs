@@ -123,9 +123,6 @@ pub const STOPPED: &str = "Stopped before it finished.";
 /// What a prompt on its way says under it.
 pub const SENDING: &str = "Sending…";
 
-/// What a call waiting for the user says.
-pub const WAITING_FOR_YOU: &str = "Waiting for you";
-
 /// The label over a call's raw input in Concierge's preset.
 pub const DETAILS: &str = "Details";
 

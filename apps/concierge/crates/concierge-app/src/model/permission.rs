@@ -55,7 +55,22 @@ impl PromptWhy {
             .as_ref()
             .map(|deleter| format!("Allows every later \"{deleter}\" in this Task without asking."))
     }
+
+    /// The lasting allow's label: what it covers when that is short enough
+    /// for a button, `Allow "rm" for this Task`; otherwise the plain label,
+    /// the line above the answers naming it in full.
+    pub(crate) fn allow_for_task_label(&self) -> String {
+        match &self.allow_for_task {
+            Some(what) if what.chars().count() <= LABEL_SCOPE => {
+                format!("Allow \"{what}\" for this Task")
+            }
+            _ => ALLOW_FOR_TASK.to_owned(),
+        }
+    }
 }
+
+/// The longest scope the lasting allow's button names itself.
+const LABEL_SCOPE: usize = 16;
 
 /// A prompt that ended, as one line of the Task's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +136,23 @@ fn cut(trigger: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_lasting_allow_names_a_short_scope_and_keeps_its_label_for_a_long_one() {
+        let why = |scope: &str| PromptWhy {
+            sentence: String::new(),
+            trigger: None,
+            allow_for_task: Some(scope.to_owned()),
+        };
+        assert_eq!(
+            why("rm").allow_for_task_label(),
+            "Allow \"rm\" for this Task"
+        );
+        assert_eq!(
+            why("claude.ai Slack send_message").allow_for_task_label(),
+            ALLOW_FOR_TASK
+        );
+    }
+
+    #[test]
     fn a_known_tool_is_asked_for_in_words_and_any_other_by_name() {
         assert_eq!(
             super::asked("Claude", "Bash", "Bash"),
@@ -135,7 +167,7 @@ mod tests {
     use concierge_client::{PermissionPrompt, Resolution};
     use concierge_core::AskReason;
 
-    use super::{PermissionLine, PromptWhy};
+    use super::{ALLOW_FOR_TASK, PermissionLine, PromptWhy};
 
     fn prompt(
         why: AskReason,
