@@ -68,6 +68,11 @@
         "warning.foreground": "#1d1505",
         "info.background": "#1d5fbf",
         "info.foreground": "#f3f8fd",
+        "chart.1": "#0072b2",
+        "chart.2": "#c24e00",
+        "chart.3": "#008571",
+        "chart.4": "#9c2c77",
+        "chart.5": "#6a5acd",
 
         "list.background": "#fcfcfb",
         "list.hover.background": "#f3f2ef",
@@ -169,6 +174,11 @@
         "warning.foreground": "#1a1405",
         "info.background": "#5c9cf5",
         "info.foreground": "#161514",
+        "chart.1": "#56b4e9",
+        "chart.2": "#e69f00",
+        "chart.3": "#2dc08f",
+        "chart.4": "#e58cc0",
+        "chart.5": "#f0e442",
 
         "list.background": "#1b1a19",
         "list.hover.background": "#242321",

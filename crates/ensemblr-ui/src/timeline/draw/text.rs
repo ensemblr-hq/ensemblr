@@ -36,11 +36,11 @@ pub(super) fn text(
             .style(verbatim_style(cx))
             .into_any_element(),
         TextPart::Streaming => TextView::markdown(key, text.clone())
-            .plugin(markdown::History)
+            .plugin(column.answers())
             .into_any_element(),
         TextPart::Answer | TextPart::Report => TextView::markdown(key, text.clone())
             .selectable(true)
-            .plugin(markdown::History)
+            .plugin(column.answers())
             .into_any_element(),
         TextPart::Printed | TextPart::Thinking => TextView::markdown(key, text.clone())
             .selectable(true)

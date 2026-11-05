@@ -185,6 +185,10 @@ components, never a fork of them. Each knob below is a field of the preset.
 | `durations` | `Hover`: a call's duration shows on hover and on the working row. The work line says the turn's total. | `Always`: every line ends in its duration, the ledger's right edge. |
 | `sub_agents` | `Card`, the shared card with its steps folded. | `Card`, the same card, with its steps open while it runs. |
 | `sending` | `WorkingRow`: the working row says "Sending", and the prompt keeps the height its recorded copy will have, so nothing moves when the copy takes its place (ADR 0052). | `Under`: "Sending…" under the prompt. |
+| `images` | On: an answer's pictures show inline, resolved by the daemon. | On: each shows its placeholder until Ensemblr has a resolver. |
+| `video` | On: a video shows as its poster or a tile with a play button. | On, the same way. |
+| `link_cards` | On: a link alone on its line to a known host shows as a card. | Off: it stays a link. |
+| `charts` | On: a fenced `chart` block shows as its chart. | On, the same way. |
 
 Both apps keep everything else the same:
 - The column, the spacing and the type ramp.
@@ -213,6 +217,38 @@ default.
 | Video | A poster frame when the daemon has one; otherwise a neutral tile with the file name and the duration when known. A play button opens the file in the system player. There is no inline player, because GPUI has none. | On | On |
 | Link card | A link alone on its line to a known video or page host shows as a card: the title, a thumbnail, the host. One click opens it in the browser. | On | Off |
 | Chart | A fenced `chart` block, drawn natively. | On | On |
+
+### What the code settled
+
+The renderer is `ensemblr_ui::markdown::Answers`, which the timeline's
+column picks from its preset (`Preset::shown`). `markdown::Answer` and
+`markdown::History` draw the defaults, pictures, video and charts without
+link cards, with every picture a placeholder: that is what Ensemblr's
+transcript gets.
+
+- **The resolver.** An app supplies a `markdown::Resolver`, through the
+  timeline's `Actions::media` or `Answers::media`. Its `resolve(reference,
+  link)` and `load_once(url)` answer a `Media` later, on the UI's thread:
+  `File { path, poster, duration }`, `Blocked { name, reason, load }`,
+  `Pending`, `LinkCard { title, thumbnail, host, url }` or `Link`. Its
+  `open` opens a picture in the system viewer, a video in the system player
+  and a page in the browser. `NoMedia` is the resolver of an app that has
+  none. Concierge's asks its daemon for the Task (`state::pictures`).
+- **The cache.** Each answer is kept per resolver's `scope` and reference,
+  asked once, drawn as pending until it comes, and asked again 500 ms after
+  a `Pending`. The view that showed it redraws when it comes.
+- **Nothing else loads a picture.** The renderer reads only files the
+  resolver handed back. A picture inside a line of text shows as its alt
+  text, and raw HTML that would load one shows as its text.
+- **A video on the web** is asked about as a link, so it is never fetched
+  as a picture: a known host gives a card, anything else a tile whose play
+  button opens the address.
+- **The chart's colours** are the theme's `chart.1` to `chart.5`, the same
+  in both looks. A test holds each at 3:1 on every surface in light and
+  dark, and every pair apart under protanopia, deuteranopia and
+  tritanopia.
+- **A chart's data** shows through the shared table renderer, its values
+  aligned right.
 
 ### Where pictures come from
 

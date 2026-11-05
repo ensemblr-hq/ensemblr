@@ -5,10 +5,12 @@
 use std::fmt;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{AnyElement, App, SharedString, Window};
 
 use super::model::Id;
+use crate::markdown::Resolver;
 
 /// An action on a line.
 pub type OnLine = Rc<dyn Fn(&Id, &mut Window, &mut App)>;
@@ -98,6 +100,9 @@ pub struct Actions {
     pub text: Option<DrawText>,
     /// Draws an [`super::Entry::Slot`].
     pub slot: Option<DrawSlot>,
+    /// Says what an answer's pictures show as and opens them; without it
+    /// each shows its placeholder (ADR 0132).
+    pub media: Option<Arc<dyn Resolver>>,
 }
 
 impl fmt::Debug for Actions {
@@ -111,6 +116,7 @@ impl fmt::Debug for Actions {
             .field("file", &on(self.file.is_some()))
             .field("text", &on(self.text.is_some()))
             .field("slot", &on(self.slot.is_some()))
+            .field("media", &on(self.media.is_some()))
             .finish_non_exhaustive()
     }
 }

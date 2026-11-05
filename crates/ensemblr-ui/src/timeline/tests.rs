@@ -148,6 +148,12 @@ fn the_presets_differ_only_where_the_spec_says() {
     assert_eq!(ensemblr.sub_agents, SubAgents::OpenWhileRunning);
     assert_eq!(concierge.sending, Sending::WorkingRow);
     assert_eq!(ensemblr.sending, Sending::Under);
+    // Rich answers (ADR 0132): Ensemblr has no link cards.
+    assert!(concierge.images && ensemblr.images);
+    assert!(concierge.video && ensemblr.video);
+    assert!(concierge.link_cards && !ensemblr.link_cards);
+    assert!(concierge.charts && ensemblr.charts);
+    assert_eq!(ensemblr.shown(), crate::markdown::Shown::DEFAULT);
 }
 
 #[test]

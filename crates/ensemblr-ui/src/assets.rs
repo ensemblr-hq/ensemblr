@@ -135,6 +135,20 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/image.svg",
         include_bytes!("../assets/icons/image.svg"),
     ),
+    // Rich answers (ADR 0132): a picture's placeholder, and a chart's View
+    // data and View chart.
+    (
+        "icons/image-off.svg",
+        include_bytes!("../assets/icons/image-off.svg"),
+    ),
+    (
+        "icons/table.svg",
+        include_bytes!("../assets/icons/table.svg"),
+    ),
+    (
+        "icons/chart-column.svg",
+        include_bytes!("../assets/icons/chart-column.svg"),
+    ),
     (
         "icons/shield.svg",
         include_bytes!("../assets/icons/shield.svg"),

@@ -22,6 +22,8 @@
 //! colour-blind [`Palette`], increased [`Contrast`] and a [`CodeTheme`],
 //! over the same files. Concierge never calls it, so its look stays.
 
+#[cfg(test)]
+mod charts;
 mod code;
 mod contrast;
 mod palette;

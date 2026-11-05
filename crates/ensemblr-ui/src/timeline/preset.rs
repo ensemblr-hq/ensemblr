@@ -4,6 +4,10 @@
 
 /// The knobs an app sets on the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch is a row of its own in the preset table"
+)]
 pub struct Preset {
     /// How a tool call's line reads.
     pub tool_line: ToolLine,
@@ -23,6 +27,14 @@ pub struct Preset {
     pub sub_agents: SubAgents,
     /// Where a prompt on its way says so.
     pub sending: Sending,
+    /// Whether an answer's pictures show inline (ADR 0132).
+    pub images: bool,
+    /// Whether an answer's videos show as a poster or a tile.
+    pub video: bool,
+    /// Whether a link alone on its line to a known host shows as a card.
+    pub link_cards: bool,
+    /// Whether a fenced `chart` block shows as its chart.
+    pub charts: bool,
 }
 
 impl Preset {
@@ -41,6 +53,10 @@ impl Preset {
             durations: Durations::Hover,
             sub_agents: SubAgents::Folded,
             sending: Sending::WorkingRow,
+            images: true,
+            video: true,
+            link_cards: true,
+            charts: true,
         }
     }
 
@@ -59,6 +75,21 @@ impl Preset {
             durations: Durations::Always,
             sub_agents: SubAgents::OpenWhileRunning,
             sending: Sending::Under,
+            images: true,
+            video: true,
+            link_cards: false,
+            charts: true,
+        }
+    }
+
+    /// The rich pieces an answer shows, for the Markdown plugin.
+    #[must_use]
+    pub const fn shown(&self) -> crate::markdown::Shown {
+        crate::markdown::Shown {
+            images: self.images,
+            video: self.video,
+            link_cards: self.link_cards,
+            charts: self.charts,
         }
     }
 }
