@@ -1,26 +1,10 @@
-//! How a tool call reads in the timeline: its name as a person reads it,
-//! and whether it waits for the user's approval.
+//! Whether a tool call waits for the user's approval.
 
 use concierge_client::PermissionPrompt;
 
 use super::ToolCall;
 
 impl ToolCall {
-    /// The tool's name as the row shows it. An MCP tool, which Claude Code
-    /// names `mcp__<server>__<tool>`, reads as its own name in words and the
-    /// server it comes from: `create issue · github`.
-    pub(crate) fn label(&self) -> String {
-        let Some((server, tool)) = self
-            .tool
-            .strip_prefix("mcp__")
-            .and_then(|rest| rest.split_once("__"))
-        else {
-            return self.tool.clone();
-        };
-        let words = |name: &str| name.replace(['_', '-'], " ");
-        format!("{} · {}", words(tool), words(server))
-    }
-
     /// Whether the call hasn't run yet because one of `prompts` asks the
     /// user to allow it: the same tool, on the same file, command or query.
     pub(crate) fn awaits_approval(&self, prompts: &[PermissionPrompt]) -> bool {
@@ -65,18 +49,6 @@ mod tests {
             trigger: None,
             allow_for_task: None,
         }
-    }
-
-    #[test]
-    fn an_mcp_tool_reads_as_its_name_and_server() {
-        let call = call("mcp__github__create_issue", "{}");
-        assert_eq!(call.label(), "create issue · github");
-    }
-
-    #[test]
-    fn a_built_in_tool_keeps_its_name() {
-        assert_eq!(call("Bash", "{}").label(), "Bash");
-        assert_eq!(call("mcp__oddly_named", "{}").label(), "mcp__oddly_named");
     }
 
     #[test]

@@ -22,6 +22,7 @@ use concierge_client::Author;
 use concierge_core::OutputChange;
 
 use crate::model::subagents::{self, SubagentState, is_subagent_call};
+use crate::model::tool_words::under_way;
 use crate::model::timeline::{
     ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall, TurnEnd, is_subagent_tool,
 };
@@ -200,15 +201,6 @@ pub(crate) struct WorkSummary {
 }
 
 impl WorkSummary {
-    /// The row's words: how long Claude worked and how many tools it called.
-    pub(crate) fn headline(&self) -> String {
-        let calls = count(self.tools, "tool call");
-        match self.took.filter(|took| *took >= 1_000) {
-            Some(took) => format!("Worked for {} · {calls}", elapsed(took)),
-            None => calls,
-        }
-    }
-
     /// Why the turn failed, when a failure mattered.
     pub(crate) fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
@@ -346,7 +338,7 @@ impl Activity {
             Self::Sending => "Sending".to_owned(),
             Self::Waiting => "Waiting for your answer".to_owned(),
             Self::Writing => "Writing".to_owned(),
-            Self::Running { tool, count: 1 } => format!("Running {tool}"),
+            Self::Running { tool, count: 1 } => under_way(tool),
             Self::Running { count, .. } => format!("Running {count} tools"),
             Self::Subagents { count } => subagents::running_label(*count),
             Self::Thinking => "Thinking".to_owned(),
@@ -407,16 +399,6 @@ fn live_turn(timeline: &Timeline) -> Option<usize> {
         .get(timeline.answered())
         .or_else(|| asked.last())
         .copied()
-}
-
-/// `ms` as a person reads a stopwatch: "12s", "3m 05s", "1h 02m".
-pub(crate) fn elapsed(ms: u64) -> String {
-    let seconds = ms / 1_000;
-    match (seconds / 3_600, seconds / 60 % 60, seconds % 60) {
-        (0, 0, seconds) => format!("{seconds}s"),
-        (0, minutes, seconds) => format!("{minutes}m {seconds:02}s"),
-        (hours, minutes, _) => format!("{hours}h {minutes:02}m"),
-    }
 }
 
 /// `n` and `noun`, plural unless there is one.

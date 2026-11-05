@@ -50,19 +50,18 @@ use crate::ui::outputs::{Outputs, outputs_fit};
 use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
-mod answered;
+mod column;
 mod context_line;
 mod controls;
 pub(crate) use controls::status_mark as task_status_mark;
 mod deleted;
 mod header;
 mod history;
+mod lines;
 mod menu;
-mod message;
 mod panel;
 mod permission;
 mod reach;
-mod subagents;
 #[cfg(test)]
 mod tests;
 mod transcript;
@@ -72,16 +71,13 @@ pub(crate) use self::menu::transcript_items;
 
 pub(crate) use self::controls::elsewhere_label;
 use self::controls::shortened;
-use self::permission::{Details, permission_card};
+use self::permission::permission_card;
 
 /// The longest tool input or output the Task view shows before cutting it.
 const SHOWN_TOOL_TEXT: usize = 4_000;
 
 /// How wide the Task's history gets, so lines stay readable.
-const READING_WIDTH: f32 = 720.;
-
-/// The space between two rows of the history.
-const ROW_GAP: f32 = 12.;
+const READING_WIDTH: f32 = ensemblr_ui::timeline::READING_WIDTH;
 
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
@@ -142,6 +138,12 @@ pub(crate) struct TaskView {
     open_tools: HashSet<String>,
     /// The permission requests whose raw input the user opened.
     open_details: HashSet<String>,
+    /// The long messages the user opened whole, by their line's key.
+    expanded: HashSet<usize>,
+    /// How the history draws, and what its presses do (`task_view::column`).
+    column: ensemblr_ui::timeline::Column,
+    /// How the permission cards above the composer draw.
+    cards: ensemblr_ui::timeline::Column,
     /// Whether the window folded the Outputs panel away.
     fold: OutputsFold,
     /// The Outputs whose lines the user opened, and how they show.
@@ -198,17 +200,7 @@ impl TaskView {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let composer = cx.new(|cx| Composer::new(model.clone(), window, cx));
-        // Questions take the keyboard unless the user is writing a message.
-        let typing = composer.downgrade();
-        let questions = cx.new(|cx| {
-            QuestionCard::new(
-                model.clone(),
-                Placement::MainWindow,
-                Box::new(move |_, cx| typing.upgrade().is_none_or(|c| c.read(cx).is_empty(cx))),
-                window,
-                cx,
-            )
-        });
+        let questions = question_card(&model, &composer, window, cx);
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
         let previews = cx.new(Previews::new);
         let presence = cx.new(Presence::new);
@@ -282,6 +274,9 @@ impl TaskView {
             open_turns: HashSet::new(),
             open_tools: HashSet::new(),
             open_details: HashSet::new(),
+            expanded: HashSet::new(),
+            column: column::history(cx.weak_entity()),
+            cards: column::cards(cx.weak_entity()),
             fold: OutputsFold::default(),
             lines: OpenLines::default(),
             previews,
@@ -339,6 +334,7 @@ impl TaskView {
         // the turns the user opened may start elsewhere now.
         if rebuilt {
             self.open_turns.clear();
+            self.expanded.clear();
             self.lines = OpenLines::default();
             self.messages.clear();
             self.pointed.set(None);
@@ -473,6 +469,16 @@ impl TaskView {
         cx.notify();
     }
 
+    /// Shows the whole of a long message, or cuts it again; `key` is its
+    /// line's.
+    pub(crate) fn toggle_expanded(&mut self, key: usize, cx: &mut Context<'_, Self>) {
+        if !self.expanded.remove(&key) {
+            self.expanded.insert(key);
+        }
+        self.lay_out_again(cx);
+        cx.notify();
+    }
+
     /// Opens a tool call to show its input and result, or closes it.
     pub(crate) fn toggle_tool(&mut self, call: &str, cx: &mut Context<'_, Self>) {
         if !self.open_tools.remove(call) {
@@ -571,17 +577,15 @@ impl TaskView {
                         // The scroll box clips: room for the card's shadow.
                         .m(px(-4.))
                         .p_1()
-                        .child(permission_card(
-                            &self.model,
-                            prompt,
-                            model.is_answering(&prompt.request),
-                            model.outside_session(cx),
-                            &Details {
-                                open: self.open_details.contains(&prompt.request),
-                                view: cx.entity().downgrade(),
-                            },
-                            cx,
-                        )),
+                        .child({
+                            let (id, card) = permission_card(
+                                prompt,
+                                model.harness().agent(),
+                                (model.is_answering(&prompt.request), model.outside_session(cx)),
+                                self.open_details.contains(&prompt.request),
+                            );
+                            ensemblr_ui::timeline::approval_card(&self.cards, &id, &card, cx)
+                        }),
                 )
                 .flex()
                 .flex_col()
@@ -718,6 +722,26 @@ impl Render for TaskView {
             })
             .into_any_element()
     }
+}
+
+/// The card of Claude's Questions, which takes the keyboard unless the user
+/// is writing a message in `composer`.
+fn question_card(
+    model: &Entity<TaskModel>,
+    composer: &Entity<Composer>,
+    window: &mut Window,
+    cx: &mut Context<'_, TaskView>,
+) -> Entity<QuestionCard> {
+    let typing = composer.downgrade();
+    cx.new(|cx| {
+        QuestionCard::new(
+            model.clone(),
+            Placement::MainWindow,
+            Box::new(move |_, cx| typing.upgrade().is_none_or(|c| c.read(cx).is_empty(cx))),
+            window,
+            cx,
+        )
+    })
 }
 
 /// `content`, as wide as the history and centred under it.

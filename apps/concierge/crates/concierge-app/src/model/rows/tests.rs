@@ -9,10 +9,18 @@ use concierge_client::{Author, Entry, EntryId, EntryKind, PermissionPrompt, Turn
 use concierge_core::{MachineId, OutputChange};
 
 use super::{
-    Activity, Fold, OutputFile, Row, WorkSummary, activity, changed, elapsed, rows, tally,
-    turn_began,
+    Activity, Fold, OutputFile, Row, WorkSummary, activity, changed, rows, tally, turn_began,
 };
 use crate::model::timeline::Timeline;
+
+/// What the work row of `summary` says, as the shared timeline words it.
+fn worked(summary: &WorkSummary) -> String {
+    ensemblr_ui::timeline::words::worked(&ensemblr_ui::timeline::WorkLine {
+        worked: summary.took.map(std::time::Duration::from_millis),
+        calls: summary.tools,
+        ..ensemblr_ui::timeline::WorkLine::default()
+    })
+}
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
@@ -271,7 +279,7 @@ fn a_message_sent_while_claude_works_leaves_its_turn_open() {
         "{rows:?}"
     );
     assert_eq!(turn_began(&timeline), Some(1_000));
-    assert_eq!(activity(&timeline, true).label(), "Running Bash");
+    assert_eq!(activity(&timeline, true).label(), "Running a command");
 
     finish(&mut timeline);
     let rows = shown(&timeline, true);
@@ -514,7 +522,7 @@ fn the_work_row_says_how_long_claude_worked_and_why_the_turn_failed() {
         took: Some(83_000),
         failure: Some("Claude took as many steps as it may.".to_owned()),
     };
-    assert_eq!(summary.headline(), "Worked for 1m 23s · 6 tool calls");
+    assert_eq!(worked(&summary), "Worked for 1m 23s · 6 tool calls");
     assert_eq!(
         summary.failure(),
         Some("Claude took as many steps as it may.")
@@ -525,16 +533,8 @@ fn the_work_row_says_how_long_claude_worked_and_why_the_turn_failed() {
         took: Some(400),
         failure: None,
     };
-    assert_eq!(quick.headline(), "1 tool call");
+    assert_eq!(worked(&quick), "1 tool call");
     assert_eq!(quick.failure(), None);
-}
-
-#[test]
-fn elapsed_time_reads_like_a_stopwatch() {
-    assert_eq!(elapsed(0), "0s");
-    assert_eq!(elapsed(12_900), "12s");
-    assert_eq!(elapsed(185_000), "3m 05s");
-    assert_eq!(elapsed(3_720_000), "1h 02m");
 }
 
 #[test]
@@ -555,7 +555,7 @@ fn the_activity_follows_what_claude_is_doing() {
             subagent: None,
         },
     });
-    assert_eq!(activity(&timeline, true).label(), "Running Bash");
+    assert_eq!(activity(&timeline, true).label(), "Running a command");
 
     timeline.apply(Update::Text {
         delta: "So".to_owned(),

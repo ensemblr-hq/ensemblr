@@ -247,7 +247,8 @@ fn a_narrow_not_sent_line_stays_inside_the_window(cx: &mut TestAppContext) {
     });
 
     resize(400., cx);
-    let line = cx.debug_bounds("not-sent-0").unwrap();
+    let selector = super::sending::not_sent(&model, cx);
+    let line = cx.debug_bounds(selector).unwrap();
 
     assert!(line.right() <= px(400.), "{line:?}");
 }

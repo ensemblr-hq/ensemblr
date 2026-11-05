@@ -216,7 +216,7 @@ fn the_answers_button_copies_its_markdown_and_says_so_for_a_moment(cx: &mut Test
     draw(cx);
     assert!(cx.debug_bounds("copy-answer-1").is_some());
 
-    view.update(cx, |view, cx| view.copy_answer(1, cx));
+    view.update(cx, |view, cx| view.copy_answer(1, false, cx));
     assert_eq!(clipboard(cx).as_deref(), Some(ANSWERED));
     assert_eq!(view.read_with(cx, |view, _| view.copied), Some(1));
 

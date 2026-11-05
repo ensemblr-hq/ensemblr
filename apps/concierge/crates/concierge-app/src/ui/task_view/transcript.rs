@@ -5,7 +5,7 @@
 use gpui::base::TextSelection;
 use gpui::{
     ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StyleRefinement, Styled as _, Window, div, px,
+    Styled as _, Window, div,
 };
 use gpui_component::input::SelectAll;
 use gpui_component::message_scroller::MessageScroller;
@@ -14,20 +14,26 @@ use crate::model::timeline::Item;
 use crate::state::diagnostics::COPIED_FOR;
 use crate::ui::markdown;
 use crate::ui::task_view::history::render_row;
-use crate::ui::task_view::{ROW_GAP, TaskView};
+use crate::ui::task_view::TaskView;
 
 /// The key context of the history.
 const TRANSCRIPT: &str = "Transcript";
 
 impl TaskView {
-    /// Puts Claude's answer at `item` on the clipboard as the Markdown it
-    /// wrote, and says so on its button for a moment.
-    pub(crate) fn copy_answer(&mut self, item: usize, cx: &mut Context<'_, Self>) {
+    /// Puts Claude's answer at `item` on the clipboard, as the Markdown it
+    /// wrote or, when `plain`, as plain text, and says so on its button for
+    /// a moment.
+    pub(crate) fn copy_answer(&mut self, item: usize, plain: bool, cx: &mut Context<'_, Self>) {
         let Some(Item::Message { text, .. }) = self.model.read(cx).timeline().items().get(item)
         else {
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        let copied = if plain {
+            ensemblr_ui::timeline::words::plain_text(text)
+        } else {
+            text.clone()
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(copied));
         self.copied = Some(item);
         self.clearing = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(COPIED_FOR).await;
@@ -97,7 +103,6 @@ impl TaskView {
                 MessageScroller::new("timeline", self.rows.clone(), move |index, _, cx| {
                     render_row(&view, index, cx)
                 })
-                .with_row_style(StyleRefinement::default().pb(px(ROW_GAP)))
                 .size_full(),
             )
     }

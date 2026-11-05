@@ -1,0 +1,203 @@
+//! The Task's history in the shared timeline's words (ADR 0131): each row
+//! `model::rows` lays out becomes one `ensemblr_ui::timeline::Line`, drawn
+//! with Concierge's preset. A line's key is what the old rows were keyed
+//! by: an item's index, a turn's first item, a pending message's place.
+//! Its source is the row's index in the history, which the callbacks
+//! (`task_view::column`) find the row by again.
+
+mod calls;
+pub(super) mod prompts;
+mod tiles;
+
+use concierge_client::{Author, NoticeRemedy, Resolution, plain_label};
+use ensemblr_ui::timeline::{
+    Answer, Answered, Approval, ApprovalOutcome, Asked, Entry, Id, Line, Notice, Printed,
+    Questions,
+};
+use gpui::{App, Entity};
+
+use crate::model::permission::PermissionLine;
+use crate::model::rows::Row;
+use crate::model::timeline::{AnsweredQuestions, Item};
+use crate::ui::task_view::TaskView;
+
+/// The key of the line the Question card sits in.
+pub(super) const ASKING: &str = "asking";
+
+/// The key of the answer streaming in, which its `TextView` keeps.
+pub(super) const PARTIAL: &str = "partial";
+
+/// The line of `row`, the history's row at `index`.
+pub(super) fn line_of(view: &Entity<TaskView>, index: usize, row: &Row, cx: &mut App) -> Line {
+    match row {
+        Row::Item { item, answer, step } => {
+            let line = item_line(view, index, *item, *answer, cx);
+            if *step { line.as_step() } else { line }
+        }
+        Row::Tool {
+            item,
+            open,
+            step,
+            cut_off,
+            ..
+        } => {
+            let line = calls::tool(view, (index, *item), *open, *cut_off, cx);
+            if *step { line.as_step() } else { line }
+        }
+        Row::Subagent {
+            item,
+            state,
+            tools,
+            open,
+            stacked,
+        } => calls::subagent(view, (index, *item), *state, *tools, (*open, *stacked), cx),
+        Row::SubagentEnd { item, state } => {
+            calls::subagent_end(view, (index, *item), *state, cx).as_step()
+        }
+        Row::Work {
+            turn,
+            summary,
+            open,
+        } => calls::work(index, *turn, summary, *open),
+        Row::Outputs { turn, files } => tiles::outputs(view, (index, *turn), files, cx),
+        Row::Partial => {
+            let partial = view.read(cx).model.read(cx).timeline().partial();
+            Line::new(
+                Id::new(PARTIAL, index),
+                Entry::Answer(Answer {
+                    markdown: partial.unwrap_or_default().to_owned().into(),
+                    streaming: true,
+                    ..Answer::default()
+                }),
+            )
+        }
+        Row::Pending { id, .. } => prompts::pending(view, index, *id, cx),
+        Row::Held { text, attachments } => prompts::held(view, index, (text, attachments), cx),
+        Row::Elsewhere { machine, by } => calls::elsewhere(index, machine, by.as_deref()),
+        Row::Working => calls::working(view, index, cx),
+        Row::Asking => Line::new(Id::new(ASKING, index), Entry::Slot),
+    }
+}
+
+/// The line of the item at `item`, a message or a notice; `answer` when it
+/// is Claude's answer to a turn that is over.
+fn item_line(view: &Entity<TaskView>, index: usize, item: usize, answer: bool, cx: &mut App) -> Line {
+    let id = Id::new(item.to_string(), index);
+    let this = view.read(cx);
+    let model = this.model.read(cx);
+    let entry = match model.timeline().items().get(item).cloned() {
+        Some(Item::Message {
+            author: Author::User,
+            text,
+            attachments,
+            mentions,
+            sender,
+        }) => {
+            return prompts::sent(view, id, (&text, sender.as_deref()), (&attachments, &mentions), cx);
+        }
+        Some(Item::Message { text, .. }) => Entry::Answer(Answer {
+            markdown: text.into(),
+            last: answer,
+            latest: answer && this.newest_answer == Some(item),
+            copied: this.copied == Some(item),
+            ..Answer::default()
+        }),
+        Some(Item::Notice { text, remedy }) => {
+            // A turn the user picked up again needs no second Continue.
+            let remedy = remedy.filter(|remedy| {
+                !matches!(remedy, NoticeRemedy::Continue) || !model.timeline().user_wrote_after(item)
+            });
+            Entry::Notice(Notice {
+                text: text.into(),
+                action: remedy.as_ref().map(|remedy| remedy_label(remedy).into()),
+            })
+        }
+        Some(Item::CommandOutput { command, text }) => Entry::Printed(Printed {
+            label: command
+                .map_or_else(|| "Command output".to_owned(), |name| format!("/{name}"))
+                .into(),
+            markdown: text.into(),
+        }),
+        Some(Item::Questions(asked)) => {
+            Entry::Questions(Questions::Answered(answered(&asked, model.harness().agent())))
+        }
+        Some(Item::Permission(line)) => Entry::Approval(resolved(&line)),
+        Some(Item::Tool(_) | Item::Output { .. }) | None => Entry::Slot,
+    };
+    Line::new(id, entry)
+}
+
+/// What a notice's link says.
+pub(super) const fn remedy_label(remedy: &NoticeRemedy) -> &'static str {
+    match remedy {
+        NoticeRemedy::NetworkSettings { .. } => "Open network settings",
+        NoticeRemedy::Connectors { .. } => "Open Connectors",
+        NoticeRemedy::Continue => CONTINUE,
+    }
+}
+
+/// The message the Continue link of a notice sends, which picks a stopped
+/// turn up again.
+pub(super) const CONTINUE: &str = "Continue";
+
+/// Questions `agent` asked, as the history keeps them.
+fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
+    let declined_line = if asked.questions.len() == 1 {
+        format!("You declined to answer {agent}'s question")
+    } else {
+        format!("You declined to answer {agent}'s questions")
+    };
+    Answered {
+        asked: asked
+            .questions
+            .iter()
+            .map(|question| Asked {
+                question: question.question.clone().into(),
+                answer: question.answer.as_deref().map(|answer| shown_answer(answer).into()),
+                notes: question.notes.clone().map(Into::into),
+            })
+            .collect(),
+        declined: asked.declined,
+        declined_line: declined_line.into(),
+    }
+}
+
+/// `answer` as the history shows it: each picked label without the
+/// "(Recommended)" the agent added to it.
+fn shown_answer(answer: &str) -> String {
+    answer
+        .split(", ")
+        .map(plain_label)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A permission prompt that ended, as its line. What an "Allowed for the
+/// rest of this Task" covers goes under it.
+fn resolved(line: &PermissionLine) -> Approval {
+    let (outcome, word) = match line.resolution {
+        Resolution::Allowed | Resolution::AllowedForTask => (ApprovalOutcome::Allowed, "Allowed"),
+        Resolution::Denied => (ApprovalOutcome::Denied, "Denied"),
+        Resolution::Withdrawn => (ApprovalOutcome::Withdrawn, "Withdrawn"),
+    };
+    Approval::Resolved {
+        outcome,
+        word: word.into(),
+        sentence: line.sentence.clone().into(),
+        trigger: line.trigger.clone().map(Into::into),
+        lasting: (line.resolution == Resolution::AllowedForTask).then(|| line.outcome.clone().into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_answer;
+
+    #[test]
+    fn the_recommended_mark_comes_off_each_answer() {
+        assert_eq!(
+            shown_answer("One table (Recommended), Payment status"),
+            "One table, Payment status"
+        );
+    }
+}
