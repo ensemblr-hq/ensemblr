@@ -105,9 +105,8 @@ pub trait Resolver: Send + Sync + 'static {
             Opened::Picture(path) | Opened::Video(path) if openable(path) => {
                 cx.open_with_system(path);
             }
-            Opened::Picture(_) | Opened::Video(_) => {}
             Opened::Page(url) if is_web(url) => cx.open_url(url),
-            Opened::Page(_) => {}
+            Opened::Picture(_) | Opened::Video(_) | Opened::Page(_) => {}
         }
     }
 }
