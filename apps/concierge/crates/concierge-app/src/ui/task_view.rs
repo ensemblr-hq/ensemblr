@@ -472,8 +472,19 @@ impl TaskView {
     /// Shows the whole of a long message, or cuts it again; `key` is its
     /// line's.
     pub(crate) fn toggle_expanded(&mut self, key: usize, cx: &mut Context<'_, Self>) {
-        if !self.expanded.remove(&key) {
-            self.expanded.insert(key);
+        self.flip_and_lay_out(|view| &mut view.expanded, key, cx);
+    }
+
+    /// Flips `key` in the set `of` picks, and lays the history out again.
+    fn flip_and_lay_out<T: std::hash::Hash + Eq>(
+        &mut self,
+        of: fn(&mut Self) -> &mut HashSet<T>,
+        key: T,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let set = of(self);
+        if !set.remove(&key) {
+            set.insert(key);
         }
         self.lay_out_again(cx);
         cx.notify();
@@ -524,11 +535,7 @@ impl TaskView {
     /// Opens a finished turn's work to show its steps, or folds it again.
     /// `turn` is the index of its first item.
     pub(crate) fn toggle_turn(&mut self, turn: usize, cx: &mut Context<'_, Self>) {
-        if !self.open_turns.remove(&turn) {
-            self.open_turns.insert(turn);
-        }
-        self.lay_out_again(cx);
-        cx.notify();
+        self.flip_and_lay_out(|view| &mut view.open_turns, turn, cx);
     }
 
     /// The Connectors the Task gets.
