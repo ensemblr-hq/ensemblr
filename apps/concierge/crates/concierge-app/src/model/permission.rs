@@ -11,6 +11,23 @@ pub(crate) const ALLOW_FOR_TASK: &str = "Allow for the rest of this Task";
 /// The most characters of a quoted trigger that show; the rest is cut.
 const TRIGGER_CHARS: usize = 120;
 
+/// What `agent` asks to do with `tool`, in words: "wants to run a
+/// command" for Bash. A tool without everyday words goes by `shown`, the
+/// name the history gives it.
+pub(crate) fn asked(agent: &str, tool: &str, shown: &str) -> String {
+    let action = match tool {
+        "Bash" => "run a command",
+        "Read" => "read a file",
+        "Write" => "write a file",
+        "Edit" | "MultiEdit" | "NotebookEdit" => "change a file",
+        "Glob" | "Grep" => "search your files",
+        "WebFetch" => "open a web page",
+        "WebSearch" => "search the web",
+        _ => return format!("{agent} wants to use {shown}"),
+    };
+    format!("{agent} wants to {action}")
+}
+
 /// What a prompt opens with, before the tool's details.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PromptWhy {
@@ -103,6 +120,15 @@ fn cut(trigger: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_known_tool_is_asked_for_in_words_and_any_other_by_name() {
+        assert_eq!(super::asked("Claude", "Bash", "Bash"), "Claude wants to run a command");
+        assert_eq!(
+            super::asked("Codex", "mcp__slack__send", "Slack send"),
+            "Codex wants to use Slack send"
+        );
+    }
+
     use concierge_client::{PermissionPrompt, Resolution};
     use concierge_core::AskReason;
 

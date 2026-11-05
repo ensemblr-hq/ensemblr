@@ -702,6 +702,9 @@ impl Render for QuickPanel {
                                 .relative()
                                 .flex_none()
                                 .child(Self::measure(Part::Hint, cx))
+                                // On the answer's edge, which sits in by
+                                // the room its scrollbar takes.
+                                .px_1()
                                 .text_small()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(send_key(cx).quick_panel_hint()),

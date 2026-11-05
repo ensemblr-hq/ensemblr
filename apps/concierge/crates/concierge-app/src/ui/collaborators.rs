@@ -224,98 +224,102 @@ fn person(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    let words =
-        v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_1()
-            .child(
+    let remove = removable.then(|| remove_button(model, index, person, cx));
+    v_flex()
+        .debug_selector(move || format!("collaborator-{index}"))
+        .min_w_0()
+        .gap_1()
+        .text_body()
+        // Remove on the address's line, so the fingerprint under it has
+        // the panel's whole width and wraps the same for everyone.
+        .child(
+            h_flex()
+                .min_w_0()
+                .gap_2()
+                .child(div().min_w_0().truncate().child(person.email.clone()))
+                .when(person.starter, |line| {
+                    line.child(
+                        div()
+                            .flex_none()
+                            .text_small()
+                            .text_color(theme.muted_foreground)
+                            .child("Started the Task"),
+                    )
+                })
+                .child(div().flex_1())
+                .children(remove),
+        )
+        .when(!person.fingerprint.is_empty(), |words| {
+            words.child(
                 h_flex()
-                    .min_w_0()
-                    .gap_2()
-                    .child(div().min_w_0().truncate().child(person.email.clone()))
-                    .when(person.starter, |line| {
-                        line.child(
-                            div()
-                                .flex_none()
-                                .text_small()
-                                .text_color(theme.muted_foreground)
-                                .child("Started the Task"),
-                        )
-                    }),
+                    .debug_selector(move || format!("collaborator-fingerprint-{index}"))
+                    .flex_wrap()
+                    .gap_x_1()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_small()
+                    .text_color(if person.warning.is_some() {
+                        theme.warning
+                    } else {
+                        theme.muted_foreground
+                    })
+                    .children(person.fingerprint.iter().map(|group| {
+                        div().flex_none().child(SharedString::from(group.clone()))
+                    })),
             )
-            .when(!person.fingerprint.is_empty(), |words| {
-                words.child(
-                    h_flex()
-                        .debug_selector(move || format!("collaborator-fingerprint-{index}"))
-                        .flex_wrap()
-                        .gap_x_1()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_small()
-                        .text_color(if person.warning.is_some() {
-                            theme.warning
-                        } else {
-                            theme.muted_foreground
-                        })
-                        .children(person.fingerprint.iter().map(|group| {
-                            div().flex_none().child(SharedString::from(group.clone()))
-                        })),
-                )
-            })
-            .when_some(person.warning, |words, warning| {
-                words.child(
-                    h_flex()
-                        .debug_selector(move || format!("collaborator-key-changed-{index}"))
-                        .items_start()
-                        .gap_1()
-                        .text_small()
-                        .text_color(theme.foreground)
-                        .child(
-                            div().pt_0p5().child(
-                                gpui_component::Icon::new(gpui_component::IconName::TriangleAlert)
-                                    .xsmall()
-                                    .text_color(theme.warning),
-                            ),
-                        )
-                        .child(div().flex_1().min_w_0().child(warning)),
-                )
-            });
+        })
+        .when_some(person.warning, |words, warning| {
+            words.child(
+                h_flex()
+                    .debug_selector(move || format!("collaborator-key-changed-{index}"))
+                    .items_start()
+                    .gap_1()
+                    .text_small()
+                    .text_color(theme.foreground)
+                    .child(
+                        div().pt_0p5().child(
+                            gpui_component::Icon::new(gpui_component::IconName::TriangleAlert)
+                                .xsmall()
+                                .text_color(theme.warning),
+                        ),
+                    )
+                    .child(div().flex_1().min_w_0().child(warning)),
+            )
+        })
+        .into_any_element()
+}
+
+/// The button that asks before removing `person` from the Task.
+fn remove_button(
+    model: &Entity<TaskModel>,
+    index: usize,
+    person: &PersonRow,
+    cx: &App,
+) -> AnyElement {
     let (model, account, email) = (model.clone(), person.account, person.email.clone());
     let removing = model.read(cx).is_inviting();
-    h_flex()
-        .debug_selector(move || format!("collaborator-{index}"))
-        .items_start()
-        .justify_between()
-        .gap_2()
-        .text_body()
-        .child(words)
-        .when(removable, |row| {
-            row.child(
-                Button::new(("collaborator-remove", index))
-                    .debug_selector(move || format!("collaborator-remove-{index}"))
-                    .dense()
-                    .ghost()
-                    .label("Remove")
-                    .disabled(removing)
-                    .on_click(move |_, window, cx| {
-                        let model = model.clone();
-                        confirm(
-                            Question {
-                                title: format!("Remove {email}?").into(),
-                                description: REMOVE_NOTE.into(),
-                                ok: "Remove",
-                                variant: ButtonVariant::Danger,
-                            },
-                            move |cx| {
-                                model.update(cx, |model, cx| {
-                                    model.remove_collaborator(account, cx);
-                                });
-                            },
-                            window,
-                            cx,
-                        );
-                    }),
-            )
+    Button::new(("collaborator-remove", index))
+        .debug_selector(move || format!("collaborator-remove-{index}"))
+        .dense()
+        .ghost()
+        .label("Remove")
+        .disabled(removing)
+        .on_click(move |_, window, cx| {
+            let model = model.clone();
+            confirm(
+                Question {
+                    title: format!("Remove {email}?").into(),
+                    description: REMOVE_NOTE.into(),
+                    ok: "Remove",
+                    variant: ButtonVariant::Danger,
+                },
+                move |cx| {
+                    model.update(cx, |model, cx| {
+                        model.remove_collaborator(account, cx);
+                    });
+                },
+                window,
+                cx,
+            );
         })
         .into_any_element()
 }

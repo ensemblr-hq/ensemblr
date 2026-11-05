@@ -105,6 +105,9 @@ impl ProjectView {
                 h_flex()
                     .w(px(MARK_WIDTH))
                     .flex_none()
+                    // A mark wider than its slot is cut, never laid over
+                    // the title.
+                    .overflow_hidden()
                     .justify_center()
                     .children(status_mark(&task.status, cx)),
             )

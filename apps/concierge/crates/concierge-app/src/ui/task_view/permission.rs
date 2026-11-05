@@ -49,9 +49,9 @@ pub(super) fn permission_card(
     let why = PromptWhy::of(prompt);
     let agent = model.read(cx).harness().agent();
     let request = prompt.request.clone();
-    // The card leads with what the call does, when Claude said, and names
-    // the tool under it.
-    let asked = format!("{agent} wants to use {tool}");
+    // The card leads with what the call does, when Claude said, and says
+    // under it what kind of thing it is; the tool's name is in Details.
+    let asked = crate::model::permission::asked(&agent.to_string(), &prompt.tool, &tool);
     let (title, subtitle) = match prompt.description.clone() {
         Some(description) => (description, Some(asked)),
         None => (asked, None),
@@ -173,8 +173,8 @@ fn details_toggle(request: &str, details: &Details) -> AnyElement {
         .into_any_element()
 }
 
-/// Every answer in one row, under what the user decides on: Details and
-/// the lasting one on the left, Deny and Allow on the right. They wrap, still on the
+/// Every answer in one row, under what the user decides on: Details on
+/// the left, Deny and the ways to allow on the right. They wrap, still on the
 /// right, in a card too narrow for one row.
 fn decision(
     model: &Entity<TaskModel>,
@@ -189,14 +189,13 @@ fn decision(
         .justify_end()
         .gap_2()
         .child(details)
-        .children(allow_for_task(model, prompt, why, answering, held_back))
         .child(div().flex_grow_1())
         .child(answers(model, prompt, why, answering, held_back))
         .into_any_element()
 }
 
-/// Deny and Allow, which reads "Allow once" when the prompt also offers
-/// "Allow for the rest of this Task".
+/// Deny, "Allow for the rest of this Task" when the prompt offers it, and
+/// Allow, which reads "Allow once" beside it.
 fn answers(
     model: &Entity<TaskModel>,
     prompt: &PermissionPrompt,
@@ -224,6 +223,7 @@ fn answers(
                     model.update(cx, |model, cx| model.answer(request, false, cx));
                 }),
         )
+        .children(allow_for_task(model, prompt, why, answering, held_back))
         .child(
             Button::new(SharedString::from(format!("allow-{}", prompt.request)))
                 .primary()
@@ -243,9 +243,8 @@ fn answers(
         .into_any_element()
 }
 
-/// "Allow for the rest of this Task", when the prompt offers it: under the
-/// reason, apart from Deny and Allow once, since it allows every later call
-/// of its kind.
+/// "Allow for the rest of this Task", when the prompt offers it: between
+/// Deny and Allow once, its tooltip naming every later call it allows.
 fn allow_for_task(
     model: &Entity<TaskModel>,
     prompt: &PermissionPrompt,

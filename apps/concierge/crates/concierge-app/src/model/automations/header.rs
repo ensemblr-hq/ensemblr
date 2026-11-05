@@ -30,6 +30,11 @@ pub(crate) fn trigger_line<Tz: TimeZone>(
 ) -> String {
     if draft.trigger == TriggerKind::Schedule {
         return match schedule_line(&draft.schedule, enabled, now, zone) {
+            // The next Run alone: the schedule in words is under the
+            // Settings tab's field, and the header is one short line.
+            Some(line) if enabled && line.next.starts_with("Next Run") => {
+                line.next.trim_end_matches('.').to_owned()
+            }
             Some(line) => format!("{}. {}", line.words, line.next),
             None if draft.schedule.trim().is_empty() => "No schedule yet.".to_owned(),
             None => "Concierge can't read this schedule.".to_owned(),
@@ -46,7 +51,7 @@ pub(crate) fn trigger_line<Tz: TimeZone>(
         (TriggerKind::Schedule, _) => String::new(),
     };
     if enabled {
-        format!("Next Run: {when}.")
+        format!("Next Run: {when}")
     } else {
         format!("{}. {TURNED_OFF}", draft.trigger.label())
     }
@@ -83,12 +88,12 @@ mod tests {
     }
 
     #[test]
-    fn a_schedule_says_itself_in_words_and_its_next_run_or_why_it_has_none() {
+    fn a_schedule_says_its_next_run_or_in_words_why_it_has_none() {
         for (schedule, enabled, said) in [
             (
                 "0 9 * * 1-5",
                 true,
-                "Every weekday at 09:00. Next Run Monday at 09:00, in 2 d.",
+                "Next Run Monday at 09:00, in 2 d",
             ),
             (
                 "0 9 * * 1-5",
@@ -110,15 +115,15 @@ mod tests {
     fn the_other_triggers_say_what_starts_the_next_run() {
         assert_eq!(
             line(&triggered(TriggerKind::LoginOrWake), true),
-            "Next Run: when you log in or wake the computer."
+            "Next Run: when you log in or wake the computer"
         );
         assert_eq!(
             line(&triggered(TriggerKind::LocalWebhook), true),
-            "Next Run: when its webhook is called."
+            "Next Run: when its webhook is called"
         );
         assert_eq!(
             line(&triggered(TriggerKind::TerminalCommand), true),
-            "Next Run: when you run “concierge run receipts” in a terminal."
+            "Next Run: when you run “concierge run receipts” in a terminal"
         );
         let watching = AutomationDraft {
             watched: Some("/home/ada/Receipts".into()),
@@ -126,7 +131,7 @@ mod tests {
         };
         assert_eq!(
             line(&watching, true),
-            "Next Run: when something in Receipts changes."
+            "Next Run: when something in Receipts changes"
         );
         assert_eq!(
             line(&triggered(TriggerKind::WatchedFolder), true),
