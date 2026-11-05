@@ -298,7 +298,8 @@ impl Chip<'_> {
             .max_w(px(CHIP_MAX_WIDTH))
             .min_w(px(CHIP_MIN_WIDTH))
             .flex_shrink(1.)
-            .gap_2()
+            // The mode button's own padding spaces its glyph from the name.
+            .gap_0()
             .pl(px(2.))
             .pr(px(if removable || missing.is_some() || forgettable {
                 2.
@@ -324,8 +325,7 @@ impl Chip<'_> {
                 self.place
                     .is_some_and(|place| !LINE_CHIPS && place.here.is_none())
                     .then(|| {
-                        Button::new((map, self.index))
-                            .ghost()
+                        quiet(Button::new((map, self.index)), cx)
                             .dense()
                             .label("Map…")
                             .tooltip("Choose where this Folder is on this Machine")
@@ -336,8 +336,7 @@ impl Chip<'_> {
                     }),
             )
             .children(forgettable.then(|| {
-                Button::new((forget, self.index))
-                    .ghost()
+                quiet(Button::new((forget, self.index)), cx)
                     .dense()
                     .label("Forget mapping")
                     .tooltip("Forget this path on this Machine")
@@ -350,8 +349,7 @@ impl Chip<'_> {
                 let pending = detaching.read(cx).is_detaching(folder);
                 let detaching = detaching.clone();
                 let folder = folder.to_path_buf();
-                Button::new((detach_id, self.index))
-                    .ghost()
+                quiet(Button::new((detach_id, self.index)), cx)
                     .dense()
                     .icon(IconName::Close)
                     .tooltip("Detach this Folder")

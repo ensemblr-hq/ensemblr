@@ -2,8 +2,8 @@
 //! scene shows open, each opened by the click or right click a person
 //! would make, so it sits where the app anchors it: the sidebar's row
 //! menus, its "More ways to start" menu, a Project's `…` and Conflict
-//! copies; the Task header's reach picker with its Approval mode submenu,
-//! Attach Folder and a Folder chip's mode; the composer's Harness and
+//! copies; the Task context line's reach picker with its Approval mode
+//! submenu, Attach Folder and a Folder chip's mode; the composer's Harness and
 //! Account menus; the Project view's actions, Folder mode and Attach
 //! Folder; and the Automation view's Project, Add Folder, Folder chip,
 //! Access level, Approval mode and Account menus. Settings' pickers are in
@@ -114,15 +114,15 @@ fn sidebar_scene(scene: Scene, mode: ThemeMode) -> Opened {
 fn task_scene(scene: Scene, mode: ThemeMode) -> Opened {
     let mut opened = open_task(mode);
     match scene {
-        Scene::Reach => opened.click(900., 58.),
+        Scene::Reach => opened.click(477., 791.),
         Scene::ReachApproval => {
-            opened.click(900., 58.);
-            opened.hover(900., 121.);
+            opened.click(477., 791.);
+            opened.hover(477., 729.);
         }
-        Scene::AttachFolder => opened.click(760., 58.),
-        Scene::FolderChip => opened.click(385., 58.),
-        Scene::Harness => opened.click(506., 774.),
-        _ => opened.click(704., 774.),
+        Scene::AttachFolder => opened.click(835., 791.),
+        Scene::FolderChip => opened.click(580., 791.),
+        Scene::Harness => opened.click(458., 750.),
+        _ => opened.click(580., 750.),
     }
     opened
 }

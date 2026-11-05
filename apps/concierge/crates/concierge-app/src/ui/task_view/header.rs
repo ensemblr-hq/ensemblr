@@ -50,7 +50,8 @@ impl TaskView {
     }
 
     /// The Task's one band of chrome, as tall as the Outputs panel's
-    /// heading beside it: what runs in the Task at its left, and its icons
+    /// heading beside it and, like the title bar above, with no rule under
+    /// it: what runs in the Task at its left, and its icons
     /// at its right with, once it has Outputs, the one that shows or hides
     /// their panel. In a column too narrow for the icons, as beside Outputs
     /// opened in a narrow window, they scroll rather than run over the
@@ -73,8 +74,6 @@ impl TaskView {
             .pl_4()
             // The rest of the edge is the icons' ring room.
             .pr(px(8. - RING_ROOM))
-            .border_b_1()
-            .border_color(cx.theme().border)
             .child(
                 h_flex()
                     .id("task-status")

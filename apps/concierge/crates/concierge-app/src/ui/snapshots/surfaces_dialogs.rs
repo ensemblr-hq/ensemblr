@@ -48,14 +48,14 @@ fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
             (955., 237.),
         ),
         Scene::DeleteMemory => (super::project::open(ProjectTab::Memory, mode), (962., 287.)),
-        Scene::Unpublish => (open_publish_panel(mode, true), (1082., 273.)),
-        Scene::RemoveCollaborator => (super::collaborators::open_as_starter(mode), (1003., 355.)),
+        Scene::Unpublish => (open_publish_panel(mode, true), (1162., 273.)),
+        Scene::RemoveCollaborator => (super::collaborators::open_as_starter(mode), (1135., 355.)),
         Scene::DeleteSkill => (open_skills(mode, false), (1075., 258.)),
         Scene::SignMachineOut => (accounts_with_details(mode), (1055., 490.)),
         Scene::NewRecoveryKey => (accounts_with_details(mode), (997., 634.)),
         Scene::RemoveHere => (
             settings::open(Settings::AccountSignedOutElsewhere, mode),
-            (560., 540.),
+            (561., 495.),
         ),
         Scene::ForgetHere => (
             settings::open(Settings::AccountSignOutFailed, mode),
