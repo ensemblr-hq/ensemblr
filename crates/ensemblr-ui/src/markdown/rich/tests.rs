@@ -108,6 +108,25 @@ fn a_blocked_picture_is_asked_once_and_stays_blocked(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn forgetting_the_answers_asks_a_blocked_picture_again(cx: &mut TestAppContext) {
+    let fake = Fake::new(vec![(
+        "https://x.test/a.png",
+        vec![blocked("x.test", true), Media::file("/cache/a.png")],
+    )]);
+    let resolver: Arc<dyn Resolver> = fake.clone();
+    let _first = look(&resolver, "https://x.test/a.png", false, cx);
+    cx.run_until_parked();
+    cx.update(super::forget_answers);
+    let _again = look(&resolver, "https://x.test/a.png", false, cx);
+    cx.run_until_parked();
+    assert_eq!(fake.asked("https://x.test/a.png"), 2);
+    assert_eq!(
+        look(&resolver, "https://x.test/a.png", false, cx),
+        Media::file("/cache/a.png")
+    );
+}
+
+#[gpui::test]
 fn a_pending_picture_is_asked_again_until_its_file_comes(cx: &mut TestAppContext) {
     let fake = Fake::new(vec![(
         "chart.png",

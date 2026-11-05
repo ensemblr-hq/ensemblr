@@ -37,6 +37,16 @@ struct Store {
 
 impl Global for Store {}
 
+/// Forgets every answer, so each picture on screen is asked about again:
+/// after something that changes the answers, such as the setting that
+/// lets pictures load from the web.
+pub fn forget_answers(cx: &mut App) {
+    if cx.has_global::<Store>() {
+        cx.global_mut::<Store>().slots.clear();
+    }
+    cx.refresh_windows();
+}
+
 /// What `reference` shows as through `resolver`, asking it the first time;
 /// `view` is redrawn when the answer comes. [`Media::Pending`] until then.
 pub(crate) fn media(

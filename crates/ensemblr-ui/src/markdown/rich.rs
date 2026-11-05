@@ -25,6 +25,7 @@ use gpui_component::text::{
 pub use self::chart::UNDRAWN;
 pub use self::media::{Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, is_web, name_of};
 pub use self::picture::LOAD_IMAGE;
+pub use self::store::forget_answers;
 use super::table::{self, Surface};
 
 /// Which of an answer's rich pieces show. Each app's timeline preset sets

@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use concierge_core::TaskId;
 use concierge_protocol::{BlockReason, Media, MediaProblem};
-use ureq::ResponseExt as _;
 use ureq::config::Config;
 use ureq::http::Uri;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
@@ -193,21 +192,21 @@ impl Fetcher {
         https_only: bool,
         truncate: bool,
     ) -> Result<Got, MediaProblem> {
-        if !self.local && is_local(url) {
-            return Err(MediaProblem::LocalAddress);
-        }
         let mut config = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .https_only(https_only)
-            .max_redirects(MAX_REDIRECTS)
+            // Redirects are followed below, one hop at a time, so every
+            // address the fetch reaches is checked before it is asked.
+            .max_redirects(0)
             .timeout_global(Some(TIMEOUT))
             .user_agent(USER_AGENT);
         if self.local {
             config = config.proxy(None);
         }
-        // Every connection, redirects included, goes through a resolver that
-        // drops this computer's and its network's addresses, so a public name
-        // that resolves to one, or a hop through one, reaches nothing.
+        // Every connection goes through a resolver that drops this
+        // computer's and its network's addresses. Through a proxy the
+        // proxy resolves, so each hop's host is also resolved and checked
+        // here first.
         let agent = if self.local {
             ureq::Agent::new_with_config(config.build())
         } else {
@@ -217,18 +216,37 @@ impl Fetcher {
                 PublicOnly::default(),
             )
         };
-        let response = agent
-            .get(url.as_str())
-            .header("Accept", accept)
-            .call()
-            .map_err(|_| MediaProblem::Unreachable)?;
+        let mut at = url.clone();
+        let mut hops = 0;
+        let response = loop {
+            if !self.local && (is_local(&at) || !resolves_public(&at)) {
+                return Err(MediaProblem::LocalAddress);
+            }
+            let response = agent
+                .get(at.as_str())
+                .header("Accept", accept)
+                .call()
+                .map_err(|_| MediaProblem::Unreachable)?;
+            if !response.status().is_redirection() {
+                break response;
+            }
+            let next = response
+                .headers()
+                .get("location")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|location| at.join(location).ok());
+            hops += 1;
+            match next {
+                Some(next)
+                    if hops <= MAX_REDIRECTS && (!https_only || next.scheme() == "https") =>
+                {
+                    at = next;
+                }
+                _ => return Err(MediaProblem::Unreachable),
+            }
+        };
         if !response.status().is_success() {
             return Err(MediaProblem::Unreachable);
-        }
-        // A redirect may have led elsewhere; what it led to counts.
-        let landed = Url::parse(&response.get_uri().to_string()).ok();
-        if !self.local && landed.as_ref().is_none_or(is_local) {
-            return Err(MediaProblem::LocalAddress);
         }
         let header = |name: &str| {
             response
@@ -291,6 +309,24 @@ impl Resolver for PublicOnly {
         }
         Ok(kept)
     }
+}
+
+/// Whether every address `url`'s host resolves to is public; a host that
+/// doesn't resolve isn't. Checked before each hop, so a fetch through a
+/// proxy, which resolves for itself, reaches no local address either.
+fn resolves_public(url: &Url) -> bool {
+    use std::net::ToSocketAddrs as _;
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    (host, port).to_socket_addrs().is_ok_and(|mut found| {
+        let mut any = false;
+        found.all(|address| {
+            any = true;
+            !is_local_ip(address.ip())
+        }) && any
+    })
 }
 
 /// Whether `address` is this computer's or its local network's.
@@ -375,6 +411,15 @@ mod resolver_tests {
             resolve("http://10.0.0.7/a.png"),
             Err(ureq::Error::HostNotFound)
         ));
+    }
+
+    #[test]
+    fn each_hop_is_checked_before_it_is_asked_even_through_a_proxy() {
+        let url = |text: &str| url::Url::parse(text).expect("a URL");
+        assert!(!super::resolves_public(&url("https://localhost/a.png")));
+        assert!(!super::resolves_public(&url("http://192.168.1.1/a.png")));
+        assert!(!super::resolves_public(&url("http://[::1]/a.png")));
+        assert!(super::resolves_public(&url("https://93.184.215.14/a.png")));
     }
 
     #[test]

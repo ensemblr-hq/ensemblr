@@ -103,7 +103,12 @@ impl MediaSettingsModel {
             };
             let _gone = this.update(cx, |this, cx| {
                 this.asked = None;
+                let changed = saved.is_ok();
                 this.answered(saved, "couldn't change whether pictures load from the web");
+                // Pictures answered under the old setting are asked again.
+                if changed {
+                    ensemblr_ui::markdown::forget_answers(cx);
+                }
                 cx.notify();
             });
         }));

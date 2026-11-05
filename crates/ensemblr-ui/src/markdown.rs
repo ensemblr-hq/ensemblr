@@ -27,7 +27,7 @@ use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextVie
 
 pub use self::rich::{
     Answers, LOAD_IMAGE, Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, Shown, UNDRAWN,
-    is_web, name_of,
+    forget_answers, is_web, name_of,
 };
 use self::table::Surface;
 pub use self::verbatim::verbatim;

@@ -761,6 +761,14 @@ impl Registry {
         let _files = self.shared.files.lock_task(task).await;
         storage::trash_deleted_task(self, task, trash).await;
         files::forget_task(&self.shared, task).await;
+        // Its answers' pictures, fetched for it and fetched again if ever
+        // needed: a cache, removed outright rather than to the trash.
+        let cache = self.shared.layout.media_cache(task);
+        if let Err(error) = tokio::fs::remove_dir_all(&cache).await
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, path = %cache.display(), "couldn't remove a deleted Task's picture cache");
+        }
         Ok(())
     }
 
