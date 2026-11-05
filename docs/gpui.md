@@ -424,6 +424,37 @@ An absolutely positioned element with no offsets goes where it would have
 gone in the flow, after its siblings, not at the parent's top left. A
 `canvas` that measures or hit-tests its parent needs `.top_0().left_0()`.
 
+## Markdown code blocks
+
+A code block in Claude's text keeps gpui-base's own block, so it selects
+with the text around it and keeps its syntax colours, and gets a header,
+its language and "Copy code", from
+`crates/ensemblr-ui/src/markdown/verbatim.rs`, through
+`TextView::code_block_actions`. That hook draws an element at the block's
+`top_2`/`right_2` and tells it nothing else: no hover group, no width. A
+`block_parser` taking `Code` over would have to draw the code in a nested
+`TextView`, which the window orders before the message, as the table's
+cells. So the block's style hides its overflow (`StyleRefinement`'s
+`overflow_hidden`), and a `canvas` in the header reads the block's bounds
+from `window.content_mask()`, which that hidden overflow sets for its
+children: a hitbox of them says when the pointer is over the block, and
+their width lays the header out from the next frame. gpui-base wraps code
+at the block's width, so hiding the overflow cuts nothing off. The style
+also gives the block 32 px of top padding, so the button never covers the
+first line. The user's own messages are code blocks too (`verbatim`);
+they are drawn with a style of their own and no plugin, so they get no
+header.
+
+An element made `invisible()` registers no tab stop, so a button that
+shows only on hover is out of the keyboard's reach. "Copy code" stays in
+the tab order at `opacity(0.)` instead. `InteractiveElement::in_focus`
+won't show it when focused: it applies when an ancestor has focus
+(`FocusHandle::within_focused`), not a descendant, so it showed every
+button in Ensemblr, whose timeline holds the focus. The block's state
+listens with `cx.on_focus_in`/`on_focus_out` on a handle the button's
+wrapper tracks, and shows it while the keyboard is on it
+(`window.last_input_was_keyboard()`).
+
 ## Icons
 
 `gpui::assets::IconName` names the whole Lucide catalog, but

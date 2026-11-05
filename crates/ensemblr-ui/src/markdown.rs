@@ -1,6 +1,8 @@
 //! How Claude's Markdown is drawn wherever it shows: the Task's history,
 //! the answer still streaming in, the Quick panel and a Question's preview,
-//! and the user's own messages fenced as typed ([`verbatim`]).
+//! and the user's own messages fenced as typed ([`verbatim`]). A code
+//! block in Claude's text gets a header, its language and "Copy code"
+//! (`verbatim::header`).
 //!
 //! Tables are the reason this exists. gpui-base lays a table out by itself,
 //! and neither of its layouts fits Claude's tables: the default one sizes
@@ -26,23 +28,29 @@ use self::table::Surface;
 pub use self::verbatim::verbatim;
 
 /// The style every `TextView` of Claude's text starts from: headings on
-/// the type ramp, h1 and h2 at its title, the rest at its heading.
+/// the type ramp, h1 and h2 at its title, the rest at its heading, and code
+/// blocks with room for their header.
 fn style() -> TextViewStyle {
-    TextViewStyle::default().heading_font_size(|level, _| {
-        gpui::px(match level {
-            1 | 2 => crate::type_ramp::TITLE.size,
-            _ => crate::type_ramp::HEADING.size,
+    TextViewStyle::default()
+        .heading_font_size(|level, _| {
+            gpui::px(match level {
+                1 | 2 => crate::type_ramp::TITLE.size,
+                _ => crate::type_ramp::HEADING.size,
+            })
         })
-    })
+        .code_block(verbatim::block_style())
 }
 
-/// Claude's text: [`style`], with its tables drawn by [`tables`].
+/// Claude's text: [`style`], with its tables drawn by [`tables`] and its
+/// code blocks' headers by `verbatim::header`.
 #[derive(Debug)]
 pub struct Claude;
 
 impl TextViewPlugin for Claude {
     fn setup(self, view: TextView) -> TextView {
-        view.style(style()).markdown_extensions(tables())
+        view.style(style())
+            .markdown_extensions(tables())
+            .code_block_actions(verbatim::header)
     }
 }
 
@@ -56,7 +64,9 @@ impl TextViewPlugin for History {
     fn setup(self, view: TextView) -> TextView {
         static TABLES: LazyLock<MarkdownExtensions> =
             LazyLock::new(|| table::extensions(Surface::History));
-        view.style(style()).markdown_extensions(TABLES.clone())
+        view.style(style())
+            .markdown_extensions(TABLES.clone())
+            .code_block_actions(verbatim::header)
     }
 }
 

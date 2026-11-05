@@ -1,5 +1,6 @@
 //! Renders the Main window (with its Automation list and an Automation's
 //! Prompt, Settings and Runs tabs, the composer's popups and dictation, and Claude's Questions),
+//! code blocks in Claude's answer with their Copy button,
 //! the Quick panel, the Share picker, the Access level and Grant menus,
 //! Computer use's consent prompt and overlay, Settings on each of its
 //! sections, the Connectors a Task, a Project and an Automation get, the
@@ -37,6 +38,7 @@ mod accounts;
 mod approval;
 mod automation;
 mod automation_fixtures;
+mod code;
 mod collaborators;
 mod composer;
 mod connectors;
@@ -80,11 +82,12 @@ fn directory() -> PathBuf {
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
 /// through `shoot`, which renders each twice itself.
-const SCENES: [(&str, fn()); 23] = [
+const SCENES: [(&str, fn()); 24] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
     ("approval", approval::render_approval),
     ("automation", automation::render_the_new_automation_screen),
+    ("code", code::render_the_code_blocks),
     (
         "collaborators",
         collaborators::render_the_collaborators_panel,

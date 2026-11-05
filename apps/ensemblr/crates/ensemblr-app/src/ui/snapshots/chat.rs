@@ -3,6 +3,7 @@
 //! `tabs` (C: B1–B2), from `fixtures` (B: a Session's rows of every kind,
 //! its detail and live tail, as `SessionTimeline::with_rows` takes them).
 
+pub(super) mod code;
 mod composer;
 pub(crate) mod fixtures;
 mod tabs;
