@@ -1,8 +1,8 @@
 //! The Automation screen: the editor for the open Automation, or for a new
 //! one. A header above everything holds its name, what starts it and when,
-//! and Run now, Save and Delete; four tabs below it hold the prompt in an
-//! editor as tall as the tab, the settings, the Connectors and the Run
-//! history. The settings are built from the rows and sections Settings
+//! and Run now, Save and Delete; four tabs below it hold the prompt, to
+//! read formatted or edit as tall as the tab, the settings, the Connectors
+//! and the Run history. The settings are built from the rows and sections Settings
 //! uses, and each field says what is wrong with it once the user has left
 //! it or tried to save; a dot on a tab says it holds something unsaved, a
 //! red one something Save would refuse.
@@ -19,13 +19,16 @@ mod standing;
 mod tabs;
 mod trigger;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use concierge_core::AutomationId;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, actions, div, px,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, Render,
+    SharedString, Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::clipboard::Clipboard;
 use gpui_component::input::{EditorState, InputEvent, InputState};
@@ -104,6 +107,13 @@ pub(crate) struct AutomationView {
     remembered_for: Option<AutomationId>,
     name: Entity<InputState>,
     prompt: Entity<EditorState>,
+    /// Whether the Prompt tab shows the prompt formatted, to read, rather
+    /// than its source in the editor.
+    reading: bool,
+    /// The reading's own, so a key there turns it to the editor.
+    reading_focus: FocusHandle,
+    /// Where the reading was last drawn, so a click on it edits about there.
+    reading_bounds: Rc<Cell<Bounds<Pixels>>>,
     schedule: Entity<InputState>,
     /// Whether the schedule's cron field shows though the picker can show
     /// the schedule.
@@ -142,6 +152,11 @@ impl AutomationView {
                 .placeholder("What should the agent do each time this runs?")
                 .default_value(draft.prompt.clone())
         });
+        // A saved prompt that is fine opens to read; a new, empty or
+        // refused one opens in the editor.
+        let reading = id.is_some()
+            && !draft.prompt.trim().is_empty()
+            && model.read(cx).field_error(Field::Prompt).is_none();
         let schedule = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("0 9 * * 1-5")
@@ -183,6 +198,9 @@ impl AutomationView {
             remembered_for: id,
             name,
             prompt,
+            reading,
+            reading_focus: cx.focus_handle(),
+            reading_bounds: Rc::default(),
             schedule,
             cron_open: false,
             connectors,
@@ -252,13 +270,13 @@ impl AutomationView {
         self.focus_tab(window, cx);
     }
 
-    /// The prompt's editor takes the keyboard on the Prompt tab; on the
-    /// others the screen does, so its keys keep working.
+    /// The prompt's editor or its reading takes the keyboard on the Prompt
+    /// tab; on the others the screen does, so its keys keep working.
     fn focus_tab(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.tab == AutomationTab::Prompt {
-            self.prompt.update(cx, |input, cx| input.focus(window, cx));
-        } else {
-            window.focus(&self.focus, cx);
+        match self.tab {
+            AutomationTab::Prompt if self.reading => window.focus(&self.reading_focus, cx),
+            AutomationTab::Prompt => self.prompt.update(cx, |input, cx| input.focus(window, cx)),
+            _ => window.focus(&self.focus, cx),
         }
     }
 

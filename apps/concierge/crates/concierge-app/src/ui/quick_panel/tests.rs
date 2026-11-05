@@ -1,10 +1,11 @@
 //! The panel's Enter: the box's sends the question, and one in a field of
-//! Claude's Questions is the card's.
+//! Claude's Questions is the card's. Its height fits an answer.
 
 use concierge_client::{
-    ClaudeOptions, Question, QuestionOption, QuestionPrompt, TaskInfo, TaskState, TaskStatus,
+    Author, ClaudeOptions, Entry, EntryId, EntryKind, Question, QuestionOption, QuestionPrompt,
+    TaskInfo, TaskState, TaskStatus, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
 use std::path::PathBuf;
 
 use gpui::{
@@ -13,7 +14,7 @@ use gpui::{
 use gpui_component::input::Paste;
 use tokio::runtime::Runtime;
 
-use super::QuickPanel;
+use super::{EXPANDED_HEIGHT, QuickPanel};
 use crate::clipboard;
 use crate::model::question::{QuestionForm, Step};
 use crate::runtime::{self, Io};
@@ -51,12 +52,22 @@ pub(crate) fn chat(
     asking: bool,
     cx: &mut VisualTestContext,
 ) -> Entity<TaskModel> {
+    chat_with(app, asking, Vec::new(), cx)
+}
+
+/// [`chat`], its history `history`.
+fn chat_with(
+    app: &Entity<AppState>,
+    asking: bool,
+    history: Vec<Entry>,
+    cx: &mut VisualTestContext,
+) -> Entity<TaskModel> {
     let id = CHAT.parse::<TaskId>().unwrap();
     let chat = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
     chat.update(cx, |chat, cx| {
         chat.receive(
             TaskFeed::Attached {
-                history: Vec::new(),
+                history,
                 state: Box::new(TaskState {
                     task: TaskInfo {
                         id,
@@ -228,4 +239,54 @@ fn a_paste_in_a_question_field_attaches_nothing_to_the_panel(cx: &mut TestAppCon
     cx.run_until_parked();
     paste(cx);
     assert_eq!(attached(cx), copied);
+}
+
+#[gpui::test]
+fn the_panel_fits_a_short_answer_and_scrolls_a_long_one_at_its_ceiling(cx: &mut TestAppContext) {
+    let (app, panel, cx, _runtime) = panel(cx);
+    let asked = Entry {
+        id: EntryId {
+            machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
+                .parse::<MachineId>()
+                .unwrap(),
+            sequence: 1,
+        },
+        at: 0,
+        kind: EntryKind::Message {
+            author: Author::User,
+            text: "What's due?".to_owned(),
+            attachments: Vec::new(),
+            mentions: Vec::new(),
+            sender: None,
+        },
+        subagent: None,
+    };
+    let chat = chat_with(&app, false, vec![asked], cx);
+    panel.update(cx, |panel, cx| {
+        let state = panel.state().clone();
+        state.update(cx, |state, cx| state.show("What's due?", chat.clone(), cx));
+    });
+    let answer = |text: String, cx: &mut VisualTestContext| {
+        chat.update(cx, |chat, cx| {
+            chat.receive(TaskFeed::Update(Update::Text { delta: text }), cx);
+        });
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                let _drawn = window.draw(cx);
+            });
+        }
+        panel.read_with(cx, |panel, _| f32::from(panel.fitted_height()))
+    };
+
+    let short = answer("Two invoices, both due Friday.".to_owned(), cx);
+    assert!(
+        short > 100. && short < EXPANDED_HEIGHT - 100.,
+        "a short answer fits: {short}"
+    );
+    let long = answer("\n\nAnother line of the answer.".repeat(40), cx);
+    assert!(
+        (long - EXPANDED_HEIGHT).abs() < 0.5,
+        "a long one stops at the ceiling: {long}"
+    );
 }

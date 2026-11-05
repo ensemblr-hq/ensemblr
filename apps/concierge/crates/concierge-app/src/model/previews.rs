@@ -11,6 +11,9 @@ use crate::model::files::FileKind;
 /// How many lines of a text file its card shows.
 pub(crate) const SNIPPET_LINES: usize = 6;
 
+/// How many lines of a Markdown file its opened card reads as a document.
+pub(crate) const MARKDOWN_LINES: usize = 60;
+
 /// The least a thumbnail covers, in pixels: the largest tile the Task view
 /// draws, at twice its size for a high-density screen.
 pub(crate) const THUMBNAIL: (u32, u32) = (720, 480);
@@ -54,6 +57,12 @@ fn extension(path: &Path) -> String {
         .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase)
         .unwrap_or_default()
+}
+
+/// Whether the file at `path` is Markdown, which its opened card shows
+/// formatted rather than as its source.
+pub(crate) fn is_markdown(path: &Path) -> bool {
+    matches!(extension(path).as_str(), "md" | "markdown")
 }
 
 impl PreviewKind {
@@ -115,19 +124,9 @@ pub(crate) fn thumbnail_size(width: u32, height: u32) -> (u32, u32) {
 /// The first lines of a text file whose start is `bytes`, tabs as spaces
 /// and long lines cut, or `None` when it isn't UTF-8 text.
 pub(crate) fn snippet(bytes: &[u8]) -> Option<Vec<String>> {
-    if bytes.contains(&0) {
-        return None;
-    }
-    let text = match std::str::from_utf8(bytes) {
-        Ok(text) => text,
-        // The start may end inside a character.
-        Err(error) if error.error_len().is_none() => {
-            std::str::from_utf8(bytes.get(..error.valid_up_to())?).ok()?
-        }
-        Err(_) => return None,
-    };
     Some(
-        text.lines()
+        text_start(bytes)?
+            .lines()
             .skip_while(|line| line.trim().is_empty())
             .take(SNIPPET_LINES)
             .map(|line| {
@@ -139,6 +138,39 @@ pub(crate) fn snippet(bytes: &[u8]) -> Option<Vec<String>> {
             })
             .collect(),
     )
+}
+
+/// The start of a Markdown file whose first bytes are `bytes`, its lines
+/// whole, and whether the file goes on past it; `cut` says the file is
+/// longer than `bytes`, whose last line may then be cut short. `None` when
+/// it isn't UTF-8 text.
+pub(crate) fn markdown_start(bytes: &[u8], cut: bool) -> Option<(String, bool)> {
+    let mut lines: Vec<&str> = text_start(bytes)?
+        .lines()
+        .skip_while(|line| line.trim().is_empty())
+        .collect();
+    if cut {
+        lines.pop();
+    }
+    let more = cut || lines.len() > MARKDOWN_LINES;
+    lines.truncate(MARKDOWN_LINES);
+    Some((lines.join("\n"), more))
+}
+
+/// `bytes` as UTF-8 text, up to a character the start may end inside, or
+/// `None` when they aren't text.
+fn text_start(bytes: &[u8]) -> Option<&str> {
+    if bytes.contains(&0) {
+        return None;
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Some(text),
+        // The start may end inside a character.
+        Err(error) if error.error_len().is_none() => {
+            std::str::from_utf8(bytes.get(..error.valid_up_to())?).ok()
+        }
+        Err(_) => None,
+    }
 }
 
 /// What reading a file found.
@@ -189,8 +221,8 @@ mod tests {
     use concierge_core::OutputChange;
 
     use super::{
-        Found, PreviewKind, copies_as_image, file_line, size, snippet, thumbnail_crop,
-        thumbnail_size,
+        Found, MARKDOWN_LINES, PreviewKind, copies_as_image, file_line, is_markdown,
+        markdown_start, size, snippet, thumbnail_crop, thumbnail_size,
     };
 
     #[test]
@@ -244,6 +276,22 @@ mod tests {
     fn a_snippet_cut_inside_a_character_keeps_what_came_before() {
         let text = "naïve".as_bytes();
         assert_eq!(snippet(&text[..3]).unwrap(), ["na"]);
+    }
+
+    #[test]
+    fn a_markdown_start_keeps_whole_lines_and_says_when_the_file_goes_on() {
+        let (text, more) = markdown_start(b"\n# March\n\n| a | b |\n", false).unwrap();
+        assert_eq!(text, "# March\n\n| a | b |");
+        assert!(!more);
+        // A file read only in part drops the line the read cut short.
+        let (text, more) = markdown_start(b"# March\nRevenue gr", true).unwrap();
+        assert_eq!((text.as_str(), more), ("# March", true));
+        let long = "line\n".repeat(MARKDOWN_LINES + 1);
+        let (text, more) = markdown_start(long.as_bytes(), false).unwrap();
+        assert_eq!(text.lines().count(), MARKDOWN_LINES);
+        assert!(more);
+        assert!(is_markdown(Path::new("notes.MD")));
+        assert!(!is_markdown(Path::new("totals.csv")));
     }
 
     #[test]

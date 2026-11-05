@@ -31,7 +31,7 @@ use crate::ui::file_menu::{FileTarget, MenuHost, with_menu};
 use crate::ui::keyboard::Reach as _;
 use crate::ui::markdown;
 use crate::ui::parts::{heading, no_text_selection, tool_icon};
-use crate::ui::previews::{ToggleLines, outputs_block};
+use crate::ui::previews::{Toggle, ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::menu::message_row;
 use crate::ui::task_view::message::{
@@ -162,8 +162,11 @@ fn outputs_row(
 ) -> AnyElement {
     let previews = view.read(cx).previews.clone();
     let weak = view.downgrade();
-    let toggle_lines: ToggleLines = Rc::new(move |path, cx| {
-        let _gone = weak.update(cx, |view, cx| view.toggle_lines(turn, path, cx));
+    let toggle_lines: ToggleLines = Rc::new(move |path, toggle, cx| {
+        let _gone = weak.update(cx, |view, cx| match toggle {
+            Toggle::Lines => view.toggle_lines(turn, path, cx),
+            Toggle::Source => view.toggle_source(turn, path, cx),
+        });
     });
     let model = view.read(cx).model.read(cx);
     let (app, elsewhere) = (model.app().clone(), model.elsewhere_files().clone());

@@ -350,6 +350,12 @@ fn a_text_files_first_lines_stay_folded_until_the_user_opens_them(cx: &mut TestA
         "{opened:?}"
     );
     assert!(cx.debug_bounds("first-lines").is_some());
+    // A Markdown file opens formatted, and Source turns it back to its lines.
+    assert!(cx.debug_bounds("formatted-lines").is_some());
+    view.update(cx, |view, cx| view.toggle_source(0, &notes, cx));
+    draw(cx);
+    assert!(cx.debug_bounds("first-lines").is_some());
+    assert_eq!(cx.debug_bounds("formatted-lines"), None);
 
     view.update(cx, |view, cx| view.toggle_lines(0, &notes, cx));
     draw(cx);

@@ -59,16 +59,20 @@ pub(crate) const WIDTH: f32 = 680.;
 /// Its height before anything is asked: just the box.
 pub(crate) const COMPACT_HEIGHT: f32 = 76.;
 
-/// Its height once it shows an answer.
+/// The most it grows to once it shows an answer: a shorter one fits it,
+/// and a longer one scrolls.
 pub(crate) const EXPANDED_HEIGHT: f32 = 420.;
 
 /// The most it grows to while Claude's Questions wait under the answer.
 pub(crate) const ASKING_HEIGHT: f32 = 640.;
 
-/// What it needs around what it measures while Claude's Questions wait:
-/// its border and padding, top and bottom, and the line between the box and
-/// the answer with the space on either side of it.
+/// What it needs around what it measures once it shows an answer: its
+/// border and padding, top and bottom, and the line between the box and the
+/// answer with the space on either side of it.
 const AROUND_MEASURED: f32 = 2. * 1. + 2. * 12. + 8. + 1. + 8.;
+
+/// The space above the keyboard hint under an answer.
+const HINT_GAP: f32 = 8.;
 
 /// How much it grows before anything is asked, to say why a question didn't
 /// go out, or why an Attachment was turned away.
@@ -123,9 +127,8 @@ pub(crate) struct QuickPanel {
     height: Pixels,
     /// Keeps the panel as tall as the card.
     watching_card: Option<Subscription>,
-    /// How tall the box with what sits under it, and the answer with the
-    /// card, were when last drawn: the panel grows to fit them exactly
-    /// while Claude's Questions wait.
+    /// How tall the box with what sits under it, the answer with the card,
+    /// and the hint under it were when last drawn: the panel fits them.
     measured: Measured,
     /// Whether it points to the Setup screen, as last drawn.
     needs_setup: bool,
@@ -366,8 +369,12 @@ impl QuickPanel {
 
     /// Gives the window the height of what the panel shows, when it changed.
     fn resize(&mut self, window: &mut Window, cx: &App) {
-        let natural = self.asking(cx).map(|_| self.measured.natural_height());
-        let height = height(self.state.read(cx), natural, self.measured.above, cx);
+        let asking = self.asking(cx).is_some();
+        let fit = Fit {
+            natural: self.measured.natural_height(!asking),
+            asking,
+        };
+        let height = height(self.state.read(cx), fit, self.measured.above, cx);
         if height != self.height {
             self.height = height;
             overlay::resize(window, size(px(WIDTH), height), cx);
@@ -393,6 +400,7 @@ impl QuickPanel {
         let slot = match part {
             Part::Above => &mut self.measured.above,
             Part::Answer => &mut self.measured.answer,
+            Part::Hint => &mut self.measured.hint,
         };
         if *slot != height {
             *slot = height;
@@ -691,6 +699,9 @@ impl Render for QuickPanel {
                     .when(!asking, |panel| {
                         panel.child(
                             div()
+                                .relative()
+                                .flex_none()
+                                .child(Self::measure(Part::Hint, cx))
                                 .text_small()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(send_key(cx).quick_panel_hint()),
@@ -721,6 +732,8 @@ enum Part {
     /// The answer with Claude's Questions, as tall as it is, not as tall as
     /// the room it scrolls in.
     Answer,
+    /// The keyboard hint under the answer.
+    Hint,
 }
 
 /// What the panel measured of itself on its last frame.
@@ -728,29 +741,47 @@ enum Part {
 struct Measured {
     above: Pixels,
     answer: Pixels,
+    hint: Pixels,
 }
 
 impl Measured {
-    /// How tall the panel would be to show all of it.
-    fn natural_height(self) -> Pixels {
-        self.above + self.answer + px(AROUND_MEASURED)
+    /// How tall the panel would be to show all of it, the keyboard hint
+    /// under the answer when `hint`.
+    fn natural_height(self, hint: bool) -> Pixels {
+        let hint = if hint {
+            self.hint + px(HINT_GAP)
+        } else {
+            px(0.)
+        };
+        self.above + self.answer + hint + px(AROUND_MEASURED)
     }
 }
 
-/// The panel's height for what `state` shows: an answer with the card of
-/// Claude's Questions, as tall as `natural` up to [`ASKING_HEIGHT`], an
-/// answer, or the box with the Attachments, why one was turned away and why
-/// a question didn't go out, each where there is one.
+/// What the panel would need to show all of an answer.
+#[derive(Debug, Clone, Copy)]
+struct Fit {
+    /// Its height with everything in it, as last drawn.
+    natural: Pixels,
+    /// Whether the card of Claude's Questions shows under the answer.
+    asking: bool,
+}
+
+/// The panel's height for what `state` shows: an answer, as tall as it is
+/// up to [`EXPANDED_HEIGHT`], or with the card of Claude's Questions up to
+/// [`ASKING_HEIGHT`], scrolling past that; or the box with the Attachments,
+/// why one was turned away and why a question didn't go out, each where
+/// there is one.
 ///
 /// A box taller than its one line, `above` as last drawn, adds to each.
-fn height(state: &QuickPanelState, natural: Option<Pixels>, above: Pixels, cx: &App) -> Pixels {
+fn height(state: &QuickPanelState, fit: Fit, above: Pixels, cx: &App) -> Pixels {
     let grown = (above + px(AROUND_ABOVE) - px(COMPACT_HEIGHT)).max(px(0.));
-    let asking = natural.filter(|_| state.phase().is_expanded() && state.answer().asks);
-    if let Some(natural) = asking {
-        return natural.clamp(px(COMPACT_HEIGHT), px(ASKING_HEIGHT) + grown);
-    }
     if state.phase().is_expanded() {
-        return px(EXPANDED_HEIGHT) + grown;
+        let most = if fit.asking && state.answer().asks {
+            ASKING_HEIGHT
+        } else {
+            EXPANDED_HEIGHT
+        };
+        return fit.natural.clamp(px(COMPACT_HEIGHT), px(most) + grown);
     }
     let fitted = above + px(AROUND_ABOVE);
     let mut height = COMPACT_HEIGHT;

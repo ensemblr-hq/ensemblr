@@ -51,15 +51,15 @@ fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
         Scene::Unpublish => (open_publish_panel(mode, true), (1162., 273.)),
         Scene::RemoveCollaborator => (super::collaborators::open_as_starter(mode), (1135., 355.)),
         Scene::DeleteSkill => (open_skills(mode, false), (1052., 285.)),
-        Scene::SignMachineOut => (accounts_with_details(mode), (1033., 548.)),
+        Scene::SignMachineOut => (accounts_with_details(mode), (1033., 530.)),
         Scene::NewRecoveryKey => (accounts_with_details(mode), (973., 674.)),
         Scene::RemoveHere => (
             settings::open(Settings::AccountSignedOutElsewhere, mode),
-            (622., 564.),
+            (622., 546.),
         ),
         Scene::ForgetHere => (
             settings::open(Settings::AccountSignOutFailed, mode),
-            (671., 482.),
+            (671., 464.),
         ),
         Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1060., 686.)),
     }
@@ -77,7 +77,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 fn accounts_with_details(mode: ThemeMode) -> Opened {
     let mut opened = settings::open(Settings::AccountsSeveral, mode);
     opened.redraw();
-    opened.click(945., 365.);
+    opened.click(945., 347.);
     opened
 }
 
