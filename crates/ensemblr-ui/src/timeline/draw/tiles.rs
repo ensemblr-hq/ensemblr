@@ -28,9 +28,11 @@ pub(super) const GAP: f32 = 8.;
 
 /// A picture tile's size when a turn made several pictures, three to a row,
 /// and when it made one, two or four: two to a row, so they make whole rows.
+/// No taller than 160: a preview, one click from the picture itself, that
+/// leaves the answer room.
 pub const TILE: (f32, f32) = (232., 150.);
 /// See [`TILE`].
-pub const LONE_TILE: (f32, f32) = (352., 220.);
+pub const LONE_TILE: (f32, f32) = (352., 160.);
 
 /// The height of the name under a picture tile.
 const CAPTION_HEIGHT: f32 = 30.;

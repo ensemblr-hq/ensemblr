@@ -51,9 +51,11 @@ impl ProjectView {
             .into_any_element()
         };
         // How many show, and the switch for the archived ones, on one line
-        // along the list's edges.
+        // inside the list's edges, where the heading's words and the rows'
+        // start.
         let summary = h_flex()
             .justify_between()
+            .px(px(ensemblr_ui::space::CARD))
             .child(muted(
                 match count {
                     1 => "1 Task".to_owned(),
@@ -100,7 +102,7 @@ impl ProjectView {
             .id(SharedString::from(format!("project-task-{}", task.id)))
             .h(px(ROW_HEIGHT))
             .gap_3()
-            .px_3()
+            .px_4()
             .child(
                 h_flex()
                     .w(px(MARK_WIDTH))

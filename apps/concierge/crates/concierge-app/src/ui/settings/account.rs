@@ -451,7 +451,8 @@ impl AccountPane {
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
-                    .child("Couldn't sign out"),
+                    // Where the user stands first, then why.
+                    .child("You're still signed in on this Machine"),
             )
             .children(why.map(|why| note(why, cx)))
             // The server's silence is said once, in the failure; the list

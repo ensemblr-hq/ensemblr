@@ -48,10 +48,13 @@ impl MainWindow {
                 Some(Selection::NewAutomation(_))
             );
         let empty = group.is_empty() && !naming_here && !new_automation;
-        // An empty group starts folded, its heading enough, until the user
-        // opens it; naming a Project in a folded group opens it again.
+        // An empty group, and one the user isn't working in (not the
+        // Default Account's and not holding the open Task), starts folded to
+        // its heading and count, until the user opens it; naming a Project
+        // in a folded group opens it again.
+        let starts_folded = empty || !(is_default || group.holds(selected) || new_automation);
         let folded = !naming_here
-            && if empty {
+            && if starts_folded {
                 !self.opened_empty.contains(&account)
             } else {
                 self.folded_accounts.contains(&account)
@@ -82,7 +85,7 @@ impl MainWindow {
                     cx,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let set = if empty {
+                    let set = if starts_folded {
                         &mut this.opened_empty
                     } else {
                         &mut this.folded_accounts

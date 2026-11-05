@@ -23,6 +23,9 @@ use crate::ui::outputs::{Outputs, outputs_toggle};
 use crate::ui::parts::{RING_ROOM, no_text_selection};
 use crate::ui::publishing::publish_button;
 
+/// How tall the hairline between the header's groups is.
+const GROUP_RULE: f32 = 16.;
+
 impl TaskView {
     /// `dialog_up` is whether a dialog is open in the window: the
     /// Collaborators and Publish panels hide under it (`docs/gpui.md`).
@@ -103,6 +106,16 @@ impl TaskView {
                             .px(px(RING_ROOM))
                             .gap_1()
                             .children(info.map(|info| places_button(&self.model, info, cx)))
+                            // A hairline between the window's actions and
+                            // the ones that share the Task.
+                            .children(info.map(|_| {
+                                div()
+                                    .flex_none()
+                                    .mx_1()
+                                    .w(px(1.))
+                                    .h(px(GROUP_RULE))
+                                    .bg(cx.theme().border)
+                            }))
                             .children(
                                 info.map(|info| self.collaborators_button(info, dialog_up, cx)),
                             )
