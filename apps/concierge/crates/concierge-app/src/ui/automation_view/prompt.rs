@@ -68,8 +68,10 @@ impl AutomationView {
             .when(!messages.is_empty(), |tab| {
                 tab.child(v_flex().gap_3().children(messages))
             })
-            .child(div().flex_1().min_h_0().max_w(px(PROMPT_WIDTH)).child(body))
+            // What is wrong with the Prompt sits right above it, under the
+            // summary, not below an editor that can be taller than the window.
             .children(error.map(|error| field_error(error, danger)))
+            .child(div().flex_1().min_h_0().max_w(px(PROMPT_WIDTH)).child(body))
             .child(
                 h_flex()
                     .gap_3()

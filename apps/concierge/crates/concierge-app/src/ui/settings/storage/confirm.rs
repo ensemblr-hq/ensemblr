@@ -1,5 +1,5 @@
-//! The question before anything moves to the trash: every path it takes,
-//! each with its size, and the total, so a bulk action shows what it does
+//! The question before anything moves to the trash: every item it takes,
+//! what it is and its size first, its path under it, and the total, so a bulk action shows what it does
 //! before it runs. Deleting the picked Tasks asks the same way, Task by
 //! Task (ADR 0101).
 
@@ -21,8 +21,8 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use super::super::parts::code;
 use crate::model::network::shown_path;
 use crate::model::previews::size;
-use crate::model::storage::Batch;
 use crate::model::storage::bulk::BulkDeletion;
+use crate::model::storage::{Batch, kind_label};
 use crate::state::storage::StorageModel;
 
 /// How wide the question is.
@@ -77,24 +77,42 @@ fn body(
     cx: &App,
 ) -> impl IntoElement {
     let theme = cx.theme();
+    // What each item is leads, in words, with its size; where it is
+    // follows on one quiet line, cut short, for whoever wants to check.
     let rows = question.items.iter().map(|item| {
-        h_flex()
-            .items_start()
-            .gap_3()
+        let name = item.path.file_name().map_or_else(
+            || item.path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        v_flex()
+            .gap_1()
             .px_3()
             .py_2()
             .child(
-                code(shown_path(&item.path, home), cx)
-                    .flex_1()
-                    .min_w_0()
-                    .text_color(theme.foreground),
+                h_flex()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_body()
+                            .text_color(theme.foreground)
+                            .child(format!("{} · {name}", kind_label(item))),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_small()
+                            .text_color(theme.muted_foreground)
+                            .child(size(item.size)),
+                    ),
             )
             .child(
-                div()
-                    .flex_none()
-                    .text_small()
-                    .text_color(theme.muted_foreground)
-                    .child(size(item.size)),
+                code(shown_path(&item.path, home), cx)
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.muted_foreground),
             )
     });
     v_flex()
