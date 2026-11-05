@@ -1,25 +1,24 @@
-//! The Task view's header: the title and status, the buttons and pickers
-//! beside them (Folders, Access, Connectors, Collaborators, Publish and the
-//! Outputs toggle), the line about changes that wait for the turn at work, and the
-//! strip of Folders.
+//! The Task view's header: a quiet band of icons at its right (Open,
+//! Collaborators, Publish and the Outputs toggle), what runs in the Task and
+//! its Project's Conflict copies at its left, and the line about changes
+//! that wait for the turn at work. The Task's title and status are in the
+//! title bar's breadcrumb; its Folders, Access level and Connectors are in
+//! the context line under the composer (`context_line`).
 
 use concierge_client::TaskInfo;
 use ensemblr_ui::parts::SmallText as _;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled, div, px,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::reach::reach_picker;
-use super::{HEADER_HEIGHT, TITLE_ROOM, TaskView};
+use super::{HEADER_HEIGHT, TaskView};
 use crate::model::subagents::{running_label, shown_running};
 use crate::model::waiting;
 use crate::ui::collaborators::collaborators_button;
 use crate::ui::conflicts::conflict_badge;
-use crate::ui::connectors::connectors_popover;
-use crate::ui::folders::{attach_button, folder_chips, folders_overflow, places_button};
+use crate::ui::folders::places_button;
 use crate::ui::outputs::{Outputs, outputs_toggle};
 use crate::ui::parts::{RING_ROOM, no_text_selection};
 use crate::ui::publishing::publish_button;
@@ -34,13 +33,9 @@ impl TaskView {
         dialog_up: bool,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
-        let project = info
-            .and_then(|info| info.project)
-            .and_then(|id| self.model.read(cx).app().read(cx).projects().get(id));
-        let chips = info.map(|info| folder_chips(&self.model, info, project, cx));
         no_text_selection(v_flex())
             .flex_none()
-            .child(self.title_row(info, chips.unwrap_or_default(), outputs, dialog_up, cx))
+            .child(self.title_row(info, outputs, dialog_up, cx))
             .children(self.waiting_line(cx).map(|line| waiting_strip(line, cx)))
     }
 
@@ -54,70 +49,50 @@ impl TaskView {
         })
     }
 
-    /// The Task's one band of chrome: its Folders at the left, after what
-    /// runs in it, and its buttons and pickers at the right with, once it has
-    /// Outputs, the button that shows or hides their panel. Its title and
-    /// status are in the title bar's breadcrumb. When the row is too narrow,
-    /// the Folders give way first, down to [`TITLE_ROOM`], scrolling
-    /// sideways; then the buttons scroll too, rather than run past the view,
-    /// over the Outputs panel or out of reach.
+    /// The Task's one band of chrome, as tall as the Outputs panel's
+    /// heading beside it: what runs in the Task at its left, and its icons
+    /// at its right with, once it has Outputs, the one that shows or hides
+    /// their panel. In a column too narrow for the icons, as beside Outputs
+    /// opened in a narrow window, they scroll rather than run over the
+    /// panel or out of reach.
     fn title_row(
         &self,
         info: Option<&TaskInfo>,
-        chips: Vec<AnyElement>,
         outputs: Option<Outputs>,
         dialog_up: bool,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
-        let folders = chips.len();
         h_flex()
             .id("task-header")
             .debug_selector(|| "task-header".to_owned())
             .h(px(HEADER_HEIGHT))
             .flex_none()
-            // Only a pane narrower than the title's room has anything to
-            // clip; the menus the buttons open draw outside it.
+            // The menus the icons open draw outside it.
             .overflow_hidden()
-            .gap_1()
+            .gap_2()
             .pl_4()
-            // The rest of the edge is the buttons' ring room.
+            // The rest of the edge is the icons' ring room.
             .pr(px(8. - RING_ROOM))
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
                 h_flex()
-                    .id("task-places")
-                    .debug_selector(|| "task-title".to_owned())
-                    // Its own width is its basis, so in a narrow pane it
-                    // shrinks with the buttons rather than give them all of
-                    // the room first.
-                    // Compact, it holds no chips: it takes no room, and the
-                    // buttons start at the header's left edge.
-                    .map(|places| {
-                        if self.fold.compact {
-                            places.flex_none().min_w_0()
-                        } else {
-                            places.flex_auto().min_w(px(TITLE_ROOM))
-                        }
-                    })
+                    .id("task-status")
+                    .debug_selector(|| "task-status".to_owned())
+                    .flex_1()
+                    .min_w_0()
                     .h_full()
                     .overflow_x_scroll()
                     .gap_2()
                     .children(self.subagents_running(cx))
-                    .children(self.project_conflicts(info, cx))
-                    // Compact, the Folders are one labelled button in the
-                    // buttons' row, so the chips give their room up.
-                    .when(!self.fold.compact, |places| places.children(chips)),
+                    .children(self.project_conflicts(info, cx)),
             )
-            // No scrollbar: one would lie over the buttons' lower edge and
+            // No scrollbar: one would lie over the icons' lower edge and
             // take their clicks (`docs/gpui.md`).
             .child(
                 h_flex()
                     .id("task-controls")
                     .debug_selector(|| "task-controls".to_owned())
-                    // A wide pane gives the Folders way first; a narrow one
-                    // lets the buttons scroll too.
-                    .when(!self.fold.tight, Styled::flex_shrink_0)
                     .min_w_0()
                     .h_full()
                     .overflow_x_scroll()
@@ -125,75 +100,21 @@ impl TaskView {
                         h_flex()
                             .debug_selector(|| "task-buttons".to_owned())
                             .flex_none()
-                            // The scroll box clips: keep the end buttons' focus rings in it.
+                            // The scroll box clips: keep the end icons' focus rings in it.
                             .px(px(RING_ROOM))
-                            .gap_2()
-                            // A narrow header folds Open and Add Folder into
-                            // one menu, so the Folders and the Access level
-                            // keep their room.
-                            .when(!self.fold.compact, |row| {
-                                row.children(
-                                    info.map(|info| places_button(&self.model, info, cx)),
-                                )
-                                .child(attach_button(&self.model, true, cx))
-                            })
-                            .when(self.fold.compact, |row| {
-                                row.children(
-                                    info.map(|info| folders_overflow(&self.model, info, folders, cx)),
-                                )
-                            })
-                            // The Task's places on one side, what it may do
-                            // on the other.
-                            .child(rule(cx))
-                            .children(info.map(|info| {
-                                reach_picker(
-                                    &self.model,
-                                    info,
-                                    self.model.read(cx).is_changing_access(),
-                                    // A window too narrow for the Outputs is
-                                    // too narrow for the picker's words.
-                                    self.fold.tight,
-                                    cx,
-                                )
-                            }))
-                            // What it may do, then who else is in it.
-                            .child(rule(cx))
-                            // The Connectors it gets, then, apart, who else
-                            // sees it: Collaborators and Published copies.
-                            .when_some(self.connectors_button(cx), |row, button| {
-                                row.child(button).child(rule(cx))
-                            })
+                            .gap_1()
+                            .children(info.map(|info| places_button(&self.model, info, cx)))
                             .children(
                                 info.map(|info| self.collaborators_button(info, dialog_up, cx)),
                             )
                             .children(info.map(|_| self.publish_button(dialog_up, cx)))
-                            .when(outputs.is_some(), |row| row.child(rule(cx)))
                             .children(
                                 outputs.map(|outputs| {
-                                    // Labelled at every width: the panel's
-                                    // glyph alone reads as any panel.
-                                    outputs_toggle(cx.entity().downgrade(), outputs, true)
+                                    outputs_toggle(cx.entity().downgrade(), outputs)
                                 }),
                             ),
                     ),
             )
-    }
-
-    /// How many Connectors the Task gets, opening the list where it can
-    /// choose otherwise, once the daemon has said.
-    fn connectors_button(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
-        let view = cx.entity().downgrade();
-        connectors_popover(
-            &self.connectors,
-            &self.connector_list,
-            self.model.read(cx).harness(),
-            self.connectors_open,
-            move |open, _, cx| {
-                let open = *open;
-                let _gone = view.update(cx, |view, cx| view.set_connectors_open(open, cx));
-            },
-            cx,
-        )
     }
 
     /// The Collaborators button: it opens the panel that invites and removes
@@ -212,7 +133,6 @@ impl TaskView {
             info,
             &self.invite,
             self.collaborators_open && !dialog_up,
-            !self.fold.tight,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_collaborators_open(open, cx));
@@ -230,7 +150,6 @@ impl TaskView {
         publish_button(
             &self.model,
             self.publish_open && !dialog_up,
-            !self.fold.tight,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_publish_open(open, cx));
@@ -265,15 +184,7 @@ impl TaskView {
         }
     }
 
-    /// Opens or closes the header's Connectors panel.
-    pub(crate) fn set_connectors_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
-        if self.connectors_open != open {
-            self.connectors_open = open;
-            cx.notify();
-        }
-    }
-
-    /// The badge beside the title while the Task's Project holds a Conflict
+    /// The badge at the header's left while the Task's Project holds a Conflict
     /// copy of its Instructions or Memory.
     fn project_conflicts(
         &self,
@@ -287,7 +198,7 @@ impl TaskView {
         conflict_badge("task-project", project, app, cx)
     }
 
-    /// How many Subagents are running, beside the status, while any are.
+    /// How many Subagents are running, at the header's left, while any are.
     fn subagents_running(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
         let model = self.model.read(cx);
         let running = shown_running(model.harness(), model.timeline().running().len());
@@ -316,9 +227,4 @@ fn waiting_strip(line: String, cx: &App) -> impl IntoElement {
         .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(line)
-}
-
-/// A short upright rule between the header's groups of buttons.
-fn rule(cx: &App) -> impl IntoElement {
-    div().w(px(1.)).h(px(16.)).mx_1().bg(cx.theme().border)
 }

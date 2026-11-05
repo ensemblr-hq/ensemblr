@@ -10,8 +10,8 @@ use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
-    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, px,
+    Anchor, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -207,7 +207,7 @@ impl AutomationView {
             .icon(IconName::Plus)
             .label("Add Folder")
             .dropdown_caret(true);
-        attach_menu_button(button, !editable, move |mode, _, cx| {
+        attach_menu_button(button, !editable, Anchor::TopLeft, move |mode, _, cx| {
             model.update(cx, |model, cx| model.add_folder(mode, cx));
         })
     }
@@ -399,6 +399,7 @@ impl Chip<'_> {
             id,
             glyph.text_color(cx.theme().muted_foreground),
             !editable,
+            Anchor::TopLeft,
             move |menu, _, _| {
                 let (model, folder) = (model.clone(), folder.clone());
                 mode_menu(menu, setting.choices(false), move |mode, _, cx| {

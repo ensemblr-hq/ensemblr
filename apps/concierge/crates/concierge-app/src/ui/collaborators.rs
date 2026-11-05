@@ -41,15 +41,14 @@ const NO_COLLABORATORS: &str = "Nobody else is in this Task yet.";
 const REMOVE_NOTE: &str =
     "The Task stops reaching their Machines. What they already received stays there.";
 
-/// The button and its panel for the Task `info`. `open` is whether the panel
-/// shows; `on_open_change` hears the user open or close it. A `wide` header
-/// says "Invite" beside the glyph until there is someone to count.
+/// The header's icon and its panel for the Task `info`, with how many
+/// Collaborators there are once there are any. `open` is whether the panel
+/// shows; `on_open_change` hears the user open or close it.
 pub(crate) fn collaborators_button(
     model: &Entity<TaskModel>,
     info: &TaskInfo,
     invite: &Entity<InputState>,
     open: bool,
-    wide: bool,
     on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
@@ -63,8 +62,6 @@ pub(crate) fn collaborators_button(
             .child(glyph.disabled(true).tooltip(IN_A_PROJECT))
             .into_any_element();
     }
-    // Only the Account that started the Task invites.
-    let starter = sharing.owner.is_none();
     let (count, tooltip) = match &sharing.owner {
         Some(owner) => (0, started_by_line(owner)),
         None => (sharing.collaborators.len(), "Collaborators".to_owned()),
@@ -77,9 +74,6 @@ pub(crate) fn collaborators_button(
         .trigger(
             glyph
                 .when(count > 0, |button| button.label(count.to_string()))
-                .when(wide && starter && count == 0, |button| {
-                    button.label("Invite")
-                })
                 .tooltip(tooltip),
         )
         .content(move |_, _, cx| panel(&model, &sharing, &invite, cx));

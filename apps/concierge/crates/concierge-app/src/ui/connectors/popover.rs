@@ -1,6 +1,7 @@
-//! The Task header's Connectors: how many this Task gets, a plug and the
-//! count on a button that opens the list, where each can follow the
-//! default or get its own setting for this Task alone.
+//! The Task's Connectors, in its context line under the composer: how many
+//! this Task gets, a plug and the count on a quiet button that opens the
+//! list upward, where each can follow the default or get its own setting
+//! for this Task alone.
 
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
@@ -18,6 +19,7 @@ use crate::model::connectors::{allowed_count, count_label, task_note};
 use crate::model::harness::connectors_tooltip;
 use crate::model::selection::SettingsSection;
 use crate::state::connectors::ConnectorsModel;
+use crate::ui::parts::quiet;
 use crate::ui::settings::parts::note;
 
 /// How wide the panel is.
@@ -26,8 +28,9 @@ const PANEL_WIDTH: f32 = 560.;
 /// How tall the list gets before it scrolls, the window allowing.
 const LIST_HEIGHT: f32 = 600.;
 
-/// What the panel leaves free of the window besides the list: the header,
-/// the panel's padding and the title band the button stands in.
+/// What the panel leaves free of the window besides the list: its own
+/// heading and padding, the title band, and the composer the button sits
+/// under.
 const WINDOW_ROOM: f32 = 240.;
 
 /// The button and its panel, once the daemon has said which Connectors
@@ -42,18 +45,18 @@ pub(crate) fn connectors_popover(
     cx: &App,
 ) -> Option<Popover> {
     let report = model.read(cx).shown()?;
-    // The count alone, beside the plug, so the header stays short; the
+    // The count alone, beside the plug, so the line stays short; the
     // tooltip says what it counts.
     let count = allowed_count(&report);
     let (list, app) = (list.clone(), model.read(cx).app().clone());
     Some(
         Popover::new("task-connectors")
-            .anchor(Anchor::TopRight)
+            .anchor(Anchor::BottomLeft)
             .open(open)
             .on_open_change(on_open_change)
             .trigger(
-                Button::new("task-connectors-button")
-                    .ghost()
+                quiet(Button::new("task-connectors-button"), cx)
+                    .dense()
                     .icon(CONNECTORS_GLYPH)
                     .label(count.to_string())
                     .tooltip(connectors_tooltip(&count_label(count), harness)),

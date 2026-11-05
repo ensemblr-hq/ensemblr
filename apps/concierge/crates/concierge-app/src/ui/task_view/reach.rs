@@ -1,12 +1,12 @@
-//! What the Task can reach, on one button in its header: the Access level,
-//! the Approval mode and the Grants, each a row of its menu that opens a
-//! submenu of its choices. One button keeps the header short enough for a
-//! narrow window.
+//! What the Task can reach, on one quiet button in its context line under
+//! the composer: the Access level, the Approval mode and the Grants, each a
+//! row of its menu that opens a submenu of its choices.
 
 use concierge_client::TaskInfo;
 use concierge_core::{ApprovalMode, Grant};
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
-use gpui::{Anchor, App, Context, Entity, IntoElement, Window, px};
+use gpui::{Anchor, App, Context, Entity, InteractiveElement as _, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon};
@@ -16,11 +16,11 @@ use crate::ui::never_ask::confirm_never_ask;
 
 use crate::model::grants::{
     HELD_BACK, access_change_note, access_items, access_row, approval_row, grant_change_note,
-    grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, short_reach_label,
-    widens_approval,
+    grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
 };
 use crate::state::task::TaskModel;
 use crate::ui::access::{SUBMENU_WIDTH, access_menu, grant_menu};
+use crate::ui::parts::quiet;
 
 /// How wide the menu of the three rows is. Every row fits in it, so the
 /// menu is never wider.
@@ -41,46 +41,36 @@ const SUBMENU_REACH: f32 = ROWS_WIDTH + SUBMENU_WIDTH;
 const REACH_GLYPH: Lucide = Lucide::Shield;
 
 /// The button, labelled with the Access level and Approval mode and any
-/// Grant that is on. It spins while the Access level changes. Its menu
-/// hangs from its right edge, toward the open Task, since the button sits
-/// at the header's right.
-/// In a `compact` header, the picker shows only its shield, and its label
-/// in the tooltip, so the title keeps its room.
+/// Grant that is on, in the line's muted ink but for Never ask. It spins
+/// while the Access level changes. Its menu opens upward, from under the
+/// composer.
 pub(super) fn reach_picker(
     model: &Entity<TaskModel>,
     info: &TaskInfo,
     changing: bool,
-    compact: bool,
     cx: &App,
 ) -> impl IntoElement {
     let model = model.clone();
-    let label = reach_label(info.access, info.approval_mode, &info.grants);
     let button = Button::new("task-reach");
     let button = if is_warning(info.approval_mode) {
         button.custom(warning_variant(cx))
     } else {
-        button.ghost()
+        quiet(button, cx)
     };
     button
+        .dense()
         .icon(Icon::new(REACH_GLYPH))
-        .label(if compact {
-            short_reach_label(info.access, info.approval_mode)
-        } else {
-            label.clone()
-        })
+        .label(reach_label(info.access, info.approval_mode, &info.grants))
         .loading(changing)
-        .tooltip(if compact {
-            label
-        } else {
-            "Access level, Approval mode and Grants".to_owned()
-        })
+        .tooltip("Access level, Approval mode and Grants")
+        .debug_selector(|| "task-reach".to_owned())
         .dropdown_caret(true)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+        .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, window, cx| {
             reach_menu(menu, &model, window, cx)
         })
 }
 
-/// The header button while the Task is in Never ask: ghost, in the theme's
+/// The button while the Task is in Never ask: ghost, in the theme's
 /// warning colour, so the one mode that never stops to ask stays in view.
 fn warning_variant(cx: &App) -> ButtonCustomVariant {
     let theme = cx.theme();

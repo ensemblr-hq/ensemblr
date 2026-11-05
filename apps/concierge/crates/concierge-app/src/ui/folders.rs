@@ -1,7 +1,7 @@
-//! The Task view's Folders: a chip for each Folder the Task can reach, the
-//! button that attaches another, and the button that opens the Task's
-//! Scratch in the file manager, with a menu of every place the Task reaches
-//! beside it.
+//! The Task view's Folders: a chip for each Folder the Task can reach and
+//! the button that attaches another, in the context line under the
+//! composer; and the header's button that opens the Task's Scratch in the
+//! file manager, with a menu of every place the Task reaches beside it.
 
 use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
@@ -12,44 +12,40 @@ use concierge_core::{FolderMode, TaskId};
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{
-    AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Anchor, AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _, DropdownButton};
-use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use crate::model::file_menu::{TaskPlace, task_places};
 use crate::model::folder_mode::FolderModes;
-use crate::model::folder_mode::attach_choices;
 use crate::model::folders::{Mapping, can_forget, mapping, missing_note, place_of, reachable};
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
 use crate::state::task::TaskModel;
 use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
-use crate::ui::parts::{brand, file_name};
+use crate::ui::parts::{brand, file_name, quiet};
 
-/// A chip's height.
+/// A chip's height: the dense control's, as its buttons are.
 const CHIP_HEIGHT: f32 = 28.;
 
-/// The widest a Folder's chip grows in the Task's header.
+/// The widest a Folder's chip grows in the context line.
 const CHIP_MAX_WIDTH: f32 = 240.;
-/// The least a chip shrinks to in a narrow row: its buttons and a few
+/// The least a chip shrinks to in a narrow line: its buttons and a few
 /// letters, so it truncates inside its own rounded edge.
 const CHIP_MIN_WIDTH: f32 = 96.;
 
-/// The chips sit in the Task's header, where a missing Folder's note and
-/// its Map… button would crowd out the header's buttons.
-const HEADER_CHIPS: bool = true;
+/// The chips sit in the Task's quiet context line, where a missing
+/// Folder's note and its Map… button would crowd out the rest; the warning
+/// above the composer says what is wrong and offers Map….
+const LINE_CHIPS: bool = true;
 
-/// The height of the rule between the button that opens the Task's places
-/// and the one that attaches a Folder.
-const RULE_HEIGHT: f32 = 16.;
-
-/// The button in the Task header that attaches a Folder, read and write or
-/// read only as its menu picks; `labelled` where the header has room for
-/// its words, so it reads apart from the Scratch's folder beside it.
+/// The button in the Task's context line that attaches a Folder, read and
+/// write or read only as its menu picks, which opens upward from under the
+/// composer; `labelled` when the line has no Folder to read beside it.
 pub(crate) fn attach_button(
     model: &Entity<TaskModel>,
     labelled: bool,
@@ -57,8 +53,8 @@ pub(crate) fn attach_button(
 ) -> impl IntoElement {
     let held_back = model.read(cx).held_back(cx);
     let model = model.clone();
-    let button = Button::new("attach-folder")
-        .ghost()
+    let button = quiet(Button::new("attach-folder"), cx)
+        .dense()
         .icon(IconName::Plus)
         .when(labelled, |button| button.label("Add Folder"))
         .tooltip(if held_back {
@@ -66,7 +62,7 @@ pub(crate) fn attach_button(
         } else {
             "Attach a Folder"
         });
-    attach_menu_button(button, held_back, move |mode, _, cx| {
+    attach_menu_button(button, held_back, Anchor::BottomLeft, move |mode, _, cx| {
         model.update(cx, |model, cx| model.attach_folder(mode, cx));
     })
 }
@@ -75,10 +71,9 @@ pub(crate) fn attach_button(
 /// Folder (GLOSSARY.md), so the words don't call it one.
 pub(crate) const OPEN_SCRATCH: &str = "Open Scratch";
 
-/// The button in the Task header that opens the Task's Scratch in the file
-/// manager. When the Task reaches more, its Project's directory or Folders,
-/// a menu beside it lists them all. A rule after it keeps it apart from the
-/// button that attaches a Folder, whose folder icon looks much like its own.
+/// The header's icon that opens the Task's Scratch in the file manager.
+/// When the Task reaches more, its Project's directory or Folders, a menu
+/// beside it lists them all.
 pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App) -> AnyElement {
     let task = info.id;
     let app = model.read(cx).app().clone();
@@ -87,33 +82,21 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
     let button = Button::new("open-scratch")
         .ghost()
         .icon(Lucide::ExternalLink)
-        .label("Open")
         .tooltip(OPEN_SCRATCH)
         .on_click(move |_, window, cx| {
             opener.update(cx, |app, cx| {
                 app.open_task_place(task, TaskPlace::Scratch, window, cx);
             });
         });
-    let control = if places.len() == 1 {
-        button.into_any_element()
-    } else {
-        DropdownButton::new("task-places")
-            .ghost()
-            .button(button)
-            .dropdown_menu(move |menu, _, cx| places_menu(menu, task, &places, &app, cx))
-            .into_any_element()
-    };
-    h_flex()
-        .flex_none()
-        .gap_1()
-        .child(control)
-        .child(
-            div()
-                .w(px(1.))
-                .h(px(RULE_HEIGHT))
-                .mx_0p5()
-                .bg(cx.theme().border),
-        )
+    if places.len() == 1 {
+        return button.into_any_element();
+    }
+    DropdownButton::new("task-places")
+        .ghost()
+        .button(button)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+            places_menu(menu, task, &places, &app, cx)
+        })
         .into_any_element()
 }
 
@@ -127,47 +110,6 @@ fn places_of(info: &TaskInfo, app: &Entity<AppState>, cx: &App) -> Vec<TaskPlace
         .unwrap_or_default();
     let own = reachable(&info.folders, &info.places);
     task_places(info.project.is_some(), &project_folders, &own)
-}
-
-/// What a narrow header shows in place of the Folder chips, Open and Add
-/// Folder: one button, "Folders" and how many, whose menu opens the Task's
-/// places and, under a label, attaches a Folder. The Access level and the
-/// Outputs keep their words.
-pub(crate) fn folders_overflow(
-    model: &Entity<TaskModel>,
-    info: &TaskInfo,
-    folders: usize,
-    cx: &App,
-) -> AnyElement {
-    let task = info.id;
-    let app = model.read(cx).app().clone();
-    let places = places_of(info, &app, cx);
-    let held_back = model.read(cx).held_back(cx);
-    let model = model.clone();
-    Button::new("task-folders-overflow")
-        .ghost()
-        .icon(IconName::Folder)
-        .label(if folders == 0 {
-            "Folders".to_owned()
-        } else {
-            format!("Folders {folders}")
-        })
-        .dropdown_caret(true)
-        .tooltip("Open or attach a Folder")
-        .debug_selector(|| "task-folders".to_owned())
-        .dropdown_menu(move |menu, _, cx| {
-            let menu = places_menu(menu, task, &places, &app, cx)
-                .separator()
-                .label("Add Folder");
-            if held_back {
-                return menu.item(PopupMenuItem::new(HELD_BACK).disabled(true));
-            }
-            let model = model.clone();
-            mode_menu(menu, attach_choices(), move |mode, _, cx| {
-                model.update(cx, |model, cx| model.attach_folder(mode, cx));
-            })
-        })
-        .into_any_element()
 }
 
 /// The header's menu of `task`'s places: its own, then its Folders under a
@@ -242,7 +184,7 @@ impl Owner {
     }
 }
 
-/// The Task's Folders as chips, the Project's first, for the header's row;
+/// The Task's Folders as chips, the Project's first, for its context line;
 /// none when it has no Folder.
 pub(crate) fn folder_chips(
     model: &Entity<TaskModel>,
@@ -364,24 +306,23 @@ impl Chip<'_> {
                 10.
             }))
             .rounded_full()
-            .border_1()
-            .border_color(if missing.is_some() {
-                cx.theme().warning.opacity(0.5)
-            } else {
-                cx.theme().border
+            // Quiet as the line it sits in: an edge only for a Folder that
+            // isn't on this Machine, a fill only under the pointer.
+            .when(missing.is_some(), |chip| {
+                chip.border_1().border_color(cx.theme().warning.opacity(0.5))
             })
-            .bg(cx.theme().secondary)
+            .hover(|chip| chip.bg(cx.theme().muted.opacity(0.5)))
             .text_small()
-            .text_color(cx.theme().secondary_foreground)
+            .text_color(cx.theme().muted_foreground)
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .child(self.mode_button(mode_id, removable && missing.is_none(), model, cx))
             .child(div().min_w_0().truncate().child(file_name(shown)))
-            // The header's chip names the Folder; the warning above the
+            // The line's chip names the Folder; the warning above the
             // composer says what is wrong and offers Map….
-            .children(missing.filter(|_| !HEADER_CHIPS).map(|note| warning_note(note, cx)))
+            .children(missing.filter(|_| !LINE_CHIPS).map(|note| warning_note(note, cx)))
             .children(
                 self.place
-                    .is_some_and(|place| !HEADER_CHIPS && place.here.is_none())
+                    .is_some_and(|place| !LINE_CHIPS && place.here.is_none())
                     .then(|| {
                         Button::new((map, self.index))
                             .ghost()
@@ -448,6 +389,7 @@ impl Chip<'_> {
             (id, self.index),
             glyph.text_color(cx.theme().muted_foreground),
             false,
+            Anchor::BottomLeft,
             move |menu, _, cx| {
                 let held_back = model.read(cx).held_back(cx);
                 let (model, folder) = (model.clone(), folder.clone());

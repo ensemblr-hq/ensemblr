@@ -46,11 +46,12 @@ use crate::ui::collaborators::INVITE_PLACEHOLDER;
 use crate::ui::composer::Composer;
 use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::main_window::SIDEBAR_WIDTH;
-use crate::ui::outputs::{OUTPUTS_WIDTH, Outputs, outputs_fit};
+use crate::ui::outputs::{Outputs, outputs_fit};
 use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
 mod answered;
+mod context_line;
 mod controls;
 pub(crate) use controls::status_mark as task_status_mark;
 mod deleted;
@@ -85,20 +86,6 @@ const ROW_GAP: f32 = 12.;
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
 
-/// The history's column the Task header needs to show its Folders as chips
-/// beside every action: below it, a 1280 px window included, they fold
-/// into one Folders button, so the header reads as a few groups, not one
-/// band of equal controls.
-const HEADER_ROOM: f32 = 1200.;
-
-/// The column the header needs for its words: below it the Access level
-/// shortens and Invite and Publish keep only their glyphs.
-const TIGHT_ROOM: f32 = 800.;
-
-/// The least room the header leaves its title and status before its
-/// buttons start to scroll.
-const TITLE_ROOM: f32 = 120.;
-
 /// How often the working row's clock moves on.
 const TICK: Duration = Duration::from_secs(1);
 
@@ -120,10 +107,6 @@ struct LaidOut {
 
 /// The Outputs panel in a window too narrow for it.
 #[derive(Debug, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is one fact of the last frame's width, read apart"
-)]
 struct OutputsFold {
     /// Whether the window was too narrow for the panel when last drawn, so
     /// it folded away.
@@ -133,13 +116,6 @@ struct OutputsFold {
     single: bool,
     /// Whether the user opened the folded panel anyway.
     opened: bool,
-    /// Whether the history's column, beside an open Outputs panel or not,
-    /// is too narrow for the Folder chips: they fold into one Folders
-    /// button with Open and Add Folder.
-    compact: bool,
-    /// Whether it is too narrow for the header's words as well: the Access
-    /// level shortens and Invite and Publish keep only their glyphs.
-    tight: bool,
 }
 
 /// The open Task.
@@ -524,8 +500,8 @@ impl TaskView {
         &self.connectors
     }
 
-    /// Claude's Questions, the permission requests, what went wrong, and
-    /// the composer.
+    /// Claude's Questions, the permission requests, what went wrong, the
+    /// composer and, under it, the Task's context line.
     fn footer(&self, prompts: &[PermissionPrompt], cx: &Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
         // Why the agent stopped, then whatever request of the user's failed.
@@ -545,7 +521,7 @@ impl TaskView {
             .min_h_0()
             .w_full()
             .px_6()
-            .pb_4()
+            .pb_2()
             .pt_1()
             .gap_3()
             .items_center()
@@ -592,7 +568,19 @@ impl TaskView {
                 )
             }))
             .children(self.sharing_line(cx).map(readable))
-            .child(readable(self.composer.clone()).flex_none())
+            .child(
+                readable(
+                    v_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .debug_selector(|| "task-composer".to_owned())
+                                .child(self.composer.clone()),
+                        )
+                        .children(model.info().map(|info| self.context_line(info, cx))),
+                )
+                .flex_none(),
+            )
     }
 
     /// The line above the composer: that the starter removed this Account
@@ -655,14 +643,6 @@ impl Render for TaskView {
         };
         self.fold.folded = folded;
         self.fold.single = single;
-        let panel = if self.outputs.is_empty() || outputs_hidden {
-            0.
-        } else {
-            OUTPUTS_WIDTH
-        };
-        let column = f32::from(window.viewport_size().width) - sidebar - panel;
-        self.fold.compact = folded || column < HEADER_ROOM;
-        self.fold.tight = folded || column < TIGHT_ROOM;
         let toggle = (!self.outputs.is_empty()).then_some(Outputs {
             count: self.outputs.outputs.len(),
             hidden: outputs_hidden,

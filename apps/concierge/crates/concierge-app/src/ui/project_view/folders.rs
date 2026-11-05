@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use concierge_client::FolderPlace;
 use concierge_core::FolderMode;
 use ensemblr_ui::parts::Dense as _;
-use gpui::{AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _};
+use gpui::{
+    Anchor, AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _,
+};
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
@@ -228,8 +230,13 @@ impl ProjectView {
             } else {
                 "Gives a Folder to every Task in this Project"
             });
-        attach_menu_button(button, !connected || held_back, move |mode, _, cx| {
-            attach.update(cx, |app, cx| app.attach_project_folder(project, mode, cx));
-        })
+        attach_menu_button(
+            button,
+            !connected || held_back,
+            Anchor::TopLeft,
+            move |mode, _, cx| {
+                attach.update(cx, |app, cx| app.attach_project_folder(project, mode, cx));
+            },
+        )
     }
 }

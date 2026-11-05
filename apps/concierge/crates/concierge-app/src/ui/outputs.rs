@@ -55,16 +55,10 @@ pub(crate) struct Outputs {
     pub(crate) hidden: bool,
 }
 
-/// The button that shows or hides the Outputs panel. While the panel is
-/// hidden it also says how many Outputs there are, so they aren't lost
-/// from sight; a Task with only Work files shows no number.
-/// The header's Outputs button: their count while the panel is hidden, and
-/// `labelled` where the header has room, "Outputs".
-pub(crate) fn outputs_toggle(
-    view: WeakEntity<TaskView>,
-    outputs: Outputs,
-    labelled: bool,
-) -> impl IntoElement {
+/// The header's icon that shows or hides the Outputs panel. While the
+/// panel is hidden it also says how many Outputs there are, so they aren't
+/// lost from sight; a Task with only Work files shows no number.
+pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> impl IntoElement {
     let tooltip = if outputs.hidden {
         "Show Outputs"
     } else {
@@ -73,14 +67,9 @@ pub(crate) fn outputs_toggle(
     Button::new("toggle-outputs")
         .ghost()
         .icon(OUTPUTS_GLYPH)
-        .map(
-            |button| match (labelled, outputs.hidden && outputs.count > 0) {
-                (true, true) => button.label(format!("Outputs {}", outputs.count)),
-                (true, false) => button.label("Outputs"),
-                (false, true) => button.label(outputs.count.to_string()),
-                (false, false) => button,
-            },
-        )
+        .when(outputs.hidden && outputs.count > 0, |button| {
+            button.label(outputs.count.to_string())
+        })
         .tooltip_with_action(tooltip, &ToggleOutputs, None)
         .on_click(move |_, _, cx| {
             // The view is gone only when its window closed.

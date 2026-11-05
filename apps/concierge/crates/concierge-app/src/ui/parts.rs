@@ -12,6 +12,7 @@ use gpui::assets::IconName as Lucide;
 use gpui::{
     App, Bounds, Hsla, IntoElement, PathBuilder, Pixels, Styled as _, canvas, hsla, point, px,
 };
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName};
 
 use crate::mark;
@@ -94,6 +95,19 @@ pub(crate) fn utc_now() -> chrono::DateTime<chrono::Utc> {
 /// How far gpui-component draws a focus ring outside its control: what a
 /// scroll box that clips needs inside its edge to keep the ring whole.
 pub(crate) const RING_ROOM: f32 = 3.;
+
+/// `button` as a ghost in muted ink, for a quiet line such as the Task's
+/// context under its composer: it reads as the line's text until the
+/// pointer is on it.
+pub(crate) fn quiet(button: Button, cx: &App) -> Button {
+    let theme = cx.theme();
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .foreground(theme.muted_foreground)
+            .hover(theme.muted.opacity(0.5))
+            .active(theme.muted),
+    )
+}
 
 /// The glyph of the button that shows or hides the Main window's sidebar.
 /// Its SVG must be one `crate::ui::assets` serves, or the icon draws nothing.
