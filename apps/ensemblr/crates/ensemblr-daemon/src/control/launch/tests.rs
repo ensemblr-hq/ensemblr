@@ -316,3 +316,28 @@ async fn a_harness_that_never_connects_holds_its_first_message_only_so_long() {
     // A process that went has nothing to wait for.
     assert!(connected_within(|| None, Duration::from_secs(10)).await);
 }
+
+#[tokio::test]
+async fn every_session_is_told_how_a_chart_block_draws_a_chart() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        let mut own = SpawnSettings::new(top.path());
+        own.append_system_prompt = Some("The repository's own words.".to_owned());
+        let settings = decorate(
+            &shared,
+            workspace(),
+            Some(caller(harness, Lineage::ROOT)),
+            own,
+        );
+        let prompt = settings.append_system_prompt.unwrap_or_default();
+        assert!(
+            prompt.starts_with("The repository's own words."),
+            "{harness:?}: {prompt}"
+        );
+        assert!(
+            prompt.contains(ensemblr_chart::INSTRUCTIONS),
+            "{harness:?}: {prompt}"
+        );
+    }
+}

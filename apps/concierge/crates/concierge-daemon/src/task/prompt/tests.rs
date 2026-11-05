@@ -254,9 +254,10 @@ fn never_ask_says_nothing_asks_deletes_go_ahead_and_outside_the_level_is_refused
 fn a_chat_at_full_access_stays_short() {
     let prompt = system_prompt(&task(1, AccessLevel::FullAccess), None, scratch(), client());
 
-    // About four characters to a token: some 360 tokens at most, the
-    // line on Concierge Skills (ADR 0090) included.
-    assert!(prompt.len() < 1450, "{} characters: {prompt}", prompt.len());
+    // About four characters to a token: some 510 tokens at most, the
+    // lines on Concierge Skills (ADR 0090) and on charts (ADR 0132)
+    // included.
+    assert!(prompt.len() < 2050, "{} characters: {prompt}", prompt.len());
 }
 
 #[test]
@@ -471,5 +472,18 @@ fn without_read_only_folders_the_prompt_says_nothing_of_them() {
         let prompt = system_prompt(&task(1, level), None, scratch(), client());
 
         assert!(!prompt.contains("Read-only"), "{level}: {prompt}");
+    }
+}
+
+#[test]
+fn every_task_is_told_how_a_chart_block_draws_a_chart() {
+    for level in [AccessLevel::Sandboxed, AccessLevel::FullAccess] {
+        let prompt = system_prompt(&task(1, level), None, scratch(), client());
+
+        assert!(prompt.contains(ensemblr_chart::INSTRUCTIONS), "{prompt}");
+        assert!(
+            prompt.contains("fenced code block whose language is `chart`"),
+            "{prompt}"
+        );
     }
 }
