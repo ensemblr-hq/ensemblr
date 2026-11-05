@@ -3,6 +3,7 @@
 //! Automations.
 
 use concierge_core::{AccountChoice, TaskId};
+use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -154,7 +155,7 @@ fn account_heading(
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .child(
             account_icon(account)
-                .small()
+                .medium()
                 .text_color(cx.theme().muted_foreground),
         )
         .child(match name.split_once('@') {

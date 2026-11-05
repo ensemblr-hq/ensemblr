@@ -5,14 +5,15 @@
 
 use concierge_client::{AccountThing, ProjectInfo};
 use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
+use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
@@ -21,8 +22,9 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
+use super::sidebar_row::{Depth, SidebarRow, hover_fill, rename_box};
 use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
-use super::{MainWindow, ROW_HEIGHT, placeholder, section};
+use super::{MainWindow, placeholder, section};
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::{MovedKind, next_account};
 use crate::model::projects::{DELETION_NOTE, ProjectGroup, deletion_question};
@@ -396,8 +398,15 @@ impl MainWindow {
         };
         let (tasks_app, projects_app) = (self.app.clone(), self.app.clone());
         let account = project.account;
-        h_flex()
-            .id(row_id.clone()).reachable()
+        let badge = conflict_badge((row_id.clone(), "badge"), project, &self.app, cx);
+        let actions = Self::row_actions(&row_id, !holds_selected && !open, menu_target, cx)
+            .into_any_element();
+        SidebarRow::new(name)
+            .icon(Self::fold_button(&row_id, id, collapsed, cx))
+            .title_tooltip((row_id.clone(), "name"), tooltip)
+            .selected(open)
+            .trailing(badge.map(IntoElement::into_any_element).into_iter().chain([actions]))
+            .render(row_id.clone(), cx)
             .group(ROW_GROUP)
             // A Task of another Account can't move in: it moves to this
             // Project's Account first (ADR 0097).
@@ -406,55 +415,14 @@ impl MainWindow {
                 this.app.update(cx, |app, cx| app.select_project(id, cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedTask>(|style, _, _, cx| {
-                style.bg(cx.theme().sidebar_accent.opacity(0.6))
-            })
-            .drag_over::<DraggedProject>(|style, _, _, cx| {
-                style.bg(cx.theme().sidebar_accent.opacity(0.6))
-            })
+            .drag_over::<DraggedTask>(|style, _, _, cx| style.bg(hover_fill(cx)))
+            .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(hover_fill(cx)))
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 tasks_app.update(cx, |app, cx| app.drop_on_project(dragged.id(), id, cx));
             })
             .on_drop(move |dragged: &DraggedProject, _, cx| {
                 projects_app.update(cx, |app, cx| app.drop_project(dragged.id, id, cx));
             })
-            .h(px(ROW_HEIGHT))
-            .gap_2()
-            .px_2()
-            .rounded_md()
-            .cursor_pointer()
-            .text_body()
-            .font_weight(FontWeight::MEDIUM)
-            .when(open, |row| {
-                row.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-            })
-            .when(!open, |row| {
-                row.text_color(cx.theme().sidebar_foreground)
-                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.4)))
-            })
-            .child(Self::fold_button(&row_id, id, collapsed, cx))
-            .child(
-                div()
-                    .id((row_id.clone(), "name"))
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-                    .child(name),
-            )
-            .children(conflict_badge(
-                (row_id.clone(), "badge"),
-                project,
-                &self.app,
-                cx,
-            ))
-            .child(Self::row_actions(
-                &row_id,
-                !holds_selected && !open,
-                menu_target,
-                cx,
-            ))
             .context_menu(move |menu, _, cx| project_menu(menu, &target, cx))
             .into_any_element()
     }
@@ -539,10 +507,10 @@ impl MainWindow {
 
 /// The box a Project's name is typed in, with the Project's icon.
 fn name_box(input: &Entity<InputState>, cx: &App) -> gpui::Div {
-    div().py_1().child(
-        Input::new(input)
-            .dense()
-            .prefix(Icon::new(Lucide::Box).small().text_color(brand(cx))),
+    rename_box(
+        Depth::Top,
+        Input::new(input),
+        Some(Icon::new(Lucide::Box).medium().text_color(brand(cx))),
     )
 }
 
@@ -562,7 +530,7 @@ fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .group_hover(ROW_GROUP, Styled::invisible)
-                .child(Icon::new(folder).small().text_color(color)),
+                .child(Icon::new(folder).medium().text_color(color)),
         )
         .child(
             div()
@@ -571,7 +539,7 @@ fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
                 .left_0()
                 .invisible()
                 .group_hover(ROW_GROUP, Styled::visible)
-                .child(Icon::new(chevron).small().text_color(color)),
+                .child(Icon::new(chevron).medium().text_color(color)),
         )
 }
 

@@ -8,22 +8,22 @@ use std::rc::Rc;
 
 use concierge_client::{AccountThing, TaskInfo};
 use concierge_core::{AccountChoice, ProjectId, TaskId};
-use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled,
+    Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 
 use super::confirm::confirm_delete_task;
 use super::projects::same_account;
-use super::{MainWindow, NESTED_INDENT, ROW_HEIGHT, placeholder, section, status_mark};
+use super::sidebar_row::{Depth, SidebarRow, hover_fill, rename_box};
+use super::{MainWindow, placeholder, section, status_mark};
 use crate::model::file_menu::TaskPlace;
 use crate::model::placement::MovedKind;
 use crate::model::storage::deletion::Deletion;
@@ -31,7 +31,6 @@ use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::ui::composer::account_menu::account_icon;
 use crate::ui::folders::{OPEN_SCRATCH, place_icon};
-use crate::ui::keyboard::Reach as _;
 use crate::ui::placement::open_move;
 
 /// A Task row the user is dragging, and what its preview shows.
@@ -270,17 +269,18 @@ impl MainWindow {
         projects: &MenuProjects,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let nested = place == RowPlace::InProject;
+        let depth = if place == RowPlace::InProject {
+            Depth::Nested
+        } else {
+            Depth::Top
+        };
         if let Some(renaming) = self
             .renaming
             .as_ref()
             .filter(|renaming| renaming.task == task.id)
         {
-            return div()
-                .py_1()
-                .when(nested, |row| row.pl(px(NESTED_INDENT - 8.)))
+            return rename_box(depth, Input::new(&renaming.input), None)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming(cx)))
-                .child(Input::new(&renaming.input).dense())
                 .into_any_element();
         }
         let id = task.id;
@@ -316,37 +316,23 @@ impl MainWindow {
                         .xsmall()
                         .text_color(cx.theme().muted_foreground),
                 )
+                .into_any_element()
         });
         let account = task.account;
-        h_flex()
-            .id(row_id.clone()).reachable()
+        SidebarRow::new(title)
+            .depth(depth)
+            .selected(selected)
+            .trailing(mark.into_iter().chain(status_mark(&task.status, cx)))
+            .render(row_id, cx)
             // Moving into a list of another Account's isn't a drop (ADR 0097).
             .when(place != RowPlace::Pinned, |row| {
                 row.can_drop(move |dragged, _, _| same_account(dragged, account))
-            })
-            .h(px(ROW_HEIGHT))
-            .gap_2()
-            .px_2()
-            .when(nested, |row| row.pl(px(NESTED_INDENT)))
-            .rounded_md()
-            .cursor_pointer()
-            .text_body()
-            .when(selected, |row| {
-                row.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-                    .font_weight(FontWeight::MEDIUM)
-            })
-            .when(!selected, |row| {
-                row.text_color(cx.theme().sidebar_foreground)
-                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.app.update(cx, |app, cx| app.select(Some(id), cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedTask>(|style, _, _, cx| {
-                style.bg(cx.theme().sidebar_accent.opacity(0.6))
-            })
+            .drag_over::<DraggedTask>(|style, _, _, cx| style.bg(hover_fill(cx)))
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 app.update(cx, |app, cx| match place {
                     RowPlace::Pinned => app.drop_on_pinned(dragged.id, Some(id), cx),
@@ -355,9 +341,6 @@ impl MainWindow {
                     }
                 });
             })
-            .child(div().flex_1().min_w_0().truncate().child(title))
-            .children(mark)
-            .children(status_mark(&task.status, cx))
             .context_menu(move |menu, window, cx| task_menu(menu, &target, window, cx))
             .into_any_element()
     }

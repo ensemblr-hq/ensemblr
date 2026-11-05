@@ -9,6 +9,7 @@ pub(crate) mod confirm;
 mod keys;
 mod projects;
 mod setup;
+mod sidebar_row;
 mod task_rows;
 mod title_bar;
 mod welcome;
@@ -65,6 +66,7 @@ use automations::AutomationRenaming;
 pub(crate) use chrome::status_mark;
 use chrome::{callout, notice_banner, sidebar_footer};
 use projects::{Naming, ProjectRenaming, new_menu};
+use sidebar_row::placeholder;
 use task_rows::Renaming;
 
 actions!(
@@ -104,13 +106,6 @@ const SIDEBAR_FADE: f32 = 20.;
 
 /// The sidebar's width.
 pub(crate) const SIDEBAR_WIDTH: f32 = 252.;
-
-/// The height of a sidebar row.
-pub(super) const ROW_HEIGHT: f32 = 28.;
-
-/// How far a Task row under a Project is indented, so its title lines up
-/// with the Project's name.
-const NESTED_INDENT: f32 = ensemblr_ui::space::PAGE;
 
 /// What the search box has found.
 enum Search {
@@ -789,18 +784,4 @@ fn section(
                 .children(action),
         )
         .children(rows)
-}
-
-fn placeholder(icon: impl Into<Icon>, text: &'static str, cx: &App) -> AnyElement {
-    h_flex()
-        .h(px(ROW_HEIGHT))
-        .gap_2()
-        .px_2()
-        .text_body()
-        // Full muted ink: over the translucent chrome a fainter grey all
-        // but vanished in a real window.
-        .text_color(cx.theme().muted_foreground)
-        .child(Icon::new(icon).small())
-        .child(text)
-        .into_any_element()
 }
