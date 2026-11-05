@@ -69,6 +69,7 @@ impl TaskView {
         dialog_up: bool,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
+        let folders = chips.len();
         h_flex()
             .id("task-header")
             .debug_selector(|| "task-header".to_owned())
@@ -91,13 +92,15 @@ impl TaskView {
                     // shrinks with the buttons rather than give them all of
                     // the room first.
                     .flex_auto()
-                    .min_w(px(TITLE_ROOM))
+                    .min_w(px(if self.fold.compact { 0. } else { TITLE_ROOM }))
                     .h_full()
                     .overflow_x_scroll()
                     .gap_2()
                     .children(self.subagents_running(cx))
                     .children(self.project_conflicts(info, cx))
-                    .children(chips),
+                    // Compact, the Folders are one labelled button in the
+                    // buttons' row, so the chips give their room up.
+                    .when(!self.fold.compact, |places| places.children(chips)),
             )
             // No scrollbar: one would lie over the buttons' lower edge and
             // take their clicks (`docs/gpui.md`).
@@ -129,7 +132,7 @@ impl TaskView {
                             })
                             .when(self.fold.compact, |row| {
                                 row.children(
-                                    info.map(|info| folders_overflow(&self.model, info, cx)),
+                                    info.map(|info| folders_overflow(&self.model, info, folders, cx)),
                                 )
                             })
                             // The Task's places on one side, what it may do
@@ -160,11 +163,9 @@ impl TaskView {
                             .when(outputs.is_some(), |row| row.child(rule(cx)))
                             .children(
                                 outputs.map(|outputs| {
-                                    outputs_toggle(
-                                        cx.entity().downgrade(),
-                                        outputs,
-                                        !self.fold.compact,
-                                    )
+                                    // Labelled at every width: the panel's
+                                    // glyph alone reads as any panel.
+                                    outputs_toggle(cx.entity().downgrade(), outputs, true)
                                 }),
                             ),
                     ),

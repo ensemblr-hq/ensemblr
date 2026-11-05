@@ -6,13 +6,17 @@ use std::path::Path;
 
 use concierge_client::StorageItem;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::file_name;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use super::super::parts::{code, note};
 use super::confirm::{TrashQuestion, confirm_trash};
@@ -61,18 +65,29 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
                 .pt_0p5()
                 .child(Icon::new(icon).small().text_color(theme.muted_foreground)),
         )
+        // Its name and what it is first; the whole path, for inspecting and
+        // copying, quieter under them.
         .child(
-            div()
+            v_flex()
                 .flex_1()
                 .min_w_0()
                 .child(
-                    code(shown_path(&item.path, row.home), cx).text_color(if item.exists {
-                        theme.foreground
-                    } else {
-                        theme.muted_foreground
-                    }),
+                    div()
+                        .text_body()
+                        .truncate()
+                        .text_color(if item.exists {
+                            theme.foreground
+                        } else {
+                            theme.muted_foreground
+                        })
+                        .child(file_name(&item.path)),
                 )
-                .child(note(facts, cx).when(!item.exists, |line| line.text_color(theme.warning))),
+                .child(note(facts, cx).when(!item.exists, |line| line.text_color(theme.warning)))
+                .child(
+                    code(shown_path(&item.path, row.home), cx)
+                        .truncate()
+                        .text_color(theme.muted_foreground),
+                ),
         )
         .child(actions(item, row))
         .into_any_element()

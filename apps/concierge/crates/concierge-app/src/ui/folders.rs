@@ -129,10 +129,16 @@ fn places_of(info: &TaskInfo, app: &Entity<AppState>, cx: &App) -> Vec<TaskPlace
     task_places(info.project.is_some(), &project_folders, &own)
 }
 
-/// What a narrow header shows in place of Open and Add Folder: one button
-/// whose menu opens the Task's places and, under a label, attaches a
-/// Folder. The Folders and the Access level keep the room.
-pub(crate) fn folders_overflow(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App) -> AnyElement {
+/// What a narrow header shows in place of the Folder chips, Open and Add
+/// Folder: one button, "Folders" and how many, whose menu opens the Task's
+/// places and, under a label, attaches a Folder. The Access level and the
+/// Outputs keep their words.
+pub(crate) fn folders_overflow(
+    model: &Entity<TaskModel>,
+    info: &TaskInfo,
+    folders: usize,
+    cx: &App,
+) -> AnyElement {
     let task = info.id;
     let app = model.read(cx).app().clone();
     let places = places_of(info, &app, cx);
@@ -140,8 +146,15 @@ pub(crate) fn folders_overflow(model: &Entity<TaskModel>, info: &TaskInfo, cx: &
     let model = model.clone();
     Button::new("task-folders-overflow")
         .ghost()
-        .icon(IconName::Ellipsis)
+        .icon(IconName::Folder)
+        .label(if folders == 0 {
+            "Folders".to_owned()
+        } else {
+            format!("Folders {folders}")
+        })
+        .dropdown_caret(true)
         .tooltip("Open or attach a Folder")
+        .debug_selector(|| "task-folders".to_owned())
         .dropdown_menu(move |menu, _, cx| {
             let menu = places_menu(menu, task, &places, &app, cx)
                 .separator()

@@ -31,6 +31,9 @@ const MARK_SIZE: f32 = 44.;
 /// The size of a row's mark.
 const ROW_MARK_SIZE: f32 = 18.;
 
+/// What the Setup screen says first when the last sign-in failed.
+const SIGN_IN_FAILED: &str = "Sign-in didn't finish. Try again.";
+
 impl MainWindow {
     pub(super) fn setup_screen(&self, setup: Setup, cx: &Context<'_, Self>) -> impl IntoElement {
         let [installed, signed_in] = setup.rows;
@@ -149,7 +152,20 @@ impl MainWindow {
                     .text_body()
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small().mt_0p5())
-                    .child(div().flex_1().min_w_0().child(failed))
+                    // What to do first; what the sign-in said, raw, under it.
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(SIGN_IN_FAILED)
+                            .child(
+                                div()
+                                    .text_small()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(failed),
+                            ),
+                    )
             }))
             .child(
                 h_flex()

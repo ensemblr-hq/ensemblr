@@ -51,9 +51,11 @@ impl MainWindow {
         let folded = self.folded_accounts.contains(&account) && !naming_here;
         // A rule above each group keeps the Accounts apart, so the heading
         // itself can stay quiet.
+        // What a folded group holds, so folding keeps the overview.
+        let held = group.projects.len() + group.standalone.len() + group.automations.len();
         v_flex()
             .gap_1()
-            .pt_2()
+            .pt_1()
             .mt_1()
             .border_t_1()
             .border_color(cx.theme().sidebar_border)
@@ -62,7 +64,7 @@ impl MainWindow {
                     account,
                     accounts.name(account),
                     accounts.host(account).map(str::to_owned),
-                    folded,
+                    folded.then_some(held),
                     cx,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -118,7 +120,8 @@ fn account_heading(
     account: AccountChoice,
     name: String,
     host: Option<String>,
-    folded: bool,
+    // What it holds, while it is folded.
+    folded: Option<usize>,
     cx: &App,
 ) -> Stateful<gpui::Div> {
     let tooltip: SharedString = host.map_or_else(
@@ -162,8 +165,16 @@ fn account_heading(
         })
         // A click folds the group to this heading, or opens it again.
         .child(div().flex_1())
+        .children(folded.filter(|held| *held > 0).map(|held| {
+            div()
+                .flex_none()
+                .text_small()
+                .font_weight(FontWeight::NORMAL)
+                .text_color(cx.theme().muted_foreground)
+                .child(held.to_string())
+        }))
         .child(
-            Icon::new(if folded {
+            Icon::new(if folded.is_some() {
                 IconName::ChevronRight
             } else {
                 IconName::ChevronDown

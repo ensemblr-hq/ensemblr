@@ -11,7 +11,7 @@ use gpui::{
 
 use super::{Kept, attach, attach_asking, draw, history, task_view};
 use crate::state::task::{Refused, TaskModel};
-use crate::ui::task_view::{HEADER_HEIGHT, TITLE_ROOM, TaskView};
+use crate::ui::task_view::{HEADER_HEIGHT, TaskView};
 
 /// Where the header, its title, the strip its buttons scroll in and the
 /// buttons themselves were drawn.
@@ -109,8 +109,10 @@ fn beside_the_outputs_a_narrow_header_stays_one_row_and_scrolls_its_buttons(
         header.buttons.size.width > header.strip.size.width,
         "{header:?}"
     );
-    // The title keeps its room rather than vanish.
-    assert!(header.title.size.width >= px(TITLE_ROOM), "{header:?}");
+    // The Folders fold into one labelled button among the buttons, so the
+    // chips' room goes to them.
+    assert!(cx.debug_bounds("task-folders").is_some(), "{header:?}");
+    assert!(inside(header.title, header.whole), "{header:?}");
 }
 
 #[gpui::test]
