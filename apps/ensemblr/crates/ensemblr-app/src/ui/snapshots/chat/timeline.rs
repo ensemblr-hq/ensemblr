@@ -126,7 +126,7 @@ fn scene(
 fn as_made(_: &Entity<ChatTabsView>, _: &mut Window, _: &mut App) {}
 
 /// T1: every kind, the Edit and a thought open.
-fn kinds(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn kinds(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let make = |cx: &mut App| {
         timeline(
             fixtures::kinds(),
