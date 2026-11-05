@@ -22,6 +22,7 @@ use std::time::Duration;
 use concierge_client::{AccountEntry, PendingSignIn};
 use concierge_core::AccountId;
 use ensemblr_ui::parts::Dense as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
@@ -615,22 +616,22 @@ impl AccountPane {
                 this.model
                     .update(cx, |model, cx| model.sign_out_this_machine(id, cx));
             }));
+        // Refused for changes the server never got: one removal still, the
+        // one that confirms what it loses.
         let anyway = model
             .failure()
             .and_then(Failed::forgettable)
             .filter(|forgettable| *forgettable == id)
             .map(|id| {
                 let (model, email) = (self.model.clone(), account.email.clone());
-                h_flex().child(
-                    Button::new(SharedString::from(format!("remove-anyway-{id}")))
-                        .dense()
-                        .outline()
-                        .label("Remove anyway")
-                        .disabled(busy)
-                        .on_click(move |_, window, cx| {
-                            confirm::remove_here(id, &email, model.clone(), window, cx);
-                        }),
-                )
+                Button::new(SharedString::from(format!("remove-anyway-{id}")))
+                    .dense()
+                    .outline()
+                    .label("Remove anyway…")
+                    .disabled(busy)
+                    .on_click(move |_, window, cx| {
+                        confirm::remove_here(id, &email, model.clone(), window, cx);
+                    })
             });
         let failure = self.failure(cx, |action| {
             matches!(
@@ -638,6 +639,16 @@ impl AccountPane {
                 Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
             )
         });
+        let actions = h_flex()
+            .flex_wrap()
+            .gap_2()
+            .child(again)
+            .map(|row| match anyway {
+                Some(anyway) => row.child(anyway),
+                None => row.child(remove),
+            });
+        // The address and how it stands across the card's width; what
+        // happened and what to do under it, then the two ways out.
         let below = v_flex()
             .gap_2()
             .child(alert(
@@ -647,19 +658,12 @@ impl AccountPane {
                 cx,
             ))
             .children(failure)
-            .children(anyway)
+            .child(actions)
             .into_any_element();
         let header = one_line_row(
             account.email.clone(),
             Some(card_line(account, now_ms()).into()),
-            // In a narrow pane the two go under each other rather than
-            // past the card's edge.
-            h_flex()
-                .flex_wrap()
-                .gap_2()
-                .child(again)
-                .child(remove)
-                .into_any_element(),
+            div().into_any_element(),
             Some(below),
             cx,
         );
