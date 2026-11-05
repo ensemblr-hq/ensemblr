@@ -80,7 +80,7 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
     let height = match scene {
         Panel::Idle | Panel::Accounts => px(COMPACT_HEIGHT),
         Panel::Attaching => px(COMPACT_HEIGHT + ATTACHMENTS_HEIGHT),
-        Panel::Answering => px(EXPANDED_HEIGHT),
+        Panel::Answering => show_quick_panel(scene, mode, px(EXPANDED_HEIGHT), None),
         Panel::Long => show_quick_panel(scene, mode, px(ASKING_HEIGHT), None),
     };
     show_quick_panel(scene, mode, height, Some(path));
