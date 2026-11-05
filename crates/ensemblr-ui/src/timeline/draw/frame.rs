@@ -1,0 +1,258 @@
+//! What every line shares: the 28 px ledger line, its icon, chevron and
+//! marks, and the type a line's words, paths and figures set in.
+
+use std::sync::Arc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Div, ElementId, FontFeatures, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, div, px,
+};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
+
+use super::Column;
+use crate::focus::{Reach as _, Reachable};
+use crate::parts::no_text_selection;
+use crate::status_mark::{self as marks, Shape, Tone};
+use crate::timeline::model::{CallState, Id, ToolKind};
+use crate::timeline::preset::Durations;
+use crate::type_ramp::TypeRamp as _;
+
+/// A one-line entry's height: the dense control's.
+pub(super) const LINE: f32 = crate::parts::DENSE_CONTROL;
+
+/// How far a line's padding and hover reach into the gutter, so its icon
+/// lines up with the answer's text.
+pub(super) const INSET: f32 = crate::space::INLINE;
+
+/// A line's icon.
+pub(super) const ICON: f32 = crate::icon_size::INLINE;
+
+/// How far what a line opens sits in: to its words, past the icon.
+pub(super) const INDENT: f32 = ICON + crate::space::INLINE;
+
+/// The hover group of a row of the column, so what it shows on hover, such
+/// as an earlier answer's actions, follows the whole row.
+pub const ROW_GROUP: &str = "timeline-row";
+
+/// The hover group of one line, so its chevron and duration show while
+/// the pointer is over it.
+const LINE_GROUP: &str = "timeline-line";
+
+/// The element id of `id`'s part `kind`: `kind-key`.
+pub(super) fn element_id(kind: &str, id: &Id) -> ElementId {
+    SharedString::from(format!("{kind}-{}", id.key)).into()
+}
+
+/// A one-line entry's frame, keyed `(kind, key)`.
+pub(super) fn line(kind: &'static str, id: &Id, cx: &App) -> Stateful<Div> {
+    no_text_selection(
+        h_flex()
+            .id(element_id(kind, id))
+            .group(LINE_GROUP)
+            .h(px(LINE))
+            .flex_none()
+            .mx(px(-INSET))
+            .px(px(INSET))
+            .gap_2()
+            .rounded_lg()
+            .text_body()
+            .text_color(cx.theme().muted_foreground),
+    )
+}
+
+/// `line`, which opens or folds `id` on a click, and which the keyboard
+/// reaches.
+pub(super) fn toggles(line: Stateful<Div>, column: &Column, id: &Id, cx: &App) -> Reachable {
+    let toggle = column.actions.toggle.clone();
+    let id = id.clone();
+    let hover = cx.theme().muted.opacity(0.5);
+    let ink = cx.theme().foreground;
+    line.cursor_pointer()
+        .hover(move |style| style.bg(hover).text_color(ink))
+        .when_some(toggle, |line, toggle| {
+            line.on_click(move |_, window, cx| toggle(&id, window, cx))
+        })
+        .reachable()
+}
+
+/// A line's icon, muted.
+pub(super) fn icon(icon: impl Into<Icon>, cx: &App) -> Icon {
+    icon.into()
+        .size(px(ICON))
+        .flex_none()
+        .text_color(cx.theme().muted_foreground)
+}
+
+/// The icon a call of `kind` shows.
+pub(super) const fn kind_icon(kind: &ToolKind) -> IconName {
+    match kind {
+        ToolKind::Read | ToolKind::Write | ToolKind::Edit => IconName::FileText,
+        ToolKind::Search => IconName::Search,
+        ToolKind::Shell => IconName::SquareTerminal,
+        ToolKind::Web => IconName::Globe,
+        ToolKind::Mcp { .. } => IconName::Cpu,
+        ToolKind::SubAgent => IconName::Bot,
+        ToolKind::Tasks => IconName::CircleCheck,
+        ToolKind::Other => IconName::Asterisk,
+    }
+}
+
+/// The chevron a line that opens ends with: shown while it is open or the
+/// pointer is over it, so a run of lines doesn't end in a column of them.
+pub(super) fn chevron(open: bool, cx: &App) -> Div {
+    let chevron = icon(
+        if open {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        },
+        cx,
+    );
+    div()
+        .flex_none()
+        .when(!open, |slot| {
+            slot.opacity(0.)
+                .group_hover(LINE_GROUP, |style| style.opacity(1.))
+        })
+        .child(chevron)
+}
+
+/// Words in ink at the medium weight: a line's verb or outcome.
+pub(super) fn strong(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().foreground)
+        .child(text.into())
+}
+
+/// A path, a command or an argument: mono at the small step, cut at the
+/// line's end.
+pub(super) fn mono(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_small()
+        .child(text.into())
+}
+
+/// Small secondary text in tabular figures: a duration, a count.
+pub(super) fn figure(text: impl Into<SharedString>, cx: &App) -> Div {
+    tabular(
+        div()
+            .flex_none()
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .child(text.into()),
+    )
+}
+
+/// `div` set in tabular figures, so a column of durations ends on one edge.
+pub(super) fn tabular(div: Div) -> Div {
+    div.font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+}
+
+/// `figure`, shown always or on hover as the preset says.
+pub(super) fn timed(figure: Div, column: &Column) -> Div {
+    match column.preset.durations {
+        Durations::Always => figure,
+        Durations::Hover => figure
+            .opacity(0.)
+            .group_hover(LINE_GROUP, |style| style.opacity(1.)),
+    }
+}
+
+/// The mark a call or a card in `state` shows, if any: done carries none.
+pub(super) fn state_mark(state: &CallState, cx: &App) -> Option<AnyElement> {
+    let (shape, tone) = match state {
+        CallState::Running => (Shape::Working, Tone::Ink),
+        CallState::Failed { .. } => (Shape::Triangle, Tone::Failed),
+        CallState::AwaitingApproval => (Shape::Diamond, Tone::Needs),
+        CallState::Stopped => (Shape::Ring, Tone::Idle),
+        CallState::Refused => {
+            return Some(
+                icon(IconName::Ban, cx)
+                    .size(px(crate::icon_size::MARK))
+                    .into_any_element(),
+            );
+        }
+        CallState::Done => return None,
+    };
+    Some(marks::mark(shape, tone, cx).into_any_element())
+}
+
+/// The check of something done, in ink: green is for a finished turn, not
+/// each thing in it.
+pub(super) fn done_mark(cx: &App) -> AnyElement {
+    Icon::new(IconName::Check)
+        .size(px(marks::SIZE))
+        .flex_none()
+        .text_color(cx.theme().foreground)
+        .into_any_element()
+}
+
+/// A block under a line, on the sunken step, indented to the line's words.
+pub(super) fn sunken(cx: &App) -> Div {
+    gpui_component::v_flex()
+        .ml(px(INDENT))
+        .mt_1()
+        .mb_1()
+        .px_2()
+        .py_2()
+        .gap_2()
+        .rounded_lg()
+        .bg(cx.theme().muted.opacity(0.6))
+        .text_small()
+}
+
+/// A small label over part of an opened line.
+pub(super) fn label(text: &'static str, cx: &App) -> Div {
+    div()
+        .text_small()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+}
+
+/// Icons Lucide draws that gpui-kit's bundle leaves out (ISC licence,
+/// `crates/ensemblr-ui/assets/icons/LICENSE-LUCIDE`): thinking, a task
+/// list, a branch.
+const BRAIN: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/></svg>"##;
+const LIST_CHECKS: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>"##;
+const GIT_BRANCH: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>"##;
+
+/// An icon drawn from one of the SVGs above.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Drawn {
+    Brain,
+    ListChecks,
+    GitBranch,
+}
+
+impl From<Drawn> for Icon {
+    fn from(drawn: Drawn) -> Self {
+        Self::default().data(match drawn {
+            Drawn::Brain => BRAIN,
+            Drawn::ListChecks => LIST_CHECKS,
+            Drawn::GitBranch => GIT_BRANCH,
+        })
+    }
+}
+
+/// "+12 −3", in the finished and failed hues, in tabular figures.
+pub(super) fn plus_minus(added: usize, removed: usize, cx: &App) -> Div {
+    tabular(h_flex().flex_none().gap_1().text_small())
+        .child(
+            div()
+                .text_color(marks::tone_color(Tone::Finished, cx))
+                .child(format!("+{added}")),
+        )
+        .child(
+            div()
+                .text_color(marks::tone_color(Tone::Failed, cx))
+                .child(format!("−{removed}")),
+        )
+}

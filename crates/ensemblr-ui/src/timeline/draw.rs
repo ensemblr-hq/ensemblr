@@ -1,0 +1,129 @@
+//! The components that draw the view-model: [`Column`] lays out a row and
+//! draws its entry, through one module per kind.
+
+mod answer;
+mod approval;
+mod changes;
+mod frame;
+mod lines;
+mod notes;
+mod prompt;
+mod questions;
+mod sub_agent;
+mod text;
+mod tiles;
+mod tool;
+mod tool_detail;
+mod work;
+
+use std::rc::Rc;
+
+use gpui::{AnyElement, App, Div, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_component::{ActiveTheme as _, h_flex};
+
+use super::actions::Actions;
+use super::model::{Entry, Line};
+use super::preset::Preset;
+use super::spacing::gap_above;
+use crate::type_ramp::TypeRamp as _;
+
+pub use self::approval::{NEEDS_YOU_EDGE, approval_card};
+pub use self::tiles::{LONE_TILE, SNIPPET_LINES, TILE, tile_size};
+pub use self::frame::ROW_GROUP;
+pub use self::text::verbatim_style;
+pub use self::work::breath as work_breath;
+
+/// The reading column's widest, in px. The composer and the cards match it.
+pub const READING_WIDTH: f32 = 720.;
+
+/// The history's gutter on either side of the column, in px.
+pub const GUTTER: f32 = crate::space::PAGE;
+
+/// How far an opened ledger's steps sit in from their head.
+pub const STEP_INDENT: f32 = crate::space::STACK;
+
+/// How the app's timeline draws: its preset and its callbacks.
+#[derive(Debug, Clone)]
+pub struct Column {
+    /// Wording and density.
+    pub preset: Preset,
+    /// What the user's actions do.
+    pub actions: Rc<Actions>,
+}
+
+impl Column {
+    /// A column with `preset`, acting through `actions`.
+    #[must_use]
+    pub fn new(preset: Preset, actions: Actions) -> Self {
+        Self {
+            preset,
+            actions: Rc::new(actions),
+        }
+    }
+
+    /// The row at `index` of `lines`: its entry, in the reading column,
+    /// with the room above it the spacing rules give. It is the hover
+    /// group [`ROW_GROUP`], so what it shows on hover follows the whole row.
+    pub fn row(&self, lines: &[Line], index: usize, cx: &mut App) -> Div {
+        let Some(line) = lines.get(index) else {
+            return div();
+        };
+        let before = index.checked_sub(1).and_then(|before| lines.get(before));
+        let gap = gap_above(before, line);
+        let content = self.entry(line, cx);
+        h_flex()
+            .w_full()
+            .justify_center()
+            .px(px(GUTTER))
+            .pt(px(gap))
+            .text_reading()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(READING_WIDTH))
+                    .child(if line.step { step(content, cx) } else { content }),
+            )
+    }
+
+    /// `line`'s entry, drawn alone, without the column's spacing or width.
+    pub fn entry(&self, line: &Line, cx: &mut App) -> AnyElement {
+        let id = &line.id;
+        match &line.entry {
+            Entry::Prompt(prompt) => prompt::prompt(self, id, prompt, cx),
+            Entry::Answer(answer) => answer::answer(self, id, answer, cx),
+            Entry::Printed(printed) => answer::printed(self, id, printed, cx),
+            Entry::Thinking(thinking) => notes::thinking(self, id, thinking, cx),
+            Entry::Tool(call) => tool::call(self, id, call, cx),
+            Entry::SubAgent(card) => sub_agent::card(self, id, card, cx),
+            Entry::SubAgentResult(result) => sub_agent::result(self, id, result, cx),
+            Entry::Tasks(list) => lines::tasks(self, id, list, cx),
+            Entry::Approval(approval) => approval::approval(self, id, approval, cx),
+            Entry::Questions(questions) => questions::questions(id, questions, cx),
+            Entry::Changes(changes) => changes::changes(self, id, changes, cx),
+            Entry::Checkpoint(checkpoint) => notes::checkpoint(self, id, checkpoint, cx),
+            Entry::Notice(notice) => notes::notice(self, id, notice, cx),
+            Entry::Failure(failure) => notes::failure(self, id, failure, cx),
+            Entry::Loading => lines::loading(cx),
+            Entry::Work(work) => work::work(self, id, work, cx),
+            Entry::Working(working) => work::working(self, id, working, cx),
+            Entry::Slot => self
+                .actions
+                .slot
+                .as_ref()
+                .map_or_else(|| div().into_any_element(), |slot| slot(id, cx)),
+        }
+    }
+}
+
+/// One of an opened ledger's steps, set in under its head on a guide line.
+fn step(content: AnyElement, cx: &App) -> AnyElement {
+    div()
+        .pl(px(STEP_INDENT))
+        .border_l_2()
+        .border_color(cx.theme().border)
+        .child(content)
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests;

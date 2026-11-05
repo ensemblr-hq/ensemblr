@@ -1,0 +1,209 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::base::Root;
+use gpui::{
+    AppContext as _, Context, IntoElement, Modifiers, ParentElement as _, Render, SharedString,
+    TestAppContext, Window,
+};
+use gpui_component::v_flex;
+
+use super::Column;
+use crate::timeline::actions::Actions;
+use crate::timeline::model::*;
+use crate::timeline::preset::Preset;
+
+/// The lines of `lines`, as rows of one column.
+struct Rows {
+    column: Column,
+    lines: Vec<Line>,
+}
+
+impl Render for Rows {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let (column, lines) = (self.column.clone(), self.lines.clone());
+        v_flex().children((0..lines.len()).map(|index| column.row(&lines, index, cx)))
+    }
+}
+
+fn line(key: &str, entry: Entry) -> Line {
+    Line::new(Id::new(key.to_owned(), 7), entry)
+}
+
+/// One line of every kind, in a state that draws the most.
+fn every_kind() -> Vec<Line> {
+    let mut read = ToolCall::new(ToolKind::Read, "Read");
+    read.target = Some("march.pdf".into());
+    read.state = CallState::Failed {
+        reason: Some("No such file".into()),
+    };
+    read.input = CallInput::Json("{\"path\": \"march.pdf\"}".into());
+    read.output_head = Some("error".into());
+    read.open = true;
+    let mut edit = ToolCall::new(ToolKind::Edit, "Edit");
+    edit.counts = Some((12, 3));
+    edit.rich = Some(RichResult::Tests(TestRun {
+        passed: 612,
+        failed: 2,
+        failures: vec!["core::sums".into()],
+    }));
+    edit.duration = Some(Duration::from_millis(420));
+    vec![
+        line(
+            "p",
+            Entry::Prompt(Prompt {
+                text: (0..20).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n").into(),
+                state: PromptState::Refused {
+                    reason: "Not sent: the daemon is gone".into(),
+                    recoveries: vec![Recovery {
+                        id: "retry".into(),
+                        label: "Retry".into(),
+                        tooltip: None,
+                        style: ChoiceStyle::Outline,
+                        disabled: false,
+                    }],
+                },
+                can_branch: true,
+                ..Prompt::default()
+            }),
+        ),
+        line(
+            "w",
+            Entry::Work(WorkLine {
+                worked: Some(Duration::from_secs(9)),
+                calls: 4,
+                failed_calls: 1,
+                failure: None,
+                open: true,
+            }),
+        ),
+        line("r", Entry::Tool(read)).as_step(),
+        line("e", Entry::Tool(edit)).as_step(),
+        line(
+            "t",
+            Entry::Thinking(Thinking {
+                text: "Sum the rows. Then check.".into(),
+                took: Some(Duration::from_secs(12)),
+                streaming: false,
+                open: true,
+            }),
+        ),
+        line(
+            "s",
+            Entry::SubAgent(SubAgent {
+                asked: "Read the invoices".into(),
+                kind: Some("general".into()),
+                steps: 14,
+                took: Some(Duration::from_secs(131)),
+                state: CallState::Done,
+                open: false,
+                stacked: false,
+            }),
+        ),
+        line(
+            "l",
+            Entry::Tasks(TaskList {
+                items: vec![TaskItem {
+                    text: "Sum March".into(),
+                    state: TaskState::Doing,
+                }],
+                open: true,
+            }),
+        ),
+        line(
+            "a",
+            Entry::Answer(Answer {
+                markdown: "Revenue grew **14%**.".into(),
+                last: true,
+                latest: true,
+                ..Answer::default()
+            }),
+        ),
+        line(
+            "n",
+            Entry::Notice(Notice {
+                text: "Context compacted".into(),
+                action: Some("Continue".into()),
+            }),
+        ),
+        line(
+            "c",
+            Entry::Checkpoint(Checkpoint {
+                label: "Checkpoint".into(),
+                can_restore: true,
+            }),
+        ),
+        line(
+            "f",
+            Entry::Failure(Failure {
+                title: "Rate limited".into(),
+                next: Some("It goes on once the limit lifts.".into()),
+                recoveries: Vec::new(),
+                resets_at: Some(10_000),
+            }),
+        ),
+        line(
+            "d",
+            Entry::Changes(Changes::Diff(vec![FileDiff {
+                path: "src/lib.rs".into(),
+                added: 12,
+                removed: 3,
+            }])),
+        ),
+        line("o", Entry::Loading),
+        line(
+            "g",
+            Entry::Working(Working {
+                label: "Running a command".into(),
+                elapsed: Some(Duration::from_secs(55)),
+                needs_you: false,
+                elsewhere: false,
+            }),
+        ),
+    ]
+}
+
+#[gpui::test]
+fn every_entry_kind_draws_under_either_preset(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    for preset in [Preset::concierge(), Preset::ensemblr()] {
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| Rows {
+                column: Column::new(preset, Actions::default()),
+                lines: every_kind(),
+            });
+            Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        for selector in ["user-message-p", "not-sent-p", "work-w", "tool-r", "subagent-s"] {
+            assert!(cx.debug_bounds(selector).is_some(), "{selector} under {preset:?}");
+        }
+        assert!(cx.debug_bounds("copy-answer-a").is_some());
+        assert!(cx.debug_bounds("notice-remedy-n").is_some());
+        assert!(cx.debug_bounds("failure-f").is_some());
+        assert!(cx.debug_bounds("working-row").is_some());
+    }
+}
+
+#[gpui::test]
+fn a_click_on_a_line_hands_its_id_to_the_app(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let toggled: Rc<RefCell<Vec<Id>>> = Rc::default();
+    let seen = Rc::clone(&toggled);
+    let actions = Actions {
+        toggle: Some(Rc::new(move |id, _, _| seen.borrow_mut().push(id.clone()))),
+        ..Actions::default()
+    };
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Rows {
+            column: Column::new(Preset::concierge(), actions),
+            lines: every_kind(),
+        });
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let work = cx.debug_bounds("work-w").unwrap();
+    cx.simulate_click(work.center(), Modifiers::default());
+    assert_eq!(*toggled.borrow(), [Id::new(SharedString::from("w"), 7)]);
+}

@@ -1,0 +1,276 @@
+//! A prompt: the user's words verbatim in a bubble on the sunken step,
+//! right-aligned, at most 80% of the column. Stored text sits as small
+//! cards above it, pictures as thumbnails and other files as chips under
+//! it. Past [`PROMPT_LINES`] lines it is cut at a line with Show more.
+//! Branch from here is a ghost icon at the bubble's top left. A prompt on
+//! its way says "Sending…" under it; a held one is faded with what it waits
+//! for; a refused one says why, with its recoveries.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+
+use super::{Column, READING_WIDTH, frame, notes, text, tiles};
+use crate::parts::Dense as _;
+use crate::timeline::actions::{FilePlace, TextPart};
+use crate::timeline::model::{Attachment, Id, PROMPT_LINES, Prompt, PromptState, Stored};
+use crate::timeline::words;
+use crate::type_ramp::TypeRamp as _;
+
+/// The widest a bubble gets.
+const BUBBLE: f32 = READING_WIDTH * 0.8;
+
+/// How faded a held prompt is.
+const HELD_OPACITY: f32 = 0.6;
+
+/// The prompt `prompt` at `id`.
+pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> AnyElement {
+    let key = id.key.clone();
+    let body = bubble(column, id, prompt, cx);
+    let (pictures, files): (Vec<&Attachment>, Vec<&Attachment>) =
+        prompt.attachments.iter().partition(|file| file.is_picture && !file.mentioned);
+    let thumbnails: Vec<AnyElement> = pictures
+        .iter()
+        .enumerate()
+        .map(|(n, file)| {
+            let element = tiles::thumbnail(format!("sent-picture-{key}-{n}"), file, cx);
+            wrap(column, file, element, cx)
+        })
+        .collect();
+    let chips = chips(column, id, &files, cx);
+    let content = v_flex()
+        .items_end()
+        .gap_1()
+        .pt_1()
+        .when_some(prompt.sender.clone(), |message, sender| {
+            let key = key.clone();
+            message.child(
+                div()
+                    .debug_selector(move || format!("sender-{key}"))
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(sender),
+            )
+        })
+        .when(!prompt.stored.is_empty(), |message| {
+            message.child(stored(&prompt.stored, cx))
+        })
+        .when(!thumbnails.is_empty(), |message| {
+            message.child(
+                h_flex()
+                    .max_w(px(BUBBLE))
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_2()
+                    .children(thumbnails),
+            )
+        })
+        .children(body)
+        .when(!chips.is_empty(), |message| {
+            message.child(
+                h_flex()
+                    .max_w(px(BUBBLE))
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_2()
+                    .children(chips),
+            )
+        });
+    state_under(column, id, prompt, content, cx)
+}
+
+/// The bubble with the prompt's words, cut at [`PROMPT_LINES`] unless
+/// expanded, and the branch button at its top left; `None` for a prompt
+/// with no words.
+fn bubble(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> Option<AnyElement> {
+    if prompt.text.is_empty() {
+        return None;
+    }
+    let lines = prompt.text.lines().count();
+    let cut = lines > PROMPT_LINES && !prompt.expanded;
+    let shown: SharedString = if cut {
+        prompt
+            .text
+            .lines()
+            .take(PROMPT_LINES)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .into()
+    } else {
+        prompt.text.clone()
+    };
+    let words = text::text(column, id, TextPart::Prompt, &shown, cx);
+    let more = (lines > PROMPT_LINES).then(|| show_more(column, id, prompt.expanded, cx));
+    let branch = column
+        .actions
+        .branch
+        .clone()
+        .filter(|_| prompt.can_branch)
+        .map(|branch| {
+            let id = id.clone();
+            Button::new(frame::element_id("branch", &id))
+                .ghost()
+                .dense()
+                .icon(frame::Drawn::GitBranch)
+                .tooltip(words::BRANCH)
+                .on_click(move |_, window, cx| branch(&id, window, cx))
+        });
+    let key = id.key.clone();
+    Some(
+        h_flex()
+            .items_start()
+            .gap_1()
+            .children(branch)
+            .child(
+                v_flex()
+                    .debug_selector(move || format!("user-message-{key}"))
+                    .max_w(px(BUBBLE))
+                    .px_4()
+                    .py_2()
+                    .rounded_xl()
+                    .bg(cx.theme().secondary)
+                    .child(words)
+                    .children(more),
+            )
+            .into_any_element(),
+    )
+}
+
+/// Show more under a cut prompt, or Show less under an expanded one.
+fn show_more(column: &Column, id: &Id, expanded: bool, cx: &App) -> AnyElement {
+    let toggle = column.actions.toggle.clone();
+    let id = id.clone();
+    div()
+        .pt_1()
+        .child(
+            Button::new(frame::element_id("show-more", &id))
+                .link()
+                .dense()
+                .label(if expanded {
+                    words::SHOW_LESS
+                } else {
+                    words::SHOW_MORE
+                })
+                .when_some(toggle, |button, toggle| {
+                    button.on_click(move |_, window, cx| toggle(&id, window, cx))
+                }),
+        )
+        .text_color(cx.theme().muted_foreground)
+        .into_any_element()
+}
+
+/// The stored texts sent with a prompt, as small cards: each its name and
+/// two lines of preview, each cut on its own.
+fn stored(stored: &[Stored], cx: &App) -> Div {
+    h_flex()
+        .max_w(px(BUBBLE))
+        .flex_wrap()
+        .justify_end()
+        .gap_2()
+        .children(stored.iter().map(|stored| {
+            v_flex()
+                .w(px(160.))
+                .px_2()
+                .py_1()
+                .rounded_lg()
+                .border_1()
+                .border_color(cx.theme().border)
+                .text_small()
+                .child(
+                    div()
+                        .truncate()
+                        .text_color(cx.theme().foreground)
+                        .child(stored.name.clone()),
+                )
+                .children(stored.preview.lines().take(2).map(|line| {
+                    div()
+                        .truncate()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(SharedString::from(line.to_owned()))
+                }))
+        }))
+}
+
+/// The files a prompt carries that aren't pictures, then those it mentions,
+/// as chips.
+fn chips(column: &Column, id: &Id, files: &[&Attachment], cx: &mut App) -> Vec<AnyElement> {
+    let (mut sent, mut mentioned) = (0, 0);
+    files
+        .iter()
+        .map(|file| {
+            let selector = if file.mentioned {
+                mentioned += 1;
+                format!("mentioned-{}-{}", id.key, mentioned - 1)
+            } else {
+                sent += 1;
+                format!("sent-{}-{}", id.key, sent - 1)
+            };
+            let chip = tiles::chip(&selector, file, cx);
+            let chip = wrap(column, file, chip, cx);
+            div()
+                .flex_none()
+                .max_w_full()
+                .debug_selector(move || selector)
+                .child(chip)
+                .into_any_element()
+        })
+        .collect()
+}
+
+/// `element`, a prompt's file, with what the app adds to it.
+fn wrap(column: &Column, file: &Attachment, element: AnyElement, cx: &mut App) -> AnyElement {
+    match &column.actions.wrap_file {
+        Some(wrap) => wrap(&file.path, FilePlace::Attachment, element, cx),
+        None => element,
+    }
+}
+
+/// `content` with what its state says under it.
+fn state_under(
+    column: &Column,
+    id: &Id,
+    prompt: &Prompt,
+    content: Div,
+    cx: &App,
+) -> AnyElement {
+    let muted = |text: SharedString| {
+        h_flex()
+            .gap_1()
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .child(text)
+    };
+    match &prompt.state {
+        PromptState::Sent => content.into_any_element(),
+        PromptState::Sending => v_flex()
+            .items_end()
+            .gap_1()
+            .child(content)
+            .child(muted(words::SENDING.into()))
+            .into_any_element(),
+        PromptState::Held(wait) => v_flex()
+            .items_end()
+            .gap_1()
+            .debug_selector(|| "held-message".to_owned())
+            .child(content.opacity(HELD_OPACITY))
+            .child(
+                h_flex()
+                    .gap_1()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(Icon::new(gpui::assets::IconName::Clock).xsmall())
+                    .child(wait.clone()),
+            )
+            .into_any_element(),
+        PromptState::Refused { reason, recoveries } => v_flex()
+            .items_end()
+            .gap_1()
+            .child(content)
+            .child(notes::not_sent(column, id, reason, recoveries, cx))
+            .into_any_element(),
+    }
+}

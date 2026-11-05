@@ -1,0 +1,262 @@
+//! A permission request: the attention card while it waits, with an accent
+//! edge (`rounded_xl`, border, surface, `shadow_sm`): the call in words,
+//! why it asks, what made it ask in mono, then Details on the left and the
+//! answers on the right, Deny, the lasting allow and the one-time allow.
+//! The card answers only by its buttons: Escape never takes a decision.
+//! Once resolved, one line: the shield, the outcome word in ink, and why it
+//! asked.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+
+use super::{Column, frame};
+use crate::icon_size::Row as _;
+use crate::parts::{Dense as _, attention_card};
+use crate::status_mark::{self as marks, Tone};
+use crate::timeline::model::{Approval, ApprovalCard, Choice, ChoiceStyle, Id, WhyTone};
+use crate::timeline::words;
+use crate::type_ramp::TypeRamp as _;
+
+/// How strongly a card that needs the user takes the accent on its edge.
+pub const NEEDS_YOU_EDGE: f32 = 0.55;
+
+/// The most of a call's input Details shows before it scrolls, in px.
+const INPUT_HEIGHT: f32 = 120.;
+
+/// `approval` at `id`, as its card or its line.
+pub(super) fn approval(column: &Column, id: &Id, approval: &Approval, cx: &App) -> AnyElement {
+    match approval {
+        Approval::Pending(card) => approval_card(column, id, card, cx).into_any_element(),
+        Approval::Resolved {
+            word,
+            sentence,
+            trigger,
+            lasting,
+            ..
+        } => resolved(id, (word, sentence), trigger.as_ref(), lasting.as_ref(), cx),
+    }
+}
+
+/// The card of a permission request that waits, at `id`. An app that
+/// shows it in the composer's place draws it there with this.
+pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) -> Div {
+    let request = card.request.clone();
+    let routine = matches!(card.why.as_ref().map(|why| why.tone), Some(WhyTone::Note));
+    attention_card(cx)
+        .border_color(marks::tone_color(Tone::Needs, cx).opacity(NEEDS_YOU_EDGE))
+        .debug_selector(move || format!("permission-{request}"))
+        .child(heading(card, cx))
+        // A routine reason waits under Details with the raw input; any
+        // other says why in the open.
+        .when_some(card.why.clone().filter(|_| !routine || card.details_open), |card_, why| {
+            card_.child(
+                h_flex()
+                    .debug_selector(|| "permission-why".to_owned())
+                    .items_start()
+                    .gap_2()
+                    .text_body()
+                    .when(why.tone == WhyTone::Note, |row| {
+                        row.text_small().text_color(cx.theme().muted_foreground)
+                    })
+                    .when(why.tone == WhyTone::Warning, |row| {
+                        row.font_weight(FontWeight::MEDIUM)
+                            .text_color(cx.theme().danger)
+                            .child(Icon::new(IconName::TriangleAlert).small().flex_none())
+                    })
+                    .child(div().flex_1().min_w_0().child(why.sentence)),
+            )
+        })
+        .children(card.trigger.clone().map(|trigger| quoted(trigger, cx)))
+        .child(
+            h_flex()
+                .debug_selector(|| "permission-decision".to_owned())
+                .flex_wrap()
+                .justify_end()
+                .gap_2()
+                .child(details_toggle(column, id, card))
+                .child(div().flex_grow_1())
+                .child(answers(column, id, card)),
+        )
+        .children(card.reason.clone().map(|reason| {
+            div()
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(reason)
+        }))
+        .children(card.held.clone().map(|held| {
+            h_flex()
+                .items_start()
+                .gap_2()
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(Icon::new(IconName::Eye).small().flex_none())
+                .child(div().flex_1().min_w_0().child(held))
+        }))
+        .when(card.details_open, |card_| {
+            card_.child(
+                div()
+                    .id(SharedString::from(format!("permission-input-{}", card.request)))
+                    .max_h(px(INPUT_HEIGHT))
+                    .px_2()
+                    .py_2()
+                    .rounded_md()
+                    .bg(cx.theme().background)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_small()
+                    .overflow_y_scrollbar()
+                    .child(card.input.clone()),
+            )
+        })
+}
+
+/// The card's head: the call's icon, what it does and what kind of thing
+/// it is, and which of several requests it is.
+fn heading(card: &ApprovalCard, cx: &App) -> Div {
+    h_flex()
+        .gap_2()
+        .child(
+            h_flex()
+                .debug_selector(|| "permission-heading".to_owned())
+                .flex_grow_1()
+                .min_w_0()
+                .gap_2()
+                .child(
+                    Icon::new(frame::kind_icon(&card.kind))
+                        .medium()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(card.title.clone()))
+                        .children(card.subtitle.clone().map(|subtitle| {
+                            div()
+                                .text_small()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(subtitle)
+                        })),
+                ),
+        )
+        .children(card.position.map(|(at, of)| {
+            frame::figure(format!("{at} of {of}"), cx)
+        }))
+}
+
+/// "Details", which shows the call's raw input under the card, or hides it.
+fn details_toggle(column: &Column, id: &Id, card: &ApprovalCard) -> AnyElement {
+    let toggle = column.actions.toggle.clone();
+    let id = id.clone();
+    Button::new(SharedString::from(format!("permission-details-{}", card.request)))
+        .dense()
+        .ghost()
+        .icon(if card.details_open {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        })
+        .label(words::DETAILS)
+        .when_some(toggle, |button, toggle| {
+            button.on_click(move |_, window, cx| toggle(&id, window, cx))
+        })
+        .into_any_element()
+}
+
+/// The answers, which wrap together, still on the right, when a line of
+/// their own is too narrow for them.
+fn answers(column: &Column, id: &Id, card: &ApprovalCard) -> Div {
+    h_flex()
+        .debug_selector(|| "permission-answers".to_owned())
+        .flex_wrap()
+        .justify_end()
+        .max_w_full()
+        .gap_2()
+        .children(card.choices.iter().map(|choice| answer(column, id, &card.request, choice)))
+}
+
+/// One answer's button, named `<choice>-<request>`.
+fn answer(column: &Column, id: &Id, request: &SharedString, choice: &Choice) -> AnyElement {
+    let name = SharedString::from(format!("{}-{request}", choice.id));
+    let selector = name.clone();
+    let button = Button::new(name)
+        .label(choice.label.clone())
+        .loading(choice.loading)
+        .disabled(choice.disabled);
+    let button = match choice.style {
+        ChoiceStyle::Primary => button.primary(),
+        ChoiceStyle::Outline => button.outline(),
+        ChoiceStyle::Ghost => button.ghost(),
+    };
+    let button = match choice.tooltip.clone() {
+        Some(tooltip) => button.tooltip(tooltip),
+        None => button,
+    };
+    let button = match column.actions.answer.clone() {
+        Some(answer) => {
+            let (id, picked) = (id.clone(), choice.id.clone());
+            button.on_click(move |_, window, cx| answer(&id, &picked, window, cx))
+        }
+        None => button,
+    };
+    h_flex()
+        .debug_selector(move || selector.to_string())
+        .child(button)
+        .into_any_element()
+}
+
+/// What made the request ask, in mono on the sunken step.
+fn quoted(trigger: SharedString, cx: &App) -> AnyElement {
+    div()
+        .debug_selector(|| "permission-trigger".to_owned())
+        .min_w_0()
+        .px_2()
+        .py_2()
+        .rounded_md()
+        .bg(cx.theme().muted.opacity(0.5))
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_small()
+        .overflow_hidden()
+        .child(trigger)
+        .into_any_element()
+}
+
+/// A request that ended, as one quiet line: the shield, the outcome word in
+/// ink, why it asked, and what made it ask in mono; what a lasting allow
+/// covers goes under it.
+fn resolved(
+    id: &Id,
+    (word, sentence): (&SharedString, &SharedString),
+    trigger: Option<&SharedString>,
+    lasting: Option<&SharedString>,
+    cx: &App,
+) -> AnyElement {
+    let key = id.key.clone();
+    v_flex()
+        .debug_selector(move || format!("permission-line-{key}"))
+        .text_body()
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            h_flex()
+                .min_h(px(frame::LINE))
+                .gap_2()
+                .child(frame::icon(gpui::assets::IconName::Shield, cx))
+                .child(frame::strong(word.clone(), cx))
+                .child(div().min_w_0().truncate().child(sentence.clone()))
+                .children(trigger.map(|trigger| frame::mono(trigger.clone(), cx).flex_1())),
+        )
+        .children(lasting.map(|lasting| {
+            div()
+                .pl(px(frame::INDENT))
+                .pb_1()
+                .text_small()
+                .child(lasting.clone())
+        }))
+        .into_any_element()
+}

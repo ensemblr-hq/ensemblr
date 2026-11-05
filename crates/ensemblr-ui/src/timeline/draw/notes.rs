@@ -1,0 +1,267 @@
+//! The column's quieter entries: thinking, a notice between two hairlines,
+//! a checkpoint, a failure with only the recoveries it earns, and the line
+//! under a prompt that wasn't sent.
+
+use std::time::Duration;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+
+use super::{Column, frame, text};
+use crate::parts::Dense as _;
+use crate::status_mark::{self as marks, Shape, Tone};
+use crate::timeline::actions::TextPart;
+use crate::timeline::model::{
+    Checkpoint, ChoiceStyle, Failure, Id, Notice, Recovery, Thinking,
+};
+use crate::timeline::words;
+use crate::type_ramp::TypeRamp as _;
+
+/// The shortest a notice's hairlines get beside a notice that wraps.
+const NOTICE_RULE: f32 = 24.;
+
+/// Thinking: one line, "Thought for 12s", that opens to its text in
+/// secondary, indented to the label. While it streams, the working mark
+/// and its last sentence.
+pub(super) fn thinking(column: &Column, id: &Id, thinking: &Thinking, cx: &mut App) -> AnyElement {
+    let label: SharedString = if thinking.streaming {
+        last_sentence(&thinking.text).into()
+    } else {
+        words::thought_for(thinking.took).into()
+    };
+    let line = frame::line("thinking", id, cx)
+        .child(frame::icon(frame::Drawn::Brain, cx))
+        .child(div().flex_1().min_w_0().truncate().child(label))
+        .when(thinking.streaming, |line| {
+            line.child(marks::mark(Shape::Working, Tone::Ink, cx))
+        })
+        .when(!thinking.streaming, |line| {
+            line.child(frame::chevron(thinking.open, cx))
+        });
+    let line = if thinking.streaming {
+        line.into_any_element()
+    } else {
+        frame::toggles(line, column, id, cx).into_any_element()
+    };
+    if !thinking.open || thinking.streaming {
+        return line;
+    }
+    let body = text::text(column, id, TextPart::Thinking, &thinking.text, cx);
+    v_flex()
+        .child(line)
+        .child(
+            div()
+                .pl(px(frame::INDENT))
+                .pb_2()
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(body),
+        )
+        .into_any_element()
+}
+
+/// The last sentence of `text`, for a thinking block that streams.
+fn last_sentence(text: &str) -> String {
+    let text = text.trim_end();
+    let cut = text
+        .trim_end_matches(['.', '!', '?'])
+        .rfind(['.', '!', '?', '\n'])
+        .map_or(0, |at| at + 1);
+    text.get(cut..).unwrap_or_default().trim().to_owned()
+}
+
+/// A notice: a centred line of small secondary text between two hairlines,
+/// with its link under it. A long one wraps, centred, and leaves the rules
+/// a stub either side. Only the column takes `min_w_0`: on the text inside
+/// it a min-content probe would wrap it to nothing (`docs/gpui.md`).
+pub(super) fn notice(column: &Column, id: &Id, notice: &Notice, cx: &App) -> AnyElement {
+    let link = notice.action.clone().map(|label| {
+        let key = id.key.clone();
+        let act = column.actions.act.clone();
+        let id = id.clone();
+        div()
+            .debug_selector(move || format!("notice-remedy-{key}"))
+            .child(
+                Button::new(frame::element_id("notice-remedy", &id))
+                    .link()
+                    .dense()
+                    .label(label)
+                    .when_some(act, |button, act| {
+                        button.on_click(move |_, window, cx| act(&id, window, cx))
+                    }),
+            )
+    });
+    let key = id.key.clone();
+    ruled(
+        v_flex()
+            .min_w_0()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .debug_selector(move || format!("notice-{key}"))
+                    .text_center()
+                    .child(notice.text.clone()),
+            )
+            .children(link),
+        cx,
+    )
+}
+
+/// A checkpoint: a notice line with Restore.
+pub(super) fn checkpoint(column: &Column, id: &Id, checkpoint: &Checkpoint, cx: &App) -> AnyElement {
+    let restore = column
+        .actions
+        .restore
+        .clone()
+        .filter(|_| checkpoint.can_restore)
+        .map(|restore| {
+            let id = id.clone();
+            Button::new(frame::element_id("restore", &id))
+                .link()
+                .dense()
+                .label(words::RESTORE)
+                .on_click(move |_, window, cx| restore(&id, window, cx))
+        });
+    ruled(
+        h_flex()
+            .min_w_0()
+            .gap_2()
+            .child(checkpoint.label.clone())
+            .children(restore),
+        cx,
+    )
+}
+
+/// `middle` between two hairlines, in small secondary text.
+fn ruled(middle: Div, cx: &App) -> AnyElement {
+    let rule = || {
+        div()
+            .flex_1()
+            .min_w(px(NOTICE_RULE))
+            .h(px(1.))
+            .bg(cx.theme().border)
+    };
+    h_flex()
+        .gap_3()
+        .text_small()
+        .text_color(cx.theme().muted_foreground)
+        .child(rule())
+        .child(middle)
+        .child(rule())
+        .into_any_element()
+}
+
+/// A failure: the triangle, one sentence in body at the medium weight, a
+/// second line on what happens next, and only the recoveries it earns. A
+/// rate limit counts down. Announced as an alert.
+pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> AnyElement {
+    let now = crate::clock::now_ms(cx);
+    let countdown = failure
+        .resets_at
+        .map(|at| words::countdown(Duration::from_millis(at.saturating_sub(now))));
+    let key = id.key.clone();
+    h_flex()
+        .debug_selector(move || format!("failure-{key}"))
+        .items_start()
+        .gap_2()
+        .text_body()
+        .child(
+            div()
+                .pt(px(4.))
+                .child(marks::mark(Shape::Triangle, Tone::Failed, cx)),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(cx.theme().foreground)
+                        .child(div().min_w_0().child(failure.title.clone()))
+                        .children(countdown.map(|left| frame::figure(left, cx))),
+                )
+                .children(failure.next.clone().map(|next| {
+                    div().text_color(cx.theme().muted_foreground).child(next)
+                }))
+                .when(!failure.recoveries.is_empty(), |column_| {
+                    column_.child(recoveries(column, id, &failure.recoveries).pt_1())
+                }),
+        )
+        .into_any_element()
+}
+
+/// The line under a prompt that wasn't sent: why, and the buttons that get
+/// it out again. The reason wraps, and the buttons drop under it when the
+/// row is too narrow for both.
+pub(super) fn not_sent(
+    column: &Column,
+    id: &Id,
+    reason: &SharedString,
+    recoveries_of: &[Recovery],
+    cx: &App,
+) -> AnyElement {
+    let key = id.key.clone();
+    let danger = cx.theme().danger;
+    h_flex()
+        .debug_selector(move || format!("not-sent-{key}"))
+        .max_w(px(super::READING_WIDTH * 0.8))
+        .flex_wrap()
+        .items_center()
+        .gap_x_2()
+        .gap_y_1()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(danger.opacity(0.3))
+        .bg(danger.opacity(0.06))
+        .text_body()
+        .child(marks::mark(Shape::Triangle, Tone::Failed, cx))
+        .child(
+            div()
+                .flex_grow_1()
+                .min_w(px(120.))
+                .text_color(cx.theme().foreground)
+                .child(reason.clone()),
+        )
+        .child(recoveries(column, id, recoveries_of).flex_none())
+        .into_any_element()
+}
+
+/// Recovery buttons, small, handed to the app's `recover` callback.
+fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery]) -> Div {
+    h_flex()
+        .flex_wrap()
+        .gap_2()
+        .children(recoveries.iter().map(|recovery| {
+            let button = Button::new(SharedString::from(format!("recover-{}-{}", id.key, recovery.id)))
+                .dense()
+                .label(recovery.label.clone())
+                .disabled(recovery.disabled);
+            let button = match recovery.style {
+                ChoiceStyle::Primary => button.primary(),
+                ChoiceStyle::Outline => button.outline(),
+                ChoiceStyle::Ghost => button.ghost(),
+            };
+            let button = match recovery.tooltip.clone() {
+                Some(tooltip) => button.tooltip(tooltip),
+                None => button,
+            };
+            match column.actions.recover.clone() {
+                Some(recover) => {
+                    let (id, choice) = (id.clone(), recovery.id.clone());
+                    button.on_click(move |_, window, cx| recover(&id, &choice, window, cx))
+                }
+                None => button,
+            }
+        }))
+}
