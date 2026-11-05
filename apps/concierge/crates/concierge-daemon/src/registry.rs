@@ -137,6 +137,8 @@ pub(crate) struct Shared {
     /// The Ensemblr Connector's link to Ensemblr, and the Bridge Task
     /// (ADR 0124).
     pub(crate) ensemblr: crate::ensemblr::Bridge,
+    /// The pictures being fetched for Tasks' answers now (ADR 0132).
+    pub(crate) media: crate::media::Fetches,
 }
 
 impl Shared {
@@ -187,6 +189,7 @@ impl Shared {
             skills: crate::skills::Written::default(),
             moves: crate::sync::Moves::default(),
             ensemblr: crate::ensemblr::Bridge::default(),
+            media: crate::media::Fetches::default(),
         }
     }
 

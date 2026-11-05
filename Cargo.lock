@@ -1440,6 +1440,7 @@ dependencies = [
  "concierge-store",
  "diffy",
  "ensemblr-bridge",
+ "ensemblr-chart",
  "ensemblr-claude",
  "ensemblr-codex",
  "ensemblr-crypto",
@@ -1459,6 +1460,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "subtle",
  "tempfile",
  "thiserror 2.0.21",
@@ -1467,6 +1469,7 @@ dependencies = [
  "tracing-journald",
  "tracing-subscriber",
  "ureq",
+ "url",
  "uuid",
  "zbus",
 ]
@@ -1500,8 +1503,10 @@ version = "0.3.0"
 dependencies = [
  "chrono",
  "concierge-event",
+ "ensemblr-chart",
  "ensemblr-sync",
  "markdown",
+ "percent-encoding",
  "serde_json",
 ]
 
@@ -2432,6 +2437,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-chart"
+version = "0.3.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ensemblr-claude"
 version = "0.3.0"
 dependencies = [
@@ -2550,6 +2564,7 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-bench",
  "ensemblr-bridge",
+ "ensemblr-chart",
  "ensemblr-claude",
  "ensemblr-client",
  "ensemblr-codex",

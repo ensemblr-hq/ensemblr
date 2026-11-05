@@ -1,12 +1,21 @@
 //! Safe GFM for the read-only Published copy page.
 
+use std::fmt::Write as _;
+
 pub use ensemblr_sync::html::escape;
+use percent_encoding::percent_decode_str;
+
+use crate::rich::{self, Pictures};
 
 /// markdown-rs's safe list also includes IRC and XMPP, and allows relative
 /// links. Only the three schemes in ADR 0095 may be clickable on this page.
 /// The compiler escapes raw HTML and encodes quotes in attributes before this
 /// pass, so each `href="…"` / `alt="…"` is a bounded compiler-generated field.
-pub(crate) fn render(source: &str) -> String {
+///
+/// An image shows when it is one of the copy's `pictures`; a remote one
+/// becomes a link, never fetched for the reader; any other shows its alt
+/// text. A `chart` block shows as its chart (ADR 0132).
+pub(crate) fn render(source: &str, pictures: &Pictures<'_>) -> String {
     let mut options = markdown::Options::gfm();
     options.compile.allow_dangerous_html = false;
     options.compile.allow_dangerous_protocol = false;
@@ -27,11 +36,7 @@ pub(crate) fn render(source: &str) -> String {
                 out.push_str(after);
                 break;
             };
-            // The alt text is already escaped by markdown-rs. Images from
-            // Markdown cannot load under this page's self-only CSP.
-            if let Some(alt) = tag.split("alt=\"").nth(1).and_then(|s| s.split('"').next()) {
-                out.push_str(alt);
-            }
+            show_image(tag, pictures, &mut out);
             rest = tail;
         } else if let Some((before, after)) = href {
             out.push_str(before);
@@ -57,31 +62,59 @@ pub(crate) fn render(source: &str) -> String {
             break;
         }
     }
-    out
+    rich::charts(&out)
+}
+
+/// What the page shows for the image whose tag holds `tag`. Its attributes
+/// are already escaped by markdown-rs. Only the copy's own pictures load:
+/// the page's CSP lets in no other.
+fn show_image(tag: &str, pictures: &Pictures<'_>, out: &mut String) {
+    let attribute = |name: &str| {
+        tag.split(&format!("{name}=\""))
+            .nth(1)
+            .and_then(|value| value.split('"').next())
+            .unwrap_or_default()
+    };
+    let (source, alt) = (attribute("src"), attribute("alt"));
+    let lower = source.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        let text = if alt.is_empty() { source } else { alt };
+        let _ = write!(out, "<a href=\"{source}\">{text}</a>");
+    } else if let Some(number) = pictures.number(&percent_decode_str(source).decode_utf8_lossy()) {
+        let _ = write!(out, "<img data-file={number} alt=\"{alt}\">");
+    } else {
+        out.push_str(alt);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::render;
+    use crate::rich::Pictures;
+
+    fn render_alone(source: &str) -> String {
+        render(source, &Pictures::default())
+    }
 
     #[test]
     fn gfm_tables_render_and_raw_html_remains_text() {
-        let html = render("| A | B |\n| - | - |\n| x | y |\n<script>alert(1)</script>");
+        let html = render_alone("| A | B |\n| - | - |\n| x | y |\n<script>alert(1)</script>");
         assert!(html.contains("<table>"));
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>"));
     }
 
     #[test]
-    fn only_web_and_mail_links_survive_and_images_show_their_alt_text() {
-        let html = render(
-            "[bad](javascript:alert(1)) [irc](irc://host) [local](/local) [good](https://example.com) ![a <cat>](https://example.com/a.png)",
+    fn only_web_and_mail_links_survive_and_a_remote_image_is_a_link() {
+        let html = render_alone(
+            "[bad](javascript:alert(1)) [irc](irc://host) [local](/local) [good](https://example.com) ![a <cat>](https://example.com/a.png) ![gone](/home/ada/x.png)",
         );
         assert!(!html.contains("javascript:"));
         assert!(!html.contains("irc://"));
         assert!(!html.contains("href=\"/local\""));
         assert!(html.contains("href=\"https://example.com\""));
-        assert!(html.contains("a &lt;cat&gt;"));
+        assert!(html.contains("<a href=\"https://example.com/a.png\">a &lt;cat&gt;</a>"));
+        assert!(html.contains("gone"));
         assert!(!html.contains("<img"));
     }
 }

@@ -63,6 +63,8 @@ pub(crate) fn system_prompt(
     });
     paragraphs.push(SCRATCH.to_owned());
     paragraphs.push(skills(client.as_deref()));
+    // How an answer draws a chart (ADR 0132), the same line Ensemblr gives.
+    paragraphs.push(ensemblr_chart::INSTRUCTIONS.to_owned());
     paragraphs.push(values(task, project, scratch, surroundings));
     // Claude Code loads the Memory itself, through `autoMemoryDirectory`.
     if task.harness() != Harness::ClaudeCode

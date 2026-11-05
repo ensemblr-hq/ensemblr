@@ -1,0 +1,18 @@
+[package]
+name = "ensemblr-chart"
+description = "The chart spec both apps draw from a fenced `chart` block: its parser, the layout arithmetic, its data as rows and as TSV, and an SVG of it (ADR 0132)"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Reads a temporal field's dates and writes its axis labels.
+chrono.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

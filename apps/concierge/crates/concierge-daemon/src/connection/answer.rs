@@ -30,6 +30,7 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         claude @ (Request::CheckClaude | Request::SignInClaude { .. } | Request::CancelSignIn) => {
             return answer_claude(&registry, claude).await;
         }
+        Request::Media(request) => return crate::media::answer(&registry, request).await,
         Request::CheckGrants => Response::Grants {
             statuses: registry.check_grants().await,
         },

@@ -843,6 +843,8 @@ pub enum Request {
     SetAccountAlias(crate::AccountAlias),
     /// About the keys of this Machine's Accounts: [`AccountKeyRequest`](crate::AccountKeyRequest).
     AccountKey(crate::AccountKeyRequest),
+    /// About the pictures in Tasks' answers (ADR 0132): [`MediaRequest`](crate::MediaRequest).
+    Media(crate::MediaRequest),
     /// The fingerprints of the Accounts in a shared Task (ADR 0098). Answered
     /// with [`Response::CollaboratorKeys`](crate::Response::CollaboratorKeys).
     CollaboratorKeys(crate::SharedTask),

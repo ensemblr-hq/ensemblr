@@ -40,6 +40,7 @@ use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::defaults::DefaultsModel;
 use crate::state::diagnostics::DiagnosticsModel;
 use crate::state::loading::Loading as _;
+use crate::state::media::MediaSettingsModel;
 use crate::state::network::NetworkModel;
 use crate::state::open_at_login::OpenAtLoginModel;
 use crate::state::skills::SkillsModel;
@@ -247,8 +248,9 @@ impl SettingsView {
             SettingsSection::Network => self
                 .network
                 .get_or_insert_with(|| {
+                    let media = cx.new(|cx| MediaSettingsModel::new(app.clone(), cx));
                     let model = cx.new(|cx| NetworkModel::new(app, cx));
-                    let pane = cx.new(|cx| NetworkPane::new(model.clone(), window, cx));
+                    let pane = cx.new(|cx| NetworkPane::new(model.clone(), media, window, cx));
                     (model, pane)
                 })
                 .1

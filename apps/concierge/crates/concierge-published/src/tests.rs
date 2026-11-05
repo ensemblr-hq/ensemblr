@@ -547,3 +547,71 @@ fn a_file_is_typed_by_its_extension_and_previewed_from_its_bytes() {
     long.extend("é".as_bytes());
     assert!(matches!(preview("a.txt", &long), Preview::Text(_)));
 }
+
+#[test]
+fn an_answer_shows_the_copys_own_pictures_and_links_to_remote_ones() {
+    let mut document = copy(vec![
+        user(0, "Plot it"),
+        note(
+            1,
+            "![Spend](/home/ada/scratch/report/spend.png) ![Logo](https://example.com/logo.png) ![Elsewhere](/etc/secret.png)",
+        ),
+    ]);
+    document.files.push(PublishedFile {
+        path: "report/spend.png".into(),
+        size: 2,
+        blob: Some(held()),
+    });
+    let html = page(&document, &[Preview::Picture]);
+    assert!(html.contains("<img data-file=0 alt=\"Spend\">"), "{html}");
+    assert!(
+        html.contains("<a href=\"https://example.com/logo.png\">Logo</a>"),
+        "{html}"
+    );
+    assert!(!html.contains("secret.png"), "{html}");
+    assert!(html.contains("Elsewhere"), "{html}");
+}
+
+#[test]
+fn a_picture_whose_bytes_arent_in_the_copy_shows_its_alt_text() {
+    let mut document = copy(vec![
+        user(0, "Plot it"),
+        note(1, "![Spend](report/spend.png)"),
+    ]);
+    document.files.push(PublishedFile {
+        path: "report/spend.png".into(),
+        size: 2,
+        blob: None,
+    });
+    let html = page(&document, &[Preview::Missing]);
+    assert!(!html.contains("<img"), "{html}");
+    assert!(html.contains("Spend"), "{html}");
+}
+
+#[test]
+fn an_answer_draws_its_chart_block_and_keeps_one_that_fails() {
+    let chart = r#"{"mark":"line","data":{"values":[{"t":1,"v":2},{"t":2,"v":3}]},
+"encoding":{"x":{"field":"t","type":"quantitative"},"y":{"field":"v","type":"quantitative"}}}"#;
+    let document = copy(vec![
+        user(0, "Chart it"),
+        note(
+            1,
+            &format!("```chart\n{chart}\n```\n\n```chart\n{{\"mark\":\"pie\"}}\n```"),
+        ),
+    ]);
+    let html = page(&document, &[]);
+    assert_eq!(
+        html.matches("<img data-svg=\"&lt;svg ").count(),
+        1,
+        "{html}"
+    );
+    assert!(html.contains("&lt;polyline"), "{html}");
+    assert!(
+        html.contains("{&quot;mark&quot;:&quot;pie&quot;}"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<p class=quiet>Couldn't draw this chart.</p>"),
+        "{html}"
+    );
+}
