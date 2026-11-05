@@ -24,6 +24,7 @@ use gpui_component::v_flex;
 
 use super::{Part, QuickPanel};
 use crate::model::quick::Phase;
+use crate::state::pictures;
 use crate::ui::markdown;
 
 /// The keys of the panel's lines.
@@ -164,6 +165,7 @@ impl QuickPanel {
         let (toggle, answer) = (pop(cx), pop(cx));
         let copy = cx.entity().downgrade();
         let slot = cx.entity().downgrade();
+        let drawn = cx.entity().downgrade();
         let actions = Actions {
             toggle: Some(Rc::new(move |_, _: &mut Window, cx: &mut App| toggle(cx))),
             answer: Some(Rc::new(move |_, _, _: &mut Window, cx: &mut App| {
@@ -172,9 +174,15 @@ impl QuickPanel {
             copy: Some(Rc::new(move |_, _: &mut Window, cx: &mut App| {
                 let _gone = copy.update(cx, QuickPanel::copy_answer);
             })),
-            text: Some(Rc::new(|_, _, text: &SharedString, _: &mut App| {
+            text: Some(Rc::new(move |_, _, text: &SharedString, cx: &mut App| {
+                // The Chat's pictures, resolved by the daemon.
+                let media = drawn.upgrade().and_then(|panel| {
+                    let chat = panel.read(cx).state.read(cx).chat()?;
+                    let chat = chat.read(cx);
+                    Some(pictures::resolver(chat.app(), chat.id(), cx))
+                });
                 TextView::markdown("quick-answer-text", text.clone())
-                    .plugin(markdown::Answer)
+                    .plugin(markdown::Answers::answer(Preset::concierge().shown()).media(media))
                     .into_any_element()
             })),
             slot: Some(Rc::new(move |_, cx: &mut App| {

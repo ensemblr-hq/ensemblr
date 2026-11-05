@@ -49,6 +49,7 @@ mod narrow;
 mod project;
 mod questions;
 mod quick;
+mod rich;
 mod settings;
 mod setup;
 mod share;
@@ -83,7 +84,7 @@ fn directory() -> PathBuf {
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
 /// through `shoot`, which renders each twice itself.
-const SCENES: [(&str, fn()); 25] = [
+const SCENES: [(&str, fn()); 26] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
     ("approval", approval::render_approval),
@@ -102,6 +103,7 @@ const SCENES: [(&str, fn()); 25] = [
     ("project", project::render_the_project_screen),
     ("questions", questions::render_the_questions),
     ("quick", quick::render_the_quick_panel),
+    ("rich", rich::render_the_rich_answers),
     ("settings", settings::render_settings),
     ("setup", setup::render_the_setup_screen),
     ("share", share::render_the_share_picker),
