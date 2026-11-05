@@ -237,7 +237,7 @@ pub struct Pick {
 /// `choose` runs with the index of the item picked, the checked one too:
 /// it may stand in for a saved choice that is gone.
 pub fn picker(
-    id: &'static str,
+    id: impl Into<ElementId>,
     shown: impl Into<SharedString>,
     disabled: bool,
     picks: Vec<Pick>,
@@ -249,7 +249,7 @@ pub fn picker(
 /// [`picker`], in the theme's warning colour when `warning`: for the one
 /// choice that deserves a second look, such as Never ask.
 pub fn picker_marked(
-    id: &'static str,
+    id: impl Into<ElementId>,
     shown: impl Into<SharedString>,
     disabled: bool,
     warning: bool,

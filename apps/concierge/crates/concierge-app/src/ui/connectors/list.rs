@@ -13,15 +13,15 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
-use super::{
-    Choice, empty, kind_icon, not_shown, setting_index, setting_options, status_dot, switch,
-    warning_line,
+use super::{Choice, empty, kind_icon, not_shown, status_dot, switch, warning_line};
+use crate::model::connectors::{
+    ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, own, setting_hint, warning,
 };
-use crate::model::connectors::{ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, own, warning};
 use crate::model::diagnostics::status::Tone;
 use crate::model::grants::HELD_BACK;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::settings::parts::{alert, group, note, rules};
+use ensemblr_ui::settings_parts::choices::{Pick, picker};
 
 /// Where the list shows, which names its element ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,30 +92,34 @@ impl ConnectorList {
         if row.status.tone != Tone::Good {
             details.push(row.status.word.clone());
         }
-        if chosen.is_none() {
-            details.push(format!("{DEFAULT}: {}", followed(report, info)));
-        }
-        let options: Vec<Choice> = std::iter::once((DEFAULT.to_owned(), "Follow the default"))
-            .chain(setting_options())
-            .collect();
-        let index = chosen.map_or(Some(0), |setting| setting_index(setting).map(|i| i + 1));
+        // One picker naming what the row comes to: its own setting, or the
+        // default it follows and what that is now.
+        let followed_now = followed(report, info);
+        let shown = match chosen {
+            Some(setting) => setting.to_string(),
+            None => format!("{DEFAULT} · {followed_now}"),
+        };
+        let picks: Vec<Pick> = std::iter::once(Pick {
+            label: DEFAULT.into(),
+            detail: format!("Follow the default, {followed_now} now").into(),
+            checked: chosen.is_none(),
+        })
+        .chain(SETTINGS.iter().map(|setting| Pick {
+            label: setting.to_string().into(),
+            detail: setting_hint(*setting).into(),
+            checked: chosen == Some(*setting),
+        }))
+        .collect();
         let model = self.model.downgrade();
         let name = info.name.clone();
         let id = SharedString::from(format!("{}-connector-{}", self.place.key(), info.name));
-        let control = switch(
-            id,
-            options,
-            index,
-            locked,
-            move |picked, cx| {
-                let setting = picked
-                    .checked_sub(1)
-                    .and_then(|index| SETTINGS.get(index).copied());
-                let name = name.clone();
-                let _gone = model.update(cx, |model, cx| model.set(Some(name), setting, cx));
-            },
-            cx,
-        );
+        let control = picker(id, shown, locked, picks, move |picked, _, cx| {
+            let setting = picked
+                .checked_sub(1)
+                .and_then(|index| SETTINGS.get(index).copied());
+            let name = name.clone();
+            let _gone = model.update(cx, |model, cx| model.set(Some(name), setting, cx));
+        });
         let tone = row.status.tone;
         v_flex()
             .gap_1()
@@ -141,11 +145,10 @@ impl ConnectorList {
                                     .children((tone != Tone::Good).then(|| status_dot(tone, cx)))
                                     .child(note(details.join(" · "), cx)),
                             ),
-                    ),
+                    )
+                    // The choice at the row's end, as a Setting's picker is.
+                    .child(div().flex_none().child(control)),
             )
-            // The choice under what it is about, past the icon, so neither
-            // squeezes the other.
-            .child(div().pl(px(WARNING_INDENT)).child(control))
             // Under the title, past the icon.
             .children(
                 warning(info, info.effective)
