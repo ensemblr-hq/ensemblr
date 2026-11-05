@@ -157,7 +157,7 @@ fn open_new_automation(mode: ThemeMode) -> Opened {
 fn automation_scene(scene: Scene, mode: ThemeMode) -> Opened {
     if matches!(scene, Scene::AutomationAccount) {
         let mut opened = open_new_automation(mode);
-        opened.click(975., 443.);
+        opened.click(843., 442.);
         return opened;
     }
     let tall = matches!(scene, Scene::AutomationApproval);

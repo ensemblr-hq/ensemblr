@@ -14,14 +14,12 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as _, v_flex};
 
 use super::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
-use super::parts::{
-    Waiting, alert, dimmable_row, group, note, note_with_code, row, section, waiting,
-};
+use super::parts::{Waiting, alert, dimmable_row, group, note, row, section, sections, waiting};
 use crate::model::defaults::models::{
-    CLAUDE_CODE_DEFAULT, THINKING_NOTE, THINKING_ROWS, chosen_level, model_choices,
+    CLAUDE_CODE_DEFAULT, THINKING_ROWS, chosen_level, model_choices,
 };
 use crate::model::defaults::{
-    APPLIES_TO, APPROVAL_MODES, Confirmation, DefaultsChange, FOLLOW_NOTE, level_rows,
+    APPROVAL_MODES, Confirmation, DefaultsChange, FOLLOW_NOTE, level_rows,
 };
 use crate::model::grants::{HELD_BACK, LEVELS, grant_items};
 use crate::model::harness::{chosen_among, pick_detail};
@@ -38,6 +36,11 @@ const WAITING: Waiting = Waiting {
 /// What the Harness row says under its label.
 const HARNESS_LINE: &str =
     "The agent a new Task starts on. A Task can switch until its first message.";
+
+/// What the model section says under its heading.
+const MODEL_LINE: &str = "What a new Claude Code Task runs on, and how long it thinks before it \
+     answers. Codex and Pi Tasks start on their own defaults. A model that doesn't offer the \
+     chosen thinking level uses its closest one.";
 
 /// The pane.
 pub(crate) struct DefaultsPane {
@@ -151,7 +154,10 @@ impl DefaultsPane {
         );
         section(
             "Approval mode",
-            Some("Whether a new Task asks before it acts."),
+            Some(
+                "Whether a new Task asks before it acts. In Ask and Auto, anything outside the \
+                 Access level asks; in Never ask it's refused.",
+            ),
             body,
             cx,
         )
@@ -260,15 +266,7 @@ impl DefaultsPane {
                     .map(|warning| alert(IconName::TriangleAlert, cx.theme().warning, warning, cx)),
             )
             .child(group(rows, cx));
-        section(
-            "Model and thinking level",
-            Some(
-                "What a new Claude Code Task runs on, and how long it thinks before it answers. \
-                 Codex and Pi Tasks start on their own defaults.",
-            ),
-            body,
-            cx,
-        )
+        section("Model and thinking level", Some(MODEL_LINE), body, cx)
     }
 
     /// The Harness a new Task runs on, a row with a picker of the installed
@@ -347,7 +345,7 @@ impl DefaultsPane {
                 .or(THINKING_ROWS.first())
                 .map(|level| SharedString::from(level.detail)),
             level_picker.into_any_element(),
-            Some(note(THINKING_NOTE, cx).into_any_element()),
+            None,
             cx,
         )
     }
@@ -379,14 +377,9 @@ impl DefaultsPane {
 
 impl Render for DefaultsPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let scope = note_with_code(APPLIES_TO, cx);
         let model = self.model.read(cx);
         let Some(defaults) = model.shown().cloned() else {
-            return v_flex().w_full().gap_6().child(scope).child(waiting(
-                &self.model,
-                &WAITING,
-                cx,
-            ));
+            return sections().child(waiting(&self.model, &WAITING, cx));
         };
         let app = model.app().read(cx);
         // The daemon refuses every change while Claude uses the computer:
@@ -395,11 +388,8 @@ impl Render for DefaultsPane {
         let locked = held_back || *app.connection() != Connection::Ready;
         let refusal = model.refusal().map(str::to_owned);
         let switched = model.note().map(str::to_owned);
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .text_color(cx.theme().foreground)
-            .child(scope)
             .children(
                 held_back
                     .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx)),

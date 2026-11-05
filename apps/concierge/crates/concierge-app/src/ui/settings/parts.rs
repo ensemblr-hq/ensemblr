@@ -11,12 +11,10 @@ use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
 pub(crate) use ensemblr_ui::settings_parts::{
     alert, alert_of, caps_of_trigger, chips, code, dimmable_row, fact, group, key_caps, note,
-    note_with_code, one_line_row, row, rules, section, with_code,
+    note_with_code, one_line_row, row, rules, section, sections, with_code,
 };
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::{
-    AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
-};
+use gpui::{AnyElement, App, Div, Entity, IntoElement, ParentElement as _, Styled as _, div, px};
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
@@ -50,8 +48,9 @@ pub(crate) fn harness_section(
         .gap_3()
         .child(
             v_flex()
+                .px_4()
                 .gap_1()
-                .child(title.text_body().font_weight(FontWeight::SEMIBOLD))
+                .child(title.text_heading())
                 .children(line.map(|line| note(line, cx))),
         )
         .child(body)

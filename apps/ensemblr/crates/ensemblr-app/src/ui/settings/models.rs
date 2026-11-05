@@ -333,7 +333,7 @@ impl ModelsPane {
         let config = self.config().read(cx);
         let Some(catalogue) = config.catalogue() else {
             let loading = div()
-                .px_3()
+                .px_4()
                 .py_2p5()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
@@ -365,7 +365,7 @@ impl ModelsPane {
         .h(px(height.max(ROW_HEIGHT)));
         let empty = (total == 0).then(|| {
             div()
-                .px_3()
+                .px_4()
                 .py_2p5()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)

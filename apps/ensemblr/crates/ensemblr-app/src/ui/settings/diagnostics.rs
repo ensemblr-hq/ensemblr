@@ -101,7 +101,7 @@ impl DiagnosticsPane {
                 .collect(),
             None => vec![
                 div()
-                    .px_3()
+                    .px_4()
                     .py_2p5()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
@@ -173,7 +173,7 @@ impl DiagnosticsPane {
         let actions = h_flex()
             .flex_wrap()
             .gap_2()
-            .px_3()
+            .px_4()
             .py_2p5()
             .child(bundle)
             .child(compact)

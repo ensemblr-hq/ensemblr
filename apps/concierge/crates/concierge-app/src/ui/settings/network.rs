@@ -21,13 +21,14 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use self::hosts::{Adder, adder, empty_row, host_row, remove_button, server_header};
+use super::parts::sections;
 use super::parts::{
     alert, alert_of, chips, code, fact, group, note, note_with_code, section, with_code,
 };
 use crate::model::grants::HELD_BACK;
 use crate::model::network::{
-    APPLIES_TO, BUILT_IN_LINE, HostList, LOCALHOST_NOTE, PLACEHOLDER, PORTS_NOTE, PROBLEM_NOTE,
-    REFUSED_LINE, SERVERS_LINE, YOUR_HOSTS_LINE, editable, shown_path,
+    BUILT_IN_LINE, HostList, LOCALHOST_NOTE, PLACEHOLDER, PORTS_NOTE, PROBLEM_NOTE, REFUSED_LINE,
+    SERVERS_LINE, YOUR_HOSTS_LINE, editable, shown_path,
 };
 use crate::model::status::Connection;
 use crate::state::app::{AppState, NOT_CONNECTED};
@@ -150,8 +151,10 @@ impl NetworkPane {
             .collect();
         let app = self.model.read(cx).app().downgrade();
         // A button in a stretched box centres itself, so it sits in a row.
+        // The ghost button's own padding plus this lines its word up with
+        // the rows' words.
         let body = v_flex().gap_2().child(group(rows, cx)).child(
-            h_flex().child(
+            h_flex().pl_2().child(
                 Button::new("dismiss-refused")
                     .dense()
                     .ghost()
@@ -248,7 +251,7 @@ impl NetworkPane {
         let body = v_flex()
             .gap_3()
             .children(groups)
-            .children(editable(settings).then(|| note_with_code(LOCALHOST_NOTE, cx)));
+            .children(editable(settings).then(|| note_with_code(LOCALHOST_NOTE, cx).px_4()));
         Some(section("Connectors", Some(SERVERS_LINE), body, cx).into_any_element())
     }
 
@@ -358,13 +361,8 @@ impl NetworkPane {
 
 impl Render for NetworkPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let scope = note_with_code(APPLIES_TO, cx);
         let Some(settings) = self.model.read(cx).shown().cloned() else {
-            return v_flex()
-                .w_full()
-                .gap_6()
-                .child(scope)
-                .child(self.waiting(cx));
+            return sections().child(self.waiting(cx));
         };
         if editable(&settings) {
             self.make_fields(&settings, window, cx);
@@ -376,11 +374,8 @@ impl Render for NetworkPane {
         let locked = held_back || *app.connection() != Connection::Ready;
         let refusal = model.refusal().map(str::to_owned);
         let readable = settings.problem.is_none();
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .text_color(cx.theme().foreground)
-            .child(scope)
             .children(
                 held_back
                     .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx)),
@@ -400,6 +395,7 @@ impl Render for NetworkPane {
             .child(Self::built_in(&settings, cx))
             .child(
                 v_flex()
+                    .px_4()
                     .gap_1()
                     .child(note_with_code(PORTS_NOTE, cx))
                     .children(self.kept_in(&settings, cx)),

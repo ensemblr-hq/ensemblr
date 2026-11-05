@@ -131,7 +131,11 @@ pub fn radios(
                     clicked.set(Some(index));
                     choose(index, window, cx);
                 });
-            div().px_3().py_3().child(radio).into_any_element()
+            div()
+                .px(px(crate::space::CARD))
+                .py_3()
+                .child(radio)
+                .into_any_element()
         })
         .collect();
     let keys = enabled.clone();

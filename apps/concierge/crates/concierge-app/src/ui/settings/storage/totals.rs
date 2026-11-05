@@ -61,7 +61,7 @@ pub(super) fn totals(totals: &StorageTotals, cx: &App) -> AnyElement {
     let rows = vec![
         v_flex()
             .gap_3()
-            .px_3()
+            .px_4()
             .py_3()
             .child(sum(whole, cx))
             .child(bar(&shares, &colors, whole, cx))

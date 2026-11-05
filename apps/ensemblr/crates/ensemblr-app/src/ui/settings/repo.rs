@@ -85,7 +85,7 @@ fn loaded<'a>(state: &'a RepoSettings, cx: &App) -> Result<&'a RepoSettingsView,
 /// One quiet sentence where the rows would be.
 fn empty(text: &'static str, cx: &App) -> AnyElement {
     div()
-        .px_3()
+        .px_4()
         .py_3()
         .rounded_lg()
         .border_1()
@@ -218,7 +218,7 @@ fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
     }
     v_flex()
         .gap_1()
-        .px_3()
+        .px_4()
         .pb_2p5()
         .children(effect)
         .children(hidden)

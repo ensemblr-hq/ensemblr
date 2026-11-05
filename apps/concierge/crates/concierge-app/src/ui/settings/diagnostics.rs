@@ -15,6 +15,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
+use super::parts::sections;
 use super::parts::{
     alert, code, fact, group, harness_section, note, note_with_code, section, status,
 };
@@ -57,6 +58,7 @@ impl DiagnosticsPane {
             .gap_3()
             .child(
                 h_flex()
+                    .px_4()
                     .gap_3()
                     .child(div().flex_1().min_w_0().child(note(
                         "What Concierge, its Harnesses and this machine report right now.",
@@ -128,7 +130,7 @@ impl DiagnosticsPane {
         let cancel = app_entity.clone();
         v_flex()
             .gap_1()
-            .px_3()
+            .px_4()
             .py_3()
             .child(
                 h_flex()
@@ -326,7 +328,7 @@ impl DiagnosticsPane {
         if let Some(folder) = data_directory(diagnostics) {
             rows.push(
                 h_flex()
-                    .px_3()
+                    .px_4()
                     .py_3()
                     .child(
                         Button::new("open-data-folder")
@@ -437,9 +439,7 @@ impl DiagnosticsPane {
 impl Render for DiagnosticsPane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let diagnostics = self.model.read(cx).diagnostics().cloned();
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .text_color(cx.theme().foreground)
             .child(self.top(cx))
             .child(self.concierge_section(diagnostics.as_ref(), cx))

@@ -33,7 +33,7 @@ pub(super) fn key(list: &HostList) -> String {
 pub(super) fn host_row(host: &str, control: Option<AnyElement>, cx: &App) -> AnyElement {
     h_flex()
         .gap_3()
-        .px_3()
+        .px_4()
         .py_2()
         .min_h(px(36.))
         .child(
@@ -48,7 +48,7 @@ pub(super) fn host_row(host: &str, control: Option<AnyElement>, cx: &App) -> Any
 
 /// A muted line in a group that has no rows yet.
 pub(super) fn empty_row(text: &'static str, cx: &App) -> AnyElement {
-    div().px_3().py_3().child(note(text, cx)).into_any_element()
+    div().px_4().py_3().child(note(text, cx)).into_any_element()
 }
 
 /// The button that takes `host` out of `list`.
@@ -126,7 +126,7 @@ pub(super) fn adder(
     };
     v_flex()
         .gap_1()
-        .px_3()
+        .px_4()
         .py_3()
         .child(
             h_flex()
@@ -195,7 +195,7 @@ pub(super) fn server_header(
     };
     v_flex()
         .gap_1()
-        .px_3()
+        .px_4()
         .py_3()
         .child(
             div()

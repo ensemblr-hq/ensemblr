@@ -67,7 +67,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
             .flex_wrap()
             .gap_x_2()
             .gap_y_1()
-            .px_3()
+            .px_4()
             .py_2()
             .cursor_pointer()
             .hover(|row| row.bg(theme.muted.opacity(0.6)))

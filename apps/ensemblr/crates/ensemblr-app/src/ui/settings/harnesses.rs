@@ -158,7 +158,7 @@ impl HarnessesPane {
         };
         let head = h_flex()
             .gap_2()
-            .px_3()
+            .px_4()
             .py_2p5()
             .child(mark(self.tab).size(px(20.)))
             .child(

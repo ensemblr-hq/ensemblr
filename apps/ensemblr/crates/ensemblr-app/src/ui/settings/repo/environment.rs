@@ -109,7 +109,7 @@ fn variable(variable: &Variable, cx: &gpui::App) -> AnyElement {
         .flex_wrap()
         .gap_x_4()
         .gap_y_0p5()
-        .px_3()
+        .px_4()
         .py_2()
         .child(
             div()

@@ -53,7 +53,7 @@ pub(super) fn selection_row(
     Some(
         h_flex()
             .gap_2()
-            .px_3()
+            .px_4()
             .py_2()
             .child(all)
             .child(div().flex_1())

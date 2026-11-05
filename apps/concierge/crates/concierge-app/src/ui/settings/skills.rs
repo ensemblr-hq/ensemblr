@@ -13,8 +13,8 @@ use std::path::PathBuf;
 
 use ensemblr_ui::parts::Dense as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, Styled as _, Subscription, Window, div,
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::input::EditorState;
@@ -22,8 +22,9 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_fle
 
 use self::editor::editor_card;
 use self::rows::{concierge_row, harness_group};
-use super::parts::{Waiting, alert, group, note, note_with_code, waiting};
-use crate::model::skills::{CONCIERGE_LINE, HARNESSES_LINE, INTRO, NONE_YET};
+use super::parts::sections;
+use super::parts::{Waiting, alert, group, note, waiting};
+use crate::model::skills::{CONCIERGE_LINE, HARNESSES_LINE, NONE_YET};
 use crate::state::skills::{Phase, SkillsModel};
 use crate::ui::parts::muted;
 
@@ -107,20 +108,17 @@ impl SkillsPane {
         v_flex()
             .gap_3()
             .child(
+                // Inset as a section's heading is, to the rows' words.
                 h_flex()
                     .items_start()
+                    .pl_4()
                     .gap_3()
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
                             .gap_1()
-                            .child(
-                                div()
-                                    .text_body()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(title),
-                            )
+                            .child(div().text_heading().child(title))
                             .child(note(line, cx)),
                     )
                     .children(action.map(|action| div().flex_none().child(action))),
@@ -220,11 +218,8 @@ impl Render for SkillsPane {
         let waiting = concierge
             .is_none()
             .then(|| waiting(&self.model, &WAITING, cx));
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .text_color(cx.theme().foreground)
-            .child(note_with_code(INTRO, cx))
             .children(refusal)
             .children(editor)
             .children(concierge)

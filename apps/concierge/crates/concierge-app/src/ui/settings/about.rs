@@ -13,6 +13,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
+use super::parts::sections;
 use super::parts::{code, fact, group, note, section};
 use crate::model::about::{BUILT_ON, CRATE_LICENSES, CREATOR, LICENSE, LINKS, VERSION};
 use crate::model::shortcuts::Command;
@@ -62,12 +63,16 @@ impl AboutPane {
 
     /// The mark, the name and the version.
     fn title(cx: &App) -> impl IntoElement {
-        h_flex().gap_4().child(brand_mark(px(MARK_SIZE))).child(
-            v_flex()
-                .gap_1()
-                .child(div().text_title().child("Concierge"))
-                .child(muted(format!("Version {VERSION}"), cx)),
-        )
+        h_flex()
+            .px_4()
+            .gap_4()
+            .child(brand_mark(px(MARK_SIZE)))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(div().text_title().child("Concierge"))
+                    .child(muted(format!("Version {VERSION}"), cx)),
+            )
     }
 
     fn facts(&self, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -120,9 +125,7 @@ impl Render for AboutPane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         // Without a tray icon, nothing else in the Main window quits.
         let show_quit = !matches!(self.app.read(cx).tray(), Tray::Shown);
-        v_flex()
-            .w_full()
-            .gap_6()
+        sections()
             .text_color(cx.theme().foreground)
             .child(Self::title(cx))
             .child(self.facts(cx))

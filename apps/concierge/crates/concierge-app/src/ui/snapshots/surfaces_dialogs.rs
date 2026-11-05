@@ -50,18 +50,18 @@ fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
         Scene::DeleteMemory => (super::project::open(ProjectTab::Memory, mode), (962., 287.)),
         Scene::Unpublish => (open_publish_panel(mode, true), (1162., 273.)),
         Scene::RemoveCollaborator => (super::collaborators::open_as_starter(mode), (1135., 355.)),
-        Scene::DeleteSkill => (open_skills(mode, false), (1075., 258.)),
-        Scene::SignMachineOut => (accounts_with_details(mode), (1055., 490.)),
-        Scene::NewRecoveryKey => (accounts_with_details(mode), (997., 634.)),
+        Scene::DeleteSkill => (open_skills(mode, false), (1052., 285.)),
+        Scene::SignMachineOut => (accounts_with_details(mode), (1033., 548.)),
+        Scene::NewRecoveryKey => (accounts_with_details(mode), (973., 674.)),
         Scene::RemoveHere => (
             settings::open(Settings::AccountSignedOutElsewhere, mode),
-            (561., 495.),
+            (622., 564.),
         ),
         Scene::ForgetHere => (
             settings::open(Settings::AccountSignOutFailed, mode),
-            (620., 413.),
+            (671., 482.),
         ),
-        Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1079., 728.)),
+        Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1060., 686.)),
     }
 }
 
@@ -77,7 +77,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 fn accounts_with_details(mode: ThemeMode) -> Opened {
     let mut opened = settings::open(Settings::AccountsSeveral, mode);
     opened.redraw();
-    opened.click(975., 296.);
+    opened.click(945., 365.);
     opened
 }
 

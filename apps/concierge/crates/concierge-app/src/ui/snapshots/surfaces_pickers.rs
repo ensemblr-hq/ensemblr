@@ -110,8 +110,8 @@ fn open_moving(mode: ThemeMode) -> Opened {
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let mut opened = match scene {
         Scene::Section => {
-            // The section list folds into a menu once the sidebar is open
-            // beside it at this width.
+            // At this width the nav folds into the header's menu of the
+            // sections.
             let mut opened = settings::open(Settings::AccountsNarrow, mode);
             let app = opened.app.clone();
             opened
@@ -142,12 +142,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     opened.redraw();
     match scene {
         Scene::Section => opened.click(170., 58.),
-        Scene::Model => opened.click(1045., 1056.),
-        Scene::Harness => opened.click(1030., 1057.),
-        Scene::Thinking => opened.click(1050., 1121.),
-        Scene::DefaultAccount => opened.click(1000., 136.),
-        Scene::StorageProject => opened.click(600., 438.),
-        Scene::SkillAccount => opened.click(585., 245.),
+        Scene::Model => opened.click(1021., 1130.),
+        Scene::Harness => opened.click(1010., 1130.),
+        Scene::Thinking => opened.click(1034., 1194.),
+        Scene::DefaultAccount => opened.click(987., 177.),
+        Scene::StorageProject => opened.click(654., 540.),
+        Scene::SkillAccount => opened.click(645., 289.),
         Scene::SignOutTarget => opened.click(637., 303.),
         Scene::MoveTarget => opened.click(602., 136.),
     }

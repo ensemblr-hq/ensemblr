@@ -54,14 +54,14 @@ pub(super) fn tasks(
             Some(report) if report.hidden_deleted_tasks > 0 => "No Tasks keep anything on disk.",
             _ => "No Tasks yet.",
         };
-        rows.push(div().px_3().py_3().child(note(text, cx)).into_any_element());
+        rows.push(div().px_4().py_3().child(note(text, cx)).into_any_element());
     }
     let hidden = report.and_then(|report| hidden_line(report, model.read(cx).listing()));
     let body = gpui_component::v_flex()
         .gap_3()
         .child(filters(model, cx))
         .child(group(rows, cx))
-        .children(hidden.map(|line| note(line, cx)));
+        .children(hidden.map(|line| note(line, cx).px_4()));
     section("Tasks", Some(TASKS_LINE), body, cx).into_any_element()
 }
 
