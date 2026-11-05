@@ -2432,6 +2432,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-chart"
+version = "0.3.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ensemblr-claude"
 version = "0.3.0"
 dependencies = [

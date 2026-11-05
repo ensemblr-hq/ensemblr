@@ -19,6 +19,7 @@ concierge-protocol = { path = "apps/concierge/crates/concierge-protocol" }
 concierge-published = { path = "apps/concierge/crates/concierge-published" }
 concierge-store = { path = "apps/concierge/crates/concierge-store" }
 ensemblr-base = { path = "crates/ensemblr-base" }
+ensemblr-chart = { path = "crates/ensemblr-chart" }
 ensemblr-bench = { path = "apps/ensemblr/crates/ensemblr-bench" }
 ensemblr-bridge = { path = "crates/ensemblr-bridge" }
 ensemblr-claude = { path = "crates/ensemblr-claude" }
