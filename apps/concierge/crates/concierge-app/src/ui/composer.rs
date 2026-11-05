@@ -488,8 +488,11 @@ impl Composer {
         let stopping = self.task.clone();
         let view = cx.entity().downgrade();
         let key = send_key(cx);
-        let harness_picker = harness_menu::harness_picker(&self.task, &self.state, cx);
         let account_picker = account_menu::account_picker(&self.task, &self.state, cx);
+        // Beside the Account picker the Harness shows only its mark, so the
+        // Account's name has the room.
+        let harness_picker =
+            harness_menu::harness_picker(&self.task, &self.state, account_picker.is_none(), cx);
         // The Harness picker shows its mark; the model picker shows it once
         // the Harness is settled.
         let model_picker =

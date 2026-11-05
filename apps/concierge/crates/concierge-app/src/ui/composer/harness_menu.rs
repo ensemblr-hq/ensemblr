@@ -2,6 +2,7 @@
 //! the Task's checked, each with its mark and the line that says what it
 //! runs. The button shows until the first message (ADR 0088).
 
+use gpui::prelude::FluentBuilder as _;
 use std::rc::Rc;
 
 use concierge_core::Harness;
@@ -22,10 +23,12 @@ pub(crate) type Choose = Rc<dyn Fn(Harness, &mut App)>;
 
 /// The Harness `task` runs on, and the menu that changes it. Only while
 /// the Task has had no message, can be written to, and more than one
-/// Harness is installed.
+/// Harness is installed. Not `labelled`, it is the Harness's mark alone,
+/// named in its tooltip, so the Account beside it has the room.
 pub(crate) fn harness_picker(
     task: &Entity<TaskModel>,
     state: &Entity<ComposerState>,
+    labelled: bool,
     cx: &App,
 ) -> Option<impl IntoElement> {
     let task = task.read(cx);
@@ -44,11 +47,15 @@ pub(crate) fn harness_picker(
             .dense()
             .ghost()
             .icon(harness_mark(current))
-            .label(current.to_string())
+            .when(labelled, |button| button.label(current.to_string()))
             .dropdown_caret(true)
             .loading(task.is_changing_harness())
             .disabled(task.is_sending())
-            .tooltip("The agent for this Task. Set before sending.")
+            .tooltip(if labelled {
+                "The agent for this Task. Set before sending.".to_owned()
+            } else {
+                format!("{current}: the agent for this Task. Set before sending.")
+            })
             .dropdown_menu(move |menu, _, _| harness_menu(menu, current, &offered, &choose)),
     )
 }
