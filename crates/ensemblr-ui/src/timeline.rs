@@ -28,7 +28,7 @@ pub use self::model::*;
 pub use self::preset::{
     ChangesShown, Durations, InputShown, Preset, RichResults, Sending, SubAgents, Target, ToolLine,
 };
-pub use self::settle::settle;
+pub use self::settle::{Folded, Part, fold, settle};
 
 #[cfg(test)]
 mod tests;

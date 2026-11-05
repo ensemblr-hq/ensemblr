@@ -195,7 +195,7 @@ fn an_opened_work_line_shows_its_steps_in_place() {
 }
 
 #[test]
-fn a_failed_call_stays_in_view_under_the_fold() {
+fn a_failed_call_the_agent_got_past_folds_and_is_counted() {
     let done = turn(
         vec![
             prompt("p"),
@@ -206,11 +206,115 @@ fn a_failed_call_stays_in_view_under_the_fold() {
         TurnState::Done,
     );
     let settled = settle(&done, false);
-    assert_eq!(keys(&settled), ["p", "work:p", "b", "x"]);
+    assert_eq!(keys(&settled), ["p", "work:p", "x"]);
     let Some(Entry::Work(work)) = settled.get(1).map(|line| &line.entry) else {
         panic!("no work line");
     };
-    assert_eq!(work.failed_calls, 1);
+    assert_eq!((work.failed_calls, work.failure.clone()), (1, None));
+}
+
+#[test]
+fn a_last_call_that_failed_with_nothing_said_after_names_the_failure() {
+    let done = turn(
+        vec![
+            prompt("p"),
+            answer("x"),
+            call(
+                "a",
+                CallState::Failed {
+                    reason: Some("Exit code 1".into()),
+                },
+            ),
+        ],
+        TurnState::Done,
+    );
+    let settled = settle(&done, false);
+    assert_eq!(keys(&settled), ["p", "work:p", "x"]);
+    let Some(Entry::Work(work)) = settled.get(1).map(|line| &line.entry) else {
+        panic!("no work line");
+    };
+    assert_eq!(work.failure.as_deref(), Some("Exit code 1"));
+}
+
+#[test]
+fn the_answer_stays_in_view_when_a_call_came_after_it() {
+    let done = turn(
+        vec![
+            prompt("p"),
+            answer("early"),
+            call("a", CallState::Done),
+            answer("x"),
+            call("b", CallState::Done),
+        ],
+        TurnState::Done,
+    );
+    assert_eq!(keys(&settle(&done, false)), ["p", "work:p", "x"]);
+    assert_eq!(
+        keys(&settle(&done, true)),
+        ["p", "work:p", "step:early", "step:a", "step:b", "x"]
+    );
+}
+
+#[test]
+fn sub_agent_cards_and_answered_questions_stay_in_view() {
+    let card = line(
+        "s",
+        Entry::SubAgent(SubAgent {
+            asked: "Sort the invoices".into(),
+            kind: None,
+            steps: 3,
+            took: None,
+            state: CallState::Done,
+            open: false,
+            stacked: false,
+        }),
+    );
+    let answered = line(
+        "q",
+        Entry::Questions(Questions::Answered(Answered {
+            asked: Vec::new(),
+            declined: true,
+            declined_line: "You declined to answer Claude's question".into(),
+        })),
+    );
+    let done = turn(
+        vec![
+            prompt("p"),
+            answered,
+            call("a", CallState::Done),
+            card,
+            call("b", CallState::Done),
+            answer("x"),
+        ],
+        TurnState::Done,
+    );
+    assert_eq!(keys(&settle(&done, false)), ["p", "work:p", "q", "s", "x"]);
+}
+
+#[test]
+fn the_fold_keeps_what_the_work_kept_then_the_answer_and_what_came_after() {
+    let parts = [
+        Part::Said,
+        Part::Kept,
+        Part::Call { failed: false },
+        Part::Other,
+        Part::Call { failed: true },
+        Part::Other,
+    ];
+    let folded = fold(&parts);
+    assert_eq!(folded.work, [2, 3, 4]);
+    assert_eq!(folded.shown, [1, 0, 5]);
+    assert_eq!(folded.answer, Some(0));
+    assert_eq!((folded.calls, folded.failed_calls), (2, 1));
+    assert_eq!(folded.failed_last, Some(4));
+}
+
+#[test]
+fn a_turn_without_calls_folds_nothing_and_answers_with_its_last_words() {
+    let folded = fold(&[Part::Said, Part::Other, Part::Said]);
+    assert_eq!(folded.work, [] as [usize; 0]);
+    assert_eq!(folded.shown, [0, 1, 2]);
+    assert_eq!(folded.answer, Some(2));
 }
 
 #[test]
@@ -232,15 +336,12 @@ fn what_needs_the_user_never_folds() {
 }
 
 #[test]
-fn a_failed_turn_keeps_its_ledger_open() {
+fn a_failed_turn_folds_as_any_other() {
     let failed = turn(
         vec![prompt("p"), call("a", CallState::Done), answer("x")],
         TurnState::Failed,
     );
-    assert_eq!(
-        keys(&settle(&failed, false)),
-        ["p", "work:p", "step:a", "x"]
-    );
+    assert_eq!(keys(&settle(&failed, false)), ["p", "work:p", "x"]);
 }
 
 #[test]

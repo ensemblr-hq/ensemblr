@@ -3,7 +3,9 @@
 //! A turn is a message from the user and everything after it, up to the
 //! next one. Once a turn is over, the work Claude did on the way, its tool
 //! calls and what it said between them, folds behind one row that sums it
-//! up, and the answer after its last tool call stays in view. Each turn's
+//! up, by the rule both apps' timelines share
+//! ([`ensemblr_ui::timeline::fold`]), and what Claude said last stays in
+//! view. Each turn's
 //! Outputs come together at its end, each file once; its Work files don't
 //! show, and a file that is gone shows but can't be opened. The user's message on
 //! its way to the daemon comes after every turn, where its copy will be,
@@ -20,10 +22,12 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::Author;
 use concierge_core::OutputChange;
+use ensemblr_ui::timeline::{Part, fold as fold_parts};
 
 use crate::model::subagents::{self, SubagentState, is_subagent_call};
 use crate::model::timeline::{
-    ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall, TurnEnd, is_subagent_tool,
+    ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall, ToolResult, TurnEnd,
+    is_subagent_tool,
 };
 use crate::model::tool_words::under_way;
 
@@ -428,21 +432,11 @@ fn is_users(item: &Item) -> bool {
     )
 }
 
-fn is_claudes(item: &Item) -> bool {
-    matches!(
-        item,
-        Item::Message {
-            author: Author::Claude,
-            ..
-        }
-    )
-}
-
 /// The rows of the turn at `turn`, but for its Outputs. A finished turn that
-/// called tools folds everything up to its last tool call behind a work row,
-/// but for what Claude said last, which stays in view even when a tool call
-/// came after it. Its Subagents' cards stay in view too, after the work row
-/// and where they came among the rest.
+/// called tools folds by the shared timeline's rule
+/// ([`ensemblr_ui::timeline::fold`]): its work up to its last tool call goes
+/// behind a work row, but for what Claude said last, its answered Questions
+/// and its Subagents' cards, which stay in view.
 fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fold<'_>) -> Vec<Row> {
     let items = timeline.items();
     let opener = items.get(turn.start).is_some_and(is_users);
@@ -458,16 +452,22 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
             _ => true,
         })
         .collect();
-    let (cards, shown): (Vec<usize>, Vec<usize>) = visible
+    let parts: Vec<Part> = visible
         .iter()
-        .partition(|&&index| items.get(index).is_some_and(is_subagent_call));
+        .map(|&index| items.get(index).map_or(Part::Other, part))
+        .collect();
+    let folded = fold_parts(&parts);
+    let at = |positions: &[usize]| -> Vec<usize> {
+        positions
+            .iter()
+            .filter_map(|&at| visible.get(at).copied())
+            .collect()
+    };
     // Claude's answer is what it said last, once the turn is over, even when
     // a tool call came after it.
-    let answer = shown
-        .iter()
-        .rev()
-        .find(|&&index| items.get(index).is_some_and(is_claudes))
-        .copied()
+    let answer = folded
+        .answer
+        .and_then(|at| visible.get(at).copied())
         .filter(|_| finished);
     let row = |index: usize, step: bool| match items.get(index) {
         // Only a finished turn's steps are opened, so a call there without
@@ -490,48 +490,25 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
         step: false,
         answer: false,
     });
-    let last_tool = shown
-        .iter()
-        .rposition(|&index| matches!(items.get(index), Some(Item::Tool(_))))
-        .filter(|_| finished);
-    let Some(last_tool) = last_tool else {
+    if !finished || folded.work.is_empty() {
         return head
             .into_iter()
             .chain(slot_rows(timeline, &visible, fold, &row))
             .collect();
-    };
-    let (work, answer) = shown.split_at(last_tool + 1);
-    let said = |index: &usize| items.get(*index).is_some_and(is_claudes);
-    let answered = answer.iter().any(said);
-    let failure = failure(timeline, turn.start, work.last().copied(), answered);
-    let last_words = work.iter().rposition(said).filter(|_| !answered);
-    let (work, answer): (Vec<usize>, Vec<usize>) = match last_words {
-        Some(at) => (
-            work.iter()
-                .enumerate()
-                .filter(|&(n, _)| n != at)
-                .map(|(_, &index)| index)
-                .collect(),
-            work.get(at).into_iter().chain(answer).copied().collect(),
-        ),
-        None => (work.to_vec(), answer.to_vec()),
-    };
-    // What the user answered Claude's Questions stays in view, as their
-    // messages do.
-    let asked = |index: &usize| matches!(items.get(*index), Some(Item::Questions(_)));
-    let (questions, work): (Vec<usize>, Vec<usize>) = work.into_iter().partition(asked);
+    }
+    let work = at(&folded.work);
+    let failed_last = folded.failed_last.and_then(|at| visible.get(at).copied());
+    let failure = failure(timeline, turn.start, failed_last);
     // The work row says why the turn failed, so the notice saying it too
     // goes.
     let notice = match timeline.turn_end(turn.start) {
         Some(TurnEnd::Failed { notice, .. }) => *notice,
         _ => None,
     };
-    let answer: Vec<usize> = questions
+    let shown: Vec<usize> = at(&folded.shown)
         .into_iter()
-        .chain(answer)
         .filter(|&index| Some(index) != notice)
         .collect();
-    let after = place_cards(&answer, &cards);
     let open = fold.open_turns.contains(&turn.start);
     let steps = work.iter().filter(|_| open).map(|&index| row(index, true));
     head.into_iter()
@@ -541,22 +518,26 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
             open,
         }])
         .chain(steps)
-        .chain(slot_rows(timeline, &after, fold, &row))
+        .chain(slot_rows(timeline, &shown, fold, &row))
         .collect()
 }
 
-/// `cards` among `rows`, each before the first row that came after it.
-fn place_cards(rows: &[usize], cards: &[usize]) -> Vec<usize> {
-    let mut cards = cards.iter().copied().peekable();
-    let mut placed = Vec::with_capacity(rows.len() + cards.len());
-    for &row in rows {
-        while let Some(card) = cards.next_if(|&card| card < row) {
-            placed.push(card);
-        }
-        placed.push(row);
+/// What the shared fold needs to know of `item`: Claude's words, a call
+/// and whether it failed, or a Subagent's card or answered Questions, which
+/// stay in view.
+fn part(item: &Item) -> Part {
+    match item {
+        Item::Message {
+            author: Author::Claude,
+            ..
+        } => Part::Said,
+        Item::Tool(_) if is_subagent_call(item) => Part::Kept,
+        Item::Tool(tool) => Part::Call {
+            failed: tool.result.as_ref().is_some_and(ToolResult::is_failure),
+        },
+        Item::Questions(_) => Part::Kept,
+        _ => Part::Other,
     }
-    placed.extend(cards);
-    placed
 }
 
 /// The rows of the items at `slots`, each by `row` but for Subagent cards,
@@ -622,27 +603,19 @@ fn card_rows(timeline: &Timeline, card: usize, fold: &Fold<'_>, followed: bool) 
 }
 
 /// Why the finished turn at `turn` failed, in a line, when a failure
-/// mattered: it ended in an error, or the tool call at `last_tool`, Claude's
-/// last, failed and Claude said nothing after it, `answered` being whether
-/// it did. A turn the user stopped didn't fail.
-fn failure(
-    timeline: &Timeline,
-    turn: usize,
-    last_tool: Option<usize>,
-    answered: bool,
-) -> Option<String> {
+/// mattered: it ended in an error, or the call at `failed_last`, Claude's
+/// last, failed with nothing said after it. A turn the user stopped didn't
+/// fail.
+fn failure(timeline: &Timeline, turn: usize, failed_last: Option<usize>) -> Option<String> {
     match timeline.turn_end(turn) {
         Some(TurnEnd::Failed { reason, .. }) => return Some(one_line(reason)),
         Some(TurnEnd::Interrupted) => return None,
         None => {}
     }
-    if answered {
-        return None;
-    }
-    let Some(Item::Tool(tool)) = timeline.items().get(last_tool?) else {
+    let Some(Item::Tool(tool)) = timeline.items().get(failed_last?) else {
         return None;
     };
-    let result = tool.result.as_ref().filter(|result| result.is_failure())?;
+    let result = tool.result.as_ref()?;
     let name = if tool.tool.is_empty() {
         "The last tool call"
     } else {
