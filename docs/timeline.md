@@ -40,7 +40,7 @@ for the work, then the answer.
 
 | Entry | Kept from | Shown |
 | --- | --- | --- |
-| Prompt | Concierge, T3 Code | The user's words verbatim, in a bubble on the sunken step, right-aligned, at most 80% of the column. Stored text sits as small cards above it, and attachments as chips under it (Ensemblr). Past 16 lines it is cut at a line with Show more, which shows only when something is hidden (Ensemblr). Branch from here is a ghost icon at the bubble's top left when the Harness can branch. A prompt not yet recorded says "Sending…" under it. |
+| Prompt | Concierge, T3 Code | The user's words verbatim, in a bubble on the sunken step, right-aligned, at most 80% of the column. Stored text sits as small cards above it, and attachments as chips under it (Ensemblr). Past 16 lines it is cut at a line with Show more, which shows only when something is hidden (Ensemblr). Branch from here is a ghost icon at the bubble's top left when the Harness can branch. A prompt not yet recorded says "Sending…" under it, or leaves it to the working row (the preset's `sending`). |
 | Answer | both | Markdown with no frame, in the shared renderer. Tables wrap before they scroll and grow into the gutters. Code blocks carry the language tag and a Copy button. Text a stop cut short ends with "Stopped before it finished." in secondary. |
 | Thinking | Ensemblr | One line: "Thought for 12s". One click opens its text in secondary, indented to the label. While it streams: the working mark and its last sentence. |
 | Tool call | Ensemblr | One 28 px line: the kind's icon, the verb in ink, the target in mono, the duration flush right. Running shows the working mark in the duration's place. Failed shows the triangle and the duration. Done carries no mark. The chevron shows only on hover or while open. One click opens the input and the first 2 KB of output on the sunken step, indented to the verb. The input is the command for a shell call, a compact −/+ diff for an edit or a write, the URL or query for web, and pretty JSON for MCP and anything else. Awaiting approval shows the diamond in the needs colour and "Waiting for you". |
@@ -109,6 +109,48 @@ app. Each app maps its own events into it:
 - Actions go out as callbacks the app supplies (open, copy, branch, restore,
   recover, answer, allow). The components never call a client.
 
+### What the code settled
+
+The module (`crates/ensemblr-ui/src/timeline`) follows the sketch above.
+Drawing Concierge's history through it settled these points:
+
+- The column draws `Line { id, step, entry }`. `id.key` keys the line's
+  elements and its debug selectors (`work-{key}`, `tool-{key}`,
+  `user-message-{key}`, `copy-answer-{key}`, `notice-remedy-{key}`,
+  `not-sent-{key}`, `subagent-{key}`, `permission-line-{key}`), and is
+  unique among lines of its kind. `id.source` is the app's own index,
+  handed back with every callback. `step` sets a line in under its head on
+  a guide line, for an opened ledger.
+- Five entries join the sketch's. `Printed` is what a local command
+  printed, under its name. `SubAgentResult` is an opened card's report.
+  `Work` is a settled turn's line and `Working` the working row, which also
+  draws the quieter "at work on another Machine" row. `Slot` is a place the
+  app fills itself; Concierge's Question card, which owns the keyboard,
+  sits there.
+- The app words each call. `ToolCall.verb` is already in the tense of the
+  call's state, and `target_full` is the tooltip over the line. `counts`
+  (+/−), `rich` (a diff or a test run) and `file` (for the app's file menu)
+  are optional. `CallState::Refused` is a call that never ran: quiet, and
+  no failure of the agent's.
+- `Changes::Files { tally, tiles }` carries a picture's thumbnail once the
+  app has read it, and a file card's icon and, for a text file, its first
+  lines, folded or open; an open Markdown file shows formatted or as its
+  source. `Changes::Diff` lists files with their +/−.
+- A failure's recoveries and a refused prompt's ways out are the same
+  `Recovery` buttons, handed to the app's `recover` callback.
+- Copy as plain text is a small menu button beside Copy under the final
+  answer. Both show on the newest answer and on hover on earlier ones, and
+  their line is there either way, so the row keeps its height.
+- An approval card with no input has no Details.
+- Concierge folds its own turns. Its daemon's history needs rules `settle`
+  doesn't have: the answer is what Claude said last even when a tool call
+  came after it, answered Questions and Subagent cards stay in view, a
+  failure that mattered shows on the work line, and each turn's Outputs come
+  at its end. `model::rows` keeps those rules, pinned by its tests, and
+  Concierge maps each of its rows to a line. `settle` follows this spec, so
+  sub-agents fold and a failed call stays under the fold, for an app that
+  hands in whole turns, as Ensemblr will in climb 4.
+
 Words that differ per Harness come from the app ("Claude", "Codex", "Pi"), and
 the components take them as text. The Markdown plugin is renamed from
 `markdown::Claude` to `markdown::Answer`.
@@ -132,6 +174,7 @@ components, never a fork of them. Each knob below is a field of the preset.
 | `changes` | `Files`: the turn's Outputs as tiles under the answer, pictures as thumbnails and the rest as file rows. | `Diff`: a diff summary under the answer, with files, +/− and each file's diff one click away. |
 | `durations` | `Hover`: a call's duration shows on hover and on the working row. The work line says the turn's total. | `Always`: every line ends in its duration, the ledger's right edge. |
 | `sub_agents` | `Card`, the shared card with its steps folded. | `Card`, the same card, with its steps open while it runs. |
+| `sending` | `WorkingRow`: the working row says "Sending", and the prompt keeps the height its recorded copy will have, so nothing moves when the copy takes its place (ADR 0052). | `Under`: "Sending…" under the prompt. |
 
 Both apps keep everything else the same:
 - The column, the spacing and the type ramp.

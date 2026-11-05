@@ -1,4 +1,4 @@
-//! How Claude's Markdown is drawn wherever it shows: the Task's history,
+//! How an agent's Markdown is drawn wherever it shows: the Task's history,
 //! the answer still streaming in, the Quick panel and a Question's preview,
 //! and the user's own messages fenced as typed ([`verbatim`]). A code
 //! block in Claude's text gets a header, its language and "Copy code"
@@ -41,12 +41,13 @@ fn style() -> TextViewStyle {
         .code_block(verbatim::block_style())
 }
 
-/// Claude's text: [`style`], with its tables drawn by [`tables`] and its
-/// code blocks' headers by `verbatim::header`.
+/// An agent's answer, whichever Harness wrote it: [`style`], with its
+/// tables drawn by [`tables`] and its code blocks' headers by
+/// `verbatim::header`.
 #[derive(Debug)]
-pub struct Claude;
+pub struct Answer;
 
-impl TextViewPlugin for Claude {
+impl TextViewPlugin for Answer {
     fn setup(self, view: TextView) -> TextView {
         view.style(style())
             .markdown_extensions(tables())
@@ -54,7 +55,7 @@ impl TextViewPlugin for Claude {
     }
 }
 
-/// Claude's text in the Task's history: as [`Claude`], but a table that
+/// An answer in the Task's history: as [`Answer`], but a table that
 /// needs more width than its column grows into the room beside it, out to
 /// the edges [`history_edges`] marks, before it wraps.
 #[derive(Debug)]

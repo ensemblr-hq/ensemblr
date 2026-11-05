@@ -17,10 +17,6 @@ use gpui_component::{Icon, IconName};
 use crate::ui::file_menu::{file_items, take_pressed};
 use crate::ui::task_view::TaskView;
 
-/// The hover group of a message's row, so what it shows on hover, such as
-/// an earlier answer's copy button, follows the whole row.
-pub(super) const ROW_GROUP: &str = "transcript-row";
-
 /// What Select All does in a menu: select the message it was opened on.
 pub(crate) type SelectAll = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -29,7 +25,6 @@ pub(super) fn message_row(row: Div, view: &Entity<TaskView>, item: usize, cx: &A
     let pointed = view.read(cx).pointed.clone();
     let weak = view.downgrade();
     row.id(("transcript-row", item))
-        .group(ROW_GROUP)
         .on_hover(move |hovered, _, _| {
             if *hovered {
                 pointed.set(Some(item));

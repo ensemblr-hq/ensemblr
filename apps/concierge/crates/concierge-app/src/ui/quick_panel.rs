@@ -18,14 +18,11 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Paste, Position, Textarea, TextareaState};
-use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::composer::{grow_rows, position_of};
 use crate::model::harness::{ask_anything, next_harness};
 use crate::model::placement::next_account;
-use crate::model::quick::Phase;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::state::shortcuts::{self, send_key};
@@ -33,9 +30,8 @@ use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::composer::account_menu::{CHIP_MAX_WIDTH, account_icon};
 use crate::ui::harness_mark::harness_mark;
 use crate::ui::keyboard::TabStops as _;
-use crate::ui::markdown;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
-use crate::ui::parts::{brand, brand_mark, muted};
+use crate::ui::parts::{brand, brand_mark};
 use crate::ui::paste::PasteCatcher;
 use crate::ui::question::{Placement, QuestionCard};
 use crate::ui::window_frame;
@@ -136,6 +132,8 @@ pub(crate) struct QuickPanel {
     harness: Harness,
     /// The most lines the box grows to, from the display's height.
     max_rows: usize,
+    /// Whether the answer was copied since it was last asked for.
+    copied: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -233,6 +231,7 @@ impl QuickPanel {
             needs_setup,
             harness,
             max_rows: START_ROWS,
+            copied: false,
             _subscriptions: subscriptions,
         }
     }
@@ -434,6 +433,7 @@ impl QuickPanel {
     }
 
     fn submit(&mut self, cx: &mut Context<'_, Self>) {
+        self.copied = false;
         let text = self.composer.read(cx).value().to_string();
         self.state.update(cx, |state, cx| state.submit(&text, cx));
     }
@@ -455,88 +455,6 @@ impl QuickPanel {
         {
             cx.emit(PopOut);
         }
-    }
-
-    fn answer(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let state = self.state.read(cx);
-        let answer = state.answer();
-        let thinking = state.phase() == Phase::Asking && state.error(cx).is_none();
-        // The chat is made on the daemon's default Harness, so it names its
-        // agent once it exists; before that, the Harness the panel will ask.
-        let agent = state.harness(cx).map_or("The agent", Harness::agent);
-        let content = v_flex()
-            .relative()
-            .gap_2()
-            .child(Self::measure(Part::Answer, cx))
-            // What was asked is an echo; the answer under it leads.
-            .children(state.question().map(|question| {
-                div()
-                    .text_body()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(question.to_owned())
-            }))
-            .when(!answer.text.is_empty(), |column| {
-                column.child(
-                    div()
-                        .text_reading()
-                        .child(
-                            TextView::markdown("quick-answer-text", answer.text.clone())
-                                .plugin(markdown::Claude),
-                        ),
-                )
-            })
-            // One line for how the work goes: the spinner while it does,
-            // then what it took.
-            .when(thinking || answer.streaming || answer.tools > 0, |column| {
-                let said = match answer.tools {
-                    0 if answer.text.is_empty() => Some(format!("{agent} is thinking…")),
-                    0 => None,
-                    1 => Some("Used 1 tool.".to_owned()),
-                    count => Some(format!("Used {count} tools.")),
-                };
-                column.child(
-                    h_flex()
-                        .gap_2()
-                        .when(thinking || answer.streaming, |row| {
-                            row.child(ensemblr_ui::status_mark::spinner(12., cx.theme().muted_foreground))
-                        })
-                        .children(said.map(|said| muted(said, cx))),
-                )
-            })
-            .children(answer.notice.clone().map(|notice| muted(notice, cx)))
-            .when(answer.needs_permission, |column| {
-                column.child(
-                    h_flex()
-                        .gap_2()
-                        .p_2()
-                        .rounded_lg()
-                        .bg(cx.theme().warning.opacity(0.12))
-                        .child(Icon::new(IconName::TriangleAlert).small().text_color(cx.theme().warning))
-                        .child(div().flex_1().text_body().child(format!(
-                            "{agent} needs permission to go on. Answer it in the Main window."
-                        )))
-                        .child(pop_out_button("quick-pop-out-permission", "Review permission", cx)),
-                )
-            })
-            .children(state.error(cx).map(|error| {
-                h_flex()
-                    .gap_2()
-                    .text_body()
-                    .text_color(cx.theme().danger)
-                    .child(Icon::new(IconName::CircleAlert).small())
-                    .child(error.to_owned())
-            }))
-            // Claude's Questions come under the answer and scroll with it
-            // when the panel can't grow enough to show both.
-            .children(self.asking(cx));
-        v_flex()
-            .id("quick-answer")
-            .flex_1()
-            .min_h_0()
-            .px_1()
-            .overflow_y_scrollbar()
-            .child(content)
-            .into_any_element()
     }
 
     /// The Attachments for the next question, in one row under the box,
@@ -803,5 +721,6 @@ fn height(state: &QuickPanelState, fit: Fit, above: Pixels, cx: &App) -> Pixels 
     px(height).max(fitted)
 }
 
+mod answer;
 #[cfg(test)]
 pub(crate) mod tests;

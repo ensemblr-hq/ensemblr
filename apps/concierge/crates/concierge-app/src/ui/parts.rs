@@ -6,7 +6,7 @@
 use std::path::Path;
 
 pub(crate) use ensemblr_ui::parts::{
-    attention_card, file_name, heading, keycap, muted, no_answer, no_text_selection, tool_icon,
+    attention_card, file_name, heading, keycap, muted, no_answer, no_text_selection,
 };
 use gpui::assets::IconName as Lucide;
 use gpui::{
@@ -120,7 +120,12 @@ pub(crate) const OUTPUTS_GLYPH: Lucide = Lucide::PanelRight;
 /// The icon for the file at `path`: one glyph per kind of file, as Zed's
 /// file icons have, drawn from the Lucide set Zed's icons come from.
 pub(crate) fn file_icon(path: &Path) -> Icon {
-    Icon::new(file_glyph(FileKind::of(path)))
+    Icon::new(file_glyph_of(path))
+}
+
+/// The glyph of the file at `path`'s kind.
+pub(crate) fn file_glyph_of(path: &Path) -> Lucide {
+    file_glyph(FileKind::of(path))
 }
 
 /// The glyph for `kind`. Its SVG must be one `crate::ui::assets` serves, or

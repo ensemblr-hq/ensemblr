@@ -353,7 +353,7 @@ Its scroll handle is private, so nothing outside can draw one.
 So Claude's tables are drawn by Concierge (ADR 0061).
 `crates/ensemblr-ui/src/markdown/table.rs` registers a
 block parser and a block renderer through `MarkdownExtensions`, and every `TextView` of Claude's text takes them
-with `.plugin(markdown::Claude)`. The Question preview takes
+with `.plugin(markdown::Answer)`. The Question preview takes
 `markdown::pane_tables()` instead, which leaves the table on the pane's
 surface. The Task history's answers take `.plugin(markdown::History)`,
 whose tables may grow past the reading column (ADR 0130). Build each `MarkdownExtensions` once and clone it: every new set
@@ -614,10 +614,11 @@ rows it shows with the new ones and splices only the range that changed
 (`model::rows::changed`). `remeasure_items` is for a row whose content grew
 in place, such as the answer streaming in.
 
-The scroller's row wrapper pads every row but the last. A line down the
-side of several rows, like the guide beside a turn's opened steps, breaks
-at each pad. Give the row's own element `pb(gap)` and `mb(-gap)`: it then
-reaches through the pad and the row keeps its height.
+The scroller's row wrapper pads every row but the last, 32 px
+(`pb_8`) unless `with_row_style` says otherwise. The Task's history sets it
+to 0 and lets the shared timeline space its rows (see Timeline below). A
+line down the side of several rows, like the guide beside a turn's opened
+steps, breaks at any pad between them.
 
 GPUI draws the whole window again on each frame something in it animates,
 such as a spinner or text fading in. While Claude works that is every
@@ -640,6 +641,30 @@ while the user reads. Its `ListScrollEvent` reports the rows that were in
 view before the scroll, not after it, so paging driven by it reacts one
 wheel event late. Ensemblr's timeline
 (`apps/ensemblr/crates/ensemblr-app/src/ui/chat/timeline.rs`) accepts that.
+
+## Timeline
+
+`ensemblr_ui::timeline` (ADR 0131) draws a chat's rows. Each app keeps its
+own list and hands `Column::row` the row at an index with the line before
+it, which sets the room above it (`timeline::spacing`). Moving Concierge's
+history onto it met these:
+
+- `MessageScroller` pads each row 32 px unless its row style says
+  otherwise, which put 32 px between lines meant to stack flush. Set
+  `with_row_style(StyleRefinement::default().pb(px(0.)))`.
+- `ElementId` converts from `(&str, usize)` and has no conversion from
+  `(&str, SharedString)`, so a line keyed by text builds each id as one
+  string, `kind-key` (`frame::element_id`).
+- A callback gets an `AnyElement`, which takes no listeners. Concierge's
+  file menu needs a stateful element, so its `wrap_file` callback puts the
+  element in a `div` with an id and adds the menu to that.
+- A selection across messages, and Select All on one, need the app's own
+  `TextViewState`s. The module asks the app for a line's text
+  (`Actions::text`) and draws a `TextView` of its own only when the app
+  has none.
+- Under Concierge's preset a call's duration shows on hover. It is drawn
+  at opacity 0 and raised to 1 by `group_hover` on the line, so the
+  ledger's right edge stays put when it appears.
 
 ## Cached views
 

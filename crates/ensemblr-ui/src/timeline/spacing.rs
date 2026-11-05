@@ -1,0 +1,47 @@
+//! The column's spacing, from the shared scale (`crate::space`): 24 above
+//! each prompt, so turns read as blocks; 12 between entries of different
+//! kinds; none inside a run of one-line entries, whose lines stack flush and
+//! whose durations form one right edge.
+
+use super::model::{Entry, Line};
+use crate::space;
+
+/// The room above the first line.
+pub const TOP: f32 = space::PAGE;
+
+/// The room above a prompt.
+pub const TURN: f32 = space::PAGE;
+
+/// The room between entries of different kinds.
+pub const BETWEEN: f32 = space::STACK;
+
+/// The room above `this`, which follows `before` (`None` for the first
+/// line).
+#[must_use]
+pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
+    let Some(before) = before else {
+        return TOP;
+    };
+    if matches!(this.entry, Entry::Prompt(_)) {
+        return TURN;
+    }
+    // An opened ledger's steps hang from their head with no gap.
+    if this.step && (before.step || opens_ledger(&before.entry)) {
+        return 0.;
+    }
+    // Sub-agents started together share one frame.
+    if matches!(&before.entry, Entry::SubAgent(card) if card.stacked)
+        && matches!(this.entry, Entry::SubAgent(_))
+    {
+        return 0.;
+    }
+    if before.entry.is_one_line() && this.entry.is_one_line() && before.step == this.step {
+        return 0.;
+    }
+    BETWEEN
+}
+
+/// Whether `entry` heads a ledger its steps hang from once opened.
+const fn opens_ledger(entry: &Entry) -> bool {
+    matches!(entry, Entry::Work(_) | Entry::SubAgent(_))
+}

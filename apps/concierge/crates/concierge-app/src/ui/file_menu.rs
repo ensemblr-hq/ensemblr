@@ -92,6 +92,11 @@ where
     with_menu(element, target, host, app)
 }
 
+/// Opens the file at `path` as its menu's Open does.
+pub(crate) fn open_file(path: &Path, app: &Entity<AppState>, window: &Window, cx: &mut App) {
+    run(FileItem::Open, path, app, window, cx);
+}
+
 /// What a click on a file does, the `count`th of a run of clicks: Open,
 /// which never runs it, and nothing again for the second of a double click.
 const fn clicked(count: usize) -> Option<FileItem> {

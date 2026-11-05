@@ -140,7 +140,8 @@ fn sending_from_further_up_the_history_scrolls_it_to_the_message(cx: &mut TestAp
     draw(cx);
 
     assert!(rows.read_with(cx, |rows, _| rows.is_following_tail()));
-    let sent = cx.debug_bounds("not-sent-0").unwrap();
+    let selector = not_sent(&model, cx);
+    let sent = cx.debug_bounds(selector).unwrap();
     assert!(
         sent.top() >= px(0.) && sent.bottom() <= px(WINDOW_HEIGHT),
         "{sent:?}"
@@ -163,7 +164,8 @@ fn a_refused_message_says_why_and_goes_back_into_the_composer_on_edit(cx: &mut T
     assert!(!rows.contains(&Row::Working));
     // The first message the view sent: its line says why it didn't go.
     assert_eq!(id, 0);
-    assert!(cx.debug_bounds("not-sent-0").is_some());
+    let selector = not_sent(&model, cx);
+    assert!(cx.debug_bounds(selector).is_some());
     model.read_with(cx, |model, _| {
         let pending = model.timeline().pending_message(id).unwrap();
         assert_eq!(pending.failed.as_deref(), Some(NOT_CONNECTED));
@@ -212,4 +214,12 @@ fn the_continue_link_of_a_stopped_turn_sends_continue_and_then_goes(cx: &mut Tes
     assert_eq!(pending, ["Continue"]);
     // The turn is picked up again: a second Continue would answer twice.
     assert_eq!(cx.debug_bounds("notice-remedy-0"), None);
+}
+
+/// The selector of the line under the first refused message, which is
+/// keyed by the item its copy would become: the one after the history's
+/// last.
+pub(super) fn not_sent(model: &Entity<TaskModel>, cx: &mut VisualTestContext) -> &'static str {
+    let key = model.read_with(cx, |model, _| model.timeline().items().len());
+    Box::leak(format!("not-sent-{key}").into_boxed_str())
 }

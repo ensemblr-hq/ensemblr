@@ -62,6 +62,8 @@ objc2-app-kit = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+# The picture tiles' test makes its pictures.
+image.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 # The code themes' tests read them with the real highlighter, as the app
 # does; without `tree-sitter` gpui-component has a stub of another shape.

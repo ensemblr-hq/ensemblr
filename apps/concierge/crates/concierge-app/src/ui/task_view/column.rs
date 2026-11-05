@@ -1,0 +1,321 @@
+//! What the shared timeline's presses do in the Task view: the callbacks
+//! of its two columns, the history's and the permission cards' above the
+//! composer. A line's source is its row in the history, so a callback
+//! finds the row again and acts on what it shows; the components never
+//! reach the model themselves (ADR 0131).
+
+use std::path::Path;
+use std::rc::Rc;
+
+use concierge_client::{NoticeRemedy, PermissionAnswer};
+use ensemblr_ui::timeline::{
+    Actions, Column, FileAction, FilePlace, Id, Preset, TextPart, verbatim_style,
+};
+use gpui::{
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, WeakEntity, Window, div,
+};
+use gpui_component::ActiveTheme as _;
+use gpui_component::text::TextView;
+
+use crate::model::previews::PreviewKind;
+use crate::model::rows::Row;
+use crate::model::timeline::Item;
+use crate::state::task::Refused;
+use crate::state::transcript::Shown;
+use crate::ui::file_menu::{FileTarget, MenuHost, file_element, open_file, with_menu};
+use crate::ui::markdown;
+use crate::ui::task_view::TaskView;
+use crate::ui::task_view::lines::prompts::{RETRY, TAKE_BACK, WITHOUT_UNMAPPED};
+use crate::ui::task_view::lines::{ASKING, CONTINUE, PARTIAL};
+
+/// The answers a permission card offers, by the id its callback gets.
+pub(super) const DENY: &str = "deny";
+/// See [`DENY`].
+pub(super) const ALLOW_FOR_TASK: &str = "allow-for-task";
+/// See [`DENY`].
+pub(super) const ALLOW: &str = "allow";
+
+/// The history's column.
+pub(super) fn history(view: WeakEntity<TaskView>) -> Column {
+    let on = |act: fn(&mut TaskView, &Row, &Id, &mut Window, &mut gpui::Context<'_, TaskView>)| {
+        let view = view.clone();
+        Rc::new(move |id: &Id, window: &mut Window, cx: &mut App| {
+            // The view is gone only when its window closed.
+            let _gone = view.update(cx, |view, cx| {
+                if let Some(row) = view.shown.get(id.source).cloned() {
+                    act(view, &row, id, window, cx);
+                }
+            });
+        }) as ensemblr_ui::timeline::actions::OnLine
+    };
+    let actions = Actions {
+        toggle: Some(on(toggle)),
+        copy: Some(on(|view, row, _, _, cx| {
+            if let Row::Item { item, .. } = row {
+                view.copy_answer(*item, false, cx);
+            }
+        })),
+        copy_plain: Some(on(|view, row, _, _, cx| {
+            if let Row::Item { item, .. } = row {
+                view.copy_answer(*item, true, cx);
+            }
+        })),
+        act: Some(on(|view, row, _, _, cx| {
+            if let Row::Item { item, .. } = row {
+                view.follow_remedy(*item, cx);
+            }
+        })),
+        recover: Some(recover(view.clone())),
+        file: Some(file(view.clone())),
+        wrap_file: Some(wrap_file(view.clone())),
+        text: Some(text(view.clone())),
+        slot: Some(slot(view)),
+        ..Actions::default()
+    };
+    Column::new(Preset::concierge(), actions)
+}
+
+/// Opens or folds what the row shows.
+fn toggle(
+    view: &mut TaskView,
+    row: &Row,
+    id: &Id,
+    _: &mut Window,
+    cx: &mut gpui::Context<'_, TaskView>,
+) {
+    match row {
+        Row::Work { turn, .. } => view.toggle_turn(*turn, cx),
+        Row::Tool { item, .. } | Row::Subagent { item, .. } => {
+            let call = match view.model.read(cx).timeline().items().get(*item) {
+                Some(Item::Tool(call)) => call.call.clone(),
+                _ => return,
+            };
+            view.toggle_tool(&call, cx);
+        }
+        Row::Item { .. } | Row::Pending { .. } | Row::Held { .. } => {
+            if let Ok(key) = id.key.parse() {
+                view.toggle_expanded(key, cx);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A refused message's recoveries: Retry, Send without it, Edit.
+fn recover(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::OnChoice {
+    Rc::new(
+        move |id: &Id, choice: &SharedString, _: &mut Window, cx: &mut App| {
+            let _gone = view.update(cx, |view, cx| {
+                let Some(Row::Pending { id: pending, .. }) = view.shown.get(id.source).cloned()
+                else {
+                    return;
+                };
+                view.model.update(cx, |model, cx| match choice.as_ref() {
+                    RETRY => {
+                        model.resend(pending, cx);
+                    }
+                    WITHOUT_UNMAPPED => {
+                        model.resend_without_unmapped(pending, cx);
+                    }
+                    TAKE_BACK => model.take_back(pending, cx),
+                    _ => {}
+                });
+            });
+        },
+    )
+}
+
+/// A press on a file: Open opens it as its menu's Open does; the others
+/// open or fold a text file's first lines among a turn's Outputs.
+fn file(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::OnFile {
+    Rc::new(
+        move |id: &Id, path: &Path, action: FileAction, window: &mut Window, cx: &mut App| {
+            let Some(view) = view.upgrade() else {
+                return;
+            };
+            match action {
+                FileAction::Open => {
+                    let app = view.read(cx).model.read(cx).app().clone();
+                    open_file(path, &app, window, cx);
+                }
+                FileAction::Lines | FileAction::Source => {
+                    let Ok(turn) = id.key.parse() else {
+                        return;
+                    };
+                    view.update(cx, |view, cx| {
+                        if action == FileAction::Lines {
+                            view.toggle_lines(turn, path, cx);
+                        } else {
+                            view.toggle_source(turn, path, cx);
+                        }
+                    });
+                }
+            }
+        },
+    )
+}
+
+/// A file's element, with its menu (`ui::file_menu`): a tool call's and a
+/// gone Output's only the menu, a message's files a click that opens them
+/// too, their menu the message row's when it has text. An Output only
+/// another Machine has gets neither: there is nothing here to show.
+fn wrap_file(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::WrapFile {
+    Rc::new(
+        move |id: &Id, path: &Path, place: FilePlace, element: AnyElement, cx: &mut App| {
+            let Some(view) = view.upgrade() else {
+                return element;
+            };
+            let this = view.read(cx);
+            let model = this.model.read(cx);
+            let app = model.app().clone();
+            let holder = div()
+                .id(SharedString::from(format!(
+                    "file-{}-{}",
+                    id.key,
+                    path.display()
+                )))
+                .flex_none()
+                .max_w_full()
+                .child(element);
+            match place {
+                FilePlace::ClosedTile if model.elsewhere_files().contains_key(path) => {
+                    holder.into_any_element()
+                }
+                FilePlace::Call | FilePlace::Tile | FilePlace::ClosedTile => {
+                    with_menu(holder, FileTarget::of(path), MenuHost::Own, &app)
+                }
+                FilePlace::Attachment => {
+                    // A message with text has the row's menu, which a file's
+                    // takes over.
+                    let host = match this.shown.get(id.source) {
+                        Some(Row::Item { item, .. })
+                            if has_words(model.timeline().items().get(*item)) =>
+                        {
+                            MenuHost::Row(*item)
+                        }
+                        _ => MenuHost::Own,
+                    };
+                    // A picture sent copies as one; any other file, or one
+                    // only mentioned, as its path.
+                    let target = if PreviewKind::of(path) == PreviewKind::Image {
+                        FileTarget::of(path)
+                    } else {
+                        FileTarget::file(path)
+                    };
+                    file_element(holder, target, host, &app)
+                }
+            }
+        },
+    )
+}
+
+/// Whether `item` is a message with words.
+fn has_words(item: Option<&Item>) -> bool {
+    matches!(item, Some(Item::Message { text, .. }) if !text.is_empty())
+}
+
+/// A line's text, from the view's own text states, so a selection can be
+/// made, extended and copied across messages and Select All selects one.
+fn text(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawText {
+    Rc::new(
+        move |id: &Id, part: TextPart, text: &SharedString, cx: &mut App| {
+            if part == TextPart::Streaming || id.key.as_ref() == PARTIAL {
+                return TextView::markdown(PARTIAL, text.clone())
+                    .plugin(markdown::History)
+                    .into_any_element();
+            }
+            let (Some(view), Ok(item)) = (view.upgrade(), id.key.parse::<usize>()) else {
+                return TextView::markdown(
+                    SharedString::from(format!("text-{}", id.key)),
+                    text.clone(),
+                )
+                .into_any_element();
+            };
+            let messages = view.read(cx).messages.clone();
+            let shown = if part == TextPart::Prompt {
+                Shown::Verbatim
+            } else {
+                Shown::Markdown
+            };
+            let state = messages.state(item, text, shown, cx);
+            let body = TextView::new(&state).selectable(true);
+            match part {
+                TextPart::Prompt => body.style(verbatim_style(cx)).into_any_element(),
+                TextPart::Printed | TextPart::Thinking => body
+                .plugin(markdown::Answer)
+                // A style of its own stops the text taking its colour from
+                // around it.
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element(),
+                TextPart::Answer | TextPart::Report | TextPart::Streaming => {
+                    body.plugin(markdown::History).into_any_element()
+                }
+            }
+        },
+    )
+}
+
+/// The slots the view fills itself: the card of Claude's Questions.
+fn slot(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawSlot {
+    Rc::new(
+        move |id: &Id, cx: &mut App| match (view.upgrade(), id.key.as_ref()) {
+            (Some(view), ASKING) => view.read(cx).questions.clone().into_any_element(),
+            _ => div().into_any_element(),
+        },
+    )
+}
+
+/// The permission cards' column, above the composer: Details and the
+/// answers.
+pub(super) fn cards(view: WeakEntity<TaskView>) -> Column {
+    let details = view.clone();
+    let actions = Actions {
+        toggle: Some(Rc::new(move |id: &Id, _: &mut Window, cx: &mut App| {
+            let _gone = details.update(cx, |view, cx| view.toggle_details(&id.key, cx));
+        })),
+        answer: Some(Rc::new(
+            move |id: &Id, choice: &SharedString, _: &mut Window, cx: &mut App| {
+                let request = id.key.to_string();
+                let _gone = view.update(cx, |view, cx| {
+                    view.model.update(cx, |model, cx| match choice.as_ref() {
+                        DENY => model.answer(request, false, cx),
+                        ALLOW_FOR_TASK => {
+                            model.answer_with(request, PermissionAnswer::AllowForTask, cx);
+                        }
+                        ALLOW => model.answer(request, true, cx),
+                        _ => {}
+                    });
+                });
+            },
+        )),
+        ..Actions::default()
+    };
+    Column::new(Preset::concierge(), actions)
+}
+
+impl TaskView {
+    /// Follows the link of the notice at `item`: Settings' Network or
+    /// Connectors section, or Continue, which picks a stopped turn up again.
+    pub(super) fn follow_remedy(&mut self, item: usize, cx: &mut gpui::Context<'_, Self>) {
+        let remedy = match self.model.read(cx).timeline().items().get(item) {
+            Some(Item::Notice { remedy, .. }) => remedy.clone(),
+            _ => None,
+        };
+        let app = self.model.read(cx).app().clone();
+        match remedy {
+            Some(NoticeRemedy::NetworkSettings { refused }) => {
+                app.update(cx, |app, cx| app.open_network_settings(refused, cx));
+            }
+            Some(NoticeRemedy::Connectors { connectors }) => {
+                app.update(cx, |app, cx| app.open_connectors_settings(connectors, cx));
+            }
+            Some(NoticeRemedy::Continue) => {
+                self.model.update(cx, |task, cx| {
+                    task.send(CONTINUE.to_owned(), Vec::new(), Refused::StaysInHistory, cx);
+                });
+            }
+            None => {}
+        }
+    }
+}

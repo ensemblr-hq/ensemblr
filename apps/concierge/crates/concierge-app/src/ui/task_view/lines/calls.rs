@@ -1,0 +1,213 @@
+//! Claude's work as lines: tool calls in plain words (`model::tool_words`),
+//! Subagent cards and their results, a finished turn's work line, and the
+//! row that says what is under way, here or on another Machine.
+
+use std::time::Duration;
+
+use ensemblr_ui::timeline::{
+    CallState, Entry, Id, Line, OUTPUT_HEAD, SubAgent, SubAgentResult, ToolCall, WorkLine, Working,
+};
+use gpui::{App, Entity};
+
+use crate::model::file_menu::tool_file;
+use crate::model::rows::{Activity, WorkSummary, activity, turn_began};
+use crate::model::subagents::{self, Brief, SubagentState};
+use crate::model::timeline::{Item, ToolResult};
+use crate::model::tool_words::words;
+use crate::ui::parts::now_ms;
+use crate::ui::task_view::{TaskView, elsewhere_label};
+
+/// The tool call at `item`, the history's row `index`: `open` when the user
+/// opened it, `cut_off` when its turn or its Subagent ended first.
+pub(super) fn tool(
+    view: &Entity<TaskView>,
+    (index, item): (usize, usize),
+    open: bool,
+    cut_off: bool,
+    cx: &App,
+) -> Line {
+    let id = Id::new(item.to_string(), index);
+    let model = view.read(cx).model.read(cx);
+    let folders = model
+        .info()
+        .map(|info| info.folders.clone())
+        .unwrap_or_default();
+    let timeline = model.timeline();
+    let Some(Item::Tool(call)) = timeline.items().get(item) else {
+        return Line::new(id, Entry::Slot);
+    };
+    let state = match &call.result {
+        None if cut_off => CallState::Stopped,
+        None if call.awaits_approval(timeline.prompts()) => CallState::AwaitingApproval,
+        None => CallState::Running,
+        Some(result) => ended(result),
+    };
+    let said = words(call, call.result.is_none() && !cut_off, &folders);
+    let (output_head, output_cut) = call
+        .result
+        .as_ref()
+        .map(|result| head(&result.output))
+        .map_or((None, false), |(head, cut)| (Some(head.into()), cut));
+    Line::new(
+        id,
+        Entry::Tool(ToolCall {
+            kind: said.kind,
+            verb: said.verb.into(),
+            target: said.target.map(Into::into),
+            target_full: said.full.map(Into::into),
+            state,
+            duration: None,
+            counts: None,
+            input: said.input,
+            output_head,
+            output_cut,
+            rich: None,
+            file: tool_file(&call.tool, &call.input),
+            open,
+        }),
+    )
+}
+
+/// How a call with `result` ended. One that was refused is no failure of
+/// Claude's; one that failed says why when it opens.
+fn ended(result: &ToolResult) -> CallState {
+    if result.refused {
+        CallState::Refused
+    } else if result.failed {
+        CallState::Failed {
+            reason: result
+                .output
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .map(|line| line.to_owned().into()),
+        }
+    } else {
+        CallState::Done
+    }
+}
+
+/// The start of `output`, at most [`OUTPUT_HEAD`] bytes cut on a character,
+/// and whether it was cut.
+fn head(output: &str) -> (String, bool) {
+    if output.len() <= OUTPUT_HEAD {
+        return (output.to_owned(), false);
+    }
+    let end = (0..=OUTPUT_HEAD)
+        .rev()
+        .find(|&at| output.is_char_boundary(at))
+        .unwrap_or_default();
+    (output.get(..end).unwrap_or_default().to_owned(), true)
+}
+
+/// The card of the Subagent started at `item`.
+pub(super) fn subagent(
+    view: &Entity<TaskView>,
+    (index, item): (usize, usize),
+    state: SubagentState,
+    tools: usize,
+    (open, stacked): (bool, bool),
+    cx: &App,
+) -> Line {
+    let id = Id::new(item.to_string(), index);
+    let timeline = view.read(cx).model.read(cx).timeline();
+    let Some(Item::Tool(call)) = timeline.items().get(item) else {
+        return Line::new(id, Entry::Slot);
+    };
+    let brief = Brief::of(call);
+    let took = subagents::took(timeline, item, state, now_ms()).map(Duration::from_millis);
+    Line::new(
+        id,
+        Entry::SubAgent(SubAgent {
+            asked: brief.description.into(),
+            kind: brief.kind.map(Into::into),
+            steps: tools,
+            took,
+            state: card_state(state),
+            open,
+            stacked,
+        }),
+    )
+}
+
+/// A Subagent's state as a call's.
+const fn card_state(state: SubagentState) -> CallState {
+    match state {
+        SubagentState::Running => CallState::Running,
+        SubagentState::Done => CallState::Done,
+        SubagentState::Failed => CallState::Failed { reason: None },
+        SubagentState::Stopped => CallState::Stopped,
+    }
+}
+
+/// The end of the opened card at `item`: the Subagent's result, or, with
+/// no steps and no result, a word on why there is nothing to show. Keyed by
+/// the card's item, which no message of its own uses.
+pub(super) fn subagent_end(
+    view: &Entity<TaskView>,
+    (index, item): (usize, usize),
+    state: SubagentState,
+    cx: &App,
+) -> Line {
+    let result = match view.read(cx).model.read(cx).timeline().items().get(item) {
+        Some(Item::Tool(call)) => call.result.clone(),
+        _ => None,
+    };
+    let end = match result {
+        None if state == SubagentState::Stopped => {
+            SubAgentResult::Nothing("Stopped before it reported anything.".into())
+        }
+        None => SubAgentResult::Nothing("Nothing to show yet.".into()),
+        Some(result) => SubAgentResult::Reported {
+            state: ended(&result),
+            markdown: result.output.into(),
+        },
+    };
+    Line::new(Id::new(item.to_string(), index), Entry::SubAgentResult(end))
+}
+
+/// A finished turn's work line.
+pub(super) fn work(index: usize, turn: usize, summary: &WorkSummary, open: bool) -> Line {
+    Line::new(
+        Id::new(turn.to_string(), index),
+        Entry::Work(WorkLine {
+            worked: summary.took.map(Duration::from_millis),
+            calls: summary.tools,
+            failed_calls: 0,
+            failure: summary.failure().map(|failure| failure.to_owned().into()),
+            open,
+        }),
+    )
+}
+
+/// Another Machine runs a turn in the Task: the working row, quieter, and
+/// whose turn it is.
+pub(super) fn elsewhere(index: usize, machine: &str, by: Option<&str>) -> Line {
+    Line::new(
+        Id::new("elsewhere", index),
+        Entry::Working(Working {
+            label: elsewhere_label(machine, by).into(),
+            elsewhere: true,
+            ..Working::default()
+        }),
+    )
+}
+
+/// The row under everything while Claude is at work: what it is doing and
+/// for how long the turn has run, so a quiet minute reads as work going on.
+pub(super) fn working(view: &Entity<TaskView>, index: usize, cx: &App) -> Line {
+    let model = view.read(cx).model.read(cx);
+    let live = model.is_on_a_turn();
+    let activity = activity(model.timeline(), live);
+    let began = turn_began(model.timeline()).filter(|_| live);
+    let now = ensemblr_ui::clock::now_ms(cx);
+    Line::new(
+        Id::new("working", index),
+        Entry::Working(Working {
+            label: activity.label().into(),
+            elapsed: began.map(|began| Duration::from_millis(now.saturating_sub(began))),
+            needs_you: activity == Activity::Waiting,
+            elsewhere: false,
+        }),
+    )
+}

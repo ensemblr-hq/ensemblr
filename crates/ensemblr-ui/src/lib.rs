@@ -9,7 +9,8 @@
 //! its title band with [`title_bar`], its content panel and raised controls
 //! with [`chrome`], and reads the time through [`clock`] (phase 7). Both
 //! apps' Settings panes are built from [`settings_parts`] (phase 15), and
-//! both step through an agent's Questions with [`question`] (phase 8).
+//! both step through an agent's Questions with [`question`] (phase 8). Both
+//! draw a chat's history through [`timeline`] (ADR 0131).
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -29,6 +30,7 @@ pub mod snapshots;
 pub mod space;
 pub mod status_mark;
 pub mod theme;
+pub mod timeline;
 pub mod title_bar;
 pub mod type_ramp;
 pub mod window_frame;

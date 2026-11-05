@@ -1,0 +1,99 @@
+//! A sub-agent's card on the surface step: its mark, what it was asked, its
+//! kind, "14 steps · 2m 11s" and a chevron. Cards started together share
+//! one frame, split by hairlines. Opened, its steps follow as ledger lines
+//! and then its result as Markdown. A finished one's mark is the check in
+//! ink, not green.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, div, px,
+};
+use gpui_component::{ActiveTheme as _, IconName, v_flex};
+
+use super::{Column, frame, text};
+use crate::timeline::actions::TextPart;
+use crate::timeline::model::{CallState, Id, SubAgent, SubAgentResult};
+use crate::timeline::words;
+use crate::type_ramp::TypeRamp as _;
+
+/// The least width what it was asked keeps before the rest gives way.
+const ASKED_MIN_WIDTH: f32 = 64.;
+
+/// The card of `card` at `id`.
+pub(super) fn card(column: &Column, id: &Id, card: &SubAgent, cx: &App) -> AnyElement {
+    let key = id.key.clone();
+    let mark = match card.state {
+        CallState::Done => Some(frame::done_mark(cx)),
+        ref state => frame::state_mark(state, cx),
+    };
+    let line = frame::line("subagent", id, cx)
+        .debug_selector(move || format!("subagent-{key}"))
+        .h(px(frame::LINE + 4.))
+        .mx_0()
+        .px_2()
+        .bg(cx.theme().secondary)
+        .when(card.stacked, |line| {
+            line.rounded_b_none()
+                .border_b_1()
+                .border_color(cx.theme().border)
+        })
+        .child(frame::icon(IconName::Bot, cx))
+        .child(
+            div()
+                .min_w(px(ASKED_MIN_WIDTH))
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(cx.theme().foreground)
+                .child(card.asked.clone()),
+        )
+        .child(
+            // The kind gives way first.
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_small()
+                .children(card.kind.clone()),
+        )
+        .child(frame::figure(
+            words::sub_agent_facts(card.steps, card.took),
+            cx,
+        ))
+        .children(mark)
+        .child(frame::chevron(card.open, cx));
+    frame::toggles(line, column, id, cx).into_any_element()
+}
+
+/// An opened card's end: its report as Markdown under how it ended, or a
+/// word on why there is nothing to show.
+pub(super) fn result(
+    column: &Column,
+    id: &Id,
+    result: &SubAgentResult,
+    cx: &mut App,
+) -> AnyElement {
+    match result {
+        SubAgentResult::Nothing(why) => div()
+            .text_body()
+            .text_color(cx.theme().muted_foreground)
+            .child(why.clone())
+            .into_any_element(),
+        SubAgentResult::Reported { markdown, state } => {
+            let label = match state {
+                CallState::Refused => frame::label("Refused", cx),
+                CallState::Failed { .. } => {
+                    frame::label("Failed", cx).text_color(cx.theme().danger)
+                }
+                _ => frame::label("Result", cx),
+            };
+            let body = text::text(column, id, TextPart::Report, markdown, cx);
+            v_flex()
+                .gap_1()
+                .pl(px(frame::INDENT - frame::INSET))
+                .child(label)
+                .child(body)
+                .into_any_element()
+        }
+    }
+}

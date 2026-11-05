@@ -61,6 +61,7 @@ mod surfaces_pickers;
 mod surfaces_popovers;
 mod tables;
 mod timeline;
+mod timeline_kinds;
 
 /// Where the scenes write: `target/ui-snapshots`, unless [`render_all`]'s first
 /// pass points them at a directory of its own.
@@ -82,7 +83,7 @@ fn directory() -> PathBuf {
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
 /// through `shoot`, which renders each twice itself.
-const SCENES: [(&str, fn()); 24] = [
+const SCENES: [(&str, fn()); 25] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
     ("approval", approval::render_approval),
@@ -110,6 +111,7 @@ const SCENES: [(&str, fn()); 24] = [
     ("surface-popovers", surfaces_popovers::render_the_popovers),
     ("tables", tables::render_the_tables),
     ("timeline", timeline::render_the_timeline),
+    ("timeline-kinds", timeline_kinds::render_the_timeline_kinds),
 ];
 
 /// `just ui-snapshots` for Concierge: every scene twice, first into a

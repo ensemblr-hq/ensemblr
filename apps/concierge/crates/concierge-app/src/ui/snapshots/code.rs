@@ -39,9 +39,9 @@ enum Scene {
 }
 
 /// A point on the first code block, away from its button.
-const ON_BLOCK: (f32, f32) = (700., 235.);
+const ON_BLOCK: (f32, f32) = (700., 300.);
 /// "Copy code" in the first block's header.
-const COPY: (f32, f32) = (1109., 210.);
+const COPY: (f32, f32) = (1105., 223.);
 
 /// The question and the answer, the Task idle.
 fn attach(opened: &mut Opened, task: TaskInfo) {

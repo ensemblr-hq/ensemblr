@@ -1,0 +1,139 @@
+//! What an opened tool call shows, on the sunken step under its line: why
+//! it failed, its input (the command, a compact −/+ diff, the URL or query,
+//! or pretty JSON) and the start of its output. Concierge's preset puts the
+//! raw input under a Details label; Ensemblr's shows input and output at
+//! once, and an edit's diff or a test run's failures where it has them.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, Styled as _, div};
+use gpui_component::{ActiveTheme as _, v_flex};
+
+use super::{Column, frame};
+use crate::status_mark::{self as marks, Tone};
+use crate::timeline::model::{
+    CallInput, CallState, DiffLine, DiffSide, Id, RichResult, TestRun, ToolCall,
+};
+use crate::timeline::preset::{InputShown, RichResults};
+use crate::timeline::words;
+
+/// The most lines of an input or of a diff an opened call shows.
+const SHOWN_LINES: usize = 40;
+
+/// What `call` opens to.
+pub(super) fn detail(column: &Column, _id: &Id, call: &ToolCall, cx: &App) -> AnyElement {
+    let rich = call
+        .rich
+        .as_ref()
+        .filter(|_| column.preset.rich_results == RichResults::DiffsAndTests);
+    let input_label = match column.preset.input_shown {
+        InputShown::BehindDetails => words::DETAILS,
+        InputShown::UpFront => words::INPUT,
+    };
+    let reason = match &call.state {
+        CallState::Failed {
+            reason: Some(reason),
+        } => Some(reason.clone()),
+        _ => None,
+    };
+    let output = match rich {
+        Some(RichResult::Diff(lines)) => Some(diff(lines, cx).into_any_element()),
+        Some(RichResult::Tests(run)) => Some(tests(run, cx).into_any_element()),
+        None => call
+            .output_head
+            .as_ref()
+            .map(|head| text_block(head, cx).into_any_element()),
+    };
+    frame::sunken(cx)
+        .children(reason.map(|reason| {
+            div()
+                .text_color(marks::tone_color(Tone::Failed, cx))
+                .child(reason)
+        }))
+        // An edit whose result is its diff shows the diff once.
+        .children(
+            input(&call.input, cx)
+                .filter(|_| !matches!(rich, Some(RichResult::Diff(_))))
+                .map(|input| {
+            v_flex()
+                .gap_1()
+                .child(frame::label(input_label, cx))
+                .child(input)
+                }),
+        )
+        .children(output.map(|output| {
+            v_flex()
+                .gap_1()
+                .child(frame::label(words::OUTPUT, cx))
+                .child(output)
+                .when(call.output_cut && rich.is_none(), |part| {
+                    part.child(
+                        div()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(words::SHOWN_FIRST),
+                    )
+                })
+        }))
+        .into_any_element()
+}
+
+/// A call's input as it opens, or `None` when it has none.
+fn input(input: &CallInput, cx: &App) -> Option<AnyElement> {
+    match input {
+        CallInput::Command(text) | CallInput::Url(text) | CallInput::Json(text) => {
+            Some(text_block(text, cx).into_any_element())
+        }
+        CallInput::Diff(lines) => Some(diff(lines, cx).into_any_element()),
+        CallInput::None => None,
+    }
+}
+
+/// `text` in mono, at most [`SHOWN_LINES`] lines of it.
+fn text_block(text: &SharedString, cx: &App) -> Div {
+    let lines: Vec<SharedString> = text
+        .lines()
+        .take(SHOWN_LINES)
+        .map(|line| SharedString::from(line.to_owned()))
+        .collect();
+    v_flex()
+        .min_w_0()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_color(cx.theme().foreground)
+        .children(lines.into_iter().map(|line| div().min_w_0().child(line)))
+}
+
+/// A compact −/+ diff: removed lines on a red tint, added on a green one.
+pub(super) fn diff(lines: &[DiffLine], cx: &App) -> Div {
+    let failed = marks::tone_color(Tone::Failed, cx);
+    let finished = marks::tone_color(Tone::Finished, cx);
+    v_flex()
+        .min_w_0()
+        .rounded_md()
+        .overflow_hidden()
+        .font_family(cx.theme().mono_font_family.clone())
+        .children(lines.iter().take(SHOWN_LINES).map(|line| {
+            let (sign, tint) = match line.side {
+                DiffSide::Removed => ("−", Some(failed)),
+                DiffSide::Added => ("+", Some(finished)),
+                DiffSide::Context => (" ", None),
+            };
+            div()
+                .px_1()
+                .when_some(tint, |row, tint| row.bg(tint.opacity(0.12)))
+                .text_color(cx.theme().foreground)
+                .child(SharedString::from(format!("{sign} {}", line.text)))
+        }))
+}
+
+/// A test run: its counts, then the tests that failed.
+fn tests(run: &TestRun, cx: &App) -> Div {
+    let failed = marks::tone_color(Tone::Failed, cx);
+    v_flex()
+        .gap_1()
+        .child(frame::figure(words::tests(run.passed, run.failed), cx))
+        .children(run.failures.iter().map(|name| {
+            div()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(failed)
+                .child(name.clone())
+        }))
+}

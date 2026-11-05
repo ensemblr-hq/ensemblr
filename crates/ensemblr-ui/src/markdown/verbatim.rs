@@ -1,6 +1,6 @@
 //! Code blocks, both kinds: a message as the user typed it, which both
 //! apps fence as one ([`verbatim`]) and draw plain with a style of their
-//! own, and the code in Claude's text, which [`super::Claude`] and
+//! own, and the code in Claude's text, which [`super::Answer`] and
 //! [`super::History`] give a header ([`header`]): its language, muted, and
 //! "Copy code" at its right while the pointer is over the block.
 //!
@@ -46,7 +46,7 @@ const CODE_INSET: f32 = 12.;
 /// any run of backticks in `text`, so nothing in it closes the block.
 ///
 /// Draw it with a `TextViewStyle` of its own, never through
-/// [`super::Claude`] or [`super::History`], which would give it a header.
+/// [`super::Answer`] or [`super::History`], which would give it a header.
 #[must_use]
 pub fn verbatim(text: &str) -> String {
     let longest = text

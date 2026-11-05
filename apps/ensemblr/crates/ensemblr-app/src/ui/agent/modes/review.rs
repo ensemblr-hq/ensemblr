@@ -280,7 +280,7 @@ pub(crate) fn plan_card(
             .child(
                 TextView::new(&text)
                     .selectable(true)
-                    .plugin(ensemblr_ui::markdown::Claude)
+                    .plugin(ensemblr_ui::markdown::Answer)
                     // The card's title outranks the plan's own headings.
                     .style(TextViewStyle::default().heading_font_size(|_, _| px(READ))),
             )
