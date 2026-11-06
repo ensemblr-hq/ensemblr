@@ -180,7 +180,7 @@ impl Render for OnboardingView {
         let onboarding = entity.read(cx);
         let header = self.header(onboarding, cx);
         let body = self.body(onboarding, cx);
-        let footer = footer::footer(&self.app, &entity, onboarding);
+        let footer = footer::footer(&self.app, &entity, onboarding, cx);
         let column = v_flex()
             .debug_selector(|| "wizard".to_owned())
             .w(px(COLUMN))

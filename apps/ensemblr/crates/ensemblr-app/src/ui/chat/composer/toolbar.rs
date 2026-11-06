@@ -4,7 +4,7 @@
 //! Send, whose tooltip says what a plain click does now.
 
 use ensemblr_core::followup::SendHow;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, PrimaryAction as _};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -16,7 +16,7 @@ use gpui_component::Selectable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::progress::ProgressCircle;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::{ComposerView, Gauge};
 use crate::command::chat::AttachFile;
@@ -123,7 +123,7 @@ impl ComposerView {
             // Sending sits apart from the utilities.
             .when(!self.facts.running, gpui::Styled::ml_2)
             .dense()
-            .primary()
+            .primary_action(can_send, cx)
             .icon(IconName::ArrowUp)
             .label(words::SEND)
             // The keys live here, not in the toolbar's own line.
@@ -137,7 +137,6 @@ impl ComposerView {
                 )
             })
             .loading(state.is_sending())
-            .disabled(!can_send)
             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
                 // Shift-click is Send now (the plan's §1.5).
                 let how = if event.modifiers().shift {
@@ -149,8 +148,8 @@ impl ComposerView {
             }))
     }
 
-    /// The gauge: a ring that fills with the context window, an outline
-    /// when it was never measured, and its popover.
+    /// The gauge: a ring that fills with the context window, and its
+    /// popover. It shows only once there is usage (`shows_gauge`).
     fn gauge(&self, gauge: Gauge, cx: &Context<'_, Self>) -> impl IntoElement {
         let share = gauge.usage.map(fullness);
         let percent = share.map(percent);

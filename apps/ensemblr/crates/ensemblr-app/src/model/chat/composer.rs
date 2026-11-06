@@ -234,10 +234,11 @@ pub(crate) fn fullness(usage: ContextUsage) -> f64 {
     }
 }
 
-/// Whether the gauge shows: always while config.json's
-/// `alwaysShowContextUsage` is on, else past [`GAUGE_FROM`].
+/// Whether the gauge shows: once the Session has used some of its context
+/// window, always while config.json's `alwaysShowContextUsage` is on, else
+/// past [`GAUGE_FROM`]. An empty ring read as an unchecked radio button.
 pub(crate) fn shows_gauge(usage: Option<ContextUsage>, always: bool) -> bool {
-    always || usage.is_some_and(|usage| fullness(usage) > GAUGE_FROM)
+    usage.is_some_and(|usage| usage.used > 0 && (always || fullness(usage) > GAUGE_FROM))
 }
 
 /// A byte offset as a token's.
