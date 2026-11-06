@@ -28,6 +28,10 @@ for the work, then the answer.
   - 0 inside a run of one-line entries: tool calls, thinking, resolved
     approvals, answered Questions, a turn's work line. Their lines stack
     flush, and their durations form one right edge (Ensemblr's ledger).
+  - An opened ledger's rows hang flush from its head too, but the agent's
+    words among them keep their 12 above and below, so a sentence between
+    calls reads as its own beat. The ledger's rail runs on through that
+    room.
 - Type comes from the shared ramp (`ensemblr_ui::type_ramp`):
   - Answers set in `READING` (15/24).
   - One-line entries set their words in `BODY` (13/20), and paths and
@@ -176,7 +180,7 @@ components, never a fork of them. Each knob below is a field of the preset.
 
 | Knob | Concierge | Ensemblr |
 | --- | --- | --- |
-| `tool_line` | `Plain`: one sentence in the past tense once it is done, the present while it runs. Examples: "Read march.pdf", "Searched Gmail for invoices", "Created totals.csv", "Running a command". | `Technical`: the verb in ink, then the target in mono. Examples: "Read src/main.rs:10–40", "Bash cargo test -p core", "Edit src/lib.rs". |
+| `tool_line` | `Plain`: one sentence in the past tense once it is done, the present while it runs. Examples: "Read march.pdf", "Searched Gmail for invoices", "Created totals.csv". A shell call says what it ran, from `timeline::shell_words`: the Harness's description when it gave one ("Checked the working tree"), else the program, a subcommand or two and a file's name from the last command of a chain, without settings or `sudo` ("Ran git status", "Ran python3 summarize.py"), cut at 60 characters. Secrets show as •••, in the tooltip and Details too, which hold the command in full. "Ran a command" is left for a command with nothing usable in it. | `Technical`: the verb in ink, then the target in mono. Examples: "Read src/main.rs:10–40", "Bash cargo test -p core", "Edit src/lib.rs". |
 | `target` | `FolderName`: a path shortened to the Folder-relative name (the file name when that is unique in the turn). The full path is in the tooltip. | `Path`: the workspace-relative path with its line range when the call has one. |
 | `input_shown` | `BehindDetails`: the raw command, arguments and JSON appear only when the line is opened, under a "Details" label. | `UpFront`: a shell call's command is the line's target. Opened, the line shows input and output at once. |
 | `edit_counts` | `Off`: "Changed totals.csv". | `On`: "+12 −3" in tabular figures at the line's end, before the duration. |

@@ -73,13 +73,20 @@ impl Column {
         };
         let before = index.checked_sub(1).and_then(|before| lines.get(before));
         let gap = gap_above(before, line);
+        // Between two steps the room sits inside the rail, which runs on
+        // unbroken down the ledger.
+        let (outside, inside) = if line.step && before.is_some_and(|before| before.step) {
+            (0., gap)
+        } else {
+            (gap, 0.)
+        };
         let content = self.entry(line, cx);
         h_flex()
             .group(ROW_GROUP)
             .w_full()
             .justify_center()
             .px(px(GUTTER))
-            .pt(px(gap))
+            .pt(px(outside))
             .text_reading()
             .child(
                 div()
@@ -87,7 +94,7 @@ impl Column {
                     .w_full()
                     .max_w(px(READING_WIDTH))
                     .child(if line.step {
-                        step(content, cx)
+                        step(content, inside, cx)
                     } else {
                         content
                     }),
@@ -131,9 +138,11 @@ impl Column {
     }
 }
 
-/// One of an opened ledger's steps, set in under its head on a guide line.
-fn step(content: AnyElement, cx: &App) -> AnyElement {
+/// One of an opened ledger's steps, set in under its head on a guide line,
+/// `room` below the step before it.
+fn step(content: AnyElement, room: f32, cx: &App) -> AnyElement {
     div()
+        .pt(px(room))
         .pl(px(STEP_INDENT))
         .border_l_2()
         .border_color(cx.theme().border)
