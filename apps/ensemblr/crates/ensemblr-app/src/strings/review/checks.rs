@@ -157,6 +157,23 @@ pub(crate) fn uncommitted(files: u32) -> String {
     }
 }
 
+/// What the pull request leaves out, beside its merge controls: local work
+/// a merge won't carry; `None` when there is none.
+pub(crate) fn excluded(files: u32, commits: u32) -> Option<String> {
+    let files = match files {
+        0 => None,
+        1 => Some("1 uncommitted file".to_owned()),
+        n => Some(format!("{n} uncommitted files")),
+    };
+    let commits = match commits {
+        0 => None,
+        1 => Some("1 unpushed commit".to_owned()),
+        n => Some(format!("{n} unpushed commits")),
+    };
+    let parts: Vec<String> = [files, commits].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| format!("Not in this merge: {}.", parts.join(" and ")))
+}
+
 /// Commits the upstream doesn't have.
 pub(crate) fn unpushed(commits: u32, upstream: Option<&str>) -> String {
     match (upstream, commits) {
@@ -223,6 +240,15 @@ pub(crate) fn fold(fold: crate::model::review::checks::Fold) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_merge_says_what_local_work_it_leaves_out() {
+        assert_eq!(super::excluded(0, 0), None);
+        assert_eq!(
+            super::excluded(3, 1).as_deref(),
+            Some("Not in this merge: 3 uncommitted files and 1 unpushed commit.")
+        );
+    }
+
     use crate::model::review::checks::Tally;
 
     use super::{tally, unpushed};

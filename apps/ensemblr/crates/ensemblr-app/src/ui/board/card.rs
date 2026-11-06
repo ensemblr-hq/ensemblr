@@ -1,5 +1,6 @@
-//! A Board card, 104 px on a 112 px pitch: the mark and the name on up to
-//! two lines, the agent's last line, then the Project and the change stats.
+//! A Board card, 120 px on a 128 px pitch: the mark and the name on up to
+//! two lines, the agent's last line on up to two, then the Project and the
+//! change stats.
 //! A card that needs the user wears the accent's soft edge and tint;
 //! nothing else changes a card's frame. The selection adds the 7% ink and a
 //! neutral inset edge, so blue keeps meaning "needs you".
@@ -107,7 +108,14 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                         .child(face.name.clone()),
                 ),
         )
-        .child(face.second.pl(px(NAME_INDENT)))
+        // The agent's last line may take two lines: what it ran or why it
+        // failed is the part a cut hides.
+        .child(
+            face.second
+                .pl(px(NAME_INDENT))
+                .whitespace_normal()
+                .line_clamp(2),
+        )
         .child(
             h_flex()
                 .pl(px(NAME_INDENT))

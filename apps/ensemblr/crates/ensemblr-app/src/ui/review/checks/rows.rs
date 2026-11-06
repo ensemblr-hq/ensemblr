@@ -129,6 +129,34 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// Local work a merge of the open pull request won't carry, said beside the
+/// merge controls with the way to bring it in.
+fn local_work(review: &Entity<ReviewState>, checks: &ChecksView, cx: &App) -> Option<AnyElement> {
+    checks.pr.as_ref()?;
+    let said = words::excluded(checks.git.uncommitted, checks.git.unpushed)?;
+    Some(
+        h_flex()
+            .gap_2()
+            .px_2p5()
+            .py_1p5()
+            .rounded_md()
+            .bg(cx.theme().muted)
+            .text_size(px(12.))
+            .child(div().flex_1().min_w_0().child(said))
+            .child(
+                button(
+                    "pull-commit-push",
+                    words::COMMIT_PUSH,
+                    ReviewCommand::CommitAndPush,
+                    review,
+                    cx,
+                )
+                .outline(),
+            )
+            .into_any_element(),
+    )
+}
+
 /// The pull request and its next action, or why there is none.
 fn pull(
     tab: &Entity<ChecksTab>,
@@ -192,6 +220,7 @@ fn pull(
         .gap_3()
         .child(head)
         .child(actions(review, checks, cx))
+        .children(local_work(review, checks, cx))
         .children(checks.failure.map(|failure| {
             let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
             h_flex()
