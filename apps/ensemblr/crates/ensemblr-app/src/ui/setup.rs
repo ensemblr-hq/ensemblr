@@ -66,6 +66,30 @@ fn line(check: &Check) -> String {
 
 /// One check's row; `dimmed` for a Harness that is optional because another
 /// is ready.
+/// A fix's command in the code face on the sunken step, and the step after
+/// it.
+fn command_block(command: &str, cx: &App) -> AnyElement {
+    v_flex()
+        .gap_1()
+        .child(
+            div()
+                .px_2()
+                .py_1p5()
+                .rounded_md()
+                .bg(cx.theme().muted)
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(12.))
+                .child(command.to_owned()),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(cx.theme().muted_foreground)
+                .child(words::RUN_THEN_CHECK),
+        )
+        .into_any_element()
+}
+
 pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
     let (tone, state) = if dimmed {
         (PillTone::Neutral, words::OPTIONAL)
@@ -118,6 +142,13 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
                         .text_color(muted)
                         .child(line(check)),
                 )
+                // A command to run shows itself, with what to do after.
+                .when(failing, |column| {
+                    column.children(check.fixes.iter().find_map(|fix| match fix {
+                        Fix::Copy { command } => Some(command_block(command, cx)),
+                        _ => None,
+                    }))
+                })
                 .when(failing && !check.fixes.is_empty(), |column| {
                     column.child(
                         h_flex().flex_wrap().gap_1p5().pt_0p5().children(

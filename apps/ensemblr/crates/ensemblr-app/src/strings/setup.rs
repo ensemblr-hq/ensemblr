@@ -169,6 +169,9 @@ pub(crate) const COPIED: &str = "Copied. Run it in a terminal, then check again.
 /// Runs one check again.
 pub(crate) const RETRY: &str = "Check again";
 
+/// Under a command a fix offers.
+pub(crate) const RUN_THEN_CHECK: &str = "Run it in a terminal, then choose Check again.";
+
 /// A fact, as the line under a check shows it.
 pub(crate) fn fact(fact: &Fact) -> String {
     match fact {

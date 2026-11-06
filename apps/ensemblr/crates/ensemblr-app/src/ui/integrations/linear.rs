@@ -181,6 +181,10 @@ impl LinearView {
     fn list(&self, model: &LinearModel, cx: &App) -> AnyElement {
         let issues: Vec<_> = model.shown().into_iter().cloned().collect();
         let app = self.app.clone();
+        let open = model
+            .detail
+            .as_ref()
+            .map(|detail| detail.issue.identifier.clone());
         if model.loading && issues.is_empty() {
             return quiet(words::LOADING, cx);
         }
@@ -196,7 +200,8 @@ impl LinearView {
                             previous.state != issue.state
                                 || previous.project_name != issue.project_name
                         });
-                    Some(issue_row(issue, starts_group, &app, cx))
+                    let selected = open.as_ref() == Some(&issue.identifier);
+                    Some(issue_row(issue, (starts_group, selected), &app, cx))
                 })
                 .collect::<Vec<_>>()
         })
@@ -523,68 +528,51 @@ impl Render for LinearView {
 
 fn issue_row(
     issue: &TrackerIssue,
-    starts_group: bool,
+    (starts_group, selected): (bool, bool),
     app: &Entity<AppState>,
     cx: &App,
 ) -> AnyElement {
     let identifier = issue.identifier.clone();
     let account = issue.account;
     let app = app.clone();
-    h_flex()
+    let muted = cx.theme().muted_foreground;
+    // The title takes the row's width; the number, state, Project and
+    // organisation share one quiet line under it.
+    let facts = [
+        Some(identifier.clone()),
+        starts_group.then(|| state_name(issue.state).to_string()),
+        Some(
+            issue
+                .project_name
+                .clone()
+                .unwrap_or_else(|| words::NO_PROJECT.to_owned()),
+        ),
+        issue.organization_name.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
+    v_flex()
         .id(SharedString::from(format!("linear-issue-{identifier}")))
         .h(px(ROW_HEIGHT))
         .w_full()
         .px_3()
-        .gap_3()
+        .justify_center()
+        .gap_0p5()
         .border_b_1()
         .border_color(cx.theme().border)
         .cursor_pointer()
+        .when(selected, |row| row.bg(cx.theme().secondary))
         .hover(|row| row.bg(cx.theme().secondary.opacity(0.7)))
         .child(
-            v_flex()
-                .w(px(88.))
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    div()
-                        .h(px(16.))
-                        .truncate()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .children(starts_group.then(|| state_name(issue.state))),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(
-                            issue
-                                .project_name
-                                .clone()
-                                .unwrap_or_else(|| words::NO_PROJECT.to_owned()),
-                        ),
-                ),
+            div()
+                .truncate()
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .child(issue.title.clone()),
         )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    h_flex()
-                        .gap_1p5()
-                        .child(tag(identifier.clone(), cx))
-                        .child(div().flex_1())
-                        .children(
-                            issue
-                                .organization_name
-                                .clone()
-                                .map(|organization| tag(organization, cx)),
-                        ),
-                )
-                .child(div().truncate().text_sm().child(issue.title.clone())),
-        )
+        .child(div().truncate().text_xs().text_color(muted).child(facts))
         .on_click(move |_, _, cx| {
             let identifier = identifier.clone();
             app.update(cx, |app, cx| {
