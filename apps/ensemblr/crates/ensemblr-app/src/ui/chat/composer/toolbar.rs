@@ -56,11 +56,16 @@ impl ComposerView {
             .flex_wrap()
             .gap_x_1()
             .gap_y_0p5()
+            // Three groups apart: what goes in (attachments), how it runs
+            // (model and modes), and sending.
             .child(
                 h_flex()
                     .min_w_0()
-                    .gap_1()
+                    .gap_3()
                     .child(
+                        h_flex()
+                            .gap_0p5()
+                            .child(
                         Button::new("composer-attach")
                             .ghost()
                             .small()
@@ -70,9 +75,14 @@ impl ComposerView {
                                 window.dispatch_action(Box::new(AttachFile), cx);
                             }),
                     )
-                    .children(crate::ui::agent::files::attach_button(&self.state, cx))
-                    .child(self.picker_button(cx))
-                    .children(crate::ui::agent::modes::toggles(&self.state, cx)),
+                    .children(crate::ui::agent::files::attach_button(&self.state, cx)),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(self.picker_button(cx))
+                            .children(crate::ui::agent::modes::toggles(&self.state, cx)),
+                    ),
             )
             .child(
                 h_flex()
@@ -102,6 +112,7 @@ impl ComposerView {
                         let stopping = self.state.clone();
                         row.child(
                             Button::new("composer-stop")
+                                .ml_2()
                                 .small()
                                 .outline()
                                 .icon(IconName::Square)
@@ -112,6 +123,8 @@ impl ComposerView {
                     })
                     .child(
                         Button::new("composer-send")
+                            // Sending sits apart from the utilities.
+                            .when(!self.facts.running, gpui::Styled::ml_2)
                             .small()
                             .primary()
                             .icon(IconName::ArrowUp)
