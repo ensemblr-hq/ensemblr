@@ -203,8 +203,11 @@ impl FileSearch {
             .when(index == self.selected, |row| {
                 row.bg(parts::selected_fill(cx))
             })
-            .hover(|style| style.bg(parts::hover_fill(cx)))
-            .cursor_pointer()
+            // A folder opens nothing; the selected row keeps its fill.
+            .when(!found.dir && index != self.selected, |row| {
+                row.hover(|style| style.bg(parts::hover_fill(cx)))
+            })
+            .when(!found.dir, gpui::Styled::cursor_pointer)
             .child(Icon::new(icon).size_3p5())
             .child(
                 div()

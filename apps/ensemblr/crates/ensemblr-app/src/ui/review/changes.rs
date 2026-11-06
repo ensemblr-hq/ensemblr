@@ -349,7 +349,8 @@ impl ChangesTab {
             .gap_2()
             .rounded_md()
             .when(selected, |row| row.bg(parts::selected_fill(cx)))
-            .hover(|style| style.bg(parts::hover_fill(cx)))
+            // Hover never hides the selection.
+            .when(!selected, |row| row.hover(|style| style.bg(parts::hover_fill(cx))))
             .cursor_pointer()
             .child(parts::status_letter(&file.status, cx))
             .child(

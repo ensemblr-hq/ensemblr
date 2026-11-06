@@ -74,7 +74,7 @@ pub(super) fn row(
 
 /// A button that runs `command`.
 /// It waits while a request to the daemon is on its way, so a double click
-/// sends once, and is off where `command` can't run now.
+/// sends once. Which actions show at all is the Checks view's own call.
 fn button(
     id: &'static str,
     label: &'static str,
@@ -82,17 +82,12 @@ fn button(
     review: &Entity<ReviewState>,
     cx: &App,
 ) -> Button {
-    let live = crate::command::availability(
-        crate::command::CommandId::Review(command),
-        &crate::ui::review::menus::ctx(review, cx),
-    )
-    .is_live();
     let busy = review.read(cx).busy();
     let review = review.clone();
     Button::new(id)
         .small()
         .label(label)
-        .disabled(busy || !live)
+        .disabled(busy)
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
 }
 
@@ -546,8 +541,11 @@ fn note_row(
         .py_1p5()
         .gap_0p5()
         .rounded_md()
-        .hover(|style| style.bg(parts::hover_fill(cx)))
-        .cursor_pointer()
+        // A thread with no file opens nothing on a click: no pointer then.
+        .when(note.path.is_some(), |row| {
+            row.hover(|style| style.bg(parts::hover_fill(cx)))
+                .cursor_pointer()
+        })
         .child(
             h_flex()
                 .gap_2()

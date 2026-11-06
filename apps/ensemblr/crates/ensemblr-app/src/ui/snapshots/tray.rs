@@ -58,6 +58,12 @@ pub(super) fn scenes() -> Vec<Scene> {
             chromes: Chromes::Both,
             build: stop_all_dialog,
         },
+        Scene {
+            name: "close-tab-confirm",
+            sizes: &ensemblr_ui::snapshots::SIZES,
+            chromes: Chromes::Both,
+            build: close_tab_confirm,
+        },
     ]
 }
 
@@ -71,6 +77,19 @@ fn stop_all_dialog(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
     let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
     // The dialog lives in the window's root, which exists once this returns.
     window.defer(cx, move |window, cx| confirm_stop_all(running, window, cx));
+    main.into()
+}
+
+/// Close Tab on a Session whose turn still runs: the one confirmation
+/// every destructive action uses (`ensemblr_ui::dialog::confirm`).
+fn close_tab_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| fixtures::crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
+    window.defer(cx, move |window, cx| {
+        let question = crate::ui::chat::tabs::close_question(crate::model::chat::tabs::CloseLoss::Turn);
+        ensemblr_ui::dialog::confirm(question, |_| {}, window, cx);
+    });
     main.into()
 }
 

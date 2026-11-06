@@ -410,7 +410,11 @@ fn row_view(
         .gap_2p5()
         .rounded_md()
         .when(selected, |row| row.bg(theme.list_active))
-        .when(!selected, |row| row.hover(|row| row.bg(theme.list_hover)))
+        // A row that can't run now takes no hover and no pointer.
+        .when(!selected && row.disabled.is_none(), |row| {
+            row.hover(|row| row.bg(theme.list_hover))
+        })
+        .when(row.disabled.is_none(), gpui::Styled::cursor_pointer)
         .on_click(move |_, window, cx| {
             let _gone = view.update(cx, |view, cx| {
                 let index = rows(&view.palette.read(cx).lines())

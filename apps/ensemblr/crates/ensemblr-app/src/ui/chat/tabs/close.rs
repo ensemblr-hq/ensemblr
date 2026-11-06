@@ -6,6 +6,7 @@ use gpui::{App, Entity, Window};
 use gpui_component::button::ButtonVariant;
 
 use crate::model::chat::TabKey;
+use crate::model::chat::tabs::CloseLoss;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
 
@@ -22,16 +23,21 @@ pub(crate) fn ask_to_close(
     };
     let tabs = tabs.clone();
     confirm(
-        Question {
-            title: words::CLOSE_QUESTION.into(),
-            description: words::close_loss(loss).into(),
-            ok: words::CLOSE_ANYWAY.into(),
-            variant: ButtonVariant::Danger,
-        },
+        question(loss),
         move |cx| tabs.update(cx, |tabs, cx| tabs.close(key, cx)),
         window,
         cx,
     );
+}
+
+/// The question before closing a tab that would lose `loss`.
+pub(crate) fn question(loss: CloseLoss) -> Question {
+    Question {
+        title: words::CLOSE_QUESTION.into(),
+        description: words::close_loss(loss).into(),
+        ok: words::CLOSE_ANYWAY.into(),
+        variant: ButtonVariant::Danger,
+    }
 }
 
 /// Close Tab (⌘W): a preview closes at once, a chat tab asks first when

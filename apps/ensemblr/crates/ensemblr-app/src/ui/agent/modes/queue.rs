@@ -216,7 +216,6 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
         .px_1p5()
         .gap_2()
         .rounded_md()
-        .hover(|style| style.bg(theme.sidebar_foreground.opacity(0.042)))
         .child(
             v_flex()
                 .flex_1()

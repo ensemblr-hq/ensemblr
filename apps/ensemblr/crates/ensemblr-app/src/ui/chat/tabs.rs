@@ -11,7 +11,7 @@
 //! here draws nothing.
 
 mod close;
-pub(crate) use close::close_front;
+pub(crate) use close::{close_front, question as close_question};
 mod tab;
 
 use ensemblr_core::SessionId;
