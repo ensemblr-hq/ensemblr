@@ -1,10 +1,10 @@
-use ensemblr_core::terminal::{CellPx, GridSize, TerminalKind};
+use ensemblr_core::terminal::{CellPx, GridSize, Input, TerminalKind};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
 use super::DockState;
 use crate::model::View;
 use crate::model::dock::DockTab;
-use crate::model::dock::testing::{facts, terminal, terminal_id};
+use crate::model::dock::testing::{exited, facts, terminal, terminal_id};
 use crate::model::terminal::fixtures;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::AppState;
@@ -119,4 +119,49 @@ fn the_default_terminal_tab_clicked_starts_one_shell(cx: &mut TestAppContext) {
     // tab, still with no Shell behind it, doesn't start a second.
     let starting = state.read_with(cx, |state, _| state.starting);
     assert_eq!(starting, Some(workspace_id(1)));
+}
+
+#[gpui::test]
+fn a_shell_whose_program_ended_takes_no_more_typing(cx: &mut TestAppContext) {
+    let (_, layout, state) = docked(cx);
+    toggle(&layout, cx);
+    let model = shown(&state, cx).expect("the open dock shows its Shell");
+    assert!(model.read_with(cx, |model, _| model.takes_input()));
+
+    // `exit`: the daemon's dock says the Shell ended.
+    let shell = exited(terminal(3, TerminalKind::Shell { ordinal: 1 }), 0);
+    state.update(cx, |state, cx| {
+        state.show_offline(
+            facts(workspace_id(1), vec![shell]),
+            vec![(terminal_id(3), fixtures::fresh_shell())],
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    let still = shown(&state, cx).expect("its tab still shows it");
+    assert_eq!(still.entity_id(), model.entity_id());
+    // No typing, so no refusal to toast, and no cursor: the view draws one
+    // only for a terminal that takes typing.
+    assert!(!model.read_with(cx, |model, _| model.takes_input()));
+    model.read_with(cx, |model, _| model.input(Input::Text("ls\r".to_owned())));
+    assert!(model.read_with(cx, |model, _| model.sent().is_empty()));
+}
+
+#[gpui::test]
+fn a_shell_already_ended_when_shown_takes_no_typing(cx: &mut TestAppContext) {
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let state = cx.new(|cx| DockState::new(app.clone(), layout.clone(), None, cx));
+    let shell = exited(terminal(3, TerminalKind::Shell { ordinal: 1 }), 1);
+    state.update(cx, |state, cx| {
+        state.show_offline(
+            facts(workspace_id(1), vec![shell]),
+            vec![(terminal_id(3), fixtures::fresh_shell())],
+            cx,
+        );
+    });
+    toggle(&layout, cx);
+    let model = shown(&state, cx).expect("the open dock shows its Shell");
+    assert!(!model.read_with(cx, |model, _| model.takes_input()));
 }
