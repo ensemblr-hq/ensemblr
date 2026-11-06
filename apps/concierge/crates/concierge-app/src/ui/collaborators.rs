@@ -309,7 +309,7 @@ fn remove_button(
                 Question {
                     title: format!("Remove {email}?").into(),
                     description: REMOVE_NOTE.into(),
-                    ok: "Remove",
+                    ok: "Remove".into(),
                     variant: ButtonVariant::Danger,
                 },
                 move |cx| {

@@ -230,7 +230,7 @@ fn copy_row(
                                 Question {
                                     title: UNPUBLISH_TITLE.into(),
                                     description: UNPUBLISH_NOTE.into(),
-                                    ok: "Unpublish",
+                                    ok: "Unpublish".into(),
                                     variant: ButtonVariant::Danger,
                                 },
                                 move |cx| {

@@ -25,7 +25,11 @@ impl ChatTabsView {
                 self.focus_next = true;
                 self.on_tabs(cx, TabsModel::new_tab);
             }
-            ChatTabCommand::CloseTab => self.on_tabs(cx, TabsModel::close_front),
+            ChatTabCommand::CloseTab => {
+                if let Some(tabs) = self.current().cloned() {
+                    crate::ui::chat::tabs::close_front(&tabs, window, cx);
+                }
+            }
             ChatTabCommand::NextTab => self.on_tabs(cx, |tabs, cx| tabs.step(true, cx)),
             ChatTabCommand::PreviousTab => self.on_tabs(cx, |tabs, cx| tabs.step(false, cx)),
             ChatTabCommand::GoToTab(n) => self.on_tabs(cx, |tabs, cx| tabs.go_to(n, cx)),

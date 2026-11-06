@@ -104,7 +104,7 @@ pub(super) fn tab(
         .child(label)
         .child(close_button(("chat-tab-close", index), active, &group, {
             let tabs = tabs.clone();
-            move |cx| tabs.update(cx, |tabs, cx| tabs.close(key, cx))
+            move |window, cx| super::close::ask_to_close(&tabs, key, window, cx)
         }))
         .when(active, |tab| tab.child(underline(cx)))
         .when_some(facts.tooltip.clone(), |tab, tooltip| {
@@ -196,7 +196,7 @@ pub(super) fn preview_tab(
         )
         .child(close_button(("preview-tab-close", at), active, &group, {
             let tabs = tabs.clone();
-            move |cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
+            move |_, cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
         }))
         .when(active, |tab| tab.child(underline(cx)))
         .tooltip(move |window, cx| {
@@ -280,7 +280,7 @@ fn close_button(
     id: (&'static str, usize),
     active: bool,
     group: &SharedString,
-    close: impl Fn(&mut App) + 'static,
+    close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     div()
         .flex_none()
@@ -295,9 +295,9 @@ fn close_button(
                 .xsmall()
                 .icon(IconName::Close)
                 .tooltip(words::CLOSE)
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    close(cx);
+                    close(window, cx);
                 }),
         )
 }
@@ -365,6 +365,6 @@ pub(super) fn tab_menu(
         PopupMenuItem::new(crate::strings::chat::label(
             crate::command::chat::ChatTabCommand::CloseTab,
         ))
-        .on_click(move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.close(key, cx))),
+        .on_click(move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)),
     )
 }

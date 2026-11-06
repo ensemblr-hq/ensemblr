@@ -42,7 +42,7 @@ pub(crate) fn confirm_delete(
         Question {
             title,
             description,
-            ok: "Delete",
+            ok: "Delete".into(),
             variant: ButtonVariant::Danger,
         },
         delete,
@@ -51,38 +51,7 @@ pub(crate) fn confirm_delete(
     );
 }
 
-/// A question before doing something: what it asks, what follows, and the
-/// button that does it.
-pub(crate) struct Question {
-    pub(crate) title: SharedString,
-    pub(crate) description: SharedString,
-    pub(crate) ok: &'static str,
-    pub(crate) variant: ButtonVariant,
-}
-
-/// Asks the user `question` and calls `act` when they choose its button.
-/// Cancel, Escape or clicking away does nothing.
-pub(crate) fn confirm(
-    question: Question,
-    act: impl Fn(&mut App) + 'static,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let act = Rc::new(act);
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let act = Rc::clone(&act);
-        alert
-            .confirm()
-            .title(question.title.clone())
-            .description(question.description.clone())
-            .ok_text(question.ok)
-            .ok_variant(question.variant)
-            .on_ok(move |_, _, cx| {
-                act(cx);
-                true
-            })
-    });
-}
+pub(crate) use ensemblr_ui::dialog::{Question, confirm};
 
 /// Asks whether to delete the Task `title` names. `deletion` is what goes
 /// with it, when the daemon measured it, and `note` what its Run keeps.

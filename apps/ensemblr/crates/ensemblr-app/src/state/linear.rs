@@ -4,16 +4,16 @@
 use std::collections::BTreeSet;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsInfo, IssuePatch, LinearAccountInfo,
+    IntegrationsEvent, IntegrationsInfo, IssuePatch, LinearAccountInfo, LinearScope,
 };
 use ensemblr_client::{Client, ClientError};
-use ensemblr_core::integrations::{LinearAccountId, SignInId, TrackerKey};
+use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, SignInId, TrackerKey};
 use gpui::{AnyWindowHandle, App, Context};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::AppState;
 use crate::model::View;
-use crate::model::linear::{LinearModel, LinearSaved, LinkedIssue};
+use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue};
 use crate::strings::failures;
 use crate::strings::integrations;
 
@@ -74,27 +74,39 @@ impl AppState {
         self.refresh_linear(cx);
     }
 
-    /// Advances this surface's compact Assignee filter.
-    pub(crate) fn step_linear_assignee(&mut self, cx: &mut Context<'_, Self>) {
-        self.linear.assignee = self.linear.assignee.next();
+    /// Picks this surface's Assignee filter.
+    pub(crate) fn set_linear_assignee(
+        &mut self,
+        assignee: AssigneeFilter,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.linear.assignee = assignee;
         cx.notify();
     }
 
-    /// Advances the organization filter and reloads the merged list.
-    pub(crate) fn step_linear_account(&mut self, cx: &mut Context<'_, Self>) {
-        self.linear.step_account();
+    /// Picks the organization filter and reloads the merged list.
+    pub(crate) fn set_linear_account(
+        &mut self,
+        account: Option<LinearAccountId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.linear.set_account(account);
         self.refresh_linear(cx);
     }
 
-    /// Advances the team filter and reloads its cached scope.
-    pub(crate) fn step_linear_team(&mut self, cx: &mut Context<'_, Self>) {
-        self.linear.step_team();
+    /// Picks the team filter and reloads its cached scope.
+    pub(crate) fn set_linear_team(
+        &mut self,
+        team: Option<LinearTeamId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.linear.set_team(team);
         self.refresh_linear(cx);
     }
 
-    /// Advances the issue window and reloads it.
-    pub(crate) fn step_linear_scope(&mut self, cx: &mut Context<'_, Self>) {
-        self.linear.step_scope();
+    /// Picks the issue window and reloads it.
+    pub(crate) fn set_linear_scope(&mut self, scope: LinearScope, cx: &mut Context<'_, Self>) {
+        self.linear.filter.scope = scope;
         self.refresh_linear(cx);
     }
 

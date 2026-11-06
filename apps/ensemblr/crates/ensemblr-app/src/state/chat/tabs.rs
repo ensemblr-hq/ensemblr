@@ -196,6 +196,36 @@ impl TabsModel {
         self.activate(TabKey::Draft(number), cx);
     }
 
+    /// What closing `key`'s tab would lose: a running turn, its queue, or
+    /// text not sent.
+    pub(crate) fn close_loss(&self, key: TabKey, cx: &gpui::App) -> Option<tabs::CloseLoss> {
+        let app = self.app.read(cx);
+        let session = match key {
+            TabKey::Session(session) => app.store().sessions.get(&session),
+            TabKey::Draft(_) => None,
+        };
+        let text = app
+            .chat()
+            .drafts
+            .get(&key)
+            .map_or("", |draft| draft.message.text.as_str());
+        tabs::close_loss(
+            session.map(|summary| &summary.state),
+            session.map_or(0, |summary| summary.queued),
+            text,
+        )
+    }
+
+    /// The tab `close_front` would close, when it is a chat tab and not a
+    /// preview.
+    pub(crate) fn front_chat_tab(&self) -> Option<TabKey> {
+        self.previews
+            .shown()
+            .is_none()
+            .then(|| self.active())
+            .flatten()
+    }
+
     /// Closes `key`'s tab: a Session's closes, and its queue goes; the tab
     /// after it opens, or a new draft tab when it was the last.
     pub(crate) fn close(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {

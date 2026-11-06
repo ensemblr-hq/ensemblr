@@ -137,3 +137,17 @@ mod tests {
         );
     }
 }
+
+pub(crate) const CLOSE_QUESTION: &str = "Close this tab?";
+pub(crate) const CLOSE_ANYWAY: &str = "Close tab";
+
+/// What closing the tab loses, under the question.
+pub(crate) fn close_loss(loss: crate::model::chat::tabs::CloseLoss) -> String {
+    use crate::model::chat::tabs::CloseLoss as L;
+    match loss {
+        L::Turn => "The agent is still working. Closing stops its Session.".to_owned(),
+        L::Queued(1) => "Its queued message goes with it.".to_owned(),
+        L::Queued(count) => format!("Its {count} queued messages go with it."),
+        L::Text => "The message you were writing goes with it.".to_owned(),
+    }
+}

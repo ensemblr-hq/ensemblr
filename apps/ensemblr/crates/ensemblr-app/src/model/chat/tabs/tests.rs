@@ -85,3 +85,21 @@ fn direct_and_relative_tab_navigation_stop_or_wrap_at_the_edges() {
     assert_eq!(after_close(&tabs, key(3)), Some(key(2)));
     assert_eq!(after_close(&[key(1)], key(1)), None);
 }
+
+#[test]
+fn closing_asks_first_only_when_it_would_lose_a_turn_a_queue_or_text() {
+    use super::{CloseLoss, close_loss};
+    use ensemblr_client::SessionState;
+
+    assert_eq!(
+        close_loss(Some(&SessionState::Running), 0, ""),
+        Some(CloseLoss::Turn)
+    );
+    assert_eq!(
+        close_loss(Some(&SessionState::Idle), 2, ""),
+        Some(CloseLoss::Queued(2))
+    );
+    assert_eq!(close_loss(None, 0, "half a thought"), Some(CloseLoss::Text));
+    assert_eq!(close_loss(Some(&SessionState::Idle), 0, "  \n"), None);
+    assert_eq!(close_loss(None, 0, ""), None);
+}

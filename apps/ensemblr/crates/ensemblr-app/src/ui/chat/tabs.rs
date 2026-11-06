@@ -10,6 +10,8 @@
 //! it notifies only when that changed, so a summary that moves nothing
 //! here draws nothing.
 
+mod close;
+pub(crate) use close::close_front;
 mod tab;
 
 use ensemblr_core::SessionId;
