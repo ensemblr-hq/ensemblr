@@ -827,6 +827,8 @@ pub(crate) enum DisabledReason {
     NoWindow,
     /// It works only on the Board.
     NotOnBoard,
+    /// Settings, setup and the import cover the sidebar.
+    NoSidebar,
     /// The legacy cutover belongs to the Release Channel only.
     WrongChannel,
     /// No Workspace waits for the user.

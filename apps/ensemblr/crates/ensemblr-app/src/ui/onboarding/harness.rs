@@ -6,10 +6,11 @@
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, ElementId, FontWeight, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, div,
+    AnyElement, App, ElementId, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, div,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -124,7 +125,12 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
             .min_w_0()
             .text_color(muted)
             .children(version.map(|version| mono(version, cx).flex_none()))
-            .children(program.map(|program| mono(program, cx)))
+            // A long path truncates; its tooltip holds the whole of it.
+            .children(program.map(|program| {
+                mono(program.clone(), cx)
+                    .id(SharedString::from(format!("program-{:?}", check.id)))
+                    .tip(Tip::code(program))
+            }))
             .into_any_element(),
     }
 }

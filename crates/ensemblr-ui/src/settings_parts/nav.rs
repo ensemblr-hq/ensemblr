@@ -114,6 +114,26 @@ pub fn svg_icon(svg: &'static [u8]) -> Icon {
     Icon::default().data(svg)
 }
 
+/// How much stronger the selection's accent is laid on in Dark.
+const DARK_BOOST: f32 = 2.5;
+
+/// The accent at `strength`, laid on the chrome's colour as one opaque
+/// fill. Dark's accent, a faint white, drew nothing over the translucent
+/// chrome on macOS, so there it is laid on stronger.
+fn fill(strength: f32, cx: &App) -> gpui::Hsla {
+    let theme = cx.theme();
+    let boost = if theme.mode.is_dark() { DARK_BOOST } else { 1. };
+    let accent = gpui::Hsla {
+        a: (theme.sidebar_accent.a * strength * boost).min(1.),
+        ..theme.sidebar_accent
+    };
+    gpui::Hsla {
+        a: 1.,
+        ..theme.sidebar
+    }
+    .blend(accent)
+}
+
 /// A nav row's frame: the sidebar's nav row.
 fn frame(id: ElementId, active: bool, enabled: bool, cx: &App) -> Stateful<Div> {
     h_flex()
@@ -127,10 +147,9 @@ fn frame(id: ElementId, active: bool, enabled: bool, cx: &App) -> Stateful<Div> 
         .text_color(cx.theme().sidebar_foreground)
         .when(enabled, Styled::cursor_pointer)
         .when(active, |row| {
-            row.bg(cx.theme().sidebar_accent)
-                .font_weight(FontWeight::MEDIUM)
+            row.bg(fill(1., cx)).font_weight(FontWeight::MEDIUM)
         })
         .when(!active && enabled, |row| {
-            row.hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+            row.hover(|style| style.bg(fill(0.6, cx)))
         })
 }

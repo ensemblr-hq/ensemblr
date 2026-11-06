@@ -49,7 +49,6 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::ShowHistory
         | CommandId::NextWorkspace
         | CommandId::PreviousWorkspace
-        | CommandId::ToggleSidebar
         | CommandId::SearchWorkspaces
         | CommandId::NextRegion
         | CommandId::PreviousRegion
@@ -58,6 +57,13 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Minimize
         | CommandId::Zoom
         | CommandId::ShowShortcuts => window(Live),
+        CommandId::ToggleSidebar => window(
+            if matches!(ctx.view, View::Settings(_) | View::Onboarding | View::Cutover) {
+                Disabled(DisabledReason::NoSidebar)
+            } else {
+                Live
+            },
+        ),
         CommandId::ToggleDock | CommandId::ToggleRightPanel => window(workspace_region(id, ctx)),
         CommandId::Retry => window(if ctx.connected {
             Disabled(DisabledReason::Connected)

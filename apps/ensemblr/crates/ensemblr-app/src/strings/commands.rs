@@ -157,6 +157,7 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::NothingSelected => "Select a workspace first.",
         DisabledReason::NoWindow => "Open the Ensemblr window first.",
         DisabledReason::NotOnBoard => "Works on the Board.",
+        DisabledReason::NoSidebar => "This view has no sidebar.",
         DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",

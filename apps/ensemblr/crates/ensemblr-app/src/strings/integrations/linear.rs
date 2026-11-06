@@ -149,6 +149,8 @@ pub(crate) const STORE_FIRST: &str = "Choose a secret store above before connect
 
 /// An organization whose token lapsed.
 pub(crate) const RECONNECT_REQUIRED: &str = "Reconnect required";
+/// An account that signs in fine.
+pub(crate) const CONNECTED: &str = "Connected";
 
 /// The sign-in row's name.
 pub(crate) const SIGN_IN: &str = "Linear sign-in";

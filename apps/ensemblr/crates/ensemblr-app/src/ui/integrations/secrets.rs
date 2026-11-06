@@ -8,7 +8,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    SharedString, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -203,14 +203,15 @@ impl AccountsPanel {
                 cx,
             )
         });
+        // Muted on the card's inset, as Linear's empty line.
         let empty = state.accounts.is_empty().then(|| {
-            row(
-                words::NO_IDENTITIES,
-                None,
-                div().into_any_element(),
-                None,
-                cx,
-            )
+            div()
+                .px(px(ensemblr_ui::space::CARD))
+                .py_2()
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::NO_IDENTITIES)
+                .into_any_element()
         });
         let failure = state
             .failure
@@ -423,7 +424,7 @@ fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
         dialog
             .title(words::ADD_IDENTITY)
             .w(ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window))
-            .p(gpui::px(ensemblr_ui::dialog::PADDING))
+            .p(px(ensemblr_ui::dialog::PADDING))
             // Enter adds, as the Add button does; a refusal keeps it open.
             .on_ok(move |_, window, cx| {
                 adding.update(cx, |form, cx| form.add(window, cx));
