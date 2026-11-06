@@ -178,11 +178,13 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'sta
     };
     let (width, height) = reader()?
         .into_dimensions()
-        .map_err(too_large_or_unreadable)?;
+        .map_err(|error| too_large_or_unreadable(&error))?;
     if width > LONGEST_SIDE || height > LONGEST_SIDE {
         return Err(TOO_LARGE);
     }
-    let picture = reader()?.decode().map_err(too_large_or_unreadable)?;
+    let picture = reader()?
+        .decode()
+        .map_err(|error| too_large_or_unreadable(&error))?;
     let picture = if width > DRAWN.0 || height > DRAWN.1 {
         picture.thumbnail(DRAWN.0, DRAWN.1)
     } else {
@@ -225,8 +227,8 @@ fn side(pixels: DevicePixels) -> u32 {
 }
 
 /// Why `error` stopped a picture: past a cap, or not readable.
-fn too_large_or_unreadable(error: image::ImageError) -> &'static str {
-    match error {
+fn too_large_or_unreadable(error: &image::ImageError) -> &'static str {
+    match *error {
         image::ImageError::Limits(_) => TOO_LARGE,
         _ => UNREADABLE,
     }

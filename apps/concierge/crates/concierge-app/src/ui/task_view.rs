@@ -255,10 +255,8 @@ impl TaskView {
             cx.subscribe(&model, |this, _, _: &Sent, cx| {
                 this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
-            cx.observe(&read_pictures, |this, _, cx| {
-                this.lay_out_again(cx);
-                cx.notify();
-            }),
+            // A picture an opened image read shows changes its row's height.
+            cx.observe(&read_pictures, |this, _, cx| this.redraw_history(cx)),
             cx.observe(&previews, |this, _, cx| {
                 this.measure_outputs(cx);
                 cx.notify();
@@ -412,6 +410,12 @@ impl TaskView {
     fn lay_out_again(&mut self, cx: &mut Context<'_, Self>) {
         self.laid_out = None;
         self.lay_out(cx);
+    }
+
+    /// Lays the rows out again and draws them.
+    fn redraw_history(&mut self, cx: &mut Context<'_, Self>) {
+        self.lay_out_again(cx);
+        cx.notify();
     }
 
     /// Measures the answer Claude is writing again, as it grows.
