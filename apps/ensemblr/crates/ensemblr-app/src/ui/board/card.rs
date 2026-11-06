@@ -114,7 +114,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 .gap_2()
                 .justify_between()
                 .text_small()
-                .text_color(cx.theme().muted_foreground)
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(div().min_w_0().truncate().child(face.project.clone()))
                 .children(face.stats),
         )

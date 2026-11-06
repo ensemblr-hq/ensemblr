@@ -72,7 +72,7 @@ fn source_icon(issue: &TrackerIssue) -> IconName {
 }
 
 fn surface(face: &Face, cx: &App) -> gpui::Div {
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     let assignee = face
         .issue
         .assignee

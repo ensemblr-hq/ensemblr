@@ -261,7 +261,7 @@ fn header(
             div()
                 .flex_none()
                 .text_small()
-                .text_color(cx.theme().muted_foreground)
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(count.to_string()),
         )
         .when_some(chevron, |head, chevron| {

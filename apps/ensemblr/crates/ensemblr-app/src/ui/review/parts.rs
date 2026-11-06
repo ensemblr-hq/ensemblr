@@ -118,13 +118,13 @@ fn stats_in(lines: Option<Lines>, (add, remove): (Hsla, Hsla)) -> Option<Div> {
 }
 
 /// A Workspace's change totals on its sidebar row or Board card: quiet
-/// metadata in the secondary ink, where a list of them in green and red
+/// metadata in the meta ink, where a list of them in green and red
 /// would outshout the names; nothing while they aren't known or the diff
 /// is empty, so a row with no changes says nothing rather than `±0`.
 pub(crate) fn change_stats(totals: Option<&ChangeTotals>, cx: &App) -> Option<Div> {
     let totals = totals.filter(|totals| totals.added > 0 || totals.removed > 0)?;
     let lines = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     stats_in(
         Some(Lines {
             added: lines(totals.added),
@@ -165,8 +165,7 @@ pub(crate) fn heading(name: &'static str, cx: &App) -> Div {
         .px_3()
         .gap_2()
         .items_center()
-        .text_body()
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_heading()
         .text_color(cx.theme().foreground)
         .child(name)
 }

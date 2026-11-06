@@ -280,7 +280,7 @@ fn pr_head(
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_small()
-                        .text_color(cx.theme().muted_foreground)
+                        .text_color(ensemblr_ui::ink::meta(cx))
                         .child(words::branches(
                             pr.pr.number,
                             pr.pr.head.as_str(),
@@ -398,7 +398,7 @@ fn heading(
     view: &ReviewView,
     cx: &App,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     let note = |text: String| {
         div()
             .text_small()
@@ -483,7 +483,7 @@ fn check_row(check: &ensemblr_core::review::pr::Check, cx: &App) -> AnyElement {
                 .min_w_0()
                 .truncate()
                 .text_small()
-                .text_color(cx.theme().muted_foreground)
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(workflow)
         }))
         .child(div().flex_1())
@@ -586,7 +586,7 @@ fn note_row(
     note: Note,
     cx: &App,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     let first = note.body.lines().next().unwrap_or_default().to_owned();
     let (open, menu, hover) = (review.clone(), tab.clone(), review.clone());
     let (thread, hovered) = (note.thread.clone(), note.thread.clone());
@@ -875,7 +875,7 @@ fn preview(checks: Option<&ChecksView>, cx: &App) -> AnyElement {
                 .min_w_0()
                 .truncate()
                 .text_small()
-                .text_color(cx.theme().muted_foreground)
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(shown),
         )
         .child(div().flex_1())
