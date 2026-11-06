@@ -83,13 +83,17 @@ pub(crate) struct GithubDialog {
 }
 
 impl GithubDialog {
+    /// The field that takes the keyboard once the dialog opens.
+    pub(super) fn field(view: &Entity<Self>, cx: &App) -> Entity<InputState> {
+        view.read(cx).filter.clone()
+    }
+
     pub(super) fn new(
         app: Entity<AppState>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(words::GITHUB_FILTER));
-        filter.update(cx, |filter, cx| filter.focus(window, cx));
         let changed = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 filter.read(cx).value().trim().clone_into(&mut this.text);

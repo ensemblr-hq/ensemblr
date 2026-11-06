@@ -22,6 +22,7 @@ use gpui::{
     ParentElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::InputState;
 use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 
 pub(crate) use github::GithubDialog;
@@ -74,7 +75,12 @@ pub(crate) fn show_github(
 ) -> Entity<GithubDialog> {
     show(
         app,
-        (GithubDialog::new, GithubDialog::foot, GithubDialog::closed),
+        (
+            GithubDialog::new,
+            GithubDialog::foot,
+            GithubDialog::closed,
+            GithubDialog::field,
+        ),
         words::GITHUB_TITLE,
         window,
         cx,
@@ -98,6 +104,7 @@ pub(crate) fn show_quick_start(
             QuickStartDialog::new,
             QuickStartDialog::foot,
             QuickStartDialog::closed,
+            QuickStartDialog::field,
         ),
         words::QUICK_START_TITLE,
         window,
@@ -107,11 +114,13 @@ pub(crate) fn show_quick_start(
 
 /// What builds a dialog's view, its foot from the view, and what the view
 /// says when the user closes it (the close button, Escape, a click
-/// outside), which a dialog closing itself doesn't call.
+/// outside), which a dialog closing itself doesn't call; and the field
+/// that takes the keyboard once it opens.
 type Parts<V> = (
     fn(Entity<AppState>, &mut Window, &mut Context<'_, V>) -> V,
     fn(&Entity<V>, &App) -> AnyElement,
     fn(&Entity<V>, &mut Window, &mut App),
+    fn(&Entity<V>, &App) -> Entity<InputState>,
 );
 
 /// Opens the dialog `parts` build, titled `title`, and answers its view.
@@ -119,12 +128,13 @@ type Parts<V> = (
 /// window scrolls the body.
 fn show<V: gpui::Render>(
     app: &Entity<AppState>,
-    (new, foot, closed): Parts<V>,
+    (new, foot, closed, field_of): Parts<V>,
     title: &'static str,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<V> {
     let view = cx.new(|cx| new(app.clone(), window, cx));
+    let field = field_of(&view, cx);
     let shown = view.clone();
     let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
     window.open_dialog(cx, move |dialog, _, cx| {
@@ -136,6 +146,11 @@ fn show<V: gpui::Render>(
             .child(shown.clone())
             .footer(foot(&shown, cx))
             .on_close(move |_, window, cx| closed(&closing, window, cx))
+    });
+    // The dialog takes the keyboard as it opens, and a menu it came from
+    // gives it back as it closes: the field takes it once both are done.
+    window.defer(cx, move |window, cx| {
+        field.update(cx, |field, cx| field.focus(window, cx));
     });
     view
 }

@@ -114,7 +114,6 @@ pub(crate) struct ShortcutsDialog {
 impl ShortcutsDialog {
     fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(words::FILTER));
-        filter.update(cx, |filter, cx| filter.focus(window, cx));
         let changed = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.text = filter.read(cx).value().to_string();
@@ -181,6 +180,12 @@ pub(crate) fn show(
     let width = px(WIDTH).min(window.viewport_size().width - px(48.));
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.title(words::TITLE).w(width).child(shown.clone())
+    });
+    // The dialog takes the keyboard as it opens, and a menu it came from
+    // gives it back as it closes: the field takes it once both are done.
+    let filter = dialog.read(cx).filter.clone();
+    window.defer(cx, move |window, cx| {
+        filter.update(cx, |filter, cx| filter.focus(window, cx));
     });
     dialog
 }
