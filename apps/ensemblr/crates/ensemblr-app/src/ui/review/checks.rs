@@ -2,9 +2,9 @@
 //! Its one question is "can this be merged, and if not, what's in the
 //! way?", so it leads with the pull request, its pill and its one next
 //! action (Merge… is the needs-you move, DL §2.3), then the title and
-//! description, the checks failing first, the comments unresolved first,
-//! the todos, the branch with Push and Commit and push, the conflicts and
-//! the preview. A refresh that failed says so with its time; it never
+//! description; then what shipping turns on: the checks failing first,
+//! the branch with Push and Commit and push, the conflicts and the preview;
+//! then the comments, unresolved first, and the todos. A refresh that failed says so with its time; it never
 //! shows stale green. The feed follows only while this tab shows.
 
 mod rows;

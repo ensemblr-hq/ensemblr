@@ -22,6 +22,9 @@ use crate::model::status::{self, Tone, Weight};
 use crate::state::board::DraggedCard;
 use crate::ui::status_mark::{color, status_mark};
 
+/// Above and below a card's lines: what the fixed height leaves.
+const CARD_PAD: f32 = (CARD_HEIGHT - 2. * BODY.line - 2. * SMALL.line - 2. * 4.) / 2.;
+
 /// How strongly a card that needs the user takes the accent's tint.
 const NEEDS_TINT: f32 = 0.06;
 
@@ -65,9 +68,9 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
     };
     v_flex()
         .h(px(CARD_HEIGHT))
-        .justify_center()
         .gap(px(4.))
         .px_3()
+        .py(px(CARD_PAD))
         .rounded_lg()
         .border_1()
         // Needs you: the attention card's edge and a faint tint of the
@@ -85,8 +88,12 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
             cx.theme().background
         })
         .text_color(cx.theme().foreground)
+        // The name has a two-line track of its own, so every card's status
+        // and Project lines sit on the same baselines down a column.
         .child(
             h_flex()
+                .h(px(2. * BODY.line))
+                .flex_none()
                 .items_start()
                 .gap_2()
                 // The mark sits on the first line's centre.

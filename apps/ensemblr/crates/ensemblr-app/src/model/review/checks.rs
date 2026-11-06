@@ -183,10 +183,8 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
             ChecksRow::Check,
         );
     }
-    comments(review, open, &mut rows);
-    rows.push(ChecksRow::Heading(Section::Todos));
-    rows.extend((0..review.todos.len()).map(ChecksRow::Todo));
-    rows.push(ChecksRow::NewTodo);
+    // What shipping turns on comes first: the checks, the branch, its
+    // conflicts and the preview; then the discussion and the todos.
     rows.push(ChecksRow::Heading(Section::Branch));
     rows.push(ChecksRow::Branch);
     let conflicts = checks.conflicts.in_progress.len() + checks.conflicts.against_base.len();
@@ -197,6 +195,10 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
     if checks.deployment.is_some() {
         rows.push(ChecksRow::Preview);
     }
+    comments(review, open, &mut rows);
+    rows.push(ChecksRow::Heading(Section::Todos));
+    rows.extend((0..review.todos.len()).map(ChecksRow::Todo));
+    rows.push(ChecksRow::NewTodo);
     rows
 }
 
@@ -392,12 +394,12 @@ mod tests {
                 ChecksRow::Editor,
                 ChecksRow::Heading(Section::Checks),
                 ChecksRow::Empty(Section::Checks),
+                ChecksRow::Heading(Section::Branch),
+                ChecksRow::Branch,
                 ChecksRow::Heading(Section::Comments),
                 ChecksRow::Empty(Section::Comments),
                 ChecksRow::Heading(Section::Todos),
                 ChecksRow::NewTodo,
-                ChecksRow::Heading(Section::Branch),
-                ChecksRow::Branch,
             ]
         );
     }

@@ -183,10 +183,11 @@ impl AccountSheet {
             .loading(self.busy)
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)));
+        // Back leads to asking for a code again, so it says so.
         let back = Button::new("sync-back")
-            .ghost()
+            .outline()
             .small()
-            .label(words::BACK)
+            .label(words::NEW_CODE)
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.back(cx)));
         vec![
