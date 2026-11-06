@@ -58,7 +58,10 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Zoom
         | CommandId::ShowShortcuts => window(Live),
         CommandId::ToggleSidebar => window(
-            if matches!(ctx.view, View::Settings(_) | View::Onboarding | View::Cutover) {
+            if matches!(
+                ctx.view,
+                View::Settings(_) | View::Onboarding | View::Cutover
+            ) {
                 Disabled(DisabledReason::NoSidebar)
             } else {
                 Live

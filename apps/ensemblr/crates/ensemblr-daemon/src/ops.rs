@@ -174,13 +174,15 @@ fn log_strays(shared: &Shared) {
     }
 }
 
-/// Runs as the daemon stops: ends the setup scripts and the Sessions it
-/// started, and writes what the Sessions left to store.
+/// Runs as the daemon stops: ends the Sessions it started and writes what
+/// they left to store, then ends the setup scripts and the rest. The
+/// Sessions go first: terminals wait seconds for their processes, and the
+/// timeline entries mustn't wait behind them.
 pub(crate) fn stopping(shared: &Shared) {
     shared.state.stop_tasks();
+    sessions::stopping(shared);
     workspaces::stop_setups(shared);
     terminals::stopping(shared);
-    sessions::stopping(shared);
     review::stopping(shared);
     agent::stopping(shared);
     crate::control::stopping(shared);

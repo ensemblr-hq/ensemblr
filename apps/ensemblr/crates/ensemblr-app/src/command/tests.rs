@@ -345,7 +345,9 @@ fn the_sidebar_toggle_is_off_where_a_view_covers_the_sidebar() {
     assert!(toggles(View::Board));
     assert!(!toggles(View::Onboarding));
     assert!(!toggles(View::Cutover));
-    assert!(!toggles(View::Settings(crate::model::settings::Route::default())));
+    assert!(!toggles(View::Settings(
+        crate::model::settings::Route::default()
+    )));
 }
 
 #[test]
