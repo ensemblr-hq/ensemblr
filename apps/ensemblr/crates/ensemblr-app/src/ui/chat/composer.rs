@@ -330,6 +330,7 @@ impl ComposerView {
                 self.caret = 0;
             }
             ComposerEvent::Stored => self.sync(true, cx),
+            ComposerEvent::Refocus => self.focus(window, cx),
         }
     }
 

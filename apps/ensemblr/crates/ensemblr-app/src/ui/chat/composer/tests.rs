@@ -339,3 +339,52 @@ fn the_popup_never_reaches_past_the_top_of_the_chat_column() {
     // Not measured yet: as before.
     assert!((popup_max(0.) - 280.).abs() < f32::EPSILON);
 }
+
+#[gpui::test]
+fn an_at_with_no_daemon_says_it_cant_search(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+
+    cx.simulate_input("see @li");
+    let items = cx.update(|_, cx| {
+        view.read(cx)
+            .state()
+            .read(cx)
+            .popup()
+            .map(|popup| popup.items.clone())
+    });
+    assert_eq!(
+        items,
+        Some(vec![crate::state::chat::composer::PopupItem::Note(
+            crate::strings::chat::composer::SEARCH_FAILED
+        )])
+    );
+}
+
+#[gpui::test]
+fn a_popup_with_no_rows_yet_draws_no_frame(cx: &mut TestAppContext) {
+    use crate::model::chat::composer::{Sigil, Trigger};
+    use crate::state::chat::composer::Popup;
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    let waiting = Popup {
+        trigger: Trigger {
+            sigil: Sigil::Files,
+            at: 0,
+            query: "li".to_owned(),
+        },
+        items: Vec::new(),
+        selected: 0,
+        index: None,
+    };
+    let drawn = cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.state()
+                .update(cx, |state, cx| state.show_popup(waiting, cx));
+            view.popup(cx).is_some()
+        })
+    });
+    assert!(!drawn, "an empty frame flashed while the search ran");
+}

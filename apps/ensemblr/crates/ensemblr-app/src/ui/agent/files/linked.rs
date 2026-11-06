@@ -29,7 +29,7 @@ use crate::state::agent::files::{
     dismiss_offer, files, link, linked_of, menu_closed, menu_opened, pick_to_attach, pick_to_link,
     refresh_recents, unlink,
 };
-use crate::state::chat::composer::ComposerState;
+use crate::state::chat::composer::{ComposerEvent, ComposerState};
 use crate::strings::agent::{files as words, label};
 
 /// The attach menu's width.
@@ -99,6 +99,7 @@ pub(crate) fn open_menu(composer: &Entity<ComposerState>, window: &mut Window, c
         let composer = composer.clone();
         cx.subscribe(&menu, move |_, _: &DismissEvent, cx| {
             menu_closed(&composer, cx);
+            composer.update(cx, |_, cx| cx.emit(ComposerEvent::Refocus));
         })
         .detach();
     }

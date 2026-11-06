@@ -459,7 +459,7 @@ impl CreateFrom {
         let rows = Rc::clone(&self.rows);
         let count = rows.len();
         if count == 0 {
-            return status(self.status(), cx);
+            return status(self.status(cx), cx);
         }
         let height = (ROW * f32::from(u16::try_from(count).unwrap_or(u16::MAX))).min(LIST_MAX);
         let selected = self.selected;
@@ -476,11 +476,17 @@ impl CreateFrom {
     }
 
     /// Why the list is empty: still loading, a failure, or nothing.
-    fn status(&self) -> String {
+    fn status(&self, cx: &App) -> String {
         let waiting = match self.tab {
             Tab::PullRequests => waiting(&self.pulls),
             Tab::Branches => waiting(&self.branches),
-            Tab::Issues => None,
+            // The Backlog answers through its own feed; until it has, the
+            // list is loading, not empty.
+            Tab::Issues => {
+                let app = self.app.read(cx);
+                (app.client().is_some() && !app.trackers.backlog.loaded)
+                    .then(|| words::LOADING.to_owned())
+            }
         };
         waiting.unwrap_or_else(|| words::nothing(self.tab, !self.text.is_empty()).to_owned())
     }
@@ -576,10 +582,14 @@ fn row(
         .when(!selected, |row| {
             row.hover(|row| row.bg(cx.theme().list_hover))
         })
-        .on_click(move |_, _, cx| {
+        .on_click(move |event, window, cx| {
             let _gone = pick.update(cx, |this, cx| {
                 this.selected = at;
                 cx.notify();
+                // A double click does what Enter does on the row.
+                if event.click_count() >= 2 {
+                    this.act(at, false, window, cx);
+                }
             });
         })
         .child(line.glyph.clone().size(px(16.)).text_color(muted))

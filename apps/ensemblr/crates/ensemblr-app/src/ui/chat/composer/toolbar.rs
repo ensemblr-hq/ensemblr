@@ -46,7 +46,8 @@ impl ComposerView {
         let _ = window;
         let state = self.state.read(cx);
         let empty = self.input.read(cx).value().trim().is_empty() && state.tray().is_empty();
-        let can_send = !empty && !state.is_sending() && !state.any_storing();
+        let locked = state.plan_waits(cx);
+        let can_send = !empty && !locked && !state.is_sending() && !state.any_storing();
         let disposition = self
             .facts
             .disposition
@@ -130,11 +131,15 @@ impl ComposerView {
                             .icon(IconName::ArrowUp)
                             .label(words::SEND)
                             // The keys live here, not in the toolbar's own line.
-                            .tip(format!(
-                                "{} · {}",
-                                words::send_does(disposition),
-                                words::send_hint(self.facts.send_with)
-                            ))
+                            .tip(if locked {
+                                crate::strings::agent::modes::LOCKED.to_owned()
+                            } else {
+                                format!(
+                                    "{} · {}",
+                                    words::send_does(disposition),
+                                    words::send_hint(self.facts.send_with)
+                                )
+                            })
                             .loading(state.is_sending())
                             .disabled(!can_send)
                             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
