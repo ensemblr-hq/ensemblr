@@ -20,11 +20,10 @@ use super::Sidebar;
 use crate::command::settings::{OpenGithubProject, QuickStartProject};
 use crate::command::{CommandId, JumpToNeedsYou, OpenProject, ShowBoard, ShowHistory, find};
 use crate::model::View;
-use crate::model::status::Tone;
 use crate::state::app::AppState;
 use crate::strings::commands::chord;
 use crate::strings::sidebar as words;
-use crate::ui::status_mark::{color, status_mark};
+use crate::ui::status_mark::status_mark;
 
 /// A nav row's height (Concierge's `ROW_HEIGHT`).
 pub(crate) const NAV_HEIGHT: f32 = ensemblr_ui::space::rows::DENSE;
@@ -168,7 +167,7 @@ fn needs_you(count: u32, cx: &App) -> AnyElement {
             div()
                 .flex_none()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color(Tone::Needs, cx))
+                .text_color(ensemblr_ui::theme::hues(cx).attention_text)
                 .child(count.to_string()),
         )
         .when_some(chord_of(CommandId::JumpToNeedsYou), |row, keys| {

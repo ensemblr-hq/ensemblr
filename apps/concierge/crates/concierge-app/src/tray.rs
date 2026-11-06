@@ -43,17 +43,13 @@ const MENU: [Option<(&str, TrayEvent)>; 6] = [
     Some(("Quit", TrayEvent::Quit)),
 ];
 
-/// The mark's colour while a Task waits for the user: the brand's orange,
-/// which reads on light and dark panels alike.
-const ATTENTION_RGB: [u8; 3] = [0xe8, 0x8c, 0x3b];
-
 /// What the icon is: the panel knows it as `concierge`.
 fn spec() -> TraySpec {
     TraySpec {
         id: "concierge",
         title: "Concierge".to_owned(),
         glyph: mark::cut_out,
-        attention_rgb: ATTENTION_RGB,
+        attention_rgb: ensemblr_ui::theme::ATTENTION_TRAY_RGB,
     }
 }
 

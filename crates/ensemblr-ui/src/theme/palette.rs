@@ -1,7 +1,8 @@
 //! The colour-blind palettes (the design language, §2.5). Each swaps only
-//! the hues of needs you, failed, finished, diff add and diff remove;
-//! neutrals, shapes, blur and layout stay, and blue means needs you in
-//! every one.
+//! the hues of attention, Ensemblr's accent, failed, finished, diff add
+//! and diff remove; neutrals, shapes, blur and layout stay. Attention is
+//! yellow, the colour of "needs you", in both apps (ADR 0138); the
+//! red-green palette moves it to magenta, away from its orange failed.
 
 use gpui::{Hsla, rgb};
 use serde_json::{Map, Value};
@@ -23,8 +24,14 @@ pub enum Palette {
 /// palette gives one of its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hues {
-    /// Needs you: the diamond, its count and its border.
+    /// The accent's blue in Ensemblr (ADR 0136), Concierge's amber in
+    /// Concierge: never a state mark's colour.
     pub needs: Hsla,
+    /// Attention: needs you's bell, its edge and tint (ADR 0138). 3:1 on
+    /// every surface, as a graphic.
+    pub attention: Hsla,
+    /// Attention, as text such as the Needs you count: 4.5:1.
+    pub attention_text: Hsla,
     /// Failed: the triangle.
     pub failed: Hsla,
     /// Failed, as text.
@@ -43,6 +50,8 @@ pub struct Hues {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Hex {
     pub(super) needs: u32,
+    pub(super) attention: u32,
+    pub(super) attention_text: u32,
     pub(super) failed: u32,
     pub(super) failed_text: u32,
     pub(super) finished: u32,
@@ -60,6 +69,8 @@ impl Palette {
         match (self, dark) {
             (Self::Default, false) => Hex {
                 needs: 0x0021_60d0,
+                attention: 0x008a_6a00,
+                attention_text: 0x006b_5200,
                 failed: 0x00c4_242a,
                 failed_text: 0x00b3_202a,
                 finished: 0x002b_7a3a,
@@ -69,6 +80,8 @@ impl Palette {
             },
             (Self::Default, true) => Hex {
                 needs: 0x005c_9cf5,
+                attention: 0x00f2_c230,
+                attention_text: 0x00f2_c230,
                 failed: 0x00f0_646c,
                 failed_text: 0x00ff_7a83,
                 finished: 0x0052_bd72,
@@ -78,6 +91,8 @@ impl Palette {
             },
             (Self::ProtanDeutan, false) => Hex {
                 needs: 0x002b_64c3,
+                attention: 0x00a0_3c8c,
+                attention_text: 0x008c_3079,
                 failed: 0x009a_5503,
                 failed_text: 0x009a_5503,
                 finished: 0x001b_575a,
@@ -89,6 +104,8 @@ impl Palette {
             // mark and its count, so it takes the lighter, which reads as text.
             (Self::ProtanDeutan, true) => Hex {
                 needs: 0x005f_9df2,
+                attention: 0x00f0_93dc,
+                attention_text: 0x00f0_93dc,
                 failed: 0x00e3_9849,
                 failed_text: 0x00e3_9849,
                 finished: 0x0070_c0c9,
@@ -98,6 +115,8 @@ impl Palette {
             },
             (Self::Tritan, false) => Hex {
                 needs: 0x001d_4a93,
+                attention: 0x008a_6a00,
+                attention_text: 0x006b_5200,
                 failed: 0x00b5_2f1f,
                 failed_text: 0x00b5_2f1f,
                 finished: 0x0075_3b07,
@@ -107,6 +126,8 @@ impl Palette {
             },
             (Self::Tritan, true) => Hex {
                 needs: 0x004e_bdf7,
+                attention: 0x00f2_c230,
+                attention_text: 0x00f2_c230,
                 failed: 0x00f0_5560,
                 failed_text: 0x00ff_7a83,
                 finished: 0x00dd_ae6c,
@@ -123,6 +144,8 @@ impl Palette {
         let color = |hex: u32| -> Hsla { rgb(hex).into() };
         Hues {
             needs: color(hex.needs),
+            attention: color(hex.attention),
+            attention_text: color(hex.attention_text),
             failed: color(hex.failed),
             failed_text: color(hex.failed_text),
             finished: color(hex.finished),
@@ -311,6 +334,7 @@ mod tests {
                 let hex = palette.hex(dark);
                 for mark in [
                     hex.needs,
+                    hex.attention,
                     hex.failed,
                     hex.finished,
                     hex.diff_add,
@@ -321,6 +345,90 @@ mod tests {
                         assert!(
                             ratio >= 3.,
                             "{palette:?} {dark}: #{mark:06x} on #{surface:06x} is {ratio:.2}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// What a viewer with `deficiency` sees of `hex`, as CIELAB: Machado,
+    /// Oliveira and Fernandes' 2009 full-severity matrices on linear sRGB;
+    /// `None` is normal vision.
+    fn seen(hex: u32, deficiency: Option<[[f64; 3]; 3]>) -> [f64; 3] {
+        let linear = |shift: u32| {
+            let channel = f64::from((hex >> shift) & 0xff) / 255.;
+            if channel <= 0.040_45 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let rgb = [linear(16), linear(8), linear(0)];
+        let [r, g, b] = deficiency.map_or(rgb, |matrix| {
+            matrix.map(|row| (row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]).clamp(0., 1.))
+        });
+        let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.950_47;
+        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.088_83;
+        let f = |t: f64| {
+            if t > 0.008_856 {
+                t.cbrt()
+            } else {
+                7.787 * t + 16. / 116.
+            }
+        };
+        [
+            116. * f(y) - 16.,
+            500. * (f(x) - f(y)),
+            200. * (f(y) - f(z)),
+        ]
+    }
+
+    /// How far apart `one` and `other` look to a viewer with `deficiency`
+    /// (CIE76 ΔE).
+    fn apart(one: u32, other: u32, deficiency: Option<[[f64; 3]; 3]>) -> f64 {
+        let (one, other) = (seen(one, deficiency), seen(other, deficiency));
+        (0..3)
+            .map(|at| (one[at] - other[at]).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    }
+
+    /// Attention stays well apart from failed and from the working mark's
+    /// ink for the viewers each palette is for (ADR 0138).
+    #[test]
+    fn attention_stays_apart_from_failed_and_ink_for_its_viewers() {
+        const PROTAN: [[f64; 3]; 3] = [
+            [0.152_286, 1.052_583, -0.204_868],
+            [0.114_503, 0.786_281, 0.099_216],
+            [-0.003_882, -0.048_116, 1.051_998],
+        ];
+        const DEUTAN: [[f64; 3]; 3] = [
+            [0.367_322, 0.860_646, -0.227_968],
+            [0.280_085, 0.672_501, 0.047_413],
+            [-0.011_820, 0.042_940, 0.968_881],
+        ];
+        const TRITAN: [[f64; 3]; 3] = [
+            [1.255_528, -0.076_749, -0.178_779],
+            [-0.078_411, 0.930_809, 0.147_602],
+            [0.004_733, 0.691_367, 0.303_900],
+        ];
+        const FLOOR: f64 = 20.;
+        for dark in [false, true] {
+            let ink = hex_of(&ensemblr_colors(dark), "foreground");
+            for (palette, viewers) in [
+                (Palette::Default, vec![None]),
+                (Palette::ProtanDeutan, vec![Some(PROTAN), Some(DEUTAN)]),
+                (Palette::Tritan, vec![Some(TRITAN)]),
+            ] {
+                let hex = palette.hex(dark);
+                for viewer in viewers {
+                    for (what, other) in [("failed", hex.failed), ("ink", ink)] {
+                        let distance = apart(hex.attention, other, viewer);
+                        assert!(
+                            distance >= FLOOR,
+                            "{palette:?} {dark}: attention and {what} are {distance:.1} apart"
                         );
                     }
                 }

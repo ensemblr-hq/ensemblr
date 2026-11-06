@@ -1,6 +1,5 @@
 //! What the Task's header and footer hold besides its title: the status mark and the Machine at work.
 
-use crate::ui::parts::brand_text;
 use concierge_client::TaskStatus;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
@@ -25,18 +24,14 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
             .child(div().text_small().text_color(color).child(text))
             .into_any_element()
     };
+    let attention = ensemblr_ui::theme::hues(cx).attention_text;
     Some(match status {
         TaskStatus::Idle => return None,
         TaskStatus::Working => working_mark(cx),
-        TaskStatus::AwaitingApproval => {
-            said(Shape::NeedsYou, Tone::Needs, "Needs you", brand_text(cx))
+        TaskStatus::AwaitingApproval => said(Shape::NeedsYou, Tone::Needs, "Needs you", attention),
+        TaskStatus::AwaitingAnswer => {
+            said(Shape::NeedsYou, Tone::Needs, "Needs your answer", attention)
         }
-        TaskStatus::AwaitingAnswer => said(
-            Shape::NeedsYou,
-            Tone::Needs,
-            "Needs your answer",
-            brand_text(cx),
-        ),
         TaskStatus::Failed { .. } => said(Shape::Failed, Tone::Failed, "Failed", cx.theme().danger),
         TaskStatus::Elsewhere { machine, by } => elsewhere_mark(machine, by.as_deref(), cx),
     })

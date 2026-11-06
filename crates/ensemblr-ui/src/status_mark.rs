@@ -105,15 +105,15 @@ impl Shape {
     }
 }
 
-/// Which colour a mark takes: muted ink for most, the accent only where
-/// the user should act, the palette's red only for failures.
+/// Which colour a mark takes: muted ink for most, attention yellow only
+/// where the user should act, the palette's red only for failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     /// The muted grey.
     Idle,
     /// The text's own colour.
     Ink,
-    /// The app's accent: the user should act.
+    /// Attention yellow, in both apps: the user should act (ADR 0138).
     Needs,
     /// The palette's red: failed.
     Failed,
@@ -128,7 +128,8 @@ fn hex(hex: u32) -> Hsla {
 }
 
 /// A tone's colour in the theme's mode, in the colour-blind palette the
-/// user picked; "needs you" is the app's accent (ADR 0129).
+/// user picked; "needs you" is attention yellow, never the accent
+/// (ADR 0138).
 #[must_use]
 pub fn tone_color(tone: Tone, cx: &App) -> Hsla {
     let dark = cx.theme().is_dark();
@@ -137,7 +138,7 @@ pub fn tone_color(tone: Tone, cx: &App) -> Hsla {
         (Tone::Ink, _) => cx.theme().foreground,
         (Tone::Idle, false) => hex(0x006e_6a63),
         (Tone::Idle, true) => hex(0x008f_8b84),
-        (Tone::Needs, _) => hues.needs,
+        (Tone::Needs, _) => hues.attention,
         (Tone::Failed, _) => hues.failed,
         (Tone::Finished, _) => hues.finished,
     }
