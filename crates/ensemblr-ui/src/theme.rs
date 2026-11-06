@@ -4,7 +4,7 @@
 //!
 //! Both looks share the warm greys and every component, and differ in their
 //! one accent (ADR 0129): Concierge's is the amber of its mark, Ensemblr's
-//! a blue (ADR 0133). An agent that needs the user is told apart by the
+//! a blue (ADR 0134). An agent that needs the user is told apart by the
 //! diamond's shape first. The chrome (title bar and sidebar) is
 //! translucent, so the compositor's blur shows through it where there is
 //! one; what the user reads sits on an opaque panel. Where nothing blurs,
