@@ -23,6 +23,8 @@ use gpui_component::{
     v_flex,
 };
 
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+
 use crate::model::agent::files::undo;
 use crate::state::agent::files::{Load, Picker, Restore};
 use crate::state::app::AppState;
@@ -165,6 +167,8 @@ impl Render for Picker {
                 note(words::PICKER_EMPTY, cx).into_any_element()
             }
             Load::Ready(rows) => well(rows.len(), PICKER_ROWS, PICKER_ROW, cx)
+                // Tab reaches the rows, ↑ ↓ step through them, ↵ opens one.
+                .arrow_keys()
                 .child(
                     uniform_list("checkpoints", rows.len(), cx.processor(Self::rows)).size_full(),
                 )
@@ -270,6 +274,7 @@ fn picker_row(
                 cx,
             );
         })
+        .reachable()
         .into_any_element()
 }
 

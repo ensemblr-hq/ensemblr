@@ -87,7 +87,8 @@ fn close_tab_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
     window.defer(cx, move |window, cx| {
-        let question = crate::ui::chat::tabs::close_question(crate::model::chat::tabs::CloseLoss::Turn);
+        let question =
+            crate::ui::chat::tabs::close_question(crate::model::chat::tabs::CloseLoss::Turn);
         ensemblr_ui::dialog::confirm(question, |_| {}, window, cx);
     });
     main.into()

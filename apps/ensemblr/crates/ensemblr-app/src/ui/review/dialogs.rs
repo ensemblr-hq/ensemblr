@@ -13,7 +13,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::notification::Notification;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _, h_flex,
@@ -57,9 +57,15 @@ pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut A
     window.open_dialog(cx, move |dialog, window, cx| {
         // Read each draw: the number arrives with the summary.
         let number = view.read(cx).number();
+        let confirming = view.clone();
         dialog
             .width(dialog_kit::width(Size::Medium, window))
             .title(number.map_or_else(|| words::MERGE.to_owned(), words::merge_title))
+            // Enter takes the dialog's next step, as its button does.
+            .on_ok(move |_, window, cx| {
+                confirming.update(cx, |dialog, cx| dialog.confirm(window, cx));
+                false
+            })
             .child(view.clone())
     });
 }
@@ -414,9 +420,15 @@ pub(crate) fn discard(
     let title = words::discard_title(file);
     let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
     window.open_dialog(cx, move |dialog, window, _| {
+        let confirming = view.clone();
         dialog
             .width(dialog_kit::width(Size::Small, window))
             .title(title.clone())
+            // Enter discards, as the dialog's button does once it can.
+            .on_ok(move |_, window, cx| {
+                confirming.update(cx, |dialog, cx| dialog.confirm(window, cx));
+                false
+            })
             .child(view.clone())
     });
 }
@@ -470,6 +482,10 @@ impl DiscardDialog {
     /// Discards, against the counts shown; when the files changed since,
     /// the new counts show and the user confirms again.
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // One discard at a time: a second Enter or click waits for it.
+        if self.busy {
+            return;
+        }
         let Some(Ok(preview)) = &self.preview else {
             return;
         };
@@ -565,6 +581,17 @@ pub(crate) fn reply(
             .submit_on_enter(false)
     });
     input.update(cx, |input, cx| input.focus(window, cx));
+    // ⌘↵ sends from the field; Enter alone starts a new line.
+    {
+        let (review, field) = (review.clone(), input.clone());
+        window
+            .subscribe(&input, cx, move |_, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
+                    send_reply(&review, comment, &field, window, cx);
+                }
+            })
+            .detach();
+    }
     window.open_dialog(cx, move |dialog, window, _| {
         let (review, input) = (review.clone(), input.clone());
         dialog
@@ -588,30 +615,34 @@ pub(crate) fn reply(
                             .primary()
                             .label(surface::REPLY)
                             .on_click(move |_, window, cx| {
-                                let body = input.read(cx).value().trim().to_owned();
-                                if body.is_empty() {
-                                    return;
-                                }
-                                let handle = window.window_handle();
-                                let sent =
-                                    review.update(cx, |review, cx| review.reply(comment, body, cx));
-                                window.close_dialog(cx);
-                                cx.spawn(async move |cx| {
-                                    if let Err(error) = sent.await {
-                                        cx.update(|cx| {
-                                            toast(
-                                                handle,
-                                                Notification::error(failures::of(&error)),
-                                                cx,
-                                            );
-                                        });
-                                    }
-                                })
-                                .detach();
+                                send_reply(&review, comment, &input, window, cx);
                             }),
                     ),
             )
     });
+}
+
+/// Sends the Reply dialog's text, when it has any, and closes it.
+fn send_reply(
+    review: &Entity<ReviewState>,
+    comment: CommentId,
+    input: &Entity<TextareaState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let body = input.read(cx).value().trim().to_owned();
+    if body.is_empty() {
+        return;
+    }
+    let handle = window.window_handle();
+    let sent = review.update(cx, |review, cx| review.reply(comment, body, cx));
+    window.close_dialog(cx);
+    cx.spawn(async move |cx| {
+        if let Err(error) = sent.await {
+            cx.update(|cx| toast(handle, Notification::error(failures::of(&error)), cx));
+        }
+    })
+    .detach();
 }
 
 /// Asks before deleting `comment` with its replies.

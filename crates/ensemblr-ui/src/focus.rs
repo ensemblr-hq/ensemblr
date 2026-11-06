@@ -74,6 +74,28 @@ pub trait TabStops: InteractiveElement + Sized {
 
 impl<T: InteractiveElement> TabStops for T {}
 
+/// A list of [`Reachable`] rows: ↑ and ↓ move the keyboard to the row
+/// before or after, as Shift+Tab and Tab do, and Enter clicks it.
+pub trait ArrowKeys: InteractiveElement + Sized {
+    /// ↑ and ↓ move between the rows inside.
+    #[must_use]
+    fn arrow_keys(self) -> Self {
+        self.on_key_down(|event, window, cx| {
+            if event.keystroke.modifiers.modified() {
+                return;
+            }
+            match event.keystroke.key.as_str() {
+                "up" => window.focus_prev(cx),
+                "down" => window.focus_next(cx),
+                _ => return,
+            }
+            cx.stop_propagation();
+        })
+    }
+}
+
+impl<T: InteractiveElement> ArrowKeys for T {}
+
 /// A clickable row or tile that the keyboard reaches too: a tab stop, clicked
 /// by Enter or Space, ringed while the keyboard is on it, a button to a
 /// screen reader. A press of the
@@ -216,5 +238,42 @@ mod tests {
     #[gpui::test]
     fn a_reachable_rows_menu_opens(cx: &mut TestAppContext) {
         right_click(true, cx);
+    }
+
+    /// Two reachable rows in a list that takes the arrows.
+    struct List;
+
+    impl Render for List {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            use super::ArrowKeys as _;
+            use gpui::StatefulInteractiveElement as _;
+            div().size_full().arrow_keys().children((0..2).map(|at| {
+                div()
+                    .id(("row", at))
+                    .size(px(40.))
+                    .on_click(|_, _, _| {})
+                    .reachable()
+            }))
+        }
+    }
+
+    #[gpui::test]
+    fn down_and_up_move_the_keyboard_between_rows(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let list = cx.new(|_| List);
+            gpui::base::Root::new(list, window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        let first = cx.update(|window, cx| window.focused(cx));
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        let second = cx.update(|window, cx| window.focused(cx));
+        assert_ne!(first, second, "down moved on");
+        cx.simulate_keystrokes("up");
+        cx.run_until_parked();
+        assert_eq!(cx.update(|window, cx| window.focused(cx)), first);
     }
 }
