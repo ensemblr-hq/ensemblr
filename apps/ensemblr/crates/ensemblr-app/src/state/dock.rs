@@ -137,6 +137,11 @@ impl DockState {
         start: StartTerminal,
         cx: &mut Context<'_, Self>,
     ) {
+        if matches!(start, StartTerminal::Shell) {
+            // This Shell is the default tab's: the dock opening on it
+            // mustn't start another (`sync`).
+            self.starting = Some(workspace);
+        }
         let Some(window) = self.window else {
             return;
         };

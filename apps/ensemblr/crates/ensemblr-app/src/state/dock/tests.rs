@@ -105,3 +105,18 @@ fn the_kept_tab_picks_the_terminal_on_screen(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(shown(&state, cx).is_none());
 }
+
+#[gpui::test]
+fn the_default_terminal_tab_clicked_starts_one_shell(cx: &mut TestAppContext) {
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let state = cx.new(|cx| DockState::new(app.clone(), layout.clone(), None, cx));
+    state.update(cx, |state, cx| {
+        state.show_offline(facts(workspace_id(1), Vec::new()), Vec::new(), cx);
+        state.open(workspace_id(1), ensemblr_client::StartTerminal::Shell, cx);
+    });
+    // The click's Shell is the default tab's, so the dock opening on that
+    // tab, still with no Shell behind it, doesn't start a second.
+    let starting = state.read_with(cx, |state, _| state.starting);
+    assert_eq!(starting, Some(workspace_id(1)));
+}
