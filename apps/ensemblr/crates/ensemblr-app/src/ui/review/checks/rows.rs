@@ -1,6 +1,6 @@
 //! The Checks tab's rows, one function a kind.
 
-use ensemblr_client::{ChecksView, GitStatusView, ReviewView};
+use ensemblr_client::{ChecksView, ReviewView};
 use ensemblr_core::activity::Mark;
 use ensemblr_core::review::anchor::Placement;
 use ensemblr_core::review::pr::PrState;
@@ -24,6 +24,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
+use self::branch::{branch, local_work};
 use super::ChecksTab;
 use crate::command::review::ReviewCommand;
 use crate::model::review::checks::{ChecksRow, Fold, Next, Section, next, tally};
@@ -31,6 +32,8 @@ use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::review::{self as review_words, checks as words};
 use crate::ui::review::{commands, parts};
 use crate::ui::status_mark::status_mark;
+
+mod branch;
 
 /// The fields rows draw.
 pub(super) struct Inputs<'a> {
@@ -82,7 +85,7 @@ pub(super) fn row(
 /// A button that runs `command`.
 /// It waits while a request to the daemon is on its way, so a double click
 /// sends once. Which actions show at all is the Checks view's own call.
-fn button(
+pub(super) fn button(
     id: &'static str,
     label: &'static str,
     command: ReviewCommand,
@@ -129,34 +132,6 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
         .child(words::fold(fold))
         .on_click(move |_, _, cx| toggle.update(cx, |tab, cx| tab.toggle_fold(fold, cx)))
         .into_any_element()
-}
-
-/// Local work a merge of the open pull request won't carry, said beside the
-/// merge controls with the way to bring it in.
-fn local_work(review: &Entity<ReviewState>, checks: &ChecksView, cx: &App) -> Option<AnyElement> {
-    checks.pr.as_ref()?;
-    let said = words::excluded(checks.git.uncommitted, checks.git.unpushed)?;
-    Some(
-        h_flex()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .bg(cx.theme().muted)
-            .text_body()
-            .child(div().flex_1().min_w_0().child(said))
-            .child(
-                button(
-                    "pull-commit-push",
-                    words::COMMIT_PUSH,
-                    ReviewCommand::CommitAndPush,
-                    review,
-                    cx,
-                )
-                .outline(),
-            )
-            .into_any_element(),
-    )
 }
 
 /// The pull request and its next action, or why there is none.
@@ -257,6 +232,7 @@ fn pr_head(
                         .min_w_0()
                         .text_heading()
                         .line_clamp(2)
+                        .text_ellipsis()
                         .child(pr.title.clone()),
                 )
                 .when(editable, |row| {
@@ -658,6 +634,7 @@ fn note_row(
             div()
                 // Two lines of the comment, enough to judge it from here.
                 .line_clamp(2)
+.text_ellipsis()
                 .text_body()
                 .when(note.resolved, |body| body.line_through().text_color(muted))
                 .child(first),
@@ -733,82 +710,6 @@ fn todo(review: &Entity<ReviewState>, view: &ReviewView, index: usize, cx: &App)
                 }),
         ))
         .into_any_element()
-}
-
-/// The branch against its upstream and base, with Push and Commit and
-/// push.
-fn branch(
-    review: &Entity<ReviewState>,
-    checks: Option<&ChecksView>,
-    _: &mut Window,
-    cx: &App,
-) -> AnyElement {
-    let git = checks.map(|checks| checks.git.clone()).unwrap_or_default();
-    let base = checks
-        .and_then(|checks| checks.pr.as_ref())
-        .map(|pr| pr.pr.base.as_str().to_owned())
-        .or_else(|| {
-            let state = review.read(cx);
-            let workspace = state.shown().workspace?;
-            let summary = state.app().read(cx).store().workspace(workspace)?;
-            summary.base.as_ref().map(|base| base.as_str().to_owned())
-        });
-    v_flex()
-        .px_3()
-        .pb_2()
-        .gap_1()
-        .text_body()
-        .children(facts(&git, base.as_deref(), cx))
-        .child(
-            h_flex()
-                .pt_1()
-                .gap_2()
-                .child(
-                    button(
-                        "branch-push",
-                        words::PUSH,
-                        ReviewCommand::PushBranch,
-                        review,
-                        cx,
-                    )
-                    .outline(),
-                )
-                .child(
-                    button(
-                        "branch-commit",
-                        words::COMMIT_PUSH,
-                        ReviewCommand::CommitAndPush,
-                        review,
-                        cx,
-                    )
-                    .ghost(),
-                ),
-        )
-        .into_any_element()
-}
-
-/// The branch's facts, a line each.
-fn facts(git: &GitStatusView, base: Option<&str>, cx: &App) -> Vec<AnyElement> {
-    let line = |text: String| {
-        h_flex()
-            .gap_2()
-            .child(
-                div()
-                    .size(px(4.))
-                    .rounded_full()
-                    .bg(cx.theme().muted_foreground),
-            )
-            .child(div().font_features(parts::tnum()).child(text))
-            .into_any_element()
-    };
-    let mut lines = vec![
-        line(words::uncommitted(git.uncommitted)),
-        line(words::unpushed(git.unpushed, git.upstream.as_deref())),
-    ];
-    if let Some(base) = base {
-        lines.push(line(words::against(base, git.ahead, git.behind)));
-    }
-    lines
 }
 
 /// One conflicted file: a click opens ours against theirs.

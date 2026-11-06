@@ -121,6 +121,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
                 .flex_none()
                 .min_w_0()
                 .line_clamp(2)
+.text_ellipsis()
                 .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(face.issue.title.clone()),

@@ -62,8 +62,10 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
     })
 }
 
-/// A card's surface: the name on up to two lines, then two one-line rows,
-/// inside a fixed frame so the list keeps one pitch.
+/// A card's surface: the name on up to two lines, then the agent's last
+/// line, inside a fixed frame so the list keeps one pitch. The name starts
+/// at the same inset on every card and the Project's line sits at the
+/// foot, so names and feet line up across the columns.
 fn surface(face: Face, cx: &App) -> gpui::Div {
     let needs = matches!(face.mark, Mark::NeedsYou { .. });
     let weight = match status::weight(face.unread) {
@@ -72,9 +74,9 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
     };
     v_flex()
         .h(px(CARD_HEIGHT))
-        .justify_center()
         .gap(px(4.))
         .px_3()
+        .py_2()
         .rounded_lg()
         .border_1()
         // Needs you: the attention card's edge and a faint tint of the
@@ -92,8 +94,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
             cx.theme().background
         })
         .text_color(cx.theme().foreground)
-        // The name takes one line or two; the card's lines stay together,
-        // centred, rather than leaving a gap under a short name.
+        // The name takes one line or two, from the top.
         .child(
             h_flex()
                 .flex_none()
@@ -106,6 +107,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                         .flex_1()
                         .min_w_0()
                         .line_clamp(2)
+.text_ellipsis()
                         .text_body()
                         .font_weight(weight)
                         .child(face.name.clone()),
@@ -118,11 +120,13 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 .pl(px(NAME_INDENT))
                 .whitespace_normal()
                 .line_clamp(2)
+.text_ellipsis()
         } else {
             face.second.pl(px(NAME_INDENT))
         })
         .child(
             h_flex()
+                .mt_auto()
                 .pl(px(NAME_INDENT))
                 .gap_2()
                 .justify_between()

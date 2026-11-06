@@ -750,7 +750,13 @@ fn quote_block(place: &SharedString, body: &SharedString, cx: &App) -> gpui::Div
                 .text_color(cx.theme().muted_foreground)
                 .child(place.clone()),
         )
-        .child(div().text_body().line_clamp(4).child(body.clone()))
+        .child(
+            div()
+                .text_body()
+                .line_clamp(4)
+                .text_ellipsis()
+                .child(body.clone()),
+        )
 }
 
 /// Sends the Reply dialog's text, when it has any, and closes it.

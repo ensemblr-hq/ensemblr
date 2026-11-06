@@ -29,10 +29,10 @@ pub(crate) const GAP: f32 = 12.;
 pub(crate) const PADDING: f32 = 16.;
 
 /// A card's height.
-pub(crate) const CARD_HEIGHT: f32 = 120.;
+pub(crate) const CARD_HEIGHT: f32 = 128.;
 
 /// From one card's top to the next's: the card and the gap under it.
-pub(crate) const PITCH: f32 = 128.;
+pub(crate) const PITCH: f32 = 136.;
 
 /// What a card shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

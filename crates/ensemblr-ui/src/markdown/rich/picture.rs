@@ -393,6 +393,7 @@ fn link_card(
                         .text_body()
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .line_clamp(2)
+                        .text_ellipsis()
                         .child(title),
                 )
                 .child(
