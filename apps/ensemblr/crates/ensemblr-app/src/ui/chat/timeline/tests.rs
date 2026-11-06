@@ -217,7 +217,8 @@ fn the_wheel_comes_back_to_the_same_end_as_jump_to_latest(cx: &mut TestAppContex
     let shown = timeline(cx);
     feed(&shown, view(entries(1..=50), Vec::new(), false), cx);
     let mut cx = open(&shown, cx);
-    let following = |cx: &VisualTestContext| shown.read_with(cx, |timeline, _| timeline.following());
+    let following =
+        |cx: &VisualTestContext| shown.read_with(cx, |timeline, _| timeline.following());
 
     // Back down in small trackpad steps, well past the end, and in one
     // long flick.

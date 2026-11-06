@@ -115,9 +115,7 @@ fn one_long_flick_comes_to_the_end_jump_to_latest_reaches(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn at_the_end_new_rows_keep_the_history_there_and_scrolled_up_they_dont(
-    cx: &mut TestAppContext,
-) {
+fn at_the_end_new_rows_keep_the_history_there_and_scrolled_up_they_dont(cx: &mut TestAppContext) {
     let (view, model, cx, _kept) = working(cx);
     wheel(1200., cx);
     wheel(-5000., cx);

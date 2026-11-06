@@ -90,9 +90,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn hidden_bars_fade_a_second_after_and_stay_so_through_a_theme_change(
-        cx: &mut TestAppContext,
-    ) {
+    fn hidden_bars_fade_a_second_after_and_stay_so_through_a_theme_change(cx: &mut TestAppContext) {
         cx.update(|cx| {
             crate::theme::init(cx);
             auto_hide(true, cx);
