@@ -19,6 +19,7 @@ mod standing;
 mod tabs;
 mod trigger;
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -521,11 +522,11 @@ fn field_error(text: impl Into<SharedString>, color: Hsla) -> AnyElement {
 /// A button that puts `text` on the clipboard and shows a check mark for a
 /// moment once it has.
 fn copy_button(id: &'static str, what: &'static str, text: String) -> impl IntoElement {
-    div().debug_selector(move || id.to_owned()).child(
-        Clipboard::new(id)
-            .value(text)
-            .tooltip(format!("Copy the {what}")),
-    )
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .child(Clipboard::new(id).value(text))
+        .tip(format!("Copy the {what}"))
 }
 
 #[cfg(test)]

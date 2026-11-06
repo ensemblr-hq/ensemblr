@@ -3,6 +3,7 @@
 //! the user's default app, as an Output does. The daemon lists each copy by
 //! its absolute path, so it opens as it is.
 
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use std::path::{Path, PathBuf};
 
 use concierge_client::ProjectInfo;
@@ -14,7 +15,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName};
 
 use crate::desktop::Action;
@@ -50,7 +50,7 @@ pub(crate) fn conflict_badge(
                     .ghost()
                     .dense()
                     .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
-                    .tooltip(MESSAGE)
+                    .tip(MESSAGE)
                     .dropdown_menu(move |menu, _, _| copies_menu(menu, &copies, &app)),
             )
             .into_any_element(),
@@ -87,10 +87,7 @@ fn copies_menu(menu: PopupMenu, copies: &[PathBuf], app: &Entity<AppState>) -> P
                         .id(("conflict-copy", index))
                         .reachable()
                         .debug_selector(move || format!("conflict-copy-{index}"))
-                        .tooltip({
-                            let full_path = full_path.clone();
-                            move |window, cx| Tooltip::new(full_path.clone()).build(window, cx)
-                        })
+                        .tip(Tip::code(full_path.clone()))
                         .child(name.clone())
                 })
                 .icon(IconName::File)

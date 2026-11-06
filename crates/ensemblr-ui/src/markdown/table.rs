@@ -20,6 +20,7 @@
 mod measure;
 mod parse;
 
+use crate::tooltip::Tipped as _;
 use gpui::{
     AnyElement, App, Div, Entity, HitboxBehavior, MouseButton, MouseMoveEvent, Point,
     prelude::FluentBuilder as _,
@@ -426,7 +427,7 @@ fn copy_table(
                 } else {
                     IconName::Copy
                 })
-                .tooltip(if copied { "Copied" } else { "Copy table" })
+                .tip(if copied { "Copied" } else { "Copy table" })
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(markdown.clone()));
                     state.update(cx, |state, cx| {

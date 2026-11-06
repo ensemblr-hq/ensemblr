@@ -5,6 +5,7 @@ use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _, SharedString,
     Styled as _,
@@ -147,7 +148,7 @@ pub(super) fn run_script(
         .ghost()
         .small()
         .icon(IconName::Close)
-        .tooltip(words::remove(&script.name))
+        .tip(words::remove(&script.name))
         .disabled(off)
         .on_click(move |_, _, cx| {
             remover.update(cx, |this, cx| {

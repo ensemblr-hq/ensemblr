@@ -9,14 +9,14 @@ use concierge_client::TaskStatus;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled, div, px,
+    ParentElement as _, SharedString, Styled, div, px,
 };
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::{FOOTER_HEIGHT, MainWindow, PANEL_INSET, PANEL_RADIUS};
@@ -51,7 +51,7 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
                 div()
                     .id("elsewhere")
                     .flex_none()
-                    .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
+                    .tip(said.clone())
                     .child(drawn(Shape::Working, Tone::Idle))
                     .into_any_element(),
             )
@@ -70,7 +70,7 @@ fn worded(shape: Shape, tone: Tone, word: &'static str, cx: &App) -> AnyElement 
     div()
         .id(word)
         .flex_none()
-        .tooltip(move |window, cx| Tooltip::new(word).build(window, cx))
+        .tip(word)
         .child(marks::mark(shape, tone, cx))
         .into_any_element()
 }
@@ -110,7 +110,7 @@ pub(super) fn sidebar_footer(
                 .ghost()
                 .icon(IconName::Settings)
                 .when(settings_open, |button| button.bg(cx.theme().sidebar_accent))
-                .tooltip(format!(
+                .tip(format!(
                     "Settings ({})",
                     shortcuts::keys(Command::OpenSettings, cx)
                 ))
@@ -167,7 +167,7 @@ pub(super) fn notice_banner(
                     .dense()
                     .ghost()
                     .icon(IconName::Close)
-                    .tooltip("Dismiss")
+                    .tip("Dismiss")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.app.update(cx, AppState::dismiss_error);
                     })),

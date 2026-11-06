@@ -8,16 +8,19 @@
 //!   default and `https` only, with no stored cookies and no referrer, at
 //!   most 10 MB of an image type, into the Task's cache ([`remote`]).
 //! - *Load image* fetches one picture once, whatever the setting says.
+//! - A tool call that read a picture shows the image its result returned,
+//!   kept in the Task's cache, or else its file as a local one ([`reads`]).
 
 mod cache;
 mod cards;
 mod local;
+pub(crate) mod reads;
 mod remote;
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use concierge_core::{AccessLevel, TaskId};
@@ -111,6 +114,13 @@ pub(crate) async fn answer(
         } => Response::Media {
             media: resolve(registry, task, &reference, link).await?,
         },
+        MediaRequest::ReadImage { task, call, path } => {
+            let (places, base) = places(registry, task).await?;
+            let cache = registry.shared.layout.media_cache(task);
+            Response::Media {
+                media: reads::resolve(&cache, (&places, &base), &call, Path::new(&path)).await,
+            }
+        }
         MediaRequest::LoadOnce { task, url } => Response::Media {
             media: load_once(registry, task, &url).await?,
         },

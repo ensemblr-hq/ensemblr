@@ -5,6 +5,7 @@
 //! copies the data as tab-separated text. A spec that doesn't parse shows
 //! as the code block it is, with "Couldn't draw this chart." under it.
 
+use crate::tooltip::Tipped as _;
 use ensemblr_chart::{ChartError, ChartSpec, Mark as SpecMark, Marker, to_tsv};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -153,7 +154,7 @@ fn actions(
                             gpui::assets::IconName::Table
                         })
                         .label(if data { VIEW_CHART } else { VIEW_DATA })
-                        .tooltip(if data { VIEW_CHART_TIP } else { VIEW_DATA_TIP })
+                        .tip(if data { VIEW_CHART_TIP } else { VIEW_DATA_TIP })
                         .on_click(move |_, _, cx| {
                             toggle.update(cx, |state, cx| {
                                 state.data = !state.data;
@@ -174,7 +175,7 @@ fn actions(
                         } else {
                             IconName::Copy
                         })
-                        .tooltip(if copied { COPIED } else { COPY_DATA })
+                        .tip(if copied { COPIED } else { COPY_DATA })
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(tsv.clone()));
                             copying.update(cx, |state, cx| {

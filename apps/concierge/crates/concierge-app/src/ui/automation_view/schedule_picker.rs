@@ -3,6 +3,7 @@
 //! show stays in the cron field, which is under Advanced otherwise.
 
 use ensemblr_ui::parts::{Dense as _, SmallText as _};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, Context, Entity, IntoElement, ParentElement as _, Styled as _, div};
 use gpui_component::button::{Button, ButtonGroup};
@@ -111,7 +112,7 @@ fn time(
                 .label(format!("{:02}", schedule.hour))
                 .dropdown_caret(true)
                 .disabled(!editable)
-                .tooltip("Hour")
+                .tip("Hour")
                 .dropdown_menu(move |menu, _, _| {
                     (0..24).fold(menu.scrollable(true), |menu, hour| {
                         let model = hours.clone();
@@ -133,7 +134,7 @@ fn time(
                 .label(format!("{:02}", schedule.minute))
                 .dropdown_caret(true)
                 .disabled(!editable)
-                .tooltip("Minute")
+                .tip("Minute")
                 .dropdown_menu(move |menu, _, _| {
                     let mut offered = MINUTES.to_vec();
                     if !offered.contains(&schedule.minute) {

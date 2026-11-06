@@ -26,6 +26,7 @@ mod shortcuts;
 mod sidebar;
 mod sync;
 mod terminals;
+mod tooltips;
 mod tray;
 
 use std::path::Path;
@@ -134,6 +135,10 @@ impl Render for Shown {
 /// same; then how many files changed since the last run.
 /// `ENSEMBLR_SCENES=settings-,palette-` renders only the scenes whose
 /// names start with one of its comma-separated prefixes.
+/// A scene a pointer acts in: renders its files into the directory and
+/// answers each one's name and hash.
+type ActedScene = fn(&Path) -> Vec<(String, String)>;
+
 pub(crate) fn run() {
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
@@ -164,13 +169,18 @@ pub(crate) fn run() {
             }
         }
     }
-    if wanted(chat::code::NAME) {
-        for (file, hash) in chat::code::render(&dir) {
-            taken += 1;
-            if before.get(&file) != Some(&hash) {
-                changed += 1;
-            }
-        }
+    // The scenes a pointer acts in render apart from the table.
+    let acted: [(&str, ActedScene); 2] = [
+        (tooltips::NAME, tooltips::render),
+        (chat::code::NAME, chat::code::render),
+    ];
+    for (_, render) in acted.into_iter().filter(|(name, _)| wanted(name)) {
+        let files = render(&dir);
+        taken += files.len();
+        changed += files
+            .iter()
+            .filter(|(file, hash)| before.get(file) != Some(hash))
+            .count();
     }
     println!(
         "{taken} snapshots in {}; {changed} changed since the last run",

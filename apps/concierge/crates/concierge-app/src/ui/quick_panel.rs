@@ -9,6 +9,7 @@
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths,
@@ -319,7 +320,7 @@ impl QuickPanel {
                     .icon(account_icon(current))
                     .label(crate::model::placement::short_name(&accounts.name(current)))
                     .max_w(px(CHIP_MAX_WIDTH))
-                    .tooltip(format!(
+                    .tip(format!(
                         "Where this Chat syncs. Click for {}.",
                         accounts.name(next)
                     ))

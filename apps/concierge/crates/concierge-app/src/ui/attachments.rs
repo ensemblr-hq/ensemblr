@@ -2,17 +2,16 @@
 //! that takes it off the message, and in the history opening the file the
 //! way an Output opens, with the same right-click menu (`ui::file_menu`).
 
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use std::path::Path;
 
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
 
 use crate::ui::parts::{file_icon, file_name};
@@ -55,7 +54,7 @@ pub(crate) fn attachment_chip(
         .bg(cx.theme().secondary)
         .text_small()
         .text_color(cx.theme().secondary_foreground)
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .tip(Tip::code(tooltip.clone()))
         .child(
             file_icon(path)
                 .xsmall()
@@ -77,7 +76,7 @@ pub(crate) fn attachment_chip(
                     .ghost()
                     .dense()
                     .icon(IconName::Close)
-                    .tooltip("Remove this Attachment")
+                    .tip("Remove this Attachment")
                     .on_click(remove),
             )
             .into_any_element(),

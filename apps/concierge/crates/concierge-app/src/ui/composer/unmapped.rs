@@ -3,6 +3,7 @@
 //! doesn't reach (ADR 0076): map them, or send without them.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, WeakEntity};
 use gpui_component::button::Button;
 use gpui_component::{Disableable as _, IconName, h_flex};
@@ -50,7 +51,7 @@ pub(super) fn strip(
         } else {
             "Send without it"
         })
-        .tooltip(wont_reach_folder(task.read(cx).harness()))
+        .tip(wont_reach_folder(task.read(cx).harness()))
         .disabled(blocked)
         .on_click(move |_, _, cx| {
             // The view is gone only when its window closed.
@@ -90,7 +91,7 @@ fn map_button(
         .dense()
         .outline()
         .label(label)
-        .tooltip(match &folder.attached_on {
+        .tip(match &folder.attached_on {
             Some(machine) => format!("Attached on {machine} as {}", path.display()),
             None => path.display().to_string(),
         })

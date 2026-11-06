@@ -7,10 +7,11 @@
 
 use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -293,7 +294,7 @@ fn refresh_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> 
         .small()
         .icon(IconName::RefreshCw)
         .loading(backlog.refreshing)
-        .tooltip(tooltip)
+        .tip(tooltip)
         .on_click(|_, window, cx| window.dispatch_action(RefreshIssues.boxed_clone(), cx))
 }
 
@@ -337,12 +338,7 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                     .bg(warning.opacity(0.08))
                     .text_size(px(12.))
                     .text_color(cx.theme().foreground)
-                    .tooltip({
-                        let names: SharedString = said::banner_sources(banner).into();
-                        move |window, cx| {
-                            gpui_component::tooltip::Tooltip::new(names.clone()).build(window, cx)
-                        }
-                    })
+                    .tip(said::banner_sources(banner))
                     .child(
                         Icon::new(IconName::TriangleAlert)
                             .small()

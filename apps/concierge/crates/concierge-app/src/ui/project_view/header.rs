@@ -3,6 +3,7 @@
 //! and Automations it has.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -108,7 +109,7 @@ impl ProjectView {
             .primary()
             .icon(IconName::Plus)
             .label("New Task")
-            .tooltip(if held_back {
+            .tip(if held_back {
                 HELD_BACK
             } else {
                 "Starts a Task in this Project, with its Folders and Instructions"
@@ -133,7 +134,7 @@ impl ProjectView {
             .dense()
             .ghost()
             .icon(IconName::Ellipsis)
-            .tooltip("Project actions")
+            .tip("Project actions")
             .dropdown_menu(move |menu, _, _| {
                 let rename = view.clone();
                 let (app, name) = (app.clone(), name.clone());

@@ -2,6 +2,7 @@
 //! size, and the ways to open it, show it in the file manager and move it
 //! to the trash.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::path::Path;
 
 use concierge_client::{StorageItem, StorageItemKind};
@@ -118,7 +119,7 @@ fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
                     .dense()
                     .ghost()
                     .icon(IconName::ExternalLink)
-                    .tooltip("Open")
+                    .tip("Open")
                     .on_click(move |_, _, cx| cx.open_with_system(&opened)),
             )
             .child(
@@ -126,7 +127,7 @@ fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
                     .dense()
                     .ghost()
                     .icon(IconName::FolderOpen)
-                    .tooltip("Show in file manager")
+                    .tip("Show in file manager")
                     .on_click(move |_, _, cx| cx.reveal_path(&revealed)),
             )
             .children(trash_action(item, row, id("trash")))
@@ -146,7 +147,7 @@ fn trash_action(item: &StorageItem, row: &ItemRow<'_>, id: SharedString) -> Opti
         .dense()
         .ghost()
         .icon(Lucide::Trash)
-        .tooltip(tooltip)
+        .tip(tooltip)
         .disabled(row.locked || !offered)
         .on_click(move |_, window, cx| {
             let name = asked.path.file_name().map_or_else(

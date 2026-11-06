@@ -65,6 +65,7 @@ mod surfaces_popovers;
 mod tables;
 mod timeline;
 mod timeline_kinds;
+mod tooltips;
 
 /// Where the scenes write: `target/ui-snapshots`, unless [`render_all`]'s first
 /// pass points them at a directory of its own.
@@ -118,6 +119,7 @@ const SCENES: [(&str, fn()); 28] = [
     ("tables", tables::render_the_tables),
     ("timeline", timeline::render_the_timeline),
     ("timeline-kinds", timeline_kinds::render_the_timeline_kinds),
+    ("tooltips", tooltips::render_the_tooltips),
 ];
 
 /// `just ui-snapshots` for Concierge: every scene twice, first into a

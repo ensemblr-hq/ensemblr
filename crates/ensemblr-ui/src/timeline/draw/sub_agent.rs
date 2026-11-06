@@ -6,8 +6,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, div, px,
+    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Styled,
+    div, px,
 };
 use gpui_component::{ActiveTheme as _, IconName, v_flex};
 
@@ -20,8 +20,18 @@ use crate::type_ramp::TypeRamp as _;
 /// The least width what it was asked keeps before the rest gives way.
 const ASKED_MIN_WIDTH: f32 = 64.;
 
-/// The card of `card` at `id`.
-pub(super) fn card(column: &Column, id: &Id, card: &SubAgent, cx: &App) -> AnyElement {
+/// The card of `card` at `id`; `joined` when a stacked card sits right
+/// above it. Cards that touch read as one block: the first rounds only its
+/// top, the last only its bottom, those between neither, and a hairline
+/// parts each from the next. Its hover keeps its corners, so it stays in
+/// its own band.
+pub(super) fn card(
+    column: &Column,
+    id: &Id,
+    card: &SubAgent,
+    joined: bool,
+    cx: &App,
+) -> AnyElement {
     let key = id.key.clone();
     let mark = match card.state {
         CallState::Done => Some(frame::done_mark(cx)),
@@ -33,6 +43,7 @@ pub(super) fn card(column: &Column, id: &Id, card: &SubAgent, cx: &App) -> AnyEl
         .mx_0()
         .px_2()
         .bg(cx.theme().secondary)
+        .when(joined, Styled::rounded_t_none)
         .when(card.stacked, |line| {
             line.rounded_b_none()
                 .border_b_1()

@@ -2,6 +2,7 @@
 //! shows, the menu that picks Read and write or Read only, and the button
 //! that attaches a Folder with that menu.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
 
 use concierge_core::FolderMode;
@@ -64,7 +65,7 @@ pub(crate) fn mode_button(
         .ghost()
         .dense()
         .icon(glyph)
-        .tooltip(MODE_TOOLTIP)
+        .tip(MODE_TOOLTIP)
         .disabled(disabled)
         .dropdown_menu_with_anchor(anchor, menu)
 }

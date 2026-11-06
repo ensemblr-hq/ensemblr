@@ -9,10 +9,11 @@
 pub(crate) mod form;
 
 use ensemblr_ui::settings_parts;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::spinner::Spinner;
@@ -87,9 +88,7 @@ fn side(control: AnyElement, state: &RowState, cx: &App) -> AnyElement {
     match state.off {
         Some(off) => div()
             .id(SharedString::from(format!("off-{}", words::off(off))))
-            .tooltip(move |window, cx| {
-                gpui_component::tooltip::Tooltip::new(words::off(off)).build(window, cx)
-            })
+            .tip(words::off(off))
             .child(control)
             .into_any_element(),
         None => control.into_any_element(),

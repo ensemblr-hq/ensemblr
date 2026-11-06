@@ -4,6 +4,7 @@
 //! folds its first lines away until opened, and an opened Markdown file
 //! reads as a document, with a quiet switch to its source.
 
+use crate::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -12,7 +13,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{TextView, TextViewStyle};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::Column;
@@ -77,7 +77,7 @@ pub(super) fn thumbnail(id: String, file: &Attachment, cx: &App) -> AnyElement {
         .reachable()
         .cursor_pointer()
         .hover(move |style| style.border_color(hover))
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .tip(Tip::code(tooltip.clone()))
         .size(px(THUMBNAIL_SIDE))
         .flex_none()
         .rounded_lg()
@@ -102,7 +102,7 @@ pub(super) fn chip(id: &str, file: &Attachment, cx: &App) -> AnyElement {
         .id(SharedString::from(format!("{id}-chip")))
         .reachable()
         .cursor_pointer()
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .tip(Tip::code(tooltip.clone()))
         .h(px(crate::parts::DENSE_CONTROL))
         .max_w_full()
         .gap_2()
@@ -275,8 +275,7 @@ pub(super) fn file_card(
 /// tooltip names it or says where it is.
 fn openable(element: Reachable, column: &Column, id: &Id, file: &FileTile, cx: &App) -> Reachable {
     let tooltip = file.tooltip.clone();
-    let element =
-        element.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
+    let element = element.tip(tooltip.clone());
     let element = match file.marker {
         Some(marker) => element.debug_selector(move || marker.to_owned()),
         None => element,
@@ -333,7 +332,7 @@ fn lines_toggle(
         .ghost()
         .dense()
         .icon(icon)
-        .tooltip(tooltip);
+        .tip(tooltip);
     own_press(
         (card.clone(), "lines"),
         on_file(button, column, id, file, FileAction::Lines),
@@ -357,7 +356,7 @@ fn source_toggle(
         .ghost()
         .dense()
         .label(label)
-        .tooltip(tooltip);
+        .tip(tooltip);
     own_press(
         (card.clone(), "source"),
         on_file(button, column, id, file, FileAction::Source),

@@ -69,6 +69,15 @@ pub fn failed_calls(work: &WorkLine) -> Option<String> {
     (work.failed_calls > 0).then(|| format!("{} failed", work.failed_calls))
 }
 
+/// What an image read's placeholder says while its picture is found.
+pub const LOADING: &str = "Loading…";
+
+/// A picture's size in pixels: "1920 × 1080".
+#[must_use]
+pub fn pixels((width, height): (u32, u32)) -> String {
+    format!("{width} × {height}")
+}
+
 /// A thinking block's line once it is done.
 #[must_use]
 pub fn thought_for(took: Option<Duration>) -> String {

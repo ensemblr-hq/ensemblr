@@ -1,8 +1,12 @@
-//! A scan of view source for a frame on a scroller. gpui-component's
+//! Scans of view source. One finds a frame on a scroller. gpui-component's
 //! `overflow_*_scrollbar()` makes its element the content that scrolls and
 //! lifts only its size onto the box that stays put, so a border,
 //! background, corner or shadow on that element scrolls away with what is
 //! in it. The frame goes on a box around the scroller instead.
+//!
+//! The other finds a tooltip that isn't [`crate::tooltip`]'s: a `Button`'s
+//! own `.tooltip(..)` or gpui-component's `Tooltip`, which has no width
+//! limit and runs off the window.
 
 use std::path::Path;
 
@@ -103,11 +107,88 @@ pub fn framed_scrollers_under(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(found)
 }
 
+/// The calls that build a tooltip other than [`crate::tooltip`]'s.
+const FOREIGN_TOOLTIPS: [&str; 4] = [
+    ".tooltip(",
+    ".tooltip_with_action(",
+    "Tooltip::",
+    "gpui_component::tooltip",
+];
+
+/// Where in `source` (the file `name`) a tooltip is built without
+/// [`crate::tooltip`]: `name:line: call`. Only the code before the file's
+/// own tests counts.
+#[must_use]
+pub fn foreign_tooltips(name: &str, source: &str) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    FOREIGN_TOOLTIPS
+        .iter()
+        .flat_map(|call| {
+            code.match_indices(call)
+                .map(move |(at, _)| format!("{name}:{}: {call}", code[..at].lines().count()))
+        })
+        .collect()
+}
+
+/// [`foreign_tooltips`] in every `.rs` file under `dir`, but the tooltip
+/// part and this scan, which name the calls.
+///
+/// # Errors
+///
+/// When `dir` or a file in it can't be read.
+pub fn foreign_tooltips_under(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            found.extend(foreign_tooltips_under(&path)?);
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !path.ends_with("ensemblr-ui/src/tooltip.rs")
+            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
+        {
+            let source = std::fs::read_to_string(&path)?;
+            found.extend(foreign_tooltips(&path.display().to_string(), &source));
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use super::{framed_scrollers, framed_scrollers_under};
+    use super::{
+        foreign_tooltips, foreign_tooltips_under, framed_scrollers, framed_scrollers_under,
+    };
+
+    #[test]
+    fn a_buttons_own_tooltip_is_found() {
+        let source = "fn copy() {\n    Button::new(\"copy\")\n        .tooltip(\"Copy\")\n}\n";
+        assert_eq!(
+            foreign_tooltips("copy.rs", source),
+            ["copy.rs:3: .tooltip("]
+        );
+    }
+
+    #[test]
+    fn a_tip_is_not() {
+        let source = "fn copy() {\n    Button::new(\"copy\").tip(\"Copy\")\n}\n";
+        assert_eq!(foreign_tooltips("copy.rs", source), Vec::<String>::new());
+    }
+
+    /// The public side's views; Concierge's run the same scan in its tests.
+    #[test]
+    fn every_shared_or_ensemblr_tooltip_is_a_tip() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut found = foreign_tooltips_under(&root.join("crates")).unwrap();
+        found.extend(foreign_tooltips_under(&root.join("apps/ensemblr/crates")).unwrap());
+        assert!(
+            found.is_empty(),
+            "a tooltip that isn't ensemblr_ui::tooltip's has no width limit and runs off \
+             the window; use `.tip(..)`:\n{}",
+            found.join("\n")
+        );
+    }
 
     #[test]
     fn a_border_on_the_scroller_is_found() {
