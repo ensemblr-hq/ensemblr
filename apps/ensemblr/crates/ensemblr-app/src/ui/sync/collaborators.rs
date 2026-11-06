@@ -46,13 +46,25 @@ pub(crate) fn show_collaborators(
     cx: &mut App,
 ) -> Entity<CollaboratorsSheet> {
     let sheet = cx.new(|cx| CollaboratorsSheet::new(app.clone(), workspace, window, cx));
+    // The address takes the keyboard, so Enter invites.
+    let email = sheet.read(cx).email.clone();
+    email.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
     let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
     window.open_dialog(cx, move |dialog, _, _| {
+        let inviting = shown.clone();
         dialog
             .title(words::COLLABORATORS_TITLE)
             .w(width)
             .p(px(20.))
+            .on_ok(move |_, window, cx| {
+                inviting.update(cx, |sheet, cx| {
+                    if !sheet.busy {
+                        sheet.invite(window, cx);
+                    }
+                });
+                false
+            })
             .child(shown.clone())
     });
     sheet

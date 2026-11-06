@@ -43,6 +43,9 @@ pub(crate) struct AccountSheet {
     pub(crate) busy: bool,
     /// Why the last request failed, beside its button.
     pub(crate) failure: Option<SharedString>,
+    /// The sheet's own focus, which keeps the keyboard in the dialog when a
+    /// step's field goes, so Enter still reaches it.
+    pub(crate) focus: gpui::FocusHandle,
     _app: Subscription,
 }
 
@@ -70,6 +73,7 @@ impl AccountSheet {
             recovery_key,
             busy: false,
             failure: None,
+            focus: cx.focus_handle(),
         }
     }
 
@@ -152,6 +156,27 @@ impl AccountSheet {
     /// Back to the server and the address.
     pub(crate) fn back(&mut self, cx: &mut Context<'_, Self>) {
         self.settle(Ok(Step::Start), cx);
+    }
+
+    /// Enter: the step's own button. Signed in, Enter does nothing; Sign
+    /// out is never a default.
+    pub(crate) fn primary(&mut self, cx: &mut Context<'_, Self>) {
+        if self.busy {
+            return;
+        }
+        let signed_in = self
+            .app
+            .read(cx)
+            .sync()
+            .overview
+            .as_ref()
+            .is_some_and(|overview| overview.account.is_some());
+        match self.step {
+            Step::Start if !signed_in => self.send_code(cx),
+            Step::Start => {}
+            Step::Code { .. } => self.sign_in(cx),
+            Step::Key { .. } => self.kept_it(cx),
+        }
     }
 
     /// The Recovery key is on screen, shown once: Esc and the backdrop

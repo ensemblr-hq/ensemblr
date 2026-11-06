@@ -2,13 +2,14 @@
 //! `CheckRoot`, then a dialog naming it and its verdict, Use this root
 //! disabled on a refusal, then `SetRoot`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Entity, FontWeight, ParentElement as _, PathPromptOptions, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::notification::Notification;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
     v_flex,
@@ -47,8 +48,25 @@ pub(crate) fn change(config: Entity<ConfigModel>, window: &mut Window, cx: &mut 
                 window,
                 cx,
             ),
-            Err(problem) => window.push_notification(gpui::SharedString::from(problem), cx),
+            Err(problem) => {
+                window
+                    .push_notification(Notification::error(gpui::SharedString::from(problem)), cx);
+            }
         });
+    })
+    .detach();
+}
+
+/// Sets `path` as the root and closes the dialog; a refusal is a toast.
+fn use_root(config: &Entity<ConfigModel>, path: &Path, window: &mut Window, cx: &mut App) {
+    window.close_dialog(cx);
+    let set = config.update(cx, |config, cx| config.set_root(path.to_path_buf(), cx));
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        if let Err(problem) = set.await {
+            let text = gpui::SharedString::from(problem);
+            cx.update(|cx| crate::state::toast::error(handle, text, cx));
+        }
     })
     .detach();
 }
@@ -85,21 +103,19 @@ pub(crate) fn open(
                     .primary()
                     .label(words::ROOT_USE)
                     .disabled(!usable)
-                    .on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        let set = config.update(cx, |config, cx| config.set_root(path.clone(), cx));
-                        let handle = window.window_handle();
-                        cx.spawn(async move |cx| {
-                            if let Err(problem) = set.await {
-                                let _gone = handle.update(cx, |_, window, cx| {
-                                    window.push_notification(gpui::SharedString::from(problem), cx);
-                                });
-                            }
-                        })
-                        .detach();
+                    .on_click({
+                        let (config, path) = (config.clone(), path.clone());
+                        move |_, window, cx| use_root(&config, &path, window, cx)
                     }),
             );
         dialog
+            // Enter uses the root, as the button does, while the verdict allows.
+            .on_ok(move |_, window, cx| {
+                if usable {
+                    use_root(&config, &path, window, cx);
+                }
+                false
+            })
             .width(px(WIDTH))
             .title(
                 div()

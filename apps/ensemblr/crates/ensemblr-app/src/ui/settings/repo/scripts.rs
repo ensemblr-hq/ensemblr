@@ -53,6 +53,19 @@ pub(in super::super) struct ScriptsPane {
     subscriptions: Vec<Subscription>,
 }
 
+/// Adds the new script when Enter is pressed in one of its fields.
+fn add_on_enter(
+    pane: &mut ScriptsPane,
+    _: &Entity<InputState>,
+    event: &InputEvent,
+    window: &mut Window,
+    cx: &mut Context<'_, ScriptsPane>,
+) {
+    if matches!(event, InputEvent::PressEnter { .. }) {
+        pane.add(window, cx);
+    }
+}
+
 impl ScriptsPane {
     pub(in super::super) fn new(
         state: Entity<RepoSettings>,
@@ -72,6 +85,9 @@ impl ScriptsPane {
             commit_on_leave(&archive, window, cx, |this, cx| {
                 this.commit_lifecycle(false, cx);
             }),
+            // Enter in either new-script field adds it, as Add does.
+            cx.subscribe_in(&new_name, window, add_on_enter),
+            cx.subscribe_in(&new_command, window, add_on_enter),
         ];
         let mut pane = Self {
             state,

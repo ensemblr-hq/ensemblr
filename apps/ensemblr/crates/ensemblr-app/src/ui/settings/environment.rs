@@ -118,11 +118,18 @@ impl EnvironmentPane {
     fn new(config: Entity<ConfigModel>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME));
         let value = cx.new(|cx| InputState::new(window, cx).placeholder(words::VALUE));
-        let add = cx.subscribe_in(&value, window, |this, _, event: &InputEvent, window, cx| {
+        // Enter in either field adds, as Add does.
+        let on_enter = |this: &mut Self,
+                        _: &Entity<InputState>,
+                        event: &InputEvent,
+                        window: &mut Window,
+                        cx: &mut Context<'_, Self>| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.add(window, cx);
             }
-        });
+        };
+        let add = cx.subscribe_in(&value, window, on_enter);
+        let add_from_name = cx.subscribe_in(&name, window, on_enter);
         let follow = cx.observe_in(&config, window, |this, _, window, cx| {
             this.sync(window, cx);
             cx.notify();
@@ -134,7 +141,7 @@ impl EnvironmentPane {
             value,
             documented: false,
             refused: None,
-            _subscriptions: vec![add, follow],
+            _subscriptions: vec![add, add_from_name, follow],
         };
         pane.sync(window, cx);
         pane

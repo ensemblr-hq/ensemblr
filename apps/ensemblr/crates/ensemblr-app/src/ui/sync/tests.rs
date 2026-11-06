@@ -52,3 +52,25 @@ fn escape_closes_the_sheet_at_its_other_steps(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
 }
+
+#[gpui::test]
+fn enter_on_the_recovery_key_says_it_was_kept(cx: &mut TestAppContext) {
+    let window = window(cx);
+    let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+    let sheet = window.update(|window, cx| {
+        let sheet = show_account(&app, window, cx);
+        sheet.update(cx, |sheet, cx| {
+            let key = Step::Key {
+                recovery_key: "K7QD-2MXP".to_owned(),
+            };
+            sheet.showing(key, ["", "", ""], None, window, cx);
+        });
+        sheet
+    });
+    window.run_until_parked();
+    let inside = window.update(|window, cx| sheet.read(cx).focus.contains_focused(window, cx));
+    assert!(inside, "the sheet holds the keyboard");
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert!(!window.update(|_, cx| sheet.read(cx).must_stay_open()));
+}

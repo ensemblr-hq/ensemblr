@@ -408,11 +408,17 @@ impl Render for AddIdentity {
 fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     let accounts = panel(app, cx).read(cx).state.clone();
     let form = cx.new(|cx| AddIdentity::new(accounts, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
+        let adding = form.clone();
         dialog
             .title(words::ADD_IDENTITY)
-            .w(gpui::px(560.))
-            .p(gpui::px(20.))
+            .w(ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window))
+            .p(gpui::px(ensemblr_ui::dialog::PADDING))
+            // Enter adds, as the Add button does; a refusal keeps it open.
+            .on_ok(move |_, window, cx| {
+                adding.update(cx, |form, cx| form.add(window, cx));
+                false
+            })
             .child(form.clone())
     });
 }

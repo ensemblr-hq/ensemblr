@@ -586,7 +586,13 @@ pub(crate) fn reply(
         let (review, field) = (review.clone(), input.clone());
         window
             .subscribe(&input, cx, move |_, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
+                if matches!(
+                    event,
+                    InputEvent::PressEnter {
+                        secondary: true,
+                        ..
+                    }
+                ) {
                     send_reply(&review, comment, &field, window, cx);
                 }
             })
