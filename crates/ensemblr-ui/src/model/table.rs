@@ -3,14 +3,23 @@
 //! parses the table, measures its words with the real text style and draws
 //! it.
 //!
-//! A column is never narrower than its longest word, unless that word is
-//! longer than [`WORD_FLOOR_MAX`], and the table wraps its columns between
-//! words before it scrolls sideways in its own box.
+//! A table is never wider than its box, the reading column (ADR 0135). A
+//! short column, such as a rating, a price or a count, keeps its cells on
+//! one line while the columns of prose can still wrap; no column is
+//! narrower than its longest word, unless that word is longer than
+//! [`WORD_FLOOR_MAX`]; and the table wraps its columns between words before
+//! it scrolls sideways in its own box.
 
 /// The widest a column's floor gets, in pixels: a word wider than this, such
 /// as a long address or a hash, may break when the table is short of room,
 /// rather than hold every other column to its longest word or scroll.
 pub(crate) const WORD_FLOOR_MAX: f32 = 160.;
+
+/// The widest a short column's widest cell is, in pixels, padding and
+/// divider included: a rating such as "4.7★ (10), 8 left", a price, a count
+/// or a date. Such a column keeps its cells on one line until the columns of
+/// prose beside it are down to their longest words.
+pub(crate) const SHORT_MAX: f32 = 140.;
 
 mod inline;
 
@@ -195,10 +204,16 @@ impl ColumnWidths {
 /// fills its box. With less, the widest columns wrap between words, all down
 /// to one common width, while narrower ones keep their full width: wrapping
 /// every column by the same share would push the last word of a column that
-/// nearly fits onto a line of its own. No column goes below its floor, its
-/// longest word or `word_max` if that is less, so only a word longer than
-/// `word_max` ever breaks. Below the floors the table keeps them and
-/// scrolls.
+/// nearly fits onto a line of its own. A short column, its widest cell no
+/// more than [`SHORT_MAX`], keeps that cell's width until the others are at
+/// their floors; only then do the short ones wrap too. No column goes below
+/// its floor, its longest word or `word_max` if that is less, so only a word
+/// longer than `word_max` ever breaks. Unless it scrolls, the columns add up
+/// to `available`.
+///
+/// Below the floors the table scrolls, and since it no longer has to fit,
+/// a short column keeps its line and any other column is as wide as its
+/// widest cell up to `word_max`, so a name doesn't stack a word to a line.
 pub(crate) fn column_widths(
     columns: &[ColumnNeeds],
     available: f32,
@@ -213,43 +228,37 @@ pub(crate) fn column_widths(
         .zip(&cells)
         .map(|(column, cell)| column.word.min(word_max).clamp(0., *cell))
         .collect();
-    let available = available.max(0.);
-    if cells.iter().sum::<f32>() <= available {
-        ColumnWidths {
-            widths: share_out(&cells, available),
-            scrolls: false,
-        }
-    } else if floors.iter().sum::<f32>() <= available {
-        ColumnWidths {
-            widths: level(&floors, &cells, available),
-            scrolls: false,
-        }
-    } else {
-        ColumnWidths {
-            widths: floors,
-            scrolls: true,
-        }
-    }
-}
-
-/// How wide a table that may grow lays its `columns` out: `inside`, the
-/// inside of its box in the reading column, while every cell fits on one
-/// line there, and otherwise as much wider as its cells need, up to `room`
-/// more on either side. Past that it wraps and, below its floors, scrolls,
-/// as [`column_widths`] says.
-pub(crate) fn grown_width(columns: &[ColumnNeeds], inside: f32, room: f32) -> f32 {
-    let wants: f32 = columns
+    // The floors with every short column kept on one line.
+    let kept: Vec<f32> = cells
         .iter()
-        .map(|column| column.cell.max(column.word).max(0.))
-        .sum();
-    wants.min(inside + 2. * room.max(0.)).max(inside)
-}
-
-/// The room a table spanning `left` to `right` has on either side before it
-/// reaches `edges`, the left and right edges it may grow out to: the less of
-/// the two, so it grows about its own middle.
-pub(crate) fn room_beside(left: f32, right: f32, edges: (f32, f32)) -> f32 {
-    (left - edges.0).min(edges.1 - right).max(0.)
+        .zip(&floors)
+        .map(|(cell, floor)| if *cell <= SHORT_MAX { *cell } else { *floor })
+        .collect();
+    let available = available.max(0.);
+    let fits = |widths: &[f32]| widths.iter().sum::<f32>() <= available;
+    let widths = if fits(&cells) {
+        share_out(&cells, available)
+    } else if fits(&kept) {
+        level(&kept, &cells, available)
+    } else if fits(&floors) {
+        // The long columns are at their floors, where `kept` holds them too;
+        // the short ones wrap, the widest first.
+        level(&floors, &kept, available)
+    } else {
+        let widths = cells
+            .iter()
+            .zip(&kept)
+            .map(|(cell, kept)| kept.max(cell.min(word_max)))
+            .collect();
+        return ColumnWidths {
+            widths,
+            scrolls: true,
+        };
+    };
+    ColumnWidths {
+        widths,
+        scrolls: false,
+    }
 }
 
 /// `widths` grown in proportion to them until they add up to `total`, or

@@ -310,7 +310,7 @@ impl Render for Answer {
             TextView::markdown("answer", self.markdown)
                 .selectable(true)
                 .plugin(
-                    Answers::history(Shown {
+                    Answers::answer(Shown {
                         link_cards: true,
                         ..Shown::DEFAULT
                     })

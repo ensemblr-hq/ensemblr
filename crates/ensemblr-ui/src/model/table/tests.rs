@@ -1,6 +1,6 @@
 use super::{
-    Align, Cell, ColumnNeeds, ColumnWidths, Look, Run, Table, WORD_FLOOR_MAX, column_widths,
-    grown_width, room_beside, words,
+    Align, Cell, ColumnNeeds, ColumnWidths, Look, Run, SHORT_MAX, Table, WORD_FLOOR_MAX,
+    column_widths, words,
 };
 
 fn needs(columns: &[(f32, f32)]) -> Vec<ColumnNeeds> {
@@ -84,15 +84,16 @@ fn a_long_word_wraps_with_the_other_columns_rather_than_squeeze_them() {
 }
 
 #[test]
-fn below_the_floors_the_table_keeps_them_and_scrolls() {
+fn below_the_floors_the_table_scrolls_with_its_columns_wrapped_less() {
+    // The floors, 60 + 160 + 90, don't fit, so the table scrolls: the short
+    // column keeps its line and the others take up to the floor's cap.
     let layout = column_widths(
         &needs(&[(60., 100.), (500., 500.), (90., 600.)]),
         300.,
         WORD_FLOOR_MAX,
     );
     assert!(layout.scrolls);
-    assert_widths(&layout, &[60., WORD_FLOOR_MAX, 90.]);
-    assert!((layout.total() - 310.).abs() < 0.01);
+    assert_widths(&layout, &[100., WORD_FLOOR_MAX, WORD_FLOOR_MAX]);
 }
 
 #[test]
@@ -128,13 +129,13 @@ fn the_columns_fill_the_box_at_every_width_it_fits_in() {
                 "at {available}"
             );
         }
-        // Widening the box never narrows a column.
-        if let Some(previous) = previous {
+        // Widening the box never narrows a column while the table fits.
+        if let Some(previous) = previous.filter(|_| !layout.scrolls) {
             for (width, before) in layout.widths.iter().zip(previous) {
                 assert!(*width >= before - 0.01, "at {available}");
             }
         }
-        previous = Some(layout.widths);
+        previous = (!layout.scrolls).then_some(layout.widths);
     }
 }
 
@@ -151,44 +152,82 @@ fn a_column_of_empty_cells_shares_the_room_equally() {
     assert_widths(&layout, &[150., 150.]);
 }
 
+/// The owner's table: an option's name, a sentence on what you practise,
+/// a rating and a price, measured as the history draws them.
+fn practice_boards() -> Vec<ColumnNeeds> {
+    needs(&[(84., 290.), (88., 470.), (62., 126.), (58., 62.)])
+}
+
+/// The inside of the reading column's table box in the Main window at 760,
+/// 1280 and 2560 px wide: the column is 720 px at most, less the box's
+/// border, and narrower beside the sidebar at the smallest size.
+const COLUMNS: [f32; 3] = [520., 718., 718.];
+
 #[test]
-fn a_table_that_fits_its_column_does_not_grow() {
-    let columns = needs(&[(40., 100.), (60., 300.)]);
-    assert!((grown_width(&columns, 700., 100.) - 700.).abs() < 0.01);
+fn a_table_of_prose_is_never_wider_than_its_column() {
+    let prose = needs(&[(90., 800.), (100., 900.), (70., 600.)]);
+    for columns in [practice_boards(), prose] {
+        for inside in COLUMNS {
+            let layout = column_widths(&columns, inside, WORD_FLOOR_MAX);
+            assert!(!layout.scrolls, "at {inside}");
+            assert!(layout.total() <= inside + 0.01, "{layout:?} at {inside}");
+            assert!((layout.total() - inside).abs() < 0.01, "at {inside}");
+        }
+    }
 }
 
 #[test]
-fn a_table_grows_only_as_wide_as_its_cells_need() {
-    let columns = needs(&[(40., 300.), (60., 500.)]);
-    let width = grown_width(&columns, 700., 100.);
-    assert!((width - 800.).abs() < 0.01, "{width}");
-    let layout = column_widths(&columns, width, WORD_FLOOR_MAX);
+fn short_columns_keep_their_cells_on_one_line_while_prose_wraps() {
+    let columns = practice_boards();
+    for inside in COLUMNS.into_iter().chain([400., 360.]) {
+        let layout = column_widths(&columns, inside, WORD_FLOOR_MAX);
+        assert!(!layout.scrolls, "at {inside}");
+        // The rating and the price, whole.
+        assert!(layout.widths[2] >= 126. - 0.01, "{layout:?} at {inside}");
+        assert!(layout.widths[3] >= 62. - 0.01, "{layout:?} at {inside}");
+        // The sentence wraps.
+        assert!(layout.widths[1] < 470., "{layout:?} at {inside}");
+    }
+    // In the column the name and the sentence wrap to one width beside them.
+    let layout = column_widths(&columns, 718., WORD_FLOOR_MAX);
+    assert_widths(&layout, &[265., 265., 126., 62.]);
+}
+
+#[test]
+fn short_columns_wrap_only_once_the_prose_is_at_its_floors() {
+    let columns = practice_boards();
+    // The floors with the short columns whole: 84 + 88 + 126 + 62.
+    let layout = column_widths(&columns, 360., WORD_FLOOR_MAX);
+    assert_widths(&layout, &[84., 88., 126., 62.]);
+    // Less than that: the rating wraps down towards its longest word.
+    let tighter = column_widths(&columns, 330., WORD_FLOOR_MAX);
+    assert!(!tighter.scrolls);
+    assert_widths(&tighter, &[84., 88., 96., 62.]);
+}
+
+#[test]
+fn a_column_wider_than_short_is_prose_and_wraps() {
+    let columns = needs(&[(60., SHORT_MAX + 20.), (80., 900.)]);
+    let layout = column_widths(&columns, 300., WORD_FLOOR_MAX);
     assert!(!layout.scrolls);
-    assert_widths(&layout, &[300., 500.]);
+    assert_widths(&layout, &[150., 150.]);
 }
 
 #[test]
-fn a_table_wider_than_all_the_room_grows_into_it_and_still_wraps() {
-    let columns = needs(&[(60., 100.), (80., 600.), (90., 600.)]);
-    let width = grown_width(&columns, 700., 100.);
-    assert!((width - 900.).abs() < 0.01, "{width}");
-    let layout = column_widths(&columns, width, WORD_FLOOR_MAX);
-    assert!(!layout.scrolls);
-    assert_widths(&layout, &[100., 400., 400.]);
-}
-
-#[test]
-fn without_room_a_table_keeps_its_column() {
-    let columns = needs(&[(60., 100.), (80., 600.), (90., 600.)]);
-    assert!((grown_width(&columns, 700., 0.) - 700.).abs() < 0.01);
-    assert!((grown_width(&columns, 700., -20.) - 700.).abs() < 0.01);
-}
-
-#[test]
-fn the_room_beside_a_table_is_the_nearer_edge() {
-    assert!((room_beside(300., 1000., (100., 1100.)) - 100.).abs() < 0.01);
-    assert!((room_beside(150., 1000., (100., 1100.)) - 50.).abs() < 0.01);
-    assert!(room_beside(80., 1000., (100., 1100.)).abs() < 0.01);
+fn a_table_scrolls_only_when_its_floors_do_not_fit() {
+    // Thirteen columns of figures that can't wrap: a year by month.
+    let columns = needs(&[(70., 70.); 13]);
+    let layout = column_widths(&columns, 718., WORD_FLOOR_MAX);
+    assert!(layout.scrolls);
+    assert_widths(&layout, &[70.; 13]);
+    // The same table in a column wide enough for its floors wraps nothing
+    // and fills it.
+    let wide = column_widths(&columns, 910., WORD_FLOOR_MAX);
+    assert!(!wide.scrolls);
+    // Prose never scrolls while its words fit.
+    let prose = column_widths(&practice_boards(), 292., WORD_FLOOR_MAX);
+    assert!(!prose.scrolls);
+    assert!(column_widths(&practice_boards(), 291., WORD_FLOOR_MAX).scrolls);
 }
 
 fn run(text: &str, strong: bool) -> Run {

@@ -12,7 +12,8 @@ use crate::timeline::words::plain_text;
 pub const PITCH: f32 = 20.;
 
 /// The rail's width, its ticks' hit target, in px. It stays inside the
-/// history's gutter, where a wide table stops (ADR 0130).
+/// history's gutter, outside the reading column that tables keep to
+/// (ADR 0135).
 pub const RAIL_WIDTH: f32 = 24.;
 
 /// The fewest prompts the rail shows for: with one there is nowhere to go.

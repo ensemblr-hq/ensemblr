@@ -20,8 +20,9 @@ for the work, then the answer.
 ## The column
 
 - The reading column is 720 wide at most, centred, with the history's 24 px
-  gutters on either side. The composer and the cards match it. Wide tables
-  grow into the gutters (ADR 0130). Both apps already use this column.
+  gutters on either side. The composer and the cards match it, and so do
+  tables, which wrap or scroll inside it (ADR 0135). Both apps already use
+  this column.
 - Spacing comes from the shared scale (`ensemblr_ui::space`):
   - 24 above each prompt, so turns read as blocks (Ensemblr).
   - 12 between entries of different kinds (both apps).
@@ -176,8 +177,9 @@ wrote, for getting back to an earlier turn without scrolling through its work.
 It is `ensemblr_ui::timeline::rail`, and it is the same in both apps.
 
 - **Ticks.** Each tick is a 2 px line on a 20 px row, which is its hit target.
-  The rail is 24 px wide and starts at the history's edge, so it stays inside
-  the gutter a wide table stops at (ADR 0130) and never shifts the column.
+  The rail is 24 px wide and starts at the history's edge. It stays inside the
+  gutter, outside the reading column that tables keep to (ADR 0135), and never
+  shifts the column.
   - The tick of the prompt the reader is at is 16 px long, in the strong ink.
     That prompt is the last one that starts at or above the viewport's top,
     with 24 px of slack for the room above a prompt.
@@ -285,8 +287,7 @@ default.
 ### What the code settled
 
 The renderer is `ensemblr_ui::markdown::Answers`, which the timeline's
-column picks from its preset (`Preset::shown`). `markdown::Answer` and
-`markdown::History` draw the defaults, pictures, video and charts without
+column picks from its preset (`Preset::shown`). `markdown::Answer` draws the defaults, pictures, video and charts without
 link cards, with every picture a placeholder: that is what Ensemblr's
 transcript gets.
 
