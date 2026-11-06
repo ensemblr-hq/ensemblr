@@ -84,7 +84,8 @@ fn shortcut(command: &Command, mac: bool) -> Option<Shortcut> {
     }
     Some(Shortcut {
         scope,
-        label: commands::label(command.id).trim_end_matches('…').to_owned(),
+        // The ellipsis stays: "Create Workspace from" without it trails off.
+        label: commands::label(command.id).to_owned(),
         caps: words::caps(chord, mac),
     })
 }
@@ -154,6 +155,7 @@ mod tests {
         );
         assert_eq!(find(&linux, "Command Palette").caps, ["Ctrl", "K"]);
         assert_eq!(find(&mac, "Select Left").scope, Scope::Board);
+        assert_eq!(find(&mac, "Create Workspace from…").scope, Scope::Global);
         assert!(mac.iter().any(|shortcut| shortcut.label == "Hide Ensemblr"));
         assert!(
             !linux
