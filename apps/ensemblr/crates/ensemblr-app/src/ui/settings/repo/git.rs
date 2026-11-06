@@ -150,7 +150,10 @@ impl GitPane {
     /// The control of `key`'s row.
     fn control(&self, shown: &KeyRow, pending: bool) -> AnyElement {
         if let Some(field) = self.fields.get(&shown.key) {
-            return super::field(Input::new(field).dense().disabled(pending), FIELD_WIDTH);
+            // Each field writes its own key, so another's write in flight
+            // never holds it: Tab from a field it just saved into the next
+            // one keeps every keystroke.
+            return super::field(Input::new(field).dense(), FIELD_WIDTH);
         }
         let state = self.state.clone();
         let key = shown.key;

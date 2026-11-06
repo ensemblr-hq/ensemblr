@@ -319,6 +319,8 @@ pub(crate) fn kept_local(why: &str) -> String {
 
 /// Its confirm button.
 pub(crate) const CREATE: &str = "Create";
+/// The Create button while the repository is made.
+pub(crate) const CREATING: &str = "Creating…";
 
 /// Why an organization can't take a new repository.
 pub(crate) const fn blocked(block: OwnerBlock) -> &'static str {

@@ -265,8 +265,9 @@ pub(crate) fn follow(shared: &Arc<Shared>) {
     shared.state.keep_task(task.abort_handle());
 }
 
-/// Reads the file and takes it in, if it changed.
-fn reload(shared: &Arc<Shared>) {
+/// Reads the file and takes it in, if it changed: the watcher's ticks,
+/// and "Check again" on Settings' banner for a file that doesn't parse.
+pub(crate) fn reload(shared: &Arc<Shared>) {
     let path = &shared.settings.config.path;
     match std::fs::read(path) {
         Ok(bytes) => {

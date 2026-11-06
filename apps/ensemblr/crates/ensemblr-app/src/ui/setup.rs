@@ -66,8 +66,6 @@ fn line(check: &Check) -> String {
     }
 }
 
-/// One check's row; `dimmed` for a Harness that is optional because another
-/// is ready.
 /// A fix's command in the code face on the sunken step, and the step after
 /// it.
 fn command_block(command: &str, cx: &App) -> AnyElement {
@@ -92,6 +90,8 @@ fn command_block(command: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// One check's row; `dimmed` for a Harness that is optional because another
+/// is ready. Only its mark and name dim: its buttons still work, and look it.
 pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
     let (tone, state) = if dimmed {
         (PillTone::Neutral, words::OPTIONAL)
@@ -109,13 +109,18 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
         .items_start()
         .gap_2()
         .py_2()
-        .when(dimmed, |row| row.opacity(DIMMED))
-        .child(div().flex_none().pt(px(4.)).child(if dimmed {
-            // An optional Harness's mark stays grey, never red.
-            mark(&CheckState::Pending, cx)
-        } else {
-            mark(&check.state, cx)
-        }))
+        .child(
+            div()
+                .flex_none()
+                .pt(px(4.))
+                .when(dimmed, |mark| mark.opacity(DIMMED))
+                .child(if dimmed {
+                    // An optional Harness's mark stays grey, never red.
+                    mark(&CheckState::Pending, cx)
+                } else {
+                    mark(&check.state, cx)
+                }),
+        )
         .child(
             v_flex()
                 .flex_1()
@@ -124,6 +129,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
                 .child(
                     h_flex()
                         .gap_2()
+                        .when(dimmed, |name| name.opacity(DIMMED))
                         .child(
                             div()
                                 .min_w_0()

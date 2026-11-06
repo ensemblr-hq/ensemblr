@@ -9,7 +9,7 @@ use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _,
+    Styled as _, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -175,7 +175,10 @@ pub(super) fn run_script(
                 );
             }
         });
+    // The control takes the row's width, so each script's × sits at the
+    // row's end, in line with the pickers above, not after the icon's slot.
     let control = h_flex()
+        .flex_grow(1.)
         .gap_2()
         .flex_wrap()
         .child(field(
@@ -183,6 +186,7 @@ pub(super) fn run_script(
             COMMAND_WIDTH,
         ))
         .child(h_flex().w(gpui::px(ICON_WIDTH)).flex_none().child(icons))
+        .child(div().flex_1())
         .child(remove)
         .into_any_element();
     let line = words::run_script_line(
@@ -219,7 +223,7 @@ pub(super) fn default_script(
     let writer = cx.entity();
     let control = picker(
         "scripts-default",
-        current.unwrap_or_default(),
+        current.unwrap_or_else(|| words::NO_DEFAULT_SCRIPT.to_owned()),
         off,
         picks,
         move |index, _, cx| {

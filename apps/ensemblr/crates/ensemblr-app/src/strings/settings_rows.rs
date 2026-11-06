@@ -229,7 +229,7 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     (S::QueueExemptPatterns, "One command pattern a line."),
     (
         S::TuiHarnesses,
-        "Run Claude Code, Codex and Pi in a terminal tab.",
+        "Run any installed agent in a terminal tab.",
     ),
     (
         S::AutoRunAfterSetup,
@@ -774,6 +774,8 @@ pub(crate) mod models {
     pub(crate) const HIDE_ALL: &str = "Hide all";
     /// A provider's Show all.
     pub(crate) const SHOW_ALL: &str = "Show all";
+    /// Why the last visible model can't be hidden.
+    pub(crate) const LAST_MODEL: &str = "At least one model stays visible.";
 
     /// No model matches `filter`.
     pub(crate) fn no_match(filter: &str) -> String {

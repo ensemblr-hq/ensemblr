@@ -416,7 +416,7 @@ impl QuickStartDialog {
             confirm(
                 "create",
                 words::CREATE,
-                this.creating.then_some(words::CREATE),
+                this.creating.then_some(words::CREATING),
             )
             .disabled(!named && !this.creating)
             .on_click(move |_, window, cx| {

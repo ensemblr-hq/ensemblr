@@ -246,6 +246,11 @@ pub(crate) const WRITES_TO: (&str, &str) = (
     "The workspace whose settings.toml takes your changes. They reach the project when its branch merges.",
 );
 
+/// A Workspace picker with none chosen.
+pub(crate) const CHOOSE_WORKSPACE: &str = "Choose a workspace";
+/// The default run script picker with none set.
+pub(crate) const NO_DEFAULT_SCRIPT: &str = "None";
+
 /// A Workspace in that picker.
 pub(crate) fn on_branch(branch: &str) -> String {
     format!("On branch {branch}")
