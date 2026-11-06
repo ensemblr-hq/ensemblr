@@ -82,7 +82,13 @@ impl Column {
         } else {
             (gap, 0.)
         };
-        let content = self.entry(line, cx);
+        // A card under a stacked card joins its frame: it squares its top.
+        let joined = matches!(before.map(|before| &before.entry), Some(Entry::SubAgent(card)) if card.stacked)
+            && matches!(line.entry, Entry::SubAgent(_));
+        let content = match &line.entry {
+            Entry::SubAgent(card) if joined => sub_agent::card(self, &line.id, card, true, cx),
+            _ => self.entry(line, cx),
+        };
         h_flex()
             .group(ROW_GROUP)
             .w_full()
@@ -119,7 +125,7 @@ impl Column {
             Entry::Printed(printed) => answer::printed(self, id, printed, cx),
             Entry::Thinking(thinking) => notes::thinking(self, id, thinking, cx),
             Entry::Tool(call) => tool::call(self, id, call, cx),
-            Entry::SubAgent(card) => sub_agent::card(self, id, card, cx),
+            Entry::SubAgent(card) => sub_agent::card(self, id, card, false, cx),
             Entry::SubAgentResult(result) => sub_agent::result(self, id, result, cx),
             Entry::Tasks(list) => lines::tasks(self, id, list, cx),
             Entry::Approval(approval) => approval::approval(self, id, approval, cx),

@@ -7,6 +7,7 @@
 
 mod fixtures;
 mod image_reads;
+mod stacks;
 
 use std::path::Path;
 
@@ -116,18 +117,44 @@ fn scenes() -> Vec<(&'static str, Preset, Vec<Line>)> {
             Preset::ensemblr(),
             image_reads::nested(true),
         ),
+        ("stacked-cards", concierge, stacks::three()),
+        (
+            "stacked-cards-ensemblr",
+            Preset::ensemblr(),
+            stacks::three(),
+        ),
+        ("stacked-cards-open", concierge, stacks::two_one_open()),
+        (
+            "stacked-cards-open-ensemblr",
+            Preset::ensemblr(),
+            stacks::two_one_open(),
+        ),
     ]
 }
 
-/// Where the pointer rests in a scene that shows a hover: on the second of
-/// a sub-agent card's opened steps, at the column's middle.
+/// Where the pointer rests in a scene that shows a hover, at the column's
+/// middle: on the first step under a card in a `nested-*` scene, on the
+/// middle of three stacked cards, or on the first of two when the second
+/// is open.
 fn hover_of(name: &str, width: f32) -> Option<(f32, f32)> {
-    name.starts_with("nested-hover")
-        .then_some((width / 2., NESTED_STEP_Y))
+    let y = if name.starts_with("nested-hover") {
+        NESTED_STEP_Y
+    } else if name.starts_with("stacked-cards-open") {
+        FIRST_CARD_Y
+    } else if name.starts_with("stacked-cards") {
+        FIRST_CARD_Y + CARD
+    } else {
+        return None;
+    };
+    Some((width / 2., y))
 }
 
-/// How far down a `nested-*` scene the second step under the card sits.
+/// How far down a `nested-*` scene the first step under the card sits.
 const NESTED_STEP_Y: f32 = 78.;
+/// The middle of a scene's first card, which starts 24 px down.
+const FIRST_CARD_Y: f32 = 40.;
+/// A sub-agent card's height.
+const CARD: f32 = 32.;
 
 /// Callbacks that do nothing, so every control a line offers shows.
 fn actions() -> Actions {
