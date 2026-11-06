@@ -203,9 +203,9 @@ fn row(
         .cursor_pointer()
         .text_body()
         .text_color(cx.theme().sidebar_foreground)
-        .when(active, |row| row.bg(cx.theme().sidebar_accent))
+        .when(active, |row| row.bg(super::rows::selected_fill(cx)))
         .when(!active, |row| {
-            row.hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+            row.hover(|style| style.bg(super::rows::hover_fill(cx)))
         })
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
 }

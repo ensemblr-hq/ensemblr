@@ -19,8 +19,13 @@ use crate::model::layout;
 use crate::model::linear::LinearSaved;
 use crate::model::palette::Pick;
 
-/// The default sidebar width (the design language, §3.1).
-pub(crate) const SIDEBAR_WIDTH: f32 = 252.;
+/// The default sidebar width (the design language, §3.1), 40 px past the
+/// first one so Workspace names and status lines cut less.
+pub(crate) const SIDEBAR_WIDTH: f32 = 292.;
+
+/// The default before round 7. A layout file holding exactly this was most
+/// likely never dragged, so it takes the new default.
+const SIDEBAR_WIDTH_BEFORE: f32 = 252.;
 
 /// How long changes must pause before the file is written: a window drag
 /// or a sidebar drag writes once, when it ends.
@@ -157,7 +162,17 @@ impl Layout {
     pub(crate) fn load(file: PathBuf) -> Self {
         let saved = fs::read_to_string(&file)
             .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
+            .and_then(|text| serde_json::from_str::<SavedLayout>(&text).ok())
+            .map(|saved| {
+                if (saved.sidebar_width - SIDEBAR_WIDTH_BEFORE).abs() < f32::EPSILON {
+                    SavedLayout {
+                        sidebar_width: SIDEBAR_WIDTH,
+                        ..saved
+                    }
+                } else {
+                    saved
+                }
+            })
             .unwrap_or_default();
         Self {
             saved,
@@ -230,7 +245,7 @@ impl Layout {
     }
 
     /// Opens or closes `region` in a window `window_width` wide: below
-    /// 1101 px, opening the sidebar or the right panel closes the other
+    /// 1141 px, opening the sidebar or the right panel closes the other
     /// (the design language, §3.1).
     pub(crate) fn toggle(
         &mut self,
@@ -328,6 +343,18 @@ mod tests {
         assert!(!dir.path().join("app/layout.json.partial").exists());
     }
 
+    #[test]
+    fn a_layout_saved_at_the_old_default_takes_the_wider_sidebar() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        std::fs::write(&file, r#"{ "sidebar_width": 252.0 }"#).unwrap();
+        let widened = Layout::load(file.clone()).saved().sidebar_width;
+        assert!((widened - super::SIDEBAR_WIDTH).abs() < 0.01, "{widened}");
+        // A width the user dragged to stays theirs.
+        std::fs::write(&file, r#"{ "sidebar_width": 240.0 }"#).unwrap();
+        assert!((Layout::load(file).saved().sidebar_width - 240.).abs() < 0.01);
+    }
+
     #[gpui::test]
     fn changes_in_quick_succession_write_once_they_pause(cx: &mut TestAppContext) {
         let (layout, dir) = kept(cx);
@@ -399,7 +426,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn below_1101_opening_one_side_closes_the_other(cx: &mut TestAppContext) {
+    fn below_1141_opening_one_side_closes_the_other(cx: &mut TestAppContext) {
         let layout = cx.new(|_| Layout::in_memory());
         let open = |cx: &mut TestAppContext| layout.read_with(cx, |layout, _| layout.saved().open);
         toggle(&layout, Region::RightPanel, 960., cx);
@@ -407,7 +434,7 @@ mod tests {
         toggle(&layout, Region::Sidebar, 960., cx);
         assert!(open(cx).sidebar && !open(cx).right_panel);
         // Wide enough, both stay open.
-        toggle(&layout, Region::RightPanel, 1101., cx);
+        toggle(&layout, Region::RightPanel, 1141., cx);
         assert!(open(cx).sidebar && open(cx).right_panel);
         // The dock takes no turns.
         toggle(&layout, Region::Dock, 960., cx);
