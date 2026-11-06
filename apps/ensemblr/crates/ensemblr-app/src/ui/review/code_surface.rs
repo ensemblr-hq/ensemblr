@@ -16,6 +16,7 @@ mod runs;
 mod thread;
 
 use ensemblr_core::review::anchor::Side;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Font,
@@ -416,6 +417,7 @@ impl Render for CodeSurface {
             .size_full()
             .bg(cx.theme().background)
             .key_context(CODE_SURFACE_CONTEXT)
+            .probe("code-surface")
             .track_focus(&focus)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 window.focus(&focus, cx);

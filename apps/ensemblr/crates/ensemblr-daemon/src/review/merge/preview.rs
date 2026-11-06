@@ -50,6 +50,13 @@ pub(super) async fn preview(
             state.todos.iter().filter(|todo| !todo.done).count(),
         )
     });
+    // As the Checks tab counts them: Ensemblr's comments and GitHub's threads.
+    let unresolved_comments = unresolved_comments
+        + github::threads(shared, workspace)
+            .threads
+            .iter()
+            .filter(|thread| !thread.resolved)
+            .count();
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     let after = AfterMerge {
         card_done: true,

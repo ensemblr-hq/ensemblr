@@ -44,6 +44,8 @@ pub(crate) struct LinearView {
     app: Entity<AppState>,
     layout: Entity<Layout>,
     fields: Option<EditorFields>,
+    /// The shown description, parsed once per text so a selection holds.
+    body: Option<(String, Entity<TextViewState>)>,
     _app: Subscription,
 }
 
@@ -73,6 +75,7 @@ impl LinearView {
             app,
             layout,
             fields: None,
+            body: None,
             _app: subscription,
         }
     }
@@ -212,12 +215,19 @@ impl LinearView {
         .into_any_element()
     }
 
-    fn detail(&self, model: &LinearModel, cx: &mut Context<'_, Self>) -> AnyElement {
+    fn detail(&mut self, model: &LinearModel, cx: &mut Context<'_, Self>) -> AnyElement {
         let Some(detail) = &model.detail else {
             return quiet(words::PICK, cx);
         };
         let description = description_of(detail);
-        let markdown = cx.new(|cx| TextViewState::markdown(description, cx));
+        let markdown = match &self.body {
+            Some((text, state)) if text == description => state.clone(),
+            _ => {
+                let state = cx.new(|cx| TextViewState::markdown(description, cx));
+                self.body = Some((description.to_owned(), state.clone()));
+                state
+            }
+        };
         let app = self.app.clone();
         v_flex()
             .id("linear-issue-detail")
@@ -302,17 +312,20 @@ impl LinearView {
                             .child(div().text_reading().child(comment.body.clone()))
                     })),
             )
-            .child(
-                h_flex().child(
-                    Button::new("linear-edit")
-                        .secondary()
-                        .dense()
-                        .label(words::EDIT)
-                        .on_click(move |_, _, cx| {
-                            app.update(cx, |app, cx| app.edit_linear(true, cx));
-                        }),
-                ),
-            )
+            // The editor beside it is the Edit button's whole effect.
+            .when(!model.editing, |detail| {
+                detail.child(
+                    h_flex().w_full().max_w(px(READING)).child(
+                        Button::new("linear-edit")
+                            .secondary()
+                            .dense()
+                            .label(words::EDIT)
+                            .on_click(move |_, _, cx| {
+                                app.update(cx, |app, cx| app.edit_linear(true, cx));
+                            }),
+                    ),
+                )
+            })
             .into_any_element()
     }
 

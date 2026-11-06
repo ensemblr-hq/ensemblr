@@ -2,6 +2,7 @@
 
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, group, note, row, section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -208,6 +209,7 @@ impl AccountsPanel {
             .as_ref()
             .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
         let add = Button::new("infisical-add-from-settings")
+            .probe("infisical-add-from-settings")
             .outline()
             .dense()
             .label(words::ADD_IDENTITY)
@@ -395,6 +397,7 @@ impl Render for AddIdentity {
                     )
                     .child(
                         Button::new("infisical-add-confirm")
+                            .probe("infisical-add-confirm")
                             .primary()
                             .dense()
                             .label(words::ADD)

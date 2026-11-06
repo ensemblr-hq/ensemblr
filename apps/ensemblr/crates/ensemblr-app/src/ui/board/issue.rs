@@ -57,13 +57,6 @@ fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
     })
 }
 
-fn source(issue: &TrackerIssue) -> &'static str {
-    match issue.key.source() {
-        IssueSource::Linear => "Linear",
-        IssueSource::Github => "GitHub",
-    }
-}
-
 fn source_icon(issue: &TrackerIssue) -> Icon {
     match issue.key.source() {
         IssueSource::Linear => Icon::default().path("icons/circle-dot-dashed.svg"),
@@ -81,12 +74,8 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
     let meta = if face.pending {
         words::CREATING.to_owned()
     } else {
-        format!(
-            "{} · {} · {}",
-            source(&face.issue),
-            words::priority(face.issue.priority),
-            assignee
-        )
+        // The icon names the tracker; the words go to what it can't say.
+        format!("{} · {}", words::priority(face.issue.priority), assignee)
     };
     v_flex()
         .h(px(CARD_HEIGHT))

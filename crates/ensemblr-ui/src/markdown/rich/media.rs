@@ -126,7 +126,7 @@ pub trait Resolver: Send + Sync + 'static {
 pub struct NoMedia;
 
 /// What [`NoMedia`]'s placeholders say.
-pub const NOT_SHOWN: &str = "Pictures in answers don't show here yet.";
+pub const NOT_SHOWN: &str = "Pictures don't show here yet.";
 
 impl Resolver for NoMedia {
     fn scope(&self) -> SharedString {

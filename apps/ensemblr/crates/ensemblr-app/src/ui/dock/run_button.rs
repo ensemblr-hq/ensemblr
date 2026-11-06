@@ -8,6 +8,7 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{offered_locally, script_label};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -98,6 +99,7 @@ pub(super) fn run_button(
     // note that it was open, so the click closes it rather than reopening.
     let more = div()
         .debug_selector(|| "dock-run-more".to_owned())
+        .probe("dock-run-more")
         .capture_any_mouse_down(cx.listener(|this, _, _, _| {
             this.run_menu_was_open = this.run_menu.is_some();
         }))
