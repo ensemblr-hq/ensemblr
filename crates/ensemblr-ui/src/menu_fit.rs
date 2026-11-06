@@ -74,7 +74,7 @@ mod tests {
 
     /// How many items fill `cap` exactly, with no separator.
     fn filling(cap: f32) -> usize {
-        (0..)
+        (0..10_000)
             .take_while(|&n| {
                 !Rows {
                     items: n + 1,

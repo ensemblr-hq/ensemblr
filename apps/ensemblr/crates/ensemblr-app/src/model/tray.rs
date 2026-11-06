@@ -199,8 +199,8 @@ mod tests {
         assert_eq!(shown.picked(Shown::id(second, 9)), None);
         shown.show(&old);
         shown.show(&new);
-        // Three menus ago: too old to trust.
-        assert_eq!(shown.picked(Shown::id(first.wrapping_sub(1), 0)), None);
+        // The first menu, shown again since and replaced twice: too old to trust.
+        assert_eq!(shown.picked(Shown::id(first, 1)), None);
     }
 
     use ensemblr_client::{SetupState, WorkState};

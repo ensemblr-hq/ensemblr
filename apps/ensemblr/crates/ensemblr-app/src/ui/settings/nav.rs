@@ -24,9 +24,9 @@ use crate::command::settings::{CloseSettings, OpenSettingsPane};
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
-use crate::ui::avatar::project_avatar;
 use crate::strings::settings as names;
 use crate::strings::settings_rows as words;
+use crate::ui::avatar::project_avatar;
 
 /// The Project picker's height: a raised control on the chrome.
 const PICKER_HEIGHT: f32 = 30.;

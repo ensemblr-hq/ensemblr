@@ -143,10 +143,10 @@ impl Daemon {
 
     /// [`Daemon::shutdown`] with its two graces → how many timeline
     /// entries the store didn't take.
-    async fn shutdown_within(self, close_grace: Duration, store_grace: Duration) -> usize {
+    async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
         self.stopping.send_replace(true);
-        if let Err(error) = self.acceptor.await {
+        if let Err(error) = (&mut self.acceptor).await {
             tracing::warn!(%error, "the connection acceptor failed");
         }
         let shared = Arc::clone(&self.shared);

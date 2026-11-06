@@ -486,6 +486,9 @@ pub fn choice_with_icon(
     choice_with_lead(width, lead, title, detail, checked, disabled)
 }
 
+/// Draws a [`Lead`].
+pub type DrawLead = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+
 /// What a [`choice_with_lead`] draws before its title, such as a Project's
 /// avatar: drawn each time the menu draws, `width` wide.
 #[derive(Clone)]
@@ -493,7 +496,15 @@ pub struct Lead {
     /// How wide it is.
     pub width: f32,
     /// Draws it.
-    pub draw: Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>,
+    pub draw: DrawLead,
+}
+
+impl std::fmt::Debug for Lead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lead")
+            .field("width", &self.width)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A [`choice`] whose title follows `lead`, in a column of its own after
@@ -691,9 +702,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_choice_with_a_lead_draws_it_after_the_check_and_before_its_name(
-        cx: &mut TestAppContext,
-    ) {
+    fn a_choice_with_a_lead_draws_it_after_the_check_and_before_its_name(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         let (_, cx) = cx.add_window_view(|window, cx| {
             let view = cx.new(|_| Led);

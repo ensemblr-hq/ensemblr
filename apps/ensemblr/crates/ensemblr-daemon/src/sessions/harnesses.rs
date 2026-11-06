@@ -186,7 +186,14 @@ impl Harnesses {
         let Some(model) = model.or(config.default_model.as_deref()) else {
             return self.default_choice(thinking);
         };
-        let (harness, harness_model) = self.harness_of(model)?;
+        let (harness, harness_model) = match self.harness_of(model) {
+            Ok(found) => found,
+            // A default the user didn't name whose Harness doesn't run:
+            // its plain id (`opus`) isn't in the catalogue any more, so it
+            // can't be resolved. Quietly use a Harness that does run.
+            Err(_) if !named => return self.default_choice(thinking),
+            Err(failure) => return Err(failure),
+        };
         if self.backend(harness).is_none() {
             // The configured default's Harness doesn't run: quietly use one that does.
             if !named {

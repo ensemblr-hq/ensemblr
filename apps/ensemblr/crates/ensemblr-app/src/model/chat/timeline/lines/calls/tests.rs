@@ -6,7 +6,7 @@ use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_ui::timeline::{CallState, RichResult, ToolKind};
 use serde_json::json;
 
-use super::{Output, Status, call, cut, input_text, partial_input, reason, said};
+use super::{Output, Status, call, cut, input_text, lines_read, partial_input, reason, said};
 
 fn says(tool: &str, input: &serde_json::Value) -> (ToolKind, String, Option<String>) {
     let said = said(tool, input, Some(Path::new("/work/tree")));
@@ -223,4 +223,10 @@ fn a_long_reason_ends_on_a_whole_word_with_an_ellipsis() {
         reason("short and whole").as_deref(),
         Some("short and whole")
     );
+}
+
+#[test]
+fn a_read_with_an_enormous_offset_names_its_lines_without_overflowing() {
+    let range = lines_read(&json!({"offset": u64::MAX, "limit": 2}));
+    assert_eq!(range, Some(format!(":{}–{}", u64::MAX, u64::MAX)));
 }

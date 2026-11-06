@@ -478,15 +478,12 @@ pub(crate) fn discard(
     let title = words::discard_title(file);
     let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
     window.open_dialog(cx, move |dialog, window, _| {
-        let confirming = view.clone();
         dialog
             .width(dialog_kit::width(Size::Small, window))
             .title(title.clone())
-            // Enter discards, as the dialog's button does once it can.
-            .on_ok(move |_, window, cx| {
-                confirming.update(cx, |dialog, cx| dialog.confirm(window, cx));
-                false
-            })
+            // Enter never discards: what goes can't come back, so only the
+            // dialog's button does it.
+            .on_ok(|_, _, _| false)
             .child(view.clone())
     });
 }
@@ -662,9 +659,11 @@ pub(crate) fn reply(
     let quoted = quote(&review, comment, cx);
     // ⌘↵ sends from the field; Enter alone starts a new line.
     {
-        let (review, field) = (review.clone(), input.clone());
+        // The callback gets its field as the emitter: holding a handle of
+        // its own would keep the field alive after the dialog closes.
+        let review = review.clone();
         window
-            .subscribe(&input, cx, move |_, event: &InputEvent, window, cx| {
+            .subscribe(&input, cx, move |field, event: &InputEvent, window, cx| {
                 if matches!(
                     event,
                     InputEvent::PressEnter {

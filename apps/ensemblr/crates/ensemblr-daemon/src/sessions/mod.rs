@@ -646,12 +646,6 @@ pub(crate) fn keep_running(shared: &Shared, workspace: WorkspaceId) {
     }
 }
 
-/// Writes the timeline entries still waiting (`daemon::shutdown`'s last
-/// word on them).
-pub(crate) fn flush_timeline(shared: &Shared) {
-    shared.sessions.writer.flush(shared);
-}
-
 /// Queues `row` for the writer, as an actor does.
 #[cfg(test)]
 pub(crate) async fn queue_timeline(shared: &Shared, row: crate::store::TimelineRow) {

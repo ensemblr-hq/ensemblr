@@ -173,6 +173,24 @@ fn a_default_model_on_a_signed_out_harness_falls_back_to_a_usable_one() {
 }
 
 #[test]
+fn a_plain_default_model_whose_harness_doesnt_run_falls_back_to_a_usable_one() {
+    let harnesses = with_codex();
+    let defaults = UserConfig {
+        default_model: Some("opus".to_owned()),
+        ..UserConfig::default()
+    };
+
+    let fallback = harnesses.choose(None, None, &defaults);
+    let named = harnesses.choose(Some("opus"), None, &defaults);
+
+    assert_eq!(fallback.map(|choice| choice.harness), Ok(HarnessId::Codex));
+    assert!(
+        named.is_err(),
+        "a model the user names still says why it can't run"
+    );
+}
+
+#[test]
 fn the_catalogue_leaves_out_a_harness_that_doesnt_run() {
     let harnesses = with_codex();
 

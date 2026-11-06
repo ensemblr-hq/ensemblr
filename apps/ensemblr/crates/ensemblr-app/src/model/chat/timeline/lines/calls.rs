@@ -352,7 +352,11 @@ fn lines_read(input: &Value) -> Option<String> {
         (Some(start), None) => Some(format!(":{start}–")),
         (start, Some(limit)) => {
             let start = start.unwrap_or(1).max(1);
-            Some(format!(":{start}–{}", start + limit.saturating_sub(1)))
+            // An agent may send any number: saturate rather than overflow.
+            Some(format!(
+                ":{start}–{}",
+                start.saturating_add(limit.saturating_sub(1))
+            ))
         }
     }
 }

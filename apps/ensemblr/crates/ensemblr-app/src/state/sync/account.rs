@@ -169,7 +169,7 @@ impl AccountSheet {
     }
 
     /// Enter: the step's own button. Signed in, Enter does nothing; Sign
-    /// out is never a default.
+    /// out is never a default, nor leaving the recovery key.
     pub(crate) fn primary(&mut self, cx: &mut Context<'_, Self>) {
         if self.busy {
             return;
@@ -184,7 +184,9 @@ impl AccountSheet {
         match self.step {
             Step::Start if !signed_in => self.send_code(cx),
             Step::Code { .. } => self.sign_in(cx),
-            Step::Key { .. } => self.kept_it(cx),
+            // The key shows once: only a click on "I've kept it" leaves it,
+            // never a stray Enter.
+            Step::Key { .. } => {}
             // Enter signs out only when nothing is lost by it.
             Step::SignOut { anyway } if !anyway && !self.last_machine(cx) => self.sign_out(cx),
             Step::Start | Step::SignOut { .. } => {}

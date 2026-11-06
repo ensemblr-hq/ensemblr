@@ -53,7 +53,7 @@ fn escape_closes_the_sheet_at_its_other_steps(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn enter_on_the_recovery_key_says_it_was_kept(cx: &mut TestAppContext) {
+fn enter_on_the_recovery_key_keeps_it_on_screen(cx: &mut TestAppContext) {
     let window = window(cx);
     let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
     let sheet = window.update(|window, cx| {
@@ -71,7 +71,10 @@ fn enter_on_the_recovery_key_says_it_was_kept(cx: &mut TestAppContext) {
     assert!(inside, "the sheet holds the keyboard");
     window.simulate_keystrokes("enter");
     window.run_until_parked();
-    assert!(!window.update(|_, cx| sheet.read(cx).must_stay_open()));
+    assert!(
+        window.update(|_, cx| sheet.read(cx).must_stay_open()),
+        "only a click on \"I've kept it\" leaves the key"
+    );
 }
 
 #[gpui::test]

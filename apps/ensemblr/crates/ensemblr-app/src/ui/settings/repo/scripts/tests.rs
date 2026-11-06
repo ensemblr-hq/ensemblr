@@ -28,7 +28,11 @@ fn to_json<T: serde::Serialize>(value: T) -> Value {
 fn daemon() -> FakeDaemon {
     FakeDaemon::start(|request| match request["type"].as_str() {
         Some("subscribe_workspaces") => subscribed(
-            &json!((1..=REFUSED).map(|n| to_json(project(n, "concierge"))).collect::<Vec<_>>()),
+            &json!(
+                (1..=REFUSED)
+                    .map(|n| to_json(project(n, "concierge")))
+                    .collect::<Vec<_>>()
+            ),
             &json!([]),
         ),
         Some("create_workspace") => (1..=REFUSED)
@@ -72,7 +76,9 @@ fn on_scripts(
     let io = Io::new(runtime.handle().clone());
     let app = cx.new(|cx| AppState::connect(&io, places, cx));
     wait_until(cx, |cx| {
-        app.read_with(cx, |app, _| app.store().project(project_id(project)).is_some())
+        app.read_with(cx, |app, _| {
+            app.store().project(project_id(project)).is_some()
+        })
     });
     cx.update(ensemblr_ui::theme::init);
     let route = Route {
@@ -92,12 +98,14 @@ fn the_empty_state_writes_to_the_workspace_it_makes_and_stays(cx: &mut TestAppCo
     let shown = app.read_with(cx, |app, _| app.view());
 
     pane.update_in(cx, |pane, window, cx| pane.create_workspace(window, cx));
-    let target = |cx: &mut VisualTestContext| {
-        pane.read_with(cx, |pane, cx| pane.state.read(cx).workspace())
-    };
+    let target =
+        |cx: &mut VisualTestContext| pane.read_with(cx, |pane, cx| pane.state.read(cx).workspace());
     let started = std::time::Instant::now();
     while target(cx).is_none() {
-        assert!(started.elapsed().as_secs() < 10, "the pane never wrote to it");
+        assert!(
+            started.elapsed().as_secs() < 10,
+            "the pane never wrote to it"
+        );
         cx.run_until_parked();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -123,7 +131,9 @@ fn a_refused_create_is_said_under_the_button(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 
-    pane.read_with(cx, |pane, cx| assert_eq!(pane.state.read(cx).workspace(), None));
+    pane.read_with(cx, |pane, cx| {
+        assert_eq!(pane.state.read(cx).workspace(), None)
+    });
     // The button is live again once the Project takes another.
     let started = std::time::Instant::now();
     while app.read_with(cx, |app, _| app.is_creating(project_id(REFUSED))) {
@@ -138,7 +148,9 @@ fn the_sidebars_new_workspace_still_opens_it(cx: &mut TestAppContext) {
     let fake = daemon();
     let (app, _pane, cx, _runtime) = on_scripts(&fake, 2, cx);
 
-    app.update(cx, |app, cx| app.create_workspace(project_id(2), None, cx).detach());
+    app.update(cx, |app, cx| {
+        app.create_workspace(project_id(2), None, cx).detach()
+    });
     let started = std::time::Instant::now();
     while app.read_with(cx, |app, _| app.target()).is_none() {
         assert!(started.elapsed().as_secs() < 10, "it never opened");

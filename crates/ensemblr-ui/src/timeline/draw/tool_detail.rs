@@ -6,7 +6,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, Styled as _, div};
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::clipboard::Clipboard;
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{Column, frame};
 use crate::status_mark::{self as marks, Tone};
@@ -20,7 +21,7 @@ use crate::timeline::words;
 const SHOWN_LINES: usize = 40;
 
 /// What `call` opens to.
-pub(super) fn detail(column: &Column, _id: &Id, call: &ToolCall, cx: &App) -> AnyElement {
+pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> AnyElement {
     let rich = call
         .rich
         .as_ref()
@@ -37,6 +38,15 @@ pub(super) fn detail(column: &Column, _id: &Id, call: &ToolCall, cx: &App) -> An
         } => Some(reason.clone()),
         _ => None,
     };
+    // The text a block's Copy takes: the input as written, the output's
+    // start; a diff or a test run has none.
+    let input_text = match &call.input {
+        CallInput::Command(text) | CallInput::Url(text) | CallInput::Json(text) => {
+            Some(text.clone())
+        }
+        CallInput::Diff(_) | CallInput::None => None,
+    };
+    let output_text = call.output_head.clone().filter(|_| rich.is_none());
     let output = match rich {
         Some(RichResult::Diff(lines)) => Some(diff(lines, cx).into_any_element()),
         Some(RichResult::Tests(run)) => Some(tests(run, cx).into_any_element()),
@@ -58,14 +68,14 @@ pub(super) fn detail(column: &Column, _id: &Id, call: &ToolCall, cx: &App) -> An
                 .map(|input| {
             v_flex()
                 .gap_1()
-                .child(frame::label(input_label, cx))
+                .child(heading(input_label, copy(id, "copy-input", input_text.clone()), cx))
                 .child(input)
                 }),
         )
         .children(output.map(|output| {
             v_flex()
                 .gap_1()
-                .child(frame::label(words::OUTPUT, cx))
+                .child(heading(words::OUTPUT, copy(id, "copy-output", output_text.clone()), cx))
                 .child(output)
                 .when(call.output_cut && rich.is_none(), |part| {
                     part.child(
@@ -76,6 +86,19 @@ pub(super) fn detail(column: &Column, _id: &Id, call: &ToolCall, cx: &App) -> An
                 })
         }))
         .into_any_element()
+}
+
+/// A block's label, with its Copy at the end when it has text to copy.
+fn heading(label: &'static str, copy: Option<Clipboard>, cx: &App) -> Div {
+    h_flex()
+        .justify_between()
+        .child(frame::label(label, cx))
+        .children(copy)
+}
+
+/// Copy for `text` on the line `id`, as `name`.
+fn copy(id: &Id, name: &'static str, text: Option<SharedString>) -> Option<Clipboard> {
+    text.map(|text| Clipboard::new(frame::element_id(name, id)).value(text))
 }
 
 /// A call's input as it opens, or `None` when it has none.
