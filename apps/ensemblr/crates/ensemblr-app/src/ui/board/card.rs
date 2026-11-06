@@ -29,6 +29,10 @@ const SELECTED_EDGE: f32 = 0.55;
 /// How strongly a card that needs the user takes the accent's tint.
 const NEEDS_TINT: f32 = 0.06;
 
+/// A card's padding above and below, and between its lines.
+const PAD_Y: f32 = 8.;
+const LINE_GAP: f32 = 4.;
+
 /// Where the name starts, past the mark.
 const NAME_INDENT: f32 = 12. + 8.;
 
@@ -86,9 +90,9 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
     };
     v_flex()
         .h(px(CARD_HEIGHT))
-        .gap(px(4.))
+        .gap(px(LINE_GAP))
         .px_3()
-        .py_2()
+        .py(px(PAD_Y))
         .rounded_lg()
         .border_1()
         // Needs you: the attention card's edge and a faint tint of the
@@ -119,7 +123,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                         .flex_1()
                         .min_w_0()
                         .line_clamp(2)
-.text_ellipsis()
+                        .text_ellipsis()
                         .text_body()
                         .font_weight(weight)
                         .child(face.name.clone()),
@@ -132,7 +136,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 .pl(px(NAME_INDENT))
                 .whitespace_normal()
                 .line_clamp(2)
-.text_ellipsis()
+                .text_ellipsis()
         } else {
             face.second.pl(px(NAME_INDENT))
         })
@@ -384,4 +388,21 @@ fn chip(name: SharedString, cx: &App) -> gpui::Div {
         .text_body()
         .font_weight(FontWeight::MEDIUM)
         .child(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_ui::type_ramp::{BODY, SMALL};
+
+    use super::{LINE_GAP, PAD_Y};
+    use crate::model::board::CARD_HEIGHT;
+
+    #[test]
+    fn the_fullest_card_fits_its_height_with_nothing_to_spare() {
+        // Its edges, its padding, a two-line name, a two-line agent's line
+        // and the Project's line, with the gaps between.
+        let fullest =
+            2. + 2. * PAD_Y + 2. * BODY.line + 2. * SMALL.line + SMALL.line + 2. * LINE_GAP;
+        assert!((fullest - CARD_HEIGHT).abs() < f32::EPSILON, "{fullest}");
+    }
 }

@@ -48,21 +48,35 @@ fn machine_icon() -> Icon {
     Icon::new(gpui::assets::IconName::Monitor)
 }
 
-/// A sidebar row's or a Board card's second line: who has the Workspace
+/// A Board card's second line: who has the Workspace
 /// while it isn't here, else the agent's last line.
 pub(crate) fn second_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> gpui::Div {
-    let Some(text) = app.sync().lease(summary.id).and_then(line) else {
-        return crate::ui::sidebar::rows::second_line(summary, cx);
-    };
+    lease_line(app, summary, cx)
+        .unwrap_or_else(|| crate::ui::sidebar::rows::second_line(summary, cx))
+}
+
+/// A sidebar row's second line: the lease's line, as [`second_line`],
+/// else the row's status, never the branch.
+pub(crate) fn status_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> gpui::Div {
+    lease_line(app, summary, cx)
+        .unwrap_or_else(|| crate::ui::sidebar::rows::status_line(summary, cx))
+}
+
+/// Where another Machine holds the Workspace, that, with the machine's
+/// mark.
+fn lease_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> Option<gpui::Div> {
+    let text = app.sync().lease(summary.id).and_then(line)?;
     let muted = cx.theme().muted_foreground;
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .gap_1()
-        .text_small()
-        .text_color(muted)
-        .child(machine_icon().size(px(12.)).text_color(muted))
-        .child(div().min_w_0().truncate().child(text))
+    Some(
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .gap_1()
+            .text_small()
+            .text_color(muted)
+            .child(machine_icon().size(px(12.)).text_color(muted))
+            .child(div().min_w_0().truncate().child(text)),
+    )
 }
 
 /// `band` with the shown Workspace's lease pill, and Move here where it

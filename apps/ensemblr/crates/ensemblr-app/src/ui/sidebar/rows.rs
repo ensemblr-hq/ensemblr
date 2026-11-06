@@ -7,7 +7,8 @@ use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::timeline::words::preview_line;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -163,7 +164,12 @@ pub(super) fn row(
             let focus = sidebar.row_focus.of(Stop::Workspace(id, pinned), cx);
             let keyboard = keyboard_within(&focus, window, cx);
             match workspace_row(sidebar, id, pinned, keyboard, cx) {
-                Some(row) => row.reachable_by(&focus).taking_focus().into_any_element(),
+                // A gap above each row, so neighbours' fills never touch;
+                // a Project's header keeps its larger gap above.
+                Some(row) => div()
+                    .pt(px(ensemblr_ui::space::TIGHT))
+                    .child(row.reachable_by(&focus).taking_focus())
+                    .into_any_element(),
                 None => div().h(px(ROW_HEIGHT)).into_any_element(),
             }
         }
@@ -334,10 +340,8 @@ fn project_header(
         .probe(group.clone())
         .group(group)
         .cursor_pointer()
-        .when(targeted, |header| {
-            header.bg(cx.theme().sidebar_accent.opacity(0.6))
-        })
-        .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+        .when(targeted, |header| header.bg(hover_fill(cx)))
+        .hover(|style| style.bg(hover_fill(cx)))
         .child(mark)
         .child(div().flex_1().min_w_0().truncate().child(name.clone()))
         .child(
@@ -464,13 +468,22 @@ fn workspace_row(
         sidebar.app.clone(),
         (sidebar.app.clone(), sidebar.layout.clone()),
     );
-    let trailing = trailing(sidebar, summary, pinned, keyboard, &group, cx);
-    let hover = cx.theme().sidebar_accent.opacity(0.6);
+    let glyphs = glyphs(
+        sidebar,
+        id,
+        pinned || summary.pinned,
+        (&group, keyboard, selected),
+        cx,
+    );
+    let hover = hover_fill(cx);
     let row = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "workspace-{id}"
         ))))
         .probe(format!("workspace-{id}"))
+        // The branch left the second line; it shows here and in the title
+        // band.
+        .tip(Tip::code(summary.branch.as_str().to_owned()))
         .group(group.clone())
         .w_full()
         .h(px(ROW_HEIGHT))
@@ -510,8 +523,8 @@ fn workspace_row(
                 ),
         )
         .child(second_row(
-            crate::ui::sync::second_line(app, summary, cx),
-            trailing,
+            crate::ui::sync::status_line(app, summary, cx),
+            glyphs,
         ))
         // The press gives the row the keyboard (`taking_focus`), inside the
         // list's own keys (⌥↑, ⌥↓).
@@ -533,29 +546,44 @@ fn workspace_row(
     Some(row)
 }
 
-/// The selected row's fill: the sidebar's accent at about twice its
-/// strength, well past hover's 60%.
-fn selected_fill(cx: &App) -> gpui::Hsla {
+/// A sidebar row's fill under the pointer: the sidebar's accent at 120%,
+/// a clear step below the selection's.
+pub(super) fn hover_fill(cx: &App) -> gpui::Hsla {
     let accent = cx.theme().sidebar_accent;
     gpui::Hsla {
-        a: (accent.a * 1.8).min(1.),
+        a: (accent.a * HOVER_STRENGTH).min(1.),
         ..accent
     }
 }
 
-/// A row's second line under its name: `line`, then `trailing`, the room
-/// the pin and menu show in.
-fn second_row(line: gpui::Div, trailing: impl IntoElement) -> gpui::Div {
-    h_flex()
-        .w_full()
-        .gap_2()
-        .pl(px(SLOT + 7.5))
-        .child(div().flex_1().min_w_0().child(line))
-        .child(trailing)
+/// How much of the sidebar's accent hover takes, and the selection.
+const HOVER_STRENGTH: f32 = 1.2;
+const SELECTED_STRENGTH: f32 = 1.8;
+
+/// The selected row's fill: the sidebar's accent at 180%, well past
+/// hover's.
+pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
+    let accent = cx.theme().sidebar_accent;
+    gpui::Hsla {
+        a: (accent.a * SELECTED_STRENGTH).min(1.),
+        ..accent
+    }
 }
 
-/// A row's or a card's second line: the agent's last line, or, before an
-/// agent has said anything, the branch, in the code face.
+/// A row's second line under its name: `line` over the row's full width,
+/// the same as the name's, with the pin and menu over its end when they
+/// show.
+fn second_row(line: gpui::Div, glyphs: impl IntoElement) -> gpui::Div {
+    h_flex()
+        .relative()
+        .w_full()
+        .pl(px(SLOT + 7.5))
+        .child(div().flex_1().min_w_0().child(line))
+        .child(glyphs)
+}
+
+/// A card's second line: the agent's last line, or, before an agent has
+/// said anything, the branch, in the code face.
 pub(crate) fn second_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
     let line = div()
         .w_full()
@@ -563,40 +591,33 @@ pub(crate) fn second_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
         .text_small()
         .text_color(cx.theme().muted_foreground);
     match &summary.activity.last_line {
-        Some(said) => line.child(said.clone()),
+        Some(said) => line.child(preview_line(said)),
         None => line
             .font_family(cx.theme().mono_font_family.clone())
             .child(summary.branch.as_str().to_owned()),
     }
 }
 
-/// A row's end: room kept for the pin and menu, which show on hover or
-/// under the keyboard, so neither covers the line nor moves it.
-fn trailing(
-    sidebar: &Sidebar,
-    summary: &ensemblr_client::WorkspaceSummary,
-    pinned: bool,
-    keyboard: bool,
-    group: &SharedString,
-    cx: &Context<'_, Sidebar>,
-) -> impl IntoElement {
-    div()
-        .relative()
-        .flex_none()
-        // Room for the pin and menu, so on hover they never cover the line.
-        .min_w(px(2. * ensemblr_ui::parts::DENSE_CONTROL + 2.))
-        .flex()
-        .justify_end()
-        .child(glyphs(
-            sidebar,
-            summary.id,
-            pinned || summary.pinned,
-            (group, keyboard),
-            cx,
-        ))
+/// A sidebar row's second line: always a status in the UI face, the
+/// agent's last line or, before it has said anything, its mark's name. The
+/// branch is the row's tooltip.
+pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
+    let line = div()
+        .w_full()
+        .truncate()
+        .text_small()
+        .text_color(cx.theme().muted_foreground);
+    match &summary.activity.last_line {
+        Some(said) => line.child(preview_line(said)),
+        None => line.child(words::mark_name(status::name(&summary.activity.mark))),
+    }
 }
 
-/// The pin and menu glyphs a row shows under the pointer.
+/// How far the fade under the pin and menu runs before it is solid.
+const GLYPH_FADE: f32 = 16.;
+
+/// The pin and menu glyphs a row shows under the pointer or the keyboard,
+/// over the second line's end on a fade of the row's fill.
 /// They turn visible rather than appear: an element that hover takes out of
 /// `display: none` is painted in a frame that never laid it out, and GPUI
 /// panics ("must call prepaint before paint").
@@ -604,10 +625,34 @@ fn glyphs(
     sidebar: &Sidebar,
     id: WorkspaceId,
     pinned: bool,
-    (group, keyboard): (&SharedString, bool),
+    (group, keyboard, selected): (&SharedString, bool, bool),
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     let pin_app = sidebar.app.clone();
+    // The fade ends in what the row shows beneath: the sidebar, or the
+    // row's hover or selected fill over it.
+    let base = gpui::Hsla {
+        a: 1.,
+        ..cx.theme().sidebar
+    };
+    let rest = if selected {
+        base.blend(selected_fill(cx))
+    } else {
+        base
+    };
+    let hovered = if selected {
+        rest
+    } else {
+        base.blend(hover_fill(cx))
+    };
+    let solid = GLYPH_FADE / (GLYPH_FADE + 2. * ensemblr_ui::parts::DENSE_CONTROL + 4.);
+    let fade = move |fill: gpui::Hsla| {
+        gpui::linear_gradient(
+            90.,
+            gpui::linear_color_stop(fill.opacity(0.), 0.),
+            gpui::linear_color_stop(fill, solid),
+        )
+    };
     h_flex()
         .id(ElementId::from(SharedString::from(format!("glyphs-{id}"))))
         .absolute()
@@ -616,13 +661,15 @@ fn glyphs(
         .right_0()
         .items_center()
         .gap_1()
+        .pl(px(GLYPH_FADE))
+        .bg(fade(rest))
+        // One group hover: a second would replace the first.
+        .group_hover(group.clone(), move |glyphs| {
+            glyphs.bg(fade(hovered)).opacity(1.)
+        })
         // Clear, not hidden, while they wait for the pointer: a hidden
         // control is no tab stop, so Shift+Tab would pass them by.
-        .when(!keyboard, |glyphs| {
-            glyphs
-                .opacity(0.)
-                .group_hover(group.clone(), |glyphs| glyphs.opacity(1.))
-        })
+        .when(!keyboard, |glyphs| glyphs.opacity(0.))
         .on_click(|_, _, cx| cx.stop_propagation())
         .child(
             Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))

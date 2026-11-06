@@ -88,13 +88,13 @@ impl SidebarRow {
 
     /// The second line, muted under the title.
     pub(super) fn detail(mut self, said: impl Into<SharedString>) -> Self {
-        self.detail = Some((said.into(), false));
+        self.detail = Some((preview(said), false));
         self
     }
 
     /// A second line that tells of a problem, with its sign.
     pub(super) fn problem(mut self, said: impl Into<SharedString>) -> Self {
-        self.detail = Some((said.into(), true));
+        self.detail = Some((preview(said), true));
         self
     }
 
@@ -222,6 +222,11 @@ pub(super) fn rename_box(input: Input, icon: Option<Icon>) -> Div {
         None => input,
     };
     div().py_1().pl(px(lead)).child(input.dense())
+}
+
+/// `said` as a second line: one line of plain text, Markdown's marks gone.
+fn preview(said: impl Into<SharedString>) -> SharedString {
+    ensemblr_ui::timeline::words::preview_line(&said.into()).into()
 }
 
 #[cfg(test)]

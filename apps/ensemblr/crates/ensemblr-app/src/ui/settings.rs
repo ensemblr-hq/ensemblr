@@ -14,7 +14,7 @@
 //! - `repo`: the Repository panes (A), `repo::secrets` phase 14's body.
 //!
 //! It is Concierge's Settings (ADR 0116) but for one call: the nav takes
-//! the sidebar's 252 px rather than a second list inside the panel, which
+//! the sidebar's 292 px rather than a second list inside the panel, which
 //! at the 960 px minimum would leave the rows about 450.
 
 mod appearance;

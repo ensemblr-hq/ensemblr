@@ -123,6 +123,31 @@ fn plain_text_drops_the_marks_and_keeps_the_words() {
 }
 
 #[test]
+fn a_preview_line_drops_markdowns_marks() {
+    // A link keeps its text, even one an earlier cut left open.
+    assert_eq!(
+        words::preview_line("See [the docs](https://x.test/docs) first"),
+        "See the docs first"
+    );
+    assert_eq!(
+        words::preview_line("See [the docs](https\u{2026}"),
+        "See the docs"
+    );
+    assert_eq!(
+        words::preview_line("Ran `cargo nextest` and **all** _passed_"),
+        "Ran cargo nextest and all passed"
+    );
+    assert_eq!(
+        words::preview_line("## Done\n\n- Fixed the dock\n2. Wrote tests"),
+        "Done Fixed the dock Wrote tests"
+    );
+    assert_eq!(
+        words::preview_line("Opened a pull request against main"),
+        "Opened a pull request against main"
+    );
+}
+
+#[test]
 fn snake_case_words_keep_their_underscores() {
     assert_eq!(words::plain_text("Run my_script now"), "Run my_script now");
 }

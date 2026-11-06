@@ -71,7 +71,7 @@ pub(crate) fn footer(handle: &Entity<AppState>, app: &AppState, cx: &App) -> Any
             })
             .collect(),
     );
-    // The mark alone: beside the health phrase and the two buttons, a 252
+    // The mark alone: beside the health phrase and the two buttons, a 292
     // px footer has no room for a second phrase. Its tooltip and the
     // popover's first line say it.
     let trigger = Button::new("sync-status")
