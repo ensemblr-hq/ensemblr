@@ -18,9 +18,6 @@ use crate::state::app::AppState;
 use crate::strings::create_from as from;
 use crate::strings::sidebar as words;
 
-/// A small dialog's width.
-const WIDTH: f32 = 440.;
-
 /// Asks for `workspace`'s new name and renames it.
 pub(crate) fn rename(
     app: Entity<AppState>,
@@ -35,11 +32,14 @@ pub(crate) fn rename(
         input.focus(window, cx);
         input.select_all(window, cx);
     });
-    window.open_alert_dialog(cx, move |alert, _, cx| {
+    window.open_alert_dialog(cx, move |alert, window, cx| {
         let (app, input, was) = (app.clone(), input.clone(), was.clone());
         alert
             .confirm()
-            .width(px(WIDTH))
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .title(words::RENAME_TITLE)
             .description(
                 v_flex().gap_2().child(Input::new(&input)).child(
@@ -119,11 +119,14 @@ fn confirm(
     let id = workspace.id;
     let title = (asks.title)(workspace.name.as_str());
     let (body, ok) = (asks.body, asks.ok);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let app = app.clone();
         alert
             .confirm()
-            .width(px(WIDTH))
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .title(title.clone())
             .description(body)
             .ok_text(ok)
@@ -163,9 +166,12 @@ pub(crate) fn delete_project(
         }
     });
     if live > 0 {
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_alert_dialog(cx, move |alert, window, _| {
             alert
-                .width(px(WIDTH))
+                .width(ensemblr_ui::dialog::width(
+                    ensemblr_ui::dialog::Size::Small,
+                    window,
+                ))
                 .title(title.clone())
                 .description(from::delete_blocked(live))
                 .ok_text(from::CLOSE)
@@ -173,11 +179,14 @@ pub(crate) fn delete_project(
         return;
     }
     let body = from::delete_body(&path, archived);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let app = app.clone();
         alert
             .confirm()
-            .width(px(WIDTH))
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .title(title.clone())
             .description(body.clone())
             .ok_text(from::DELETE)

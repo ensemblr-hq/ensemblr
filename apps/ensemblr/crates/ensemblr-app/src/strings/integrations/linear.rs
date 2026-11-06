@@ -49,6 +49,11 @@ pub(crate) const ISSUES: &str = "Issues";
 pub(crate) const RESET_FILTERS: &str = "Reset filters";
 pub(crate) const CONNECT: &str = "Connect Linear…";
 pub(crate) const DISCONNECT: &str = "Disconnect";
+/// The question before a Linear organization is disconnected.
+pub(crate) const DISCONNECT_TITLE: &str = "Disconnect this Linear organization?";
+/// What disconnecting removes.
+pub(crate) const DISCONNECT_BODY: &str =
+    "Its token and cached issues are removed from this machine.";
 pub(crate) const CONFIRM_DISCONNECT: &str = "Confirm disconnect";
 pub(crate) const RECONNECT: &str = "Reconnect";
 pub(crate) const EDIT: &str = "Edit";

@@ -30,10 +30,6 @@ use crate::state::agent::files::{Load, Picker, Restore};
 use crate::state::app::AppState;
 use crate::strings::agent::files as words;
 
-/// Both dialogs' width (DL §4.1's middle size).
-const WIDTH: f32 = 560.;
-/// Their padding.
-const PADDING: f32 = 20.;
 /// A picker row: two lines.
 const PICKER_ROW: f32 = 44.;
 /// The most picker rows that show before the list scrolls.
@@ -44,8 +40,14 @@ const FILE_ROW: f32 = 26.;
 const FILE_ROWS: usize = 8;
 
 /// `dialog` as both of these draw: 560 wide, padded, no ×.
-fn frame(dialog: Dialog) -> Dialog {
-    dialog.width(px(WIDTH)).p(px(PADDING)).close_button(false)
+fn frame(dialog: Dialog, window: &Window) -> Dialog {
+    dialog
+        .width(ensemblr_ui::dialog::width(
+            ensemblr_ui::dialog::Size::Medium,
+            window,
+        ))
+        .p(px(ensemblr_ui::dialog::PADDING))
+        .close_button(false)
 }
 
 /// Opens `workspace`'s checkpoint picker, its list asked for now.
@@ -62,7 +64,9 @@ pub(super) fn open_picker(
 
 /// Opens `picker` as a dialog.
 pub(crate) fn show_picker(picker: Entity<Picker>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, _, _| frame(dialog).child(picker.clone()));
+    window.open_dialog(cx, move |dialog, window, _| {
+        frame(dialog, window).child(picker.clone())
+    });
 }
 
 /// Opens the restore dialog of `point`, its preview asked for now.
@@ -80,7 +84,9 @@ pub(super) fn open_restore(
 
 /// Opens `restore` as a dialog.
 pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, _, _| frame(dialog).child(restore.clone()));
+    window.open_dialog(cx, move |dialog, window, _| {
+        frame(dialog, window).child(restore.clone())
+    });
 }
 
 /// A dialog's title: 16/600.

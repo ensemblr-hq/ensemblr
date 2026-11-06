@@ -25,12 +25,6 @@ use crate::state::sync::account::{AccountSheet, Step};
 use crate::strings::sync as words;
 use crate::ui::setup::{PillTone, pill};
 
-/// The sheet's width.
-const WIDTH: f32 = 520.;
-
-/// The least room the dialog leaves at the window's sides.
-const SIDES: f32 = 48.;
-
 /// A field's width.
 const FIELD: f32 = 260.;
 
@@ -53,7 +47,7 @@ pub(crate) fn show_account(
     let first = sheet.read(cx).server.clone();
     first.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, cx| {
         let locked = shown.read(cx).must_stay_open();
         dialog
@@ -71,7 +65,7 @@ pub(crate) fn show_account(
                 }
             })
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .child(shown.clone())
     });
     sheet

@@ -5,11 +5,11 @@ use ensemblr_core::integrations::{LinearAccountId, SignInId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
 use gpui::{
-    AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _};
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::state::app::AppState;
@@ -192,41 +192,15 @@ pub(crate) fn disconnect_confirm(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let app = app.clone();
-        dialog
-            .width(px(440.))
-            .title(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Disconnect this Linear organization?"),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Its token and cached issues are removed from this machine."),
-            )
-            .footer(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("linear-disconnect-cancel")
-                            .outline()
-                            .label("Cancel")
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("linear-disconnect-confirm")
-                            .danger()
-                            .label(words::DISCONNECT)
-                            .on_click(move |_, window, cx| {
-                                window.close_dialog(cx);
-                                app.update(cx, |app, cx| app.disconnect_linear(account, cx));
-                            }),
-                    ),
-            )
-    });
+    ensemblr_ui::dialog::confirm(
+        ensemblr_ui::dialog::Question {
+            title: words::DISCONNECT_TITLE.into(),
+            description: words::DISCONNECT_BODY.into(),
+            ok: words::DISCONNECT.into(),
+            variant: gpui_component::button::ButtonVariant::Danger,
+        },
+        move |cx| app.update(cx, |app, cx| app.disconnect_linear(account, cx)),
+        window,
+        cx,
+    );
 }

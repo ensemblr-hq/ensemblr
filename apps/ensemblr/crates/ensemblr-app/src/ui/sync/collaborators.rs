@@ -23,12 +23,6 @@ use crate::state::sync::collaborators::CollaboratorsSheet;
 use crate::strings::sync as words;
 use crate::ui::setup::{PillTone, pill};
 
-/// The sheet's width.
-const WIDTH: f32 = 520.;
-
-/// The least room the dialog leaves at the window's sides.
-const SIDES: f32 = 48.;
-
 /// Opens `workspace`'s Collaborators sheet.
 pub(crate) fn open_collaborators(
     app: &Entity<AppState>,
@@ -51,13 +45,13 @@ pub(crate) fn show_collaborators(
     let email = sheet.read(cx).email.clone();
     email.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, _| {
         let inviting = shown.clone();
         dialog
             .title(words::COLLABORATORS_TITLE)
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .on_ok(move |_, window, cx| {
                 inviting.update(cx, |sheet, cx| {
                     if !sheet.busy {

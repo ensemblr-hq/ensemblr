@@ -25,12 +25,6 @@ use crate::state::app::AppState;
 use crate::state::sync::{ask, said, toast};
 use crate::strings::sync as words;
 
-/// The dialogs' width.
-const WIDTH: f32 = 560.;
-
-/// The least room a dialog leaves at the window's sides.
-const SIDES: f32 = 48.;
-
 /// The Orphaned refs of one Workspace, as the overview has them.
 pub(crate) struct OrphanedList {
     app: Entity<AppState>,
@@ -61,12 +55,12 @@ pub(crate) fn show_orphaned(
         workspace,
     });
     let shown = list.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(words::ORPHANED_TITLE)
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .child(shown.clone())
     });
     list
@@ -179,12 +173,12 @@ pub(super) fn open_projects(app: &Entity<AppState>, window: &mut Window, cx: &mu
         app: app.clone(),
         working: std::collections::BTreeSet::new(),
     });
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(words::MAP_TITLE)
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .child(list.clone())
     });
 }
@@ -357,14 +351,17 @@ pub(crate) fn confirm_sign_out(
         .and_then(|overview| overview.account.as_ref())
         .is_some_and(|account| account.machines.len() <= 1);
     let app = app.clone();
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let app = app.clone();
         let mut line = words::SIGN_OUT_LINE.to_owned();
         if last {
             line = format!("{line} {}", words::LAST_MACHINE_LINE);
         }
         alert
-            .width(px(420.))
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .title(words::SIGN_OUT_TITLE)
             .description(SharedString::from(line))
             .show_cancel(true)
