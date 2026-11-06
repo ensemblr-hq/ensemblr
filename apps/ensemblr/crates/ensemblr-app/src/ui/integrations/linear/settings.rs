@@ -125,7 +125,7 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         words::DISCONNECT
     };
     let state_label = match state {
-        LinearAccountState::Connected => "Connected",
+        LinearAccountState::Connected => words::CONNECTED,
         LinearAccountState::ReconnectRequired => words::RECONNECT_REQUIRED,
     };
     row(
