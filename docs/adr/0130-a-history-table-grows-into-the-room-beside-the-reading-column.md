@@ -1,5 +1,7 @@
 # A history table grows into the room beside the reading column
 
+Superseded by ADR 0135. A table now stays inside the reading column in every view: the history's tables no longer grow into the room beside it, and short columns such as ratings and prices keep their line while the prose beside them wraps. The text below is kept as the record of the earlier decision.
+
 The Task's history keeps every row in a reading column 720 px wide, centred in the history. ADR 0061 lays a table's columns out in the width of its box, which is that column, and wraps them between words before it scrolls. A table of six or more columns in a wide window wraps its cells into narrow stacks of two or three words, or scrolls, while the history has hundreds of pixels free on either side of the column. The owner wants such a table to use that room. Prose keeps the 720 px column.
 
 ## Decision
