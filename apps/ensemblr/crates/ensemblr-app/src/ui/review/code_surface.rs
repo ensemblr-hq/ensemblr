@@ -162,7 +162,7 @@ impl CodeSurface {
                         .disabled(line.is_none())
                         .on_click({
                             let line = line.clone();
-                            move |_, _, cx| copy(line.clone(), cx)
+                            move |_, window, cx| copy(line.clone(), window, cx)
                         }),
                 )
                 .item(
@@ -170,7 +170,7 @@ impl CodeSurface {
                         .disabled(hunk.is_none())
                         .on_click({
                             let hunk = hunk.clone();
-                            move |_, _, cx| copy(hunk.clone(), cx)
+                            move |_, window, cx| copy(hunk.clone(), window, cx)
                         }),
                 )
             },
@@ -354,10 +354,10 @@ fn ring(cx: &App) -> gpui::BoxShadow {
     }
 }
 
-/// Copies `text`, when there is any.
-fn copy(text: Option<String>, cx: &mut App) {
+/// Copies `text`, when there is any, and says so.
+fn copy(text: Option<String>, window: &mut Window, cx: &mut App) {
     if let Some(text) = text {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        crate::state::toast::copy(window.window_handle(), text, cx);
     }
 }
 

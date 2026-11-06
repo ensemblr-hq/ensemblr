@@ -41,8 +41,10 @@ pub(crate) fn next_draft() -> u32 {
 /// What the tabs tell the window they show in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TabsEvent {
-    /// A sentence for a toast: what closing a tab dropped, or a refusal.
+    /// A sentence for a toast: what closing a tab dropped.
     Told(SharedString),
+    /// A refusal, for a toast that says it failed.
+    Failed(SharedString),
 }
 
 /// One Workspace's tabs.
@@ -278,7 +280,7 @@ impl TabsModel {
                         cx.emit(TabsEvent::Told(words::dropped(dropped).into()));
                     }
                 }
-                Err(error) => cx.emit(TabsEvent::Told(failures::of(&error).into())),
+                Err(error) => cx.emit(TabsEvent::Failed(failures::of(&error).into())),
             })
         })
         .detach();
@@ -497,7 +499,7 @@ impl TabsModel {
             let answer = working.await;
             this.update(cx, |this, cx| match answer {
                 Ok(summary) => this.changed(summary, cx),
-                Err(error) => cx.emit(TabsEvent::Told(failures::of(&error).into())),
+                Err(error) => cx.emit(TabsEvent::Failed(failures::of(&error).into())),
             })
         })
         .detach();

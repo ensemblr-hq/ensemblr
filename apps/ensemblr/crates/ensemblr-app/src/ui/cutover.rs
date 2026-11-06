@@ -8,9 +8,9 @@ use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
@@ -356,9 +356,9 @@ impl CutoverView {
                     .icon(IconName::Copy)
                     .label(words::COPY_REPORT)
                     .disabled(report.is_none())
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, window, cx| {
                         if let Some(report) = report.clone() {
-                            cx.write_to_clipboard(ClipboardItem::new_string(report));
+                            crate::state::toast::copy(window.window_handle(), report, cx);
                         }
                     }),
             )

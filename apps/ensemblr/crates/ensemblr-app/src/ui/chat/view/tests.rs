@@ -365,7 +365,8 @@ fn closing_a_tab_says_how_many_queued_messages_it_dropped(cx: &mut TestAppContex
     let told: Rc<RefCell<Vec<String>>> = Rc::default();
     let heard = Rc::clone(&told);
     cx.update(|_, cx| {
-        cx.subscribe(&tabs, move |_, TabsEvent::Told(text): &TabsEvent, _| {
+        cx.subscribe(&tabs, move |_, event: &TabsEvent, _| {
+            let (TabsEvent::Told(text) | TabsEvent::Failed(text)) = event;
             heard.borrow_mut().push(text.to_string());
         })
         .detach();

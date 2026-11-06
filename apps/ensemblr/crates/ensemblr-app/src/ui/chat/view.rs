@@ -292,7 +292,8 @@ impl ChatTabsView {
                 cx.notify();
             }),
             cx.subscribe(&tabs, |this, _, told: &TabsEvent, cx| match told {
-                TabsEvent::Told(text) => this.toast(text.clone(), cx),
+                TabsEvent::Told(text) => this.toast(text.clone(), false, cx),
+                TabsEvent::Failed(text) => this.toast(text.clone(), true, cx),
             }),
         ];
         self.shown = Some(Shown {
@@ -321,10 +322,14 @@ impl ChatTabsView {
         }
     }
 
-    /// Says `text` in a toast in its window.
-    fn toast(&self, text: SharedString, cx: &mut Context<'_, Self>) {
+    /// Says `text` in a toast in its window, as a failure when `failed`.
+    fn toast(&self, text: SharedString, failed: bool, cx: &mut Context<'_, Self>) {
         if let Some(window) = self.window {
-            crate::state::toast::info(window, text, cx);
+            if failed {
+                crate::state::toast::error(window, text, cx);
+            } else {
+                crate::state::toast::info(window, text, cx);
+            }
         }
     }
 

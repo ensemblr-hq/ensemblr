@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use ensemblr_desktop::login::DecidedBy;
 use ensemblr_ui::settings_parts::{fact, group, note, section};
 use gpui::{
-    Action as _, AnyElement, AnyView, App, ClipboardItem, Context, Entity, FontWeight, IntoElement,
+    Action as _, AnyElement, AnyView, App, Context, Entity, FontWeight, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -160,7 +160,9 @@ fn version(cx: &App) -> AnyElement {
         .ghost()
         .xsmall()
         .label(words::COPY)
-        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(line.clone())));
+        .on_click(move |_, window, cx| {
+            crate::state::toast::copy(window.window_handle(), line.clone(), cx);
+        });
     let facts = gpui_component::v_flex()
         .py_1()
         .child(fact(

@@ -9,9 +9,9 @@ use ensemblr_client::{AccountView, MachineApp};
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -229,8 +229,8 @@ impl AccountSheet {
                     .small()
                     .icon(Icon::new(IconName::Copy))
                     .tooltip(words::COPY)
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                    .on_click(move |_, window, cx| {
+                        crate::state::toast::copy(window.window_handle(), copied.clone(), cx);
                     }),
             );
         let kept = Button::new("sync-kept-it")
