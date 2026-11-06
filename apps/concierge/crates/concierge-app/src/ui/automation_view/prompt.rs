@@ -99,12 +99,15 @@ impl AutomationView {
             .into_any_element()
     }
 
-    /// The prompt formatted, at the reading size, in a framed box that
-    /// scrolls. It has the keyboard on the tab: Enter or typing edits at
-    /// the end, and a click edits about where it was.
+    /// The prompt formatted, at the reading size, in a framed box as tall
+    /// as the tab whose text scrolls inside it. It has the keyboard on the
+    /// tab: Enter or typing edits at the end, and a click edits about where
+    /// it was.
     fn reading(&self, cx: &Context<'_, Self>) -> AnyElement {
         let text = self.model.read(cx).draft().prompt.clone();
         let bounds = self.reading_bounds.clone();
+        // The frame stays put and the scroller sits in it: the scrollbar
+        // wrapper scrolls its element's own border with the text.
         div()
             .id("automation-prompt-reading")
             .debug_selector(|| "automation-prompt-reading".to_owned())
@@ -116,33 +119,38 @@ impl AutomationView {
             .cursor_text()
             .on_key_down(cx.listener(Self::key_in_reading))
             .on_click(cx.listener(Self::click_in_reading))
-            .overflow_y_scrollbar()
             .child(
-                v_flex()
-                    .relative()
-                    .px_4()
-                    .py_3()
-                    .text_reading()
+                div()
+                    .id("automation-prompt-scroll")
+                    .size_full()
+                    .overflow_y_scrollbar()
                     .child(
-                        canvas(move |drawn, _, _| bounds.set(drawn), |_, (), _, _| {})
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full(),
-                    )
-                    .child(
-                        TextView::markdown("automation-prompt-text", text)
-                            // Headings stay small: the screen's own header
-                            // is the biggest text on it.
-                            .style(
-                                TextViewStyle::default()
-                                    .paragraph_gap(rems(0.5))
-                                    .heading_font_size(|level, base| match level {
-                                        1 | 2 => base + px(1.),
-                                        _ => base,
-                                    }),
+                        v_flex()
+                            .relative()
+                            .px_4()
+                            .py_3()
+                            .text_reading()
+                            .child(
+                                canvas(move |drawn, _, _| bounds.set(drawn), |_, (), _, _| {})
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size_full(),
                             )
-                            .markdown_extensions(markdown::pane_tables()),
+                            .child(
+                                TextView::markdown("automation-prompt-text", text)
+                                    // Headings stay small: the screen's own
+                                    // header is the biggest text on it.
+                                    .style(
+                                        TextViewStyle::default()
+                                            .paragraph_gap(rems(0.5))
+                                            .heading_font_size(|level, base| match level {
+                                                1 | 2 => base + px(1.),
+                                                _ => base,
+                                            }),
+                                    )
+                                    .markdown_extensions(markdown::pane_tables()),
+                            ),
                     ),
             )
             .into_any_element()
@@ -215,7 +223,7 @@ impl AutomationView {
     /// Turns the tab to the editor with the keyboard in it, the cursor at
     /// `share` of the way down the prompt (the end for `None`), and types
     /// `typed` there.
-    pub(super) fn edit_prompt(
+    pub(crate) fn edit_prompt(
         &mut self,
         share: Option<f32>,
         typed: Option<&str>,

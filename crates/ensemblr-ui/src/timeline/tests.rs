@@ -382,12 +382,25 @@ fn an_opened_call_ends_its_run() {
 }
 
 #[test]
-fn a_ledgers_steps_hang_from_their_head() {
+fn a_ledgers_rows_hang_from_their_head() {
     let work = line("w", Entry::Work(WorkLine::default()));
-    let step = answer("x").as_step();
-    let next = call("a", CallState::Done).as_step();
-    assert!(gap_above(Some(&work), &step).abs() < f32::EPSILON);
-    assert!(gap_above(Some(&step), &next).abs() < f32::EPSILON);
+    let first = call("a", CallState::Done).as_step();
+    let next = call("b", CallState::Done).as_step();
+    assert!(gap_above(Some(&work), &first).abs() < f32::EPSILON);
+    assert!(gap_above(Some(&first), &next).abs() < f32::EPSILON);
+}
+
+#[test]
+fn words_among_a_ledgers_rows_keep_their_room() {
+    let work = line("w", Entry::Work(WorkLine::default()));
+    let (a, x, b) = (
+        call("a", CallState::Done).as_step(),
+        answer("x").as_step(),
+        call("b", CallState::Done).as_step(),
+    );
+    assert!((gap_above(Some(&work), &x) - BETWEEN).abs() < f32::EPSILON);
+    assert!((gap_above(Some(&a), &x) - BETWEEN).abs() < f32::EPSILON);
+    assert!((gap_above(Some(&x), &b) - BETWEEN).abs() < f32::EPSILON);
 }
 
 #[test]

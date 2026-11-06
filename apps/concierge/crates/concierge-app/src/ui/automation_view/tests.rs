@@ -220,6 +220,43 @@ fn typing_in_a_saved_prompts_reading_edits_it_where_the_text_ends(cx: &mut TestA
 }
 
 #[gpui::test]
+fn a_long_prompts_frame_stays_put_while_its_text_scrolls(cx: &mut TestAppContext) {
+    let long = (1..=200)
+        .map(|n| format!("Step {n}: read the next receipt."))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let (view, _model, _app, cx, _runtime) =
+        editor(Some(receipts("Receipts", &long)), |_, _| {}, cx);
+    cx.simulate_resize(size(px(1000.), px(700.)));
+    assert!(reading(cx));
+    let frame = cx.debug_bounds("automation-prompt-reading").unwrap();
+    let text = view.read_with(cx, |view, _| view.reading_bounds.get());
+    assert!(
+        frame.bottom() <= px(700.),
+        "the frame ends inside the window: {frame:?}"
+    );
+
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: frame.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+    });
+    assert!(reading(cx));
+
+    let scrolled = view.read_with(cx, |view, _| view.reading_bounds.get());
+    assert!(
+        scrolled.top() < text.top() - px(1000.),
+        "the text scrolls: {text:?} to {scrolled:?}"
+    );
+    assert_eq!(
+        cx.debug_bounds("automation-prompt-reading").unwrap(),
+        frame,
+        "the frame, border and all, stays where it was"
+    );
+}
+
+#[gpui::test]
 fn a_new_automation_opens_its_prompt_in_the_editor(cx: &mut TestAppContext) {
     let (_view, _model, _app, cx, _runtime) = editor(None, |_, _| {}, cx);
     cx.simulate_keystrokes("secondary-1");

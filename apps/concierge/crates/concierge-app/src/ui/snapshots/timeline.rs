@@ -47,6 +47,12 @@ enum Scene {
     /// The same as `Done`, with the Outputs panel shown and the browser's
     /// snapshots and logs Claude kept folded under the Outputs.
     WorkFiles,
+    /// Both turns over with no Outputs, so the last turn's folded work and
+    /// its answer fit in view.
+    Words,
+    /// The same with the last turn's work opened: Claude's words between
+    /// its calls keep their room from the rows.
+    WordsOpened,
 }
 
 /// A bar chart in `colour`, `width` × `height`, as a picture a Task might
@@ -152,6 +158,17 @@ fn with_work_files(mut entries: Vec<Entry>, directory: &Path) -> Vec<Entry> {
     entries
 }
 
+/// What Claude says when a chart can't be drawn.
+const MISSING: &str = "matplotlib isn't installed. Installing it, then drawing the charts again.";
+
+/// A command the Harness described.
+const DESCRIBED: &str =
+    r#"{"command": "git status --porcelain", "description": "Check the working tree"}"#;
+
+/// A command that carries a token, in a chain.
+const WITH_A_TOKEN: &str =
+    r#"{"command": "cd ~/Documents && GH_TOKEN=abc123 gh release upload v1 march-summary.md"}"#;
+
 /// The history: a short turn, then one that charts the quarter from a
 /// picture of a whiteboard, whose last tool call is still running when
 /// `working`. Entries are timed back from now so the clocks read sensibly.
@@ -251,6 +268,7 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
             ),
         ),
         entry(61, returns("b2", true)),
+        entry(62, says(Author::Claude, MISSING, Vec::new())),
         entry(
             63,
             calls(
@@ -266,6 +284,11 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
     }
     history.extend([
         entry(80, returns("b3", false)),
+        // A call the Harness described, and one whose token never shows.
+        entry(80, calls("b6", "Bash", DESCRIBED.to_owned())),
+        entry(81, returns("b6", false)),
+        entry(81, calls("b7", "Bash", WITH_A_TOKEN.to_owned())),
+        entry(82, returns("b7", false)),
         entry(82, calls("b4", "Write", format!(r#"{{"file_path": "{}"}}"#, path(4)))),
         entry(83, returns("b4", false)),
         entry(85, calls("b5", "Write", format!(r#"{{"file_path": "{}"}}"#, path(5)))),
@@ -361,6 +384,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     if panel {
         entries = with_work_files(entries, &directory);
     }
+    if matches!(scene, Scene::Words | Scene::WordsOpened) {
+        entries.retain(|entry| !matches!(entry.kind, EntryKind::Output { .. }));
+    }
     cx.update(|cx| {
         model.update(cx, |model, cx| {
             model.receive(
@@ -382,6 +408,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             }
         });
     });
+    if matches!(scene, Scene::WordsOpened) {
+        cx.update(|cx| {
+            let view = main.read(cx).task_view().unwrap().clone();
+            // Without the first turn's Output, the second starts at item 3.
+            view.update(cx, |view, cx| view.toggle_turn(3, cx));
+        });
+    }
     if matches!(scene, Scene::Opened) {
         cx.update(|cx| {
             let view = main.read(cx).task_view().unwrap().clone();
@@ -463,6 +496,8 @@ pub(super) fn render_the_timeline() {
         (Scene::Working, "timeline-working"),
         (Scene::Unsent, "timeline-unsent"),
         (Scene::WorkFiles, "timeline-work-files"),
+        (Scene::Words, "timeline-words"),
+        (Scene::WordsOpened, "timeline-words-opened"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));

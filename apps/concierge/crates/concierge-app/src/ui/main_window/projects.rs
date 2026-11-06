@@ -22,7 +22,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
-use super::sidebar_row::{Depth, SidebarRow, hover_fill, rename_box};
+use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
 use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
 use super::{MainWindow, placeholder, section};
 use crate::model::grants::HELD_BACK;
@@ -508,7 +508,6 @@ impl MainWindow {
 /// The box a Project's name is typed in, with the Project's icon.
 fn name_box(input: &Entity<InputState>, cx: &App) -> gpui::Div {
     rename_box(
-        Depth::Top,
         Input::new(input),
         Some(Icon::new(Lucide::Box).medium().text_color(brand(cx))),
     )

@@ -1,0 +1,158 @@
+use super::{line, mask, summary};
+
+fn ran(command: &str) -> (String, Option<String>) {
+    line(command, None, false)
+}
+
+#[test]
+fn a_command_reads_as_its_program_and_subcommand() {
+    assert_eq!(summary("git status").as_deref(), Some("git status"));
+    assert_eq!(summary("npm test").as_deref(), Some("npm test"));
+    assert_eq!(summary("npm run build").as_deref(), Some("npm run build"));
+    assert_eq!(
+        summary("playwright-cli open https://example.com/login").as_deref(),
+        Some("playwright-cli open")
+    );
+    assert_eq!(summary("cargo test -p core").as_deref(), Some("cargo test"));
+    assert_eq!(
+        ran("git status"),
+        ("Ran".to_owned(), Some("git status".to_owned()))
+    );
+    assert_eq!(
+        line("git status", None, true),
+        ("Running".to_owned(), Some("git status".to_owned()))
+    );
+}
+
+#[test]
+fn a_file_argument_reads_as_its_name() {
+    assert_eq!(
+        summary("python3 /home/me/scripts/summarize.py --month 3").as_deref(),
+        Some("python3 summarize.py")
+    );
+    assert_eq!(
+        summary("/usr/bin/python3 summarize.py").as_deref(),
+        Some("python3 summarize.py")
+    );
+    assert_eq!(
+        summary("ls -la ~/Documents/Invoices").as_deref(),
+        Some("ls Invoices")
+    );
+}
+
+#[test]
+fn a_chain_reads_as_its_last_command() {
+    assert_eq!(
+        summary("cd ~/Documents/Invoices && python3 totals.py").as_deref(),
+        Some("python3 totals.py")
+    );
+    assert_eq!(
+        summary("cd /repo; git status | head -5").as_deref(),
+        Some("git status")
+    );
+}
+
+#[test]
+fn env_prefixes_and_sudo_are_dropped() {
+    assert_eq!(
+        summary("NODE_ENV=test DEBUG=1 npm test").as_deref(),
+        Some("npm test")
+    );
+    assert_eq!(summary("sudo apt update").as_deref(), Some("apt update"));
+    assert_eq!(
+        summary("env PATH=/opt/bin sudo -E make install").as_deref(),
+        Some("make install")
+    );
+}
+
+#[test]
+fn a_description_wins_in_the_tense_of_the_call() {
+    let description = Some("Check the working tree");
+    assert_eq!(
+        line("git status --porcelain", description, false),
+        ("Checked the working tree".to_owned(), None)
+    );
+    assert_eq!(
+        line("git status --porcelain", description, true),
+        ("Checking the working tree".to_owned(), None)
+    );
+    assert_eq!(
+        line("make", Some("Run the tests"), false).0,
+        "Ran the tests"
+    );
+    assert_eq!(
+        line("ls", Some("List the invoices"), true).0,
+        "Listing the invoices"
+    );
+    assert_eq!(
+        line("cp a b", Some("Copied the file"), true).0,
+        "Copied the file"
+    );
+    // An empty one says nothing.
+    assert_eq!(
+        line("git status", Some("  "), false).1.as_deref(),
+        Some("git status")
+    );
+}
+
+#[test]
+fn secrets_are_masked() {
+    assert_eq!(
+        mask("curl --token=abc123 https://api.example.com"),
+        "curl --token=••• https://api.example.com"
+    );
+    assert_eq!(
+        mask("curl -H 'Authorization: Bearer eyJhbGciOi' https://x.dev"),
+        "curl -H 'Authorization: Bearer •••' https://x.dev"
+    );
+    assert_eq!(
+        mask("gh auth login --token abc123 --hostname github.com"),
+        "gh auth login --token ••• --hostname github.com"
+    );
+    assert_eq!(
+        mask("GITHUB_TOKEN=x1 deploy 0123456789abcdef0123456789abcdef"),
+        "GITHUB_TOKEN=••• deploy •••"
+    );
+    assert_eq!(
+        mask("tool c2stQWJjRGVmR2hpSmtsTW5vUHFyU3R1dld4eVo="),
+        "tool •••"
+    );
+    // Words and paths stay.
+    assert_eq!(
+        mask("python3 /home/me/scripts/summarize_all_the_invoices.py"),
+        "python3 /home/me/scripts/summarize_all_the_invoices.py"
+    );
+    // A secret never reaches the summary.
+    assert_eq!(
+        summary("deploy-tool Zm9vYmFyMTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1u"),
+        Some("deploy-tool".to_owned())
+    );
+}
+
+#[test]
+fn a_long_summary_or_description_is_cut_with_an_ellipsis() {
+    let long = format!("{} run", "a".repeat(80));
+    let cut = summary(&long).unwrap();
+    assert_eq!(cut.chars().count(), 60);
+    assert!(cut.ends_with('…'));
+    let described = line(
+        "x",
+        Some(&format!("Check {}", "the tree ".repeat(12))),
+        false,
+    )
+    .0;
+    assert!(described.chars().count() <= 60, "{described}");
+    assert!(described.ends_with('…'));
+}
+
+#[test]
+fn nothing_usable_reads_as_a_command() {
+    for command in ["", "   ", "$(cat script)", "VAR=1", "sudo"] {
+        assert_eq!(
+            ran(command),
+            ("Ran a command".to_owned(), None),
+            "{command:?}"
+        );
+    }
+    assert_eq!(line("", None, true), ("Running a command".to_owned(), None));
+}

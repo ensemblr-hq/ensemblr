@@ -178,14 +178,19 @@ impl Render for DeletePicks {
             .map(|(index, item)| self.row(index, item, cx))
             .collect();
         div()
-            .id("delete-outputs")
-            .max_h(px(LIST_HEIGHT))
-            .overflow_y_scrollbar()
+            // The frame stays put around the scroller: the scrollbar wrapper
+            // scrolls its element's own border with the rows.
             .rounded_lg()
             .border_1()
             .border_color(theme.border)
             .bg(theme.muted.opacity(0.5))
-            .child(v_flex().py_1().children(rows))
+            .child(
+                div()
+                    .id("delete-outputs")
+                    .max_h(px(LIST_HEIGHT))
+                    .overflow_y_scrollbar()
+                    .child(v_flex().py_1().children(rows)),
+            )
     }
 }
 

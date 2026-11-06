@@ -1,7 +1,8 @@
 //! The one row every sidebar list draws: a Task, a Project, an Automation,
 //! and the placeholders and buttons among them. Each has the same parts in
-//! the same places: an indent, a leading slot for an icon or the room for
-//! one, so every title starts at the same x, the title, an optional second
+//! the same places: a leading slot for an icon or the room for one, so
+//! every title starts at the same x, a Project's Tasks under the Project's
+//! name as Linear's nested rows sit, the title, an optional second
 //! line, and a trailing slot for marks and buttons. One-line rows share one
 //! height, two-line rows another, and every row has the same hover,
 //! selected fill and focus ring.
@@ -30,9 +31,8 @@ const TWO_LINE_HEIGHT: f32 = 40.;
 /// The leading slot's width: a row's icon, or the room for one.
 const ICON_SLOT: f32 = icon_size::ROW;
 
-/// How far a Project's Tasks sit in: one slot and its gap, so a Task's slot
-/// sits under the Project's name.
-const INDENT_STEP: f32 = ICON_SLOT + space::INLINE;
+/// The leading slot and the gap after it: where a row's title starts.
+const TITLE_LEAD: f32 = ICON_SLOT + space::INLINE;
 
 /// How strong the selected fill is under the pointer, or under a dragged
 /// row that would drop there.
@@ -43,30 +43,11 @@ pub(super) fn hover_fill(cx: &App) -> Hsla {
     cx.theme().sidebar_accent.opacity(HOVER_ALPHA)
 }
 
-/// Where a row sits in the tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Depth {
-    /// A section's own row.
-    Top,
-    /// A Project's Task, one step in.
-    Nested,
-}
-
-impl Depth {
-    const fn indent(self) -> f32 {
-        match self {
-            Self::Top => 0.,
-            Self::Nested => INDENT_STEP,
-        }
-    }
-}
-
 /// A sidebar row being put together. [`SidebarRow::render`] makes it a
 /// row the pointer and the keyboard reach; [`SidebarRow::frame`] draws it
 /// alone, for a row nothing acts on.
 pub(super) struct SidebarRow {
     title: SharedString,
-    depth: Depth,
     icon: Option<AnyElement>,
     title_tooltip: Option<(ElementId, SharedString)>,
     /// The second line, and whether it tells of a problem.
@@ -80,7 +61,6 @@ impl SidebarRow {
     pub(super) fn new(title: impl Into<SharedString>) -> Self {
         Self {
             title: title.into(),
-            depth: Depth::Top,
             icon: None,
             title_tooltip: None,
             detail: None,
@@ -88,11 +68,6 @@ impl SidebarRow {
             selected: false,
             quiet: false,
         }
-    }
-
-    pub(super) const fn depth(mut self, depth: Depth) -> Self {
-        self.depth = depth;
-        self
     }
 
     /// What the leading slot holds; without one the slot stays empty.
@@ -165,7 +140,9 @@ impl SidebarRow {
         } else {
             theme.sidebar_foreground
         };
+        let named = self.title.clone();
         let title = div()
+            .debug_selector(move || format!("sidebar-title-{named}"))
             .min_w_0()
             .truncate()
             .when(self.selected, |title| title.font_weight(FontWeight::MEDIUM))
@@ -189,7 +166,7 @@ impl SidebarRow {
                 ROW_HEIGHT
             }))
             .gap_2()
-            .pl(px(space::INLINE + self.depth.indent()))
+            .pl(px(space::INLINE))
             .pr_2()
             .rounded_md()
             .text_body()
@@ -240,33 +217,21 @@ pub(super) fn placeholder(icon: impl Into<Icon>, text: &'static str, cx: &App) -
 /// The box a row is renamed in, in its row's place. Its text starts where
 /// the row's title does: past the leading slot, or, with `icon` in the box,
 /// after it, the icon where the slot's was.
-pub(super) fn rename_box(depth: Depth, input: Input, icon: Option<Icon>) -> Div {
+pub(super) fn rename_box(input: Input, icon: Option<Icon>) -> Div {
     // The box pads its text by one gap of its own.
-    let lead = if icon.is_some() { 0. } else { INDENT_STEP };
+    let lead = if icon.is_some() { 0. } else { TITLE_LEAD };
     let input = match icon {
         Some(icon) => input.prefix(icon),
         None => input,
     };
-    div()
-        .py_1()
-        .pl(px(depth.indent() + lead))
-        .child(input.dense())
+    div().py_1().pl(px(lead)).child(input.dense())
 }
 
 #[cfg(test)]
 mod tests {
     use ensemblr_ui::parts::DENSE_CONTROL;
-    use ensemblr_ui::space::{INLINE, PAGE, SCALE};
 
-    use super::{Depth, ICON_SLOT, INDENT_STEP, ROW_HEIGHT, TWO_LINE_HEIGHT};
-
-    #[test]
-    fn a_nested_row_sits_one_slot_and_its_gap_in_on_the_spacing_scale() {
-        assert_eq!(Depth::Top.indent(), 0.);
-        assert_eq!(Depth::Nested.indent(), ICON_SLOT + INLINE);
-        assert_eq!(INDENT_STEP, PAGE);
-        assert!(SCALE.contains(&(INLINE + INDENT_STEP)));
-    }
+    use super::{ROW_HEIGHT, TWO_LINE_HEIGHT};
 
     #[test]
     fn every_row_is_at_least_a_dense_control_and_on_the_four_pixel_grid() {

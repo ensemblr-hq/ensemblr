@@ -133,19 +133,24 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
         }))
         .when(card.details_open && !card.input.is_empty(), |card_| {
             card_.child(
+                // The frame stays put around the scroller: the scrollbar
+                // wrapper scrolls its element's own border with the text.
                 div()
-                    .id(SharedString::from(format!("permission-input-{}", card.request)))
-                    .max_h(px(INPUT_HEIGHT))
-                    .px_2()
-                    .py_2()
                     .rounded_md()
                     .bg(cx.theme().background)
                     .border_1()
                     .border_color(cx.theme().border)
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_small()
-                    .overflow_y_scrollbar()
-                    .child(card.input.clone()),
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("permission-input-{}", card.request)))
+                            .max_h(px(INPUT_HEIGHT))
+                            .px_2()
+                            .py_2()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_small()
+                            .overflow_y_scrollbar()
+                            .child(card.input.clone()),
+                    ),
             )
         })
 }

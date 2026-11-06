@@ -1,7 +1,9 @@
 //! The column's spacing, from the shared scale (`crate::space`): 24 above
 //! each prompt, so turns read as blocks; 12 between entries of different
 //! kinds; none inside a run of one-line entries, whose lines stack flush and
-//! whose durations form one right edge.
+//! whose durations form one right edge. An opened ledger's rows hang flush
+//! from its head too, but words among them keep their 12, so a sentence
+//! between calls reads as its own beat.
 
 use super::model::{Entry, Line};
 use crate::space;
@@ -25,9 +27,14 @@ pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
     if matches!(this.entry, Entry::Prompt(_)) {
         return TURN;
     }
-    // An opened ledger's steps hang from their head with no gap.
+    // An opened ledger's rows hang from their head with no gap; words
+    // among them keep their room.
     if this.step && (before.step || opens_ledger(&before.entry)) {
-        return 0.;
+        return if is_words(&before.entry) || is_words(&this.entry) {
+            BETWEEN
+        } else {
+            0.
+        };
     }
     // Sub-agents started together share one frame.
     if matches!(&before.entry, Entry::SubAgent(card) if card.stacked)
@@ -44,4 +51,9 @@ pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
 /// Whether `entry` heads a ledger its steps hang from once opened.
 const fn opens_ledger(entry: &Entry) -> bool {
     matches!(entry, Entry::Work(_) | Entry::SubAgent(_))
+}
+
+/// Whether `entry` is words, the agent's or a command's, rather than a row.
+const fn is_words(entry: &Entry) -> bool {
+    matches!(entry, Entry::Answer(_) | Entry::Printed(_))
 }
