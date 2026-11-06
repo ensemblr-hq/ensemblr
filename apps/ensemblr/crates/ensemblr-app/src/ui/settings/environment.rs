@@ -39,7 +39,11 @@ const ACTION_WIDTH: f32 = 42.;
 
 /// `button` at the end of its row's action slot.
 fn action_slot(button: Button) -> gpui::Div {
-    h_flex().w(px(ACTION_WIDTH)).flex_none().justify_end().child(button)
+    h_flex()
+        .w(px(ACTION_WIDTH))
+        .flex_none()
+        .justify_end()
+        .child(button)
 }
 
 /// The pane.

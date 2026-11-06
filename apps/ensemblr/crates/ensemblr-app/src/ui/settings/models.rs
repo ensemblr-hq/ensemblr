@@ -402,7 +402,9 @@ impl ModelsPane {
                     ),
             )
             .children(empty)
-            .when(total > 0, |body| body.child(div().px_1().py_1().child(list)));
+            .when(total > 0, |body| {
+                body.child(div().px_1().py_1().child(list))
+            });
         section(
             rows::group(GroupId::Visibility),
             rows::group_line(GroupId::Visibility),

@@ -7,6 +7,7 @@ use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::row_fill::RowFill;
 use ensemblr_ui::timeline::words::preview_line;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -395,7 +396,7 @@ fn project_header(
         .on_drag(DraggedProject { id, name }, |dragged, _, _, cx| {
             cx.new(|_| dragged.clone())
         })
-        .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(cx.theme().sidebar_accent))
+        .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(hover_fill(cx)))
         .on_drop(move |dragged: &DraggedProject, _, cx| {
             reorder_projects(&reorder, dragged.id, id, cx);
         })
@@ -537,7 +538,7 @@ fn workspace_row(
         )
         .when(!pinned, |row| {
             row.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-                .drag_over::<DraggedRow>(|style, _, _, cx| style.bg(cx.theme().sidebar_accent))
+                .drag_over::<DraggedRow>(|style, _, _, cx| style.bg(hover_fill(cx)))
                 .on_drop(move |dragged: &DraggedRow, _, cx| {
                     let (app, layout) = &reorder;
                     reorder_row(app, layout, dragged, id, cx);
@@ -546,28 +547,15 @@ fn workspace_row(
     Some(row)
 }
 
-/// A sidebar row's fill under the pointer: the sidebar's accent at 120%,
-/// a clear step below the selection's.
+/// A sidebar row's fill under the pointer, a clear step below the
+/// selection's.
 pub(super) fn hover_fill(cx: &App) -> gpui::Hsla {
-    let accent = cx.theme().sidebar_accent;
-    gpui::Hsla {
-        a: (accent.a * HOVER_STRENGTH).min(1.),
-        ..accent
-    }
+    RowFill::Hover.color(cx)
 }
 
-/// How much of the sidebar's accent hover takes, and the selection.
-const HOVER_STRENGTH: f32 = 1.2;
-const SELECTED_STRENGTH: f32 = 1.8;
-
-/// The selected row's fill: the sidebar's accent at 180%, well past
-/// hover's.
+/// The selected row's fill.
 pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
-    let accent = cx.theme().sidebar_accent;
-    gpui::Hsla {
-        a: (accent.a * SELECTED_STRENGTH).min(1.),
-        ..accent
-    }
+    RowFill::Selected.color(cx)
 }
 
 /// A row's second line under its name: `line` over the row's full width,
