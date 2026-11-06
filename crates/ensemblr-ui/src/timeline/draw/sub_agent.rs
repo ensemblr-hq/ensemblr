@@ -6,8 +6,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, div, px,
+    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Styled,
+    div, px,
 };
 use gpui_component::{ActiveTheme as _, IconName, v_flex};
 
@@ -43,7 +43,7 @@ pub(super) fn card(
         .mx_0()
         .px_2()
         .bg(cx.theme().secondary)
-        .when(joined, |line| line.rounded_t_none())
+        .when(joined, Styled::rounded_t_none)
         .when(card.stacked, |line| {
             line.rounded_b_none()
                 .border_b_1()

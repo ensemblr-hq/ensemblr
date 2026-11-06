@@ -215,8 +215,7 @@ impl TaskView {
         let previews = cx.new(Previews::new);
         let presence = cx.new(Presence::new);
         let (app, task) = (model.read(cx).app().clone(), model.read(cx).id());
-        let resolver = pictures::resolver(&app, task, cx);
-        let read_pictures = cx.new(|cx| ReadPictures::new(resolver.clone(), cx));
+        let (read_pictures, column) = history_parts(&model, cx);
         let connectors = cx.new(|cx| {
             ConnectorsModel::new(
                 app.clone(),
@@ -259,7 +258,6 @@ impl TaskView {
             cx.subscribe(&model, |this, _, _: &Sent, cx| {
                 this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
-            // A picture an opened image read shows changes its row's height.
             cx.observe(&read_pictures, |this, _, cx| this.redraw_history(cx)),
             cx.observe(&previews, |this, _, cx| {
                 this.measure_outputs(cx);
@@ -290,7 +288,7 @@ impl TaskView {
             open_tools: HashSet::new(),
             open_details: HashSet::new(),
             expanded: HashSet::new(),
-            column: column::history(cx.weak_entity(), resolver),
+            column,
             cards: column::cards(cx.weak_entity()),
             fold: OutputsFold::default(),
             lines: OpenLines::default(),
@@ -418,7 +416,8 @@ impl TaskView {
         self.lay_out(cx);
     }
 
-    /// Lays the rows out again and draws them.
+    /// Lays the rows out again and draws them, as when a picture an opened
+    /// image read shows changes its row's height.
     fn redraw_history(&mut self, cx: &mut Context<'_, Self>) {
         self.lay_out_again(cx);
         cx.notify();
@@ -791,4 +790,15 @@ fn centered(content: AnyElement) -> impl IntoElement {
         .justify_center()
         .items_center()
         .child(content)
+}
+
+/// The pictures the history's opened image reads show, and the history's
+/// column, both resolving pictures through the daemon for `model`'s Task.
+fn history_parts(
+    model: &Entity<TaskModel>,
+    cx: &mut Context<'_, TaskView>,
+) -> (Entity<ReadPictures>, ensemblr_ui::timeline::Column) {
+    let resolver = pictures::resolver(model.read(cx).app(), model.read(cx).id(), cx);
+    let read_pictures = cx.new(|cx| ReadPictures::new(resolver.clone(), cx));
+    (read_pictures, column::history(cx.weak_entity(), resolver))
 }
