@@ -35,7 +35,7 @@ use crate::strings::settings_rows::{self as rows, environment as words};
 const NAME_WIDTH: f32 = 220.;
 
 /// The slot after each value, Add's or ×'s, so every value ends at one edge.
-const ACTION_WIDTH: f32 = 56.;
+const ACTION_WIDTH: f32 = 42.;
 
 /// `button` at the end of its row's action slot.
 fn action_slot(button: Button) -> gpui::Div {
