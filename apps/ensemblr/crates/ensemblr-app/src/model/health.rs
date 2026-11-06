@@ -1,8 +1,9 @@
 //! The sidebar footer's one phrase: the worst of the daemon connection
 //! and each Harness's readiness (phase 7, Builder B).
 //!
-//! A Harness that isn't installed is no problem while another one runs:
-//! most people use one or two. Nothing installed at all is.
+//! One usable Harness is enough: while one runs, the others (not
+//! installed, signed out, or broken) are quiet lines in the popover, never
+//! a warning. Only no usable Harness at all, or the daemon, warns.
 
 use ensemblr_client::{HarnessInfo, Readiness};
 use ensemblr_core::HarnessId;
@@ -116,35 +117,51 @@ pub(crate) const fn daemon(connection: Connection) -> Phrase {
     }
 }
 
-/// The footer's phrase: the worst problem there is.
+/// Whether any Harness runs, the fake included: one is enough.
+pub(crate) fn usable(harnesses: &[HarnessInfo]) -> bool {
+    harnesses.iter().any(|info| info.readiness.is_ready())
+}
+
+/// The footer's phrase: the daemon's problem, else ready while any
+/// Harness runs, else the worst Harness problem.
 pub(crate) fn worst(connection: Connection, harnesses: &[HarnessInfo]) -> Phrase {
     let daemon = daemon(connection);
-    if daemon != Phrase::Ready {
+    if daemon != Phrase::Ready || usable(harnesses) {
         return daemon;
     }
-    let mut phrases: Vec<Phrase> = reported(harnesses).map(harness).collect();
-    let installed = phrases.iter().any(|phrase| {
-        !matches!(
-            phrase,
-            Phrase::Harness(_, Problem::NotInstalled) | Phrase::Checking
-        )
-    });
-    let checking = phrases.contains(&Phrase::Checking);
-    if !installed && !checking && !phrases.is_empty() {
+    let phrases: Vec<Phrase> = reported(harnesses).map(harness).collect();
+    if phrases.contains(&Phrase::Checking) {
+        return Phrase::Checking;
+    }
+    let installed = phrases
+        .iter()
+        .any(|phrase| !matches!(phrase, Phrase::Harness(_, Problem::NotInstalled)));
+    if !installed && !phrases.is_empty() {
         return Phrase::NoAgent;
     }
-    // Not installed is fine while another runs.
-    phrases.retain(|phrase| !matches!(phrase, Phrase::Harness(_, Problem::NotInstalled)));
     phrases
         .into_iter()
         .max_by_key(|phrase| severity(*phrase))
         .unwrap_or(Phrase::Ready)
 }
 
-/// The popover's lines: the daemon, then each Harness.
-pub(crate) fn lines(connection: Connection, harnesses: &[HarnessInfo]) -> Vec<(Line, Phrase)> {
-    std::iter::once((Line::Daemon, daemon(connection)))
-        .chain(reported(harnesses).map(|info| (Line::Harness(info.harness), harness(info))))
+/// The popover's lines, each with its mark's tone: the daemon, then each
+/// Harness. While one Harness runs, the others' lines are quiet.
+pub(crate) fn lines(
+    connection: Connection,
+    harnesses: &[HarnessInfo],
+) -> Vec<(Line, Phrase, Tone)> {
+    let quiet = usable(harnesses);
+    let daemon = daemon(connection);
+    std::iter::once((Line::Daemon, daemon, tone(daemon)))
+        .chain(reported(harnesses).map(|info| {
+            let phrase = harness(info);
+            let tone = match phrase {
+                Phrase::Harness(..) if quiet => Tone::Absent,
+                _ => tone(phrase),
+            };
+            (Line::Harness(info.harness), phrase, tone)
+        }))
         .collect()
 }
 
@@ -162,7 +179,7 @@ mod tests {
     use ensemblr_client::{HarnessInfo, Readiness};
     use ensemblr_core::HarnessId;
 
-    use super::{Line, Phrase, Problem, lines, worst};
+    use super::{Line, Phrase, Problem, Tone, lines, worst};
     use crate::model::Connection;
 
     fn info(harness: HarnessId, readiness: Readiness) -> HarnessInfo {
@@ -196,6 +213,35 @@ mod tests {
             worst(Connection::Ready, &harnesses),
             Phrase::Harness(HarnessId::ClaudeCode, Problem::NotSignedIn)
         );
+    }
+
+    #[test]
+    fn one_usable_harness_keeps_the_others_quiet() {
+        let harnesses = [
+            info(HarnessId::ClaudeCode, ready()),
+            info(HarnessId::Codex, Readiness::NotSignedIn),
+            info(HarnessId::Pi, Readiness::NotInstalled),
+        ];
+        assert_eq!(worst(Connection::Ready, &harnesses), Phrase::Ready);
+        let tones: Vec<Tone> = lines(Connection::Ready, &harnesses)
+            .into_iter()
+            .map(|(_, _, tone)| tone)
+            .collect();
+        assert_eq!(tones, [Tone::Fine, Tone::Fine, Tone::Absent, Tone::Absent]);
+    }
+
+    #[test]
+    fn no_usable_harness_warns() {
+        let harnesses = [
+            info(HarnessId::ClaudeCode, Readiness::NotInstalled),
+            info(HarnessId::Codex, Readiness::NotSignedIn),
+        ];
+        let phrase = worst(Connection::Ready, &harnesses);
+        assert_eq!(
+            phrase,
+            Phrase::Harness(HarnessId::Codex, Problem::NotSignedIn)
+        );
+        assert_eq!(super::tone(phrase), Tone::Problem);
     }
 
     #[test]
@@ -235,7 +281,7 @@ mod tests {
         ];
         let listed: Vec<Line> = lines(Connection::Ready, &harnesses)
             .into_iter()
-            .map(|(line, _)| line)
+            .map(|(line, ..)| line)
             .collect();
         assert_eq!(
             listed,
