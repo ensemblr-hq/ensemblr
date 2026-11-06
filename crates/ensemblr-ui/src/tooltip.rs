@@ -14,8 +14,6 @@
 //! it, and always [`MARGIN`] inside the window's visible edges.
 
 use std::cell::Cell;
-use std::rc::Rc;
-use std::time::{Duration, Instant};
 
 use gpui::{
     Action, AnchoredPositionMode, AnyElement, AnyView, App, AppContext as _, AsKeystroke as _,
@@ -238,30 +236,40 @@ pub fn surface(cx: &App) -> Div {
         .shadow_md()
 }
 
-/// How long after a press on the element a tip stays away. GPUI's press
-/// hides a shown tooltip but not one still waiting out its delay, which
-/// then opened after the click, over the menu the click opened and with
-/// words from before it (`docs/gpui.md` §Tooltips).
-const AFTER_PRESS: Duration = Duration::from_secs(1);
+/// How far the pointer moves from where it pressed the element before the
+/// tip may show again, in px. GPUI's press hides a shown tooltip but not
+/// one still waiting out its delay, which then opened after the click,
+/// over the menu the click opened and with words from before it
+/// (`docs/gpui.md` §Tooltips).
+const AWAY_FROM_PRESS: f32 = 4.;
 
 /// Whether a tip whose element was last pressed at `pressed` stays away
-/// at `now`.
-fn quiet_after(pressed: Option<Instant>, now: Instant) -> bool {
-    pressed.is_some_and(|pressed| now.saturating_duration_since(pressed) < AFTER_PRESS)
+/// with the pointer at `pointer`.
+fn quiet_after(pressed: Option<Point<Pixels>>, pointer: Point<Pixels>) -> bool {
+    pressed.is_some_and(|pressed| {
+        (pointer.x - pressed.x).abs() < px(AWAY_FROM_PRESS)
+            && (pointer.y - pressed.y).abs() < px(AWAY_FROM_PRESS)
+    })
 }
 
-/// Puts `build`'s tip on `element`, unless it would open just after a press.
+thread_local! {
+    /// Where the pointer last pressed an element with a tip. One for the
+    /// thread: the element is built again every frame, so a cell of its
+    /// own would be a new, empty one by the time its tip builds.
+    static PRESSED: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+}
+
+/// Puts `build`'s tip on `element`, unless it would open where the pointer
+/// just pressed.
 fn tip_on<E: InteractiveElement>(
     mut element: E,
     build: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
 ) -> E {
-    let pressed = Rc::new(Cell::new(None));
-    let noted = pressed.clone();
     element
         .interactivity()
-        .capture_any_mouse_down(move |_, _, _| noted.set(Some(Instant::now())));
+        .capture_any_mouse_down(|event, _, _| PRESSED.set(Some(event.position)));
     element.interactivity().tooltip(move |window, cx| {
-        if quiet_after(pressed.get(), Instant::now()) {
+        if quiet_after(PRESSED.get(), window.mouse_position()) {
             cx.new(|_| gpui::Empty).into()
         } else {
             build(window, cx)

@@ -171,12 +171,12 @@ fn a_tip_keeps_clear_of_an_untiled_client_inset() {
 }
 
 #[test]
-fn a_tip_stays_away_for_a_second_after_its_element_is_pressed() {
-    let pressed = Instant::now();
+fn a_tip_stays_away_while_the_pointer_rests_where_it_pressed() {
+    let pressed = point(px(100.), px(40.));
     assert!(!quiet_after(None, pressed), "never pressed: it shows");
-    assert!(quiet_after(
-        Some(pressed),
-        pressed + Duration::from_millis(600)
-    ));
-    assert!(!quiet_after(Some(pressed), pressed + AFTER_PRESS));
+    assert!(quiet_after(Some(pressed), point(px(101.), px(41.))));
+    assert!(
+        !quiet_after(Some(pressed), point(px(120.), px(40.))),
+        "moved off"
+    );
 }

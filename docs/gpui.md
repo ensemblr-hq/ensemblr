@@ -196,8 +196,10 @@ A press hides a tooltip that shows, but not one still waiting out its
 `register_tooltip_mouse_handlers`). Click within the delay and the tooltip
 opens after the click: over the menu or dialog the click opened, with its
 words from before it ("Hide the dock" once the dock is hidden), where the
-element was. `Tipped::tip` notes each press on its element in the capture
-phase and draws nothing when the delayed build comes within a second of one.
+element was. GPUI also re-arms the delay on its own after a redraw, so a
+time limit isn't enough: `Tipped::tip` notes where each press on its
+element was, in the capture phase, and draws nothing while the pointer is
+still there.
 
 ## Text selection
 
