@@ -5,7 +5,7 @@
 use gpui::base::TextSelection;
 use gpui::{
     ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StyleRefinement, Styled as _, Window, div, px,
+    StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::SelectAll;
 use gpui_component::message_scroller::MessageScroller;
@@ -83,6 +83,7 @@ impl TaskView {
     pub(super) fn history(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
         let probe = self.rail.read(cx).probe();
+        let last = self.shown.len().saturating_sub(1);
         div()
             .relative()
             .size_full()
@@ -95,7 +96,16 @@ impl TaskView {
             .child(probe.viewport())
             .child(
                 MessageScroller::new("timeline", self.rows.clone(), move |index, _, cx| {
-                    probe.row(index, render_row(&view, index, cx)).into_any_element()
+                    // The room above the first row and under the last is the
+                    // rows', not the list's: the wheel stops short of a
+                    // list's padding (docs/gpui.md, "Timeline").
+                    div()
+                        .when(index == 0, Styled::pt_2)
+                        .when(index == last, |row| {
+                            row.pb_2().debug_selector(|| "history-last".to_owned())
+                        })
+                        .child(probe.row(index, render_row(&view, index, cx)))
+                        .into_any_element()
                 })
                 // The rows' room comes from the shared timeline's spacing
                 // (`ensemblr_ui::timeline::spacing`) and gutter, not the
@@ -103,6 +113,7 @@ impl TaskView {
                 // so the rows share their edges with the footer's cards and
                 // composer.
                 .with_row_style(StyleRefinement::default().pb(px(0.)).px(px(0.)))
+                .with_list_style(StyleRefinement::default().py(px(0.)))
                 .size_full(),
             )
             .child(self.rail.clone())
