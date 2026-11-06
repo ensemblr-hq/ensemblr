@@ -62,6 +62,9 @@ pub(crate) fn live_lines(
         Line::new(id, entry)
     });
     let last = blocks.last().map(|block| block.kind);
+    // A permission request that waits says so on its call's line, with
+    // how long it has waited; the working row would say it twice.
+    let under_way = under_way.filter(|under_way| under_way.state != SessionState::AwaitingApproval);
     let working = under_way.map(|under_way| {
         Line::new(
             Source::Other.id("working"),
@@ -74,7 +77,6 @@ pub(crate) fn live_lines(
 /// The working row, while `under_way`, the newest block being `last`.
 fn working(under_way: UnderWay<'_>, last: Option<&LiveKind>) -> Working {
     let (label, needs_you): (SharedString, bool) = match (under_way.state, last) {
-        (SessionState::AwaitingApproval, _) => (words::WAITING.into(), true),
         (SessionState::AwaitingAnswer, _) => (words::WAITING_ANSWER.into(), true),
         (_, Some(LiveKind::Text)) => (words::WRITING.into(), false),
         (_, Some(LiveKind::Thinking)) => (words::THINKING.into(), false),
@@ -168,8 +170,22 @@ mod tests {
             ("Running a command".to_owned(), false)
         );
         assert_eq!(
-            row(SessionState::AwaitingApproval, None),
-            ("Waiting for you".to_owned(), true)
+            row(SessionState::AwaitingAnswer, None),
+            ("Waiting for your answer".to_owned(), true)
         );
+    }
+
+    #[test]
+    fn a_waiting_permission_request_draws_no_working_row() {
+        let lines = live_lines(
+            &[],
+            Some(UnderWay {
+                state: SessionState::AwaitingApproval,
+                call: None,
+                elapsed: Some(Duration::from_secs(5)),
+            }),
+            None,
+        );
+        assert!(lines.is_empty(), "{lines:?}");
     }
 }

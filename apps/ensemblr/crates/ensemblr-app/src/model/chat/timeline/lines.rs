@@ -121,7 +121,8 @@ pub(crate) struct Built {
     pub(crate) lines: Vec<Line>,
     /// Each row's lines, by the row's index.
     pub(crate) rows: Vec<Range<usize>>,
-    /// Whether a line reads the clock: a Subagent at work.
+    /// Whether a line reads the clock: a Subagent at work, or a call
+    /// waiting for the user.
     pub(crate) timed: bool,
 }
 
@@ -233,7 +234,12 @@ fn stack_subagents(lines: &mut [Line]) {
 
 /// Whether `entry` reads the clock.
 fn is_timed(entry: &Entry) -> bool {
-    matches!(entry, Entry::SubAgent(card) if card.state == ensemblr_ui::timeline::CallState::Running)
+    use ensemblr_ui::timeline::CallState;
+    match entry {
+        Entry::SubAgent(card) => card.state == CallState::Running,
+        Entry::Tool(call) => call.state == CallState::AwaitingApproval,
+        _ => false,
+    }
 }
 
 #[cfg(test)]

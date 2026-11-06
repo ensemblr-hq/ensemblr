@@ -31,7 +31,8 @@ use crate::strings::chat::timeline as words;
 /// that shows the diamond draws no line of its own.
 #[derive(Debug, Default)]
 pub(super) struct Asks {
-    calls: HashMap<TimelineSeq, CallState>,
+    /// Each call's state, and when its request was made.
+    calls: HashMap<TimelineSeq, (CallState, i64)>,
     hidden: HashSet<TimelineSeq>,
     /// Each Subagent's kind, by the call that launched it.
     kinds: HashMap<String, String>,
@@ -73,7 +74,7 @@ impl Asks {
                 if state == CallState::AwaitingApproval {
                     asks.hidden.insert(row.entry.seq);
                 }
-                asks.calls.insert(call.entry.seq, state);
+                asks.calls.insert(call.entry.seq, (state, row.entry.at));
             }
         }
         asks
@@ -263,11 +264,29 @@ fn tool_call(
     let status = Status::of(entry, followers, facts.running);
     let output = calls::result(followers).map(|(_, output)| output);
     let open = facts.open(entry.seq, facts.calls_open);
-    let mut line = calls::call(call, status, output, open, facts.root);
-    if let Some(state) = asks.calls.get(&entry.seq) {
-        line.state = state.clone();
+    let line = calls::call(call, status, output, open, facts.root);
+    match asks.calls.get(&entry.seq) {
+        Some((CallState::AwaitingApproval, asked)) => waiting(line, *asked, facts),
+        Some((state, _)) => ensemblr_ui::timeline::ToolCall {
+            state: state.clone(),
+            ..line
+        },
+        None => line,
     }
-    line
+}
+
+/// `call` waiting for the user since `asked`: the diamond, and for how
+/// long it has waited where the duration goes.
+fn waiting(
+    call: ensemblr_ui::timeline::ToolCall,
+    asked: i64,
+    facts: &Facts<'_>,
+) -> ensemblr_ui::timeline::ToolCall {
+    ensemblr_ui::timeline::ToolCall {
+        state: CallState::AwaitingApproval,
+        duration: Some(millis(facts.now - asked)),
+        ..call
+    }
 }
 
 /// A Subagent's card, and once opened its steps and its result.
@@ -427,10 +446,7 @@ fn approval(
             words::answered(answer),
         ),
         None if waits(facts, request) => {
-            return Entry::Tool(ensemblr_ui::timeline::ToolCall {
-                state: CallState::AwaitingApproval,
-                ..call
-            });
+            return Entry::Tool(waiting(call, row.entry.at, facts));
         }
         Some(Ended::Withdrawn) | None => (ApprovalOutcome::Withdrawn, words::WITHDRAWN),
     };
@@ -521,7 +537,11 @@ fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
 /// Permission mode menu.
 fn refused(tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
     let mode = facts.detail.map(|detail| detail.mode);
-    let offers = if reason == RefuseReason::ReadOnly { REFUSED } else { &[] };
+    let offers = if reason == RefuseReason::ReadOnly {
+        REFUSED
+    } else {
+        &[]
+    };
     Entry::Failure(Failure {
         title: words::refused(tool, reason).into(),
         next: None,

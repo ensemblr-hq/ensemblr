@@ -60,8 +60,6 @@ pub(crate) const STEERED: &str = "Sent while the agent worked";
 pub(crate) const NOTHING_YET: &str = "Nothing to show yet.";
 /// An open Subagent card that was stopped before it reported.
 pub(crate) const STOPPED_EARLY: &str = "Stopped before it reported anything.";
-/// A permission request that waits.
-pub(crate) const WAITING: &str = "Waiting for you";
 /// Questions that wait.
 pub(crate) const WAITING_ANSWER: &str = "Waiting for your answer";
 /// A permission request the Harness withdrew.
@@ -95,9 +93,11 @@ pub(crate) const fn notice(notice: SessionNotice) -> &'static str {
         }
         SessionNotice::CheckpointRestored { .. } => "Files restored to an earlier checkpoint",
         SessionNotice::LinkedDirectoriesApplied => "Linked directories updated",
+        // Both modes' states after the change: they exclude each other, so
+        // turning one on turns the other off.
         SessionNotice::ModesChanged { modes } => match (modes.plan, modes.afk) {
-            (true, _) => "Plan Mode on",
-            (false, true) => "AFK on",
+            (true, _) => "Switched to Plan Mode · AFK off",
+            (false, true) => "Switched to AFK · Plan Mode off",
             (false, false) => "Plan Mode and AFK off",
         },
     }
@@ -311,7 +311,24 @@ mod tests {
     use ensemblr_core::HarnessId;
     use ensemblr_core::timeline::TurnFailure;
 
-    use super::{failure, failure_next};
+    use ensemblr_core::modes::SessionModes;
+    use ensemblr_core::timeline::SessionNotice;
+
+    use super::{failure, failure_next, notice};
+
+    #[test]
+    fn a_mode_divider_says_both_modes_after_the_change() {
+        let divider = |plan, afk| {
+            notice(SessionNotice::ModesChanged {
+                modes: SessionModes { plan, afk },
+            })
+        };
+        assert_eq!(divider(true, false), "Switched to Plan Mode · AFK off");
+        assert_eq!(divider(false, true), "Switched to AFK · Plan Mode off");
+        assert_eq!(divider(false, false), "Plan Mode and AFK off");
+        // Both on stands as Plan Mode alone.
+        assert_eq!(divider(true, true), "Switched to Plan Mode · AFK off");
+    }
 
     #[test]
     fn a_rate_limit_counts_down_or_says_it_didnt_say_when() {

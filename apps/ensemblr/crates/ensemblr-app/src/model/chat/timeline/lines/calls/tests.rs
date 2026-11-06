@@ -215,7 +215,12 @@ fn a_failed_call_says_the_line_that_names_its_error() {
 fn a_long_reason_ends_on_a_whole_word_with_an_ellipsis() {
     let long = "`cargo test` is a heavy command, and heavy commands run through Ensemblr's \
                 compute queue so the machine stays usable: call `run_queued` instead";
-    let said = reason(long).map(|said| said.to_string()).unwrap_or_default();
+    let said = reason(long)
+        .map(|said| said.to_string())
+        .unwrap_or_default();
     assert!(said.ends_with("usable:…"), "{said}");
-    assert_eq!(reason("short and whole").as_deref(), Some("short and whole"));
+    assert_eq!(
+        reason("short and whole").as_deref(),
+        Some("short and whole")
+    );
 }
