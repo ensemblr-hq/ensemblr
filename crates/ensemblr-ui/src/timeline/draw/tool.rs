@@ -45,10 +45,11 @@ pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> A
     v_flex().child(line).child(detail).into_any_element()
 }
 
-/// The line's icon: the picture's for an image read, else its kind's.
+/// The line's icon, which `frame::icon` sizes: the picture's for an image
+/// read, else its kind's.
 fn icon_of(call: &ToolCall) -> gpui_component::Icon {
     if call.image.is_some() {
-        gpui_component::Icon::new(gpui::assets::IconName::Image)
+        gpui::assets::IconName::Image.into()
     } else {
         frame::kind_icon(&call.kind)
     }
