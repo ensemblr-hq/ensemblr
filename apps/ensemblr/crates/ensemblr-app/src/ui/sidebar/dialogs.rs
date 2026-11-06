@@ -4,11 +4,12 @@
 //! shortcuts. Cancel, Escape or a click outside does nothing; the frame
 //! dims the window behind them (`docs/gpui.md` §Dialogs).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Task,
-    Window, div, px,
+    Window, div,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::input::{Input, InputState};
@@ -44,7 +45,7 @@ pub(crate) fn rename(
             .description(
                 v_flex().gap_2().child(Input::new(&input)).child(
                     div()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(words::RENAME_NOTE),
                 ),

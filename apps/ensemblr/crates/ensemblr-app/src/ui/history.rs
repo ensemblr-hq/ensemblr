@@ -3,6 +3,7 @@
 //! Project and branch, and what it had changed. The rows are worked out
 //! when the summaries' revision changes, never in `render`.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
@@ -145,9 +146,7 @@ impl Render for HistoryView {
                         .gap_0p5()
                         .child(
                             div()
-                                .text_size(px(20.))
-                                .line_height(px(29.))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_title()
                                 .child(shell::view(crate::model::View::History)),
                         )
                         .child(subtitle(&self.app, count, cx)),
@@ -157,7 +156,7 @@ impl Render for HistoryView {
                         div()
                             .mt_2()
                             .max_w(px(520.))
-                            .text_size(px(14.))
+                            .text_body()
                             .text_color(muted)
                             .child(shell::NOTHING_ARCHIVED),
                     )
@@ -189,7 +188,7 @@ fn subtitle(app: &Entity<AppState>, count: usize, cx: &App) -> impl IntoElement 
         .and_then(|id| state.store().project(id));
     let line = h_flex()
         .gap_2()
-        .text_size(px(12.))
+        .text_small()
         .text_color(cx.theme().muted_foreground);
     match project {
         None => line.child(shell::archived(count)),
@@ -224,7 +223,7 @@ fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl I
                 .child(
                     div()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(row.name.clone()),
                 )
@@ -232,7 +231,7 @@ fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl I
                     h_flex()
                         .min_w_0()
                         .gap_1p5()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(muted)
                         .when_some(row.project.clone(), |line, project| {
                             line.child(div().flex_none().child(project))
@@ -252,7 +251,7 @@ fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl I
                 .w(px(CHANGES_WIDTH))
                 .flex_none()
                 .text_right()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
                 .child(row.changes.clone().unwrap_or_else(|| "—".into())),

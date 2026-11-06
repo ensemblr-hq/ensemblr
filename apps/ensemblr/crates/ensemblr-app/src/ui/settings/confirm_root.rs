@@ -2,12 +2,13 @@
 //! `CheckRoot`, then a dialog naming it and its verdict, Use this root
 //! disabled on a refusal, then `SetRoot`.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::parts::Dense as _;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Entity, FontWeight, ParentElement as _, PathPromptOptions, Styled as _, Window, div, px,
+    App, Entity, ParentElement as _, PathPromptOptions, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
@@ -110,14 +111,13 @@ pub(crate) fn open(
             .width(ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window))
             .title(
                 div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_heading()
                     .child(words::root_title(&confirm.shown)),
             )
             .child(
                 v_flex()
                     .gap_3()
-                    .child(div().text_sm().child(words::ROOT_BODY))
+                    .child(div().text_body().child(words::ROOT_BODY))
                     .children(verdict),
             )
             .footer(footer)
@@ -159,7 +159,7 @@ fn verdict(confirm: &Confirm, cx: &App) -> Option<gpui::AnyElement> {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_sm()
+                    .text_body()
                     .when(confirm.problem().is_some(), |line| line.text_color(color))
                     .child(text),
             )

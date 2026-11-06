@@ -4,6 +4,7 @@
 //! confirmation, which warns when it is the Account's last Machine and
 //! offers to sign out anyway when changes haven't gone up.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_client::{ClientError, Failure, OrphanedRef, SyncFailure};
@@ -78,7 +79,7 @@ fn orphan_row(orphan: &OrphanedRef, now: i64, index: usize, cx: &App) -> AnyElem
         .gap_1()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::orphaned_from(
                     &words::machine_name(&orphan.machine),
@@ -94,7 +95,7 @@ fn orphan_row(orphan: &OrphanedRef, now: i64, index: usize, cx: &App) -> AnyElem
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(muted)
                         .child(SharedString::from(command)),
                 )
@@ -124,7 +125,7 @@ impl Render for OrphanedList {
             .unwrap_or_default();
         let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
         let body = if orphaned.is_empty() {
-            note(words::NO_ORPHANED, cx).text_sm().into_any_element()
+            note(words::NO_ORPHANED, cx).text_body().into_any_element()
         } else {
             group(
                 orphaned
@@ -140,7 +141,7 @@ impl Render for OrphanedList {
         v_flex()
             .w_full()
             .gap_4()
-            .child(note(words::ORPHANED_LINE, cx).text_sm())
+            .child(note(words::ORPHANED_LINE, cx).text_body())
             .child(body)
             .child(done_row())
     }
@@ -286,7 +287,7 @@ impl Render for ProjectsList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let missing = self.missing(cx);
         let body = if missing.is_empty() {
-            note(words::NOTHING_TO_MAP, cx).text_sm().into_any_element()
+            note(words::NOTHING_TO_MAP, cx).text_body().into_any_element()
         } else {
             group(
                 missing
@@ -297,7 +298,7 @@ impl Render for ProjectsList {
                             .px_3()
                             .py_2()
                             .gap_2()
-                            .child(div().flex_1().min_w_0().truncate().text_sm().child(name))
+                            .child(div().flex_1().min_w_0().truncate().text_body().child(name))
                             .child(
                                 Button::new(SharedString::from(format!("sync-map-{project}")))
                                     .ghost()
@@ -329,7 +330,7 @@ impl Render for ProjectsList {
         v_flex()
             .w_full()
             .gap_4()
-            .child(note(words::MAP_LINE, cx).text_sm())
+            .child(note(words::MAP_LINE, cx).text_body())
             .child(body)
             .child(done_row())
     }

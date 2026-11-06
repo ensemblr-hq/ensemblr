@@ -4,6 +4,7 @@
 //! `Running m:ss`, and Start now, Cancel and Open log. A running job's
 //! clock ticks once a second while the panel is drawn and the clock runs.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -126,7 +127,7 @@ impl Render for QueuePanel {
                     .h(px(HEADER))
                     .px_1p5()
                     .gap_2()
-                    .text_size(px(12.))
+                    .text_small()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.muted_foreground)
                     .child(div().flex_1().min_w_0().truncate().child(words::QUEUE))
@@ -226,7 +227,7 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(13.))
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.sidebar_foreground)
                             .child(row.label.clone()),
@@ -236,7 +237,7 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
                     h_flex()
                         .pl(px(status_mark::SIZE + 7.5))
                         .gap_2()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .child(div().flex_1().min_w_0().truncate().child(row.place.clone()))
                         .child(tabular(div()).flex_none().text_color(ink).child(state)),

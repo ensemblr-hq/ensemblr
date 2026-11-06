@@ -5,6 +5,7 @@
 //! the command key it attaches the file to the chat. It is a dialog, so it
 //! opens over whatever the window shows and Escape closes it.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -198,7 +199,7 @@ impl FileSearch {
             .px_3()
             .gap_2()
             .rounded_md()
-            .text_size(px(13.))
+            .text_body()
             .text_color(cx.theme().muted_foreground)
             .when(index == self.selected, |row| {
                 row.bg(parts::selected_fill(cx))
@@ -265,7 +266,7 @@ impl Render for FileSearch {
             .children(note.map(|note| parts::quiet(note, cx).px_0()))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::search_hint()),
             )

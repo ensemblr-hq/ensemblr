@@ -3,6 +3,7 @@
 mod pickers;
 pub(crate) mod settings;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::integrations::{IssuePatch, LinearFilter, LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{IssueState, TrackerIssue};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
@@ -87,7 +88,7 @@ impl LinearView {
             .border_color(cx.theme().border)
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::ISSUES),
             )
@@ -239,15 +240,13 @@ impl LinearView {
                     )
                     .child(
                         div()
-                            .text_size(px(20.))
-                            .line_height(px(27.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_title()
                             .child(detail.issue.title.clone()),
                     )
                     .child(
                         h_flex()
                             .gap_2()
-                            .text_xs()
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .children(detail.issue.organization_name.clone())
                             .children(detail.issue.project_name.clone()),
@@ -288,14 +287,14 @@ impl LinearView {
                             .border_t_1()
                             .border_color(cx.theme().border)
                             .child(
-                                div().text_xs().font_weight(FontWeight::MEDIUM).child(
+                                div().text_small().font_weight(FontWeight::MEDIUM).child(
                                     comment
                                         .author
                                         .clone()
                                         .unwrap_or_else(|| "Linear".to_owned()),
                                 ),
                             )
-                            .child(div().text_sm().child(comment.body.clone()))
+                            .child(div().text_body().child(comment.body.clone()))
                     })),
             )
             .child(
@@ -475,7 +474,7 @@ impl Render for LinearView {
                 .border_b_1()
                 .border_color(cx.theme().danger.opacity(0.3))
                 .bg(cx.theme().danger.opacity(0.08))
-                .text_sm()
+                .text_body()
                 .child(failure)
         });
         let notice = model
@@ -489,7 +488,7 @@ impl Render for LinearView {
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .bg(cx.theme().secondary.opacity(0.45))
-                    .text_sm()
+                    .text_body()
                     .child(notice)
             });
         v_flex()
@@ -568,11 +567,11 @@ fn issue_row(
         .child(
             div()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(issue.title.clone()),
         )
-        .child(div().truncate().text_xs().text_color(muted).child(facts))
+        .child(div().truncate().text_small().text_color(muted).child(facts))
         .on_click(move |_, _, cx| {
             let identifier = identifier.clone();
             app.update(cx, |app, cx| {
@@ -590,7 +589,7 @@ fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
         .rounded_sm()
         .bg(cx.theme().secondary)
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .child(text.into())
         .into_any_element()
 }
@@ -631,7 +630,7 @@ fn labelled(label: &'static str, control: impl IntoElement, cx: &App) -> AnyElem
 
 fn section_title(title: &'static str) -> AnyElement {
     div()
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::SEMIBOLD)
         .child(title)
         .into_any_element()
@@ -643,7 +642,7 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
         .items_center()
         .justify_center()
         .p_6()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -660,7 +659,7 @@ fn image_placeholder(cx: &App) -> AnyElement {
         .border_1()
         .border_dashed()
         .border_color(cx.theme().input)
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(IconName::File).small())
         .child(words::IMAGE)

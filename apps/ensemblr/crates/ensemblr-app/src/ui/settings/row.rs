@@ -8,6 +8,7 @@
 
 pub(crate) mod form;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts;
 use gpui::prelude::FluentBuilder as _;
@@ -118,7 +119,7 @@ pub(crate) fn heading(
                 .gap_0p5()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(if strong {
                             FontWeight::SEMIBOLD
                         } else {
@@ -148,7 +149,7 @@ fn problem_line(problem: SharedString, cx: &App) -> AnyElement {
                 .xsmall()
                 .text_color(failed),
         )
-        .child(div().text_xs().text_color(failed).child(problem))
+        .child(div().text_small().text_color(failed).child(problem))
         .child(
             Button::new("row-open-config")
                 .ghost()

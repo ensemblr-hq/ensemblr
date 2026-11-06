@@ -6,6 +6,7 @@
 //! value when the prompt goes. Only a live prompt is answered: when the
 //! daemon says the prompt had closed, the field says nothing was sent.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::terminal::{Secret, TerminalId};
 use ensemblr_ui::parts::Dense as _;
@@ -165,7 +166,7 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                                 .flex_1()
                                 .truncate()
                                 .font_family(theme.mono_font_family.clone())
-                                .text_size(px(12.))
+                                .text_small()
                                 .child(field.prompt.clone()),
                         )
                         .child({
@@ -188,7 +189,7 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                     card.child(
                         div()
                             .pl(px(20.))
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(failed(cx))
                             .child(words::PROMPT_CLOSED),
                     )

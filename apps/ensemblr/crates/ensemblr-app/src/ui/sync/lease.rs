@@ -17,6 +17,7 @@ use std::rc::Rc;
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::title_bar::TitleBar;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -57,7 +58,7 @@ pub(crate) fn second_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) 
         .w_full()
         .min_w_0()
         .gap_1()
-        .text_size(px(12.))
+        .text_small()
         .text_color(muted)
         .child(machine_icon().size(px(12.)).text_color(muted))
         .child(div().min_w_0().truncate().child(text))
@@ -282,7 +283,7 @@ fn strip(
                 .child(
                     div()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(SharedString::from(text)),
                 )
@@ -290,7 +291,7 @@ fn strip(
                     words.child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(muted)
                             .child(SharedString::from(second)),
                     )

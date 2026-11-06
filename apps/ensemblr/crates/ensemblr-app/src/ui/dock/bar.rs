@@ -6,6 +6,7 @@
 //! hover; the open tab's label in ink over a 2 px ink underline. New
 //! Terminal and the run button at its end.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::TuiHarness;
 use ensemblr_ui::focus::Reach as _;
@@ -176,7 +177,7 @@ fn tab_pill(
                     div()
                         .max_w(px(LABEL_MAX))
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .text_color(ink)
                         .when(current, |text| text.font_weight(FontWeight::MEDIUM))
                         .child(label),

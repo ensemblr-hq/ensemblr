@@ -3,6 +3,7 @@
 //! root directory, open at login, and the version (phase 15 §1.2, Builder
 //! C).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 
 use ensemblr_desktop::login::DecidedBy;
@@ -72,7 +73,7 @@ fn storage(config: &Entity<ConfigModel>, cx: &App) -> AnyElement {
         .disabled(row.off.is_some())
         .on_click(move |_, window, cx| confirm_root::change(config.clone(), window, cx));
     let path = div()
-        .text_xs()
+        .text_small()
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(cx.theme().muted_foreground)
         .child(row.shown);

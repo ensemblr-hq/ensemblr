@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
@@ -157,8 +158,7 @@ impl CutoverView {
                     )
                     .children(detail.map(|detail| {
                         div()
-                            .text_sm()
-                            .line_height(px(20.))
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(detail)
                     })),
@@ -374,7 +374,7 @@ impl CutoverView {
                     .when_some(held, |row, held| {
                         row.child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(match held {
                                     HeldBack::NotRelease => words::ONLY_RELEASE,
@@ -478,7 +478,7 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
         .gap_1()
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
@@ -497,7 +497,7 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
 fn count(label: &'static str, value: String, cx: &App) -> AnyElement {
     h_flex()
         .gap_1p5()
-        .text_sm()
+        .text_body()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
         .child(div().text_color(cx.theme().muted_foreground).child(label))
         .into_any_element()
@@ -510,7 +510,7 @@ fn section(label: &'static str, rows: Vec<AnyElement>, cx: &App) -> Option<AnyEl
             .gap_2()
             .child(
                 div()
-                    .text_xs()
+                    .text_small()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().muted_foreground)
                     .child(label),
@@ -552,7 +552,7 @@ fn path_row(
             v_flex().w_1_4().min_w_0().child(
                 div()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .child(name.to_owned()),
             ),
@@ -563,7 +563,7 @@ fn path_row(
                 .min_w_0()
                 .gap_0p5()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(div().truncate().child(source.to_owned()))
                 .children(
@@ -573,7 +573,7 @@ fn path_row(
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(verdict_color)
                 .child(verdict),

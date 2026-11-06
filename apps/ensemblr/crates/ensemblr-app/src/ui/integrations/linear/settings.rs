@@ -1,5 +1,6 @@
 //! Linear accounts in Settings → Integrations.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::integrations::LinearAccountState;
 use ensemblr_core::integrations::{LinearAccountId, SignInId};
 use ensemblr_ui::parts::Dense as _;
@@ -49,7 +50,7 @@ pub(crate) fn section(
             div()
                 .px_3()
                 .py_2p5()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::NOT_CONNECTED)
                 .into_any_element(),
@@ -60,7 +61,7 @@ pub(crate) fn section(
             div()
                 .px_3()
                 .py_2p5()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(message.clone())
                 .into_any_element(),

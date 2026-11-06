@@ -7,6 +7,7 @@
 //! more"'s tabs, and a tab's own Rename and Close. A preview tab (phase 10)
 //! is its file's name, italic until kept; a double click keeps it.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::SessionId;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::parts::Dense as _;
@@ -49,7 +50,7 @@ impl Render for DraggedTab {
             .py_1()
             .rounded_md()
             .truncate()
-            .text_sm()
+            .text_body()
             .bg(cx.theme().popover)
             .text_color(cx.theme().popover_foreground)
             .border_1()
@@ -220,7 +221,7 @@ pub(super) fn preview_tab(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(13.))
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .when(!facts.kept, gpui::Styled::italic)
                 .text_color(color)
@@ -287,7 +288,7 @@ fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
         .flex_1()
         .min_w_0()
         .truncate()
-        .text_size(px(13.))
+        .text_body()
         .font_weight(if facts.unread {
             FontWeight::SEMIBOLD
         } else {

@@ -7,6 +7,7 @@
 //! language, §2.3); a Harness that is optional because another one is
 //! ready is dimmed and says Optional, never red.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::HarnessId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::config::patch::ConfigChange;
@@ -78,12 +79,12 @@ fn command_block(command: &str, cx: &App) -> AnyElement {
                 .rounded_md()
                 .bg(cx.theme().muted)
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .child(command.to_owned()),
         )
         .child(
             div()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::RUN_THEN_CHECK),
         )
@@ -126,7 +127,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words::name(id)),
                         )
@@ -147,8 +148,7 @@ fn what_next(check: &Check, cx: &App) -> gpui::Div {
         .gap_1()
         .child(
             div()
-                .text_size(px(12.))
-                .line_height(px(17.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(line(check)),
         )

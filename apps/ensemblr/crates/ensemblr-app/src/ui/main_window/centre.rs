@@ -4,6 +4,7 @@
 //! language, §4.1): the frame stays, and one sentence says what is going
 //! on, with the one thing to do next.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
 use gpui::prelude::FluentBuilder as _;
@@ -82,7 +83,7 @@ impl MainWindow {
                 div()
                     .pt_5()
                     .pb_8()
-                    .text_size(px(14.))
+                    .text_reading()
                     .text_color(cx.theme().muted_foreground)
                     .child(if first {
                         shell::WELCOME_FIRST
@@ -164,14 +165,14 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
                 )
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(onboarding::start(start)),
                 ),
         )
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(onboarding::start_line(start)),
         );
@@ -204,13 +205,13 @@ fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl 
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(14.))
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(what),
                     )
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(next),
                     )

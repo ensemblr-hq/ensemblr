@@ -211,7 +211,7 @@ pub(crate) fn copy(model: &Entity<TerminalModel>, cx: &mut App) {
 pub(crate) fn prewarm(font: &TerminalFont, cx: &App) {
     let regular = Face::new(&font.family, font.size).font;
     let bold = Font {
-        weight: FontWeight::BOLD,
+        weight: FontWeight::SEMIBOLD,
         ..regular.clone()
     };
     let fonts = [

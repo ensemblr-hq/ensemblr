@@ -2,6 +2,7 @@
 //! daemon's facts, the diagnostics bundle, compacting the store, Re-run
 //! wizard (phase 15 §1.11, Builder C).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SetupReport;
 use ensemblr_ui::parts::Dense as _;
@@ -102,7 +103,7 @@ impl DiagnosticsPane {
                 div()
                     .px_4()
                     .py_2p5()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::CHECKING)
                     .into_any_element(),
@@ -128,7 +129,7 @@ impl DiagnosticsPane {
         let snapshot = config.snapshot();
         let mono = |text: String| {
             div()
-                .text_xs()
+                .text_small()
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(text)
         };

@@ -1,6 +1,7 @@
 //! Welcome: the three ways to start, as cards to pick. The pick is kept
 //! and done on Ready, once an agent and GitHub are set (phase 15 Q2).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -54,13 +55,13 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                             .gap_0p5()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_body()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(words::start(start)),
                             )
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_body()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(words::start_line(start)),
                             ),

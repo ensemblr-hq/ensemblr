@@ -4,6 +4,7 @@
 //! right-aligned. Each is a view that notifies itself when the daemon
 //! answers; the dialog layer only frames it.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_client::{CheckpointInfo, CheckpointPreview, SessionSummary};
@@ -89,19 +90,17 @@ pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &m
     });
 }
 
-/// A dialog's title: 16/600.
+/// A dialog's title, at the heading step.
 fn title(text: impl Into<SharedString>) -> impl IntoElement {
     div()
-        .text_size(px(16.))
-        .line_height(px(23.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_heading()
         .child(text.into())
 }
 
 /// A line of secondary text.
 fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
@@ -110,7 +109,7 @@ fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
 fn failed(text: SharedString, cx: &App) -> gpui::Div {
     h_flex()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(
             Icon::new(IconName::TriangleAlert)
                 .size(px(14.))
@@ -253,7 +252,7 @@ fn picker_row(
         .child(
             div()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(if info.session.is_none() {
                     SharedString::new_static(words::BACKUP)
@@ -264,7 +263,7 @@ fn picker_row(
         .child(
             div()
                 .truncate()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .child(meta),
         )
@@ -352,7 +351,7 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
         .gap_1p5()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::files_change(count)),
         )
@@ -375,13 +374,13 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
                                             .min_w_0()
                                             .truncate()
                                             .font_family(mono.clone())
-                                            .text_size(px(12.))
+                                            .text_small()
                                             .child(path.clone()),
                                     )
                                     .child(
                                         div()
                                             .flex_none()
-                                            .text_size(px(12.))
+                                            .text_small()
                                             .text_color(muted)
                                             .child(*what),
                                     )

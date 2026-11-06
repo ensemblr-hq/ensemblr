@@ -5,6 +5,7 @@
 //! only by its buttons: Escape never takes a decision (DL §4.3), and a card
 //! that appears while the user types must not take a stray Enter.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::PendingApproval;
 use ensemblr_core::activity::NeedsYou;
 use ensemblr_core::permission::ApprovalAnswer;
@@ -61,21 +62,21 @@ pub(super) fn card(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
                 .child(
                     row::tabular(div())
                         .flex_none()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .child(words::position(index, of)),
                 ),
         )
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .text_color(theme.muted_foreground)
                 .child(words::why(request.reason)),
         )
@@ -89,15 +90,14 @@ pub(super) fn card(
                     .px_2p5()
                     .py_2()
                     .font_family(theme.mono_font_family.clone())
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_small()
                     .overflow_y_scrollbar()
                     .child(row::input_text(&request.tool, &request.input)),
             ),
         )
         .children(card.failed.then(|| {
             div()
-                .text_sm()
+                .text_body()
                 .text_color(theme.foreground)
                 .child(words::NOT_SENT)
         }))

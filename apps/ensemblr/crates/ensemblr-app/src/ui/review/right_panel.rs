@@ -6,6 +6,7 @@
 //! mark, so a pull request ready to merge shows its blue diamond even
 //! while another tab is open.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
@@ -63,7 +64,7 @@ impl RightPanel {
                 .filter(|list| !list.files.is_empty())
                 .map(|list| {
                     div()
-                        .text_size(px(12.))
+                        .text_small()
                         .font_features(parts::tnum())
                         .text_color(cx.theme().muted_foreground)
                         .child(list.files.len().to_string())
@@ -88,7 +89,7 @@ impl RightPanel {
             } else {
                 gpui::transparent_black()
             })
-            .text_size(px(13.))
+            .text_body()
             .font_weight(if active {
                 FontWeight::MEDIUM
             } else {

@@ -2,6 +2,7 @@
 //! panel row's frame, a section heading, change stats, a status letter,
 //! the pull request's pill and mark, and a tab that follows the review.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::ChangeTotals;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::review::pr::PrPill;
@@ -81,7 +82,7 @@ pub(crate) fn stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
     (!text.is_empty()).then(|| {
         div()
             .flex_none()
-            .text_size(px(12.))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .font_features(tnum())
             .child(text)
@@ -101,7 +102,7 @@ fn stats_in(lines: Option<Lines>, (add, remove): (Hsla, Hsla)) -> Option<Div> {
         h_flex()
             .flex_none()
             .gap_1p5()
-            .text_size(px(12.))
+            .text_small()
             .font_features(tnum())
             .when(lines.added > 0, |row| {
                 row.child(div().text_color(add).child(format!("+{}", lines.added)))
@@ -148,7 +149,7 @@ pub(crate) fn status_letter(status: &ChangeStatus, cx: &App) -> Div {
     div()
         .flex_none()
         .w(px(14.))
-        .text_size(px(12.))
+        .text_small()
         .font_weight(FontWeight::SEMIBOLD)
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(color)
@@ -164,7 +165,7 @@ pub(crate) fn heading(name: &'static str, cx: &App) -> Div {
         .px_3()
         .gap_2()
         .items_center()
-        .text_size(px(13.))
+        .text_body()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().foreground)
         .child(name)
@@ -175,7 +176,7 @@ pub(crate) fn quiet(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .px_3()
         .py_1p5()
-        .text_size(px(13.))
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }

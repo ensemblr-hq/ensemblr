@@ -95,7 +95,7 @@ impl Face {
     fn styled(&self, style: &Style) -> Font {
         let mut font = self.font.clone();
         if style.bold {
-            font.weight = FontWeight::BOLD;
+            font.weight = FontWeight::SEMIBOLD;
         }
         if style.italic {
             font.style = FontStyle::Italic;

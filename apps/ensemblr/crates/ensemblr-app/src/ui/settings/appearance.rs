@@ -2,6 +2,7 @@
 //! reduced motion, the code theme with its preview, fonts, Markdown, the
 //! title bar and the terminal (phase 15 §1.2, §1.9, Builder C).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeSet;
 
 use ensemblr_core::activity::{Mark, NeedsYou};
@@ -209,7 +210,7 @@ impl AppearancePane {
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(words::font_missing(family)),
                 )
@@ -225,14 +226,14 @@ fn swatches(cx: &App) -> AnyElement {
     let mark = |mark: Mark, name: &'static str| {
         h_flex().gap_1p5().child(status_mark(mark, cx)).child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(name),
         )
     };
     let count = |text: &'static str, color: Hsla| {
         div()
-            .text_xs()
+            .text_small()
             .font_weight(FontWeight::MEDIUM)
             .text_color(color)
             .child(text)
@@ -245,7 +246,7 @@ fn swatches(cx: &App) -> AnyElement {
         .py_2p5()
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::PREVIEW),
         )
@@ -378,7 +379,7 @@ fn cut(family: CodeTheme, dark: bool, cx: &App) -> AnyElement {
         .border_color(cx.theme().border)
         .bg(color("editor.background").unwrap_or(cx.theme().muted))
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .child(
             div()
                 .pb_1()

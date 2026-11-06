@@ -1,6 +1,7 @@
 //! Ready: each gated step set up or left for later, with what that costs,
 //! and the start picked on Welcome, done by the footer's primary.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::settings_parts::group;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement as _, ParentElement as _, PathPromptOptions,
@@ -51,13 +52,13 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                         .gap_0p5()
                         .child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words::summary(step)),
                         )
                         .child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(
                                     consequence

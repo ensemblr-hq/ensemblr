@@ -3,6 +3,7 @@
 //! activity mark. A drag to a working well creates a Workspace; a drag to
 //! Canceled dismisses the issue on this Machine.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::probe::Probe as _;
@@ -103,7 +104,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
             h_flex()
                 .min_w_0()
                 .gap_1p5()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .child(Icon::new(source_icon(&face.issue)).small())
                 .child(
@@ -120,8 +121,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
                 .flex_none()
                 .min_w_0()
                 .line_clamp(2)
-                .text_size(px(13.))
-                .line_height(px(20.))
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(face.issue.title.clone()),
         )
@@ -129,7 +129,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .child(face.project.clone()),
         )
@@ -219,7 +219,7 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                     div()
                         .flex_none()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(11.))
+                        .text_small()
                         .text_color(cx.theme().link)
                         .child(face.issue.identifier),
                 )
@@ -228,7 +228,7 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                         .min_w_0()
                         .flex_1()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .child(face.issue.title),
                 )
                 .on_click({
@@ -307,13 +307,13 @@ impl Render for DraggedIssue {
             .shadow_lg()
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_small()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.title.clone()),
             )
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::CREATE_WORKSPACE),
             )

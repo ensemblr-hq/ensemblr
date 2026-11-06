@@ -2,6 +2,7 @@
 //! Concierge's are, the filter field while searching, then Board, History
 //! and Needs you, the one row with colour (the design language, §3.5).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
@@ -189,7 +190,7 @@ fn row(
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().sidebar_foreground)
         .when(active, |row| row.bg(cx.theme().sidebar_accent))
         .when(!active, |row| {

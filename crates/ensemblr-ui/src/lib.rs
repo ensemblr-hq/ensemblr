@@ -25,6 +25,7 @@ pub mod focus;
 pub mod grow;
 pub mod highlight;
 pub mod icon_size;
+pub mod ink;
 pub mod markdown;
 mod model;
 pub mod parts;

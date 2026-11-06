@@ -4,6 +4,7 @@
 //! the Account. Signed out it is one quiet button that opens the Account
 //! sheet.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_client::LeaseView;
@@ -147,14 +148,14 @@ fn panel(
                         .child(
                             div()
                                 .truncate()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(remote.name.clone()),
                         )
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(12.))
+                                .text_small()
                                 .text_color(muted)
                                 .child(remote.line.clone()),
                         ),
@@ -180,18 +181,18 @@ fn panel(
                 .gap_0p5()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(label),
                 )
-                .child(div().text_sm().text_color(muted).child(detail.clone())),
+                .child(div().text_body().text_color(muted).child(detail.clone())),
         )
         .children((!rows.is_empty()).then(|| {
             v_flex()
                 .gap_0p5()
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_small()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(muted)
                         .child(words::ELSEWHERE_TITLE),

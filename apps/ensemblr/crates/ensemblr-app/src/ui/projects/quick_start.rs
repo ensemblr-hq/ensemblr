@@ -7,6 +7,7 @@
 //! the daemon keeps the local Project with a notice when it fails. It ends
 //! with the Project's first Workspace open.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 
 use ensemblr_client::ClientError;
@@ -308,7 +309,7 @@ impl QuickStartDialog {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .child(selected),
             )
             .child(
@@ -354,7 +355,7 @@ impl Render for QuickStartDialog {
             }
             OwnerChoice::Hidden { owner: None } if !matches!(self.owners, Loaded::Loading) => Some(
                 div()
-                    .text_sm()
+                    .text_body()
                     .text_color(muted)
                     .child(match &self.owners {
                         Loaded::Failed(why) => gpui::SharedString::from(words::kept_local(why)),
@@ -370,7 +371,7 @@ impl Render for QuickStartDialog {
             .capture_action(cx.listener(Self::on_enter))
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .text_color(muted)
                     .child(words::QUICK_START_NOTE),
             )

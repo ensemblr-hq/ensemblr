@@ -3,6 +3,7 @@
 //! where the user is, and the right panel's toggle. The band's geometry,
 //! moves and window controls are `ensemblr_ui::title_bar`'s.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::title_bar::{Chrome, TitleBar};
 use gpui::prelude::FluentBuilder as _;
@@ -121,7 +122,7 @@ impl MainWindow {
         h_flex()
             .min_w_0()
             .gap_2()
-            .text_sm()
+            .text_body()
             .when_some(project.filter(|_| width >= PROJECT_FROM), |row, project| {
                 row.child(div().flex_none().text_color(muted).child(project))
                     .child(div().flex_none().text_color(muted.opacity(0.6)).child("/"))
@@ -139,7 +140,7 @@ impl MainWindow {
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(muted)
                         .child(branch),
                 )

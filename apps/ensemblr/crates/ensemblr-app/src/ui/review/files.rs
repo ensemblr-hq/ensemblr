@@ -4,6 +4,7 @@
 //! a folder's unlisted rest is one "N more" row that lists the next page.
 //! A click opens a file, or a folder; a right click offers Attach to chat.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_client::{DirEntry, DirEntryKind};
@@ -136,7 +137,7 @@ impl FilesTab {
                         .w_full()
                         .pl(px(30. + f32::from(depth) * INDENT))
                         .rounded_md()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .hover(|style| {
                             style
@@ -153,7 +154,7 @@ impl FilesTab {
                     .pl(px(38. + f32::from(depth) * INDENT))
                     .flex()
                     .items_center()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::LISTING)
                     .into_any_element(),
@@ -190,7 +191,7 @@ impl FilesTab {
             .pr_2()
             .gap_1p5()
             .rounded_md()
-            .text_size(px(13.))
+            .text_body()
             .text_color(text)
             .hover(|style| style.bg(parts::hover_fill(cx)))
             .cursor_pointer()
@@ -217,7 +218,7 @@ impl FilesTab {
                 row.child(div().flex_1()).child(
                     div()
                         .flex_none()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(muted)
                         .child(words::LARGE),
                 )

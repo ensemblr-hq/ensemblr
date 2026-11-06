@@ -5,6 +5,7 @@
 //! [`WIDE`] the stamp goes into Refresh's tooltip, so the toolbar fits the
 //! narrowest window.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
 use ensemblr_ui::parts::Dense as _;
@@ -261,7 +262,7 @@ fn stamp(view: &BoardView, wide: bool, cx: &App) -> Option<AnyElement> {
     Some(
         div()
             .flex_none()
-            .text_size(px(12.))
+            .text_small()
             .text_color(if stale {
                 cx.theme().warning
             } else {
@@ -339,7 +340,7 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                     .border_1()
                     .border_color(warning.opacity(0.45))
                     .bg(warning.opacity(0.08))
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().foreground)
                     .tooltip({
                         let names: SharedString = said::banner_sources(banner).into();

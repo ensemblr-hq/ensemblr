@@ -5,6 +5,7 @@
 //! the popover: what wants a look, and Open Diagnostics. Sync's status
 //! takes the slot after it in phase 16.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_ui::parts::Dense as _;
@@ -84,7 +85,7 @@ pub(super) fn footer(
         .gap_1()
         .px_1p5()
         .justify_between()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().sidebar_foreground)
         .child(
             h_flex()
@@ -136,7 +137,7 @@ fn panel(lines: &[(Line, Phrase)], cx: &App) -> AnyElement {
             h_flex()
                 .h(px(26.))
                 .gap_2()
-                .text_sm()
+                .text_body()
                 .child(mark(health::tone(*phrase), cx))
                 .child(
                     div()
@@ -148,7 +149,7 @@ fn panel(lines: &[(Line, Phrase)], cx: &App) -> AnyElement {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(words::line_state(*phrase)),
                 )
@@ -177,7 +178,7 @@ fn setup_rollup(cx: &App) -> Option<AnyElement> {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(muted)
                             .child(setup_words::SETUP),
@@ -186,7 +187,7 @@ fn setup_rollup(cx: &App) -> Option<AnyElement> {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(muted)
                             .child(setup_words::summary(summary)),
                     ),
@@ -196,7 +197,7 @@ fn setup_rollup(cx: &App) -> Option<AnyElement> {
                 h_flex()
                     .h(px(26.))
                     .gap_2()
-                    .text_sm()
+                    .text_body()
                     // A warning works: the idle ring, never the failed mark.
                     .child(mark(if failed { Tone::Problem } else { Tone::Absent }, cx))
                     .child(

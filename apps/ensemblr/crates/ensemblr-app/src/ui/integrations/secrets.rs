@@ -1,5 +1,6 @@
 //! The keyring, Infisical Machine Identities and their commands.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, group, note, row, section};
@@ -379,7 +380,7 @@ impl Render for AddIdentity {
             ))
             .children(
                 self.refused
-                    .map(|why| div().text_sm().text_color(cx.theme().danger).child(why)),
+                    .map(|why| div().text_body().text_color(cx.theme().danger).child(why)),
             )
             .child(
                 h_flex()

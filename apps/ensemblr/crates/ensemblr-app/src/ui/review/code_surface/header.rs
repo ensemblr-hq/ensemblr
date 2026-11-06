@@ -4,6 +4,7 @@
 //! source, Viewed); and the notices under it: a side over the display
 //! limit, a binary file, a conflict with Ask the agent to resolve.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::ConflictKind;
 use ensemblr_core::review::ChangeStatus;
 use ensemblr_ui::parts::Dense as _;
@@ -107,7 +108,7 @@ pub(super) fn header(
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(13.))
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .when(
                             status == Some(ChangeStatus::Deleted),
@@ -120,7 +121,7 @@ pub(super) fn header(
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(dir)
                 })),
@@ -196,7 +197,7 @@ pub(super) fn notices(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> 
             .px_3()
             .py_1p5()
             .bg(cx.theme().muted)
-            .text_size(px(12.))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(text)
             .into_any_element()
@@ -252,7 +253,7 @@ fn conflict_bar(
         .py_1p5()
         .gap_3()
         .bg(cx.theme().muted)
-        .text_size(px(12.))
+        .text_small()
         .child(div().flex_1().min_w_0().child(words::conflict(kind, split)))
         .child(
             Button::new("conflict-ask")

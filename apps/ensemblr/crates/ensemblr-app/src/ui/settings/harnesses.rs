@@ -2,6 +2,7 @@
 //! Claude Code, Codex and Pi, with the executable and its source, Claude
 //! Code's sub-agents, and the read-only tools (phase 15 §1.2, Builder C).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{HarnessInfo, Readiness};
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::spec::SettingId;
@@ -160,7 +161,7 @@ impl HarnessesPane {
             .map(|program| program.display().to_string());
         let mono = |text: String| {
             div()
-                .text_xs()
+                .text_small()
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().muted_foreground)
                 .child(text)
@@ -177,7 +178,7 @@ impl HarnessesPane {
                     .gap_0p5()
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(harness_name(self.tab)),
                     )

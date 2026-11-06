@@ -6,7 +6,7 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::Mark;
-use ensemblr_ui::type_ramp::{BODY, SMALL, TypeRamp as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, BoxShadow, Context, ElementId, FontWeight,
@@ -102,7 +102,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                         .flex_1()
                         .min_w_0()
                         .line_clamp(2)
-                        .text_step(BODY)
+                        .text_body()
                         .font_weight(weight)
                         .child(face.name.clone()),
                 ),
@@ -113,7 +113,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 .pl(px(NAME_INDENT))
                 .gap_2()
                 .justify_between()
-                .text_step(SMALL)
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(div().min_w_0().truncate().child(face.project.clone()))
                 .children(face.stats),
@@ -246,7 +246,7 @@ pub(super) fn compact(
                 .px_2()
                 .rounded_md()
                 .cursor_pointer()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().foreground)
                 .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
                 .when(selected, |row| {
@@ -367,7 +367,7 @@ impl Render for DraggedCard {
             .bg(cx.theme().background)
             .shadow_lg()
             .truncate()
-            .text_sm()
+            .text_body()
             .font_weight(FontWeight::MEDIUM)
             .child(self.name.clone())
     }

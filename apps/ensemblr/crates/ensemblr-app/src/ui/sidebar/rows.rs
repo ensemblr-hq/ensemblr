@@ -101,7 +101,7 @@ fn empty(cx: &Context<'_, Sidebar>) -> AnyElement {
         .gap_1()
         .px_2()
         .pt_2()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(words::NO_PROJECTS)
         .child(
@@ -121,7 +121,7 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
     div()
         .px_2()
         .pt_2()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -191,7 +191,7 @@ fn header(id: ElementId, cx: &App) -> gpui::Stateful<gpui::Div> {
         .rounded_md()
         // A group's label, a step below a Workspace's name: the small size
         // in the secondary ink.
-        .text_step(ensemblr_ui::type_ramp::SMALL)
+        .text_small()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().muted_foreground)
 }
@@ -245,7 +245,7 @@ fn preview(name: SharedString, cx: &App) -> impl IntoElement {
         .py_1()
         .rounded_md()
         .truncate()
-        .text_sm()
+        .text_body()
         .bg(cx.theme().popover)
         .text_color(cx.theme().popover_foreground)
         .border_1()
@@ -342,7 +342,7 @@ fn project_header(
         .child(
             div()
                 .flex_none()
-                .text_size(px(12.))
+                .text_small()
                 .font_weight(FontWeight::NORMAL)
                 .text_color(cx.theme().muted_foreground)
                 .child(count.to_string()),
@@ -506,7 +506,7 @@ fn workspace_row(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(weight)
                         .child(name),
                 ),
@@ -562,7 +562,7 @@ pub(crate) fn second_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
     let line = div()
         .w_full()
         .truncate()
-        .text_size(px(12.))
+        .text_small()
         .text_color(cx.theme().muted_foreground);
     match &summary.activity.last_line {
         Some(said) => line.child(said.clone()),

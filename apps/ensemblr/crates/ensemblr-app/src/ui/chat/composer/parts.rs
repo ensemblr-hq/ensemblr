@@ -3,6 +3,7 @@
 //! previews, the queue's strip, the problem strip, the Markdown preview,
 //! and the popup over the field.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_ui::parts::Dense as _;
@@ -104,7 +105,7 @@ pub(super) fn token_renderer(
             } else {
                 cx.theme().muted
             })
-            .text_sm()
+            .text_body()
             .text_color(if storing {
                 cx.theme().muted_foreground
             } else {
@@ -113,7 +114,7 @@ pub(super) fn token_renderer(
             .child(icon.size(px(13.)).text_color(cx.theme().muted_foreground))
             .child(div().min_w_0().truncate().child(name))
             .when(storing, |chip| {
-                chip.child(div().text_xs().child(words::STORING))
+                chip.child(div().text_small().child(words::STORING))
             })
             .child(
                 Button::new(SharedString::from(format!("remove-{id}")))
@@ -183,7 +184,7 @@ pub(super) fn tray(
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(item.name.clone()),
                     )
@@ -200,11 +201,10 @@ pub(super) fn tray(
             )
             .child(
                 div()
-                    .h(px(34.))
+                    .h(px(36.))
                     .overflow_hidden()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_xs()
-                    .line_height(px(17.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(if storing {
                         SharedString::from(words::STORING)
@@ -261,7 +261,7 @@ pub(super) fn queue_strip(
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_xs()
+                            .text_small()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().muted_foreground)
                             .child(if parked {
@@ -315,7 +315,7 @@ fn queue_row(
                 .flex_1()
                 .min_w_0()
                 .gap_1p5()
-                .text_sm()
+                .text_body()
                 .when_some(tray, |row, tray| {
                     row.child(
                         div()
@@ -406,7 +406,7 @@ pub(super) fn problem(
         .id("composer-problem")
         .px_1()
         .gap_2()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().foreground)
         .child(
             Icon::new(IconName::TriangleAlert)
@@ -490,7 +490,7 @@ impl ComposerView {
                                 div()
                                     .px_2()
                                     .pt_1()
-                                    .text_xs()
+                                    .text_small()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(footer),
                             )
@@ -512,7 +512,7 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
         .px_2()
         .gap_2()
         .rounded(cx.theme().radius.min(px(8.)))
-        .text_sm()
+        .text_body()
         .when(selected, |row| {
             row.bg(cx.theme().tokens.accent)
                 .text_color(cx.theme().accent_foreground)

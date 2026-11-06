@@ -14,6 +14,7 @@ mod secrets;
 mod security;
 mod settings_file;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::layers::Provenance;
@@ -113,7 +114,7 @@ fn empty_with_action(
         .border_color(cx.theme().input)
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(title),
         )

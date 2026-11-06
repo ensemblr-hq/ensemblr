@@ -2,6 +2,7 @@
 //! which models the pickers hide (virtualized), and delegation (phase 15
 //! §1.2, Builder C).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -336,7 +337,7 @@ impl ModelsPane {
             let loading = div()
                 .px_4()
                 .py_2p5()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::LOADING);
             return section(
@@ -368,7 +369,7 @@ impl ModelsPane {
             div()
                 .px_4()
                 .py_2p5()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::no_match(&filter))
         });
@@ -454,7 +455,7 @@ impl ModelsPane {
                 row.child(
                     div()
                         .flex_1()
-                        .text_xs()
+                        .text_small()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().muted_foreground)
                         .child(words::provider(&name)),
@@ -498,7 +499,7 @@ impl ModelsPane {
                     .child(div().flex_1())
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_color(cx.theme().muted_foreground)
                             .child(id),

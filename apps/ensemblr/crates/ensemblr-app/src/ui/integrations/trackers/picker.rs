@@ -1,6 +1,7 @@
 //! New Workspace's Issues tab: repository first, then an independently
 //! filtered list of Tracker issues that repository takes.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
@@ -119,7 +120,7 @@ impl IssuePicker {
             return h_flex()
                 .h(px(ROW * 2.))
                 .justify_center()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(empty)
                 .into_any_element();
@@ -305,7 +306,7 @@ impl Render for IssuePicker {
             .when(self.choosing_repository, |dialog| {
                 dialog.child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .text_color(cx.theme().muted_foreground)
                         .child(words::CHOOSE_REPOSITORY_WHY),
                 )
@@ -315,7 +316,7 @@ impl Render for IssuePicker {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::PICKER_REPOSITORY),
                     )
@@ -324,7 +325,7 @@ impl Render for IssuePicker {
                     .child(div().flex_1())
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::picker_count(count)),
                     ),
@@ -372,7 +373,7 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
             div()
                 .flex_none()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().link)
                 .child(issue.identifier.clone()),
         )
@@ -384,14 +385,14 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
                 .child(
                     div()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(issue.title.clone()),
                 )
                 .child(
                     div()
                         .truncate()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(issue.project_name.clone().unwrap_or_else(|| {
                             issue

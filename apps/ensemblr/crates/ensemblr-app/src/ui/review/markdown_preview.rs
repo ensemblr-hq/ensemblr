@@ -5,6 +5,7 @@
 //! system; one that can't be placed does nothing. An image inside the
 //! worktree is drawn from its file; one that leaves it shows its alt text.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::FileRef;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, SharedString,
@@ -82,7 +83,7 @@ pub(crate) fn preview(review: &Entity<ReviewState>, doc: &CodeDoc, cx: &App) -> 
                 .max_w(px(MEASURE))
                 .px_6()
                 .py_4()
-                .text_size(px(14.))
+                .text_reading()
                 .child(view),
         )
         .into_any_element()
@@ -100,7 +101,7 @@ fn band(entries: &[(&str, &str)], cx: &App) -> AnyElement {
         .gap_1()
         .rounded_lg()
         .bg(cx.theme().muted)
-        .text_size(px(13.))
+        .text_body()
         .children(entries.iter().map(|(key, value)| {
             h_flex()
                 .gap_3()
@@ -111,7 +112,7 @@ fn band(entries: &[(&str, &str)], cx: &App) -> AnyElement {
                         .flex_none()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
+                        .text_small()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().muted_foreground)
                         .child((*key).to_owned()),

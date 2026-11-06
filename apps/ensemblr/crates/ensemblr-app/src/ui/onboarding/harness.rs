@@ -3,6 +3,7 @@
 //! one is ready the others are optional, and dimmed. The app never runs a
 //! fix itself: it copies the command or opens the page.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
 use ensemblr_ui::parts::Dense as _;
@@ -80,7 +81,7 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
                             .gap_0p5()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_body()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(ink)
                                     .child(harness_name(harness)),
@@ -113,7 +114,7 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
     );
     match (version, program) {
         (None, None) if missing => div()
-            .text_xs()
+            .text_small()
             .text_color(muted)
             .child(words::NO_PROGRAM)
             .into_any_element(),

@@ -14,6 +14,7 @@ mod ready;
 mod tests;
 mod welcome;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::chrome;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -101,7 +102,7 @@ impl OnboardingView {
                     )
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::line(step)),
                     ),
@@ -164,7 +165,7 @@ fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
     );
     h_flex()
         .gap_2()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(h_flex().gap_1p5().children(dots))
         .child(label)

@@ -15,6 +15,7 @@ mod linked;
 #[cfg(test)]
 mod tests;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::prelude::FluentBuilder as _;
@@ -86,7 +87,7 @@ fn item(point: RestorePoint, window: &Window, cx: &App) -> impl IntoElement + us
             item.child(
                 div()
                     .max_w(px(280.))
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(words::blocked(why)),
             )

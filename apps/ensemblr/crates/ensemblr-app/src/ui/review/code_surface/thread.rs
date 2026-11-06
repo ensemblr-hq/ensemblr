@@ -4,6 +4,7 @@
 //! through line. GitHub's are read-only with Open on GitHub. Under it,
 //! the composer: ⌘↵ posts, Escape cancels.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::{Comment, CommentAuthor};
 use ensemblr_core::review::pr::GithubThread;
@@ -178,7 +179,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
     let head = |author: &str, at: i64| {
         h_flex()
             .gap_2()
-            .text_size(px(12.))
+            .text_small()
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
@@ -189,7 +190,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
     };
     let body = |id: String, text: &str| {
         div()
-            .text_size(px(13.))
+            .text_body()
             .child(TextView::markdown(SharedString::from(id), text.to_owned()))
     };
     let github = matches!(shown.thread, ThreadRef::Github(_));
@@ -273,7 +274,7 @@ fn collapsed(shown: &Shown, by: &str, review: &Entity<ReviewState>, cx: &App) ->
         .child(
             h_flex()
                 .gap_2()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(parts::pill(parts::Tone::Finished, words::resolved(by), cx))
                 .child(
@@ -325,21 +326,21 @@ pub(super) fn composer(
                 .when(composer.line.is_none(), |card| {
                     card.child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::ON_FILE),
                     )
                 })
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_body()
                         .child(Textarea::new(&composer.input).appearance(false)),
                 )
                 .child(
                     h_flex()
                         .gap_2()
                         .child(div().flex_1())
-                        .child(parts::quiet(chord, cx).px_0().py_0().text_size(px(12.)))
+                        .child(parts::quiet(chord, cx).px_0().py_0().text_small())
                         .child(
                             Button::new("composer-cancel")
                                 .dense()

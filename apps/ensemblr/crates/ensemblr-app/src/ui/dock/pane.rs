@@ -5,6 +5,7 @@
 //! empty state; a Shell's notices (restored from the last session, ended)
 //! over the terminal.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{StartTerminal, TerminalInfo};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
@@ -174,7 +175,7 @@ impl Pane<'_> {
 fn state(text: impl Into<SharedString>) -> Div {
     div()
         .flex_none()
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::MEDIUM)
         .child(text.into())
 }
@@ -186,7 +187,7 @@ fn command(text: &str, cx: &App) -> Div {
         .flex_1()
         .truncate()
         .font_family(cx.theme().mono_font_family.clone())
-        .text_size(px(12.))
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(text.to_owned())
 }
@@ -233,7 +234,7 @@ fn run_header(
             h_flex()
                 .flex_none()
                 .gap_1p5()
-                .text_sm()
+                .text_body()
                 .child(Icon::default().path(run_icon(script.icon)).size(px(14.)))
                 .child(script_label(&script.name)),
         )
@@ -273,7 +274,7 @@ fn empty(ctx: &Pane<'_>, body: Div, said: &'static str, cx: &App) -> Div {
             .py_3()
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().muted_foreground)
                     .child(said),
             )
@@ -298,7 +299,7 @@ fn sentence(body: Div, said: &str, cx: &App) -> Div {
         div()
             .px(px(EDGE))
             .py_3()
-            .text_sm()
+            .text_body()
             .text_color(cx.theme().muted_foreground)
             .child(said.to_owned()),
     )
@@ -307,7 +308,7 @@ fn sentence(body: Div, said: &str, cx: &App) -> Div {
 /// Over a Shell that came back after a daemon restart.
 fn notice(ctx: &Pane<'_>, cx: &App) -> Div {
     ctx.header(NOTICE, cx)
-        .text_size(px(12.))
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(IconName::Info).size(px(14.)))
         .child(words::RESTORED)
