@@ -113,7 +113,7 @@ pub fn settle(turn: &Turn, open: bool) -> Vec<Line> {
     let start =
         usize::from(matches!(lines.first(), Some(line) if matches!(line.entry, Entry::Prompt(_))));
     let (head, body) = lines.split_at(start);
-    let parts: Vec<Part> = body.iter().map(|line| part(&line.entry)).collect();
+    let parts: Vec<Part> = body.iter().map(|line| Part::of(&line.entry)).collect();
     let folded = fold(&parts);
     if folded.work.is_empty() {
         return lines.clone();
@@ -145,6 +145,15 @@ pub fn settle(turn: &Turn, open: bool) -> Vec<Line> {
         .chain(steps)
         .chain(folded.shown.iter().filter_map(at))
         .collect()
+}
+
+impl Part {
+    /// What the rule needs to know of `entry`: an app that lays its own
+    /// rows out folds them by this, so both apps fold one way.
+    #[must_use]
+    pub const fn of(entry: &Entry) -> Self {
+        part(entry)
+    }
 }
 
 /// What the rule needs to know of `entry`.

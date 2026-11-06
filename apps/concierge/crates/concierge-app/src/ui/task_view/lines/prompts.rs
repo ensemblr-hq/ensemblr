@@ -109,6 +109,7 @@ fn recoveries(sending: bool, unmapped: bool, unmapped_note: String) -> Vec<Recov
         tooltip: tooltip.map(Into::into),
         style,
         disabled,
+        menu: Vec::new(),
     };
     [
         Some(recovery(

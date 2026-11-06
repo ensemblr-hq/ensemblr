@@ -12,6 +12,7 @@
 //! entry, and the entries that complete it follow it in the store and are
 //! paired here, by call or request id.
 
+pub(crate) mod lines;
 pub(crate) mod live;
 pub(crate) mod rows;
 pub(crate) mod window;

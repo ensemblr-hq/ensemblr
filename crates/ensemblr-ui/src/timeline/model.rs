@@ -155,6 +155,8 @@ pub struct Prompt {
     /// Whether the whole of a long prompt shows: past [`PROMPT_LINES`] lines
     /// it is cut at a line, with Show more.
     pub expanded: bool,
+    /// A small line under it, such as "Sent while the agent worked".
+    pub note: Option<SharedString>,
 }
 
 /// How many lines a prompt shows before Show more.
@@ -219,6 +221,20 @@ pub struct Recovery {
     pub style: ChoiceStyle,
     /// Whether it can't be pressed now.
     pub disabled: bool,
+    /// Its choices, when it opens a menu rather than acting at once: each
+    /// is handed to `recover` as the recovery's own id would be.
+    pub menu: Vec<MenuChoice>,
+}
+
+/// One choice of a recovery's menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuChoice {
+    /// Handed back to the app's `recover` callback.
+    pub id: SharedString,
+    /// Its label.
+    pub label: SharedString,
+    /// Whether it is the one in force now: it shows checked.
+    pub checked: bool,
 }
 
 /// What the agent said.

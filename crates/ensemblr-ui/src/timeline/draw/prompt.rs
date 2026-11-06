@@ -83,7 +83,21 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
                     .children(chips),
             )
         });
-    state_under(column, id, prompt, content, cx)
+    let shown = state_under(column, id, prompt, content, cx);
+    match prompt.note.clone() {
+        Some(note) => v_flex()
+            .items_end()
+            .gap_1()
+            .child(shown)
+            .child(
+                div()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(note),
+            )
+            .into_any_element(),
+        None => shown,
+    }
 }
 
 /// The bubble with the prompt's words, cut at [`PROMPT_LINES`] unless

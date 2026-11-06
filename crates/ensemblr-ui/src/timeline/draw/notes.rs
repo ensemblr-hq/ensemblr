@@ -7,16 +7,20 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::{Column, frame, text};
 use crate::parts::Dense as _;
 use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::actions::TextPart;
-use crate::timeline::model::{Checkpoint, ChoiceStyle, Failure, Id, Notice, Recovery, Thinking};
+use crate::timeline::actions::OnChoice;
+use crate::timeline::model::{
+    Checkpoint, ChoiceStyle, Failure, Id, MenuChoice, Notice, Recovery, Thinking,
+};
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
 
@@ -170,6 +174,9 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
         .map(|at| words::countdown(Duration::from_millis(at.saturating_sub(now))));
     let key = id.key.clone();
     h_flex()
+        .id(frame::element_id("failure", id))
+        .role(gpui::Role::Alert)
+        .aria_label(failure.title.clone())
         .debug_selector(move || format!("failure-{key}"))
         .items_start()
         .gap_2()
@@ -265,12 +272,45 @@ fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery]) -> Div {
                 Some(tooltip) => button.tooltip(tooltip),
                 None => button,
             };
-            match column.actions.recover.clone() {
+            let recover = column.actions.recover.clone();
+            if !recovery.menu.is_empty() {
+                return menu(button, id, &recovery.menu, recover).into_any_element();
+            }
+            match recover {
                 Some(recover) => {
                     let (id, choice) = (id.clone(), recovery.id.clone());
-                    button.on_click(move |_, window, cx| recover(&id, &choice, window, cx))
+                    button
+                        .on_click(move |_, window, cx| recover(&id, &choice, window, cx))
+                        .into_any_element()
                 }
-                None => button,
+                None => button.into_any_element(),
             }
         }))
+}
+
+/// `button`, which opens `choices` as a menu, the one in force checked;
+/// each choice goes to `recover`.
+fn menu(
+    button: Button,
+    id: &Id,
+    choices: &[MenuChoice],
+    recover: Option<OnChoice>,
+) -> impl IntoElement {
+    let (id, choices) = (id.clone(), choices.to_vec());
+    button
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, _, _| {
+            choices.iter().fold(menu, |menu, choice| {
+                let (id, picked, recover) = (id.clone(), choice.id.clone(), recover.clone());
+                menu.item(
+                    PopupMenuItem::new(choice.label.clone())
+                        .checked(choice.checked)
+                        .on_click(move |_, window, cx| {
+                            if let Some(recover) = &recover {
+                                recover(&id, &picked, window, cx);
+                            }
+                        }),
+                )
+            })
+        })
 }

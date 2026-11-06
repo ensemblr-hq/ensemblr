@@ -1,0 +1,529 @@
+//! Each entry's lines: a prompt, an answer, thinking, a tool call, a
+//! Subagent's card and what it opens to, the task list, a permission
+//! request, Questions, a notice, a failure and a refused tool, a plan.
+
+use std::collections::{HashMap, HashSet};
+
+use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_core::message::Message;
+use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_core::timeline::{
+    EntryKind, QuestionItem, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
+};
+use ensemblr_ui::timeline::{
+    Answer, Answered, Approval, ApprovalOutcome, Asked, Attachment, CallState, ChoiceStyle, Entry,
+    Failure, Line, MenuChoice, Notice, Prompt, PromptState, Questions, Recovery, Stored, SubAgent,
+    SubAgentResult, TaskItem, TaskList, TaskState, Thinking,
+};
+use gpui::SharedString;
+use gpui::assets::IconName;
+use serde_json::Value;
+
+use super::calls::{self, Status};
+use super::turns::{Times, millis};
+use super::{Facts, Source};
+use crate::model::chat::failure::{self, REFUSED};
+use crate::model::chat::timeline::rows::EntryRow;
+use crate::strings::chat::timeline as words;
+use crate::strings::shell;
+
+/// What a turn's permission requests do to its lines: a call that waits
+/// takes the diamond, one denied is refused, and the request of a call
+/// that shows the diamond draws no line of its own.
+#[derive(Debug, Default)]
+pub(super) struct Asks {
+    calls: HashMap<TimelineSeq, CallState>,
+    hidden: HashSet<TimelineSeq>,
+    /// Each Subagent's kind, by the call that launched it.
+    kinds: HashMap<String, String>,
+}
+
+impl Asks {
+    /// What `group`'s requests do to its calls.
+    pub(super) fn of(group: &[(usize, &EntryRow)], facts: &Facts<'_>) -> Self {
+        let mut asks = Self::default();
+        for (_, row) in group {
+            if let EntryKind::ToolCall { call, input, .. } = &row.entry.kind
+                && let Some(kind) = input.get("subagent_type").and_then(Value::as_str)
+            {
+                asks.kinds.insert(call.clone(), kind.to_owned());
+            }
+        }
+        for (_, row) in group {
+            let EntryKind::ApprovalRequested {
+                request,
+                tool,
+                input,
+                ..
+            } = &row.entry.kind
+            else {
+                continue;
+            };
+            let state = match ended(row) {
+                Some(Ended::Answered(ApprovalAnswer::Deny)) => CallState::Refused,
+                Some(_) => continue,
+                None if waits(facts, request) => CallState::AwaitingApproval,
+                None => continue,
+            };
+            let call = group.iter().find(|(_, call)| {
+                matches!(&call.entry.kind, EntryKind::ToolCall { tool: of, input: with, .. }
+                    if of == tool && with == input)
+                    && calls::result(&call.followers).is_none_or(|(_, out)| out.is_error)
+                    && !asks.calls.contains_key(&call.entry.seq)
+            });
+            if let Some((_, call)) = call {
+                if state == CallState::AwaitingApproval {
+                    asks.hidden.insert(row.entry.seq);
+                }
+                asks.calls.insert(call.entry.seq, state);
+            }
+        }
+        asks
+    }
+}
+
+/// How a permission request ended.
+enum Ended {
+    Answered(ApprovalAnswer),
+    Withdrawn,
+}
+
+fn ended(row: &EntryRow) -> Option<Ended> {
+    row.followers.iter().find_map(|follower| match &follower.kind {
+        EntryKind::ApprovalAnswered { answer, .. } => Some(Ended::Answered(*answer)),
+        EntryKind::ApprovalWithdrawn { .. } => Some(Ended::Withdrawn),
+        _ => None,
+    })
+}
+
+/// Whether the request `request` still waits for the user.
+fn waits(facts: &Facts<'_>, request: &str) -> bool {
+    facts.detail.is_none_or(|detail| {
+        detail
+            .approvals
+            .iter()
+            .any(|approval| approval.request == request)
+    })
+}
+
+/// The lines of `row`, in a turn that runs when `running`.
+pub(super) fn lines(
+    row: &EntryRow,
+    facts: &Facts<'_>,
+    times: &Times,
+    asks: &Asks,
+    running: bool,
+) -> Vec<Line> {
+    let entry = &row.entry;
+    let seq = entry.seq;
+    let key = seq.0.to_string();
+    let line = |shown: Entry| vec![Line::new(Source::Entry(seq).id(key.clone()), shown)];
+    match &entry.kind {
+        EntryKind::UserPrompt { .. } => line(prompt(row, facts)),
+        EntryKind::Text { text, incomplete } => line(Entry::Answer(Answer {
+            markdown: text.clone().into(),
+            stopped: *incomplete,
+            ..Answer::default()
+        })),
+        EntryKind::Thinking { text, .. } => line(Entry::Thinking(Thinking {
+            text: text.clone().into(),
+            took: times.before(seq).map(|before| millis(entry.at - before)),
+            streaming: false,
+            open: facts.open(seq, false),
+        })),
+        EntryKind::ToolCall { tool, .. } if calls::is_shown_elsewhere(tool) => Vec::new(),
+        EntryKind::ToolCall { tool, input, .. } => line(Entry::Tool(tool_call(
+            entry,
+            &row.followers,
+            (tool, input),
+            facts,
+            asks,
+        ))),
+        EntryKind::SubagentStarted { call, description } => {
+            subagent(row, description, asks.kinds.get(call), facts)
+        }
+        EntryKind::TaskList { items } => line(tasks(row, items, facts, running)),
+        EntryKind::ApprovalRequested { .. } if asks.hidden.contains(&seq) => Vec::new(),
+        EntryKind::ApprovalRequested {
+            request,
+            tool,
+            input,
+            ..
+        } => line(approval(row, (request, tool, input), facts)),
+        EntryKind::ToolRefused { tool, .. } => line(refused(tool, facts)),
+        EntryKind::QuestionAsked { request, questions } => {
+            line(Entry::Questions(asked(row, request, questions, facts)))
+        }
+        EntryKind::Notice { notice } => line(Entry::Notice(Notice {
+            text: words::notice(*notice).into(),
+            action: None,
+        })),
+        EntryKind::Failure {
+            failure: TurnFailure::Interrupted,
+        } => line(Entry::Notice(Notice {
+            text: words::YOU_STOPPED.into(),
+            action: None,
+        })),
+        EntryKind::Failure { failure } => line(failed(*failure, facts)),
+        // Phase 11's plan card and its decision are the app's own.
+        EntryKind::Plan { .. } | EntryKind::PlanDecided { .. } => vec![Line::new(
+            Source::Entry(seq).id(format!("plan-{key}")),
+            Entry::Slot,
+        )],
+        // These complete another entry's row; alone, their start is outside
+        // the window.
+        EntryKind::ToolResult { .. }
+        | EntryKind::SubagentEnded { .. }
+        | EntryKind::ApprovalWithdrawn { .. }
+        | EntryKind::ApprovalAnswered { .. }
+        | EntryKind::QuestionAnswered { .. } => Vec::new(),
+    }
+}
+
+/// A prompt the daemon recorded.
+fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
+    let EntryKind::UserPrompt {
+        text,
+        steered,
+        tokens,
+        tray,
+        ..
+    } = &row.entry.kind
+    else {
+        return Entry::Slot;
+    };
+    Entry::Prompt(Prompt {
+        text: text.clone().into(),
+        stored: tray.iter().map(stored).collect(),
+        attachments: tokens.iter().map(|token| attachment(&token.attachment)).collect(),
+        can_branch: facts.detail.is_some_and(|detail| detail.can_branch),
+        expanded: facts.open(row.entry.seq, false),
+        note: steered.then(|| words::STEERED.into()),
+        ..Prompt::default()
+    })
+}
+
+/// A prompt sent and not yet recorded.
+pub(super) fn pending(id: u64, message: &Message) -> Line {
+    Line::new(
+        Source::Pending(id).id(format!("p{id}")),
+        Entry::Prompt(Prompt {
+            text: message.text.clone().into(),
+            stored: message.tray.iter().map(stored).collect(),
+            attachments: message
+                .tokens
+                .iter()
+                .map(|token| attachment(&token.attachment))
+                .collect(),
+            state: PromptState::Sending,
+            expanded: true,
+            ..Prompt::default()
+        }),
+    )
+}
+
+fn stored(attachment: &ensemblr_core::attachment::Attachment) -> Stored {
+    Stored {
+        name: attachment.name.clone().into(),
+        preview: attachment.preview.clone().unwrap_or_default().into(),
+    }
+}
+
+fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> Attachment {
+    Attachment {
+        path: attachment.path.clone(),
+        picture: None,
+        // Read pictures aren't kept on the timeline: each shows as a chip.
+        is_picture: false,
+        mentioned: false,
+        icon: match attachment.kind {
+            AttachmentKind::Folder => IconName::Folder,
+            AttachmentKind::Image => IconName::Image,
+            AttachmentKind::TerminalSelection => IconName::SquareTerminal,
+            AttachmentKind::Diff => IconName::FilePen,
+            AttachmentKind::ReviewThreads => IconName::StickyNote,
+            AttachmentKind::File | AttachmentKind::Text | AttachmentKind::Issue => {
+                IconName::FileText
+            }
+        },
+    }
+}
+
+/// A tool call's line.
+fn tool_call(
+    entry: &TimelineEntry,
+    followers: &[TimelineEntry],
+    call: (&str, &Value),
+    facts: &Facts<'_>,
+    asks: &Asks,
+) -> ensemblr_ui::timeline::ToolCall {
+    let status = Status::of(entry, followers, facts.running);
+    let output = calls::result(followers).map(|(_, output)| output);
+    let open = facts.open(entry.seq, facts.calls_open);
+    let mut line = calls::call(call, status, output, open, facts.root);
+    if let Some(state) = asks.calls.get(&entry.seq) {
+        line.state = state.clone();
+    }
+    line
+}
+
+/// A Subagent's card, and once opened its steps and its result.
+fn subagent(
+    row: &EntryRow,
+    description: &str,
+    kind: Option<&String>,
+    facts: &Facts<'_>,
+) -> Vec<Line> {
+    let entry = &row.entry;
+    let end = row.followers.iter().find_map(|follower| match &follower.kind {
+        EntryKind::SubagentEnded {
+            outcome, summary, ..
+        } => Some((follower.at, *outcome, summary.as_str())),
+        _ => None,
+    });
+    let state = match end.map(|(_, outcome, _)| outcome) {
+        Some(SubagentOutcome::Completed) => CallState::Done,
+        Some(SubagentOutcome::Failed) => CallState::Failed { reason: None },
+        Some(SubagentOutcome::Stopped) => CallState::Stopped,
+        None if facts.running == Some(entry.turn) => CallState::Running,
+        None => CallState::Stopped,
+    };
+    let at_work = state == CallState::Running;
+    // There is no honest duration for one its turn's end stopped.
+    let took = end
+        .map(|(at, ..)| at)
+        .or_else(|| at_work.then_some(facts.now))
+        .map(|end| millis(end - entry.at));
+    let open = facts.open(entry.seq, at_work);
+    let calls: Vec<&TimelineEntry> = row
+        .steps
+        .iter()
+        .filter(|step| matches!(step.kind, EntryKind::ToolCall { .. }))
+        .collect();
+    let key = entry.seq.0.to_string();
+    let card = Line::new(
+        Source::Entry(entry.seq).id(key.clone()),
+        Entry::SubAgent(SubAgent {
+            asked: description.to_owned().into(),
+            kind: kind.map(|kind| kind.clone().into()),
+            steps: calls.len(),
+            took,
+            state: state.clone(),
+            open,
+            stacked: false,
+        }),
+    );
+    if !open {
+        return vec![card];
+    }
+    let running = at_work.then_some(entry.turn);
+    let steps = calls.iter().filter_map(|step| step_line(step, &row.steps, running, facts));
+    let result = match end.map(|(_, _, summary)| summary).filter(|summary| !summary.is_empty()) {
+        Some(summary) => SubAgentResult::Reported {
+            markdown: summary.to_owned().into(),
+            state,
+        },
+        None if at_work => SubAgentResult::Nothing(words::NOTHING_YET.into()),
+        None => SubAgentResult::Nothing(words::STOPPED_EARLY.into()),
+    };
+    std::iter::once(card)
+        .chain(steps)
+        .chain([Line::new(
+            Source::Entry(entry.seq).id(format!("{key}-result")),
+            Entry::SubAgentResult(result),
+        )
+        .as_step()])
+        .collect()
+}
+
+/// One of a Subagent's calls, as a step of its card.
+fn step_line(
+    step: &TimelineEntry,
+    steps: &[TimelineEntry],
+    running: Option<u32>,
+    facts: &Facts<'_>,
+) -> Option<Line> {
+    let EntryKind::ToolCall { call, tool, input } = &step.kind else {
+        return None;
+    };
+    let results: Vec<TimelineEntry> = steps
+        .iter()
+        .filter(|other| matches!(&other.kind, EntryKind::ToolResult { call: of, .. } if of == call))
+        .cloned()
+        .collect();
+    let status = Status::of(step, &results, running);
+    let output = calls::result(&results).map(|(_, output)| output);
+    let open = facts.open(step.seq, false);
+    let line = calls::call((tool, input), status, output, open, facts.root);
+    Some(Line::new(Source::Entry(step.seq).id(step.seq.0.to_string()), Entry::Tool(line)).as_step())
+}
+
+/// The turn's task list as it last wrote it: open while the turn runs.
+fn tasks(
+    row: &EntryRow,
+    items: &[ensemblr_core::timeline::TaskItem],
+    facts: &Facts<'_>,
+    running: bool,
+) -> Entry {
+    let items = row
+        .followers
+        .iter()
+        .rev()
+        .find_map(|follower| match &follower.kind {
+            EntryKind::TaskList { items } => Some(items.as_slice()),
+            _ => None,
+        })
+        .unwrap_or(items);
+    Entry::Tasks(TaskList {
+        items: items
+            .iter()
+            .map(|item| TaskItem {
+                text: if item.status == TaskStatus::InProgress && !item.active_form.is_empty() {
+                    item.active_form.clone().into()
+                } else {
+                    item.content.clone().into()
+                },
+                state: match item.status {
+                    TaskStatus::Pending => TaskState::ToDo,
+                    TaskStatus::InProgress => TaskState::Doing,
+                    TaskStatus::Completed => TaskState::Done,
+                },
+            })
+            .collect(),
+        open: facts.open(row.entry.seq, running),
+    })
+}
+
+/// A permission request: resolved, one line; still waiting with no call
+/// to carry the diamond, the call's line with it.
+fn approval(row: &EntryRow, (request, tool, input): (&str, &str, &Value), facts: &Facts<'_>) -> Entry {
+    let call = calls::said(tool, input, facts.root).call;
+    let (outcome, word) = match ended(row) {
+        Some(Ended::Answered(answer)) => (
+            match answer {
+                ApprovalAnswer::Deny => ApprovalOutcome::Denied,
+                ApprovalAnswer::Allow | ApprovalAnswer::AllowForSession => ApprovalOutcome::Allowed,
+            },
+            words::answered(answer),
+        ),
+        Some(Ended::Withdrawn) => (ApprovalOutcome::Withdrawn, words::WITHDRAWN),
+        None if waits(facts, request) => {
+            return Entry::Tool(ensemblr_ui::timeline::ToolCall {
+                state: CallState::AwaitingApproval,
+                ..call
+            });
+        }
+        None => (ApprovalOutcome::Withdrawn, words::WITHDRAWN),
+    };
+    Entry::Approval(Approval::Resolved {
+        outcome,
+        word: word.into(),
+        sentence: call.verb,
+        trigger: call.target,
+        lasting: None,
+    })
+}
+
+/// Questions: waiting, answered one per line, declined, or withdrawn.
+fn asked(row: &EntryRow, request: &str, questions: &[QuestionItem], facts: &Facts<'_>) -> Questions {
+    let first = questions
+        .first()
+        .map(|question| question.question.clone())
+        .unwrap_or_default();
+    let answered = row.followers.iter().find_map(|follower| match &follower.kind {
+        EntryKind::QuestionAnswered {
+            answers, declined, ..
+        } => Some((answers.as_slice(), *declined)),
+        _ => None,
+    });
+    let waiting = facts.detail.is_none_or(|detail| {
+        detail
+            .questions
+            .iter()
+            .any(|question| question.request == request)
+    });
+    let declined = |line: String| {
+        Questions::Answered(Answered {
+            asked: Vec::new(),
+            declined: true,
+            declined_line: line.into(),
+        })
+    };
+    match answered {
+        Some((answers, false)) => Questions::Answered(Answered {
+            asked: questions
+                .iter()
+                .enumerate()
+                .map(|(index, question)| Asked {
+                    question: question.question.clone().into(),
+                    answer: answers.get(index).cloned().flatten().map(Into::into),
+                    notes: None,
+                })
+                .collect(),
+            declined: false,
+            declined_line: SharedString::default(),
+        }),
+        Some((_, true)) => declined(format!("{} · {first}", words::DECLINED)),
+        None if waiting => Questions::Waiting(words::WAITING_ANSWER.into()),
+        None => declined(format!("{} · {first}", words::WITHDRAWN)),
+    }
+}
+
+/// A failed turn: what happened, what happens next, and only the
+/// recoveries it earns.
+fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
+    let next = match failure {
+        TurnFailure::RateLimit { .. } => None,
+        failure => words::failure_next(failure, facts.agent)
+            .map(|(before, command, after)| format!("{before}{}{after}", command.unwrap_or_default()).into()),
+    };
+    Entry::Failure(Failure {
+        title: words::failure(failure, facts.agent).into(),
+        next,
+        recoveries: failure::recoveries(failure)
+            .iter()
+            .map(|recovery| button(*recovery))
+            .collect(),
+        resets_at: match failure {
+            TurnFailure::RateLimit { resets_at } => resets_at.and_then(|at| u64::try_from(at).ok()),
+            _ => None,
+        },
+    })
+}
+
+/// A tool the daemon refused because the Workspace is Read only, with the
+/// Permission mode menu.
+fn refused(tool: &str, facts: &Facts<'_>) -> Entry {
+    let mode = facts.detail.map(|detail| detail.mode);
+    Entry::Failure(Failure {
+        title: words::refused(tool).into(),
+        next: None,
+        recoveries: REFUSED
+            .iter()
+            .map(|recovery| Recovery {
+                menu: ensemblr_core::permission::PermissionMode::ALL
+                    .iter()
+                    .map(|choice| MenuChoice {
+                        id: failure::mode_id(*choice).into(),
+                        label: shell::permission(*choice).into(),
+                        checked: mode == Some(*choice),
+                    })
+                    .collect(),
+                ..button(*recovery)
+            })
+            .collect(),
+        resets_at: None,
+    })
+}
+
+/// A recovery's button.
+fn button(recovery: failure::Recovery) -> Recovery {
+    Recovery {
+        id: recovery.id().into(),
+        label: words::recovery(recovery).into(),
+        tooltip: None,
+        style: ChoiceStyle::Outline,
+        disabled: false,
+        menu: Vec::new(),
+    }
+}

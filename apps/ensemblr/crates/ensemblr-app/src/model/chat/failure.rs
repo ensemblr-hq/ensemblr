@@ -6,6 +6,7 @@
 //! Retry once that is done; an interrupted turn, nothing. A tool refused in
 //! Read only offers to change the Workspace's Permission mode.
 
+use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::TurnFailure;
 
 /// One thing a failure row offers.
@@ -22,6 +23,39 @@ pub(crate) enum Recovery {
     EditPrompt,
     /// Opens the Workspace's Permission mode menu, on the row itself.
     ChangePermissionMode,
+}
+
+impl Recovery {
+    /// The id its button hands back.
+    pub(crate) const fn id(self) -> &'static str {
+        match self {
+            Self::Continue => "continue",
+            Self::Retry => "retry",
+            Self::EditPrompt => "edit-prompt",
+            Self::ChangePermissionMode => "permission-mode",
+        }
+    }
+
+    /// The recovery whose button handed back `id`.
+    pub(crate) fn of_id(id: &str) -> Option<Self> {
+        [Self::Continue, Self::Retry, Self::EditPrompt, Self::ChangePermissionMode]
+            .into_iter()
+            .find(|recovery| recovery.id() == id)
+    }
+}
+
+/// The id the Permission mode menu hands back for `mode`.
+pub(crate) const fn mode_id(mode: PermissionMode) -> &'static str {
+    match mode {
+        PermissionMode::WorkspaceTrusted => "mode-workspace-trusted",
+        PermissionMode::ApprovalRequired => "mode-approval-required",
+        PermissionMode::ReadOnly => "mode-read-only",
+    }
+}
+
+/// The mode whose menu item handed back `id`.
+pub(crate) fn mode_of_id(id: &str) -> Option<PermissionMode> {
+    PermissionMode::ALL.into_iter().find(|mode| mode_id(*mode) == id)
 }
 
 /// What a row for `failure` offers, in the order its buttons show.
@@ -73,6 +107,17 @@ mod tests {
             assert_eq!(recoveries(failure), offered, "{failure:?}");
         }
         assert_eq!(REFUSED, [Recovery::ChangePermissionMode]);
+    }
+
+    #[test]
+    fn a_recovery_and_a_mode_come_back_from_their_ids() {
+        for recovery in [Recovery::Continue, Recovery::Retry, Recovery::EditPrompt] {
+            assert_eq!(Recovery::of_id(recovery.id()), Some(recovery));
+        }
+        for mode in ensemblr_core::permission::PermissionMode::ALL {
+            assert_eq!(super::mode_of_id(super::mode_id(mode)), Some(mode));
+        }
+        assert_eq!(Recovery::of_id("nothing"), None);
     }
 
     #[test]

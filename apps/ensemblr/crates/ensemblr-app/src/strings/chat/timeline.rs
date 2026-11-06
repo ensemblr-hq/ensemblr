@@ -13,6 +13,33 @@ use crate::strings::sidebar::harness;
 
 /// A thinking block still being written.
 pub(crate) const THINKING: &str = "Thinking";
+/// The working row, while the turn writes its answer.
+pub(crate) const WRITING: &str = "Writing";
+/// The working row, while a call's input is being written.
+pub(crate) const PREPARING: &str = "Preparing a tool call";
+/// The working row, while a call of its kind runs.
+pub(crate) const RUNNING_COMMAND: &str = "Running a command";
+/// See [`RUNNING_COMMAND`].
+pub(crate) const READING: &str = "Reading";
+/// See [`RUNNING_COMMAND`].
+pub(crate) const EDITING: &str = "Editing";
+/// See [`RUNNING_COMMAND`].
+pub(crate) const SEARCHING: &str = "Searching";
+/// See [`RUNNING_COMMAND`].
+pub(crate) const ON_THE_WEB: &str = "Searching the web";
+/// See [`RUNNING_COMMAND`].
+pub(crate) const SUBAGENT_AT_WORK: &str = "A Subagent is at work";
+/// The working row, when nothing says more.
+pub(crate) const WORKING: &str = "Working";
+
+/// The working row, while an MCP server's tool runs.
+pub(crate) fn using(server: &str) -> String {
+    format!("Using {server}")
+}
+
+/// A settled turn's Checkpoint, under what it changed.
+pub(crate) const CHECKPOINT: &str = "Checkpoint before this turn";
+
 /// Under a clamped prompt.
 pub(crate) const SHOW_MORE: &str = "Show more";
 /// Under an unclamped long prompt.

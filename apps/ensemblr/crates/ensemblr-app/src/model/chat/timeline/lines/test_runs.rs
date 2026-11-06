@@ -1,0 +1,130 @@
+//! A test run read from what a command printed, for the line's "612
+//! passed · 2 failed" and the failed tests it lists once opened: cargo's
+//! test harness, nextest, pytest, and jest or vitest. Anything else is
+//! plain output.
+
+use ensemblr_ui::timeline::TestRun;
+
+/// The test run `output` reports, if it reports one.
+pub(super) fn read(output: &str) -> Option<TestRun> {
+    let cargo: Vec<&str> = output
+        .lines()
+        .filter(|line| line.trim_start().starts_with("test result:"))
+        .collect();
+    let (passed, failed) = if cargo.is_empty() {
+        output
+            .lines()
+            .rev()
+            .find(|line| is_summary(line))
+            .map(tally)?
+    } else {
+        // Each test binary prints its own result: they add up.
+        cargo
+            .iter()
+            .map(|line| tally(line))
+            .fold((0, 0), |(p, f), (dp, df)| (p + dp, f + df))
+    };
+    Some(TestRun {
+        passed,
+        failed,
+        failures: output.lines().filter_map(failure).map(Into::into).collect(),
+    })
+}
+
+/// Whether `line` is a runner's closing summary.
+fn is_summary(line: &str) -> bool {
+    let line = line.trim();
+    let counts = line.contains(" passed") || line.contains(" failed");
+    // nextest, pytest's rule, jest's and vitest's "Tests" line.
+    counts
+        && (line.contains("tests run:")
+            || line.starts_with('=')
+            || line.starts_with("Tests:")
+            || line.starts_with("Tests "))
+}
+
+/// The passed and failed counts on a summary line: each the number before
+/// its word.
+fn tally(line: &str) -> (usize, usize) {
+    let words: Vec<&str> = line
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '|' | '(' | ')'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let before = |word: &str| {
+        words
+            .windows(2)
+            .filter(|pair| pair[1].trim_end_matches('.') == word)
+            .filter_map(|pair| pair[0].parse::<usize>().ok())
+            .sum()
+    };
+    (before("passed"), before("failed"))
+}
+
+/// The test a line says failed, if it says one did.
+fn failure(line: &str) -> Option<String> {
+    let line = line.trim();
+    // cargo: "test path::name ... FAILED".
+    if let Some(name) = line
+        .strip_prefix("test ")
+        .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+    {
+        return Some(name.to_owned());
+    }
+    // nextest: "FAIL [   0.004s] crate path::name".
+    if let Some(rest) = line.strip_prefix("FAIL [") {
+        return rest.split_whitespace().last().map(str::to_owned);
+    }
+    // pytest: "FAILED tests/test_a.py::test_b - AssertionError".
+    if let Some(rest) = line.strip_prefix("FAILED ") {
+        return rest.split(" - ").next().map(|name| name.trim().to_owned());
+    }
+    // jest: "● Suite › name".
+    line.strip_prefix("● ").map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read;
+
+    fn counts(output: &str) -> Option<(usize, usize, Vec<String>)> {
+        read(output).map(|run| {
+            let failures = run.failures.iter().map(ToString::to_string).collect();
+            (run.passed, run.failed, failures)
+        })
+    }
+
+    #[test]
+    fn cargo_test_adds_up_each_binarys_result() {
+        let output = "running 3 tests\ntest a::b ... ok\ntest a::c ... FAILED\n\
+            test result: FAILED. 2 passed; 1 failed; 0 ignored\n\
+            test result: ok. 10 passed; 0 failed; 0 ignored";
+        assert_eq!(counts(output), Some((12, 1, vec!["a::c".to_owned()])));
+    }
+
+    #[test]
+    fn nextest_pytest_and_jest_report_their_counts_and_failures() {
+        let nextest = "        FAIL [   0.004s] ensemblr-app model::x::breaks\n\
+            Summary [   1.234s] 612 tests run: 610 passed, 2 failed, 0 skipped";
+        assert_eq!(
+            counts(nextest),
+            Some((610, 2, vec!["model::x::breaks".to_owned()]))
+        );
+        let pytest = "FAILED tests/test_a.py::test_b - AssertionError\n\
+            ===== 1 failed, 41 passed in 0.52s =====";
+        assert_eq!(
+            counts(pytest),
+            Some((41, 1, vec!["tests/test_a.py::test_b".to_owned()]))
+        );
+        let jest = "  ● Login › redirects\nTests:       1 failed, 12 passed, 13 total";
+        assert_eq!(
+            counts(jest),
+            Some((12, 1, vec!["Login › redirects".to_owned()]))
+        );
+    }
+
+    #[test]
+    fn other_output_is_no_test_run() {
+        assert_eq!(counts("Compiling ensemblr-app\nFinished dev"), None);
+        assert_eq!(counts("3 passed the bar"), None);
+    }
+}

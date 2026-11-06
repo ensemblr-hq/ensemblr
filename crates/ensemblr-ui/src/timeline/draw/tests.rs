@@ -67,6 +67,7 @@ fn every_kind() -> Vec<Line> {
                         tooltip: None,
                         style: ChoiceStyle::Outline,
                         disabled: false,
+                        menu: Vec::new(),
                     }],
                 },
                 can_branch: true,
