@@ -44,6 +44,8 @@ pub(crate) struct ChecksTab {
     /// The title and description editor is open over an existing pull
     /// request, whose title the head already shows.
     editing: bool,
+    /// The folds the user opened.
+    opened: checks::Opened,
     menu: Option<OpenMenu>,
     subscriptions: Vec<Subscription>,
 }
@@ -58,6 +60,7 @@ impl ChecksTab {
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             fields: None,
             editing: false,
+            opened: checks::Opened::default(),
             menu: None,
             subscriptions,
         })
@@ -95,7 +98,7 @@ impl ChecksTab {
         }
         let rows = state.shown().checks.as_ref().map_or_else(
             || vec![ChecksRow::Pull],
-            |view| checks::rows(view, &state.shown().review),
+            |view| checks::rows(view, &state.shown().review, self.opened),
         );
         // Over a pull request, the editor waits for Edit, unless the user
         // has written in it already.
@@ -117,6 +120,24 @@ impl ChecksTab {
         }
         self.rows = rows;
         self.laid = Some(revision);
+    }
+
+    /// Opens or closes `fold`.
+    pub(crate) fn toggle_fold(&mut self, fold: checks::Fold, cx: &mut Context<'_, Self>) {
+        match fold {
+            checks::Fold::Passed(_) => self.opened.passed = !self.opened.passed,
+            checks::Fold::Resolved(_) => self.opened.resolved = !self.opened.resolved,
+        }
+        self.laid = None;
+        cx.notify();
+    }
+
+    /// Whether `fold` is open.
+    pub(crate) const fn is_open(&self, fold: checks::Fold) -> bool {
+        match fold {
+            checks::Fold::Passed(_) => self.opened.passed,
+            checks::Fold::Resolved(_) => self.opened.resolved,
+        }
     }
 
     /// Opens or closes the title and description editor over a pull request.

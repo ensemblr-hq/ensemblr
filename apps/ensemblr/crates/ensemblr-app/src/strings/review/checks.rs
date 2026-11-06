@@ -210,6 +210,17 @@ pub(crate) fn unresolved(review: &ReviewView) -> String {
     }
 }
 
+/// A fold's count row.
+pub(crate) fn fold(fold: crate::model::review::checks::Fold) -> String {
+    use crate::model::review::checks::Fold;
+    match fold {
+        Fold::Passed(1) => "1 passed or skipped".to_owned(),
+        Fold::Passed(count) => format!("{count} passed or skipped"),
+        Fold::Resolved(1) => "1 resolved thread".to_owned(),
+        Fold::Resolved(count) => format!("{count} resolved threads"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::model::review::checks::Tally;

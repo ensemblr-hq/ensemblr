@@ -53,7 +53,7 @@ const fn signing_in(failure: &SyncFailure) -> Option<&'static str> {
         }
         SyncFailure::InvalidCode => "A code is six digits.",
         SyncFailure::CodeRefused => {
-            "The server didn't take that code. Codes work once and expire; ask for a new one."
+            "The server didn't take that code. Codes work once and expire. Go back to request a new code."
         }
         SyncFailure::RecoveryKeyNeeded => "This Account exists, so it takes its Recovery key.",
         SyncFailure::RecoveryKeyWrong => "That Recovery key doesn't open this Account.",

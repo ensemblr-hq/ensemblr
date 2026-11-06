@@ -586,9 +586,10 @@ pub(crate) fn reply(
         TextareaState::new(window, cx)
             .placeholder(surface::REPLY)
             .submit_on_enter(false)
-            .auto_grow(1, cap.get().rows())
+            .auto_grow(REPLY_ROWS, cap.get().rows().max(REPLY_ROWS))
     });
     input.update(cx, |input, cx| input.focus(window, cx));
+    let quoted = quote(&review, comment, cx);
     // ⌘↵ sends from the field; Enter alone starts a new line.
     {
         let (review, field) = (review.clone(), input.clone());
@@ -613,8 +614,13 @@ pub(crate) fn reply(
         grow.fit(&input, REPLY_LINE, window, cx);
         cap.set(grow);
         dialog
-            .width(dialog_kit::width(Size::Small, window))
+            .width(dialog_kit::width(Size::Medium, window))
             .title(surface::REPLY)
+            .children(
+                quoted
+                    .as_ref()
+                    .map(|(place, body)| quote_block(place, body, cx)),
+            )
             .child(div().text_size(px(14.)).child(Textarea::new(&input)))
             .footer(
                 h_flex()
@@ -638,6 +644,48 @@ pub(crate) fn reply(
                     ),
             )
     });
+}
+
+/// The least the reply field shows, in lines: room to write more than one.
+const REPLY_ROWS: usize = 3;
+
+/// The comment a reply answers: where it sits, and its words.
+fn quote(
+    review: &Entity<ReviewState>,
+    comment: CommentId,
+    cx: &App,
+) -> Option<(SharedString, SharedString)> {
+    let state = review.read(cx);
+    let view = state
+        .shown()
+        .review
+        .comments
+        .iter()
+        .find(|view| view.comment.id == comment)?;
+    let path = view.comment.path.as_str();
+    let place = view
+        .comment
+        .anchor
+        .line
+        .map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"));
+    Some((place.into(), view.comment.body.clone().into()))
+}
+
+/// The quoted comment over the reply field, its words cut at four lines.
+fn quote_block(place: &SharedString, body: &SharedString, cx: &App) -> gpui::Div {
+    v_flex()
+        .gap_1()
+        .pl_3()
+        .border_l_2()
+        .border_color(cx.theme().border)
+        .child(
+            div()
+                .text_size(px(12.))
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground)
+                .child(place.clone()),
+        )
+        .child(div().text_size(px(13.)).line_clamp(4).child(body.clone()))
 }
 
 /// Sends the Reply dialog's text, when it has any, and closes it.

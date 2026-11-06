@@ -90,8 +90,13 @@ pub(crate) fn stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
 
 /// A diff's `+a −r` in the diff's own colours: the code surface's header.
 pub(crate) fn diff_stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
-    let lines = lines?;
     let colors = palette::colors(cx);
+    stats_in(lines, (colors.add, colors.remove))
+}
+
+/// `+a −r` in `add` and `remove`, a zero side left out.
+fn stats_in(lines: Option<Lines>, (add, remove): (Hsla, Hsla)) -> Option<Div> {
+    let lines = lines?;
     Some(
         h_flex()
             .flex_none()
@@ -99,34 +104,32 @@ pub(crate) fn diff_stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
             .text_size(px(12.))
             .font_features(tnum())
             .when(lines.added > 0, |row| {
-                row.child(
-                    div()
-                        .text_color(colors.add)
-                        .child(format!("+{}", lines.added)),
-                )
+                row.child(div().text_color(add).child(format!("+{}", lines.added)))
             })
             .when(lines.removed > 0, |row| {
                 row.child(
                     div()
-                        .text_color(colors.remove)
+                        .text_color(remove)
                         .child(format!("\u{2212}{}", lines.removed)),
                 )
             }),
     )
 }
 
-/// A Workspace's change totals as [`diff_stats`] draws them, green and
-/// red; nothing while they aren't known or the diff is empty, so a row
-/// with no changes says nothing rather than `±0`.
+/// A Workspace's change totals on its sidebar row or Board card: quiet
+/// metadata in the secondary ink, where a list of them in green and red
+/// would outshout the names; nothing while they aren't known or the diff
+/// is empty, so a row with no changes says nothing rather than `±0`.
 pub(crate) fn change_stats(totals: Option<&ChangeTotals>, cx: &App) -> Option<Div> {
     let totals = totals.filter(|totals| totals.added > 0 || totals.removed > 0)?;
     let lines = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
-    diff_stats(
+    let muted = cx.theme().muted_foreground;
+    stats_in(
         Some(Lines {
             added: lines(totals.added),
             removed: lines(totals.removed),
         }),
-        cx,
+        (muted, muted),
     )
 }
 

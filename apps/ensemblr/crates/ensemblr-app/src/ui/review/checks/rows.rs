@@ -23,7 +23,7 @@ use gpui_component::{
 
 use super::ChecksTab;
 use crate::command::review::ReviewCommand;
-use crate::model::review::checks::{ChecksRow, Next, Section, next, tally};
+use crate::model::review::checks::{ChecksRow, Fold, Next, Section, next, tally};
 use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::review::{self as review_words, checks as words};
 use crate::ui::review::{commands, parts};
@@ -51,6 +51,7 @@ pub(super) fn row(
     match row {
         ChecksRow::Pull => pull(tab, &review, checks.as_deref(), cx),
         ChecksRow::Editor => editor(inputs),
+        ChecksRow::Fold(fold) => fold_row(tab, *fold, cx),
         ChecksRow::Heading(section) => heading(&review, *section, checks.as_deref(), &view, cx),
         ChecksRow::Check(index) => checks
             .as_deref()
@@ -93,6 +94,38 @@ fn button(
         .probe(id)
         .disabled(busy)
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
+}
+
+/// A fold's count row: its chevron and how many it holds; a click opens or
+/// closes it.
+fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
+    let open = tab.read(cx).is_open(fold);
+    let toggle = tab.clone();
+    h_flex()
+        .id(match fold {
+            Fold::Passed(_) => "fold-passed",
+            Fold::Resolved(_) => "fold-resolved",
+        })
+        .mx_3()
+        .h(px(28.))
+        .gap_1p5()
+        .rounded_md()
+        .px_1()
+        .cursor_pointer()
+        .text_size(px(13.))
+        .text_color(cx.theme().muted_foreground)
+        .hover(|style| style.bg(cx.theme().secondary))
+        .child(
+            Icon::new(if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .size(px(14.)),
+        )
+        .child(words::fold(fold))
+        .on_click(move |_, _, cx| toggle.update(cx, |tab, cx| tab.toggle_fold(fold, cx)))
+        .into_any_element()
 }
 
 /// The pull request and its next action, or why there is none.

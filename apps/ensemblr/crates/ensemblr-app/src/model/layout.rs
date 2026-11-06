@@ -26,6 +26,10 @@ pub(crate) const RIGHT_MAX: f32 = 960.;
 /// From this window width the right panel takes 40% instead of 30%.
 const RIGHT_WIDE_FROM: f32 = 1920.;
 
+/// From this window width the right panel takes the larger share below
+/// [`RIGHT_WIDE_FROM`]'s.
+const RIGHT_ROOMY_FROM: f32 = 1440.;
+
 /// The widest the timeline column runs, and its padding each side.
 pub(crate) const TIMELINE_MAX: f32 = 720.;
 const TIMELINE_PADDING: f32 = 24.;
@@ -83,8 +87,12 @@ pub(crate) fn regions(
     let sidebar = sidebar_open.then_some(sidebar_width);
     let left = sidebar.unwrap_or(INSET);
     let inner = window_width - left - INSET - EDGES;
+    // Checks, Changes and diffs need room to read: the panel starts at
+    // about 440 px in a 1440 window.
     let share = if window_width >= RIGHT_WIDE_FROM {
         0.4
+    } else if window_width >= RIGHT_ROOMY_FROM {
+        0.37
     } else {
         0.3
     };
@@ -139,7 +147,7 @@ mod tests {
     const TABLE: [Row; 5] = [
         (960., 600., 700., None, 652., 178., 236.),
         (1280., 800., 699., Some(320.), 651., 242., 436.),
-        (1440., 900., 823., Some(356.), 720., 274., 536.),
+        (1440., 900., 739., Some(440.), 691., 274., 536.),
         (1920., 1080., 992., Some(667.), 720., 332., 716.),
         (2560., 1440., 1376., Some(923.), 720., 447., 1076.),
     ];

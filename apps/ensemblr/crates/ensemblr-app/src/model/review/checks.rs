@@ -70,6 +70,28 @@ pub(crate) enum ChecksRow {
     Preview,
     /// A section with nothing in it, with its one sentence.
     Empty(Section),
+    /// A count that stands for rows folded under it: passed checks, or
+    /// resolved threads.
+    Fold(Fold),
+}
+
+/// What a fold holds, and how many.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fold {
+    /// Passed and skipped checks.
+    Passed(usize),
+    /// Resolved threads.
+    Resolved(usize),
+}
+
+/// Which folds the user opened: closed, the tab leads with what still
+/// needs work.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Opened {
+    /// The passed checks.
+    pub(crate) passed: bool,
+    /// The resolved threads.
+    pub(crate) resolved: bool,
 }
 
 /// How a pull request's checks stand.
@@ -136,8 +158,8 @@ pub(crate) fn next(checks: &ChecksView) -> Next {
     }
 }
 
-/// The tab's rows, for `checks` and `review`.
-pub(crate) fn rows(checks: &ChecksView, review: &ReviewView) -> Vec<ChecksRow> {
+/// The tab's rows, for `checks` and `review`, with the folds `open` opened.
+pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Vec<ChecksRow> {
     let mut rows = vec![ChecksRow::Pull];
     if checks.github && editable(checks) {
         rows.push(ChecksRow::Editor);
@@ -148,9 +170,20 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView) -> Vec<ChecksRow> {
         if listed.is_empty() {
             rows.push(ChecksRow::Empty(Section::Checks));
         }
-        rows.extend(ordered(listed).into_iter().map(ChecksRow::Check));
+        let (quiet, loud): (Vec<usize>, Vec<usize>) =
+            ordered(listed).into_iter().partition(|&index| {
+                matches!(listed[index].state, CheckState::Pass | CheckState::Skipped)
+            });
+        rows.extend(loud.into_iter().map(ChecksRow::Check));
+        folded(
+            &mut rows,
+            Fold::Passed(quiet.len()),
+            open.passed,
+            quiet,
+            ChecksRow::Check,
+        );
     }
-    comments(review, &mut rows);
+    comments(review, open, &mut rows);
     rows.push(ChecksRow::Heading(Section::Todos));
     rows.extend((0..review.todos.len()).map(ChecksRow::Todo));
     rows.push(ChecksRow::NewTodo);
@@ -178,7 +211,7 @@ fn editable(checks: &ChecksView) -> bool {
 
 /// The comments: unresolved Ensemblr's, unresolved GitHub's, then the
 /// resolved of each, struck through.
-fn comments(review: &ReviewView, rows: &mut Vec<ChecksRow>) {
+fn comments(review: &ReviewView, open: Opened, rows: &mut Vec<ChecksRow>) {
     rows.push(ChecksRow::Heading(Section::Comments));
     let local = |resolved: bool| {
         review
@@ -200,10 +233,35 @@ fn comments(review: &ReviewView, rows: &mut Vec<ChecksRow>) {
     let before = rows.len();
     rows.extend(local(false));
     rows.extend(github(false));
-    rows.extend(local(true));
-    rows.extend(github(true));
+    let resolved: Vec<ChecksRow> = local(true).chain(github(true)).collect();
+    let count = resolved.len();
+    folded(
+        rows,
+        Fold::Resolved(count),
+        open.resolved,
+        resolved,
+        |row| row,
+    );
     if rows.len() == before {
         rows.push(ChecksRow::Empty(Section::Comments));
+    }
+}
+
+/// `items` under a count row for `fold`, shown only while `open`; nothing
+/// when there are none.
+fn folded<T>(
+    rows: &mut Vec<ChecksRow>,
+    fold: Fold,
+    open: bool,
+    items: Vec<T>,
+    row: impl Fn(T) -> ChecksRow,
+) {
+    if items.is_empty() {
+        return;
+    }
+    rows.push(ChecksRow::Fold(fold));
+    if open {
+        rows.extend(items.into_iter().map(row));
     }
 }
 
@@ -285,7 +343,7 @@ mod tests {
     use ensemblr_core::review::pr::{CheckState, PrPill, PrState};
 
     use super::testing::{check, view};
-    use super::{ChecksRow, Next, Section, next, ordered, rows, tally};
+    use super::{ChecksRow, Fold, Next, Opened, Section, next, ordered, rows, tally};
 
     #[test]
     fn failing_checks_lead_and_are_tallied() {
@@ -326,7 +384,7 @@ mod tests {
     #[test]
     fn sections_show_in_order_and_an_empty_one_says_so() {
         let checks = view(PrState::Open, PrPill::Ready, Vec::new());
-        let rows = rows(&checks, &ReviewView::default());
+        let rows = rows(&checks, &ReviewView::default(), Opened::default());
         assert_eq!(
             rows,
             [
@@ -347,6 +405,31 @@ mod tests {
     #[test]
     fn a_merged_pull_request_has_no_editor() {
         let checks = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
-        assert!(!rows(&checks, &ReviewView::default()).contains(&ChecksRow::Editor));
+        assert!(
+            !rows(&checks, &ReviewView::default(), Opened::default()).contains(&ChecksRow::Editor)
+        );
+    }
+
+    #[test]
+    fn passed_checks_and_resolved_threads_fold_under_their_counts() {
+        let checks = view(
+            PrState::Open,
+            PrPill::Open,
+            vec![
+                check("lint", CheckState::Pass),
+                check("test", CheckState::Fail),
+                check("docs", CheckState::Skipped),
+            ],
+        );
+        let closed = rows(&checks, &ReviewView::default(), Opened::default());
+        assert!(closed.contains(&ChecksRow::Check(1)));
+        assert!(closed.contains(&ChecksRow::Fold(Fold::Passed(2))));
+        assert!(!closed.contains(&ChecksRow::Check(0)));
+        let open = Opened {
+            passed: true,
+            ..Opened::default()
+        };
+        let opened = rows(&checks, &ReviewView::default(), open);
+        assert!(opened.contains(&ChecksRow::Check(0)) && opened.contains(&ChecksRow::Check(2)));
     }
 }
