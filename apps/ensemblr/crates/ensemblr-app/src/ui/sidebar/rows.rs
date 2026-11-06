@@ -644,9 +644,10 @@ fn glyphs(
                 .dense()
                 .icon(IconName::Ellipsis)
                 .tip(words::ROW_MENU)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let at = window.mouse_position();
-                    this.open_menu(id, at, window, cx);
+                // From the keyboard the pointer can be anywhere: the
+                // event's place is under the button then.
+                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                    this.open_menu(id, event.position(), window, cx);
                 })),
         )
 }
