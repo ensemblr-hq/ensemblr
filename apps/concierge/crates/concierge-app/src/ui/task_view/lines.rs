@@ -40,7 +40,7 @@ pub(super) fn line_of(view: &Entity<TaskView>, index: usize, row: &Row, cx: &mut
             cut_off,
             ..
         } => {
-            let line = calls::tool(view, (index, *item), *open, *cut_off, cx);
+            let line = calls::tool(view, (index, *item), (*open, *cut_off), cx);
             if *step { line.as_step() } else { line }
         }
         Row::Subagent {

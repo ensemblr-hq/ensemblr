@@ -132,6 +132,36 @@ impl ContentBlock {
     }
 }
 
+/// What a tool result's text says in place of an image the tool returned,
+/// such as the picture Claude Code's `Read` returns as an `image` block,
+/// so a reader of the text knows one came back. The timelines read a
+/// result that says it as an image read.
+#[must_use]
+pub fn image_note(media_type: &str) -> String {
+    format!("{IMAGE_NOTE}{media_type}]")
+}
+
+/// How [`image_note`] starts.
+pub const IMAGE_NOTE: &str = "[an image, ";
+
+/// The media type of the first image block in a tool result's `content`
+/// and its data, base64 as the Messages API writes it: Claude Code's
+/// `{"type": "image", "source": {"type": "base64", "media_type", "data"}}`.
+#[must_use]
+pub fn result_image(content: &Value) -> Option<(&str, &str)> {
+    content.as_array()?.iter().find_map(|block| {
+        let source = block
+            .get("source")
+            .filter(|_| block.get("type").and_then(Value::as_str) == Some("image"))?;
+        if source.get("type").and_then(Value::as_str) != Some("base64") {
+            return None;
+        }
+        let media_type = source.get("media_type").and_then(Value::as_str)?;
+        let data = source.get("data").and_then(Value::as_str)?;
+        Some((media_type, data))
+    })
+}
+
 /// The tool Claude Code names in `text` if `text` is one of its refusals.
 fn refused_tool(text: &str) -> Option<&str> {
     if let Some(rest) = text.strip_prefix("Permission to use ") {

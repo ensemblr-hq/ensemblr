@@ -105,6 +105,8 @@ impl Actor {
         let activities = self.without_launches(&message, record::user_activities(task, &message));
         let mut activities = self.with_refusals(activities);
         activities.extend(self.file_tool_outputs(&message).await);
+        let cache = self.shared.layout.media_cache(self.task.id());
+        keep_read_pictures(&cache, &message).await;
         self.record_activities(activities).await;
         self.subagents_answered(&message).await;
     }
@@ -325,5 +327,22 @@ fn describe_result(result: &TurnResult, agent: &str) -> String {
         (_, ResultSubtype::ErrorMaxTurns) => format!("{agent} took as many steps as it may."),
         (_, ResultSubtype::ErrorMaxBudgetUsd) => format!("{agent} reached its spending limit."),
         _ => format!("{agent} stopped with an error. Send a message to try again."),
+    }
+}
+
+/// Keeps the pictures the calls whose results are in `message` returned,
+/// such as a `Read` of a photo, in the picture cache `cache`, so the
+/// timeline shows what Claude saw.
+async fn keep_read_pictures(cache: &std::path::Path, message: &UserMessage) {
+    for block in &message.message.content {
+        if let ContentBlock::ToolResult {
+            tool_use_id,
+            content,
+            is_error: false,
+            ..
+        } = block
+        {
+            crate::media::reads::keep(cache, tool_use_id, content).await;
+        }
     }
 }

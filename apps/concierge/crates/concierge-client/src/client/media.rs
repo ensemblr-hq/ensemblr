@@ -31,6 +31,22 @@ impl Client {
         .await
     }
 
+    /// What the picture the tool call `call` of `task` read shows as: the
+    /// image its result returned, or the file at `path` it read.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::resolve_media`].
+    pub async fn read_image(
+        &self,
+        task: TaskId,
+        call: String,
+        path: String,
+    ) -> Result<Media, ClientError> {
+        self.media(MediaRequest::ReadImage { task, call, path })
+            .await
+    }
+
     /// Fetches the picture at `url` once, whatever *Load images from the
     /// web* says: the user pressed *Load image*.
     ///

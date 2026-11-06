@@ -26,6 +26,8 @@
 
 mod asks;
 mod build;
+#[cfg(test)]
+mod image_tests;
 mod items;
 mod limits;
 mod shell;
