@@ -21,8 +21,8 @@ impl RowFill {
     #[must_use]
     pub const fn strength(self, dark: bool) -> f32 {
         match (self, dark) {
-            (Self::Hover, false) => 1.2,
-            (Self::Selected, false) => 1.8,
+            (Self::Hover, false) => 1.4,
+            (Self::Selected, false) => 2.6,
             (Self::Hover, true) => 1.9,
             (Self::Selected, true) => 3.0,
         }
