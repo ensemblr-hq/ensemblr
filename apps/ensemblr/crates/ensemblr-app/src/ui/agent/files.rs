@@ -15,9 +15,9 @@ mod linked;
 #[cfg(test)]
 mod tests;
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, px};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};

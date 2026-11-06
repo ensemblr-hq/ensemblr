@@ -3,11 +3,11 @@
 //! their keys' fingerprints, a changed key flagged, and Remove. Concierge's
 //! settings parts draw it, as the Account sheet.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::CollaboratorView;
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, group, note};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,

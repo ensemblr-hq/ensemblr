@@ -3,11 +3,11 @@
 #[cfg(test)]
 mod tests;
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,

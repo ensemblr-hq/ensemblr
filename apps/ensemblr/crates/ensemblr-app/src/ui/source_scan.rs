@@ -26,12 +26,19 @@ fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
 /// Ensemblr's views, each with its source before its own tests.
 fn views() -> Vec<(String, String)> {
     let mut files = Vec::new();
-    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui"), &mut files);
+    sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui"),
+        &mut files,
+    );
     files
         .into_iter()
         .map(|file| {
             let source = std::fs::read_to_string(&file).unwrap();
-            let code = source.split("#[cfg(test)]").next().unwrap_or(&source).to_owned();
+            let code = source
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap_or(&source)
+                .to_owned();
             (file.display().to_string(), code)
         })
         .collect()
@@ -81,7 +88,11 @@ const RAMP_EXEMPT: [&str; 1] = ["ui/avatar.rs"];
 #[test]
 fn every_text_is_set_on_the_type_ramp() {
     let misses = misses(&OFF_THE_RAMP, &RAMP_EXEMPT);
-    assert!(misses.is_empty(), "text off the ramp:\n{}", misses.join("\n"));
+    assert!(
+        misses.is_empty(),
+        "text off the ramp:\n{}",
+        misses.join("\n")
+    );
 }
 
 /// Spacing helpers off the 4/8 scale (`_0p5` 2 px, `_1p5` 6, `_2p5` 10,
@@ -110,7 +121,11 @@ fn every_padding_gap_and_margin_is_on_the_scale() {
     let banned = off_the_scale();
     let banned: Vec<&str> = banned.iter().map(String::as_str).collect();
     let misses = misses(&banned, &[]);
-    assert!(misses.is_empty(), "spacing off the 4/8 scale:\n{}", misses.join("\n"));
+    assert!(
+        misses.is_empty(),
+        "spacing off the 4/8 scale:\n{}",
+        misses.join("\n")
+    );
 }
 
 /// What the views don't set reads at the root's size, which must be the
@@ -124,12 +139,56 @@ fn the_main_window_root_reads_at_the_body_step() {
     let render = &code[code.find("impl Render for MainWindow").unwrap()..];
     let root = &render[render.find("let root = v_flex()").unwrap()..];
     let root = &root[..root.find(';').unwrap()];
-    assert!(root.contains(".text_body()"), "the root sets no body step:\n{root}");
+    assert!(
+        root.contains(".text_body()"),
+        "the root sets no body step:\n{root}"
+    );
+}
+
+/// A list row's height named with a number of its own, `path:line`, but
+/// the composer's popup, whose 26 px rows are gpui-component's menu rows.
+fn row_heights_off_the_scale() -> Vec<String> {
+    let mut found = Vec::new();
+    for (file, code) in views() {
+        for (index, line) in code.lines().enumerate() {
+            let line = line.trim_start();
+            let named = line.starts_with("const ") || line.starts_with("pub(crate) const ");
+            let row = line
+                .split(':')
+                .next()
+                .and_then(|name| name.split_whitespace().last())
+                .is_some_and(|name| {
+                    name == "ROW" || name.ends_with("_ROW") || name.ends_with("ROW_HEIGHT")
+                });
+            let literal = line
+                .split("f32 = ")
+                .nth(1)
+                .is_some_and(|value| value.starts_with(|c: char| c.is_ascii_digit()));
+            if named && row && literal && !line.contains("POPUP_ROW") {
+                found.push(format!("{file}:{}", index + 1));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn every_list_row_takes_a_height_from_the_row_scale() {
+    let misses = row_heights_off_the_scale();
+    assert!(
+        misses.is_empty(),
+        "a row height of its own; use ensemblr_ui::space::rows:\n{}",
+        misses.join("\n")
+    );
 }
 
 #[test]
 fn the_scan_finds_a_size_and_a_gap_off_their_scales() {
     let code = "div().text_size(px(14.)).gap_1p5()";
     assert!(OFF_THE_RAMP.iter().any(|call| code.contains(call)));
-    assert!(off_the_scale().iter().any(|call| code.contains(call.as_str())));
+    assert!(
+        off_the_scale()
+            .iter()
+            .any(|call| code.contains(call.as_str()))
+    );
 }

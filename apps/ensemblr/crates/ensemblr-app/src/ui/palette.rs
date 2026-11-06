@@ -49,7 +49,7 @@ const TOP: f32 = 0.15;
 const INPUT: f32 = 44.;
 
 /// A row's height, and how many show before the list scrolls.
-const ROW: f32 = 32.;
+const ROW: f32 = ensemblr_ui::space::rows::ROW;
 const VISIBLE: usize = 10;
 
 /// The palette's key context.

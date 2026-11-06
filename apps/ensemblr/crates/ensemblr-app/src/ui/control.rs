@@ -14,11 +14,11 @@ mod focus;
 #[cfg(test)]
 mod tests;
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{ConfirmationKind, PendingConfirmation};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,

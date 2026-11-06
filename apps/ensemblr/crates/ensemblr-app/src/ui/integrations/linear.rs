@@ -3,12 +3,12 @@
 mod pickers;
 pub(crate) mod settings;
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::integrations::{IssuePatch, LinearFilter, LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{IssueState, TrackerIssue};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -36,7 +36,7 @@ const LIST_WIDTH: f32 = 318.;
 const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
 
 const EDITOR_WIDTH: f32 = 272.;
-const ROW_HEIGHT: f32 = 66.;
+const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// Linear's cached centre-region view.
 pub(crate) struct LinearView {

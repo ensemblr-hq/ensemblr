@@ -32,11 +32,11 @@ use crate::state::app::AppState;
 use crate::strings::agent::files as words;
 
 /// A picker row: two lines.
-const PICKER_ROW: f32 = 44.;
+const PICKER_ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 /// The most picker rows that show before the list scrolls.
 const PICKER_ROWS: usize = 7;
 /// A file's row in the restore dialog.
-const FILE_ROW: f32 = 26.;
+const FILE_ROW: f32 = ensemblr_ui::space::rows::DENSE;
 /// The most file rows that show before the list scrolls.
 const FILE_ROWS: usize = 8;
 
@@ -92,9 +92,7 @@ pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &m
 
 /// A dialog's title, at the heading step.
 fn title(text: impl Into<SharedString>) -> impl IntoElement {
-    div()
-        .text_heading()
-        .child(text.into())
+    div().text_heading().child(text.into())
 }
 
 /// A line of secondary text.
@@ -260,13 +258,7 @@ fn picker_row(
                     info.prompt.clone().into()
                 }),
         )
-        .child(
-            div()
-                .truncate()
-                .text_small()
-                .text_color(muted)
-                .child(meta),
-        )
+        .child(div().truncate().text_small().text_color(muted).child(meta))
         .on_click(move |_, window, cx| {
             window.close_dialog(cx);
             let prompt = Some(prompt.clone());

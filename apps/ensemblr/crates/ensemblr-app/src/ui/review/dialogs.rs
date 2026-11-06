@@ -3,12 +3,12 @@
 //! re-confirm when the files changed meanwhile; Reply; Delete comment.
 //! Escape or Cancel does nothing; the frame dims the window behind them.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, ReviewFailure};
 use ensemblr_core::review::CommentId;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -231,12 +231,7 @@ impl MergeDialog {
             .child(words::archive(preview.after.archive));
         v_flex()
             .gap_1()
-            .child(
-                div()
-                    .pb_2()
-                    .text_heading()
-                    .child(preview.title.clone()),
-            )
+            .child(div().pb_2().text_heading().child(preview.title.clone()))
             .child(row(
                 words::BRANCH,
                 div()

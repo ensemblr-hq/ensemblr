@@ -6,12 +6,12 @@
 //! hover; the open tab's label in ink over a 2 px ink underline. New
 //! Terminal and the run button at its end.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::TuiHarness;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,

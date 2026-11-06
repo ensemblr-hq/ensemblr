@@ -4,9 +4,9 @@
 //! words and hidden characters laid over each other. A split row is two
 //! of these, old on the left. A gap row opens its lines 20 at a time.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, Entity, HighlightStyle, Hsla, InteractiveElement as _,

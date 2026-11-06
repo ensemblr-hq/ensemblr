@@ -5,12 +5,12 @@
 //! empty state; a Shell's notices (restored from the last session, ended)
 //! over the terminal.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{StartTerminal, TerminalInfo};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{TerminalKind, script_label};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Div, Entity, FontWeight, Hsla, IntoElement, ParentElement as _,

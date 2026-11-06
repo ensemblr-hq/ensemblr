@@ -3,12 +3,12 @@
 //! gauge and its popover, the preview toggle, Stop while a turn runs, and
 //! Send, whose tooltip says what a plain click does now.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::followup::SendHow;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Context, DismissEvent, Div, Entity, Focusable as _, FontFeatures, FontWeight,
@@ -489,7 +489,12 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
         })
         .children(plan)
         .when_some(gauge.cost, |panel, cost| {
-            panel.child(div().text_small().text_color(muted).child(words::cost(cost)))
+            panel.child(
+                div()
+                    .text_small()
+                    .text_color(muted)
+                    .child(words::cost(cost)),
+            )
         })
 }
 

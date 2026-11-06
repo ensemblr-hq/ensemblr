@@ -7,11 +7,11 @@
 //! more"'s tabs, and a tab's own Rename and Close. A preview tab (phase 10)
 //! is its file's name, italic until kept; a double click keeps it.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::SessionId;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,

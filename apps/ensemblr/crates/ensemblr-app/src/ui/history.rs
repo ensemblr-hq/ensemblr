@@ -25,7 +25,7 @@ use crate::state::layout::SavedLayout;
 use crate::strings::{commands, shell};
 
 /// A row's height: two lines (the design language, §2.8).
-const ROW: f32 = 44.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The widest the list runs: a list of names and a few figures reads
 /// badly stretched across a wide window.

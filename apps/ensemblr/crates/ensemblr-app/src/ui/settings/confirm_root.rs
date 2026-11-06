@@ -2,14 +2,12 @@
 //! `CheckRoot`, then a dialog naming it and its verdict, Use this root
 //! disabled on a refusal, then `SetRoot`.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    App, Entity, ParentElement as _, PathPromptOptions, Styled as _, Window, div, px,
-};
+use gpui::{App, Entity, ParentElement as _, PathPromptOptions, Styled as _, Window, div, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
 use gpui_component::{

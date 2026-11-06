@@ -44,7 +44,7 @@ const SIDES: f32 = 48.;
 const PADDING: f32 = 12.;
 
 /// A row's height.
-const ROW: f32 = 44.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The list's tallest: seven rows and a half, so more reads as more.
 const LIST_MAX: f32 = ROW * 7.5;

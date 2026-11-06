@@ -14,8 +14,8 @@ mod ready;
 mod tests;
 mod welcome;
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::chrome;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,

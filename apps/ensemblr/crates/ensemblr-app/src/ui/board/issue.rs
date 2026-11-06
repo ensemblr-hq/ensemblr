@@ -3,10 +3,10 @@
 //! activity mark. A drag to a working well creates a Workspace; a drag to
 //! Canceled dismisses the issue on this Machine.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement,

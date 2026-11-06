@@ -15,10 +15,10 @@
 pub(super) mod form;
 mod keys;
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::timeline::QuestionItem;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Focusable as _, FontWeight, InteractiveElement as _,
@@ -386,10 +386,13 @@ fn question(
                     ),
                 )
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(notes).appearance(false).dense().px_0().text_body()),
+                    div().flex_1().min_w_0().child(
+                        Input::new(notes)
+                            .appearance(false)
+                            .dense()
+                            .px_0()
+                            .text_body(),
+                    ),
                 )
                 .into_any_element()
         }));
@@ -402,11 +405,7 @@ fn question(
 fn question_text(question: &QuestionItem, cx: &App) -> impl IntoElement {
     v_flex()
         .gap_1()
-        .child(
-            div()
-                .text_heading()
-                .child(question.question.clone()),
-        )
+        .child(div().text_heading().child(question.question.clone()))
         .when(question.multi_select, |text| {
             text.child(
                 div()
@@ -509,10 +508,13 @@ fn other_row(
             }
         }))
         .children(card.other.as_ref().map(|field| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Input::new(field).appearance(false).dense().px_0().text_body())
+            div().flex_1().min_w_0().child(
+                Input::new(field)
+                    .appearance(false)
+                    .dense()
+                    .px_0()
+                    .text_body(),
+            )
         }))
         .into_any_element()
 }
@@ -640,11 +642,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                         )
                         .child(answer)
                         .children(notes.map(|notes| {
-                            div()
-                                .text_small()
-                                .italic()
-                                .text_color(muted)
-                                .child(notes)
+                            div().text_small().italic().text_color(muted).child(notes)
                         })),
                 )
                 .on_click(cx.listener(move |card, _: &ClickEvent, window, cx| {

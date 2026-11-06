@@ -3,12 +3,10 @@
 //! conversation will start (DL §3.1, bottom anchored): which agent the tab
 //! talks to, and where it works.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::Readiness;
 use ensemblr_core::WorkspaceId;
-use gpui::{
-    AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div, px,
-};
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div, px};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::state::app::AppState;

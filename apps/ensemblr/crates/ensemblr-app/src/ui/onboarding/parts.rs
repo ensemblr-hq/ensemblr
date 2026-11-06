@@ -1,8 +1,8 @@
 //! What the wizard's steps share: a card on the surface, a status pill,
 //! a line of code, and a Harness's mark.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::HarnessId;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, div, px, svg,

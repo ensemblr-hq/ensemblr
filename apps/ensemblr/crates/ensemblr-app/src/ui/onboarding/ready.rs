@@ -1,8 +1,8 @@
 //! Ready: each gated step set up or left for later, with what that costs,
 //! and the start picked on Welcome, done by the footer's primary.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::settings_parts::group;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement as _, ParentElement as _, PathPromptOptions,
     Styled as _, Window, div, px,

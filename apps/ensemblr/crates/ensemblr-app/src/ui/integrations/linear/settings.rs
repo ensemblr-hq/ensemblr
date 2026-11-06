@@ -1,10 +1,10 @@
 //! Linear accounts in Settings → Integrations.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::integrations::LinearAccountState;
 use ensemblr_core::integrations::{LinearAccountId, SignInId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div,

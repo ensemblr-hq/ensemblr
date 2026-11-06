@@ -2,11 +2,11 @@
 //! daemon's facts, the diagnostics bundle, compacting the store, Re-run
 //! wizard (phase 15 §1.11, Builder C).
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SetupReport;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{fact, group, note, section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Action as _, AnyElement, AnyView, App, AppContext as _, Context, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,

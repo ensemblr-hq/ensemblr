@@ -5,11 +5,11 @@
 //! [`WIDE`] the stamp goes into Refresh's tooltip, so the toolbar fits the
 //! narrowest window.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,

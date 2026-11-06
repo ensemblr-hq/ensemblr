@@ -35,7 +35,7 @@ use crate::strings::settings_rows as rows;
 use crate::strings::settings_rows::models as words;
 
 /// A row of the visibility list (the design language, §3.4).
-const ROW_HEIGHT: f32 = 32.;
+const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::ROW;
 
 /// The list's box at its tallest; it scrolls inside.
 const LIST_HEIGHT: f32 = 360.;

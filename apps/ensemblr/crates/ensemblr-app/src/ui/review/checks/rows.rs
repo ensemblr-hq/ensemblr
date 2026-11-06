@@ -1,6 +1,5 @@
 //! The Checks tab's rows, one function a kind.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{ChecksView, GitStatusView, ReviewView};
 use ensemblr_core::activity::Mark;
 use ensemblr_core::review::anchor::Placement;
@@ -10,6 +9,7 @@ use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -154,12 +154,7 @@ fn pull(
                 .child(
                     h_flex()
                         .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_heading()
-                                .child(words::NO_PR),
-                        )
+                        .child(div().flex_1().text_heading().child(words::NO_PR))
                         .child(
                             Button::new("pr-manual")
                                 .ghost()
@@ -176,12 +171,7 @@ fn pull(
                                 }),
                         ),
                 )
-                .child(
-                    div()
-                        .text_body()
-                        .text_color(muted)
-                        .child(words::NO_PR_NEXT),
-                )
+                .child(div().text_body().text_color(muted).child(words::NO_PR_NEXT))
         }
         Some(pr) => pr_head(tab, review, pr, checks, cx),
     };

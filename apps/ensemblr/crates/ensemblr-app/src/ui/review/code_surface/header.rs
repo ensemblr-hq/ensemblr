@@ -4,10 +4,10 @@
 //! source, Viewed); and the notices under it: a side over the display
 //! limit, a binary file, a conflict with Ask the agent to resolve.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::ConflictKind;
 use ensemblr_core::review::ChangeStatus;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, Window, div,

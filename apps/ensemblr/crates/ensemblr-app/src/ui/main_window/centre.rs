@@ -4,9 +4,9 @@
 //! language, §4.1): the frame stays, and one sentence says what is going
 //! on, with the one thing to do next.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,

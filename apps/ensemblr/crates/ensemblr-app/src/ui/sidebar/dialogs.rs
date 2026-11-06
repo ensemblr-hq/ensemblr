@@ -4,9 +4,9 @@
 //! shortcuts. Cancel, Escape or a click outside does nothing; the frame
 //! dims the window behind them (`docs/gpui.md` §Dialogs).
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Task,
     Window, div,

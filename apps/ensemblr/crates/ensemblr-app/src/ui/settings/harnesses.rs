@@ -2,13 +2,13 @@
 //! Claude Code, Codex and Pi, with the executable and its source, Claude
 //! Code's sub-agents, and the read-only tools (phase 15 §1.2, Builder C).
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{HarnessInfo, Readiness};
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::CheckId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight, IntoElement,

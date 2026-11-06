@@ -6,10 +6,10 @@
 //! value when the prompt goes. Only a live prompt is answered: when the
 //! daemon says the prompt had closed, the field says nothing was sent.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::terminal::{Secret, TerminalId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,

@@ -4,11 +4,11 @@
 //! through line. GitHub's are read-only with Open on GitHub. Under it,
 //! the composer: ⌘↵ posts, Escape cancels.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::{Comment, CommentAuthor};
 use ensemblr_core::review::pr::GithubThread;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, MouseButton,

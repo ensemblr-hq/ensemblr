@@ -1,8 +1,8 @@
 //! Welcome: the three ways to start, as cards to pick. The pick is kept
 //! and done on Ready, once an agent and GitHub are set (phase 15 Q2).
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement as _,

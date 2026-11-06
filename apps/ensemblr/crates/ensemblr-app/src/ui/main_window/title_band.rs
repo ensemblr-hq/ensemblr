@@ -3,9 +3,9 @@
 //! where the user is, and the right panel's toggle. The band's geometry,
 //! moves and window controls are `ensemblr_ui::title_bar`'s.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::title_bar::{Chrome, TitleBar};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window,

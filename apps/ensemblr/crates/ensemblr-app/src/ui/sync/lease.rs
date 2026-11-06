@@ -17,8 +17,8 @@ use std::rc::Rc;
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::title_bar::TitleBar;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, FontWeight, Global, InteractiveElement as _,

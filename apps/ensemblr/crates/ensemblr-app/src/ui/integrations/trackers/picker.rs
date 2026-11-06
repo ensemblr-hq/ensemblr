@@ -1,11 +1,11 @@
 //! New Workspace's Issues tab: repository first, then an independently
 //! filtered list of Tracker issues that repository takes.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -25,7 +25,7 @@ use crate::model::trackers::{self, AssigneeFilter};
 use crate::state::app::AppState;
 use crate::strings::integrations::trackers as words;
 
-const ROW: f32 = 52.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 const LIST_MAX_HEIGHT: f32 = ROW * 8.;
 
 /// The Issues tab's state.

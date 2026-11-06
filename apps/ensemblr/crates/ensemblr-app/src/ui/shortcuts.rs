@@ -22,7 +22,7 @@ use crate::strings::shortcuts as words;
 const WIDTH: f32 = 720.;
 
 /// A row's height.
-const ROW: f32 = 28.;
+const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 
 /// What the window keeps around the reference's scrolling list: the
 /// title band and the dialog's top margin, its title, note and filter,

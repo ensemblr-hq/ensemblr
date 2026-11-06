@@ -5,8 +5,8 @@
 //! system; one that can't be placed does nothing. An image inside the
 //! worktree is drawn from its file; one that leaves it shows its alt text.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::FileRef;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, SharedString,
     Styled as _, div, px,

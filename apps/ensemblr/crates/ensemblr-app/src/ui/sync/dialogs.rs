@@ -287,7 +287,9 @@ impl Render for ProjectsList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let missing = self.missing(cx);
         let body = if missing.is_empty() {
-            note(words::NOTHING_TO_MAP, cx).text_body().into_any_element()
+            note(words::NOTHING_TO_MAP, cx)
+                .text_body()
+                .into_any_element()
         } else {
             group(
                 missing

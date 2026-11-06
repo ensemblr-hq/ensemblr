@@ -5,12 +5,12 @@
 //! chip, revision, the Markdown cut near twelve lines with Show more) and
 //! the decision's line between two hairlines.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::PlanAnswer;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::plan::PlanDecision;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,

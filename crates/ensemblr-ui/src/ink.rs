@@ -99,7 +99,10 @@ mod tests {
             ("secondary", over(&color("secondary.background"), page)),
             ("muted", over(&color("muted.background"), page)),
             ("sidebar", sidebar),
-            ("sidebar accent", over(&color("sidebar.accent.background"), sidebar)),
+            (
+                "sidebar accent",
+                over(&color("sidebar.accent.background"), sidebar),
+            ),
         ]
     }
 

@@ -7,7 +7,6 @@
 //! language, §2.3); a Harness that is optional because another one is
 //! ready is dimmed and says Optional, never red.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::HarnessId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::config::patch::ConfigChange;
@@ -15,6 +14,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, SettingsPane};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, FontWeight, IntoElement, ParentElement as _, PathPromptOptions,

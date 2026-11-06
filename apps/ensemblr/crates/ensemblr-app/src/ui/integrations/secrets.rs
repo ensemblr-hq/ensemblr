@@ -1,9 +1,9 @@
 //! The keyring, Infisical Machine Identities and their commands.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, group, note, row, section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,

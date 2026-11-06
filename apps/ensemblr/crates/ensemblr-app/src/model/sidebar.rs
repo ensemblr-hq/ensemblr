@@ -19,7 +19,7 @@ use crate::state::layout::SavedLayout;
 pub(crate) const HEADER_HEIGHT: f32 = 28.;
 
 /// A Workspace row's height: two lines.
-pub(crate) const ROW_HEIGHT: f32 = 44.;
+pub(crate) const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// One row of the sidebar's list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

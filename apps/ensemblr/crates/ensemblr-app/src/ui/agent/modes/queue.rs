@@ -27,7 +27,7 @@ use crate::ui::chat::timeline::row::tabular;
 use crate::ui::status_mark::{self, status_mark};
 
 /// A row's height: two lines (DL §2.8, the workspace rows').
-const ROW: f32 = 44.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The rows shown before the list scrolls.
 const SHOWN: usize = 4;

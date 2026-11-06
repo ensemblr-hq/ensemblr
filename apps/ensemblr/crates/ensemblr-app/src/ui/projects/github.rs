@@ -32,7 +32,7 @@ use crate::ui::avatar::owner_avatar;
 use crate::ui::setup::{PillTone, pill};
 
 /// A repository's row.
-const ROW: f32 = 48.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The list's tallest: four rows, and a little of the fifth when the
 /// window has room.

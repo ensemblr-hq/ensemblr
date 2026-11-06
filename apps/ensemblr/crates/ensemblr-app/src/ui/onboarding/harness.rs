@@ -3,10 +3,10 @@
 //! one is ready the others are optional, and dimmed. The app never runs a
 //! fix itself: it copies the command or opens the page.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, ElementId, FontWeight, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, div,

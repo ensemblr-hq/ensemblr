@@ -145,7 +145,12 @@ fn field(label: &'static str, control: impl IntoElement) -> impl IntoElement {
     v_flex()
         .w_full()
         .gap_2()
-        .child(div().text_body().font_weight(FontWeight::MEDIUM).child(label))
+        .child(
+            div()
+                .text_body()
+                .font_weight(FontWeight::MEDIUM)
+                .child(label),
+        )
         .child(control)
 }
 

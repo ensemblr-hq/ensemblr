@@ -5,11 +5,11 @@
 //! this Machine and every Machine of both apps, and Sign out. The Settings
 //! nav opens it from its own row.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{AccountView, MachineApp};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,

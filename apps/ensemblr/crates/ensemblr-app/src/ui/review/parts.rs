@@ -2,12 +2,12 @@
 //! panel row's frame, a section heading, change stats, a status letter,
 //! the pull request's pill and mark, and a tab that follows the review.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::ChangeTotals;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::review::{ChangeStatus, Lines};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, ParentElement as _, SharedString,
@@ -20,7 +20,7 @@ use crate::state::review::ReviewState;
 use crate::strings::review::{checks as checks_words, panel as words};
 
 /// A file row's, a check's and a heading's height (DL §2.8).
-pub(crate) const ROW: f32 = 28.;
+pub(crate) const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 
 pub(crate) use ensemblr_ui::pill::{Tone, pill};
 

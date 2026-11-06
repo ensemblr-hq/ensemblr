@@ -30,7 +30,7 @@ use crate::strings::review::panel as words;
 const DEBOUNCE: Duration = Duration::from_millis(30);
 
 /// A match's row (DL §2.8: palette rows).
-const ROW: f32 = 32.;
+const ROW: f32 = ensemblr_ui::space::rows::ROW;
 
 /// The palette's width (DL §4.1), and its most rows on screen.
 const WIDTH: f32 = 640.;

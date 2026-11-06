@@ -5,12 +5,12 @@
 //! only by its buttons: Escape never takes a decision (DL §4.3), and a card
 //! that appears while the user types must not take a stray Enter.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::PendingApproval;
 use ensemblr_core::activity::NeedsYou;
 use ensemblr_core::permission::ApprovalAnswer;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,

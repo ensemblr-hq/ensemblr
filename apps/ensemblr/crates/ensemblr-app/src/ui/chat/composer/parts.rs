@@ -3,10 +3,10 @@
 //! previews, the queue's strip, the problem strip, the Markdown preview,
 //! and the popup over the field.
 
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
