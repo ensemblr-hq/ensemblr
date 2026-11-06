@@ -52,6 +52,7 @@ mod response;
 mod review;
 mod session;
 pub mod settings;
+pub mod start;
 mod sync;
 mod terminals;
 

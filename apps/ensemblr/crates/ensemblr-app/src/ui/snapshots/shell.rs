@@ -34,6 +34,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("connecting", Chromes::Both, connecting),
         scene("no-daemon", Chromes::Both, no_daemon),
         scene("no-daemon-incompatible", Chromes::Both, incompatible),
+        scene("no-daemon-refused", Chromes::Both, refused),
+        scene("no-daemon-stopped", Chromes::Both, stopped),
         scene("history", Chromes::Both, history),
         scene("history-narrowed", Chromes::Both, history_narrowed),
         scene("history-empty", Chromes::Both, history_empty),
@@ -84,6 +86,14 @@ fn connecting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 fn no_daemon(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_window(fixtures::unreachable(), chrome, window, cx, as_it_is).into()
+}
+
+fn refused(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_window(fixtures::refused(), chrome, window, cx, as_it_is).into()
+}
+
+fn stopped(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_window(fixtures::stopped(), chrome, window, cx, as_it_is).into()
 }
 
 fn incompatible(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

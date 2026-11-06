@@ -39,13 +39,22 @@ impl MainWindow {
         match app.connection() {
             Connection::Connecting => skeleton(cx).into_any_element(),
             Connection::Unreachable => {
-                failure(shell::UNREACHABLE, shell::UNREACHABLE_NEXT, None, ctx, cx)
-                    .into_any_element()
+                let words = shell::down(app.daemon_down());
+                let path = words.path.map(|path| Shown {
+                    text: path.display().to_string().into(),
+                    copy: shell::COPY_PATH,
+                    copied: shell::PATH_COPIED,
+                });
+                failure(words.what.into(), words.next.into(), path, ctx, cx).into_any_element()
             }
             Connection::Incompatible => failure(
-                shell::INCOMPATIBLE,
-                shell::INCOMPATIBLE_NEXT,
-                Some(shell::STOP_OLD_DAEMON),
+                shell::INCOMPATIBLE.into(),
+                shell::INCOMPATIBLE_NEXT.into(),
+                Some(Shown {
+                    text: shell::STOP_OLD_DAEMON.into(),
+                    copy: shell::COPY_COMMAND,
+                    copied: shell::COMMAND_COPIED,
+                }),
                 ctx,
                 cx,
             )
@@ -197,14 +206,14 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
 /// in, what happens next, and Retry (the design language, §4.1: never a
 /// banner across the window).
 fn failure(
-    what: &'static str,
-    next: &'static str,
-    recovery: Option<&'static str>,
+    what: SharedString,
+    next: SharedString,
+    recovery: Option<Shown>,
     ctx: &Ctx,
     cx: &App,
 ) -> impl IntoElement {
     let live = command::availability(CommandId::Retry, ctx).is_live();
-    let shown = recovery.map(|recovery| {
+    let shown = recovery.as_ref().map(|recovery| {
         div()
             .debug_selector(|| "failure-command".to_owned())
             .mt_1()
@@ -213,16 +222,17 @@ fn failure(
             .rounded_md()
             .border_1()
             .border_color(cx.theme().border)
-            .child(ensemblr_ui::settings_parts::code(recovery, cx))
+            .child(ensemblr_ui::settings_parts::code(recovery.text.clone(), cx))
     });
     let copy = recovery.map(|recovery| {
+        let Shown { text, copy, copied } = recovery;
         Button::new("copy-recovery-command")
             .outline()
-            .label(shell::COPY_COMMAND)
-            .tip(Tip::code(recovery))
+            .label(copy)
+            .tip(Tip::code(text.clone()))
             .on_click(move |_, window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(recovery.to_owned()));
-                window.push_notification(Notification::info(shell::COMMAND_COPIED), cx);
+                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+                window.push_notification(Notification::info(copied), cx);
             })
     });
     middle().child(
@@ -265,6 +275,14 @@ fn failure(
                     ),
             ),
     )
+}
+
+/// A command or path a failure shows in a code box, with the button that
+/// copies it.
+struct Shown {
+    text: SharedString,
+    copy: &'static str,
+    copied: &'static str,
 }
 
 /// The centre while the app connects: the chat tabs' frame, a strip with

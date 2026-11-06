@@ -28,6 +28,7 @@ use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Subs
 use crate::model::board::Direction;
 use crate::model::chat::ChatTabs;
 use crate::model::cutover::CutoverModel;
+use crate::model::daemon_down::{DaemonDown, next_wait};
 use crate::model::linear::LinearModel;
 use crate::model::sidebar;
 use crate::model::switch::Recent;
@@ -41,9 +42,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 /// How the app introduces itself to the daemon.
 const CLIENT_NAME: &str = concat!("ensemblr-app ", env!("CARGO_PKG_VERSION"));
-
-/// How long the app waits before trying the daemon again.
-const RETRY: Duration = Duration::from_secs(2);
 
 /// What a request brings back: the Workspace as it is now, when the
 /// answer carries it, and what went differently from what was asked.
@@ -100,6 +98,8 @@ pub(crate) enum Ask {
 pub(crate) struct AppState {
     pub(super) client: Option<Client>,
     connection: Connection,
+    /// Why the daemon can't be reached, while it can't.
+    down: DaemonDown,
     store: Store,
     view: View,
     /// The view Settings or the wizard covers, which leaving them shows
@@ -191,6 +191,11 @@ impl AppState {
     /// Where the connection stands.
     pub(crate) const fn connection(&self) -> Connection {
         self.connection
+    }
+
+    /// Why the daemon can't be reached, while it can't.
+    pub(crate) const fn daemon_down(&self) -> &DaemonDown {
+        &self.down
     }
 
     /// Every summary.
@@ -373,6 +378,7 @@ impl AppState {
                 self.store.apply(event)
             }
             Feed::Failed(error) => {
+                self.down = DaemonDown::of(&error);
                 self.connection = if matches!(error, ClientError::Incompatible { .. }) {
                     Connection::Incompatible
                 } else {
@@ -631,7 +637,8 @@ fn told(window: AnyWindowHandle, said: &[Notice], cx: &mut gpui::App) {
 }
 
 /// Connects, then follows every summary until nobody listens. While the
-/// daemon can't be reached it tries again every [`RETRY`].
+/// daemon can't be reached it tries again, waiting longer each time the
+/// same reason stands ([`next_wait`]).
 async fn follow_summaries(sender: UnboundedSender<Feed>, places: Places) {
     // Waiting on the daemon is cancel safe, so stop the moment nobody
     // listens rather than at the next thing to send.
@@ -642,15 +649,20 @@ async fn follow_summaries(sender: UnboundedSender<Feed>, places: Places) {
 }
 
 async fn pump(sender: &UnboundedSender<Feed>, places: &Places) {
+    let mut wait = None;
+    let mut reason = String::new();
     let (client, mut subscription) = loop {
         match subscribe(places).await {
             Ok(connected) => break connected,
             Err(error) => {
                 let retry = !matches!(error, ClientError::Incompatible { .. });
+                let said = error.to_string();
+                let next = next_wait(wait, said == reason);
+                (wait, reason) = (Some(next), said);
                 if sender.send(Feed::Failed(error)).is_err() || !retry {
                     return;
                 }
-                tokio::time::sleep(RETRY).await;
+                tokio::time::sleep(next).await;
             }
         }
     };

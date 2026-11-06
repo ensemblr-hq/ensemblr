@@ -36,6 +36,7 @@ use ensemblr_core::product::Product;
 use ensemblr_daemon::{
     Config, Daemon, FakeEnvError, IntegrationsConfig, StartError, StoreChoice, fake_from_env_for,
 };
+use ensemblr_protocol::start::StartRefusal;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
@@ -97,9 +98,27 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error = %describe(&error), "the daemon stopped");
-            ExitCode::FAILURE
+            exit_code(&error)
         }
     }
+}
+
+/// The exit status that tells a client which refusal stopped the daemon.
+fn exit_code(error: &MainError) -> ExitCode {
+    let refusal = match error {
+        MainError::Runtime(_) | MainError::Signals(_) => return ExitCode::FAILURE,
+        MainError::Fake(_) => StartRefusal::Environment,
+        MainError::Start(start) => match start {
+            StartError::Forbidden { .. } => StartRefusal::ForbiddenPlace,
+            StartError::InUse { .. } => return ExitCode::SUCCESS,
+            StartError::Occupied { .. } => StartRefusal::SocketOccupied,
+            StartError::Listen { .. } => StartRefusal::Listen,
+            StartError::Directory { .. } => StartRefusal::Directory,
+            StartError::Store { .. } => StartRefusal::Store,
+            StartError::Watch(_) => StartRefusal::Watch,
+        },
+    };
+    ExitCode::from(refusal.code())
 }
 
 fn run(places: Places, detached: bool, product: Product) -> Result<(), MainError> {
@@ -194,7 +213,7 @@ fn print_version() -> ExitCode {
 /// Says why the places couldn't be worked out, before there is a log.
 fn places_failed(error: &PlacesError) -> ExitCode {
     eprintln!("ensemblr-daemon: couldn't work out where to keep its state: {error}");
-    ExitCode::FAILURE
+    ExitCode::from(StartRefusal::Places.code())
 }
 
 /// Sets up logging: to the file [`LOG_FILE`] names, else the journal under

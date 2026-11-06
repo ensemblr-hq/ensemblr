@@ -349,6 +349,29 @@ pub(crate) fn unreachable() -> AppState {
     app
 }
 
+/// No Project, and the daemon refused to start: its folder is the Release
+/// channel's, as with `ENSEMBLR_NEXT_DIRS=~/ensemblr`.
+pub(crate) fn refused() -> AppState {
+    let mut app = AppState::offline();
+    app.fold(Feed::Failed(ClientError::DaemonRefused {
+        refusal: ensemblr_client::StartRefusal::ForbiddenPlace,
+        place: Some(PathBuf::from("/home/me/ensemblr/root")),
+        log: PathBuf::from("/home/me/ensemblr/data/daemon.log"),
+    }));
+    app
+}
+
+/// No Project, and the daemon stopped as it started for a reason the app
+/// doesn't know.
+pub(crate) fn stopped() -> AppState {
+    let mut app = AppState::offline();
+    app.fold(Feed::Failed(ClientError::DaemonFailed {
+        status: Some(1),
+        log: PathBuf::from("/home/me/.local/share/ensemblr-next/daemon.log"),
+    }));
+    app
+}
+
 /// No Project, and the daemon on the socket speaks another protocol.
 pub(crate) fn incompatible() -> AppState {
     let mut app = AppState::offline();
