@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-06 · UI climb 2, rich answers (TSC-312)
+- **Decision:** Ensemblr's daemon resolves an answer's pictures as Concierge's does, through the shared `ensemblr-media` crate, with two differences. A local file shows only inside the Workspace's worktree (not its linked directories), and Concierge's rule that a Task below Full access gets no picture fetched unasked has no twin: an Ensemblr Session isn't sandboxed from the network. The switch is the new `config.json` key `app.appearance.loadImagesFromWeb`, on by default as Concierge's is, in Appearance's Timeline group. Fetched pictures are kept under the data directory's `cache/media/<session>`. Protocol version 11 adds `Request::Media` and `Response::Media`.
+- **Why:** the task named the worktree as the reach; a linked directory is a read grant for the agent, not for the UI. The Access level rule exists to stop a fetch carrying what a sandboxed Task wrote past its sandbox, and nothing in Ensemblr sandboxes the network.
+- **How to undo:** `ensemblr-daemon`'s `media.rs`, the protocol's `media.rs`, the setting in `spec.rs` and the schema. About an hour; Concierge keeps `ensemblr-media` either way.
+- **ADR:** none (ADR 0132 already covers rich answers).
+
+### 2026-11-06 · UI climb 2, rich answers (TSC-312)
+- **Decision:** Answers' code blocks in both apps use one highlighter, `ensemblr_ui::highlight` (Ensemblr's off-thread cache, moved), installed by `theme::init_with`. Concierge now turns on `code-grammars`, so its code blocks gain colour in the same languages. Every colour is lifted, keeping its hue, to 4.5:1 on the code block's `muted` surface, because the code themes were drawn for their own editor backgrounds (Catppuccin Latte had 29 scopes under 4.5:1 there).
+- **Why:** Concierge's climb ledger 42.2 held this for the shared climb. Lifting at highlight time keeps the user's code theme and leaves the review code surface, which draws on its own colours, unchanged.
+- **How to undo:** `crates/ensemblr-ui/src/highlight*`, the `code-grammars` feature in `concierge-app`'s manifest. Thirty minutes.
+- **ADR:** none.
+
 ### 2026-10-28 · QA pass 3 (TSC-312)
 - **Decision:** A right click on a Project header opens 0.2's repository menu: New workspace (⌘N), Create from… (⌘⇧N, a new `CreateWorkspaceFrom` command that File lists too), Workspace archive, Repository settings, then Delete repository… in red. Each item acts on the Project that was clicked, even when another Workspace is selected. Repository settings shows no ⌘, beside it as 0.2's does, because ⌘, here opens Settings where it was last.
 - **Why:** the user asked for the menu shown in 0.2's screenshots, and the labels are theirs. For the dialogs behind the items, 0.2's guide (chapters 03 and 05) was read, and with the user's leave so were the English strings in its `src/renderer/lib/i18n/locales/en/workbench.json`. None of its code was read.

@@ -185,7 +185,7 @@ components, never a fork of them. Each knob below is a field of the preset.
 | `durations` | `Hover`: a call's duration shows on hover and on the working row. The work line says the turn's total. | `Always`: every line ends in its duration, the ledger's right edge. |
 | `sub_agents` | `Card`, the shared card with its steps folded. | `Card`, the same card, with its steps open while it runs. |
 | `sending` | `WorkingRow`: the working row says "Sending", and the prompt keeps the height its recorded copy will have, so nothing moves when the copy takes its place (ADR 0052). | `Under`: "Sending…" under the prompt. |
-| `images` | On: an answer's pictures show inline, resolved by the daemon. | On: each shows its placeholder until Ensemblr has a resolver. |
+| `images` | On: an answer's pictures show inline, resolved by the daemon. | On, the same way: a file only inside the Workspace's worktree. |
 | `video` | On: a video shows as its poster or a tile with a play button. | On, the same way. |
 | `link_cards` | On: a link alone on its line to a known host shows as a card. | Off: it stays a link. |
 | `charts` | On: a fenced `chart` block shows as its chart. | On, the same way. |
@@ -223,8 +223,9 @@ default.
 The renderer is `ensemblr_ui::markdown::Answers`, which the timeline's
 column picks from its preset (`Preset::shown`). `markdown::Answer` and
 `markdown::History` draw the defaults, pictures, video and charts without
-link cards, with every picture a placeholder: that is what Ensemblr's
-transcript gets.
+link cards, with every picture a placeholder. Ensemblr's transcript draws
+with `SessionTimeline::answers`, `Preset::ensemblr()`'s pieces with its
+pictures through the daemon.
 
 - **The resolver.** An app supplies a `markdown::Resolver`, through the
   timeline's `Actions::media` or `Answers::media`. Its `resolve(reference,
@@ -233,7 +234,20 @@ transcript gets.
   `Pending`, `LinkCard { title, thumbnail, host, url }` or `Link`. Its
   `open` opens a picture in the system viewer, a video in the system player
   and a page in the browser. `NoMedia` is the resolver of an app that has
-  none. Concierge's asks its daemon for the Task (`state::pictures`).
+  none. Concierge's asks its daemon for the Task (`state::pictures`), and
+  Ensemblr's for the Session (`state::chat::pictures`, protocol 11's
+  `Request::Media`).
+- **The daemons share how.** `ensemblr-media` reads a local file inside a
+  chat's reach, links and `..` resolved, and fetches a web address with no
+  cookies or referrer, one redirect at a time, each hop public, at most
+  10 MB of an image type, into a private cache. Each daemon decides when:
+  Concierge's under *Load images from the web* and Full access, Ensemblr's
+  under `app.appearance.loadImagesFromWeb` (on by default), a file only in
+  the Workspace's worktree. *Load image* fetches once, over `http` too,
+  still from public addresses only.
+- **Code blocks are coloured in both apps** (`ensemblr_ui::highlight`):
+  tree-sitter runs on a worker, never in a frame, and every colour is
+  lifted to 4.5:1 on the code block's `muted` surface.
 - **The cache.** Each answer is kept per resolver's `scope` and reference,
   asked once, drawn as pending until it comes, and asked again 500 ms after
   a `Pending`. The view that showed it redraws when it comes.
