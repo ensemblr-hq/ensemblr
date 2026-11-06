@@ -131,10 +131,13 @@ fn refused(text: &str, cx: &App) -> AnyElement {
 /// The line over a pane: which file its values come from, and the file's
 /// state when it isn't plain.
 fn source(view: &RepoSettingsView, branch: Option<&str>, cx: &App) -> AnyElement {
-    let line = note_with_code(&words::reading(branch), cx);
+    // With no file, its own line says where the values come from instead.
+    let line = match view.file {
+        RepoFile::Missing => note_with_code(words::NO_FILE, cx),
+        _ => note_with_code(&words::reading(branch), cx),
+    };
     let file = match view.file {
-        RepoFile::Parsed => None,
-        RepoFile::Missing => Some(note_with_code(words::NO_FILE, cx).into_any_element()),
+        RepoFile::Parsed | RepoFile::Missing => None,
         RepoFile::Unparseable { line, column } => Some(alert_of(
             IconName::TriangleAlert,
             cx.theme().warning,
