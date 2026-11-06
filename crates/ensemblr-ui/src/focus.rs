@@ -456,4 +456,60 @@ mod tests {
         assert!(!on_row, "Tab moved on to the button inside");
         assert!(within, "the keyboard is still within the row");
     }
+
+    /// A list that takes the arrows, its row with a menu whose items count
+    /// which ran.
+    struct MenuList {
+        ran: std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
+    }
+
+    impl Render for MenuList {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            use super::ArrowKeys as _;
+            let ran = self.ran.clone();
+            div().size_full().arrow_keys().child(
+                div()
+                    .id("row")
+                    .size(px(120.))
+                    .reachable()
+                    .context_menu(move |menu, _, _| {
+                        let (first, second) = (ran.clone(), ran.clone());
+                        menu.item(
+                            PopupMenuItem::new("First")
+                                .on_click(move |_, _, _| first.borrow_mut().push("First")),
+                        )
+                        .item(
+                            PopupMenuItem::new("Second")
+                                .on_click(move |_, _, _| second.borrow_mut().push("Second")),
+                        )
+                    }),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn the_arrows_reach_a_menu_open_inside_a_list_that_takes_them(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let ran = std::rc::Rc::default();
+        let list = MenuList {
+            ran: std::rc::Rc::clone(&ran),
+        };
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let list = cx.new(|_| list);
+            gpui::base::Root::new(list, window, cx)
+        });
+        cx.update(|window, _| window.activate_window());
+        drawn(cx);
+        let at = point(px(10.), px(10.));
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        drawn(cx);
+        cx.simulate_keystrokes("down down enter");
+        drawn(cx);
+        assert_eq!(
+            *ran.borrow(),
+            ["Second"],
+            "↓ moved through the menu, not the list"
+        );
+    }
 }

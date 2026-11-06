@@ -5,7 +5,9 @@
 
 use ensemblr_ui::focus::RING;
 use ensemblr_ui::parts::DENSE_CONTROL;
-use gpui::{Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, px};
+use gpui::{
+    Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, TestAppContext, VisualTestContext, px,
+};
 
 use super::tab_order::{draw, every_region};
 use crate::model::sidebar::Row;
@@ -80,4 +82,21 @@ fn every_ring_tab_shows_in_the_main_window_is_at_least_28_px(cx: &mut TestAppCon
         }
     }
     assert!(ringed > 10, "only {ringed} rows Tab reached wore the ring");
+}
+
+#[gpui::test]
+fn a_right_clicked_rows_menu_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (_, _, cx) = every_region(cx);
+    let row = ensemblr_ui::probe::bounds(&format!("workspace-{}", workspace_id(6)))
+        .expect("the crowded sidebar shows Workspace 6");
+    cx.simulate_mouse_down(row.center(), MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(row.center(), MouseButton::Right, Modifiers::none());
+    draw(cx);
+    let in_menu = cx.update(|window, _| {
+        window
+            .context_stack()
+            .iter()
+            .any(|context| format!("{context:?}").contains("PopupMenu"))
+    });
+    assert!(in_menu, "the menu has the keyboard, so ↑ and ↓ move in it");
 }
