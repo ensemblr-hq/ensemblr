@@ -70,7 +70,7 @@ mod tests {
     /// edges; on less the caption touches the next row's name.
     #[test]
     fn a_two_line_row_fits_a_title_over_a_caption() {
-        assert!(rows::TWO_LINE >= BODY.line + SMALL.line + super::TIGHT);
-        assert!(rows::THREE_LINE >= 2. * SMALL.line + BODY.line + super::INLINE);
+        const { assert!(rows::TWO_LINE >= BODY.line + SMALL.line + super::TIGHT) };
+        const { assert!(rows::THREE_LINE >= 2. * SMALL.line + BODY.line + super::INLINE) };
     }
 }
