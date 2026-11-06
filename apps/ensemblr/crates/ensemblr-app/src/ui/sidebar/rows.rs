@@ -467,10 +467,12 @@ fn workspace_row(
                         .text_sm()
                         .font_weight(weight)
                         .child(name),
-                )
-                .child(trailing),
+                ),
         )
-        .child(crate::ui::sync::second_line(app, summary, cx).pl(px(SLOT + 7.5)))
+        .child(second_row(
+            crate::ui::sync::second_line(app, summary, cx),
+            trailing,
+        ))
         .on_click(move |_, window, cx| {
             // The list takes the keyboard, for its own keys (⌥↑, ⌥↓).
             window.focus(&focus, cx);
@@ -491,6 +493,17 @@ fn workspace_row(
                 })
         })
         .into_any_element()
+}
+
+/// A row's second line under its name: `line`, then `trailing`, the change
+/// stats with the pin and menu over them on hover, so the name leads.
+fn second_row(line: gpui::Div, trailing: impl IntoElement) -> gpui::Div {
+    h_flex()
+        .w_full()
+        .gap_2()
+        .pl(px(SLOT + 7.5))
+        .child(div().flex_1().min_w_0().child(line))
+        .child(trailing)
 }
 
 /// A row's or a card's second line: the agent's last line, or, before an
