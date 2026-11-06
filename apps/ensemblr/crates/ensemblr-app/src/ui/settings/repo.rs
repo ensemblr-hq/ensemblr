@@ -169,9 +169,12 @@ const fn badge(provenance: Provenance) -> Option<Badge> {
 /// A row's state: its value's badge, and whether a change is on its way.
 fn row_state(row: &KeyRow, pending: bool) -> RowState {
     RowState {
+        // Beside the user's own field, a badge naming another layer would
+        // read as that field's source: the line under it says what applies.
         badge: row
             .effective
             .as_ref()
+            .filter(|_| !row.shadowed)
             .and_then(|effective| badge(effective.provenance)),
         off: None,
         problem: None,
@@ -219,13 +222,15 @@ fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
     if effect.is_none() && hidden.is_none() && !has_layers {
         return div().into_any_element();
     }
+    // What applies comes first; the user's own value a layer above hides,
+    // and every layer, wait in the disclosure.
     v_flex()
         .gap_1()
         .px_4()
         .pb_2p5()
         .children(effect)
-        .children(hidden)
         .when(has_layers, |below| below.child(h_flex().child(toggle)))
+        .when(open, |below| below.children(hidden))
         .children(layers)
         .into_any_element()
 }

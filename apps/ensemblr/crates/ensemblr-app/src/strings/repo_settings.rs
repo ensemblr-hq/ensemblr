@@ -58,16 +58,16 @@ pub(crate) const fn source(provenance: Provenance) -> &'static str {
 /// `provenance`.
 pub(crate) fn in_effect(value: &str, provenance: Provenance) -> String {
     match provenance {
-        Provenance::BuiltIn => format!("Using {value}, the default."),
-        Provenance::Personal => format!("Using your own value, {value}."),
-        other => format!("Using {value} from {}.", source(other)),
+        Provenance::BuiltIn => format!("In effect: {value}, the default."),
+        Provenance::Personal => format!("In effect: {value}, your saved value."),
+        other => format!("In effect: {value}, from {}.", source(other)),
     }
 }
 
 /// The user's value is stored, but a layer above it wins.
 pub(crate) fn shadowed(yours: &str, winner: Provenance) -> String {
     format!(
-        "Your own value, {yours}, is kept for this project, but {}'s wins.",
+        "Your saved value, {yours}, is kept for this project; {}'s comes first.",
         source(winner)
     )
 }

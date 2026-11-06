@@ -157,9 +157,10 @@ pub(crate) fn status_letter(status: &ChangeStatus, cx: &App) -> Div {
 
 /// A section's heading row: its name, then whatever sits at its right.
 pub(crate) fn heading(name: &'static str, cx: &App) -> Div {
+    // A section's gap above it is twice a row's, so sections read apart.
     h_flex()
-        .h(px(ROW + 8.))
-        .pt_2()
+        .h(px(ROW + 16.))
+        .pt_4()
         .px_3()
         .gap_2()
         .items_center()

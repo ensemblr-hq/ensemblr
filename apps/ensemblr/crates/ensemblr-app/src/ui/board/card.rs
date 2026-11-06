@@ -1,8 +1,8 @@
 //! A Board card, 104 px on a 112 px pitch: the mark and the name on up to
 //! two lines, the agent's last line, then the Project and the change stats.
 //! A card that needs the user wears the accent's soft edge and tint;
-//! nothing else changes a card's frame. The keyboard's selection adds the 7%
-//! ink and the full ring.
+//! nothing else changes a card's frame. The selection adds the 7% ink and a
+//! neutral inset edge, so blue keeps meaning "needs you".
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::Mark;
@@ -24,6 +24,9 @@ use crate::ui::status_mark::{color, status_mark};
 
 /// Above and below a card's lines: what the fixed height leaves.
 const CARD_PAD: f32 = (CARD_HEIGHT - 2. * BODY.line - 2. * SMALL.line - 2. * 4.) / 2.;
+
+/// The selected card's inset edge: the ink at this strength.
+const SELECTED_EDGE: f32 = 0.55;
 
 /// How strongly a card that needs the user takes the accent's tint.
 const NEEDS_TINT: f32 = 0.06;
@@ -74,7 +77,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
         .rounded_lg()
         .border_1()
         // Needs you: the attention card's edge and a faint tint of the
-        // accent, apart from the keyboard's selection, which is the full ring.
+        // accent, apart from the selection, which is a neutral inset edge.
         .border_color(if needs {
             color(Tone::Needs, cx).opacity(ensemblr_ui::timeline::NEEDS_YOU_EDGE)
         } else {
@@ -139,7 +142,8 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
         from,
         name: face.name.clone(),
     };
-    let ring = cx.theme().ring;
+    // The selection is neutral: blue stays for a card that needs the user.
+    let ring = cx.theme().foreground.opacity(SELECTED_EDGE);
     let bounds = view.cursor_bounds.clone();
     let board = cx.entity().downgrade();
     let focus = view.focus.clone();
@@ -233,7 +237,8 @@ pub(super) fn compact(
         name: face.name.clone(),
     };
     let (focus, drag_focus) = (view.focus.clone(), view.focus.clone());
-    let ring = cx.theme().ring;
+    // The selection is neutral: blue stays for a card that needs the user.
+    let ring = cx.theme().foreground.opacity(SELECTED_EDGE);
     div()
         .h(px(COMPACT_PITCH))
         .child(

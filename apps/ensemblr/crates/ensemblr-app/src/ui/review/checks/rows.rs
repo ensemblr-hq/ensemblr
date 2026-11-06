@@ -597,9 +597,10 @@ fn note_row(
         .id(ElementId::from(SharedString::from(note.id)))
         .probe(format!("thread-{}", note.author))
         .mx_1()
+        .mb_1()
         .px_2()
-        .py_1p5()
-        .gap_0p5()
+        .py_2()
+        .gap_1()
         .rounded_md()
         // A thread with no file opens nothing on a click: no pointer then.
         .when(note.path.is_some(), |row| {
@@ -607,9 +608,11 @@ fn note_row(
                 .cursor_pointer()
         })
         .child(
+            // Who and where, as a caption over the words.
             h_flex()
                 .gap_2()
                 .text_size(px(12.))
+                .text_color(muted)
                 .child(
                     div()
                         .flex_none()

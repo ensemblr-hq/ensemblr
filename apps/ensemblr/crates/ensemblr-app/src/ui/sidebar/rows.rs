@@ -7,6 +7,7 @@ use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, FontWeight, InteractiveElement as _,
@@ -152,9 +153,14 @@ pub(super) fn row(
                 collapsed,
                 keyboard: keyboard_within(&focus, window, cx),
             };
-            project_header(sidebar, header, cx)
-                .reachable_by(&focus)
-                .taking_focus()
+            // Room above each Project, so the groups read as groups.
+            div()
+                .pt_2()
+                .child(
+                    project_header(sidebar, header, cx)
+                        .reachable_by(&focus)
+                        .taking_focus(),
+                )
                 .into_any_element()
         }
         Some(Row::Workspace { id, pinned }) => {
@@ -188,9 +194,11 @@ fn header(id: ElementId, cx: &App) -> gpui::Stateful<gpui::Div> {
         .gap_2()
         .px_2()
         .rounded_md()
-        .text_sm()
+        // A group's label, a step below a Workspace's name: the small size
+        // in the secondary ink.
+        .text_step(ensemblr_ui::type_ramp::SMALL)
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(cx.theme().sidebar_foreground)
+        .text_color(cx.theme().muted_foreground)
 }
 
 /// The pinned group's header.
