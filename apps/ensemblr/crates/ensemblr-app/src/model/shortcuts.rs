@@ -148,12 +148,12 @@ mod tests {
                 .cloned()
                 .unwrap_or_else(|| panic!("no {label}"))
         };
-        let palette = find(&mac, "Command Palette");
+        let palette = find(&mac, "Command Palette…");
         assert_eq!(
             (palette.scope, palette.caps),
             (Scope::Global, vec!["⌘".to_owned(), "K".to_owned()])
         );
-        assert_eq!(find(&linux, "Command Palette").caps, ["Ctrl", "K"]);
+        assert_eq!(find(&linux, "Command Palette…").caps, ["Ctrl", "K"]);
         assert_eq!(find(&mac, "Select Left").scope, Scope::Board);
         assert_eq!(find(&mac, "Create Workspace from…").scope, Scope::Global);
         assert!(mac.iter().any(|shortcut| shortcut.label == "Hide Ensemblr"));
