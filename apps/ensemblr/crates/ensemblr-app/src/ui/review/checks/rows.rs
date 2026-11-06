@@ -5,6 +5,7 @@ use ensemblr_core::activity::Mark;
 use ensemblr_core::review::anchor::Placement;
 use ensemblr_core::review::pr::{CheckState, PrSnapshot};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -115,7 +116,7 @@ fn pull(review: &Entity<ReviewState>, checks: Option<&ChecksView>, cx: &App) -> 
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::ExternalLink)
-                                .tooltip(words::CREATE_MANUALLY)
+                                .tip(words::CREATE_MANUALLY)
                                 .on_click(move |_, window, cx| {
                                     commands::run(
                                         ReviewCommand::CreatePrManually,
@@ -192,7 +193,7 @@ fn pr_head(
                         .ghost()
                         .xsmall()
                         .icon(IconName::RefreshCw)
-                        .tooltip(words::REFRESH)
+                        .tip(words::REFRESH)
                         .on_click(move |_, window, cx| {
                             commands::run(ReviewCommand::RefreshChecks, &refresh, window, cx);
                         }),
@@ -202,7 +203,7 @@ fn pr_head(
                         .ghost()
                         .xsmall()
                         .icon(IconName::ExternalLink)
-                        .tooltip(words::OPEN_ON_GITHUB)
+                        .tip(words::OPEN_ON_GITHUB)
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 ),
         )
@@ -619,7 +620,7 @@ fn todo(review: &Entity<ReviewState>, view: &ReviewView, index: usize, cx: &App)
                         .ghost()
                         .xsmall()
                         .icon(IconName::Close)
-                        .tooltip(words::REMOVE_TODO)
+                        .tip(words::REMOVE_TODO)
                         .on_click(move |_, window, cx| {
                             let handle = Some(window.window_handle());
                             remove.update(cx, |review, cx| review.remove_todo(id, handle, cx));

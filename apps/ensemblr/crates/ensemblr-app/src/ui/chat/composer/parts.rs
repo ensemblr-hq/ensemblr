@@ -5,6 +5,7 @@
 
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -103,7 +104,7 @@ pub(super) fn token_renderer(
                     .ghost()
                     .xsmall()
                     .icon(IconName::Close)
-                    .tooltip(words::REMOVE)
+                    .tip(words::REMOVE)
                     .on_click(move |_, window, cx| {
                         let Some(input) = input.upgrade() else {
                             return;
@@ -175,7 +176,7 @@ pub(super) fn tray(
                             .ghost()
                             .xsmall()
                             .icon(IconName::Close)
-                            .tooltip(words::REMOVE)
+                            .tip(words::REMOVE)
                             .on_click(move |_, _, cx| {
                                 state.update(cx, |state, cx| state.remove_tray(&id, cx));
                             }),
@@ -282,7 +283,7 @@ fn queue_row(
             .ghost()
             .xsmall()
             .icon(icon)
-            .tooltip(tooltip)
+            .tip(tooltip)
             .when(disabled, |button| {
                 gpui_component::Disableable::disabled(button, true)
             })

@@ -10,6 +10,7 @@
 
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, Keystroke,
@@ -314,7 +315,7 @@ impl HotkeysPane {
                 button
                     .ghost()
                     .pr_0()
-                    .tooltip(format!("Change the shortcut for {}", command.label()))
+                    .tip(format!("Change the shortcut for {}", command.label()))
                     .child(key_caps(shortcuts.keys(command).caps(), cx))
             }
         });
@@ -326,7 +327,7 @@ impl HotkeysPane {
                         .dense()
                         .ghost()
                         .icon(gpui::assets::IconName::Undo2)
-                        .tooltip(format!("Back to {}", command.default_keys()))
+                        .tip(format!("Back to {}", command.default_keys()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.update_shortcuts(cx, |model, cx| model.reset(command, cx));
                         })),
@@ -460,11 +461,11 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
                         .child(command),
                 )
                 .child(
-                    div().flex_none().child(
-                        Clipboard::new(("copy-command", index))
-                            .value(command)
-                            .tooltip("Copy the command"),
-                    ),
+                    div()
+                        .id(("copy-command-tip", index))
+                        .flex_none()
+                        .child(Clipboard::new(("copy-command", index)).value(command))
+                        .tip("Copy the command"),
                 ),
         )
         .into_any_element()

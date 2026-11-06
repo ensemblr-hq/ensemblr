@@ -26,6 +26,7 @@ mod shortcuts;
 mod sidebar;
 mod sync;
 mod terminals;
+mod tooltips;
 mod tray;
 
 use std::path::Path;
@@ -161,6 +162,14 @@ pub(crate) fn run() {
                         changed += 1;
                     }
                 }
+            }
+        }
+    }
+    if wanted(tooltips::NAME) {
+        for (file, hash) in tooltips::render(&dir) {
+            taken += 1;
+            if before.get(&file) != Some(&hash) {
+                changed += 1;
             }
         }
     }

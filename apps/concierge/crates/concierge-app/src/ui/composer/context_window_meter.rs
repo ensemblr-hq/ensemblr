@@ -8,6 +8,7 @@ use concierge_client::ContextWindowUsage;
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Div, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div, px,
@@ -43,7 +44,7 @@ pub(crate) fn meter(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Po
                 .dense()
                 .ghost()
                 .compact()
-                .tooltip(label.clone())
+                .tip(label.clone())
                 .child(h_flex()
                         .gap_1()
                         .child(ring(usage, label.into(), cx))

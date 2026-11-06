@@ -3,11 +3,11 @@
 //! runs, failed, waits for the user or was stopped. One click opens its
 //! input and the start of its output under it (`tool_detail`).
 
+use crate::tooltip::{Tip, Tipped as _};
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div,
+    Styled as _, div,
 };
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{Column, frame, tool_detail};
@@ -28,7 +28,8 @@ pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> A
         .child(end(column, call, cx))
         .child(frame::chevron(call.open, cx));
     if let Some(full) = call.target_full.clone() {
-        line = line.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx));
+        // A shell command or a path: the mono font, wrapping anywhere.
+        line = line.tip(Tip::code(full));
     }
     let line = frame::toggles(line, column, id, cx).into_any_element();
     let line = match (&call.file, &column.actions.wrap_file) {

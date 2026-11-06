@@ -5,6 +5,7 @@
 //! the popover: what wants a look, and Open Diagnostics. Sync's status
 //! takes the slot after it in phase 16.
 
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use std::rc::Rc;
 
 use gpui::{
@@ -60,21 +61,16 @@ pub(super) fn footer(
         .ghost()
         .small()
         .icon(Icon::new(gpui::assets::IconName::Settings))
-        .tooltip(
-            chord_of(CommandId::Settings(SettingsCommand::OpenSettings)).map_or_else(
-                || setup_words::SETTINGS.to_owned(),
-                |keys| format!("{} ({keys})", setup_words::SETTINGS),
-            ),
-        )
+        .tip(with_keys(
+            setup_words::SETTINGS,
+            CommandId::Settings(SettingsCommand::OpenSettings),
+        ))
         .on_click(|_, window, cx| window.dispatch_action(OpenSettings.boxed_clone(), cx));
     let shortcuts = Button::new("shortcuts")
         .ghost()
         .small()
         .icon(Icon::new(gpui::assets::IconName::Keyboard))
-        .tooltip(chord_of(CommandId::ShowShortcuts).map_or_else(
-            || words::SHORTCUTS.to_owned(),
-            |keys| format!("{} ({keys})", words::SHORTCUTS),
-        ))
+        .tip(with_keys(words::SHORTCUTS, CommandId::ShowShortcuts))
         .on_click(|_, window, cx| window.dispatch_action(ShowShortcuts.boxed_clone(), cx));
     h_flex()
         .h(px(HEIGHT))
@@ -232,4 +228,13 @@ fn setup_rollup(cx: &App) -> Option<AnyElement> {
             )
             .into_any_element(),
     )
+}
+
+/// `label`'s tooltip, with the chord `id` is bound to muted at its right.
+fn with_keys(label: &'static str, id: CommandId) -> Tip {
+    let tip = Tip::new(label);
+    match chord_of(id) {
+        Some(keys) => tip.shortcut(keys),
+        None => tip,
+    }
 }

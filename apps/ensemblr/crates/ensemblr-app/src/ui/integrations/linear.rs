@@ -5,6 +5,7 @@ pub(crate) mod settings;
 use ensemblr_client::integrations::{Assignee, IssuePatch, LinearFilter, LinearIssueDetail};
 use ensemblr_core::integrations::{IssueState, TrackerIssue};
 use ensemblr_ui::settings_parts::note;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -358,7 +359,7 @@ impl LinearView {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Close)
-                    .tooltip(words::CLOSE_EDITOR)
+                    .tip(words::CLOSE_EDITOR)
                     .on_click(move |_, _, cx| {
                         app.update(cx, |app, cx| app.edit_linear(false, cx));
                     }),
@@ -769,7 +770,7 @@ pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElemen
         .xsmall()
         .icon(IconName::ExternalLink)
         .label(linked.label().to_owned())
-        .tooltip(tooltip);
+        .tip(tooltip);
     Some(match linked {
         LinkedIssue::Linear { .. } => button
             .on_click(|_, window, cx| {

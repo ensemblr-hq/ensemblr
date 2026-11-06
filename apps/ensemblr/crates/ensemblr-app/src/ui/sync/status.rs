@@ -4,6 +4,7 @@
 //! the Account. Signed out it is one quiet button that opens the Account
 //! sheet.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
 
 use ensemblr_client::LeaseView;
@@ -45,7 +46,7 @@ pub(crate) fn footer(handle: &Entity<AppState>, app: &AppState, cx: &App) -> Any
             .ghost()
             .small()
             .icon(Icon::new(gpui::assets::IconName::Cloud))
-            .tooltip(words::status_detail(sync.status(), now(cx)))
+            .tip(words::status_detail(sync.status(), now(cx)))
             .on_click(|_, window, cx| window.dispatch_action(SignInToSync.boxed_clone(), cx))
             .into_any_element();
     }
@@ -73,7 +74,7 @@ pub(crate) fn footer(handle: &Entity<AppState>, app: &AppState, cx: &App) -> Any
     let trigger = Button::new("sync-status")
         .ghost()
         .small()
-        .tooltip(words::status_label(status))
+        .tip(words::status_label(status))
         .child(mark(tone(status), cx));
     let (handle, label) = (handle.clone(), words::status_label(status));
     Popover::new("sync-status-popover")

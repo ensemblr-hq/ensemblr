@@ -7,6 +7,8 @@ use concierge_client::AccountEntry;
 use concierge_core::AccountId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
+use gpui::InteractiveElement as _;
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, SharedString,
     Styled as _, Window, div, px,
@@ -193,11 +195,14 @@ pub(super) fn fingerprint(fingerprint: &str, account: AccountId, cx: &gpui::App)
                 .children(groups),
         )
         .child(
-            div().flex_none().child(
-                Clipboard::new(SharedString::from(format!("copy-fingerprint-{account}")))
-                    .value(SharedString::from(fingerprint.to_owned()))
-                    .tooltip("Copy the fingerprint"),
-            ),
+            div()
+                .id("copy-fingerprint-tip")
+                .flex_none()
+                .child(
+                    Clipboard::new(SharedString::from(format!("copy-fingerprint-{account}")))
+                        .value(SharedString::from(fingerprint.to_owned())),
+                )
+                .tip("Copy the fingerprint"),
         )
         .into_any_element()
 }

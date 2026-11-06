@@ -3,6 +3,7 @@
 //! renamed in, dragging one to order them, and the button that starts a
 //! new one.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
 
 use concierge_client::{AccountThing, AutomationInfo};
@@ -20,7 +21,6 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
@@ -131,7 +131,7 @@ impl MainWindow {
                         .dense()
                         .primary()
                         .label("Save")
-                        .when(held_back, |button| button.tooltip(HELD_BACK))
+                        .when(held_back, |button| button.tip(HELD_BACK))
                         .loading(saving)
                         .disabled(saving || !can_save)
                         .on_click(cx.listener(|this, _, _, cx| this.save_before_leaving(cx))),
@@ -347,9 +347,7 @@ impl MainWindow {
             row.detail(line.text)
         };
         row.render(row_id, cx)
-            .when_some(said, |row, said| {
-                row.tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
-            })
+            .when_some(said, |row, said| row.tip(said.clone()))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.app.update(cx, |app, cx| app.select_automation(id, cx));
             }))

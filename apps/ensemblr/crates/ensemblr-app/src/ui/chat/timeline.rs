@@ -17,6 +17,7 @@
 pub(crate) mod empty;
 pub(crate) mod row;
 
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
@@ -135,7 +136,7 @@ fn jump(unseen: u32, cx: &App) -> impl IntoElement {
     let button = Button::new("jump-to-latest")
         .outline()
         .icon(IconName::ArrowDown)
-        .tooltip(strings::chat::label(ChatTabCommand::JumpToLatest))
+        .tip(strings::chat::label(ChatTabCommand::JumpToLatest))
         .rounded_full()
         .bg(cx.theme().background)
         .when(unseen > 0, |button| button.label(unseen.to_string()))

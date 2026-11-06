@@ -1,0 +1,345 @@
+//! The one tooltip both apps show, on every control and row that has one.
+//!
+//! [`Tipped::tip`] puts a [`Tip`] on any interactive element, gpui-component's
+//! `Button` included. The tip is a raised card on the popover's surface:
+//! sized to its text and on one line when the text is short, with a
+//! shortcut muted at its right; at most [`MAX_WIDTH`] wide when it is long,
+//! wrapping inside, and cut with an ellipsis past [`MAX_LINES`] lines.
+//! [`Tip::code`] sets a command or a path in the mono font, which breaks a
+//! token anywhere when it has no space to break at.
+//!
+//! The tip places itself. GPUI puts a tooltip at the pointer and, near the
+//! window's right edge, clamps it wrongly, so the card is drawn through
+//! [`anchored`] at the spot [`place`] picks: below the pointer, else above
+//! it, and always [`MARGIN`] inside the window's visible edges.
+
+use gpui::{
+    Action, AnchoredPositionMode, AnyElement, AnyView, App, AppContext as _, AsKeystroke as _,
+    Context, Decorations, Edges, InteractiveElement, IntoElement, ParentElement as _, Pixels,
+    Point, Render, SharedString, Size, Styled as _, Window, anchored, div, point, px, size,
+};
+use gpui_component::{ActiveTheme as _, h_flex, kbd::Kbd};
+
+use crate::type_ramp::{SMALL, TypeRamp as _};
+
+/// The widest a tip grows, in px, when the window has the room.
+pub const MAX_WIDTH: f32 = 420.;
+
+/// The most lines a tip shows before it ends in an ellipsis. At
+/// [`MAX_WIDTH`] that is about 440 characters of a command, so a long
+/// command is shown whole and only a really long one is cut.
+pub const MAX_LINES: usize = 8;
+
+/// The space kept between a tip and the window's visible edges, in px.
+pub const MARGIN: f32 = 8.;
+
+/// How far below the pointer a tip starts, in px, so the cursor doesn't
+/// cover its first line.
+const BELOW_POINTER: f32 = 20.;
+/// How far above the pointer a tip ends when it goes above, in px: clear
+/// of the row the pointer is on.
+const ABOVE_POINTER: f32 = 16.;
+/// The card's padding, in px.
+const PAD_X: f32 = 10.;
+const PAD_Y: f32 = 6.;
+/// The card's border, in px.
+const BORDER: f32 = 1.;
+/// The space between the text and the shortcut, in px.
+const SHORTCUT_GAP: f32 = 12.;
+
+/// What a tooltip says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tip {
+    text: SharedString,
+    shortcut: Option<SharedString>,
+    code: bool,
+}
+
+impl Tip {
+    /// A tip in the interface's font.
+    pub fn new(text: impl Into<SharedString>) -> Self {
+        Self {
+            text: text.into(),
+            shortcut: None,
+            code: false,
+        }
+    }
+
+    /// A tip for a command, a path or other code: the mono font.
+    pub fn code(text: impl Into<SharedString>) -> Self {
+        Self {
+            code: true,
+            ..Self::new(text)
+        }
+    }
+
+    /// Shows `keys` muted at the tip's right.
+    #[must_use]
+    pub fn shortcut(self, keys: impl Into<SharedString>) -> Self {
+        Self {
+            shortcut: Some(keys.into()),
+            ..self
+        }
+    }
+
+    /// Shows the keys bound to `action` at the tip's right, when it has
+    /// any; for a tooltip built where the window is at hand.
+    #[must_use]
+    pub fn shortcut_for(self, action: &dyn Action, window: &Window) -> Self {
+        let Some(binding) = window.highest_precedence_binding_for_action(action) else {
+            return self;
+        };
+        let keys: Vec<String> = binding
+            .keystrokes()
+            .iter()
+            .map(|key| Kbd::format(key.as_keystroke()))
+            .collect();
+        self.shortcut(keys.join(" "))
+    }
+
+    /// The tip as GPUI's tooltip view, placed by the pointer where it is now.
+    pub fn build(self, window: &mut Window, cx: &mut App) -> AnyView {
+        let pointer = window.mouse_position();
+        cx.new(|_| TipView { tip: self, pointer }).into()
+    }
+
+    /// The tip as it is drawn for a pointer at `pointer`, in window
+    /// coordinates. What [`Self::build`]'s view renders; snapshot scenes
+    /// draw it directly, since they can't hover.
+    pub fn render_at(&self, pointer: Point<Pixels>, window: &mut Window, cx: &App) -> AnyElement {
+        let clear = keep_clear(window);
+        let viewport = window.viewport_size();
+        let theme = cx.theme();
+        let measure = |text: &SharedString, code: bool, wrap: Option<Pixels>| {
+            let mut style = window.text_style();
+            style.font_family = if code {
+                theme.mono_font_family.clone()
+            } else {
+                theme.font_family.clone()
+            };
+            let run = style.to_run(text.len());
+            let lines = window
+                .text_system()
+                .shape_text(text.clone(), px(SMALL.size), &[run], wrap, None)
+                .ok()?;
+            let widest = lines.iter().map(|line| line.width()).max()?;
+            let count = lines
+                .iter()
+                .map(|line| line.wrap_boundaries().len() + 1)
+                .sum();
+            Some(Measured {
+                widest,
+                lines: count,
+            })
+        };
+        let shape = self.shape(max_width(viewport.width, clear), measure);
+        let origin = place(pointer, shape.size(), viewport, clear);
+        anchored()
+            .position_mode(AnchoredPositionMode::Window)
+            .position(origin)
+            .child(self.card(&shape, cx))
+            .into_any_element()
+    }
+
+    /// The card's width and lines when it may be at most `max_width` wide,
+    /// its text measured by `measure`: the text, whether it is code, and
+    /// the width to wrap at, if any.
+    fn shape(
+        &self,
+        max_width: Pixels,
+        measure: impl Fn(&SharedString, bool, Option<Pixels>) -> Option<Measured>,
+    ) -> Shape {
+        let shortcut = self.shortcut.as_ref().map_or(Pixels::ZERO, |keys| {
+            let width = measure(keys, false, None).map_or(Pixels::ZERO, |keys| keys.widest);
+            width.ceil() + px(SHORTCUT_GAP)
+        });
+        let chrome = px(2. * (PAD_X + BORDER)) + shortcut;
+        let room = (max_width - chrome).max(px(1.));
+        let Some(natural) = measure(&self.text, self.code, None) else {
+            return Shape::new(max_width, 1);
+        };
+        if natural.widest <= room {
+            return Shape::new(natural.widest.ceil() + chrome, natural.lines);
+        }
+        let wrapped = measure(&self.text, self.code, Some(room)).map_or(MAX_LINES, |m| m.lines);
+        Shape::new(max_width, wrapped)
+    }
+
+    /// The raised card, `shape` wide.
+    fn card(&self, shape: &Shape, cx: &App) -> impl IntoElement {
+        let theme = cx.theme();
+        let family = if self.code {
+            theme.mono_font_family.clone()
+        } else {
+            theme.font_family.clone()
+        };
+        h_flex()
+            .w(shape.width)
+            .items_start()
+            .gap(px(SHORTCUT_GAP))
+            .px(px(PAD_X))
+            .py(px(PAD_Y))
+            .bg(theme.popover)
+            .text_color(theme.popover_foreground)
+            .border(px(BORDER))
+            .border_color(theme.border)
+            .rounded(theme.radius)
+            .shadow_md()
+            .font_family(theme.font_family.clone())
+            .text_small()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_family(family)
+                    .line_clamp(MAX_LINES)
+                    .text_ellipsis()
+                    .child(self.text.clone()),
+            )
+            .children(self.shortcut.clone().map(|keys| {
+                div()
+                    .flex_none()
+                    .text_color(theme.muted_foreground)
+                    .child(keys)
+            }))
+    }
+}
+
+impl From<&'static str> for Tip {
+    fn from(text: &'static str) -> Self {
+        Self::new(text)
+    }
+}
+
+impl From<String> for Tip {
+    fn from(text: String) -> Self {
+        Self::new(text)
+    }
+}
+
+impl From<SharedString> for Tip {
+    fn from(text: SharedString) -> Self {
+        Self::new(text)
+    }
+}
+
+/// A [`Tip`] on any interactive element.
+pub trait Tipped: InteractiveElement + Sized {
+    /// Shows `tip` while the pointer rests on the element. The element
+    /// needs an id, as every GPUI tooltip does; a `Button` has one.
+    #[must_use]
+    fn tip(mut self, tip: impl Into<Tip>) -> Self {
+        let tip = tip.into();
+        self.interactivity()
+            .tooltip(move |window, cx| tip.clone().build(window, cx));
+        self
+    }
+
+    /// [`Self::tip`], with the keys bound to `action` muted at its right.
+    #[must_use]
+    fn tip_with_action(mut self, tip: impl Into<Tip>, action: &dyn Action) -> Self {
+        let (tip, action) = (tip.into(), action.boxed_clone());
+        self.interactivity().tooltip(move |window, cx| {
+            tip.clone()
+                .shortcut_for(action.as_ref(), window)
+                .build(window, cx)
+        });
+        self
+    }
+}
+
+impl<T: InteractiveElement> Tipped for T {}
+
+/// GPUI's tooltip view of a [`Tip`], placed by where the pointer was when
+/// it opened.
+struct TipView {
+    tip: Tip,
+    pointer: Point<Pixels>,
+}
+
+impl Render for TipView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.tip.render_at(self.pointer, window, cx)
+    }
+}
+
+/// What a text measures: its widest line, and how many lines it takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Measured {
+    widest: Pixels,
+    lines: usize,
+}
+
+/// A card's width and how many lines it shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Shape {
+    width: Pixels,
+    lines: usize,
+}
+
+impl Shape {
+    /// `lines` of text, at most [`MAX_LINES`] shown.
+    fn new(width: Pixels, lines: usize) -> Self {
+        Self {
+            width,
+            lines: lines.clamp(1, MAX_LINES),
+        }
+    }
+
+    fn size(self) -> Size<Pixels> {
+        let lines = f32::from(u16::try_from(self.lines).unwrap_or(u16::MAX));
+        size(self.width, px(lines * SMALL.line + 2. * (PAD_Y + BORDER)))
+    }
+}
+
+/// What a tip keeps clear of on each side: [`MARGIN`], plus the client
+/// inset where the window draws its own frame and shadow and isn't tiled.
+fn keep_clear(window: &Window) -> Edges<Pixels> {
+    let inset = window.client_inset().unwrap_or_default();
+    let frame = match window.window_decorations() {
+        Decorations::Server => Edges::default(),
+        Decorations::Client { tiling } => Edges {
+            top: if tiling.top { Pixels::ZERO } else { inset },
+            right: if tiling.right { Pixels::ZERO } else { inset },
+            bottom: if tiling.bottom { Pixels::ZERO } else { inset },
+            left: if tiling.left { Pixels::ZERO } else { inset },
+        },
+    };
+    frame.map(|edge| *edge + px(MARGIN))
+}
+
+/// The widest a tip may be in a window `viewport_width` wide.
+fn max_width(viewport_width: Pixels, clear: Edges<Pixels>) -> Pixels {
+    (viewport_width - clear.left - clear.right)
+        .min(px(MAX_WIDTH))
+        .max(px(1.))
+}
+
+/// Where a tip of `tip` size goes for a pointer at `pointer`: below it
+/// when it fits, else above it, else on the side with more room; starting
+/// at the pointer and shifted left to stay `clear` of the window's edges.
+fn place(
+    pointer: Point<Pixels>,
+    tip: Size<Pixels>,
+    viewport: Size<Pixels>,
+    clear: Edges<Pixels>,
+) -> Point<Pixels> {
+    let right = viewport.width - clear.right;
+    let bottom = viewport.height - clear.bottom;
+    let x = pointer.x.min(right - tip.width).max(clear.left);
+    let below = pointer.y + px(BELOW_POINTER);
+    let above = pointer.y - px(ABOVE_POINTER) - tip.height;
+    let y = if below + tip.height <= bottom {
+        below
+    } else if above >= clear.top {
+        above
+    } else if bottom - pointer.y >= pointer.y - clear.top {
+        bottom - tip.height
+    } else {
+        clear.top
+    };
+    point(x, y.min(bottom - tip.height).max(clear.top))
+}
+
+#[cfg(test)]
+mod tests;

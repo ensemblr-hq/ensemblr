@@ -2,6 +2,7 @@
 //! the Task's checked, each with its mark and the line that says what it
 //! runs. The button shows until the first message (ADR 0088).
 
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use std::rc::Rc;
 
@@ -51,7 +52,7 @@ pub(crate) fn harness_picker(
             .dropdown_caret(true)
             .loading(task.is_changing_harness())
             .disabled(task.is_sending())
-            .tooltip(if labelled {
+            .tip(if labelled {
                 "The agent for this Task. Set before sending.".to_owned()
             } else {
                 format!("{current}: the agent for this Task. Set before sending.")

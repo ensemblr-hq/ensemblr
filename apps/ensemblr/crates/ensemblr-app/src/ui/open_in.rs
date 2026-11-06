@@ -6,6 +6,7 @@
 //! primary; the chevron, a row's Open In… and the palette open the menu,
 //! which `state::open_in` holds so the button draws it whoever opened it.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::path::Path;
 
 use ensemblr_client::settings::OpenTarget;
@@ -102,7 +103,7 @@ pub(crate) fn button(
         .small()
         .rounded_r_none()
         .child(icon)
-        .tooltip(tooltip)
+        .tip(tooltip)
         .on_click({
             let open_in = open_in.clone();
             move |_, window, cx| launch(&open_in, workspace, None, window, cx)
@@ -111,7 +112,7 @@ pub(crate) fn button(
         .small()
         .rounded_l_none()
         .icon(IconName::ChevronDown)
-        .tooltip(words::MORE)
+        .tip(words::MORE)
         .on_click({
             let (app, open_in) = (app.clone(), open_in.clone());
             move |_, window, cx| {

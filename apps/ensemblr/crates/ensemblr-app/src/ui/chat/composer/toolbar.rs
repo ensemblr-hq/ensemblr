@@ -6,6 +6,7 @@
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::followup::SendHow;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Context, DismissEvent, Div, Entity, Focusable as _, FontFeatures, FontWeight,
@@ -62,7 +63,7 @@ impl ComposerView {
                             .ghost()
                             .small()
                             .icon(Icon::new(gpui::assets::IconName::Paperclip))
-                            .tooltip(words::ATTACH)
+                            .tip(words::ATTACH)
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(AttachFile), cx);
                             }),
@@ -95,7 +96,7 @@ impl ComposerView {
                             } else {
                                 IconName::Eye
                             })
-                            .tooltip(if self.preview.is_some() {
+                            .tip(if self.preview.is_some() {
                                 words::PREVIEW_OFF
                             } else {
                                 words::PREVIEW
@@ -112,7 +113,7 @@ impl ComposerView {
                                 .outline()
                                 .icon(IconName::Square)
                                 .label(words::STOP)
-                                .tooltip(words::STOP_TOOLTIP)
+                                .tip(words::STOP_TOOLTIP)
                                 .on_click(move |_, _, cx| stopping.update(cx, ComposerState::stop)),
                         )
                     })
@@ -122,7 +123,7 @@ impl ComposerView {
                             .primary()
                             .icon(IconName::ArrowUp)
                             .label(words::SEND)
-                            .tooltip(words::send_does(disposition))
+                            .tip(words::send_does(disposition))
                             .loading(state.is_sending())
                             .disabled(!can_send)
                             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
@@ -154,7 +155,7 @@ impl ComposerView {
                     .small()
                     .label(label)
                     .dropdown_caret(true)
-                    .tooltip(words::PICK_MODEL),
+                    .tip(words::PICK_MODEL),
             )
             .open(open.is_some())
             .on_open_change(cx.listener(|this, open: &bool, window, cx| {
@@ -238,7 +239,7 @@ impl ComposerView {
                     .ghost()
                     .small()
                     .compact()
-                    .tooltip(words::gauge(percent))
+                    .tip(words::gauge(percent))
                     .child(ring),
             )
             .open(self.gauge_open)

@@ -6,6 +6,7 @@
 use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, ReviewFailure};
 use ensemblr_core::review::CommentId;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -333,7 +334,7 @@ impl MergeDialog {
             })
             .on_click(cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)));
         let ok = match &check {
-            Confirm::Refused(blocker) => ok.tooltip(words::blocker(blocker)),
+            Confirm::Refused(blocker) => ok.tip(words::blocker(blocker)),
             _ => ok,
         };
         h_flex()

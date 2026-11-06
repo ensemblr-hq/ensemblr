@@ -6,14 +6,14 @@
 
 use concierge_client::{ConnectorInfo, ConnectorsReport};
 use concierge_core::ConnectorSetting;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::InteractiveElement as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
-use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{Choice, empty, kind_icon, not_shown, status_dot, switch, warning_line};
@@ -134,7 +134,7 @@ impl ConnectorList {
                         div()
                             .id(SharedString::from(format!("{id}-kind")))
                             .flex_none()
-                            .tooltip(move |window, cx| Tooltip::new(kind.clone()).build(window, cx))
+                            .tip(kind.clone())
                             .child(
                                 kind_icon(row.kind)
                                     .small()

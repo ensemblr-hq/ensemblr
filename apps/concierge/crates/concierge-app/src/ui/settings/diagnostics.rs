@@ -6,6 +6,8 @@ use concierge_client::report::{human_bytes, human_duration};
 use concierge_client::{Diagnostics, HarnessCheck, LogSink, StorageKind};
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use gpui::InteractiveElement as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
@@ -336,7 +338,7 @@ impl DiagnosticsPane {
                             .outline()
                             .icon(IconName::FolderOpen)
                             .label("Open data folder")
-                            .tooltip(folder.display().to_string())
+                            .tip(Tip::code(folder.display().to_string()))
                             .on_click(move |_, _, cx| cx.open_with_system(&folder)),
                     )
                     .into_any_element(),
@@ -353,8 +355,10 @@ impl DiagnosticsPane {
                 .child(code(text.clone(), cx).flex_1().min_w_0())
                 .child(
                     div()
+                        .id(id)
                         .flex_none()
-                        .child(Clipboard::new(id).value(text).tooltip(tooltip)),
+                        .child(Clipboard::new(id).value(text))
+                        .tip(tooltip),
                 )
                 .into_any_element()
         };

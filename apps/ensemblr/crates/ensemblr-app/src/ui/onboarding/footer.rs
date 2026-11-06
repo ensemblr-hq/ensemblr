@@ -2,6 +2,7 @@
 //! Do this later, Check again and the one primary, Continue or what Ready
 //! does. A Continue that is off says why.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     Action as _, AnyElement, Entity, IntoElement as _, ParentElement as _, Styled as _, div, px,
 };
@@ -126,6 +127,6 @@ fn proceed(entity: &Entity<Onboarding>, live: bool, why: &'static str) -> AnyEle
     if live {
         button.into_any_element()
     } else {
-        div().child(button.tooltip(why)).into_any_element()
+        div().child(button.tip(why)).into_any_element()
     }
 }

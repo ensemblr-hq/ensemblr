@@ -8,6 +8,7 @@
 //! is its file's name, italic until kept; a double click keeps it.
 
 use ensemblr_core::SessionId;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -108,9 +109,7 @@ pub(super) fn tab(
         }))
         .when(active, |tab| tab.child(underline(cx)))
         .when_some(facts.tooltip.clone(), |tab, tooltip| {
-            tab.tooltip(move |window, cx| {
-                gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-            })
+            tab.tip(tooltip.clone())
         })
         .on_click({
             let (tabs, strip) = (tabs.clone(), strip.clone());
@@ -199,9 +198,7 @@ pub(super) fn preview_tab(
             move |cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
         }))
         .when(active, |tab| tab.child(underline(cx)))
-        .tooltip(move |window, cx| {
-            gpui_component::tooltip::Tooltip::new(path.clone()).build(window, cx)
-        })
+        .tip(Tip::code(path.clone()))
         .on_click({
             let tabs = tabs.clone();
             move |event, _, cx| {
@@ -294,7 +291,7 @@ fn close_button(
                 .ghost()
                 .xsmall()
                 .icon(IconName::Close)
-                .tooltip(words::CLOSE)
+                .tip(words::CLOSE)
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     close(cx);

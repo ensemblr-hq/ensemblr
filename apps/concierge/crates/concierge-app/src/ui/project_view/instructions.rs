@@ -3,6 +3,7 @@
 //! can be deleted; and its Connectors, inline rather than in the sidebar
 //! menu's dialog.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
@@ -208,7 +209,7 @@ impl ProjectView {
                     .dense()
                     .ghost()
                     .icon(Lucide::Trash)
-                    .tooltip("Delete…")
+                    .tip("Delete…")
                     .disabled(deleting)
                     .on_click(move |_, window, cx| {
                         confirm_delete(name.clone(), model.clone(), window, cx);

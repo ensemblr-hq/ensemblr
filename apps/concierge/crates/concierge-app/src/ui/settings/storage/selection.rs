@@ -4,6 +4,7 @@
 
 use concierge_client::TaskStorage;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, div,
@@ -75,7 +76,7 @@ pub(super) fn task_checkbox(
     Checkbox::new(SharedString::from(format!("storage-select-{id}")))
         .checked(offered && model.read(cx).is_selected(id))
         .disabled(!offered)
-        .when(!offered, |checkbox| checkbox.tooltip(NOTHING_TO_CLEAN))
+        .when(!offered, |checkbox| checkbox.tip(NOTHING_TO_CLEAN))
         .on_click(move |checked: &bool, _, cx| {
             let _gone = toggled.update(cx, |model, cx| model.set_selected(id, *checked, cx));
         })

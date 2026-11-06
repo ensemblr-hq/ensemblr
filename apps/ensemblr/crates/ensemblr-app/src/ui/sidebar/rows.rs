@@ -4,6 +4,7 @@
 //! daemon, with no Project or when the filter matches nothing.
 
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, FontWeight, InteractiveElement as _,
@@ -321,7 +322,7 @@ fn project_header(
                     .xsmall()
                     .icon(IconName::Plus)
                     .loading(creating)
-                    .tooltip(words::new_in(&name))
+                    .tip(words::new_in(&name))
                     .on_click(move |_, window, cx| {
                         let handle = Some(window.window_handle());
                         creator.update(cx, |app, cx| app.create_workspace(id, handle, cx).detach());
@@ -453,10 +454,7 @@ fn workspace_row(
                         .w(px(SLOT))
                         .flex()
                         .justify_center()
-                        .tooltip(move |window, cx| {
-                            gpui_component::tooltip::Tooltip::new(accessible.clone())
-                                .build(window, cx)
-                        })
+                        .tip(accessible.clone())
                         .child(status_mark(activity.mark, cx)),
                 )
                 .child(
@@ -570,7 +568,7 @@ fn glyphs(
                 } else {
                     gpui::assets::IconName::Pin
                 })
-                .tooltip(crate::strings::commands::pin(pinned))
+                .tip(crate::strings::commands::pin(pinned))
                 .on_click(move |_, window, cx| {
                     command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
                 }),
@@ -580,7 +578,7 @@ fn glyphs(
                 .ghost()
                 .xsmall()
                 .icon(IconName::Ellipsis)
-                .tooltip(words::ROW_MENU)
+                .tip(words::ROW_MENU)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let at = window.mouse_position();
                     this.open_menu(id, at, window, cx);

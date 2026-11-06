@@ -4,6 +4,7 @@
 //! hover on earlier ones, its line there either way so the row keeps its
 //! height. Also what a local command printed, quieter, under its name.
 
+use crate::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
@@ -60,7 +61,7 @@ fn actions(column: &Column, id: &Id, answer: &Answer) -> AnyElement {
             } else {
                 IconName::Copy
             })
-            .tooltip(if answer.copied {
+            .tip(if answer.copied {
                 words::COPIED
             } else {
                 words::COPY
@@ -73,7 +74,7 @@ fn actions(column: &Column, id: &Id, answer: &Answer) -> AnyElement {
             .ghost()
             .dense()
             .icon(IconName::ChevronDown)
-            .tooltip(words::MORE_COPY)
+            .tip(words::MORE_COPY)
             .dropdown_menu(move |menu, _, _| {
                 let (id, copy_plain) = (id.clone(), copy_plain.clone());
                 menu.item(
