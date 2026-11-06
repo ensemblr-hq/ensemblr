@@ -148,7 +148,9 @@ impl TerminalView {
     + 'static {
         let (app, layout, model) = (self.app.clone(), self.layout.clone(), self.model.clone());
         move |menu, _, cx| {
-            let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
+            let mut ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
+            // Copy and Attach Selection need something selected here.
+            ctx.terminals.terminal &= model.read(cx).has_selection();
             let model = model.clone();
             let run: menus::RunTerminal = Rc::new(move |command, window, cx| match command {
                 TerminalCommand::TerminalCopy => copy(&model, cx),

@@ -57,7 +57,7 @@ fn board_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_board(empty(), |_, _| {}, chrome, window, cx)
 }
 
-/// A card lifted over In review, its placeholder second there.
+/// A card mid-drag over In review: its chip off the placeholder, second there.
 fn board_drag(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_board(
         crowded(),

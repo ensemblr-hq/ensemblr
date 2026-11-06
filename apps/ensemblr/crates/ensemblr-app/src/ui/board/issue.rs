@@ -64,10 +64,10 @@ fn source(issue: &TrackerIssue) -> &'static str {
     }
 }
 
-fn source_icon(issue: &TrackerIssue) -> IconName {
+fn source_icon(issue: &TrackerIssue) -> Icon {
     match issue.key.source() {
-        IssueSource::Linear => IconName::Square,
-        IssueSource::Github => IconName::Github,
+        IssueSource::Linear => Icon::default().path("icons/circle-dot-dashed.svg"),
+        IssueSource::Github => IconName::Github.into(),
     }
 }
 
@@ -106,7 +106,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
                 .gap_2()
                 .text_small()
                 .text_color(muted)
-                .child(Icon::new(source_icon(&face.issue)).small())
+                .child(source_icon(&face.issue).small())
                 .child(
                     div()
                         .flex_none()
@@ -160,18 +160,11 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
                 .probe(format!("issue-{}", face.issue.identifier))
                 .cursor_pointer()
                 .hover(|style| style.border_color(cx.theme().input))
-                .when(selected, |card| card.bg(cx.theme().list_active))
-                .on_click({
-                    let key = key.clone();
-                    cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                        this.select_issue(key.clone(), cx);
-                        if event.click_count() >= 2
-                            && let Some(issue) = this.app.read(cx).trackers.backlog.issue(&key)
-                        {
-                            crate::state::trackers::open(issue, cx);
-                        }
-                    })
+                .when(selected, |card| {
+                    card.bg(cx.theme().background.blend(cx.theme().sidebar_accent))
+                        .shadow(super::card::selected_edge(cx))
                 })
+                .on_click(open_on_double_click(&key, cx))
                 .on_drag(dragged, move |dragged, _, window, cx| {
                     window.focus(&focus, cx);
                     cx.new(|_| dragged.clone())
@@ -192,6 +185,7 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
         key: key.clone(),
         title: face.issue.title.clone().into(),
     };
+    let selected = view.app.read(cx).trackers.backlog.selected.as_ref() == Some(&key);
     let focus = view.focus.clone();
     let menu_app = view.app.clone();
     let issue_source = face.issue.key.source();
@@ -209,9 +203,13 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                 .px_2()
                 .rounded_md()
                 .cursor_pointer()
-                .hover(|style| style.bg(cx.theme().list_hover))
+                .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+                .when(selected, |row| {
+                    row.bg(cx.theme().sidebar_accent)
+                        .shadow(super::card::selected_edge(cx))
+                })
                 .child(
-                    Icon::new(source_icon(&face.issue))
+                    source_icon(&face.issue)
                         .small()
                         .text_color(cx.theme().muted_foreground),
                 )
@@ -231,10 +229,7 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                         .text_body()
                         .child(face.issue.title),
                 )
-                .on_click({
-                    let key = key.clone();
-                    cx.listener(move |this, _, _, cx| this.select_issue(key.clone(), cx))
-                })
+                .on_click(open_on_double_click(&key, cx))
                 .on_drag(dragged, move |dragged, _, window, cx| {
                     window.focus(&focus, cx);
                     cx.new(|_| dragged.clone())
@@ -243,6 +238,22 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                 .context_menu(move |menu, _, _| issue_menu(menu, &menu_app, &key, issue_source)),
         )
         .into_any_element()
+}
+
+/// A click selects the issue; a double click also opens it in its tracker.
+fn open_on_double_click(
+    key: &TrackerKey,
+    cx: &Context<'_, BoardView>,
+) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+    let key = key.clone();
+    cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+        this.select_issue(key.clone(), cx);
+        if event.click_count() >= 2
+            && let Some(issue) = this.app.read(cx).trackers.backlog.issue(&key)
+        {
+            crate::state::trackers::open(issue, cx);
+        }
+    })
 }
 
 fn issue_menu(

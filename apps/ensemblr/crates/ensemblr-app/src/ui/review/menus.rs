@@ -44,9 +44,9 @@ fn items(
     on: bool,
 ) -> PopupMenu {
     let mut menu = menu;
-    for entry in entries(MenuPlace::Review(place)) {
+    for entry in shown(place, &skip) {
         menu = match entry {
-            Entry::Command(CommandId::Review(command)) if !skip(command) => {
+            Entry::Command(CommandId::Review(command)) => {
                 let pick = Rc::clone(pick);
                 menu.item(
                     PopupMenuItem::new(item_label(command, on))
@@ -60,6 +60,25 @@ fn items(
         };
     }
     menu
+}
+
+/// `place`'s entries less the skipped commands. gpui-component drops a
+/// leading or doubled separator but not a trailing one, so a separator
+/// with no command after it is left out here.
+fn shown(place: ReviewPlace, skip: &impl Fn(ReviewCommand) -> bool) -> Vec<Entry> {
+    let kept: Vec<Entry> = entries(MenuPlace::Review(place))
+        .into_iter()
+        .filter(|entry| match entry {
+            Entry::Command(CommandId::Review(command)) => !skip(*command),
+            Entry::Separator => true,
+            _ => false,
+        })
+        .collect();
+    let end = kept
+        .iter()
+        .rposition(|entry| !matches!(entry, Entry::Separator))
+        .map_or(0, |last| last + 1);
+    kept.into_iter().take(end).collect()
 }
 
 /// The context the panel's menus are disabled by.
@@ -155,7 +174,7 @@ fn viewed(review: &Entity<ReviewState>, path: &RepoPath, cx: &App) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::item_label;
+    use super::{Entry, ReviewPlace, item_label, shown};
     use crate::command::review::ReviewCommand;
 
     #[test]
@@ -170,5 +189,19 @@ mod tests {
         );
         assert_eq!(item_label(ReviewCommand::ResolveComment, false), "Resolve");
         assert_eq!(item_label(ReviewCommand::ResolveComment, true), "Reopen");
+    }
+
+    #[test]
+    fn a_github_threads_menu_ends_on_an_item_not_a_separator() {
+        // As `thread` skips for a GitHub thread.
+        let github = |command| {
+            !matches!(
+                command,
+                ReviewCommand::OpenOnGithub | ReviewCommand::AddCommentToChat
+            )
+        };
+        let entries = shown(ReviewPlace::Thread, &github);
+        assert!(matches!(entries.last(), Some(Entry::Command(_))));
+        assert!(!matches!(entries.first(), Some(Entry::Separator)));
     }
 }

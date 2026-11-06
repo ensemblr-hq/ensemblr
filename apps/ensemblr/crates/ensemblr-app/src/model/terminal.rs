@@ -166,6 +166,11 @@ impl Screen {
         self.modes
     }
 
+    /// Whether anything is selected, on screen or scrolled off it.
+    pub(crate) const fn has_selection(&self) -> bool {
+        self.selection.is_some()
+    }
+
     /// The selection's part on screen, a span per line: `(line, first
     /// column, the column after the last)`, clipped to the grid.
     pub(crate) fn selection_spans(&self) -> Vec<(u16, u16, u16)> {

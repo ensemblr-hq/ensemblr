@@ -428,6 +428,8 @@ fn heading(
             .child(text)
     };
     let row = parts::heading(words::section(section), cx);
+    // The heading's weight stays on its words, off its buttons.
+    let plain = |button: Button| div().font_weight(FontWeight::NORMAL).child(button);
     match section {
         Section::Checks => row
             .child(div().flex_1())
@@ -441,7 +443,7 @@ fn heading(
             .child(note(words::unresolved(view)))
             .child(div().flex_1())
             .when(crate::model::review::checks::unresolved(view) > 0, |row| {
-                row.child(
+                row.child(plain(
                     button(
                         "comments-all",
                         words::ADD_ALL,
@@ -449,14 +451,13 @@ fn heading(
                         review,
                         cx,
                     )
-                    .ghost()
-                    .xsmall(),
-                )
+                    .ghost(),
+                ))
             })
             .into_any_element(),
         Section::Conflicts => row
             .child(div().flex_1())
-            .child(
+            .child(plain(
                 button(
                     "conflicts-resolve",
                     words::RESOLVE,
@@ -464,9 +465,8 @@ fn heading(
                     review,
                     cx,
                 )
-                .outline()
-                .xsmall(),
-            )
+                .outline(),
+            ))
             .into_any_element(),
         Section::Todos | Section::Branch => row.into_any_element(),
     }

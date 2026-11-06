@@ -105,6 +105,9 @@ pub(crate) const CANCEL: &str = "Cancel";
 pub(crate) const MERGE: &str = "Merge";
 /// While it merges.
 pub(crate) const MERGING: &str = "Merging…";
+
+/// The discard confirm while the discard runs.
+pub(crate) const DISCARDING: &str = "Discarding…";
 /// The summary is on its way.
 pub(crate) const PREPARING: &str = "Asking GitHub what a merge would do…";
 

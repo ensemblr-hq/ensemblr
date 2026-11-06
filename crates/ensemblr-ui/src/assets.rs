@@ -344,6 +344,11 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/user-plus.svg",
         include_bytes!("../assets/icons/user-plus.svg"),
     ),
+    // A Linear issue on the Board.
+    (
+        "icons/circle-dot-dashed.svg",
+        include_bytes!("../assets/icons/circle-dot-dashed.svg"),
+    ),
     // The dock's and chat tabs'.
     (
         "icons/message-square.svg",
