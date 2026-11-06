@@ -591,7 +591,7 @@ pub(crate) fn ago(now: u64, at: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ago, either, unparseable};
+    use super::{ago, either, models, unparseable};
 
     #[test]
     fn every_setting_has_a_label_and_every_choice_a_name() {
@@ -617,6 +617,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_empty_model_list_with_no_filter_says_none_is_offered() {
+        assert_eq!(models::no_match("  "), "No Harness offers a model yet.");
+        assert_eq!(models::no_match(" opus "), "No model matches “opus”.");
     }
 
     #[test]
@@ -777,9 +783,12 @@ pub(crate) mod models {
     /// Why the last visible model can't be hidden.
     pub(crate) const LAST_MODEL: &str = "At least one model stays visible.";
 
-    /// No model matches `filter`.
+    /// No model matches `filter`; with no filter, no Harness offers one.
     pub(crate) fn no_match(filter: &str) -> String {
-        format!("No model matches “{}”.", filter.trim())
+        match filter.trim() {
+            "" => "No Harness offers a model yet.".to_owned(),
+            filter => format!("No model matches “{filter}”."),
+        }
     }
 
     /// A provider's name, from the catalogue's id.
