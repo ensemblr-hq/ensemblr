@@ -192,7 +192,7 @@ pub(super) fn unified(
         .when(diff, |gutter| {
             gutter.child(sign(piece.kind, piece.first, &paint.colors))
         });
-    let gutter = comment_target(numbers, surface, side, line);
+    let gutter = comment_target(numbers, surface, side, line, cx);
     line_frame(paint, piece.kind)
         .child(gutter)
         .child(text_column(paint, side, piece, cx))
@@ -225,7 +225,7 @@ pub(super) fn split(
             .min_w_0()
             .h_full()
             .when_some(line_tint(piece.kind, &paint.colors), Div::bg)
-            .child(comment_target(gutter, surface, side, Some(piece.line)))
+            .child(comment_target(gutter, surface, side, Some(piece.line), cx))
             .child(text_column(paint, side, piece, cx))
     };
     h_flex()
@@ -255,13 +255,16 @@ fn comment_target(
     surface: &Entity<CodeSurface>,
     side: Side,
     line: Option<u32>,
+    cx: &App,
 ) -> AnyElement {
     let Some(line) = line else {
         return gutter.into_any_element();
     };
     let surface = surface.clone();
+    let hover = cx.theme().list_hover;
     gutter
         .cursor_pointer()
+        .hover(move |gutter| gutter.bg(hover))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             let surface = surface.clone();
