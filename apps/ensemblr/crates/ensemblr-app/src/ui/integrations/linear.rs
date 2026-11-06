@@ -209,10 +209,7 @@ impl LinearView {
         let Some(detail) = &model.detail else {
             return quiet(words::PICK, cx);
         };
-        let description = detail
-            .description
-            .as_deref()
-            .unwrap_or(words::NO_DESCRIPTION);
+        let description = description_of(detail);
         let markdown = cx.new(|cx| TextViewState::markdown(description, cx));
         let app = self.app.clone();
         v_flex()
@@ -739,4 +736,12 @@ pub(crate) fn run(
         }
         _ => {}
     }
+}
+
+/// An issue's description, or the line saying it has none.
+fn description_of(detail: &LinearIssueDetail) -> &str {
+    detail
+        .description
+        .as_deref()
+        .unwrap_or(words::NO_DESCRIPTION)
 }

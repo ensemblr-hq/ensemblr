@@ -76,7 +76,7 @@ fn chain(source: &str, at: usize) -> &str {
                     return &source[at..at + offset];
                 }
             }
-            ',' | ';' if depth == 0 && !(wrapped && !skipped) => {
+            ',' | ';' if depth == 0 && (!wrapped || skipped) => {
                 return &source[at..at + offset];
             }
             _ => {}

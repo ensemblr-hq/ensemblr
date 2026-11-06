@@ -170,6 +170,7 @@ pub(super) fn row(
 }
 
 /// A Project header's facts, as its row in the list holds them.
+#[derive(Clone, Copy)]
 struct Header {
     id: ProjectId,
     count: u32,

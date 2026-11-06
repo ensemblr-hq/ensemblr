@@ -57,8 +57,12 @@ fn every_command_and_menu_item_is_title_case() {
 
 #[test]
 fn title_case_lets_short_words_rise_and_catches_sentence_case() {
-    assert!(breaks("Jump to Needs You").is_empty());
+    assert_eq!(breaks("Jump to Needs You"), Vec::<String>::new());
     assert_eq!(breaks("Branch from here"), ["here"]);
-    assert!(breaks("Sign In to Sync…").is_empty(), "a phrasal verb");
+    assert_eq!(
+        breaks("Sign In to Sync…"),
+        Vec::<String>::new(),
+        "a phrasal verb"
+    );
     assert_eq!(breaks("Delete repository…"), ["repository…"]);
 }

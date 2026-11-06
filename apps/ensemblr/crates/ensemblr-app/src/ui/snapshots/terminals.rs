@@ -171,7 +171,7 @@ pub(in crate::ui::snapshots) fn agents_on(
     let main = docked(chrome, window, cx, busy(), Vec::new(), Some(tab));
     let app = main.read(cx).app().clone();
     app.update(cx, |app, cx| {
-        let preferences = app.chat().preferences.clone();
+        let preferences = app.chat().preferences;
         app.take_config(preferences, true, cx);
     });
     main.into()
