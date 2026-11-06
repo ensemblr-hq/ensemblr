@@ -13,6 +13,10 @@ use gpui_component::text::{TextView, TextViewState};
 use super::HighlightCache;
 use super::readable::{FLOOR, ratio, readable};
 
+/// JSON whose Catppuccin Latte colours are too faint for the light code
+/// block as they come.
+const JSON: &str = "```json\n{\"name\": \"ensemblr\", \"count\": 42, \"on\": true}\n```";
+
 const CODE: &str = "```rust\nfn main() {\n    let answer = 42;\n}\n```";
 
 /// Two answers showing the same code.
@@ -145,7 +149,6 @@ fn the_highlighter_lifts_faint_colours_on_the_code_blocks_surface(cx: &mut TestA
             cx,
         );
     });
-    const JSON: &str = "```json\n{\"name\": \"ensemblr\", \"count\": 42, \"on\": true}\n```";
     let (_, cx) = cx.add_window_view(|window, cx| {
         let texts = vec![cx.new(|cx| TextViewState::markdown(JSON, cx))];
         let view = cx.new(|_| Blocks(texts));

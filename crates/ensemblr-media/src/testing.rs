@@ -66,6 +66,10 @@ impl Server {
     ///
     /// When no loopback port can be bound.
     #[must_use]
+    #[expect(
+        clippy::expect_used,
+        reason = "a test's server that can't start fails the test"
+    )]
     pub fn start(routes: Vec<Route>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
         let base = format!("http://{}", listener.local_addr().expect("its address"));
@@ -85,6 +89,7 @@ impl Server {
     ///
     /// When `path` doesn't make an address.
     #[must_use]
+    #[expect(clippy::expect_used, reason = "a test's bad path fails the test")]
     pub fn url(&self, path: &str) -> Url {
         Url::parse(&format!("{}{path}", self.base)).expect("an address")
     }

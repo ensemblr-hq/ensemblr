@@ -16,9 +16,7 @@ mod remote;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
 
 use concierge_core::{AccessLevel, TaskId};
 use concierge_protocol::{
@@ -35,44 +33,8 @@ const LOAD_FROM_WEB_KEY: &str = "media_load_from_web";
 /// *Load images from the web* when nothing is stored.
 const DEFAULT_LOAD_FROM_WEB: bool = true;
 
-/// The fetches running now, by Task and address, so a second request for
-/// one gets [`Media::Pending`] rather than a second fetch.
-#[derive(Debug, Default)]
-pub(crate) struct Fetches {
-    running: Mutex<HashSet<(TaskId, String)>>,
-}
-
-impl Fetches {
-    /// Marks `url` of `task` as being fetched, or `None` when it already is.
-    /// The mark goes when the [`Fetching`] drops.
-    fn start(&self, task: TaskId, url: &str) -> Option<Fetching<'_>> {
-        let key = (task, url.to_owned());
-        let started = self
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.clone());
-        // The lock is released by now: dropping a `Fetching` takes it.
-        started.then(|| Fetching { fetches: self, key })
-    }
-}
-
-/// One fetch of [`Fetches`], unmarked when it drops.
-#[derive(Debug)]
-struct Fetching<'a> {
-    fetches: &'a Fetches,
-    key: (TaskId, String),
-}
-
-impl Drop for Fetching<'_> {
-    fn drop(&mut self) {
-        self.fetches
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.key);
-    }
-}
+/// The fetches running now, by Task and address.
+pub(crate) type Fetches = ensemblr_media::running::Fetches<TaskId>;
 
 /// Answers a [`MediaRequest`].
 ///

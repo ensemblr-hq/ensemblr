@@ -106,9 +106,9 @@ fn picture_file() -> PathBuf {
         let path = std::env::temp_dir().join("ensemblr-ui-snapshots-login.png");
         let (width, height) = (1200, 640);
         let picture = RgbaImage::from_fn(width, height, |x, y| {
-            let left = x < width / 2;
+            let before = x < width / 2;
             let lift = u8::try_from(y * 40 / height).unwrap_or(0);
-            let (r, g, b) = if left {
+            let (r, g, b) = if before {
                 (214, 206, 196)
             } else {
                 (188, 204, 226)

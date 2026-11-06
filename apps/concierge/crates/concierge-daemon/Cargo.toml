@@ -50,8 +50,6 @@ percent-encoding.workspace = true
 rustix = { workspace = true, features = ["fs", "stdio", "system"] }
 serde.workspace = true
 serde_json.workspace = true
-# Names a cached picture by its address (ADR 0132).
-sha2.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = [

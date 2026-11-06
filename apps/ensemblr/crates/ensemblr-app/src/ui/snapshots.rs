@@ -172,27 +172,27 @@ pub(crate) fn run() {
             }
         }
     }
-    if wanted(settings_scrolled::NAME) {
-        for (file, hash) in settings_scrolled::render(&dir) {
-            taken += 1;
-            if before.get(&file) != Some(&hash) {
-                changed += 1;
-            }
-        }
-    }
-    if wanted(chat::code::NAME) {
-        for (file, hash) in chat::code::render(&dir) {
-            taken += 1;
-            if before.get(&file) != Some(&hash) {
-                changed += 1;
-            }
-        }
+    // The scenes that act on the window after it opens render themselves.
+    let acted: [(&str, RenderSelf); 2] = [
+        (settings_scrolled::NAME, settings_scrolled::render),
+        (chat::code::NAME, chat::code::render),
+    ];
+    for (_, render) in acted.into_iter().filter(|(name, _)| wanted(name)) {
+        let files = render(&dir);
+        taken += files.len();
+        changed += files
+            .iter()
+            .filter(|(file, hash)| before.get(file) != Some(hash))
+            .count();
     }
     println!(
         "{taken} snapshots in {}; {changed} changed since the last run",
         dir.display()
     );
 }
+
+/// A scene that renders itself into a directory: each file's name and hash.
+type RenderSelf = fn(&Path) -> Vec<(String, String)>;
 
 /// Whether a shot belongs to `pack`: everything when it is empty, else the
 /// design council's core or full pack.

@@ -20,9 +20,8 @@
 //! Ensemblr Session isn't sandboxed from the network, so a fetch carries
 //! nothing past a boundary it could not already cross.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use ensemblr_core::SessionId;
 use ensemblr_media::fetch::Fetcher;
@@ -38,43 +37,8 @@ use crate::workspaces;
 /// Session.
 const FETCHER: Fetcher = Fetcher::new("Ensemblr");
 
-/// The fetches running now, by Session and address, so a second request
-/// for one gets [`Media::Pending`] rather than a second fetch.
-#[derive(Debug, Default)]
-pub(crate) struct Fetches {
-    running: Mutex<HashSet<(SessionId, String)>>,
-}
-
-impl Fetches {
-    /// Marks `url` of `session` as being fetched, or `None` when it already
-    /// is. The mark goes when the [`Fetching`] drops.
-    fn start(&self, session: SessionId, url: &str) -> Option<Fetching<'_>> {
-        let key = (session, url.to_owned());
-        let started = self
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.clone());
-        started.then(|| Fetching { fetches: self, key })
-    }
-}
-
-/// One fetch of [`Fetches`], unmarked when it drops.
-#[derive(Debug)]
-struct Fetching<'a> {
-    fetches: &'a Fetches,
-    key: (SessionId, String),
-}
-
-impl Drop for Fetching<'_> {
-    fn drop(&mut self) {
-        self.fetches
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.key);
-    }
-}
+/// The fetches running now, by Session and address.
+pub(crate) type Fetches = ensemblr_media::running::Fetches<SessionId>;
 
 /// Who asked for a fetch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
