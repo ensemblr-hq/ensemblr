@@ -131,6 +131,11 @@ pub(crate) const fn conflict(kind: ConflictKind, split: bool) -> &'static str {
 /// Its one action.
 pub(crate) const ASK_AGENT: &str = "Ask the agent to resolve";
 
+/// A dialog that couldn't load: closes it.
+pub(crate) const CLOSE: &str = "Close";
+/// A dialog that couldn't load: asks again.
+pub(crate) const TRY_AGAIN: &str = "Try again";
+
 #[cfg(test)]
 mod tests {
     use ensemblr_client::ConflictKind;

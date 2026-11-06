@@ -101,8 +101,11 @@ pub(super) fn tab(
             crate::ui::agent::modes::tab_tint(facts.modes, cx),
             gpui::Styled::bg,
         )
+        // The tab in front keeps a neutral fill beside its underline; a
+        // press is a small step past hover, never stronger than the front.
+        .when(active, |tab| tab.bg(cx.theme().secondary))
         .hover(|style| style.bg(cx.theme().list_hover))
-        .active(|style| style.bg(cx.theme().list_active))
+        .active(|style| style.bg(cx.theme().secondary_hover))
         .child(
             crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
                 .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
@@ -213,8 +216,11 @@ pub(super) fn preview_tab(
         .gap_2()
         .rounded_t_md()
         .cursor_pointer()
+        // The tab in front keeps a neutral fill beside its underline; a
+        // press is a small step past hover, never stronger than the front.
+        .when(active, |tab| tab.bg(cx.theme().secondary))
         .hover(|style| style.bg(cx.theme().list_hover))
-        .active(|style| style.bg(cx.theme().list_active))
+        .active(|style| style.bg(cx.theme().secondary_hover))
         .child(
             div()
                 .flex_1()

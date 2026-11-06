@@ -74,18 +74,28 @@ pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut A
 impl MergeDialog {
     /// The dialog for `review`'s pull request, its summary on its way.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
-        let asked = review.update(cx, |review, cx| review.preview_merge(cx));
+        let mut dialog = Self {
+            review,
+            step: MergeStep::Preparing,
+            method: MergeMethod::default(),
+            ticked: false,
+        };
+        dialog.ask(cx);
+        dialog
+    }
+
+    /// Asks for the summary, again after a failure.
+    fn ask(&mut self, cx: &mut Context<'_, Self>) {
+        self.step = MergeStep::Preparing;
+        let asked = self
+            .review
+            .update(cx, |review, cx| review.preview_merge(cx));
         cx.spawn(async move |this, cx| {
             let answer = asked.await;
             let _gone = this.update(cx, |dialog, cx| dialog.receive(answer, cx));
         })
         .detach();
-        Self {
-            review,
-            step: MergeStep::Preparing,
-            method: MergeMethod::default(),
-            ticked: false,
-        }
+        cx.notify();
     }
 
     /// The dialog showing `preview`: snapshots' and tests' way in.
@@ -373,7 +383,11 @@ impl Render for MergeDialog {
                 return parts::quiet(words::PREPARING, cx).px_0().into_any_element();
             }
             MergeStep::Failed(why) => {
-                return parts::quiet(why.clone(), cx).px_0().into_any_element();
+                return unavailable(
+                    why.clone(),
+                    cx.listener(|dialog, _, _, cx| dialog.ask(cx)),
+                    cx,
+                );
             }
             MergeStep::Summary(preview) => (preview.clone(), false),
             MergeStep::Merging(preview) => (preview.clone(), true),
@@ -398,6 +412,51 @@ impl Render for MergeDialog {
             .child(self.footer(&preview, merging, cx))
             .into_any_element()
     }
+}
+
+/// A dialog that couldn't get what it shows: why, with the failed mark, and
+/// Close beside Try again, which asks again (and, once it answers, asks
+/// the user's question afresh).
+fn unavailable(
+    why: SharedString,
+    again: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .gap_3()
+        .child(
+            h_flex()
+                .gap_2()
+                .items_start()
+                .text_size(px(13.))
+                .child(div().pt(px(3.)).child(crate::ui::status_mark::status_mark(
+                    ensemblr_core::activity::Mark::Failed {
+                        failure: ensemblr_core::timeline::TurnFailure::Other,
+                    },
+                    cx,
+                )))
+                .child(div().flex_1().min_w_0().child(why)),
+        )
+        .child(
+            h_flex()
+                .gap_2()
+                .justify_end()
+                .child(
+                    Button::new("dialog-close")
+                        .dense()
+                        .outline()
+                        .label(surface::CLOSE)
+                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                )
+                .child(
+                    Button::new("dialog-try-again")
+                        .dense()
+                        .primary()
+                        .label(surface::TRY_AGAIN)
+                        .on_click(again),
+                ),
+        )
+        .into_any_element()
 }
 
 /// The discard dialog's content: the counts, then the confirm.
@@ -526,7 +585,17 @@ impl Render for DiscardDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let preview = match &self.preview {
             None => return parts::quiet(surface::LOADING, cx).px_0().into_any_element(),
-            Some(Err(why)) => return parts::quiet(why.clone(), cx).px_0().into_any_element(),
+            Some(Err(why)) => {
+                return unavailable(
+                    why.clone(),
+                    cx.listener(|dialog, _, _, cx| {
+                        dialog.preview = None;
+                        dialog.ask(cx);
+                        cx.notify();
+                    }),
+                    cx,
+                );
+            }
             Some(Ok(preview)) => preview.clone(),
         };
         let nothing = preview.tracked + preview.untracked == 0;
