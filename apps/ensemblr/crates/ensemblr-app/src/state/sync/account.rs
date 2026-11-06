@@ -184,12 +184,11 @@ impl AccountSheet {
         match self.step {
             Step::Start if !signed_in => self.send_code(cx),
             Step::Code { .. } => self.sign_in(cx),
-            // The key shows once: only a click on "I've kept it" leaves it,
-            // never a stray Enter.
-            Step::Key { .. } => {}
             // Enter signs out only when nothing is lost by it.
             Step::SignOut { anyway } if !anyway && !self.last_machine(cx) => self.sign_out(cx),
-            Step::Start | Step::SignOut { .. } => {}
+            // The key shows once: only a click on "I've kept it" leaves it,
+            // never a stray Enter.
+            Step::Start | Step::SignOut { .. } | Step::Key { .. } => {}
         }
     }
 

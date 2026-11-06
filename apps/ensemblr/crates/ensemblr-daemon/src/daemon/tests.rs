@@ -42,14 +42,14 @@ fn config(top: &tempfile::TempDir) -> Config {
 /// written yet: the store stays locked for `hold`, from before the first.
 async fn daemon_with_entries_waiting(top: &tempfile::TempDir, hold: Duration) -> Daemon {
     let daemon = Daemon::start(config(top)).await.unwrap();
-    let (locked, held) = mpsc::channel();
+    let (locked, taken) = mpsc::channel();
     let shared = Arc::clone(&daemon.shared);
     thread::spawn(move || {
         let _store = shared.state.store();
         locked.send(()).unwrap();
         thread::sleep(hold);
     });
-    held.recv().unwrap();
+    taken.recv().unwrap();
     for seq in 1..=ENTRIES {
         crate::sessions::queue_timeline(&daemon.shared, row(seq)).await;
     }
@@ -57,7 +57,7 @@ async fn daemon_with_entries_waiting(top: &tempfile::TempDir, hold: Duration) ->
 }
 
 fn stored(shared: &Shared) -> u64 {
-    shared
+    let count: i64 = shared
         .state
         .store()
         .read(|sql| {
@@ -67,7 +67,8 @@ fn stored(shared: &Shared) -> u64 {
                 |row| row.get(0),
             )?)
         })
-        .unwrap()
+        .unwrap();
+    u64::try_from(count).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -15,7 +15,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use ensemblr_client::{
     Client, ClientError, Notice, WorkspaceSummary, WorkspacesEvent, connect_or_start,

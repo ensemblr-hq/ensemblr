@@ -185,7 +185,10 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
         from,
         name: face.name.clone(),
     };
-    let rest = card_fill(matches!(face.mark, Mark::NeedsYou { .. }), cx);
+    let rest = card_fill(
+        matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. })),
+        cx,
+    );
     let bounds = view.cursor_bounds.clone();
     let board = cx.entity().downgrade();
     let focus = view.focus.clone();

@@ -217,6 +217,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-bridge/         the Concierge Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
   ensemblr-secrets/        where an app keeps its users' secrets: the OS keyring, a weaker file store, memory for tests (ADR 0125)
   ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
+  ensemblr-media/          the pictures answers show, as a daemon reaches them: local reach, public-only fetch, the cache (ADR 0132)
   ensemblr-sync/           daemon <-> Sync server wire types, and a daemon's client (ADR 0065, 0070)
   ensemblr-server/         the Sync server both apps share: Accounts, Machines, the log, blobs, turn leases, its CLI `concierge-server` (ADR 0065, 0070, 0073-0078)
 apps/ensemblr/

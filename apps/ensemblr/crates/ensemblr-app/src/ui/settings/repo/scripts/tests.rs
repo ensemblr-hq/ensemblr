@@ -54,14 +54,14 @@ fn daemon() -> FakeDaemon {
 
 /// An app on `fake`, on Settings › Scripts for `project`, with the pane in
 /// a window.
-fn on_scripts(
+fn on_scripts<'a>(
     fake: &FakeDaemon,
     project: u128,
-    cx: &mut TestAppContext,
+    cx: &'a mut TestAppContext,
 ) -> (
     Entity<AppState>,
     Entity<ScriptsPane>,
-    &mut VisualTestContext,
+    &'a mut VisualTestContext,
     tokio::runtime::Runtime,
 ) {
     FakeDaemon::allow(cx);
@@ -97,7 +97,7 @@ fn the_empty_state_writes_to_the_workspace_it_makes_and_stays(cx: &mut TestAppCo
     let (app, pane, cx, _runtime) = on_scripts(&fake, 1, cx);
     let shown = app.read_with(cx, |app, _| app.view());
 
-    pane.update_in(cx, |pane, window, cx| pane.create_workspace(window, cx));
+    pane.update_in(cx, ScriptsPane::create_workspace);
     let target =
         |cx: &mut VisualTestContext| pane.read_with(cx, |pane, cx| pane.state.read(cx).workspace());
     let started = std::time::Instant::now();
@@ -123,7 +123,7 @@ fn a_refused_create_is_said_under_the_button(cx: &mut TestAppContext) {
     let fake = daemon();
     let (app, pane, cx, _runtime) = on_scripts(&fake, REFUSED, cx);
 
-    pane.update_in(cx, |pane, window, cx| pane.create_workspace(window, cx));
+    pane.update_in(cx, ScriptsPane::create_workspace);
     let started = std::time::Instant::now();
     while pane.read_with(cx, |pane, _| pane.create_failed.is_none()) {
         assert!(started.elapsed().as_secs() < 10, "the refusal never came");
@@ -132,7 +132,7 @@ fn a_refused_create_is_said_under_the_button(cx: &mut TestAppContext) {
     }
 
     pane.read_with(cx, |pane, cx| {
-        assert_eq!(pane.state.read(cx).workspace(), None)
+        assert_eq!(pane.state.read(cx).workspace(), None);
     });
     // The button is live again once the Project takes another.
     let started = std::time::Instant::now();
@@ -149,7 +149,7 @@ fn the_sidebars_new_workspace_still_opens_it(cx: &mut TestAppContext) {
     let (app, _pane, cx, _runtime) = on_scripts(&fake, 2, cx);
 
     app.update(cx, |app, cx| {
-        app.create_workspace(project_id(2), None, cx).detach()
+        app.create_workspace(project_id(2), None, cx).detach();
     });
     let started = std::time::Instant::now();
     while app.read_with(cx, |app, _| app.target()).is_none() {

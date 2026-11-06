@@ -126,7 +126,7 @@ fn quiet(report: &SetupReport) -> bool {
 
 /// A `codex` that reads its version and is signed in when `signed_in`.
 fn fake_codex(bin: &Path, signed_in: bool) -> PathBuf {
-    let login = if signed_in { 0 } else { 1 };
+    let login = i32::from(!signed_in);
     program(
         bin,
         "codex",

@@ -94,6 +94,31 @@ pub(crate) async fn handle(
     Ok(Response::Media { media })
 }
 
+/// The folder `session`'s pictures are cached in.
+fn cache_of(shared: &Shared, session: SessionId) -> PathBuf {
+    shared
+        .config
+        .places
+        .data_dir
+        .join("cache")
+        .join("media")
+        .join(session.to_string())
+}
+
+/// Removes the cached pictures of `sessions`, as their Workspace goes for
+/// good, as Concierge removes a deleted Task's.
+pub(crate) fn forget(shared: &Shared, sessions: impl IntoIterator<Item = SessionId>) {
+    for session in sessions {
+        match std::fs::remove_dir_all(cache_of(shared, session)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!(%error, %session, "couldn't remove a Session's cached pictures");
+            }
+        }
+    }
+}
+
 /// What `session`'s answers reach.
 fn reach(shared: &Shared, session: SessionId) -> Result<Reach<'_>, Failure> {
     let workspace = shared
@@ -107,13 +132,7 @@ fn reach(shared: &Shared, session: SessionId) -> Result<Reach<'_>, Failure> {
     Ok(Reach {
         session,
         worktree: workspaces::live_worktree(shared, workspace)?,
-        cache: shared
-            .config
-            .places
-            .data_dir
-            .join("cache")
-            .join("media")
-            .join(session.to_string()),
+        cache: cache_of(shared, session),
         fetcher: FETCHER,
         fetches: &shared.media,
     })

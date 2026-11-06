@@ -258,7 +258,8 @@ fn register(
 }
 
 /// `RemoveProject`: refused while it has live Workspaces; its archived
-/// ones are forgotten with it. No file is deleted.
+/// ones are forgotten with it, and their Sessions' cached pictures go. No
+/// file of the Project's is deleted.
 pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
     let archived: Vec<_> = {
         let records = shared.state.records();
@@ -279,9 +280,15 @@ pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Fa
                 count: u32::try_from(live).unwrap_or(u32::MAX),
             });
         }
-        ours.iter().map(|entry| entry.workspace.id).collect()
+        ours.iter()
+            .map(|entry| {
+                let sessions: Vec<_> = entry.workspace.sessions.keys().copied().collect();
+                (entry.workspace.id, sessions)
+            })
+            .collect()
     };
-    for workspace in archived {
+    for (workspace, sessions) in archived {
+        crate::media::forget(shared, sessions);
         workspaces::record(
             shared,
             workspace,

@@ -442,5 +442,6 @@ pub(crate) async fn delete(
         workspaces::drop_rows(workspace),
     )?;
     shared.live.hub.remove_workspace(workspace);
+    crate::media::forget(shared, entry.workspace.sessions.keys().copied());
     Ok(Response::Done)
 }

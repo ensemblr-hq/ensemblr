@@ -29,8 +29,10 @@ const CLOSE_GRACE: Duration = Duration::from_secs(10);
 /// How long it then waits for the store to take the timeline entries still
 /// waiting. Only a store that takes nothing for this long, a disk that
 /// stopped answering, loses them, and the daemon says how many; a normal
-/// stop never comes near it.
-const STORE_GRACE: Duration = Duration::from_secs(30);
+/// stop never comes near it. With [`CLOSE_GRACE`] it stays under the 30 s
+/// the launchd agent and the systemd unit give a stop before they kill, so
+/// the daemon is still there to say what it lost.
+const STORE_GRACE: Duration = Duration::from_secs(15);
 
 /// Resolves every existing ancestor, then puts a not-yet-created suffix
 /// back. This catches a symlinked parent before the daemon creates files

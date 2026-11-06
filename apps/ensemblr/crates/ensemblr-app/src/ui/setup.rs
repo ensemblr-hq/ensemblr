@@ -41,12 +41,11 @@ fn mark(state: &CheckState, cx: &App) -> AnyElement {
     let mark = match state {
         CheckState::Passed => Mark::Finished,
         // A warning works: the idle ring, as the footer's rollup shows it.
-        CheckState::Warning(_) => Mark::Idle,
+        CheckState::Warning(_) | CheckState::Pending => Mark::Idle,
         CheckState::Failed(_) => Mark::Failed {
             failure: TurnFailure::Other,
         },
         CheckState::Running => Mark::Working,
-        CheckState::Pending => Mark::Idle,
     };
     status_mark(mark, cx).into_any_element()
 }
