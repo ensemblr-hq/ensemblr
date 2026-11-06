@@ -274,8 +274,11 @@ pub(crate) const NO_WORKSPACE: &str = "Scripts are saved in a workspace's `.ense
      and reach the project when that branch merges. Ensemblr never writes the project's own \
      checkout.";
 
-/// Make one.
-pub(crate) const NEW_WORKSPACE: &str = "New workspace";
+/// Make one, and stay here to write to it.
+pub(crate) const NEW_WORKSPACE: &str = "Create a workspace for scripts";
+
+/// The same button while the Workspace is being made.
+pub(crate) const CREATING_WORKSPACE: &str = "Creating…";
 
 /// The lifecycle section.
 pub(crate) const LIFECYCLE: &str = "Lifecycle";
