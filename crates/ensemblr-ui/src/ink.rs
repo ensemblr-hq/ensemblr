@@ -11,7 +11,9 @@ use crate::theme::{self, Contrast};
 
 /// How far [`meta`] moves the muted ink toward the page, light and dark:
 /// one visible step quieter, still 4.5:1 on every surface text sits on.
-const TOWARD_PAGE: [f32; 2] = [0.12, 0.2];
+const fn toward_page(dark: bool) -> f32 {
+    if dark { 0.2 } else { 0.12 }
+}
 
 /// The ink for metadata. Under Increased contrast it is the muted ink.
 #[must_use]
@@ -23,7 +25,7 @@ pub fn meta(cx: &App) -> Hsla {
     toward(
         theme.muted_foreground,
         theme.background,
-        TOWARD_PAGE[usize::from(theme.is_dark())],
+        toward_page(theme.is_dark()),
     )
 }
 
@@ -44,7 +46,7 @@ fn toward(from: Hsla, to: Hsla, share: f32) -> Hsla {
 mod tests {
     use serde_json::{Map, Value};
 
-    use super::TOWARD_PAGE;
+    use super::toward_page;
     use crate::theme::{Contrast, Look, Palette, painted};
 
     /// `#rrggbb[aa]` painted over `base`, as `[r, g, b]`.
@@ -111,7 +113,7 @@ mod tests {
         for (name, dark, colors) in themes() {
             let page = over(colors["background"].as_str().unwrap(), [255.; 3]);
             let muted = over(colors["muted.foreground"].as_str().unwrap(), page);
-            let share = f64::from(TOWARD_PAGE[usize::from(dark)]);
+            let share = f64::from(toward_page(dark));
             let meta = [0, 1, 2].map(|at| muted[at] + (page[at] - muted[at]) * share);
             for (surface, under) in surfaces(&colors) {
                 let ratio = contrast(meta, under);
@@ -125,7 +127,7 @@ mod tests {
         for (name, dark, colors) in themes() {
             let page = over(colors["background"].as_str().unwrap(), [255.; 3]);
             let muted = over(colors["muted.foreground"].as_str().unwrap(), page);
-            let share = f64::from(TOWARD_PAGE[usize::from(dark)]);
+            let share = f64::from(toward_page(dark));
             let meta = [0, 1, 2].map(|at| muted[at] + (page[at] - muted[at]) * share);
             let (secondary, quiet) = (contrast(muted, page), contrast(meta, page));
             assert!(
