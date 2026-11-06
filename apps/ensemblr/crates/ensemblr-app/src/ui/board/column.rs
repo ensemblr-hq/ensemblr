@@ -6,6 +6,7 @@
 //! in a 38 px dashed box.
 
 use ensemblr_core::BoardColumn;
+use ensemblr_ui::type_ramp::{SMALL, TypeRamp as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, DragMoveEvent, ElementId, FontWeight, InteractiveElement as _,
@@ -263,19 +264,24 @@ fn header(
         })
 }
 
-/// An empty well's one sentence in a dashed box.
+/// An empty well's words in a dashed box, wrapped inside it: the box grows
+/// with a longer sentence rather than letting it run past the well.
 fn empty(says: &'static str, cx: &Context<'_, BoardView>) -> impl IntoElement {
     div().px(px(INSET)).child(
         div()
-            .h(px(EMPTY_HEIGHT))
+            .min_h(px(EMPTY_HEIGHT))
+            .px_3()
+            .py_2()
             .flex()
             .items_center()
             .justify_center()
+            .text_center()
+            .whitespace_normal()
             .rounded_lg()
             .border_1()
             .border_dashed()
             .border_color(cx.theme().input)
-            .text_size(px(12.))
+            .text_step(SMALL)
             .text_color(cx.theme().muted_foreground)
             .child(says),
     )

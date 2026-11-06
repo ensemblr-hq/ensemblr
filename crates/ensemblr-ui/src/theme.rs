@@ -271,6 +271,14 @@ pub fn accent_text(cx: &App) -> Hsla {
     }
 }
 
+/// The edge a control needs to be seen as one, at 3:1 on every surface
+/// (WCAG 1.4.11): an unpicked radio's ring. Increased contrast already
+/// draws every edge this way.
+#[must_use]
+pub fn control_edge(cx: &App) -> Hsla {
+    contrast::edge_color(cx.theme().is_dark())
+}
+
 /// The contrast [`apply`] last set; [`Contrast::Normal`] before.
 #[must_use]
 pub fn contrast(cx: &App) -> Contrast {

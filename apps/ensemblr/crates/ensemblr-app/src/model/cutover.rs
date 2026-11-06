@@ -87,6 +87,20 @@ impl CutoverModel {
         self.reviewed_fingerprint().is_some()
     }
 
+    /// Why a non-empty reviewed plan can't run here: not a Release, or not
+    /// connected; `None` when it can, or when there is nothing to run.
+    pub(crate) fn held_back(&self, product: Product, connected: bool) -> Option<HeldBack> {
+        if !self.actionable() || self.empty() {
+            None
+        } else if product.channel != Channel::Release {
+            Some(HeldBack::NotRelease)
+        } else if !connected {
+            Some(HeldBack::NotConnected)
+        } else {
+            None
+        }
+    }
+
     /// Only a connected Release can apply a non-empty reviewed plan.
     pub(crate) fn can_apply(&self, product: Product, connected: bool) -> bool {
         product.channel == Channel::Release && connected && self.actionable() && !self.empty()
@@ -444,4 +458,13 @@ mod tests {
         assert!(!model.can_apply(release, false));
         assert!(!model.can_apply(Product::development(), true));
     }
+}
+
+/// Why a reviewed plan waits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeldBack {
+    /// This build isn't a Release.
+    NotRelease,
+    /// The daemon isn't connected.
+    NotConnected,
 }

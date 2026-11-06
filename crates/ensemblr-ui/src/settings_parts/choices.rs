@@ -82,6 +82,21 @@ pub struct Radios<'a> {
 }
 
 /// `choices` as radios in a group's box, a hairline between each two.
+/// An unpicked radio's ring at the control edge's 3:1 (WCAG 1.4.11), drawn
+/// over gpui-component's, which takes the text fields' faint border. It
+/// sits where that indicator does: 1 rem, an eighth of it down.
+fn edge(cx: &App) -> impl IntoElement {
+    let size = gpui::rems(1.);
+    div()
+        .absolute()
+        .top(size * 0.125)
+        .left_0()
+        .size(size)
+        .rounded_full()
+        .border_1()
+        .border_color(crate::theme::control_edge(cx))
+}
+
 /// `choose` runs with the index the user picks: a click, or Space or Enter
 /// on the focused radio.
 pub fn radios(
@@ -131,10 +146,17 @@ pub fn radios(
                     clicked.set(Some(index));
                     choose(index, window, cx);
                 });
+            let checked = chosen == Some(index);
+            let enabled = enabled.get(index).copied().unwrap_or(false);
             div()
                 .px(px(crate::space::CARD))
                 .py_3()
-                .child(radio)
+                .child(
+                    div()
+                        .relative()
+                        .child(radio)
+                        .when(!checked && enabled, |cell| cell.child(edge(cx))),
+                )
                 .into_any_element()
         })
         .collect();

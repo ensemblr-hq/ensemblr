@@ -18,7 +18,7 @@ use gpui_component::{
 };
 
 use crate::model::Connection;
-use crate::model::cutover::{CutoverCounts, CutoverModel, CutoverStage};
+use crate::model::cutover::{CutoverCounts, CutoverModel, CutoverStage, HeldBack};
 use crate::state::app::AppState;
 use crate::strings::cutover as words;
 
@@ -327,6 +327,10 @@ impl CutoverView {
             Product::built(),
             self.app.read(cx).connection() == Connection::Ready,
         );
+        let held = model.held_back(
+            Product::built(),
+            self.app.read(cx).connection() == Connection::Ready,
+        );
         let busy = matches!(
             model.stage(),
             CutoverStage::Scanning | CutoverStage::Applying
@@ -357,6 +361,17 @@ impl CutoverView {
                 h_flex()
                     .debug_selector(|| "cutover-actions".to_owned())
                     .gap_2()
+                    .when_some(held, |row, held| {
+                        row.child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(match held {
+                                    HeldBack::NotRelease => words::ONLY_RELEASE,
+                                    HeldBack::NotConnected => words::NOT_CONNECTED,
+                                }),
+                        )
+                    })
                     .when(retryable, |row| {
                         row.child(
                             Button::new("cutover-retry")

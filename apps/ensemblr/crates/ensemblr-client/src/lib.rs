@@ -90,7 +90,7 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{
     ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate, FocusPanel, FocusTarget,
-    OpenView, PendingConfirmation,
+    OpenView, PendingConfirmation, SettingChange,
 };
 pub use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,

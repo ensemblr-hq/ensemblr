@@ -5,6 +5,7 @@
 
 use ensemblr_client::{ConfirmationKind, ControlFailure};
 use ensemblr_core::HarnessId;
+use ensemblr_core::config::spec::SettingId;
 
 use crate::strings::sidebar::harness;
 
@@ -79,7 +80,8 @@ pub(crate) fn detail(kind: &ConfirmationKind) -> Option<String> {
         ConfirmationKind::ControlWrite { op } if !known(op) => Some(op.clone()),
         ConfirmationKind::ControlWrite { .. } | ConfirmationKind::Frontier { .. } => None,
         ConfirmationKind::Peer { title } => title.clone(),
-        ConfirmationKind::AppSettings { sections } => Some(
+        ConfirmationKind::AppSettings { changes, .. } if !changes.is_empty() => None,
+        ConfirmationKind::AppSettings { sections, .. } => Some(
             sections
                 .iter()
                 .map(|section| section_name(section))
@@ -92,6 +94,56 @@ pub(crate) fn detail(kind: &ConfirmationKind) -> Option<String> {
 /// The line that says which tab asked, when it isn't the one in front.
 pub(crate) fn from_tab(tab: &str) -> String {
     format!("From the tab “{tab}”")
+}
+
+/// Each setting a settings change sets, as Settings names it, and the value
+/// it would take: one row each on the card.
+pub(crate) fn setting_changes(kind: &ConfirmationKind) -> Vec<(String, String)> {
+    let ConfirmationKind::AppSettings { changes, .. } = kind else {
+        return Vec::new();
+    };
+    changes
+        .iter()
+        .map(|change| {
+            let id = SettingId::from_key(&change.key);
+            let label = id.map_or_else(
+                || change.key.clone(),
+                |id| crate::strings::settings_rows::label(id).to_owned(),
+            );
+            (label, setting_value(id, change.value.as_ref()))
+        })
+        .collect()
+}
+
+/// A setting's new value in words: a choice by its name, a switch On or
+/// Off, `None` its default.
+fn setting_value(id: Option<SettingId>, value: Option<&serde_json::Value>) -> String {
+    match value {
+        None => "Default".to_owned(),
+        Some(serde_json::Value::Bool(on)) => if *on { "On" } else { "Off" }.to_owned(),
+        Some(serde_json::Value::String(text)) => {
+            let named = id.map_or("", |id| crate::strings::settings_rows::option(id, text));
+            if named.is_empty() {
+                text.clone()
+            } else {
+                named.to_owned()
+            }
+        }
+        Some(other) => other.to_string(),
+    }
+}
+
+/// The primary answer: what approving does, where the card can say.
+pub(crate) fn approve(kind: &ConfirmationKind) -> String {
+    match kind {
+        ConfirmationKind::AppSettings { changes, .. } if changes.len() == 1 => {
+            "Change setting".to_owned()
+        }
+        ConfirmationKind::AppSettings { changes, .. } if changes.len() > 1 => {
+            format!("Change {} settings", changes.len())
+        }
+        _ => APPROVE.to_owned(),
+    }
 }
 
 /// The card's answers.
@@ -193,7 +245,31 @@ mod tests {
         assert_eq!(detail(&unknown).as_deref(), Some("somethingNew"));
         let settings = ConfirmationKind::AppSettings {
             sections: vec!["models".to_owned(), "git".to_owned()],
+            changes: Vec::new(),
         };
         assert_eq!(detail(&settings).as_deref(), Some("Models, Git"));
+    }
+
+    #[test]
+    fn a_settings_change_names_each_setting_and_its_new_value() {
+        use ensemblr_client::SettingChange;
+        let kind = ConfirmationKind::AppSettings {
+            sections: vec!["git".to_owned()],
+            changes: vec![
+                SettingChange {
+                    key: "app.git.deleteLocalBranchOnArchive".to_owned(),
+                    value: Some(serde_json::Value::Bool(false)),
+                },
+                SettingChange {
+                    key: "app.made.up".to_owned(),
+                    value: None,
+                },
+            ],
+        };
+        assert_eq!(detail(&kind), None);
+        let rows = super::setting_changes(&kind);
+        assert_eq!(rows[0].1, "Off");
+        assert_eq!(rows[1], ("app.made.up".to_owned(), "Default".to_owned()));
+        assert_eq!(super::approve(&kind), "Change 2 settings");
     }
 }

@@ -127,6 +127,7 @@ pub(crate) const FIX: &str = "Fix errors";
 pub(crate) const RESOLVE: &str = "Resolve conflicts";
 /// Ask GitHub now.
 pub(crate) const REFRESH: &str = "Refresh";
+pub(crate) const EDIT_PR: &str = "Edit title and description";
 /// The pull request on GitHub.
 pub(crate) const OPEN_ON_GITHUB: &str = "Open on GitHub";
 /// A check's page.

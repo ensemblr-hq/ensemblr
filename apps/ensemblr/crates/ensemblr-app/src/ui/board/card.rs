@@ -1,11 +1,12 @@
-//! A Board card, 80 px on an 88 px pitch (the design language, §3.4): the
-//! mark and the name, the agent's last line, then the Project and the
-//! change stats. A card that needs the user wears the one blue as its
-//! border; nothing else changes a card's frame. The keyboard's selection
-//! adds the 7% ink and the ring.
+//! A Board card, 104 px on a 112 px pitch: the mark and the name on up to
+//! two lines, the agent's last line, then the Project and the change stats.
+//! A card that needs the user wears the accent's soft edge and tint;
+//! nothing else changes a card's frame. The keyboard's selection adds the 7%
+//! ink and the full ring.
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::Mark;
+use ensemblr_ui::type_ramp::{BODY, SMALL, TypeRamp as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, BoxShadow, Context, ElementId, FontWeight,
@@ -20,6 +21,9 @@ use crate::model::board::{CARD_HEIGHT, PITCH};
 use crate::model::status::{self, Tone, Weight};
 use crate::state::board::DraggedCard;
 use crate::ui::status_mark::{color, status_mark};
+
+/// How strongly a card that needs the user takes the accent's tint.
+const NEEDS_TINT: f32 = 0.06;
 
 /// Where the name starts, past the mark.
 const NAME_INDENT: f32 = 12. + 8.;
@@ -51,7 +55,8 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
     })
 }
 
-/// A card's surface: three lines inside an 80 px frame.
+/// A card's surface: the name on up to two lines, then two one-line rows,
+/// inside a fixed frame so the list keeps one pitch.
 fn surface(face: Face, cx: &App) -> gpui::Div {
     let needs = matches!(face.mark, Mark::NeedsYou { .. });
     let weight = match status::weight(face.unread) {
@@ -61,27 +66,40 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
     v_flex()
         .h(px(CARD_HEIGHT))
         .justify_center()
-        .gap(px(3.))
+        .gap(px(4.))
         .px_3()
         .rounded_lg()
         .border_1()
+        // Needs you: the attention card's edge and a faint tint of the
+        // accent, apart from the keyboard's selection, which is the full ring.
         .border_color(if needs {
-            color(Tone::Needs, cx)
+            color(Tone::Needs, cx).opacity(ensemblr_ui::timeline::NEEDS_YOU_EDGE)
         } else {
             cx.theme().border
         })
-        .bg(cx.theme().background)
+        .bg(if needs {
+            cx.theme()
+                .background
+                .blend(color(Tone::Needs, cx).opacity(NEEDS_TINT))
+        } else {
+            cx.theme().background
+        })
         .text_color(cx.theme().foreground)
         .child(
-            h_flex().gap_2().child(status_mark(face.mark, cx)).child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_sm()
-                    .font_weight(weight)
-                    .child(face.name.clone()),
-            ),
+            h_flex()
+                .items_start()
+                .gap_2()
+                // The mark sits on the first line's centre.
+                .child(div().pt(px(4.)).child(status_mark(face.mark, cx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .line_clamp(2)
+                        .text_step(BODY)
+                        .font_weight(weight)
+                        .child(face.name.clone()),
+                ),
         )
         .child(face.second.pl(px(NAME_INDENT)))
         .child(
@@ -89,7 +107,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 .pl(px(NAME_INDENT))
                 .gap_2()
                 .justify_between()
-                .text_size(px(12.))
+                .text_step(SMALL)
                 .text_color(cx.theme().muted_foreground)
                 .child(div().min_w_0().truncate().child(face.project.clone()))
                 .children(face.stats),

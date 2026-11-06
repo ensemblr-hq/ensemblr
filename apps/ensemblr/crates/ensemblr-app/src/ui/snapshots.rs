@@ -160,6 +160,11 @@ pub(crate) fn run() {
                         chrome,
                     };
                     let hash = shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
+                        // Keycaps follow the chrome, as they follow the
+                        // platform in a real window.
+                        let mac = matches!(chrome, Chrome::Mac { .. });
+                        cx.set_global(crate::ui::shortcuts::KeyStyle { mac });
+                        crate::strings::commands::name_keys_for_mac(mac);
                         let view = (scene.build)(chrome, window, cx);
                         cx.new(|_| Shown(view))
                     });

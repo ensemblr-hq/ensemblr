@@ -64,9 +64,11 @@ pub(crate) fn owner_avatar(
         .flex()
         .items_center()
         .justify_center()
-        .text_size(size * 0.45)
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme.muted_foreground)
+        // Big enough to read as a letter at the sidebar's 14 px.
+        .text_size(size * 0.64)
+        .line_height(size)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.foreground.opacity(0.72))
         .child(initial(owner))
         .into_any_element()
 }

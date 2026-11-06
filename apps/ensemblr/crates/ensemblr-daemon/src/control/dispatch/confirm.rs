@@ -7,13 +7,14 @@
 
 use std::sync::{Arc, Weak};
 
+use ensemblr_control::args::workspace::UpdateAppSettings;
 use ensemblr_control::args::{conversation, workspace};
 use ensemblr_control::audience::OpFacts;
 use ensemblr_control::envelope::Code;
 use ensemblr_control::{ConfirmKind, Envelope, Moment, OpArgs, Origin, OriginKind};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::control::ConfirmationId;
-use ensemblr_protocol::{ConfirmationKind, PendingConfirmation};
+use ensemblr_protocol::{ConfirmationKind, PendingConfirmation, SettingChange};
 
 use crate::control::feed;
 use crate::shared::Shared;
@@ -138,25 +139,39 @@ fn wording(kind: ConfirmKind, args: &OpArgs) -> ConfirmationKind {
         ConfirmKind::Frontier => ConfirmationKind::Frontier {
             model: model(args).unwrap_or_default().to_owned(),
         },
-        ConfirmKind::AppSettings => ConfirmationKind::AppSettings {
-            sections: match args {
-                OpArgs::Workspace(workspace::Args::UpdateAppSettings(patch)) => [
-                    ("general", patch.general.is_some()),
-                    ("models", patch.models.is_some()),
-                    ("providers", patch.providers.is_some()),
-                    ("git", patch.git.is_some()),
-                    ("appearance", patch.appearance.is_some()),
-                    ("concierge", patch.concierge.is_some()),
-                    ("experimental", patch.experimental.is_some()),
-                ]
-                .into_iter()
-                .filter(|(_, set)| *set)
-                .map(|(section, _)| section.to_owned())
-                .collect(),
-                _ => Vec::new(),
+        ConfirmKind::AppSettings => match args {
+            OpArgs::Workspace(workspace::Args::UpdateAppSettings(patch)) => settings_wording(patch),
+            _ => ConfirmationKind::AppSettings {
+                sections: Vec::new(),
+                changes: Vec::new(),
             },
         },
     }
+}
+
+/// A settings patch as the app shows it: the sections it touches, and each
+/// setting with the value it would take.
+fn settings_wording(patch: &UpdateAppSettings) -> ConfirmationKind {
+    let patched = [
+        ("general", &patch.general),
+        ("models", &patch.models),
+        ("providers", &patch.providers),
+        ("git", &patch.git),
+        ("appearance", &patch.appearance),
+        ("concierge", &patch.concierge),
+        ("experimental", &patch.experimental),
+    ];
+    let mut sections = Vec::new();
+    let mut changes = Vec::new();
+    for (section, map) in patched {
+        let Some(map) = map else { continue };
+        sections.push(section.to_owned());
+        changes.extend(map.iter().map(|(leaf, value)| SettingChange {
+            key: format!("app.{section}.{leaf}"),
+            value: (!value.is_null()).then(|| value.clone()),
+        }));
+    }
+    ConfirmationKind::AppSettings { sections, changes }
 }
 
 /// The user said no.

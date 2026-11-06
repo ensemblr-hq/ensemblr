@@ -64,7 +64,7 @@ pub use chat_tab::{
 };
 pub use control::{
     ConfirmationKind, ControlFailure, ControlRequest, ControlResponse, ControlStatus,
-    ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
+    ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange,
 };
 pub use cutover::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,

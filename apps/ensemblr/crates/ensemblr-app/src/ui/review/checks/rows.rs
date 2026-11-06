@@ -3,8 +3,10 @@
 use ensemblr_client::{ChecksView, GitStatusView, ReviewView};
 use ensemblr_core::activity::Mark;
 use ensemblr_core::review::anchor::Placement;
+use ensemblr_core::review::pr::PrState;
 use ensemblr_core::review::pr::{CheckState, PrSnapshot};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -44,7 +46,7 @@ pub(super) fn row(
     let checks = state.shown().checks.clone();
     let view = state.shown().review.clone();
     match row {
-        ChecksRow::Pull => pull(&review, checks.as_deref(), cx),
+        ChecksRow::Pull => pull(tab, &review, checks.as_deref(), cx),
         ChecksRow::Editor => editor(inputs),
         ChecksRow::Heading(section) => heading(&review, *section, checks.as_deref(), &view, cx),
         ChecksRow::Check(index) => checks
@@ -85,7 +87,12 @@ fn button(
 }
 
 /// The pull request and its next action, or why there is none.
-fn pull(review: &Entity<ReviewState>, checks: Option<&ChecksView>, cx: &App) -> AnyElement {
+fn pull(
+    tab: &Entity<ChecksTab>,
+    review: &Entity<ReviewState>,
+    checks: Option<&ChecksView>,
+    cx: &App,
+) -> AnyElement {
     let Some(checks) = checks else {
         return parts::quiet(words::LOADING, cx).pt_3().into_any_element();
     };
@@ -133,7 +140,7 @@ fn pull(review: &Entity<ReviewState>, checks: Option<&ChecksView>, cx: &App) -> 
                         .child(words::NO_PR_NEXT),
                 )
         }
-        Some(pr) => pr_head(review, pr, checks, cx),
+        Some(pr) => pr_head(tab, review, pr, checks, cx),
     };
     v_flex()
         .px_3()
@@ -165,6 +172,7 @@ fn pull(review: &Entity<ReviewState>, checks: Option<&ChecksView>, cx: &App) -> 
 
 /// The pull request's title, its branches and its pill.
 fn pr_head(
+    tab: &Entity<ChecksTab>,
     review: &Entity<ReviewState>,
     pr: &PrSnapshot,
     checks: &ChecksView,
@@ -172,6 +180,8 @@ fn pr_head(
 ) -> gpui::Div {
     let url = pr.pr.url.clone();
     let refresh = review.clone();
+    let edit = tab.clone();
+    let editable = matches!(pr.state, PrState::Draft | PrState::Open);
     v_flex()
         .gap_1p5()
         .child(
@@ -187,10 +197,22 @@ fn pr_head(
                         .line_clamp(2)
                         .child(pr.title.clone()),
                 )
+                .when(editable, |row| {
+                    row.child(
+                        Button::new("pr-edit")
+                            .ghost()
+                            .dense()
+                            .icon(Icon::default().path("icons/pencil.svg"))
+                            .tooltip(words::EDIT_PR)
+                            .on_click(move |_, _, cx| {
+                                edit.update(cx, ChecksTab::toggle_editing);
+                            }),
+                    )
+                })
                 .child(
                     Button::new("pr-refresh")
                         .ghost()
-                        .xsmall()
+                        .dense()
                         .icon(IconName::RefreshCw)
                         .tooltip(words::REFRESH)
                         .on_click(move |_, window, cx| {

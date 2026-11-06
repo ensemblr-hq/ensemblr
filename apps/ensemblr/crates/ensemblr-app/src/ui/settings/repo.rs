@@ -140,7 +140,9 @@ fn source(view: &RepoSettingsView, branch: Option<&str>, cx: &App) -> AnyElement
             cx,
         )),
     };
+    // On the cards' text column, under the pane's title.
     v_flex()
+        .px(gpui::px(ensemblr_ui::space::CARD))
         .gap_2()
         .child(line)
         .children(file)

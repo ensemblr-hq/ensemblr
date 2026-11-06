@@ -23,6 +23,12 @@ const fn edge(dark: bool) -> &'static str {
     if dark { "#77736c" } else { "#8a867f" }
 }
 
+/// [`edge`] as a colour.
+pub(super) fn edge_color(dark: bool) -> gpui::Hsla {
+    let hex = u32::from_str_radix(edge(dark).trim_start_matches('#'), 16).unwrap_or_default();
+    gpui::rgb(hex).into()
+}
+
 /// The keys that draw a control's edge or its resting track.
 const EDGES: [&str; 3] = ["border", "input.border", "switch.background"];
 

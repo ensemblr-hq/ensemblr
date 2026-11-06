@@ -25,13 +25,13 @@ pub(crate) fn reading(branch: Option<&str>) -> String {
         |branch| format!("on `{branch}`"),
     );
     format!(
-        "From `.ensemblr/settings.toml` {file}, with your own values for this project and \
-         config.json's."
+        "Values come from `.ensemblr/settings.toml` {file}, your own settings for this project \
+         and config.json."
     )
 }
 
 /// The project has no `.ensemblr/settings.toml`.
-pub(crate) const NO_FILE: &str = "The project commits no `.ensemblr/settings.toml`, so these are your own values and config.json's.";
+pub(crate) const NO_FILE: &str = "The project commits no `.ensemblr/settings.toml`, so the values come from your own settings for this project and config.json.";
 
 /// The file doesn't parse, so its values are ignored and nothing writes to
 /// it.
@@ -210,9 +210,9 @@ pub(crate) fn falls_back_to(value: Option<&str>) -> String {
 /// on, off.
 pub(crate) fn follow(fallback: Option<bool>) -> (String, &'static str) {
     let label = match fallback {
-        Some(true) => "Follow the default: on".to_owned(),
-        Some(false) => "Follow the default: off".to_owned(),
-        None => "Follow the default".to_owned(),
+        Some(true) => "Default (on)".to_owned(),
+        Some(false) => "Default (off)".to_owned(),
+        None => "Default".to_owned(),
     };
     (
         label,

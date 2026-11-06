@@ -41,6 +41,9 @@ pub(crate) struct ChecksTab {
     laid: Option<u64>,
     list: ListState,
     fields: Option<Fields>,
+    /// The title and description editor is open over an existing pull
+    /// request, whose title the head already shows.
+    editing: bool,
     menu: Option<OpenMenu>,
     subscriptions: Vec<Subscription>,
 }
@@ -54,6 +57,7 @@ impl ChecksTab {
             laid: None,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             fields: None,
+            editing: false,
             menu: None,
             subscriptions,
         })
@@ -93,6 +97,19 @@ impl ChecksTab {
             || vec![ChecksRow::Pull],
             |view| checks::rows(view, &state.shown().review),
         );
+        // Over a pull request, the editor waits for Edit, unless the user
+        // has written in it already.
+        let draft = state.draft();
+        let touched = draft.title_touched || draft.body_touched;
+        let has_pr = state
+            .shown()
+            .checks
+            .as_ref()
+            .is_some_and(|view| view.pr.is_some());
+        let rows: Vec<ChecksRow> = rows
+            .into_iter()
+            .filter(|row| *row != ChecksRow::Editor || !has_pr || self.editing || touched)
+            .collect();
         if rows == self.rows {
             self.list.remeasure();
         } else {
@@ -100,6 +117,13 @@ impl ChecksTab {
         }
         self.rows = rows;
         self.laid = Some(revision);
+    }
+
+    /// Opens or closes the title and description editor over a pull request.
+    pub(crate) fn toggle_editing(&mut self, cx: &mut Context<'_, Self>) {
+        self.editing = !self.editing;
+        self.laid = None;
+        cx.notify();
     }
 
     /// The fields, made the first time the tab draws, and seeded from the

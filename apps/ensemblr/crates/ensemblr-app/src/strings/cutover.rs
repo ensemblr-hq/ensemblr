@@ -21,6 +21,9 @@ pub(crate) const FAILED: &str = "Ensemblr couldn't check the existing installati
 pub(crate) const APPLIED: &str = "Cutover complete";
 pub(crate) const REPEATED: &str = "Everything was already in place";
 pub(crate) const TRY_AGAIN: &str = "Check again";
+/// Why a ready plan can't run yet, beside its button.
+pub(crate) const ONLY_RELEASE: &str = "Only a Release build can run cutover.";
+pub(crate) const NOT_CONNECTED: &str = "Waiting for Ensemblr's daemon.";
 pub(crate) const ROLLBACK: &str = "Ensemblr 0.2's files are still where they were. To go back, quit this Ensemblr and reopen 0.2.";
 pub(crate) const SOURCE: &str = "Ensemblr 0.2";
 pub(crate) const DESTINATION: &str = "Release";

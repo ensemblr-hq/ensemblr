@@ -12,10 +12,8 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, StyleRefinement,
     Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::button::Button;
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::{MainWindow, region};
 use crate::command::settings::SettingsCommand;
@@ -213,8 +211,7 @@ fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl 
                     .child(
                         h_flex().pt_1().child(
                             Button::new("retry-connecting")
-                                .small()
-                                .text()
+                                .outline()
                                 .label(shell::RETRY)
                                 .disabled(!live)
                                 .on_click(|_, window, cx| {

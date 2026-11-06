@@ -22,7 +22,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 
 use crate::model::chat::TabKey;
 use crate::model::control::{Shown, shown};
@@ -153,6 +153,7 @@ fn draw(
                 step.text_sm().child(detail)
             }
         }))
+        .children(setting_rows(&confirmation.kind, cx))
         .children(failed.then(|| {
             div()
                 .text_sm()
@@ -177,6 +178,39 @@ fn draw(
         .into_any_element()
 }
 
+/// A settings change's rows on the sunken step: each setting's name, and
+/// the value it would take at the right.
+fn setting_rows(kind: &ConfirmationKind, cx: &App) -> Option<AnyElement> {
+    let rows = words::setting_changes(kind);
+    if rows.is_empty() {
+        return None;
+    }
+    let theme = cx.theme();
+    Some(
+        gpui_component::v_flex()
+            .px_2p5()
+            .py_1()
+            .rounded_lg()
+            .bg(theme.muted)
+            .children(rows.into_iter().map(|(label, value)| {
+                h_flex()
+                    .min_h(px(28.))
+                    .gap_3()
+                    .text_sm()
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w(px(280.))
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(value),
+                    )
+            }))
+            .into_any_element(),
+    )
+}
+
 /// Approve (the primary) or Decline (outlined).
 fn button(
     confirmations: &Entity<Confirmations>,
@@ -185,14 +219,13 @@ fn button(
     answering: bool,
 ) -> impl IntoElement {
     let (label, name) = if approve {
-        (words::APPROVE, "approve")
+        (words::approve(&confirmation.kind), "approve")
     } else {
-        (words::DECLINE, "decline")
+        (words::DECLINE.to_owned(), "decline")
     };
     let id = confirmation.id;
-    let button = Button::new(SharedString::from(format!("confirmation-{name}-{id}")))
-        .small()
-        .label(label);
+    // The regular size: the card's answers are its point.
+    let button = Button::new(SharedString::from(format!("confirmation-{name}-{id}"))).label(label);
     let button = if approve {
         button.primary().loading(answering)
     } else {
