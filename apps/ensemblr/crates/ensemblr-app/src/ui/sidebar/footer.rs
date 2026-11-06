@@ -7,6 +7,7 @@
 
 use std::rc::Rc;
 
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     Action, Anchor, AnyElement, App, Context, IntoElement, ParentElement as _, Styled as _, div, px,
 };
@@ -44,7 +45,7 @@ pub(super) fn footer(
     let harnesses = app.store().harnesses();
     let phrase = health::worst(app.connection(), harnesses);
     let lines: Rc<Vec<(Line, Phrase)>> = Rc::new(health::lines(app.connection(), harnesses));
-    let trigger = Button::new("health").ghost().small().child(
+    let trigger = Button::new("health").ghost().small().probe("health").child(
         h_flex()
             .gap_2()
             .child(mark(health::tone(phrase), cx))

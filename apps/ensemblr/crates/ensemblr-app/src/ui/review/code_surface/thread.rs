@@ -330,9 +330,8 @@ pub(super) fn composer(
                 })
                 .child(
                     div()
-                        .h(px(64.))
                         .text_size(px(13.))
-                        .child(Textarea::new(&composer.input).appearance(false).h(px(64.))),
+                        .child(Textarea::new(&composer.input).appearance(false)),
                 )
                 .child(
                     h_flex()

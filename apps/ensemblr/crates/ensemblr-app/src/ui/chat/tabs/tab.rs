@@ -8,6 +8,7 @@
 //! is its file's name, italic until kept; a double click keeps it.
 
 use ensemblr_core::SessionId;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -81,6 +82,7 @@ pub(super) fn tab(
     };
     let element = h_flex()
         .id(("chat-tab", index))
+        .probe(format!("chat-tab-{index}"))
         .group(group.clone())
         .relative()
         .flex_none()

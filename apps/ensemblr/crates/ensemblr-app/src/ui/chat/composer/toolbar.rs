@@ -6,6 +6,7 @@
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::followup::SendHow;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Context, DismissEvent, Div, Entity, Focusable as _, FontFeatures, FontWeight,
@@ -154,7 +155,8 @@ impl ComposerView {
                     .small()
                     .label(label)
                     .dropdown_caret(true)
-                    .tooltip(words::PICK_MODEL),
+                    .tooltip(words::PICK_MODEL)
+                    .probe("composer-picker-button"),
             )
             .open(open.is_some())
             .on_open_change(cx.listener(|this, open: &bool, window, cx| {
@@ -165,7 +167,8 @@ impl ComposerView {
                 }
             }))
             .when_some(open, |popover, menu| {
-                popover.content(move |_, _, _| menu.clone())
+                popover
+                    .content(move |_, _, _| div().probe("composer-picker-menu").child(menu.clone()))
             })
     }
 

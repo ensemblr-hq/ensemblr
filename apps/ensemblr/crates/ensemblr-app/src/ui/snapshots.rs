@@ -24,13 +24,15 @@ mod settings;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod surface;
+mod surfaces;
 mod sync;
 mod terminals;
 mod tray;
 
 use std::path::Path;
 
-use ensemblr_ui::snapshots::{Shot, read_manifest, shoot};
+use ensemblr_ui::snapshots::{Shot, read_manifest, shoot_with};
 use ensemblr_ui::theme::Look;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{
@@ -59,6 +61,15 @@ pub(super) struct Scene {
     /// Builds its view, in `chrome`, from fixtures alone: no runtime, no
     /// client, the clock frozen.
     pub(super) build: fn(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView,
+}
+
+/// Every scene, the surfaces' with what a person does to open each.
+fn all() -> Vec<surface::Surface> {
+    scenes()
+        .into_iter()
+        .map(surface::Surface::from)
+        .chain(surfaces::scenes())
+        .collect()
 }
 
 /// Every part's scenes.
@@ -144,7 +155,7 @@ pub(crate) fn run() {
     let only = std::env::var("ENSEMBLR_SCENES").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|p| name.starts_with(p));
     let pack = std::env::var("ENSEMBLR_PACK").unwrap_or_default();
-    let mut files: Vec<(String, String)> = scenes()
+    let mut files: Vec<(String, String)> = all()
         .into_iter()
         .filter(|scene| wanted(scene.name))
         .flat_map(|scene| render_scene(&dir, &scene, &pack))
@@ -164,7 +175,7 @@ pub(crate) fn run() {
 }
 
 /// `scene`'s shots in `pack`, into `dir`: each file's name and hash.
-fn render_scene(dir: &Path, scene: &Scene, pack: &str) -> Vec<(String, String)> {
+fn render_scene(dir: &Path, scene: &surface::Surface, pack: &str) -> Vec<(String, String)> {
     let mut files = Vec::new();
     for &(size_name, width, height) in scene.sizes {
         for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
@@ -179,16 +190,27 @@ fn render_scene(dir: &Path, scene: &Scene, pack: &str) -> Vec<(String, String)> 
                     mode,
                     chrome,
                 };
-                let build = scene.build;
-                let hash = shoot(dir, &shot, Look::Ensemblr, |window, cx| {
-                    // Keycaps follow the chrome, as they follow the
-                    // platform in a real window.
-                    let mac = matches!(chrome, Chrome::Mac { .. });
-                    cx.set_global(crate::ui::shortcuts::KeyStyle { mac });
-                    crate::strings::commands::name_keys_for_mac(mac);
-                    let view = build(chrome, window, cx);
-                    cx.new(|_| Shown(view))
-                });
+                let (build, act) = (scene.build, scene.act);
+                let hash = shoot_with(
+                    dir,
+                    &shot,
+                    Look::Ensemblr,
+                    |window, cx| {
+                        ensemblr_ui::probe::clear();
+                        // Keycaps follow the chrome, as they follow the
+                        // platform in a real window.
+                        let mac = matches!(chrome, Chrome::Mac { .. });
+                        cx.set_global(crate::ui::shortcuts::KeyStyle { mac });
+                        crate::strings::commands::name_keys_for_mac(mac);
+                        let view = build(chrome, window, cx);
+                        cx.new(|_| Shown(view))
+                    },
+                    |cx, window| {
+                        if let Some(act) = act {
+                            act(&mut surface::Driver::new(&name, cx, window));
+                        }
+                    },
+                );
                 files.push((format!("{name}.png"), hash));
             }
         }

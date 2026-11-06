@@ -3,6 +3,7 @@
 //! and Needs you, the one row with colour (the design language, §3.5).
 
 use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
@@ -42,7 +43,7 @@ pub(super) fn top(
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     // A block box, so the menu's trigger stretches across the row.
-    let new = div().flex_1().min_w_0().child(
+    let new = div().flex_1().min_w_0().probe("new-project").child(
         ensemblr_ui::chrome::raised(Button::new("new-project"), cx)
             .w_full()
             .icon(IconName::Plus)
@@ -68,6 +69,7 @@ pub(super) fn top(
     let search = ensemblr_ui::chrome::raised(Button::new("search-workspaces"), cx)
         .icon(IconName::Search)
         .tooltip(words::SEARCH)
+        .probe("search-workspaces")
         .when(sidebar.searching, |button| {
             button.bg(cx.theme().sidebar_accent)
         })

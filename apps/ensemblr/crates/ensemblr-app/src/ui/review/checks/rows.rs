@@ -7,6 +7,7 @@ use ensemblr_core::review::pr::PrState;
 use ensemblr_core::review::pr::{CheckState, PrSnapshot};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -83,6 +84,7 @@ fn button(
     Button::new(id)
         .small()
         .label(label)
+        .probe(id)
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
 }
 
@@ -539,6 +541,7 @@ fn note_row(
     let path = note.path.clone();
     v_flex()
         .id(ElementId::from(SharedString::from(note.id)))
+        .probe(format!("thread-{}", note.author))
         .mx_1()
         .px_2()
         .py_1p5()

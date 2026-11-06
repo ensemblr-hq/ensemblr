@@ -30,7 +30,7 @@ pub(super) fn scenes() -> Vec<Scene> {
 }
 
 /// The Main window on the Board of `state`, then `then` on its state.
-fn on_board(
+pub(super) fn on_board(
     state: AppState,
     then: impl FnOnce(&mut AppState, &mut gpui::Context<'_, AppState>),
     chrome: Chrome,

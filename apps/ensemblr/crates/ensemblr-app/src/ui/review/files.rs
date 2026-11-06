@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use ensemblr_client::{DirEntry, DirEntryKind};
 use ensemblr_core::RepoPath;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
@@ -180,6 +181,7 @@ impl FilesTab {
         let (clicked, pressed) = (entry.clone(), entry.clone());
         h_flex()
             .id(id)
+            .probe(format!("file-{}", entry.path.file_name()))
             .h(px(parts::ROW))
             .w_full()
             .pl(px(8. + f32::from(depth) * INDENT))

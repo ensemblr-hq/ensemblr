@@ -4,7 +4,7 @@
 //! its detail and live tail, as `SessionTimeline::with_rows` takes them).
 
 pub(super) mod code;
-mod composer;
+pub(super) mod composer;
 pub(crate) mod fixtures;
 mod tabs;
 pub(super) mod timeline;

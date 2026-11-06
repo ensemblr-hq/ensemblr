@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use ensemblr_client::LeaseView;
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     Action as _, Anchor, AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px,
@@ -74,6 +75,7 @@ pub(crate) fn footer(handle: &Entity<AppState>, app: &AppState, cx: &App) -> Any
         .ghost()
         .small()
         .tooltip(words::status_label(status))
+        .probe("sync-status")
         .child(mark(tone(status), cx));
     let (handle, label) = (handle.clone(), words::status_label(status));
     Popover::new("sync-status-popover")

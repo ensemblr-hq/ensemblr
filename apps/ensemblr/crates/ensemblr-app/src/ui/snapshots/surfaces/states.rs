@@ -1,0 +1,82 @@
+//! The forced states of the main controls, and what shows only for a
+//! moment: a focused field's ring, a focused and a hovered sidebar row, a
+//! pressed button, a tooltip on an icon-only title-band button, and a
+//! toast of each kind the app raises.
+
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, Window};
+use gpui_component::WindowExt as _;
+use gpui_component::notification::Notification;
+
+use super::super::board::on_board;
+use super::super::fixtures;
+use super::super::sidebar::main_window;
+use super::super::surface::{Driver, Surface};
+use super::surface;
+use crate::model::workspaces::testing::workspace_id;
+use crate::strings::review::dialogs::merged;
+use ensemblr_core::review::merge::MergeOutcome;
+
+/// How long the pointer rests before a tooltip shows, with room.
+const TOOLTIP_WAIT: u64 = 1_000;
+
+/// Every forced state, tooltip and toast.
+pub(super) fn scenes() -> Vec<Surface> {
+    vec![
+        surface("focus-ring-sidebar-filter", crowded, |d| {
+            // Search opens the filter with the keyboard in it.
+            d.click("search-workspaces");
+        }),
+        surface("focus-ring-sidebar-row", crowded, |d| {
+            // A click selects the row and gives the list the keyboard.
+            d.click(&row(6));
+        }),
+        surface("hover-sidebar-row", crowded, |d| d.hover(&row(6))),
+        surface("pressed-button", crowded, |d| d.hold("search-workspaces")),
+        surface("focus-ring-button", board, |d| {
+            // The first tab stop: the Board's filter, then its buttons.
+            d.keys("tab tab");
+        }),
+        surface("surface-tooltip-title-band", crowded, |d| {
+            d.hover("toggle-sidebar");
+            d.wait(TOOLTIP_WAIT);
+        }),
+        surface("surface-toast-info", crowded, |d| {
+            toast(d, Notification::info(crate::strings::open_in::COPIED));
+        }),
+        surface("surface-toast-success", crowded, |d| {
+            toast(
+                d,
+                Notification::success(merged(&MergeOutcome::Queued { number: 97 })),
+            );
+        }),
+        surface("surface-toast-error", crowded, |d| {
+            toast(
+                d,
+                Notification::error(crate::strings::terminals::too_large(None)),
+            );
+        }),
+    ]
+}
+
+/// The crowded sidebar, nothing open.
+fn crowded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_window(chrome, window, cx).into()
+}
+
+/// The Board, nothing open.
+fn board(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    on_board(fixtures::crowded(), |_, _| {}, chrome, window, cx)
+}
+
+/// Workspace `n`'s row.
+fn row(n: u128) -> String {
+    format!("workspace-{}", workspace_id(n))
+}
+
+/// Raises `toast` as the app does, through the window.
+fn toast(d: &mut Driver<'_>, toast: Notification) {
+    d.in_window("a toast", move |window, cx| {
+        window.push_notification(toast, cx);
+    });
+}

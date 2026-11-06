@@ -32,10 +32,11 @@ use crate::command::review::CODE_SURFACE_CONTEXT;
 use crate::model::review::diff_rows::DiffRow;
 use crate::model::review::language;
 use crate::model::review::text::MAX_COLUMNS;
-use crate::state::review::code_doc::{CodeDoc, Content};
+use crate::state::review::code_doc::{COMPOSER_LINE, CodeDoc, Content};
 use crate::state::review::{Preview, ReviewState, ThreadRef};
 use crate::strings::review::surface as words;
 use crate::ui::sidebar::menu::OpenMenu;
+use ensemblr_ui::grow::GrowCap;
 use row::{NUMBER, PAD, Paint, SIGN};
 
 /// The code surface.
@@ -43,6 +44,8 @@ pub(crate) struct CodeSurface {
     review: Entity<ReviewState>,
     doc: Entity<CodeDoc>,
     menu: Option<OpenMenu>,
+    /// The most lines the comment composer grows to, from the window.
+    grow: GrowCap,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -76,6 +79,7 @@ impl CodeSurface {
             review,
             doc,
             menu: None,
+            grow: GrowCap::new(1),
             _subscriptions: subscriptions,
         }
     }
@@ -396,6 +400,9 @@ impl Under {
 
 impl Render for CodeSurface {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if let Some(input) = self.doc.read(cx).composer().map(|c| c.input.clone()) {
+            self.grow.fit(&input, COMPOSER_LINE, window, cx);
+        }
         let doc = self.doc.read(cx);
         let focus = doc.focus().clone();
         let header = header::header(doc, &self.review, window, cx);

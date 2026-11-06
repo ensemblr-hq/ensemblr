@@ -62,7 +62,7 @@ pub(super) fn scenes() -> Vec<Scene> {
 }
 
 /// The open Session of the selected Workspace, the tab every scene opens.
-pub(super) fn open_session() -> SessionId {
+pub(in crate::ui::snapshots) fn open_session() -> SessionId {
     session_id(1)
 }
 
@@ -96,7 +96,7 @@ pub(super) fn session(n: u128, name: &str, state: SessionState, unread: u32) -> 
 }
 
 /// Three tabs: the open one working, one finished and unread, one failed.
-fn three_tabs() -> Vec<SessionSummary> {
+pub(in crate::ui::snapshots) fn three_tabs() -> Vec<SessionSummary> {
     vec![
         session(1, "Fix the dock height", SessionState::Running, 0),
         session(2, "Review the diff", SessionState::Idle, 4),
@@ -113,7 +113,7 @@ fn three_tabs() -> Vec<SessionSummary> {
 
 /// The crowded fixtures with `sessions` in the selected Workspace, `open`
 /// its open tab and `draft` that tab's draft.
-pub(super) fn app_with(
+pub(in crate::ui::snapshots) fn app_with(
     sessions: Vec<SessionSummary>,
     open: TabKey,
     draft: Option<Draft>,
@@ -151,7 +151,7 @@ pub(in crate::ui::snapshots) type MakeTimeline =
 /// The Main window on `app` in `chrome`, its open tab's views made, B's
 /// rows of every kind above the composer with `detail` when given; `then`
 /// sets the composer up.
-pub(super) fn chat_window(
+pub(in crate::ui::snapshots) fn chat_window(
     app: AppState,
     detail: Option<SessionDetail>,
     chrome: Chrome,

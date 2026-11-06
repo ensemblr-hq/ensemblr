@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, DismissEvent, Entity, Focusable as _, FontWeight,
@@ -66,7 +67,8 @@ pub(crate) fn attach_button(composer: &Entity<ComposerState>, cx: &App) -> Optio
                     .ghost()
                     .small()
                     .icon(Icon::new(gpui::assets::IconName::FolderPlus))
-                    .tooltip(words::MENU),
+                    .tooltip(words::MENU)
+                    .probe("composer-attach-more-button"),
             )
             .open(open.is_some())
             .on_open_change(move |open: &bool, window, cx| {

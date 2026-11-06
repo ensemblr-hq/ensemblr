@@ -145,7 +145,7 @@ fn sources(held: &str) -> (Vec<BranchInfo>, Vec<PullRequestInfo>) {
 }
 
 /// A crowded main window shared by the sidebar overlays.
-fn main_window(chrome: Chrome, window: &mut Window, cx: &mut App) -> Entity<MainWindow> {
+pub(super) fn main_window(chrome: Chrome, window: &mut Window, cx: &mut App) -> Entity<MainWindow> {
     let app = cx.new(|_| crowded());
     let layout = cx.new(|_| Layout::in_memory());
     cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))

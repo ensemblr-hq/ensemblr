@@ -22,6 +22,7 @@ mod run;
 
 use std::collections::VecDeque;
 
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyWindowHandle, AppContext as _, Context, Entity, EntityId, Focusable as _,
@@ -518,6 +519,7 @@ impl ChatTabsView {
         div()
             .size_full()
             .pb(px(room))
+            .probe("chat-timeline")
             .child(inside)
             .into_any_element()
     }
