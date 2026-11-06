@@ -134,3 +134,40 @@ pub(crate) const WORKSPACE: &str = "Write through workspace";
 pub(crate) const SITE_NEEDS_HTTPS: &str = "The address starts with https://.";
 pub(crate) const NEEDS_CLIENT_ID: &str = "Enter the identity's client ID.";
 pub(crate) const NEEDS_SECRET: &str = "Enter the identity's client secret.";
+
+/// More than one Machine Identity matches the instance.
+pub(crate) const AMBIGUOUS_IDENTITY: &str = "More than one identity matches this instance.";
+
+/// The heading over the names a Secret resolves to.
+pub(crate) const RESOLVED_NAMES: &str = "Resolved names";
+
+/// A stored Secret's line.
+pub(crate) const STORED_HERE: &str = "Stored on this computer. The value stays hidden.";
+
+/// Under the new Secret's name.
+pub(crate) const NAME_REPLACES: &str = "Using an existing name replaces its value.";
+
+/// Secrets with no Project chosen.
+pub(crate) const CHOOSE_PROJECT: &str = "Choose a Project to edit its secrets.";
+
+/// A link whose Machine Identity is gone.
+pub(crate) const UNKNOWN_IDENTITY: &str = "Unknown identity";
+
+/// What a computer-wide Secret reaches.
+pub(crate) const SCOPE_EVERYWHERE: &str = "Every Project and Workspace on this computer.";
+
+/// What a Project's Secret reaches.
+pub(crate) const SCOPE_PROJECT: &str = "Every Workspace in this Project.";
+
+/// What a Workspace's Secret reaches.
+pub(crate) const SCOPE_WORKSPACE: &str = "Only the selected Workspace.";
+
+/// The empty list of Machine Identities.
+pub(crate) const NO_IDENTITIES: &str = "No Machine Identities";
+
+/// Under the Infisical instance field.
+pub(crate) const INSTANCE_HINT: &str =
+    "Choose the US or EU cloud address, or replace it with your own HTTPS instance.";
+
+/// Under the client secret field.
+pub(crate) const SECRET_ONCE: &str = "It is sent once and never shown again.";

@@ -303,7 +303,7 @@ impl SecretsPane {
         let target = self.state.clone();
         Some(row(
             words::CHOOSE_IDENTITY,
-            Some("More than one identity matches this instance.".into()),
+            Some(words::AMBIGUOUS_IDENTITY.into()),
             picker(
                 "secrets-link-account",
                 words::CHOOSE_IDENTITY,
@@ -384,7 +384,7 @@ impl SecretsPane {
         rows.extend(self.account_chooser(cx));
         if !resolved_names.is_empty() {
             rows.push(row(
-                "Resolved names",
+                words::RESOLVED_NAMES,
                 Some("Read-only. Values are never returned to the app.".into()),
                 chips(&resolved_names, cx).into_any_element(),
                 None,
@@ -464,7 +464,7 @@ impl SecretsPane {
             let pane = cx.entity().downgrade();
             row(
                 masked(&secret.name),
-                Some("Stored on this computer. The value stays hidden.".into()),
+                Some(words::STORED_HERE.into()),
                 Button::new(SharedString::from(format!("secret-delete-{index}")))
                     .ghost()
                     .dense()
@@ -497,7 +497,7 @@ impl SecretsPane {
         }));
         rows.push(row(
             words::ADD,
-            Some("Using an existing name replaces its value.".into()),
+            Some(words::NAME_REPLACES.into()),
             h_flex()
                 .flex_wrap()
                 .gap_2()
@@ -553,7 +553,7 @@ impl Render for SecretsPane {
         let state = self.state.read(cx);
         if state.project.is_none() {
             return v_flex()
-                .child(note("Choose a Project to edit its secrets.", cx))
+                .child(note(words::CHOOSE_PROJECT, cx))
                 .into_any_element();
         }
         let failure = state
@@ -583,7 +583,7 @@ fn account_label(state: &RepoSecrets, id: InfisicalAccountId) -> String {
         .iter()
         .find(|account| account.id == id)
         .map_or_else(
-            || "Unknown identity".to_owned(),
+            || words::UNKNOWN_IDENTITY.to_owned(),
             |account| account.label.clone(),
         )
 }
@@ -598,9 +598,9 @@ const fn scope_label(scope: RowScope) -> &'static str {
 
 const fn scope_line(scope: RowScope) -> &'static str {
     match scope {
-        RowScope::App => "Every Project and Workspace on this computer.",
-        RowScope::Repository => "Every Workspace in this Project.",
-        RowScope::Workspace => "Only the selected Workspace.",
+        RowScope::App => words::SCOPE_EVERYWHERE,
+        RowScope::Repository => words::SCOPE_PROJECT,
+        RowScope::Workspace => words::SCOPE_WORKSPACE,
     }
 }
 

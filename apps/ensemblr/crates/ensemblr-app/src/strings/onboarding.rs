@@ -200,3 +200,7 @@ mod tests {
         assert_eq!(progress(2, 3), "Step 2 of 3");
     }
 }
+
+/// Why onboarding can't connect Linear yet.
+pub(crate) const LINEAR_STORE_FIRST: &str =
+    "Choose a secret store in Settings before connecting Linear.";

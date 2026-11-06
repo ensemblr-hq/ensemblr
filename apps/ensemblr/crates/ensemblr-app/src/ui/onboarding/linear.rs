@@ -25,10 +25,10 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                 .iter()
                 .any(|account| account.state == LinearAccountState::Connected)
         });
-    let failure = linear.failure.clone().or_else(|| {
-        (!linear.has_secret_store())
-            .then(|| "Choose a secret store in Settings before connecting Linear.".to_owned())
-    });
+    let failure = linear
+        .failure
+        .clone()
+        .or_else(|| (!linear.has_secret_store()).then(|| words::LINEAR_STORE_FIRST.to_owned()));
     let enabled = linear.has_client_id()
         && linear.has_secret_store()
         && !linear.sign_in_starting

@@ -195,7 +195,7 @@ impl AccountsPanel {
         });
         let empty = state.accounts.is_empty().then(|| {
             row(
-                "No Machine Identities",
+                words::NO_IDENTITIES,
                 Some(words::IDENTITIES_LINE.into()),
                 div().into_any_element(),
                 None,
@@ -343,10 +343,7 @@ impl Render for AddIdentity {
         let input = |state: &Entity<InputState>, _masked| Input::new(state).dense();
         v_flex()
             .gap_3()
-            .child(note(
-                "Choose the US or EU cloud address, or replace it with your own HTTPS instance.",
-                cx,
-            ))
+            .child(note(words::INSTANCE_HINT, cx))
             .child(group(
                 vec![
                     row(
@@ -372,7 +369,7 @@ impl Render for AddIdentity {
                     ),
                     row(
                         words::CLIENT_SECRET,
-                        Some("It is sent once and never shown again.".into()),
+                        Some(words::SECRET_ONCE.into()),
                         input(&self.secret, true).into_any_element(),
                         None,
                         cx,

@@ -209,7 +209,10 @@ impl LinearView {
         let Some(detail) = &model.detail else {
             return quiet(words::PICK, cx);
         };
-        let description = detail.description.as_deref().unwrap_or("No description.");
+        let description = detail
+            .description
+            .as_deref()
+            .unwrap_or(words::NO_DESCRIPTION);
         let markdown = cx.new(|cx| TextViewState::markdown(description, cx));
         let app = self.app.clone();
         v_flex()
@@ -562,7 +565,7 @@ fn issue_row(
                             issue
                                 .project_name
                                 .clone()
-                                .unwrap_or_else(|| "No project".to_owned()),
+                                .unwrap_or_else(|| words::NO_PROJECT.to_owned()),
                         ),
                 ),
         )
