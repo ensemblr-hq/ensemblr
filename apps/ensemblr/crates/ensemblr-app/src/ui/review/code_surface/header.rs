@@ -104,7 +104,7 @@ pub(super) fn header(
         .child(
             h_flex()
                 .min_w_0()
-                .gap_1p5()
+                .gap_2()
                 .child(
                     div()
                         .flex_none()
@@ -150,7 +150,7 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
     });
     h_flex()
         .flex_none()
-        .gap_0p5()
+        .gap_1()
         .when(diff, |bar| {
             bar.child(choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review))
                 .child(
@@ -195,7 +195,7 @@ pub(super) fn notices(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> 
         div()
             .flex_none()
             .px_3()
-            .py_1p5()
+            .py_1()
             .bg(cx.theme().muted)
             .text_small()
             .text_color(cx.theme().muted_foreground)
@@ -250,7 +250,7 @@ fn conflict_bar(
     h_flex()
         .flex_none()
         .px_3()
-        .py_1p5()
+        .py_1()
         .gap_3()
         .bg(cx.theme().muted)
         .text_small()

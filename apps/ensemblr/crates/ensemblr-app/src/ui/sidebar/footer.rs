@@ -83,7 +83,7 @@ pub(super) fn footer(
         .h(px(HEIGHT))
         .flex_none()
         .gap_1()
-        .px_1p5()
+        .px_2()
         .justify_between()
         .text_body()
         .text_color(cx.theme().sidebar_foreground)

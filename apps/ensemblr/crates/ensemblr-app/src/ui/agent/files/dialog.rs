@@ -348,7 +348,7 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
         cx.theme().mono_font_family.clone(),
     );
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(
             div()
                 .text_body()

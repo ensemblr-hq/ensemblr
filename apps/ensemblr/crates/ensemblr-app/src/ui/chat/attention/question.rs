@@ -87,7 +87,7 @@ pub(super) fn card(
     let body = v_flex()
         .id("question-body")
         .min_h_0()
-        .gap_0p5()
+        .gap_1()
         .overflow_y_scroll()
         .track_scroll(&scroll);
     let body = match form.step() {
@@ -347,7 +347,7 @@ fn question(
     let mut children = vec![
         div()
             .flex_none()
-            .pb_2p5()
+            .pb_3()
             .child(question_text(question, cx))
             .into_any_element(),
     ];
@@ -372,9 +372,9 @@ fn question(
         children.extend(card.notes.as_ref().map(|notes| {
             h_flex()
                 .flex_none()
-                .mt_2p5()
-                .gap_2p5()
-                .px_2p5()
+                .mt_3()
+                .gap_2()
+                .px_3()
                 .py_1()
                 .rounded_lg()
                 .bg(theme.muted)
@@ -401,7 +401,7 @@ fn question(
 /// picked.
 fn question_text(question: &QuestionItem, cx: &App) -> impl IntoElement {
     v_flex()
-        .gap_0p5()
+        .gap_1()
         .child(
             div()
                 .text_heading()
@@ -436,9 +436,9 @@ fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
         .id(("question-choice", choice.index))
         .flex_none()
         .items_start()
-        .gap_2p5()
-        .px_2p5()
-        .py(px(7.))
+        .gap_2()
+        .px_3()
+        .py_2()
         .rounded_lg()
         .border_1()
         .cursor_pointer()
@@ -611,7 +611,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                 .id(("question-review", index))
                 .items_start()
                 .gap_4()
-                .px_2p5()
+                .px_3()
                 .py_2()
                 .rounded_lg()
                 .cursor_pointer()
@@ -631,7 +631,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_0p5()
+                        .gap_1()
                         .child(
                             div()
                                 .text_body()
@@ -655,7 +655,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                 .into_any_element()
         })
         .collect();
-    v_flex().gap_0p5().children(rows).into_any_element()
+    v_flex().gap_1().children(rows).into_any_element()
 }
 
 /// The footer: Add a note, the two keys that matter where the user is (or,
@@ -698,7 +698,7 @@ fn footer(
             .children(hints.into_iter().map(|(key, what)| {
                 h_flex()
                     .flex_none()
-                    .gap_1p5()
+                    .gap_2()
                     .text_small()
                     .text_color(muted)
                     .child(ensemblr_ui::parts::keycap(key, cx))

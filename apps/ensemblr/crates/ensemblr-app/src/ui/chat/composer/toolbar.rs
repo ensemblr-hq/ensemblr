@@ -54,7 +54,7 @@ impl ComposerView {
             .w_full()
             .flex_wrap()
             .gap_x_1()
-            .gap_y_0p5()
+            .gap_y_1()
             // Three groups apart: what goes in (attachments), how it runs
             // (model and modes), and sending.
             .child(
@@ -63,7 +63,7 @@ impl ComposerView {
                     .gap_3()
                     .child(
                         h_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                         Button::new("composer-attach")
                             .ghost()

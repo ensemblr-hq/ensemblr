@@ -643,7 +643,7 @@ fn repository_row(app: &Entity<AppState>, repository: &GhRepo, cx: &mut App) -> 
                 .flex_1()
                 .min_w_0()
                 .justify_center()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     h_flex()
                         .min_w_0()

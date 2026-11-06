@@ -106,7 +106,7 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
     let chosen = facet.and_then(|facet| projects.iter().find(|(id, ..)| *id == facet));
     let label = match chosen {
         Some((_, name, remote)) => h_flex()
-            .gap_1p5()
+            .gap_2()
             .child(project_avatar(
                 &view.app,
                 remote.as_deref(),

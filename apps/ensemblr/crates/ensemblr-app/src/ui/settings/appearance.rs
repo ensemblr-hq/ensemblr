@@ -224,7 +224,7 @@ impl AppearancePane {
 fn swatches(cx: &App) -> AnyElement {
     let hues = ensemblr_ui::theme::hues(cx);
     let mark = |mark: Mark, name: &'static str| {
-        h_flex().gap_1p5().child(status_mark(mark, cx)).child(
+        h_flex().gap_2().child(status_mark(mark, cx)).child(
             div()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
@@ -243,7 +243,7 @@ fn swatches(cx: &App) -> AnyElement {
         .gap_x_4()
         .gap_y_2()
         .px_4()
-        .py_2p5()
+        .py_2()
         .child(
             div()
                 .text_small()
@@ -265,7 +265,7 @@ fn swatches(cx: &App) -> AnyElement {
         .child(mark(Mark::Finished, words::FINISHED))
         .child(
             h_flex()
-                .gap_1p5()
+                .gap_2()
                 .child(count("+412", hues.diff_add))
                 .child(count("−38", hues.diff_remove)),
         )
@@ -372,7 +372,7 @@ fn cut(family: CodeTheme, dark: bool, cx: &App) -> AnyElement {
     v_flex()
         .flex_1()
         .min_w(px(280.))
-        .gap_0p5()
+        .gap_1()
         .p_3()
         .rounded_lg()
         .border_1()

@@ -68,7 +68,7 @@ pub(super) fn bar(
         .flex_none()
         .w_full()
         .px_1()
-        .gap_0p5()
+        .gap_1()
         .child(
             Button::new("dock-toggle")
                 .ghost()
@@ -168,7 +168,7 @@ fn tab_pill(
                 .id(SharedString::from(format!("dock-pill-{at}")))
                 .h(px(TAB))
                 .px(px(TAB_PAD))
-                .gap_1p5()
+                .gap_2()
                 .rounded_md()
                 .group_hover(group.clone(), |pill| pill.bg(theme.list_hover))
                 .group_active(group.clone(), |pill| pill.bg(theme.list_active))

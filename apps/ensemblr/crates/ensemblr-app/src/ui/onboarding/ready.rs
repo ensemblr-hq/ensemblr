@@ -43,13 +43,13 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                 .items_start()
                 .gap_3()
                 .px_3()
-                .py_2p5()
+                .py_2()
                 .child(div().pt(px(2.)).child(icon.size(px(ICON))))
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_0p5()
+                        .gap_1()
                         .child(
                             div()
                                 .text_body()

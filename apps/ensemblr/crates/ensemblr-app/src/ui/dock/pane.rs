@@ -233,7 +233,7 @@ fn run_header(
         .child(
             h_flex()
                 .flex_none()
-                .gap_1p5()
+                .gap_2()
                 .text_body()
                 .child(Icon::default().path(run_icon(script.icon)).size(px(14.)))
                 .child(script_label(&script.name)),

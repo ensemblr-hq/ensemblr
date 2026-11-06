@@ -103,7 +103,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         .child(
             h_flex()
                 .min_w_0()
-                .gap_1p5()
+                .gap_2()
                 .text_small()
                 .text_color(muted)
                 .child(Icon::new(source_icon(&face.issue)).small())

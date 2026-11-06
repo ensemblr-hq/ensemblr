@@ -216,7 +216,7 @@ impl MergeDialog {
             .as_ref()
             .map_or("main", |base| base.as_str());
         let after = v_flex()
-            .gap_0p5()
+            .gap_1()
             .when(preview.after.card_done, |after| {
                 after.child(words::CARD_DONE)
             })
@@ -271,7 +271,7 @@ impl MergeDialog {
         (!preview.blockers.is_empty()).then(|| {
             v_flex()
                 .mt_2()
-                .p_2p5()
+                .p_3()
                 .gap_1()
                 .rounded_lg()
                 .bg(cx.theme().muted)

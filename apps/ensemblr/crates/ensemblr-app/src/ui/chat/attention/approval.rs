@@ -87,7 +87,7 @@ pub(super) fn card(
                 div()
                     .id("approval-input")
                     .max_h(px(INPUT_MAX))
-                    .px_2p5()
+                    .px_3()
                     .py_2()
                     .font_family(theme.mono_font_family.clone())
                     .text_small()

@@ -102,7 +102,7 @@ impl DiagnosticsPane {
             None => vec![
                 div()
                     .px_4()
-                    .py_2p5()
+                    .py_2()
                     .text_body()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::CHECKING)
@@ -181,7 +181,7 @@ impl DiagnosticsPane {
             .flex_wrap()
             .gap_2()
             .px_4()
-            .py_2p5()
+            .py_2()
             .child(bundle)
             .child(compact)
             .children(self.compact_note(cx));

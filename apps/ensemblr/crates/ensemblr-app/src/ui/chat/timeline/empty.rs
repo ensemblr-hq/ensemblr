@@ -45,7 +45,7 @@ pub(crate) fn empty_state(app: &AppState, workspace: WorkspaceId, cx: &App) -> A
         )
         .children(branch.map(|branch| {
             h_flex()
-                .gap_1p5()
+                .gap_2()
                 .text_body()
                 .text_color(theme.muted_foreground)
                 .child(div().flex_none().child(words::WORKS_ON))

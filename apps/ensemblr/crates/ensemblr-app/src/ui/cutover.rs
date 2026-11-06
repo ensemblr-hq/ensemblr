@@ -191,7 +191,7 @@ impl CutoverView {
         h_flex()
             .w_full()
             .flex_wrap()
-            .gap_x_5()
+            .gap_x_6()
             .gap_y_2()
             .children([
                 count(
@@ -304,7 +304,7 @@ impl CutoverView {
             });
         v_flex()
             .w_full()
-            .gap_5()
+            .gap_6()
             .children(section(words::PROJECTS, projects.collect(), cx))
             .children(section(words::WORKSPACES, workspaces.collect(), cx))
             .children(section(words::SESSIONS, sessions.collect(), cx))
@@ -496,7 +496,7 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
 
 fn count(label: &'static str, value: String, cx: &App) -> AnyElement {
     h_flex()
-        .gap_1p5()
+        .gap_2()
         .text_body()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
         .child(div().text_color(cx.theme().muted_foreground).child(label))
@@ -545,7 +545,7 @@ fn path_row(
         .w_full()
         .items_center()
         .gap_3()
-        .py_2p5()
+        .py_2()
         .border_b_1()
         .border_color(cx.theme().border)
         .child(
@@ -561,7 +561,7 @@ fn path_row(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_small()
                 .text_color(cx.theme().muted_foreground)

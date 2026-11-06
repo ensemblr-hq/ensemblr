@@ -165,7 +165,7 @@ fn shared(shown: &KeyRow, cx: &gpui::App) -> AnyElement {
         .child(note(heading, cx))
         .child(
             div()
-                .px_2p5()
+                .px_3()
                 .py_2()
                 .rounded_md()
                 .bg(cx.theme().muted)

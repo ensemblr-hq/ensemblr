@@ -84,7 +84,7 @@ pub(super) fn top(
     v_flex()
         .flex_none()
         .gap_2()
-        .px_2p5()
+        .px_3()
         .pt_1()
         .pb_2()
         .child(h_flex().gap_1().child(new).child(search))
@@ -112,7 +112,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
     let history = Icon::default().data(HISTORY_ICON);
     v_flex()
         .flex_none()
-        .px_1p5()
+        .px_2()
         .pb_2()
         .child(nav_row(
             "nav-board",

@@ -98,7 +98,7 @@ fn storage(config: &Entity<ConfigModel>, cx: &App) -> AnyElement {
             },
             cx,
         ),
-        div().px_4().pb_2p5().child(path).into_any_element(),
+        div().px_4().pb_3().child(path).into_any_element(),
     ];
     let body = gpui_component::v_flex()
         .rounded_lg()

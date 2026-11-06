@@ -336,7 +336,7 @@ impl ModelsPane {
         let Some(catalogue) = config.catalogue() else {
             let loading = div()
                 .px_4()
-                .py_2p5()
+                .py_2()
                 .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::LOADING);
@@ -368,7 +368,7 @@ impl ModelsPane {
         let empty = (total == 0).then(|| {
             div()
                 .px_4()
-                .py_2p5()
+                .py_2()
                 .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::no_match(&filter))

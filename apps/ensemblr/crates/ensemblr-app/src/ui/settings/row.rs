@@ -116,7 +116,7 @@ pub(crate) fn heading(
             gpui_component::v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .text_body()

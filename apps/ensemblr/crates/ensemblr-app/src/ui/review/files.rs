@@ -189,7 +189,7 @@ impl FilesTab {
             .w_full()
             .pl(px(8. + f32::from(depth) * INDENT))
             .pr_2()
-            .gap_1p5()
+            .gap_2()
             .rounded_md()
             .text_body()
             .text_color(text)

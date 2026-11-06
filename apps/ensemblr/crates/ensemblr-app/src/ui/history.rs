@@ -143,7 +143,7 @@ impl Render for HistoryView {
                         .flex_none()
                         .pt_6()
                         .pb_3()
-                        .gap_0p5()
+                        .gap_1()
                         .child(
                             div()
                                 .text_title()
@@ -230,7 +230,7 @@ fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl I
                 .child(
                     h_flex()
                         .min_w_0()
-                        .gap_1p5()
+                        .gap_2()
                         .text_small()
                         .text_color(muted)
                         .when_some(row.project.clone(), |line, project| {

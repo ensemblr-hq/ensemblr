@@ -178,7 +178,7 @@ fn panel(
         .p_1()
         .child(
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .text_body()
@@ -189,7 +189,7 @@ fn panel(
         )
         .children((!rows.is_empty()).then(|| {
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .text_small()

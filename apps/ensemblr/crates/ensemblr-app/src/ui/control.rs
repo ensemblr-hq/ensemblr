@@ -153,7 +153,7 @@ fn draw(
                 .child(words::why(&confirmation.kind)),
         )
         .children(words::detail(&confirmation.kind).map(|detail| {
-            let step = div().px_2p5().py_2().rounded_lg().bg(theme.muted);
+            let step = div().px_3().py_2().rounded_lg().bg(theme.muted);
             // Only an op Ensemblr has no words for is a code; the rest is prose.
             if matches!(confirmation.kind, ConfirmationKind::ControlWrite { .. }) {
                 step.font_family(theme.mono_font_family.clone())
@@ -167,7 +167,7 @@ fn draw(
         // What the action reaches, in the code face: a merge's branches.
         .children(target.map(|target| {
             div()
-                .px_2p5()
+                .px_3()
                 .py_2()
                 .rounded_lg()
                 .bg(theme.muted)
@@ -227,7 +227,7 @@ fn setting_rows(kind: &ConfirmationKind, cx: &App) -> Option<AnyElement> {
     let theme = cx.theme();
     Some(
         gpui_component::v_flex()
-            .px_2p5()
+            .px_3()
             .py_1()
             .rounded_lg()
             .bg(theme.muted)

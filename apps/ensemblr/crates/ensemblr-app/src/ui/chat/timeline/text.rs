@@ -125,8 +125,8 @@ fn parsing(seq: TimelineSeq, cx: &App) -> AnyElement {
     v_flex()
         .id(("answer-parsing", seq.0))
         .w_full()
-        .gap(px(10.))
-        .py(px(5.))
+        .gap_2()
+        .py_1()
         .children([1., 0.92, 0.6].map(|width| {
             div()
                 .h(px(10.))

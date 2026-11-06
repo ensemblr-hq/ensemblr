@@ -222,16 +222,16 @@ impl LinearView {
             .id("linear-issue-detail")
             .size_full()
             .overflow_y_scrollbar()
-            .px_5()
+            .px_6()
             .py_4()
-            .gap_5()
+            .gap_6()
             // The issue reads in the answers' column, centred in a wide pane.
             .items_center()
             .child(
                 v_flex()
                     .w_full()
                     .max_w(px(READING))
-                    .gap_1p5()
+                    .gap_1()
                     .child(
                         h_flex()
                             .gap_2()
@@ -558,7 +558,7 @@ fn issue_row(
         .w_full()
         .px_3()
         .justify_center()
-        .gap_0p5()
+        .gap_1()
         .border_b_1()
         .border_color(cx.theme().border)
         .cursor_pointer()
@@ -584,8 +584,8 @@ fn issue_row(
 
 fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
-        .px_1p5()
-        .py_0p5()
+        .px_2()
+        .py_1()
         .rounded_sm()
         .bg(cx.theme().secondary)
         .font_family(cx.theme().mono_font_family.clone())

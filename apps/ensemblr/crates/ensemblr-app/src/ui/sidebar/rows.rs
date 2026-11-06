@@ -74,7 +74,7 @@ fn skeleton(cx: &App) -> AnyElement {
         v_flex()
             .h(px(ROW_HEIGHT))
             .justify_center()
-            .gap_1p5()
+            .gap_1()
             .px_2()
             .child(
                 h_flex()
@@ -474,7 +474,7 @@ fn workspace_row(
         .w_full()
         .h(px(ROW_HEIGHT))
         .justify_center()
-        .gap_0p5()
+        .gap_1()
         .px_2()
         .rounded_md()
         .cursor_pointer()
@@ -617,7 +617,7 @@ fn glyphs(
         .bottom_0()
         .right_0()
         .items_center()
-        .gap_0p5()
+        .gap_1()
         // Clear, not hidden, while they wait for the pointer: a hidden
         // control is no tab stop, so Shift+Tab would pass them by.
         .when(!keyboard, |glyphs| {

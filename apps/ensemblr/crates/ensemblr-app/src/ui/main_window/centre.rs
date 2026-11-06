@@ -81,7 +81,7 @@ impl MainWindow {
             .child(mark)
             .child(
                 div()
-                    .pt_5()
+                    .pt_6()
                     .pb_8()
                     .text_reading()
                     .text_color(cx.theme().muted_foreground)
@@ -192,7 +192,7 @@ fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl 
     middle().child(
         h_flex()
             .items_start()
-            .gap_2p5()
+            .gap_2()
             .max_w(px(440.))
             .child(div().flex_none().mt(px(4.)).child(status_mark(
                 Mark::Failed {
@@ -258,7 +258,7 @@ fn skeleton(cx: &App) -> impl IntoElement {
                 .h(px(STRIP_HEIGHT))
                 .flex_none()
                 .px_2()
-                .gap_0p5()
+                .gap_1()
                 .border_b_1()
                 .border_color(cx.theme().border)
                 .child(tab(120.))
@@ -276,9 +276,9 @@ fn skeleton(cx: &App) -> impl IntoElement {
                     v_flex()
                         .w_full()
                         .gap_3()
-                        .px_2p5()
+                        .px_3()
                         .pt_3()
-                        .pb_2p5()
+                        .pb_3()
                         .rounded_xl()
                         .border_1()
                         .border_color(cx.theme().input)

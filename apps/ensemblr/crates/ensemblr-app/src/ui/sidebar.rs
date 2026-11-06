@@ -284,7 +284,7 @@ impl Render for Sidebar {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px_1p5()
+                    .px_2()
                     .on_key_down(cx.listener(Self::arrow))
                     .child(body.unwrap_or_else(|| {
                         let view = cx.processor(move |this: &mut Self, ix: usize, window, cx| {

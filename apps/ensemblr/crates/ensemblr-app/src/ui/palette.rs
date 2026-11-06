@@ -311,7 +311,7 @@ impl Render for PaletteView {
                     ),
             )
             .child(div().h(px(1.)).w_full().bg(cx.theme().border))
-            .child(div().px_1p5().py_1p5().child(if count == 0 {
+            .child(div().px_2().py_1().child(if count == 0 {
                 h_flex()
                     .h(px(ROW))
                     .px_2()
@@ -408,7 +408,7 @@ fn row_view(
         .w_full()
         .h(px(ROW))
         .px_2()
-        .gap_2p5()
+        .gap_2()
         .rounded_md()
         .when(selected, |row| row.bg(theme.list_active))
         // A row that can't run now takes no hover and no pointer.

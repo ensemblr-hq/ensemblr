@@ -94,7 +94,7 @@ pub(super) fn token_renderer(
         h_flex()
             .h(px(TOKEN_HEIGHT))
             .max_w(px(260.))
-            .pl_1p5()
+            .pl_2()
             .pr_0p5()
             .gap_1()
             .rounded_full()
@@ -162,14 +162,14 @@ pub(super) fn tray(
             .flex_none()
             .w(px(TRAY_ITEM))
             .p_2()
-            .gap_0p5()
+            .gap_1()
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().muted)
             .child(
                 h_flex()
-                    .gap_1p5()
+                    .gap_2()
                     .child(
                         kind_icon(
                             item.attachment
@@ -247,7 +247,7 @@ pub(super) fn queue_strip(
         v_flex()
             .w_full()
             .px_3()
-            .py_1p5()
+            .py_1()
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
@@ -314,7 +314,7 @@ fn queue_row(
             h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_1p5()
+                .gap_2()
                 .text_body()
                 .when_some(tray, |row, tray| {
                     row.child(
@@ -482,7 +482,7 @@ impl ComposerView {
                         .overflow_y_scroll()
                         .track_scroll(&self.popup_scroll)
                         .p_1()
-                        .gap_y_0p5()
+                        .gap_y_1()
                         .popover_style(cx)
                         .children(rows)
                         .when_some(footer, |list, footer| {

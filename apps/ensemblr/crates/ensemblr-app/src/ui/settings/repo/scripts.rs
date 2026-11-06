@@ -324,7 +324,7 @@ impl ScriptsPane {
             rows.push(
                 h_flex()
                     .px_4()
-                    .py_2p5()
+                    .py_2()
                     .child(note(words::NO_RUN_SCRIPTS, cx))
                     .into_any_element(),
             );

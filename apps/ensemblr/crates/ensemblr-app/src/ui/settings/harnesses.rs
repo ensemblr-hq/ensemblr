@@ -108,8 +108,8 @@ impl HarnessesPane {
     /// The tabs: a segmented control of the three.
     fn tabs(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         h_flex()
-            .p_0p5()
-            .gap_0p5()
+            .p_1()
+            .gap_1()
             .rounded_lg()
             .bg(cx.theme().muted)
             .children(TABS.map(|harness| {
@@ -120,7 +120,7 @@ impl HarnessesPane {
                     .flex_1()
                     .child(
                         h_flex()
-                            .gap_1p5()
+                            .gap_2()
                             .child(mark(harness).small())
                             .child(harness_name(harness)),
                     )
@@ -169,13 +169,13 @@ impl HarnessesPane {
         let head = h_flex()
             .gap_2()
             .px_4()
-            .py_2p5()
+            .py_2()
             .child(mark(self.tab).size(px(20.)))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_1()
                     .child(
                         div()
                             .text_body()
@@ -197,7 +197,7 @@ impl HarnessesPane {
                 .map(|check| {
                     div()
                         .px_4()
-                        .py_2p5()
+                        .py_2()
                         .child(crate::ui::setup::check_recovery(check, cx))
                         .into_any_element()
                 })

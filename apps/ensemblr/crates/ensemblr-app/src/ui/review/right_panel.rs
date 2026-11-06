@@ -81,7 +81,7 @@ impl RightPanel {
             .id(words::tab(tab))
             .h_full()
             .px_2()
-            .gap_1p5()
+            .gap_2()
             .items_center()
             .border_b_2()
             .border_color(if active {

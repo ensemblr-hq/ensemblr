@@ -93,7 +93,7 @@ impl OnboardingView {
             .child(top)
             .child(
                 v_flex()
-                    .gap_1p5()
+                    .gap_1()
                     .child(
                         div()
                             .text_xl()
@@ -167,7 +167,7 @@ fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
         .gap_2()
         .text_small()
         .text_color(cx.theme().muted_foreground)
-        .child(h_flex().gap_1p5().children(dots))
+        .child(h_flex().gap_2().children(dots))
         .child(label)
         .into_any_element()
 }

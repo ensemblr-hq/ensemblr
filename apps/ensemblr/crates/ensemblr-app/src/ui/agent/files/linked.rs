@@ -232,7 +232,7 @@ fn chip(
     h_flex()
         .h(px(CHIP_HEIGHT))
         .max_w(px(CHIP_MAX))
-        .pl_1p5()
+        .pl_2()
         .pr_0p5()
         .gap_1()
         .rounded_full()

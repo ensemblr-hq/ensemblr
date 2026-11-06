@@ -75,7 +75,7 @@ fn command_block(command: &str, cx: &App) -> AnyElement {
         .child(
             div()
                 .px_2()
-                .py_1p5()
+                .py_1()
                 .rounded_md()
                 .bg(cx.theme().muted)
                 .font_family(cx.theme().mono_font_family.clone())
@@ -106,7 +106,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
         .items_start()
-        .gap_2p5()
+        .gap_2()
         .py_2()
         .when(dimmed, |row| row.opacity(DIMMED))
         .child(div().flex_none().pt(px(4.)).child(if dimmed {
@@ -161,7 +161,7 @@ fn what_next(check: &Check, cx: &App) -> gpui::Div {
         })
         .when(failing && !check.fixes.is_empty(), |column| {
             column.child(
-                h_flex().flex_wrap().gap_1p5().pt_0p5().children(
+                h_flex().flex_wrap().gap_2().pt_0p5().children(
                     check
                         .fixes
                         .iter()
@@ -196,7 +196,7 @@ pub(crate) fn check_recovery(check: &Check, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
         .items_start()
-        .gap_2p5()
+        .gap_2()
         .child(div().flex_1().min_w_0().child(what_next(check, cx)))
         .children(retry(check))
         .into_any_element()

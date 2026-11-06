@@ -381,7 +381,7 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
             v_flex()
                 .min_w_0()
                 .flex_1()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .truncate()

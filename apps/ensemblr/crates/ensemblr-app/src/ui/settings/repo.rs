@@ -210,7 +210,7 @@ fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
         });
     let layers = open.then(|| {
         v_flex()
-            .gap_0p5()
+            .gap_1()
             .pl_3()
             .children(row.layers.iter().map(|layer| {
                 note_with_code(
@@ -228,7 +228,7 @@ fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
     v_flex()
         .gap_1()
         .px_4()
-        .pb_2p5()
+        .pb_3()
         .children(effect)
         .when(has_layers, |below| below.child(h_flex().child(toggle)))
         .when(open, |below| below.children(hidden))

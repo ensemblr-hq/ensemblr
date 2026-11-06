@@ -269,7 +269,7 @@ fn strip(
         .h(px(height))
         .gap_2()
         .px_3()
-        .py_1p5()
+        .py_1()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -279,7 +279,7 @@ fn strip(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .truncate()

@@ -110,7 +110,7 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
         })
         .mx_3()
         .h(px(28.))
-        .gap_1p5()
+        .gap_2()
         .rounded_md()
         .px_1()
         .cursor_pointer()
@@ -226,7 +226,7 @@ fn pr_head(
     let edit = tab.clone();
     let editable = matches!(pr.state, PrState::Draft | PrState::Open);
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(
             h_flex()
                 .gap_2()
@@ -333,7 +333,7 @@ fn actions(review: &Entity<ReviewState>, checks: &ChecksView, cx: &App) -> AnyEl
     };
     let open = !matches!(next, Next::Create | Next::NotGithub);
     h_flex()
-        .gap_1p5()
+        .gap_2()
         .flex_wrap()
         .children(primary.map(gpui_component::button::ButtonVariants::primary))
         .when(next == Next::Wait, |row| {
@@ -384,7 +384,7 @@ fn editor(inputs: &Inputs<'_>) -> AnyElement {
         .w_full()
         .px_3()
         .pb_2()
-        .gap_1p5()
+        .gap_1()
         .child(Input::new(inputs.title).dense().w_full())
         .child(Textarea::new(inputs.body).small().w_full().h(px(92.)))
         .into_any_element()
@@ -741,8 +741,8 @@ fn branch(
         .children(facts(&git, base.as_deref(), cx))
         .child(
             h_flex()
-                .pt_1p5()
-                .gap_1p5()
+                .pt_1()
+                .gap_2()
                 .child(
                     button(
                         "branch-push",

@@ -60,7 +60,7 @@ pub(crate) fn pr_pill(pill: PrPill, cx: &App) -> Div {
 /// A pill with a mark before its words.
 fn pill_with_mark(tone: Tone, text: &'static str, mark: Option<Mark>, cx: &App) -> Div {
     pill(tone, text, cx).gap_1().when_some(mark, |pill, mark| {
-        pill.pl_1p5()
+        pill.pl_2()
             .child(crate::ui::status_mark::status_mark(mark, cx))
     })
 }
@@ -101,7 +101,7 @@ fn stats_in(lines: Option<Lines>, (add, remove): (Hsla, Hsla)) -> Option<Div> {
     Some(
         h_flex()
             .flex_none()
-            .gap_1p5()
+            .gap_2()
             .text_small()
             .font_features(tnum())
             .when(lines.added > 0, |row| {
@@ -175,7 +175,7 @@ pub(crate) fn heading(name: &'static str, cx: &App) -> Div {
 pub(crate) fn quiet(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .px_3()
-        .py_1p5()
+        .py_1()
         .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())

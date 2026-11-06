@@ -49,7 +49,7 @@ pub(crate) fn section(
         rows.push(
             div()
                 .px_3()
-                .py_2p5()
+                .py_2()
                 .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::NOT_CONNECTED)
@@ -60,7 +60,7 @@ pub(crate) fn section(
         rows.push(
             div()
                 .px_3()
-                .py_2p5()
+                .py_2()
                 .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(message.clone())

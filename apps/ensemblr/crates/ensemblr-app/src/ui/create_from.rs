@@ -608,7 +608,7 @@ fn row(
                     .max_w(px(160.))
                     .truncate()
                     .px_2()
-                    .py_0p5()
+                    .py_1()
                     .rounded_full()
                     .border_1()
                     .border_color(cx.theme().border)

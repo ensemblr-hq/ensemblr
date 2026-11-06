@@ -149,7 +149,7 @@ fn card(cx: &App) -> gpui::Div {
         .max_w(px(720.))
         .px_3()
         .py_2()
-        .gap_1p5()
+        .gap_1()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -196,7 +196,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
     let github = matches!(shown.thread, ThreadRef::Github(_));
     let actions = if github {
         h_flex()
-            .gap_0p5()
+            .gap_1()
             .child(action(
                 &shown.id,
                 words::ON_GITHUB,
@@ -213,7 +213,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
             ))
     } else {
         h_flex()
-            .gap_0p5()
+            .gap_1()
             .child(action(
                 &shown.id,
                 words::REPLY,
