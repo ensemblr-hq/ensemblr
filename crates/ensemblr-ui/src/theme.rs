@@ -857,6 +857,50 @@ mod tests {
         assert!(misses.is_empty(), "under 3:1:\n{}", misses.join("\n"));
     }
 
+    /// `color`, `#rrggbbaa`, with its alpha `strength` times as strong.
+    fn stronger(color: &str, strength: f32) -> String {
+        let digits = color.trim_start_matches('#');
+        let alpha = digits.get(6..8).map_or(1., |alpha| {
+            f32::from(u8::from_str_radix(alpha, 16).unwrap()) / 255.
+        });
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "0 to 255"
+        )]
+        let byte = ((alpha * strength).min(1.) * 255.).round() as u8;
+        format!("#{}{byte:02x}", &digits[..6])
+    }
+
+    /// Hover and the selection stand out over the sidebar at its darkest:
+    /// laid on black, the darkest backing its blur can have, and painted
+    /// opaque, as the renders and Increased contrast draw it. Selected is a
+    /// clear step past hover.
+    #[test]
+    fn row_fills_show_over_the_sidebar() {
+        use crate::row_fill::RowFill;
+        let mut misses = Vec::new();
+        for (variant, colors) in variants() {
+            let dark = variant.ends_with("\"dark\"");
+            let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+            let (sidebar, accent) = (
+                color("sidebar.background"),
+                color("sidebar.accent.background"),
+            );
+            for (backing, base) in [("black", over(&sidebar, 0)), ("opaque", hex(&sidebar))] {
+                let fill = |state: RowFill| over(&stronger(&accent, state.strength(dark)), base);
+                let (hover, selected) = (fill(RowFill::Hover), fill(RowFill::Selected));
+                let (shown, step) = (contrast(hover, base), contrast(selected, hover));
+                if shown < 1.2 || step < 1.15 {
+                    misses.push(format!(
+                        "{variant} on {backing}: hover {shown:.2}, selected past hover {step:.2}"
+                    ));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "faint row fills:\n{}", misses.join("\n"));
+    }
+
     #[test]
     fn ensemblr_keeps_concierges_keys() {
         let keys = |look: Look| {

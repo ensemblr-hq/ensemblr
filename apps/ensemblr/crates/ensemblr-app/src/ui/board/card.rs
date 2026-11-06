@@ -2,11 +2,12 @@
 //! two lines, the agent's last line on up to two, then the Project and the
 //! change stats.
 //! A card that needs the user wears the accent's soft edge and tint;
-//! nothing else changes a card's frame. The selection adds the 7% ink and a
+//! nothing else changes a card's frame. The selection adds the shared selected fill and a
 //! neutral inset edge, so blue keeps meaning "needs you".
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::Mark;
+use ensemblr_ui::row_fill::RowFill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -105,13 +106,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
         } else {
             cx.theme().border
         })
-        .bg(if needs {
-            cx.theme()
-                .background
-                .blend(color(Tone::Needs, cx).opacity(NEEDS_TINT))
-        } else {
-            cx.theme().background
-        })
+        .bg(card_fill(needs, cx))
         .text_color(cx.theme().foreground)
         // The name takes one line or two, from the top.
         .child(
@@ -160,6 +155,18 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
         )
 }
 
+/// A card's own fill: the page, or a faint tint of the accent when it
+/// needs the user.
+fn card_fill(needs: bool, cx: &App) -> gpui::Hsla {
+    if needs {
+        cx.theme()
+            .background
+            .blend(color(Tone::Needs, cx).opacity(NEEDS_TINT))
+    } else {
+        cx.theme().background
+    }
+}
+
 /// Card `id` in its list: a click selects it, a double click opens it, a
 /// right click opens its menu, and it drags to another place.
 pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView>) -> AnyElement {
@@ -178,6 +185,7 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
         from,
         name: face.name.clone(),
     };
+    let rest = card_fill(matches!(face.mark, Mark::NeedsYou { .. }), cx);
     let bounds = view.cursor_bounds.clone();
     let board = cx.entity().downgrade();
     let focus = view.focus.clone();
@@ -188,9 +196,13 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
             surface(face, cx)
                 .id(ElementId::from(SharedString::from(format!("card-{id}"))))
                 .cursor_pointer()
-                .hover(|style| style.border_color(cx.theme().input))
+                .hover(|style| {
+                    style
+                        .border_color(cx.theme().input)
+                        .bg(RowFill::Hover.on(rest, cx))
+                })
                 .when(selected, |card| {
-                    card.bg(cx.theme().background.blend(cx.theme().sidebar_accent))
+                    card.bg(RowFill::Selected.on(cx.theme().background, cx))
                         // Inside the card, so its neighbours can't clip it.
                         .shadow(selected_edge(cx))
                         .child(
@@ -278,9 +290,10 @@ pub(super) fn compact(
                 .cursor_pointer()
                 .text_body()
                 .text_color(cx.theme().foreground)
-                .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+                .hover(|style| style.bg(RowFill::Hover.color(cx)))
                 .when(selected, |row| {
-                    row.bg(cx.theme().sidebar_accent).shadow(selected_edge(cx))
+                    row.bg(RowFill::Selected.color(cx))
+                        .shadow(selected_edge(cx))
                 })
                 .child(workspace_status_mark(
                     format!("list-mark-{}", face.id),
