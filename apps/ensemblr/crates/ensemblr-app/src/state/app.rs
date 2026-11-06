@@ -459,33 +459,59 @@ impl AppState {
     where
         F: Future<Output = Result<Answer, ClientError>> + Send + 'static,
     {
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+        if self.client.is_none() || self.io.is_none() {
             return Task::ready(false);
+        }
+        let answer = self.answer(work, window, cx);
+        cx.spawn(async move |_, cx| match answer.await {
+            Ok(_) => true,
+            Err(error) => {
+                if let Some(window) = window {
+                    cx.update(|cx| refused(window, &error, cx));
+                }
+                false
+            }
+        })
+    }
+
+    /// [`Self::request`] without the refusal's toast: the Workspace the
+    /// answer changed, or why the daemon refused, for a view that says it
+    /// in place. Notices are still said in `window`.
+    fn answer<F>(
+        &self,
+        work: impl FnOnce(Client) -> F,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<Option<WorkspaceId>, ClientError>>
+    where
+        F: Future<Output = Result<Answer, ClientError>> + Send + 'static,
+    {
+        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            return Task::ready(Err(ClientError::Disconnected));
         };
         let running = io.run(work(client.clone()));
         cx.spawn(async move |this, cx| {
             let outcome = running.await.unwrap_or(Err(ClientError::Disconnected));
-            this.update(cx, |app, cx| match outcome {
+            match outcome {
                 Ok((summary, notices)) => {
-                    if let Some(summary) = summary {
-                        app.changed =
-                            Some(app.store.apply(WorkspacesEvent::WorkspaceChanged(summary)));
-                        cx.notify();
-                    }
-                    if let Some(window) = window {
-                        told(window, &notices, cx);
-                    }
-                    true
+                    let id = summary.as_ref().map(|summary| summary.id);
+                    let _gone = this.update(cx, |app, cx| {
+                        if let Some(summary) = summary {
+                            app.changed =
+                                Some(app.store.apply(WorkspacesEvent::WorkspaceChanged(summary)));
+                            cx.notify();
+                        }
+                        if let Some(window) = window {
+                            told(window, &notices, cx);
+                        }
+                    });
+                    Ok(id)
                 }
                 Err(error) => {
                     tracing::warn!(%error, "the daemon refused");
-                    if let Some(window) = window {
-                        refused(window, &error, cx);
-                    }
-                    false
+                    Err(error)
                 }
-            })
-            .unwrap_or(false)
+            }
         })
     }
 
