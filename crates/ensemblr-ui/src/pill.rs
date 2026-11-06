@@ -37,7 +37,7 @@ pub fn colors(tone: Tone, cx: &App) -> (Hsla, Hsla) {
                 cx.theme().muted_foreground,
             );
         }
-        Tone::Needs => crate::theme::accent_text(cx),
+        Tone::Needs => hues.attention_text,
         Tone::Failed => hues.failed_text,
         Tone::Finished => hues.finished_text,
     };

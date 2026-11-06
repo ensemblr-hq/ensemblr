@@ -245,6 +245,11 @@ pub fn hues(cx: &App) -> Hues {
     }
 }
 
+/// The tray glyph's colour while an agent needs the user, in both apps:
+/// attention yellow (ADR 0138), a middle cut that reads on a light or a
+/// dark menu bar.
+pub const ATTENTION_TRAY_RGB: [u8; 3] = [0xe6, 0xb4, 0x22];
+
 /// The look [`init_with`] installed; Concierge's before.
 #[must_use]
 pub fn look(cx: &App) -> Look {
@@ -796,6 +801,54 @@ mod tests {
     fn every_text_colour_is_legible_on_its_surfaces() {
         let misses = under(TEXT_ON_SURFACES, 4.5);
         assert!(misses.is_empty(), "under 4.5:1:\n{}", misses.join("\n"));
+    }
+
+    /// Attention reads on every surface a mark or the Needs you count sits
+    /// on, in both looks, every palette and both contrasts: 3:1 as a mark,
+    /// 4.5:1 as text (ADR 0138).
+    #[test]
+    fn attention_reads_on_every_surface() {
+        const SURFACES: [(&str, &str); 6] = [
+            ("background", "background"),
+            ("popover.background", "popover.background"),
+            ("muted.background", "background"),
+            ("secondary.background", "background"),
+            ("sidebar.background", "sidebar.background"),
+            ("sidebar.accent.background", "sidebar.background"),
+        ];
+        let mut misses = Vec::new();
+        for look in LOOKS {
+            for palette in Palette::ALL {
+                for level in [Contrast::Normal, Contrast::Increased] {
+                    let set = super::painted(look, palette, level).unwrap();
+                    for theme in set["themes"].as_array().unwrap() {
+                        let dark = theme["mode"] == "dark";
+                        let colors = theme["colors"].as_object().unwrap();
+                        let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+                        let hues = palette.hex(dark);
+                        for (surface, base) in SURFACES {
+                            let under = over(&color(surface), hex(&color(base)));
+                            for (what, value, floor) in [
+                                ("mark", hues.attention, 3.),
+                                ("text", hues.attention_text, 4.5),
+                            ] {
+                                let ratio = contrast(value, under);
+                                if ratio < floor {
+                                    misses.push(format!(
+                                        "{look:?} {palette:?} {level:?} {dark}: {what} on {surface} is {ratio:.2}"
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "attention too faint:\n{}",
+            misses.join("\n")
+        );
     }
 
     #[test]

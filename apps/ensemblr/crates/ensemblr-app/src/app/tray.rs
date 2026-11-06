@@ -15,10 +15,6 @@ use crate::model::workspaces::Store;
 use crate::runtime::Io;
 use crate::strings;
 
-/// The glyph's colour while a Workspace needs the user: the needs-you blue
-/// that reads on light and dark panels alike.
-const ATTENTION_RGB: [u8; 3] = [0x46, 0x93, 0xf1];
-
 /// The longest Workspace name the menu shows whole: a native menu grows to
 /// its widest item, so a longer one ends in an ellipsis.
 const NAME_CHARS: usize = 32;
@@ -40,7 +36,7 @@ fn spec() -> TraySpec {
         id: APP_ID,
         title: strings::tray::APP_NAME.to_owned(),
         glyph,
-        attention_rgb: ATTENTION_RGB,
+        attention_rgb: ensemblr_ui::theme::ATTENTION_TRAY_RGB,
     }
 }
 

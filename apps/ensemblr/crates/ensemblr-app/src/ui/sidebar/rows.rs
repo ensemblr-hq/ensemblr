@@ -28,7 +28,6 @@ use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::strings::sidebar as words;
 use crate::ui::avatar::project_avatar;
-use crate::ui::status_mark::status_mark;
 
 /// The slot a header's chevron and a row's mark sit in, so names line up.
 const SLOT: f32 = 14.;
@@ -456,8 +455,7 @@ fn workspace_row(
         Weight::Unread => FontWeight::SEMIBOLD,
     };
     let name: SharedString = summary.name.as_str().to_owned().into();
-    let accessible: SharedString =
-        words::row_name(&name, status::name(&activity.mark), activity.unread).into();
+    let (mark, said) = crate::ui::status_mark::of_workspace(summary);
     let group: SharedString = format!("row-{id}").into();
     let dragged = DraggedRow {
         id,
@@ -509,8 +507,8 @@ fn workspace_row(
                         .w(px(SLOT))
                         .flex()
                         .justify_center()
-                        .tip(accessible.clone())
-                        .child(status_mark(activity.mark, cx)),
+                        .tip(said)
+                        .child(crate::ui::status_mark::workspace_glyph(mark, cx)),
                 )
                 .child(
                     div()

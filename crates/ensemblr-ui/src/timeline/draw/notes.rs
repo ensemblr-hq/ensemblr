@@ -187,7 +187,7 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
         .child(
             div()
                 .pt(px(4.))
-                .child(marks::mark(Shape::Triangle, Tone::Failed, cx)),
+                .child(marks::mark(Shape::Failed, Tone::Failed, cx)),
         )
         .child(
             v_flex()
@@ -241,7 +241,7 @@ pub(super) fn not_sent(
         .border_color(danger.opacity(0.3))
         .bg(danger.opacity(0.06))
         .text_body()
-        .child(marks::mark(Shape::Triangle, Tone::Failed, cx))
+        .child(marks::mark(Shape::Failed, Tone::Failed, cx))
         .child(
             div()
                 .flex_grow_1()

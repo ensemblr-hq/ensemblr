@@ -40,8 +40,8 @@ pub(super) fn tasks(column: &Column, id: &Id, list: &TaskList, cx: &App) -> AnyE
         .child(line)
         .children(list.items.iter().map(|item| {
             let mark = match item.state {
-                TaskState::ToDo => marks::mark(Shape::Ring, Tone::Idle, cx).into_any_element(),
-                TaskState::Doing => marks::mark(Shape::Working, Tone::Ink, cx).into_any_element(),
+                TaskState::ToDo => marks::mark(Shape::Pending, Tone::Idle, cx),
+                TaskState::Doing => marks::mark(Shape::Working, Tone::Ink, cx),
                 TaskState::Done => frame::done_mark(cx),
             };
             h_flex()

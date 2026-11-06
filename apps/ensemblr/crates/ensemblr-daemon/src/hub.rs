@@ -106,6 +106,8 @@ struct Facts {
     activity: Activity,
     /// Its pull request's pill (phase 10).
     pr: Option<PrPill>,
+    /// Its pull request's number.
+    pr_number: Option<u64>,
     /// Its dock: its terminals' status lines (phase 9).
     dock: Dock,
     /// Its Sessions, the one whose summary changed last at the end.
@@ -118,6 +120,7 @@ impl Facts {
         summary.changes = self.changes;
         summary.activity.clone_from(&self.activity);
         summary.pr = self.pr;
+        summary.pr_number = self.pr_number;
         Some(summary)
     }
 
@@ -126,6 +129,7 @@ impl Facts {
         detail.summary.changes = self.changes;
         detail.summary.activity.clone_from(&self.activity);
         detail.summary.pr = self.pr;
+        detail.summary.pr_number = self.pr_number;
         detail.files.clone_from(&self.files);
         detail.watch = self.watch;
         detail.dock.clone_from(&self.dock);
@@ -248,6 +252,7 @@ impl Hub {
         detail.summary.changes = None;
         detail.summary.activity = Activity::default();
         detail.summary.pr = None;
+        detail.summary.pr_number = None;
         detail.files = Vec::new();
         detail.watch = WatchState::Closed;
         detail.dock = Dock::default();
@@ -326,13 +331,14 @@ impl Hub {
         });
     }
 
-    /// A Workspace's pull request's pill (phase 10's PR monitor puts it):
-    /// every summaries subscriber hears of a change.
-    pub(crate) fn put_pr(&self, workspace: WorkspaceId, pr: Option<PrPill>) {
+    /// A Workspace's pull request's pill and number (phase 10's PR monitor
+    /// puts them): every summaries subscriber hears of a change.
+    pub(crate) fn put_pr(&self, workspace: WorkspaceId, pr: Option<PrPill>, number: Option<u64>) {
         self.change(|state| {
             let facts = state.workspaces.entry(workspace).or_default();
-            if facts.pr != pr {
+            if facts.pr != pr || facts.pr_number != number {
                 facts.pr = pr;
+                facts.pr_number = number;
                 if facts.lifecycle.is_some() {
                     state.workspace_changed(workspace, true);
                 }
@@ -346,6 +352,15 @@ impl Hub {
             .workspaces
             .get(&workspace)
             .and_then(|facts| facts.pr)
+    }
+
+    /// A Workspace's pull request's number, for answers the lifecycle
+    /// builds.
+    pub(crate) fn pr_number(&self, workspace: WorkspaceId) -> Option<u64> {
+        self.lock()
+            .workspaces
+            .get(&workspace)
+            .and_then(|facts| facts.pr_number)
     }
 
     /// A Workspace's agents, folded from its Sessions' summaries, for

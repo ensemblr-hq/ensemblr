@@ -23,12 +23,11 @@ use super::nav::chord_of;
 use crate::command::settings::{OpenSettings, OpenSettingsPane, SettingsCommand};
 use crate::command::{CommandId, ShowShortcuts};
 use crate::model::health::{self, Line, Phrase, Tone};
-use crate::model::{setup as rollup, status};
+use crate::model::setup as rollup;
 use crate::state::app::AppState;
 use crate::state::prefs::Prefs;
 use crate::strings::{setup as setup_words, sidebar as words};
 use crate::ui::setup::{PillTone, pill};
-use crate::ui::status_mark::{color, status_mark};
 
 /// The footer's height (Concierge's `FOOTER_HEIGHT`).
 const HEIGHT: f32 = 40.;
@@ -93,33 +92,16 @@ pub(super) fn footer(
         .child(h_flex().flex_none().child(settings).child(shortcuts))
 }
 
-/// The health mark: a dot when all is well, the working mark while
-/// something is under way, the idle ring for a Harness that isn't
-/// installed, the failed triangle for a problem.
+/// The health mark, from the shared set (ADR 0138): a check when all is
+/// well, the spinner while something is under way, a dashed circle for a
+/// Harness that isn't installed, a crossed circle for a problem.
 fn mark(tone: Tone, cx: &App) -> AnyElement {
+    use ensemblr_ui::status_mark::{Shape, Tone as MarkTone, mark};
     match tone {
-        Tone::Fine => div()
-            .flex_none()
-            .size(px(12.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .size(px(6.))
-                    .rounded_full()
-                    .bg(color(status::Tone::Finished, cx)),
-            )
-            .into_any_element(),
-        Tone::Busy => status_mark(ensemblr_core::activity::Mark::Working, cx).into_any_element(),
-        Tone::Absent => status_mark(ensemblr_core::activity::Mark::Idle, cx).into_any_element(),
-        Tone::Problem => status_mark(
-            ensemblr_core::activity::Mark::Failed {
-                failure: ensemblr_core::timeline::TurnFailure::Other,
-            },
-            cx,
-        )
-        .into_any_element(),
+        Tone::Fine => mark(Shape::Finished, MarkTone::Idle, cx),
+        Tone::Busy => mark(Shape::Working, MarkTone::Ink, cx),
+        Tone::Absent => mark(Shape::Pending, MarkTone::Idle, cx),
+        Tone::Problem => mark(Shape::Failed, MarkTone::Failed, cx),
     }
 }
 

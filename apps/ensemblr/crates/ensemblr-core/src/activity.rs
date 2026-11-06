@@ -3,7 +3,7 @@
 //! computes it, so both the app and the CLI show the same thing.
 //!
 //! A Workspace's mark is its most urgent Session's: needs you, then
-//! failed, then working, then finished, then idle; its last line comes
+//! working, then failed, then finished, then idle (ADR 0138); its last line comes
 //! from the Session that set the mark (the design language, §2.3).
 
 use serde::{Deserialize, Serialize};
@@ -49,15 +49,15 @@ pub enum NeedsYou {
 }
 
 impl Mark {
-    /// How urgent it is, the most urgent highest: needs you 4, failed 3,
-    /// working 2, finished 1, idle 0.
+    /// How urgent it is, the most urgent highest: needs you 4, working 3,
+    /// failed 2, finished 1, idle 0 (ADR 0138).
     #[must_use]
     pub const fn urgency(&self) -> u8 {
         match self {
             Self::Idle => 0,
             Self::Finished => 1,
-            Self::Working => 2,
-            Self::Failed { .. } => 3,
+            Self::Failed { .. } => 2,
+            Self::Working => 3,
             Self::NeedsYou { .. } => 4,
         }
     }
@@ -141,8 +141,8 @@ mod tests {
         let marks = [
             Mark::Idle,
             Mark::Finished,
-            Mark::Working,
             Mark::Failed { failure },
+            Mark::Working,
             approval,
         ];
 

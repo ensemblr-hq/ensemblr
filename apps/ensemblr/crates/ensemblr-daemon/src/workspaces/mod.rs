@@ -150,6 +150,7 @@ fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> Wor
         permission_mode: sessions::mode_of(shared, records, entry),
         activity: shared.live.hub.activity(workspace.id),
         pr: shared.live.hub.pr(workspace.id),
+        pr_number: shared.live.hub.pr_number(workspace.id),
     }
 }
 
