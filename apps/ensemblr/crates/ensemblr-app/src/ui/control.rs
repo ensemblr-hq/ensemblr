@@ -17,6 +17,7 @@ mod tests;
 use ensemblr_client::{ConfirmationKind, PendingConfirmation};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
@@ -103,9 +104,11 @@ fn draw(
     let (answering, failed) = (held.answering(), held.failed());
     let title = words::title(asker, &confirmation.kind);
     let theme = cx.theme();
-    ensemblr_ui::parts::attention_card(cx)
+    let element = ensemblr_ui::parts::attention_card(cx)
         .id("confirmation")
+        .relative()
         .debug_selector(|| "confirmation".to_owned())
+        .probe("confirmation")
         .role(gpui::Role::Dialog)
         .aria_label(SharedString::from(title.clone()))
         .w_full()
@@ -174,8 +177,26 @@ fn draw(
                 )
                 .child(button(confirmations, confirmation, false, answering))
                 .child(button(confirmations, confirmation, true, answering)),
-        )
-        .into_any_element()
+        );
+    Card(element).into_any_element()
+}
+
+/// The confirmation card as a tab stop: Tab reaches the card itself, which
+/// wears the keyboard ring, then its two answers.
+#[derive(IntoElement)]
+struct Card(gpui::Stateful<gpui::Div>);
+
+impl gpui::RenderOnce for Card {
+    fn render(self, window: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
+        let focus = window
+            .use_keyed_state("confirmation-focus", cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
+            .read(cx)
+            .clone();
+        let card = self.0.track_focus(&focus);
+        ensemblr_ui::focus::ring_when_on(card, &focus, window, cx)
+    }
 }
 
 /// A settings change's rows on the sunken step: each setting's name, and

@@ -399,7 +399,7 @@ impl Render for TabStrip {
                     .as_ref()
                     .filter(|renaming| facts.key == TabKey::Session(renaming.session))
                     .map(|renaming| renaming.input.clone());
-                let handle = self.focus.of(facts.key, window, cx);
+                let handle = self.focus.of(facts.key, cx);
                 let focus = tab::Focus::of(&handle, window, cx);
                 tab::tab(
                     index,
@@ -414,7 +414,7 @@ impl Render for TabStrip {
             .collect();
         let previews: Vec<_> = (0..self.previews.len())
             .map(|at| {
-                let handle = self.preview_focus.of(at, window, cx);
+                let handle = self.preview_focus.of(at, cx);
                 let focus = tab::Focus::of(&handle, window, cx);
                 let active = self.preview == Some(at);
                 tab::preview_tab(at, &self.previews[at], (active, focus), &self.tabs, cx)

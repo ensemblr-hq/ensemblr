@@ -7,8 +7,8 @@
 //! click handler.
 
 use gpui::{
-    App, Div, FocusHandle, InteractiveElement, IntoElement, KeyBinding, MouseButton,
-    ParentElement as _, RenderOnce, Stateful, Styled as _, Window, actions, div, prelude::*,
+    App, Div, FocusHandle, InteractiveElement, IntoElement, KeyBinding, MouseButton, RenderOnce,
+    Stateful, Styled as _, Window, actions, div, prelude::*,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::input::{IndentInline, OutdentInline};
@@ -190,29 +190,44 @@ impl StatefulInteractiveElement for Reachable {}
 impl RenderOnce for Reachable {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
-            mut element,
+            element,
             focus,
             taking_focus,
         } = self;
         let Some(id) = Element::id(&element) else {
             return element;
         };
-        let corners = element.style().corner_radii.clone();
         let focus = focus.unwrap_or_else(|| {
             window
                 .use_keyed_state(id, cx, |_, cx| cx.focus_handle())
                 .read(cx)
                 .clone()
         });
-        let ringed = focus.is_focused(window) && window.last_input_was_keyboard();
-        element
+        let element = element
             // A screen reader announces it as what it is, not the window.
             .role(gpui::Role::Button)
             .track_focus(&focus.clone().tab_stop(true))
             .when(!taking_focus, |element| {
                 element.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            })
-            .when(ringed, |element| element.child(ring(corners, cx)))
+            });
+        ring_when_on(element, &focus, window, cx)
+    }
+}
+
+/// `element` wearing the keyboard ring while the keyboard is on `focus`,
+/// moved there by a key: for a card or panel that takes the keyboard
+/// itself rather than through a row. `element` must be `relative`.
+pub fn ring_when_on<E: Styled + ParentElement>(
+    mut element: E,
+    focus: &FocusHandle,
+    window: &Window,
+    cx: &App,
+) -> E {
+    if focus.is_focused(window) && window.last_input_was_keyboard() {
+        let corners = element.style().corner_radii.clone();
+        element.child(ring(corners, cx))
+    } else {
+        element
     }
 }
 

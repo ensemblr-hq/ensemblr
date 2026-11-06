@@ -6,6 +6,7 @@ use ensemblr_core::review::anchor::Placement;
 use ensemblr_core::review::pr::PrState;
 use ensemblr_core::review::pr::{CheckState, PrSnapshot};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
@@ -558,7 +559,8 @@ fn note_row(
     let (open, menu, hover) = (review.clone(), tab.clone(), review.clone());
     let (thread, hovered) = (note.thread.clone(), note.thread.clone());
     let path = note.path.clone();
-    v_flex()
+    let opens = note.path.is_some();
+    let row = v_flex()
         .id(ElementId::from(SharedString::from(note.id)))
         .probe(format!("thread-{}", note.author))
         .mx_1()
@@ -620,8 +622,13 @@ fn note_row(
             menu.update(cx, |tab, cx| {
                 tab.open_menu(thread, event.position, window, cx);
             });
-        })
-        .into_any_element()
+        });
+    // A thread with a file opens it: the keyboard reaches it too.
+    if opens {
+        row.reachable().into_any_element()
+    } else {
+        row.into_any_element()
+    }
 }
 
 /// A todo: its box, its words, its remove button.
@@ -657,22 +664,19 @@ fn todo(review: &Entity<ReviewState>, view: &ReviewView, index: usize, cx: &App)
                 })
                 .child(todo.text.clone()),
         )
-        .child(
-            div()
-                .invisible()
-                .group_hover(group, gpui::StyleRefinement::visible)
-                .child(
-                    Button::new(SharedString::from(format!("todo-remove-{id}")))
-                        .ghost()
-                        .dense()
-                        .icon(IconName::Close)
-                        .tooltip(words::REMOVE_TODO)
-                        .on_click(move |_, window, cx| {
-                            let handle = Some(window.window_handle());
-                            remove.update(cx, |review, cx| review.remove_todo(id, handle, cx));
-                        }),
-                ),
-        )
+        .child(crate::ui::reveal::Reveal::new(
+            SharedString::from(format!("todo-remove-slot-{id}")),
+            group,
+            Button::new(SharedString::from(format!("todo-remove-{id}")))
+                .ghost()
+                .dense()
+                .icon(IconName::Close)
+                .tooltip(words::REMOVE_TODO)
+                .on_click(move |_, window, cx| {
+                    let handle = Some(window.window_handle());
+                    remove.update(cx, |review, cx| review.remove_todo(id, handle, cx));
+                }),
+        ))
         .into_any_element()
 }
 

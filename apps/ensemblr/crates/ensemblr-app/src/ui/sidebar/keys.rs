@@ -68,7 +68,7 @@ impl Sidebar {
             return;
         };
         self.list.scroll_to_reveal_item(to);
-        let handle = self.row_focus.of(stop, window, cx);
+        let handle = self.row_focus.of(stop, cx);
         window.focus(&handle, cx);
         cx.notify();
     }

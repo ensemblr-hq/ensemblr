@@ -4,6 +4,7 @@
 //! Canceled dismisses the issue on this Machine.
 
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
+use ensemblr_ui::focus::Reach as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement,
@@ -180,6 +181,7 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
                     window.focus(&focus, cx);
                     cx.new(|_| dragged.clone())
                 })
+                .reachable()
                 .context_menu(move |menu, _, _| issue_menu(menu, &menu_app, &key, issue_source)),
         )
         .into_any_element()
@@ -206,7 +208,8 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                     "compact-issue-{}",
                     face.issue.identifier
                 )))
-                .h(px(26.))
+                // The whole pitch: the 28 px hit target floor.
+                .h(px(COMPACT_PITCH))
                 .gap_2()
                 .px_2()
                 .rounded_md()
@@ -241,6 +244,7 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                     window.focus(&focus, cx);
                     cx.new(|_| dragged.clone())
                 })
+                .reachable()
                 .context_menu(move |menu, _, _| issue_menu(menu, &menu_app, &key, issue_source)),
         )
         .into_any_element()

@@ -1,0 +1,61 @@
+//! A control that shows only under the pointer (a dock tab's close, a
+//! todo's remove): clear rather than hidden while it waits, since a hidden
+//! control is no tab stop, and shown while the keyboard is on it, so Tab
+//! reaches it and the user sees where the keyboard went.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    RenderOnce, SharedString, Styled as _, Window, div,
+};
+
+/// The slot of a control `group`'s hover shows.
+#[derive(IntoElement)]
+pub(crate) struct Reveal {
+    id: ElementId,
+    group: SharedString,
+    /// Shown whatever the pointer does: the open tab's close.
+    always: bool,
+    control: AnyElement,
+}
+
+impl Reveal {
+    /// `control`, shown while `group` is hovered or the keyboard is on it.
+    pub(crate) fn new(
+        id: impl Into<ElementId>,
+        group: SharedString,
+        control: impl IntoElement,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            group,
+            always: false,
+            control: control.into_any_element(),
+        }
+    }
+
+    /// Shown all the time when `always`.
+    pub(crate) fn always(self, always: bool) -> Self {
+        Self { always, ..self }
+    }
+}
+
+impl RenderOnce for Reveal {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = window
+            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let group = self.group;
+        div()
+            .id(self.id)
+            .flex_none()
+            .track_focus(&focus)
+            .when(!self.always, |slot| {
+                slot.opacity(0.)
+                    .group_hover(group, |slot| slot.opacity(1.))
+                    .in_focus(|slot| slot.opacity(1.))
+            })
+            .child(self.control)
+    }
+}

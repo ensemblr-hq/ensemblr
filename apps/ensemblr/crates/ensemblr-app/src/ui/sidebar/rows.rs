@@ -145,7 +145,7 @@ pub(super) fn row(
             count,
             collapsed,
         }) => {
-            let focus = sidebar.row_focus.of(Stop::Project(id), window, cx);
+            let focus = sidebar.row_focus.of(Stop::Project(id), cx);
             let header = Header {
                 id,
                 count,
@@ -158,9 +158,7 @@ pub(super) fn row(
                 .into_any_element()
         }
         Some(Row::Workspace { id, pinned }) => {
-            let focus = sidebar
-                .row_focus
-                .of(Stop::Workspace(id, pinned), window, cx);
+            let focus = sidebar.row_focus.of(Stop::Workspace(id, pinned), cx);
             let keyboard = keyboard_within(&focus, window, cx);
             match workspace_row(sidebar, id, pinned, width, keyboard, cx) {
                 Some(row) => row.reachable_by(&focus).taking_focus().into_any_element(),

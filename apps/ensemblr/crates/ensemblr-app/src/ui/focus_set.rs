@@ -1,22 +1,16 @@
-//! The focus handles of a view's own rows (sidebar rows, chat tabs, dock
-//! tabs, todos), one per row by key. A view drawn as a cached region draws
-//! again only when it notifies, so the set notifies it whenever the
-//! keyboard comes onto a row or leaves it: the row's ring and the controls
-//! it shows while the keyboard is on it follow the keyboard.
+//! The focus handles of a view's own rows (sidebar rows, chat tabs), one
+//! per row by key, kept by the view so it can ask whether the keyboard is
+//! on a row (`ensemblr_ui::focus::keyboard_within`) and move it there. A
+//! focus change redraws the whole window, cached regions too, so the view
+//! needn't notify for the ring.
 
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use gpui::{Context, FocusHandle, Subscription, Window};
-
-/// One row's handle and what keeps its view told.
-struct Kept {
-    handle: FocusHandle,
-    _watch: [Subscription; 2],
-}
+use gpui::{App, FocusHandle};
 
 /// The handles of a view's rows, by key.
-pub(crate) struct FocusSet<K>(HashMap<K, Kept>);
+pub(crate) struct FocusSet<K>(HashMap<K, FocusHandle>);
 
 impl<K> Default for FocusSet<K> {
     fn default() -> Self {
@@ -26,30 +20,16 @@ impl<K> Default for FocusSet<K> {
 
 impl<K: Copy + Eq + Hash> FocusSet<K> {
     /// `key`'s handle, made the first time it is asked for.
-    pub(crate) fn of<T: 'static>(
-        &mut self,
-        key: K,
-        window: &mut Window,
-        cx: &mut Context<'_, T>,
-    ) -> FocusHandle {
+    pub(crate) fn of(&mut self, key: K, cx: &mut App) -> FocusHandle {
         self.0
             .entry(key)
-            .or_insert_with(|| {
-                let handle = cx.focus_handle();
-                let came = cx.on_focus_in(&handle, window, |_, _, cx| cx.notify());
-                let left = cx.on_focus_out(&handle, window, |_, _, _, cx| cx.notify());
-                Kept {
-                    handle,
-                    _watch: [came, left],
-                }
-            })
-            .handle
+            .or_insert_with(|| cx.focus_handle())
             .clone()
     }
 
     /// `key`'s handle, if it has one.
     pub(crate) fn get(&self, key: &K) -> Option<&FocusHandle> {
-        self.0.get(key).map(|kept| &kept.handle)
+        self.0.get(key)
     }
 
     /// Forgets the handles of the rows `listed` no longer holds.

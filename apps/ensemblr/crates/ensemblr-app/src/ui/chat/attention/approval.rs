@@ -9,9 +9,10 @@ use ensemblr_client::PendingApproval;
 use ensemblr_core::activity::NeedsYou;
 use ensemblr_core::permission::ApprovalAnswer;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
@@ -30,14 +31,17 @@ pub(super) fn card(
     card: &AttentionCard,
     request: &PendingApproval,
     (index, of): (usize, usize),
+    window: &Window,
     cx: &mut Context<'_, AttentionCard>,
 ) -> AnyElement {
     let agent = card.agent(cx);
     let answering = card.answering.is_some();
     let title = words::wants_to_use(agent, &request.tool);
     let theme = cx.theme();
-    ensemblr_ui::parts::attention_card(cx)
+    let card_element = ensemblr_ui::parts::attention_card(cx)
         .id("approval")
+        .relative()
+        .probe("approval")
         .key_context("ApprovalCard")
         .track_focus(&card.focus)
         .role(gpui::Role::Dialog)
@@ -109,8 +113,8 @@ pub(super) fn card(
                     cx,
                 ))
                 .child(button(card, request, ApprovalAnswer::Allow, answering, cx)),
-        )
-        .into_any_element()
+        );
+    ensemblr_ui::focus::ring_when_on(card_element, &card.focus, window, cx).into_any_element()
 }
 
 /// One answer's button: Allow is the primary, the others outlined.

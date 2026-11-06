@@ -24,6 +24,7 @@ pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
 pub(crate) mod projects;
+mod reveal;
 pub(crate) mod review;
 pub(crate) mod settings;
 pub(crate) mod setup;

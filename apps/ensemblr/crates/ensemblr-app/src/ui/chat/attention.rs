@@ -109,7 +109,8 @@ impl AttentionCard {
         let mut card = Self {
             app,
             timeline,
-            focus: cx.focus_handle(),
+            // A tab stop: Tab reaches the card itself, then its answers.
+            focus: cx.focus_handle().tab_stop(true),
             waiting: Waiting::default(),
             answering: None,
             failed: false,
@@ -357,7 +358,7 @@ impl Render for AttentionCard {
         match slot(&detail) {
             Slot::Composer => gpui::Empty.into_any_element(),
             Slot::Approval { index, of } => match detail.approvals.get(index) {
-                Some(request) => approval::card(self, request, (index, of), cx),
+                Some(request) => approval::card(self, request, (index, of), window, cx),
                 None => gpui::Empty.into_any_element(),
             },
             Slot::Question => {
