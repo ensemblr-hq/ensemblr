@@ -8,7 +8,9 @@ ADR 0128 kept 0.2's identity: the dot-matrix E app icon, a dot-matrix wordmark d
 
 **The tray and the title band draw the symbolic e.** The tray takes the kit's hand-drawn glyph whose size fits the panel and draws it unscaled: the two-line 32 in the macOS menu bar, still a template image; the solid open e on a 16 px panel; three lines at 48. The title band, and the Fake harness, draw the two-line symbolic SVG in the theme's ink.
 
-**The welcome screen shows the guide's stacked lockup; onboarding shows the wordmark.** The colour mark sits above the banded wordmark at the hero size, 64 px tall, in the dark ground's blues or the paper's. Onboarding's first step opens on the wordmark alone, since the stack pushed the wizard's buttons off a window at its minimum size. The kit sets the wordmark in a face the app doesn't ship (TeX Gyre Adventor, a stand-in until custom lettering), so both pieces are the kit's renders, one each at 1x, 2x and 3x, drawn at exactly their size. They hold still: the dot matrix's twinkle goes with it.
+**The e and the name never stand together.** The owner's rule: the e mark and the "ensemblr" wordmark or name are never set next to each other, stacked or side by side. Where the name shows, it stands alone; the mark stands alone only where there is no name: the app icon, the tray and menu bar glyph, and small slots. The title band drops its e while it reads "Ensemblr", and keeps it beside a Project, a Workspace or a view's name. The kit's lockups aren't used.
+
+**The welcome screen and onboarding show the wordmark alone**, at the hero size, 64 px tall, in the dark ground's blues or the paper's. The kit sets the wordmark in a face the app doesn't ship (TeX Gyre Adventor, a stand-in until custom lettering), so both pieces are the kit's renders, one each at 1x, 2x and 3x, drawn at exactly their size. They hold still: the dot matrix's twinkle goes with it.
 
 **No CRT glow.** The guide allows a blue bloom and scanlines on the welcome screen's wordmark. Its pre-rendered picture brings its own near-black ground, which shows as a box on the app's dark grey, and its 3 px scanlines beat when the picture is scaled to the window. GPUI has no shader to draw them live. The wordmark stays flat.
 
@@ -19,10 +21,11 @@ ADR 0128 kept 0.2's identity: the dot-matrix E app icon, a dot-matrix wordmark d
 - **Keep 0.2's identity.** The owner replaced it.
 - **One .icns from the kit's PNGs.** Without appearances macOS 26 can't draw the dark, clear or tinted icon, and the kit's 1024 render bleeds to the edge where macOS expects a margin.
 - **The CRT wordmark, live or pre-rendered.** See above.
+- **The guide's stacked lockup on the welcome screen.** It sets the e above the name, which the owner's rule rules out.
 
 ## Consequences
 
-- ADR 0128's welcome-screen decision stands, with the lockup in place of the dot-matrix wordmark. Its identity decisions are superseded.
+- ADR 0128's welcome-screen decision stands, with the wordmark in place of the dot-matrix one. Its identity decisions are superseded.
 - Icon Composer takes no drawing per size, so on macOS the system draws the small sizes from the three-line layers. The guide marks those sizes as needing a macOS check.
 - The welcome screen draws once and no longer redraws three times a second.
 - `packaging/linux/dev.soldunov.ensemblr.svg` and `ui::wordmark` are gone.

@@ -192,7 +192,7 @@ impl MainWindow {
             dock,
             review,
             right_panel,
-            lockup: cx.new(|_| Lockup::stacked()),
+            lockup: cx.new(|_| Lockup::word()),
             focus,
             areas: Areas {
                 sidebar: cx.focus_handle(),

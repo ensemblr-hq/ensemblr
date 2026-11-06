@@ -27,6 +27,9 @@ const BRANCH_FROM: f32 = 1280.;
 /// Below this window width the Project leaves the breadcrumb.
 const PROJECT_FROM: f32 = 1100.;
 
+/// The Project, the place and the branch the band names.
+type Crumbs = (Option<SharedString>, SharedString, Option<SharedString>);
+
 /// The side of the band's buttons.
 const BUTTON: f32 = 30.;
 
@@ -55,16 +58,22 @@ impl MainWindow {
         } else {
             band
         };
+        // The brand never sets the e beside the name (ADR 0137): where the
+        // band reads "Ensemblr", the name stands alone.
+        let crumbs = self.crumbs(cx);
+        let named = crumbs.1.as_ref() == shell::PRODUCT;
         let band = band
-            .leading(
-                div().px_1().child(
-                    svg()
-                        .path("icons/ensemblr.svg")
-                        .size(px(MARK))
-                        .text_color(cx.theme().foreground),
-                ),
-            )
-            .center(self.breadcrumb(width, cx));
+            .when(!named, |band| {
+                band.leading(
+                    div().px_1().child(
+                        svg()
+                            .path("icons/ensemblr.svg")
+                            .size(px(MARK))
+                            .text_color(cx.theme().foreground),
+                    ),
+                )
+            })
+            .center(Self::breadcrumb(crumbs, width, cx));
         let band = crate::ui::sync::title_band(band, &self.app, cx);
         let linked = (self.app.read(cx).view() == View::Workspace)
             .then(|| crate::ui::integrations::linear::linked_issue(&self.app, cx))
@@ -95,29 +104,32 @@ impl MainWindow {
         ))
     }
 
-    /// Where the user is: the Project and the Workspace, then its branch,
-    /// as room allows; the view's name on the Board and in History; the
-    /// product's name otherwise.
-    fn breadcrumb(&self, width: f32, cx: &App) -> impl IntoElement {
+    /// Where the user is: the Project and the Workspace, then its branch;
+    /// the view's name on the Board and in History; the product's name
+    /// otherwise.
+    fn crumbs(&self, cx: &App) -> Crumbs {
         let app = self.app.read(cx);
         let store = app.store();
-        let crumbs: (Option<SharedString>, SharedString, Option<SharedString>) =
-            match (app.connection(), app.view()) {
-                (Connection::Ready, View::Workspace) => {
-                    match app.selected().and_then(|id| store.workspace(id)) {
-                        Some(workspace) => (
-                            store
-                                .project(workspace.project)
-                                .map(|project| project.name.to_string().into()),
-                            workspace.name.to_string().into(),
-                            Some(workspace.branch.to_string().into()),
-                        ),
-                        None => (None, shell::PRODUCT.into(), None),
-                    }
+        match (app.connection(), app.view()) {
+            (Connection::Ready, View::Workspace) => {
+                match app.selected().and_then(|id| store.workspace(id)) {
+                    Some(workspace) => (
+                        store
+                            .project(workspace.project)
+                            .map(|project| project.name.to_string().into()),
+                        workspace.name.to_string().into(),
+                        Some(workspace.branch.to_string().into()),
+                    ),
+                    None => (None, shell::PRODUCT.into(), None),
                 }
-                (Connection::Ready, view) => (None, shell::view(view).into(), None),
-                (_, _) => (None, shell::PRODUCT.into(), None),
-            };
+            }
+            (Connection::Ready, view) => (None, shell::view(view).into(), None),
+            (_, _) => (None, shell::PRODUCT.into(), None),
+        }
+    }
+
+    /// The crumbs, as room allows.
+    fn breadcrumb(crumbs: Crumbs, width: f32, cx: &App) -> impl IntoElement {
         let (project, name, branch) = crumbs;
         let muted = cx.theme().muted_foreground;
         h_flex()
