@@ -7,6 +7,7 @@
 
 use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
+use ensemblr_ui::menu_fit;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -14,7 +15,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, div, px,
+    ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -124,7 +125,7 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
         .child(label)
         .dropdown_caret(true)
         .probe("board-facet")
-        .dropdown_menu(move |menu, _, _| {
+        .dropdown_menu(move |menu, window, _| {
             let all = {
                 let board = board.clone();
                 PopupMenuItem::element(|_, cx| {
@@ -143,7 +144,16 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
                 })
             };
             projects.iter().fold(
-                menu.scrollable(true).item(all).separator(),
+                menu_fit::fit(
+                    menu,
+                    menu_fit::Rows {
+                        items: 1 + projects.len(),
+                        separators: usize::from(!projects.is_empty()),
+                    },
+                    window,
+                )
+                .item(all)
+                .separator(),
                 |menu, (id, name, remote)| {
                     let (board, id) = (board.clone(), *id);
                     let (app, name, remote) = (app.clone(), name.clone(), remote.clone());
@@ -186,7 +196,9 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
         .label(said::source(filters.source))
         .dropdown_caret(true)
         .probe("board-issue-view")
-        .dropdown_menu(move |menu, _, _| issue_view_menu(menu, &filters, &people, &board))
+        .dropdown_menu(move |menu, window, _| {
+            issue_view_menu(menu, &filters, &people, &board, window)
+        })
 }
 
 /// The issue view's menu: a section each for source, Assignee and sort.
@@ -195,6 +207,7 @@ fn issue_view_menu(
     filters: &Filters,
     people: &[ensemblr_core::integrations::Person],
     board: &gpui::WeakEntity<BoardView>,
+    window: &Window,
 ) -> PopupMenu {
     let item = |label: SharedString, checked: bool, change: Filters| {
         let board = board.clone();
@@ -210,7 +223,13 @@ fn issue_view_menu(
         change(&mut next);
         next
     };
-    let mut menu = menu.scrollable(true);
+    // Three sources, the Assignee label, three fixed assignees, the people
+    // and two sorts, between two separators.
+    let rows = menu_fit::Rows {
+        items: 9 + people.len(),
+        separators: 2,
+    };
+    let mut menu = menu_fit::fit(menu, rows, window);
     for facet in [SourceFacet::All, SourceFacet::Linear, SourceFacet::Github] {
         menu = menu.item(item(
             said::source(facet).into(),
