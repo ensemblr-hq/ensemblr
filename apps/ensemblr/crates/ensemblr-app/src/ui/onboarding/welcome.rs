@@ -35,7 +35,13 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
             )
             .cursor_pointer()
             .when(!chosen, |card| {
-                card.hover(|style| style.border_color(cx.theme().input))
+                // As the Main window's start cards: a fill, which shows in
+                // Dark where the border alone doesn't.
+                card.hover(|style| {
+                    style
+                        .border_color(cx.theme().input)
+                        .bg(cx.theme().secondary)
+                })
             })
             .on_click(move |_, _, cx| {
                 entity.update(cx, |onboarding, cx| onboarding.pick(Some(start), cx));
