@@ -398,10 +398,6 @@ impl AccountSheet {
 
 impl Render for AccountSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        // A step's field went with its step: the sheet keeps the keyboard.
-        if !self.focus.contains_focused(window, cx) {
-            window.focus(&self.focus, cx);
-        }
         let account = self
             .app
             .read(cx)
@@ -409,6 +405,16 @@ impl Render for AccountSheet {
             .overview
             .as_ref()
             .and_then(|overview| overview.account.clone());
+        // Signing in, the server field takes the keyboard, on the first draw
+        // too, before the field is in the sheet's tree; on other steps a
+        // field went with its step, and the sheet keeps the keyboard.
+        if !self.focus.contains_focused(window, cx) {
+            if self.step == Step::Start && account.is_none() {
+                self.server.update(cx, |field, cx| field.focus(window, cx));
+            } else {
+                window.focus(&self.focus, cx);
+            }
+        }
         let body = match (&self.step, &account) {
             (Step::Key { recovery_key }, _) => Self::key_step(recovery_key, cx),
             (Step::Start, Some(account)) => Self::signed_in_step(account, cx),
