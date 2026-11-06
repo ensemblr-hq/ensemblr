@@ -558,7 +558,7 @@ fn scroll_the_prompt(
         window.dispatch_event(
             gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
                 position: gpui::point(px(640.), px(420.)),
-                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-600.))),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-280.))),
                 modifiers: gpui::Modifiers::default(),
                 touch_phase: gpui::TouchPhase::Moved,
             }),
