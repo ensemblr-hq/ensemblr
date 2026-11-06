@@ -294,9 +294,12 @@ fn pill(readiness: &Readiness, cx: &App) -> AnyElement {
 impl Render for HarnessesPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut sections = vec![self.tabs(cx), self.status(cx)];
-        let program = group(vec![self.program(cx)], cx);
-        sections
-            .push(section(rows::group(GroupId::Executable), None, program, cx).into_any_element());
+        if executable(self.tab).is_some() {
+            let program = group(vec![self.program(cx)], cx);
+            sections.push(
+                section(rows::group(GroupId::Executable), None, program, cx).into_any_element(),
+            );
+        }
         let tools = match self.tab {
             HarnessId::ClaudeCode => Some(SettingId::ClaudeReadOnlyTools),
             HarnessId::Pi => Some(SettingId::PiReadOnlyTools),

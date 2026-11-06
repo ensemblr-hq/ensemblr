@@ -21,6 +21,7 @@ mod questions;
 mod repo_settings;
 mod review;
 mod settings;
+mod settings_scrolled;
 mod shell;
 mod shortcuts;
 mod sidebar;
@@ -168,6 +169,14 @@ pub(crate) fn run() {
                         changed += 1;
                     }
                 }
+            }
+        }
+    }
+    if wanted(settings_scrolled::NAME) {
+        for (file, hash) in settings_scrolled::render(&dir) {
+            taken += 1;
+            if before.get(&file) != Some(&hash) {
+                changed += 1;
             }
         }
     }
