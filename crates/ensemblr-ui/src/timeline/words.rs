@@ -209,6 +209,36 @@ pub fn plain_text(markdown: &str) -> String {
     lines.join("\n").trim().to_owned()
 }
 
+/// `markdown` as one preview line, for a sidebar row or a card: the words
+/// of [`plain_text`], without list markers, its lines joined by spaces. A
+/// link cut short by an earlier cut keeps its text and loses its target.
+#[must_use]
+pub fn preview_line(markdown: &str) -> String {
+    plain_text(markdown)
+        .lines()
+        .map(|line| without_list_marker(line.trim()))
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `line` without a list item's bullet or number.
+fn without_list_marker(line: &str) -> &str {
+    for bullet in ["- ", "* ", "+ "] {
+        if let Some(rest) = line.strip_prefix(bullet) {
+            return rest.trim_start();
+        }
+    }
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    if digits > 0 {
+        let rest = &line[digits..];
+        if let Some(item) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) {
+            return item.trim_start();
+        }
+    }
+    line
+}
+
 /// Whether `line` is a table's rule or a thematic break.
 fn is_rule(line: &str) -> bool {
     let line = line.trim();
