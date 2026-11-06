@@ -47,7 +47,7 @@ fn a_blank_project_name_sends_nothing_and_keeps_the_box_open(cx: &mut TestAppCon
     assert!(main.read_with(cx, |main, _| main.naming.is_none()));
     assert_eq!(
         app.read_with(cx, |app, _| app.error().map(str::to_owned)),
-        Some("Concierge isn't connected to its daemon.".to_owned())
+        Some("Can't reach Concierge in the background.".to_owned())
     );
 }
 
@@ -180,7 +180,7 @@ fn a_blank_or_unchanged_project_name_sends_nothing_and_a_new_one_goes_out(cx: &m
     rename("Taxes 2026", cx);
     assert_eq!(
         app.read_with(cx, |app, _| app.error().map(str::to_owned)),
-        Some("Concierge isn't connected to its daemon.".to_owned())
+        Some("Can't reach Concierge in the background.".to_owned())
     );
 }
 

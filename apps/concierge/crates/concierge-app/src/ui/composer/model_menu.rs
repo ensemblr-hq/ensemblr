@@ -4,6 +4,7 @@
 
 use concierge_client::ModelOption;
 use concierge_core::{Harness, ThinkingLevel};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -11,7 +12,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _};
+use gpui_component::{ActiveTheme as _, Icon, IconName};
 
 use crate::model::composer::{
     is_current_model, model_choice, offered_levels, picker_label, shown_level, shown_name,
@@ -21,6 +22,7 @@ use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
 use crate::ui::access::{MENU_WIDTH, choice};
 use crate::ui::harness_mark::harness_mark;
+use ensemblr_ui::settings_parts::choices::brief_choice;
 
 /// How wide the list of models is: their names, with each one's details
 /// in its submenu.
@@ -59,13 +61,13 @@ pub(crate) fn model_picker(
     let empty = models.is_empty();
     let state = state.clone();
     Button::new("model")
-        .small()
         .ghost()
         .when(mark, |button| button.icon(harness_mark(task.harness())))
         .label(picker_label(models, current, level))
         .dropdown_caret(true)
         .loading(task.is_changing_model())
-        .disabled(empty)
+        // Never greyed out: before the Harness starts, the menu says when
+        // the models come, so "Default" doesn't read as broken.
         .tooltip(if empty {
             format!(
                 "The models show up once {} has started",
@@ -91,6 +93,12 @@ pub(crate) fn model_menu(
     });
     let harness = task.info().map_or(Harness::ClaudeCode, |info| info.harness);
     let models = task.options().models.clone();
+    if models.is_empty() {
+        let agent = harness.agent();
+        return menu.min_w(px(MODELS_WIDTH)).item(note(
+            format!("The models show up once {agent} has started.").into(),
+        ));
+    }
     // The level each row is checked at: the Task's, as it runs on the
     // current model.
     let running = shown_level(&models, current.model.as_deref(), current.level);
@@ -179,16 +187,21 @@ pub(crate) fn level_menu(
             let level = row.level;
             let state = state.clone();
             let (label, detail) = row.texts_for(harness, model.default_level);
-            menu.item(choice(MENU_WIDTH, label, detail, checked, false).on_click(
-                move |_, _, cx| {
-                    if !checked {
-                        let picked = picked.clone();
-                        state.update(cx, |state, cx| {
-                            state.set_model_and_level(picked, level, cx);
-                        });
-                    }
-                },
-            ))
+            // A level's word fits on its line; the Harness's default says a
+            // sentence under its own.
+            let item = if level.is_some() {
+                brief_choice(MENU_WIDTH, label, detail, checked, false)
+            } else {
+                choice(MENU_WIDTH, label, detail, checked, false)
+            };
+            menu.item(item.on_click(move |_, _, cx| {
+                if !checked {
+                    let picked = picked.clone();
+                    state.update(cx, |state, cx| {
+                        state.set_model_and_level(picked, level, cx);
+                    });
+                }
+            }))
         })
 }
 
@@ -198,7 +211,7 @@ fn note(text: SharedString) -> PopupMenuItem {
         div()
             .ml(px(NAME_INDENT))
             .w(px(MENU_WIDTH - 40. - NAME_INDENT))
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(text.clone())
     })

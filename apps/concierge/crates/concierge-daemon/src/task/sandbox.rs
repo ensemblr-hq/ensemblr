@@ -90,9 +90,11 @@ pub(crate) async fn enter(
     let sandboxing = &shared.sandboxing;
     let sandbox = sandboxing.sandbox.as_ref().map_err(ToString::to_string)?;
     let config = match &sandboxing.settings {
-        Some(path) => Config::load(path, &places.home)
-            .await
-            .map_err(|error| format!("Couldn't read the sandbox settings: {error}."))?,
+        Some(path) => Config::load(path, &places.home).await.map_err(|error| {
+            format!(
+                "Couldn't prepare this Task's Access level. Check Settings > Network. ({error})"
+            )
+        })?,
         None => Config::default(),
     };
     // Claude Code would make it on its first write; the sandbox only shows
@@ -105,13 +107,13 @@ pub(crate) async fn enter(
         .await
         .map_err(|error| {
             format!(
-                "Couldn't make {} for Claude Code's transcripts: {error}.",
+                "Couldn't prepare this Task's files. ({}: {error})",
                 transcripts.display()
             )
         })?;
     claim_scratch_configuration(&places.scratch)
         .await
-        .map_err(|error| format!("Couldn't prepare the Task's Scratch: {error}."))?;
+        .map_err(|error| format!("Couldn't prepare this Task's Scratch. ({error})"))?;
     let reach = Reach::new(level, &places, &config)
         .ok_or_else(|| format!("{level} has no sandbox for this Task."))?
         .with_grants(grants)
@@ -131,7 +133,11 @@ pub(crate) async fn enter(
             servers,
         )
         .await
-        .map_err(|error| format!("Couldn't prepare the sandbox: {error}."))?;
+        .map_err(|error| {
+            format!(
+                "Couldn't prepare this Task's Access level. Check Settings > Network. ({error})"
+            )
+        })?;
     settings.settings = Some(prepared.settings().display().to_string());
     if let Some(file) = prepared.mcp_config() {
         settings.mcp_configs.push(file.display().to_string());

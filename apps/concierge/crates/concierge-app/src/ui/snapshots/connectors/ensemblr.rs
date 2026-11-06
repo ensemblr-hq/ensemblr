@@ -9,7 +9,7 @@
 //! simulated executor, reduced motion, and two fresh renders whose PNG
 //! bytes must be the same.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use concierge_client::{
     Author, ConnectorInfo, ConnectorStatus, ConnectorTool, ConnectorsReport, EnsemblrBridge,
@@ -17,21 +17,19 @@ use concierge_client::{
     TaskInfo, TaskListEvent, TaskState, TaskStatus,
 };
 use concierge_core::{AskReason, ConnectorKind, ConnectorSetting, ENSEMBLR_CONNECTOR, TaskId};
-use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice};
-use ensemblr_ui::snapshots::{SIZES, Shot, shoot};
+use ensemblr_ui::snapshots::{SIZES, Shot, shoot_with};
 use ensemblr_ui::theme::Look;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{
-    AnyView, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Window, WindowControls, div, px, size,
+    AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, HeadlessAppContext,
+    InputEvent as _, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PlatformInput, Point, Render, Window, WindowControls, px, size,
 };
 use gpui_component::ThemeMode;
-use gpui_component::menu::PopupMenu;
 use tokio::runtime::{Builder, Handle};
 
 use super::super::{entry, projects, task, task_id, tasks};
 use super::{report, scoped};
-use crate::model::connectors::ensemblr::bridge_choices;
 use crate::model::selection::SettingsSection;
 use crate::model::status::Tray;
 use crate::runtime::Io;
@@ -399,7 +397,7 @@ fn fill(scene: Scene, main: &Entity<MainWindow>, now: u64, cx: &mut App) {
             let model = settings.read(cx).connectors_model().cloned().unwrap();
             model.update(cx, |model, cx| {
                 model.loaded_report(settings_report(scene), cx);
-                if matches!(scene, Scene::Allowed | Scene::Picker) {
+                if scene == Scene::Picker {
                     model.toggle(ENSEMBLR_CONNECTOR, cx);
                 }
             });
@@ -458,7 +456,7 @@ fn attach(main: &Entity<MainWindow>, status: TaskStatus, now: u64, cx: &mut App)
 
 /// The snapshots' directory.
 fn directory() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots")
+    super::super::directory()
 }
 
 /// A view of either kind, so all eight scenes go through one runner.
@@ -470,27 +468,9 @@ impl Render for Shown {
     }
 }
 
-/// Settings with the Bridge Task menu over the picker that opened it.
-struct PickerScene {
-    main: Entity<MainWindow>,
-    menu: Entity<PopupMenu>,
-}
-
-impl Render for PickerScene {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
-        div().relative().size_full().child(self.main.clone()).child(
-            div()
-                .absolute()
-                .top(px(210.))
-                .left(px(520.))
-                .child(self.menu.clone()),
-        )
-    }
-}
-
 /// Builds one scene after `shoot` has frozen the clock and chosen its
-/// theme. The picker is the real menu construction over the real Settings
-/// screen; the other seven are Main windows directly.
+/// theme. Each is a Main window directly; the picker's menu is opened by
+/// [`open_picker`], so it hangs from its trigger as the app anchors it.
 fn build(
     scene: Scene,
     chrome: Chrome,
@@ -498,44 +478,100 @@ fn build(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let (main, app) = main_window(scene, chrome, runtime, window, cx);
-    if scene != Scene::Picker {
-        return main.into();
+    main_window(scene, chrome, runtime, window, cx).0.into()
+}
+
+/// Where the Bridge Task picker's trigger is at each of [`SIZES`], in the
+/// window's pixels: the same in both chromes.
+fn picker_trigger(size_name: &str) -> (f32, f32) {
+    match size_name {
+        "min" => (690., 295.),
+        "1280x800" => (860., 327.),
+        "1440x900" => (930., 327.),
+        "1920x1080" => (1170., 327.),
+        _ => (1480., 327.),
     }
-    let current = Some(task_id(SUPERVISOR));
-    let choices = {
-        let app = app.read(cx);
-        bridge_choices(app.tasks(), app.projects(), ensemblr_ui::clock::now_ms(cx))
+}
+
+/// Clicks the Bridge Task picker at `(x, y)`, as a person opens it; panics
+/// when the click opens nothing, because the trigger has moved.
+fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle, (x, y): (f32, f32)) {
+    let position = Point::new(px(x), px(y));
+    let dispatch = |cx: &mut HeadlessAppContext, event: PlatformInput| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(event, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
     };
-    let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-        choices.iter().fold(
-            menu.min_w(px(MENU_WIDTH))
-                .max_w(px(MENU_WIDTH))
-                .scrollable(true),
-            |menu, item| {
-                menu.item(choice(
-                    MENU_WIDTH,
-                    item.label.clone(),
-                    item.detail.clone(),
-                    item.task == current,
-                    false,
-                ))
-            },
-        )
-    });
-    cx.new(|_| PickerScene { main, menu }).into()
+    dispatch(
+        cx,
+        MouseMoveEvent {
+            position,
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        }
+        .to_platform_input(),
+    );
+    let before = cx.capture_screenshot(window).unwrap();
+    dispatch(
+        cx,
+        MouseDownEvent {
+            position,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count: 1,
+            first_mouse: false,
+        }
+        .to_platform_input(),
+    );
+    dispatch(
+        cx,
+        MouseUpEvent {
+            position,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count: 1,
+        }
+        .to_platform_input(),
+    );
+    cx.update(App::refresh_windows);
+    cx.run_until_parked();
+    let after = cx.capture_screenshot(window).unwrap();
+    assert!(
+        after != before,
+        "connectors-ensemblr-picker: the click at ({x}, {y}) opened nothing; \
+         has the Bridge Task picker moved?"
+    );
 }
 
 /// All eight scenes at five sizes, in two themes and both chromes: 160
 /// PNGs, each rendered twice from a fresh deterministic GPUI app.
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_ensemblr_connector_scenes() {
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
     let dir = directory();
+    // `CONCIERGE_SIZES=1440x900` and `CONCIERGE_CHROMES=mac` narrow the run,
+    // as a climb round's core pack needs.
+    let pick = |var: &str, name: &str| {
+        std::env::var(var)
+            .ok()
+            .filter(|only| !only.is_empty())
+            .is_none_or(|only| only.split(',').any(|pick| pick == name))
+    };
     for scene in Scene::ALL {
-        for (size_name, width, height) in SIZES {
+        for (size_name, width, height) in SIZES
+            .into_iter()
+            .filter(|(name, ..)| pick("CONCIERGE_SIZES", name))
+        {
             for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
-                for (chrome_name, chrome) in chromes() {
+                for (chrome_name, chrome) in chromes()
+                    .into_iter()
+                    .filter(|(name, _)| pick("CONCIERGE_CHROMES", name))
+                {
                     let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name());
                     let shot = Shot {
                         name: &name,
@@ -548,10 +584,21 @@ fn render_the_ensemblr_connector_scenes() {
                     // worker and is never driven; GPUI's simulated executor
                     // remains the only executor doing work.
                     let runtime = Builder::new_current_thread().build().unwrap();
-                    shoot(&dir, &shot, Look::Concierge, |window, cx| {
-                        let view = build(scene, chrome, runtime.handle(), window, cx);
-                        cx.new(|_| Shown(view))
-                    });
+                    let trigger = picker_trigger(size_name);
+                    shoot_with(
+                        &dir,
+                        &shot,
+                        Look::Concierge,
+                        |window, cx| {
+                            let view = build(scene, chrome, runtime.handle(), window, cx);
+                            cx.new(|_| Shown(view))
+                        },
+                        |cx, window| {
+                            if scene == Scene::Picker {
+                                open_picker(cx, window, trigger);
+                            }
+                        },
+                    );
                 }
             }
         }

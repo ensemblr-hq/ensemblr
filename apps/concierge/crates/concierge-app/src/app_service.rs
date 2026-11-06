@@ -55,7 +55,7 @@ pub(crate) fn agent_refusal(code: Option<isize>, said: &str) -> String {
     match code {
         Some(LAUNCH_DENIED_BY_USER) => turned_off(),
         Some(INVALID_SIGNATURE) => {
-            "macOS won't run the daemon: Concierge.app isn't properly code signed".to_owned()
+            "macOS doesn't accept this copy's signature; reinstall Concierge".to_owned()
         }
         Some(JOB_PLIST_NOT_FOUND) => NOT_CARRIED.to_owned(),
         Some(code) => format!("{said} (SMAppService error {code})"),
@@ -64,7 +64,7 @@ pub(crate) fn agent_refusal(code: Option<isize>, said: &str) -> String {
 }
 
 /// Why the daemon can't start from an app without its agent.
-pub(crate) const NOT_CARRIED: &str = "the app doesn't carry the daemon's launchd agent";
+pub(crate) const NOT_CARRIED: &str = "this copy of Concierge is missing a part; reinstall it";
 
 /// Why the daemon doesn't start while the user has its agent turned off.
 pub(crate) fn turned_off() -> String {
@@ -130,7 +130,7 @@ mod tests {
     fn a_refused_signature_says_so() {
         let said = agent_refusal(Some(3), "Invalid argument");
 
-        assert!(said.contains("code signed"), "{said}");
+        assert!(said.contains("signature"), "{said}");
     }
 
     #[test]

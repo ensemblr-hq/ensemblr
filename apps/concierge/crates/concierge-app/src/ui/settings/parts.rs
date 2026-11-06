@@ -8,13 +8,13 @@
 //! the Harness section, the status dot and the loading state, is here.
 
 use concierge_core::Harness;
+use ensemblr_ui::parts::Dense as _;
 pub(crate) use ensemblr_ui::settings_parts::{
     alert, alert_of, caps_of_trigger, chips, code, dimmable_row, fact, group, key_caps, note,
-    note_with_code, one_line_row, row, rules, section, with_code,
+    note_with_code, one_line_row, row, rules, section, sections, with_code,
 };
-use gpui::{
-    AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
-};
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::{AnyElement, App, Div, Entity, IntoElement, ParentElement as _, Styled as _, div, px};
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
@@ -41,15 +41,16 @@ pub(crate) fn harness_section(
     cx: &App,
 ) -> Div {
     let title = h_flex()
-        .gap_1p5()
+        .gap_2()
         .child(harness_mark(harness).small())
         .child(harness.to_string());
     v_flex()
         .gap_3()
         .child(
             v_flex()
-                .gap_0p5()
-                .child(title.text_sm().font_weight(FontWeight::SEMIBOLD))
+                .px_4()
+                .gap_1()
+                .child(title.text_heading())
                 .children(line.map(|line| note(line, cx))),
         )
         .child(body)
@@ -65,7 +66,7 @@ pub(super) fn status(status: &Status, cx: &App) -> AnyElement {
         Tone::Muted => cx.theme().muted_foreground,
     };
     v_flex()
-        .gap_0p5()
+        .gap_1()
         .child(
             h_flex()
                 .gap(px(DOT_GAP))
@@ -110,7 +111,7 @@ pub(crate) fn waiting<M: Loading>(model: &Entity<M>, words: &Waiting, cx: &App) 
     };
     let model = model.clone();
     let retry = Button::new(words.retry)
-        .small()
+        .dense()
         .outline()
         .label("Try again")
         .on_click(move |_, _, cx| model.update(cx, M::load));
@@ -122,7 +123,9 @@ pub(crate) fn waiting<M: Loading>(model: &Entity<M>, words: &Waiting, cx: &App) 
             format!("{}: {failed}", words.failed),
             cx,
         ))
-        .child(div().child(retry))
+        // As wide as its label, at the start of the line, as Settings'
+        // other recovery buttons are.
+        .child(h_flex().child(retry))
         .into_any_element()
 }
 

@@ -4,20 +4,25 @@
 //! with the reason, while this Machine isn't signed in to a Sync server.
 
 use concierge_client::PublishedCopy;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, ClipboardItem, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::tooltip::Tooltip;
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::model::publishing::{
     NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge,
     is_web_address, publish_label, published_line,
 };
+use crate::model::selection::SettingsSection;
 use crate::state::task::TaskModel;
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::now_ms;
@@ -25,8 +30,9 @@ use crate::ui::parts::now_ms;
 /// How wide the panel is.
 const PANEL_WIDTH: f32 = 360.;
 
-/// The button and its panel. `open` is whether the panel shows;
-/// `on_open_change` hears the user open or close it.
+/// The header's globe and its panel, with how many copies there are once
+/// there are any. `open` is whether the panel shows; `on_open_change` hears
+/// the user open or close it.
 pub(crate) fn publish_button(
     model: &Entity<TaskModel>,
     open: bool,
@@ -34,7 +40,6 @@ pub(crate) fn publish_button(
     cx: &App,
 ) -> AnyElement {
     let glyph = Button::new("task-publish-button")
-        .small()
         .ghost()
         .icon(Lucide::Globe);
     let count = badge(model.read(cx).published_copies());
@@ -43,7 +48,13 @@ pub(crate) fn publish_button(
         .anchor(Anchor::TopRight)
         .open(open)
         .on_open_change(on_open_change)
-        .trigger(glyph.when_some(count, Button::label).tooltip(TOOLTIP))
+        // The globe alone doesn't say what it is: its word and count beside
+        // it, the header's one other named icon after Outputs.
+        .trigger(
+            glyph
+                .label(count.map_or_else(|| "Publish".to_owned(), |count| format!("Published {count}")))
+                .tooltip(TOOLTIP),
+        )
         .content(move |_, _, cx| panel(&model, cx));
     div()
         .debug_selector(|| "publish-button".to_owned())
@@ -62,17 +73,17 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
     v_flex()
         .debug_selector(|| "publish-panel".to_owned())
         .w(px(PANEL_WIDTH))
-        .gap_2p5()
+        .gap_3()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.foreground)
                 .child("Published copies"),
         )
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(theme.muted_foreground)
                 .child(NOTE),
         )
@@ -80,28 +91,38 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
             panel.child(
                 div()
                     .debug_selector(|| "publish-sign-in".to_owned())
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.warning)
                     .child(SIGN_IN_FIRST),
             )
         })
-        .child(
-            h_flex().child(
-                Button::new("publish-now")
-                    .small()
-                    .primary()
-                    .label(publish_label(copies))
-                    .loading(busy)
-                    .disabled(busy || signed_out)
-                    .on_click(move |_, _, cx| {
-                        publish_model.update(cx, TaskModel::publish);
-                    }),
-            ),
-        )
+        // Signed out, the way to sign in takes Publish's place.
+        .child(h_flex().child(if signed_out {
+            let app = task.app().clone();
+            Button::new("publish-sign-in-open")
+                .dense()
+                .outline()
+                .label("Open Account settings")
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| {
+                        app.show_settings_section(SettingsSection::Account, cx);
+                    });
+                })
+        } else {
+            Button::new("publish-now")
+                .dense()
+                .primary()
+                .label(publish_label(copies))
+                .loading(busy)
+                .disabled(busy)
+                .on_click(move |_, _, cx| {
+                    publish_model.update(cx, TaskModel::publish);
+                })
+        }))
         .children(task.publishing_error().map(|error| {
             div()
                 .debug_selector(|| "publish-error".to_owned())
-                .text_xs()
+                .text_small()
                 .text_color(theme.danger)
                 .child(SharedString::from(error.to_owned()))
         }))
@@ -116,7 +137,7 @@ fn copy_list(
 ) -> AnyElement {
     if copies.is_empty() {
         return div()
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(NO_COPIES)
             .into_any_element();
@@ -155,24 +176,31 @@ fn copy_row(
         .border_color(theme.border)
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(theme.muted_foreground)
                 .child(published_line(copy, now)),
         )
-        .child(
+        .child({
+            // Cut short to fit the panel, so the whole of it is a hover away.
+            let whole = SharedString::from(copy.url.clone());
             div()
-                .text_sm()
+                .id(("published-copy-url", index))
+                .text_body()
                 .font_family(theme.mono_font_family.clone())
                 .truncate()
-                .child(SharedString::from(copy.url.clone())),
-        )
+                .tooltip({
+                    let whole = whole.clone();
+                    move |window, cx| Tooltip::new(whole.clone()).build(window, cx)
+                })
+                .child(whole)
+        })
         .child(
             h_flex()
                 .gap_1()
                 .when(web, |row| {
                     row.child(
                         Button::new(("published-copy-address", index))
-                            .xsmall()
+                            .dense()
                             .ghost()
                             .icon(Lucide::Copy)
                             .label("Copy address")
@@ -182,7 +210,7 @@ fn copy_row(
                     )
                     .child(
                         Button::new(("published-copy-open", index))
-                            .xsmall()
+                            .dense()
                             .ghost()
                             .icon(Lucide::ExternalLink)
                             .label("Open")
@@ -192,7 +220,7 @@ fn copy_row(
                 .child(div().flex_1())
                 .child(
                     Button::new(("published-copy-unpublish", index))
-                        .xsmall()
+                        .dense()
                         .ghost()
                         .label("Unpublish")
                         .disabled(busy)

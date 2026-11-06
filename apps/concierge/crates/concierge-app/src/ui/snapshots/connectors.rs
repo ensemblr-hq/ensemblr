@@ -2,7 +2,6 @@
 //! Connectors section, and the lists a Task's header, a Project's dialog
 //! and the Automation editor show of them.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{
@@ -23,7 +22,7 @@ use crate::state::connectors::{ConnectorsModel, Target};
 use crate::ui::connectors::show_project_connectors;
 use crate::ui::main_window::MainWindow;
 
-mod ensemblr;
+pub(super) mod ensemblr;
 
 /// A tool: its name, what it does, whether it only reads and whether it
 /// can delete.
@@ -313,18 +312,18 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     image.save(path).unwrap();
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_connectors() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Task, "connectors-task"),
-        (Scene::Project, "connectors-project"),
-        (Scene::Automation, "connectors-automation"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_connectors() {
+    super::render_scenes(
+        &[
+            (Scene::Task, "connectors-task"),
+            (Scene::Project, "connectors-project"),
+            (Scene::Automation, "connectors-automation"),
+        ],
+        render,
+    );
 }

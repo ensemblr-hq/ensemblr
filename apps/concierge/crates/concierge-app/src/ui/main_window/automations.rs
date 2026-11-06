@@ -7,23 +7,26 @@ use std::rc::Rc;
 
 use concierge_client::{AccountThing, AutomationInfo};
 use concierge_core::{AccountChoice, AutomationId, ProjectId};
+use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, WeakEntity, Window, div, px,
+    Styled as _, Subscription, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::tooltip::Tooltip;
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
+use super::sidebar_row::{Depth, SidebarRow, hover_fill, rename_box};
 use super::task_rows::{MenuProjects, drag_preview};
-use super::{MainWindow, ROW_HEIGHT, callout, placeholder, section};
+use super::{MainWindow, callout, placeholder, section};
 use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::MovedKind;
@@ -36,9 +39,6 @@ use crate::ui::placement::open_move;
 /// What the Main window asks before it opens something else over the
 /// editor's unsaved edits.
 const DISCARD_QUESTION: &str = "Save the changes to this Automation?";
-
-/// The height of an Automation's row: its name over what starts it.
-const AUTOMATION_ROW_HEIGHT: f32 = 40.;
 
 /// An Automation row the user is dragging, and what its preview shows.
 #[derive(Debug, Clone)]
@@ -95,18 +95,18 @@ impl MainWindow {
         let color = cx.theme().warning;
         Some(
             callout(h_flex().id("discard-prompt"), color)
-                .child(Icon::new(IconName::TriangleAlert).text_color(color))
+                .child(Icon::new(IconName::TriangleAlert).small().text_color(color))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(DISCARD_QUESTION),
                 )
                 .child(
                     Button::new("keep-editing")
-                        .small()
+                        .dense()
                         .outline()
                         .label("Keep editing")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -115,7 +115,7 @@ impl MainWindow {
                 )
                 .child(
                     Button::new("discard-edits")
-                        .small()
+                        .dense()
                         .ghost()
                         .text_color(cx.theme().danger)
                         .label("Discard")
@@ -128,7 +128,7 @@ impl MainWindow {
                 )
                 .child(
                     Button::new("save-edits")
-                        .small()
+                        .dense()
                         .primary()
                         .label("Save")
                         .when(held_back, |button| button.tooltip(HELD_BACK))
@@ -234,7 +234,7 @@ impl MainWindow {
     ) -> AnyElement {
         let app = self.app.read(cx);
         let selection = app.selection();
-        let connected = app.client().is_some();
+        let connected = app.connected();
         let now = now_ms();
         let mut rows: Vec<AnyElement> = Vec::new();
         let new_here = group.is_none_or(|(_, new_here)| new_here);
@@ -253,31 +253,19 @@ impl MainWindow {
             return section("Automations", None, rows, cx).into_any_element();
         }
         if rows.is_empty() {
-            rows.push(placeholder(IconName::Calendar, "No Automations yet", cx));
+            rows.push(placeholder(Lucide::Zap, "No Automations yet", cx));
         }
         rows.push(
-            h_flex()
-                .id("new-automation")
-                .h(px(ROW_HEIGHT))
-                .gap_2()
-                .px_2()
-                .rounded_md()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
+            SidebarRow::new("New Automation")
+                .icon(Icon::new(IconName::Plus).medium())
+                .quiet(true)
+                .render("new-automation", cx)
                 .when(connected, |row| {
-                    row.cursor_pointer()
-                        .hover(|style| {
-                            style
-                                .bg(cx.theme().sidebar_accent.opacity(0.6))
-                                .text_color(cx.theme().sidebar_foreground)
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.app.update(cx, AppState::start_new_automation);
-                        }))
+                    row.on_click(cx.listener(|this, _, _, cx| {
+                        this.app.update(cx, AppState::start_new_automation);
+                    }))
                 })
-                .when(!connected, |row| row.opacity(0.5))
-                .child(Icon::new(IconName::Plus).small())
-                .child("New Automation")
+                .when(!connected, |row| row.opacity(0.5).cursor_default())
                 .into_any_element(),
         );
         section("Automations", None, rows, cx).into_any_element()
@@ -323,23 +311,15 @@ impl MainWindow {
             .as_ref()
             .filter(|renaming| renaming.automation == id)
         {
-            return div()
-                .py_0p5()
+            return rename_box(Depth::Top, Input::new(&renaming.input), None)
                 .on_action(
                     cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_automation(cx)),
                 )
-                .child(Input::new(&renaming.input).small())
                 .into_any_element();
         }
         let kind = TriggerKind::of(&info.spec.trigger);
         let line = summary(info, project_name(info, projects), now);
         let row_id = ElementId::from(SharedString::from(format!("automation-{id}")));
-        let muted = cx.theme().muted_foreground;
-        let second = if line.problem {
-            cx.theme().warning
-        } else {
-            muted
-        };
         let name = SharedString::from(info.spec.name.clone());
         let dragged = DraggedAutomation {
             id,
@@ -347,60 +327,37 @@ impl MainWindow {
         };
         let target = self.automation_target(info, projects, cx);
         let app = self.app.clone();
-        h_flex()
-            .id(row_id)
-            .h(px(AUTOMATION_ROW_HEIGHT))
-            .gap_2()
-            .px_2()
-            .rounded_md()
-            .cursor_pointer()
-            .when(open, |row| {
-                row.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-            })
-            .when(!open, |row| {
-                row.text_color(cx.theme().sidebar_foreground)
-                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+        let glyph = Icon::new(trigger_icon(kind))
+            .medium()
+            .text_color(if info.armed {
+                cx.theme().sidebar_foreground
+            } else {
+                cx.theme().muted_foreground
+            });
+        // A problem takes one short line with its sign, the whole of it in
+        // the tooltip; the Automation's screen says what to do about it.
+        let said = line.problem.clone().map(SharedString::from);
+        let row = SidebarRow::new(name)
+            .icon(glyph)
+            .selected(open)
+            .quiet(!info.enabled);
+        let row = if said.is_some() {
+            row.problem(line.text)
+        } else {
+            row.detail(line.text)
+        };
+        row.render(row_id, cx)
+            .when_some(said, |row, said| {
+                row.tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.app.update(cx, |app, cx| app.select_automation(id, cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedAutomation>(|style, _, _, cx| {
-                style.bg(cx.theme().sidebar_accent.opacity(0.6))
-            })
+            .drag_over::<DraggedAutomation>(|style, _, _, cx| style.bg(hover_fill(cx)))
             .on_drop(move |dragged: &DraggedAutomation, _, cx| {
                 app.update(cx, |app, cx| app.drop_automation(dragged.id, id, cx));
             })
-            .child(
-                Icon::new(trigger_icon(kind))
-                    .small()
-                    .text_color(if info.armed {
-                        cx.theme().sidebar_foreground
-                    } else {
-                        muted.opacity(0.6)
-                    }),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_sm()
-                            .when(open, |name| name.font_weight(FontWeight::MEDIUM))
-                            .when(!info.enabled, |name| name.text_color(muted))
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(second)
-                            .child(line.text),
-                    ),
-            )
             .context_menu(move |menu, window, cx| automation_menu(menu, &target, window, cx))
             .into_any_element()
     }
@@ -457,7 +414,7 @@ fn automation_menu(
     let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
     let (move_app, move_name, from) = (target.app.clone(), target.name.clone(), target.account);
     let move_to = PopupMenuItem::new("Move to Account…")
-        .icon(IconName::Globe)
+        .icon(Lucide::ArrowRightLeft)
         .on_click(move |_, window, cx| {
             let (app, name) = (move_app.clone(), move_name.clone());
             // After the menu has closed, so the dialog takes the focus.
@@ -534,7 +491,7 @@ fn project_menu(menu: PopupMenu, target: &AutomationTarget, held_back: bool) -> 
         let app = target.app.clone();
         menu = menu.item(
             PopupMenuItem::new(name.clone())
-                .icon(IconName::Folder)
+                .icon(Lucide::Box)
                 .checked(target.project == Some(project))
                 .disabled(held_back)
                 .on_click(move |_, _, cx| {
@@ -549,17 +506,10 @@ fn project_menu(menu: PopupMenu, target: &AutomationTarget, held_back: bool) -> 
 
 /// The row of the Automation being written, until it is saved.
 fn new_row(cx: &Context<'_, MainWindow>) -> AnyElement {
-    h_flex()
-        .h(px(AUTOMATION_ROW_HEIGHT))
-        .gap_2()
-        .px_2()
-        .rounded_md()
-        .bg(cx.theme().sidebar_accent)
-        .text_color(cx.theme().sidebar_accent_foreground)
-        .text_sm()
-        .font_weight(FontWeight::MEDIUM)
-        .child(Icon::new(IconName::Plus).small().text_color(brand()))
-        .child("New Automation")
+    SidebarRow::new("New Automation")
+        .icon(Icon::new(IconName::Plus).medium().text_color(brand(cx)))
+        .selected(true)
+        .frame(cx)
         .into_any_element()
 }
 
@@ -718,7 +668,7 @@ mod tests {
         rename("Tax receipts", cx);
         assert_eq!(
             app.read_with(cx, |app, _| app.error().map(str::to_owned)),
-            Some("Concierge isn't connected to its daemon.".to_owned())
+            Some("Can't reach Concierge in the background.".to_owned())
         );
     }
 }

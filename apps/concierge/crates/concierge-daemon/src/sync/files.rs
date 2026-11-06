@@ -253,7 +253,7 @@ pub(crate) async fn prepare_turn(
             tracing::warn!(task = %id, %error, "couldn't bring the Task's files down before a turn; it runs with what is here");
             Some(NOT_BROUGHT_DOWN.to_owned())
         }
-        Err((what, error)) => return Err(format!("Couldn't bring {what} down: {error}")),
+        Err((what, error)) => return Err(format!("Couldn't bring {what} down. ({error})")),
     };
     if let Some(project) = task.project() {
         merge_project(shared, project).await;

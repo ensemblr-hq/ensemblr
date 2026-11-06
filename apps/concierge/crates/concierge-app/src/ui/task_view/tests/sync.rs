@@ -67,14 +67,12 @@ fn elsewhere() -> TaskStatus {
 }
 
 #[gpui::test]
-fn a_task_at_work_on_another_machine_says_so_in_the_header_and_under_the_history(
-    cx: &mut TestAppContext,
-) {
+fn a_task_at_work_on_another_machine_says_so_under_the_history(cx: &mut TestAppContext) {
     let (view, model, cx, kept) = task_view(cx);
     attach(&model, history(kept.files.path()), elsewhere(), cx);
     draw(cx);
 
-    assert!(cx.debug_bounds("elsewhere-mark").is_some());
+    // The title bar's mark beside the name is tested with the marks.
     assert!(cx.debug_bounds("elsewhere-row").is_some());
     // It isn't at work here.
     assert!(cx.debug_bounds("working-spinner").is_none());

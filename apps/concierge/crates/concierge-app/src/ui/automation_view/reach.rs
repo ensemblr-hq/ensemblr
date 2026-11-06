@@ -2,19 +2,22 @@
 //! Folders, each read and write or read only, the Access level and Approval mode with a line on what the
 //! chosen one does, and a switch for each Grant.
 
+use gpui::assets::IconName as Lucide;
 use std::path::Path;
 
 use concierge_client::ProjectInfo;
 use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
-    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, px,
+    Anchor, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::switch::Switch;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use super::AutomationView;
 use crate::model::approval::is_warning;
@@ -32,7 +35,7 @@ use crate::ui::settings::choices::{Pick, picker_marked};
 use crate::ui::settings::parts::{dimmable_row, group, row, section};
 
 /// A Folder chip's height.
-const CHIP_HEIGHT: f32 = 24.;
+const CHIP_HEIGHT: f32 = 28.;
 
 impl AutomationView {
     /// The Project and the Folders each Run gets.
@@ -164,9 +167,9 @@ impl AutomationView {
             .to_owned();
         let model = self.model.clone();
         Button::new("automation-project")
-            .small()
+            .dense()
             .outline()
-            .icon(IconName::Folder)
+            .icon(Lucide::Box)
             .max_w_full()
             .label(label)
             .dropdown_caret(true)
@@ -199,12 +202,12 @@ impl AutomationView {
     fn add_folder(&self, editable: bool) -> impl IntoElement {
         let model = self.model.clone();
         let button = Button::new("add-folder")
-            .small()
+            .dense()
             .outline()
-            .icon(IconName::FolderOpen)
+            .icon(IconName::Plus)
             .label("Add Folder")
             .dropdown_caret(true);
-        attach_menu_button(button, !editable, move |mode, _, cx| {
+        attach_menu_button(button, !editable, Anchor::TopLeft, move |mode, _, cx| {
             model.update(cx, |model, cx| model.add_folder(mode, cx));
         })
     }
@@ -233,7 +236,7 @@ impl AutomationView {
         Some(
             h_flex()
                 .flex_wrap()
-                .gap_1p5()
+                .gap_2()
                 .children(inherited.iter().enumerate().map(|(index, folder)| {
                     let modes = FolderModes::of(folder, &draft.read_only, project_marks);
                     let chip = Chip {
@@ -265,7 +268,7 @@ impl AutomationView {
     fn access_picker(&self, current: AccessLevel, editable: bool) -> impl IntoElement {
         let model = self.model.clone();
         Button::new("automation-access")
-            .small()
+            .dense()
             .outline()
             .label(current.to_string())
             .dropdown_caret(true)
@@ -344,14 +347,14 @@ impl Chip<'_> {
         h_flex()
             .id((id, index))
             .h(px(CHIP_HEIGHT))
-            .gap_1p5()
+            .gap_2()
             .pl(px(2.))
             .pr(px(if removable { 2. } else { 10. }))
             .rounded_full()
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().secondary)
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().secondary_foreground)
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .child(self.mode_button((mode_id, index), model, editable, cx))
@@ -361,7 +364,7 @@ impl Chip<'_> {
                 let folder = self.folder.to_path_buf();
                 Button::new(("remove-folder", index))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Close)
                     .tooltip("Take this Folder out")
                     .on_click(move |_, _, cx| {
@@ -396,6 +399,7 @@ impl Chip<'_> {
             id,
             glyph.text_color(cx.theme().muted_foreground),
             !editable,
+            Anchor::TopLeft,
             move |menu, _, _| {
                 let (model, folder) = (model.clone(), folder.clone());
                 mode_menu(menu, setting.choices(false), move |mode, _, cx| {

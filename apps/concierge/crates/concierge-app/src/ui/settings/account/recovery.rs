@@ -5,13 +5,15 @@
 //! every time the pane opens, as long as the daemon holds the key.
 
 use concierge_client::AccountsStatus;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::super::parts::{alert, note_with_code};
 use super::AccountPane;
@@ -63,7 +65,7 @@ impl AccountPane {
                     .update(cx, |model, cx| model.set_key_kept(checked, cx));
             }));
         let done = Button::new("recovery-key-done")
-            .small()
+            .dense()
             .primary()
             .label("Done")
             .loading(saving)
@@ -84,23 +86,18 @@ impl AccountPane {
                 .debug_selector(|| "recovery-key-screen".to_owned())
                 .w_full()
                 .max_w(px(SCREEN_WIDTH))
-                .gap_5()
+                .gap_6()
                 .text_color(cx.theme().foreground)
                 .child(
                     v_flex()
                         .gap_1()
-                        .child(
-                            div()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
+                        .child(div().text_heading().child(title))
                         .children(entry.map(|entry| {
                             note_with_code(&for_line(&entry.email, host(&entry.server)), cx)
                         })),
                 )
                 .child(self.key_box(key, cx))
-                .child(div().text_sm().child(words))
+                .child(div().text_body().child(words))
                 .child(alert(
                     IconName::TriangleAlert,
                     cx.theme().warning,
@@ -119,19 +116,26 @@ impl AccountPane {
     }
 
     /// The key in large type, two lines of four groups, with Copy under
-    /// it. In a pane too narrow for four, a line wraps between groups.
+    /// it. In a pane too narrow for four, a line wraps between its two
+    /// pairs, so it reads two and two rather than three and one.
     fn key_box(&self, key: &str, cx: &Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
         let groups = key_groups(key);
         let lines = groups.chunks(GROUPS_PER_LINE).map(|line| {
-            h_flex().flex_wrap().gap_x_3().gap_y_1().children(
-                line.iter()
-                    .map(|group| div().flex_none().child(SharedString::from(group.clone()))),
-            )
+            h_flex()
+                .flex_wrap()
+                .gap_x_3()
+                .gap_y_1()
+                .children(line.chunks(2).map(|pair| {
+                    h_flex().flex_none().gap_x_3().children(
+                        pair.iter()
+                            .map(|group| div().child(SharedString::from(group.clone()))),
+                    )
+                }))
         });
         let copied = self.copied;
         let copy = Button::new("copy-recovery-key")
-            .small()
+            .dense()
             .outline()
             .icon(if copied {
                 IconName::Check
@@ -148,7 +152,7 @@ impl AccountPane {
             .child(
                 v_flex()
                     .debug_selector(|| "recovery-key".to_owned())
-                    .gap_1p5()
+                    .gap_1()
                     .px_4()
                     .py_3()
                     .rounded_lg()
@@ -156,8 +160,7 @@ impl AccountPane {
                     .border_color(theme.border)
                     .bg(theme.secondary)
                     .font_family(theme.mono_font_family.clone())
-                    .text_xl()
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_reading()
                     .children(lines),
             )
             .child(h_flex().child(copy))

@@ -81,7 +81,7 @@ pub(crate) fn keep_picture(image: Image, cx: &App) -> Task<Result<PathBuf, Strin
         let directory = directory.ok_or_else(|| platform::NOWHERE_FOR_PICTURES.to_owned())?;
         pictures::keep(&directory, &image, Local::now()).map_err(|error| {
             tracing::warn!(%error, directory = %directory.display(), "couldn't keep a pasted picture");
-            format!("Couldn't keep the pasted picture: {error}")
+            format!("Couldn't keep the pasted picture. Paste it again. ({error})")
         })
     })
 }

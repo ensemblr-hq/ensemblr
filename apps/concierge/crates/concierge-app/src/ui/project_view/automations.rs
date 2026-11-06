@@ -4,6 +4,8 @@
 //! click opens the Automation screen.
 
 use concierge_client::AutomationInfo;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
@@ -34,7 +36,7 @@ impl ProjectView {
             muted("No Automations run in this Project yet.", cx).into_any_element()
         } else {
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .children(
                     shown
                         .into_iter()
@@ -66,11 +68,13 @@ impl ProjectView {
         let theme = cx.theme();
         let id = info.id;
         let line = summary(info, None, now);
-        let line_color = if line.problem {
+        let line_color = if line.problem.is_some() {
             theme.warning
         } else {
             theme.muted_foreground
         };
+        // The Project's page has the room to say what is wrong in full.
+        let said = line.problem.unwrap_or(line.text);
         let last = info.last_run.map_or_else(
             || "No Runs yet".to_owned(),
             |last| format!("Last Run {}", relative(last, now)),
@@ -97,22 +101,22 @@ impl ProjectView {
                     .child(
                         div()
                             .truncate()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(info.spec.name.clone()),
                     )
                     .child(
                         div()
                             .truncate()
-                            .text_xs()
+                            .text_small()
                             .text_color(line_color)
-                            .child(line.text),
+                            .child(said),
                     ),
             )
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.muted_foreground)
                     .child(last),
             )
@@ -127,7 +131,7 @@ impl ProjectView {
     /// it is the switch's, not the row's.
     fn enabled_switch(&self, info: &AutomationInfo, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
-        let connected = app.client().is_some();
+        let connected = app.connected();
         let held_back = app.new_work_held_back();
         let (id, enabled) = (info.id, info.enabled);
         let switch = self.app.clone();
@@ -144,12 +148,11 @@ impl ProjectView {
                     "project-automation-enabled-{}",
                     info.id
                 )))
-                    .small()
                     .checked(enabled)
                     .tooltip(match (enabled, held_back) {
-                        (true, _) => "Turn off to stop the Trigger starting Runs",
+                        (true, _) => "Pause the Trigger. Run now still works.",
                         (false, true) => HELD_BACK,
-                        (false, false) => "Turn on to let the Trigger start Runs again",
+                        (false, false) => "Let the Trigger start Runs again",
                     })
                     // Turning one off stays possible.
                     .disabled(!connected || (held_back && !enabled))
@@ -165,12 +168,12 @@ impl ProjectView {
         let project = self.project(cx);
         let start = self.app.clone();
         Button::new("project-new-automation")
-            .small()
+            .dense()
             .outline()
             .icon(IconName::Plus)
             .label("New Automation")
             .tooltip("Starts an Automation that runs in this Project")
-            .disabled(self.app.read(cx).client().is_none())
+            .disabled(!self.app.read(cx).connected())
             .on_click(move |_, _, cx| {
                 start.update(cx, |app, cx| app.start_new_automation_in(Some(project), cx));
             })

@@ -13,6 +13,7 @@ mod file_menu;
 mod folder_mode;
 mod folders;
 mod harness_mark;
+pub(crate) mod keyboard;
 pub(crate) mod main_window;
 mod never_ask;
 mod outputs;
@@ -20,15 +21,20 @@ pub(crate) mod overlay;
 mod parts;
 mod paste;
 mod placement;
-mod previews;
 pub(crate) mod project_view;
 mod publishing;
 mod question;
 pub(crate) mod quick_panel;
 pub(crate) mod settings;
 pub(crate) mod share_picker;
+#[cfg(any(test, feature = "ui-snapshots"))]
+#[expect(
+    clippy::unwrap_used,
+    reason = "fixture scenes: a scene that can't be built should stop the run"
+)]
+pub(crate) mod snapshots;
 #[cfg(test)]
-mod snapshots;
+mod source_scan;
 pub(crate) mod task_view;
 
 #[cfg(target_os = "macos")]

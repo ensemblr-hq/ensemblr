@@ -14,6 +14,7 @@
 
 use concierge_client::TaskStatus;
 use concierge_core::Harness;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
@@ -28,7 +29,9 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::composer::{Edit, placeholder, position_of, spaced_insert};
+use crate::model::composer::{
+    Edit, GROW_SHARE, grow_rows, placeholder, position_of, spaced_insert,
+};
 use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
 use crate::state::app::{DraftReturned, DraftWaiting};
@@ -50,8 +53,8 @@ mod strip;
 mod unmapped;
 mod voice;
 
-/// The text field's height.
-const FIELD_HEIGHT: f32 = 56.;
+/// The lines the text field starts with, before render measures the window.
+const START_ROWS: usize = 8;
 
 /// The least the note in the button row keeps, cut short, before the
 /// buttons after it drop to a line of their own.
@@ -70,6 +73,8 @@ pub(crate) struct Composer {
     harness: Harness,
     /// Keeps the popup's selected item in view.
     popup_scroll: ScrollHandle,
+    /// The most lines the text field grows to, from the window's height.
+    max_rows: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -87,6 +92,7 @@ impl Composer {
             TextareaState::new(window, cx)
                 .placeholder(empty_text)
                 .submit_on_enter(false)
+                .auto_grow(1, START_ROWS)
         });
         let state = cx.new(|cx| ComposerState::new(task.clone(), cx));
         let dictation = dictation::dictation(cx);
@@ -159,6 +165,7 @@ impl Composer {
             dictation,
             harness,
             popup_scroll: ScrollHandle::new(),
+            max_rows: START_ROWS,
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
@@ -239,6 +246,20 @@ impl Composer {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
+    /// Lets the text field grow to [`GROW_SHARE`] of this window, then
+    /// scroll inside; it shrinks back with its text.
+    fn fit_rows(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let rows = grow_rows(
+            f32::from(window.viewport_size().height) * GROW_SHARE,
+            f32::from(window.line_height()),
+        );
+        if rows != self.max_rows {
+            self.max_rows = rows;
+            self.input
+                .update(cx, |input, cx| input.set_auto_grow(1, rows, cx));
+        }
+    }
+
     /// Whether nothing is typed in the message box.
     pub(crate) fn is_empty(&self, cx: &App) -> bool {
         self.state.read(cx).text().trim().is_empty()
@@ -246,7 +267,7 @@ impl Composer {
 
     /// Types `text` into the field, with the cursor at its end, for the
     /// snapshots.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn type_text(&self, text: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.apply(
             Edit {
@@ -258,7 +279,7 @@ impl Composer {
         );
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn state(&self) -> &Entity<ComposerState> {
         &self.state
     }
@@ -421,29 +442,29 @@ impl Composer {
             .rounded_xl()
             .border_1()
             .border_color(cx.theme().input)
-            .bg(cx.theme().background)
+            // The raised surface, as the cards that ask above it.
+            .bg(cx.theme().popover)
             .shadow_sm()
-            .p_1p5()
+            .p_2()
             .gap_1()
-            .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(brand()))
+            .drag_over::<ExternalPaths>({
+                let accent = brand(cx);
+                move |style, _, _, _| style.border_color(accent)
+            })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
                 this.state
                     .update(cx, |state, cx| state.add_attachments(paths, cx));
             }))
             .when(!chips.is_empty(), |field| {
-                field.child(h_flex().flex_wrap().gap_1p5().p_0p5().children(chips))
+                field.child(h_flex().flex_wrap().gap_2().p_1().children(chips))
             })
-            .child(
-                Textarea::new(&self.input)
-                    .appearance(false)
-                    .h(px(FIELD_HEIGHT)),
-            )
+            .child(Textarea::new(&self.input).appearance(false))
             .children(problem.map(|problem| {
                 h_flex()
                     .gap_2()
                     .px_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small())
                     .child(div().flex_1().child(problem))
@@ -451,7 +472,10 @@ impl Composer {
             .children(voice)
             .child(self.buttons(cx))
     }
+}
 
+// The row of controls under the box, apart from the box's own behaviour.
+impl Composer {
     /// Attach, the Harness, the Account and the model, why some choices wait while
     /// Claude uses the computer, the context window meter, the microphone,
     /// Stop and Send.
@@ -467,8 +491,11 @@ impl Composer {
         let stopping = self.task.clone();
         let view = cx.entity().downgrade();
         let key = send_key(cx);
-        let harness_picker = harness_menu::harness_picker(&self.task, &self.state, cx);
         let account_picker = account_menu::account_picker(&self.task, &self.state, cx);
+        // Beside the Account picker the Harness shows only its mark, so the
+        // Account's name has the room.
+        let harness_picker =
+            harness_menu::harness_picker(&self.task, &self.state, account_picker.is_none(), cx);
         // The Harness picker shows its mark; the model picker shows it once
         // the Harness is settled.
         let model_picker =
@@ -478,7 +505,7 @@ impl Composer {
         h_flex()
             .flex_wrap()
             .gap_x_1()
-            .gap_y_0p5()
+            .gap_y_1()
             // Before the first message the Harness and Account chips join the
             // row; in a narrow composer they wrap rather than run past the edge.
             .child(
@@ -486,10 +513,9 @@ impl Composer {
                     .min_w_0()
                     .flex_wrap()
                     .gap_x_1()
-                    .gap_y_0p5()
+                    .gap_y_1()
                     .child(
                         Button::new("attach-files")
-                            .small()
                             .ghost()
                             .icon(gpui::assets::IconName::Paperclip)
                             .tooltip("Attach files")
@@ -509,8 +535,8 @@ impl Composer {
                         .min_w_0()
                         .truncate()
                         .pl_1()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground.opacity(0.8))
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
                         .child(HELD_BACK),
                 )
             })
@@ -531,7 +557,6 @@ impl Composer {
                     .when(working, |row| {
                         row.child(
                             Button::new("stop")
-                                .small()
                                 .outline()
                                 .icon(IconName::Square)
                                 .label("Stop")
@@ -542,7 +567,6 @@ impl Composer {
                     })
                     .child(
                         Button::new("send")
-                            .small()
                             .primary()
                             .icon(IconName::ArrowUp)
                             .label("Send")
@@ -559,7 +583,8 @@ impl Composer {
 }
 
 impl Render for Composer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.fit_rows(window, cx);
         let view = cx.entity().downgrade();
         let popup = self.state.read(cx).popup().map(|popup| {
             popup::popup(popup, &self.popup_scroll, cx, move |index, window, cx| {

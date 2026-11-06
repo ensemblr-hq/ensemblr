@@ -16,6 +16,7 @@ use crate::model::question::{QuestionForm, Step};
 use crate::state::app::ListFeed;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
+use crate::ui::question::QuestionCard;
 use crate::ui::quick_panel::{ASKING_HEIGHT, QuickPanel, WIDTH};
 
 mod fixtures;
@@ -55,6 +56,9 @@ enum Scene {
     Answered,
     /// The history after the user declined.
     Declined,
+    /// The first Esc pressed: Decline turns red and the footer says to
+    /// press Esc again.
+    Armed,
 }
 
 impl Scene {
@@ -238,6 +242,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::NoteOpen => Some(true),
         _ => None,
     };
+    if matches!(scene, Scene::Armed) {
+        cx.update(|cx| {
+            let view = main.read(cx).task_view().unwrap().clone();
+            let card = view.read(cx).question_card().clone();
+            card.update(cx, QuestionCard::arm_decline);
+        });
+    }
     if let Some(notes) = field {
         cx.update_window(window, |_, window, cx| {
             let view = main.read(cx).task_view().unwrap().clone();
@@ -348,10 +359,13 @@ fn show_quick_panel(
     cx.update(|cx| panel.read(cx).fitted_height())
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_questions() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_the_questions() {
+    let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
     for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
         for (scene, name) in [
@@ -369,6 +383,7 @@ fn render_the_questions() {
             (Scene::Composing, "questions-composing"),
             (Scene::Answered, "questions-answered"),
             (Scene::Declined, "questions-declined"),
+            (Scene::Armed, "questions-decline-armed"),
         ] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
         }

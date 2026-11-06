@@ -35,6 +35,7 @@ mod failure;
 pub mod frame;
 mod grant;
 pub mod handshake;
+mod media;
 mod message;
 mod network;
 mod new_task;
@@ -75,6 +76,7 @@ pub use diagnostics::{
 pub use ensemblr::{EnsemblrBridge, EnsemblrState};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
+pub use media::{BlockReason, Media, MediaProblem, MediaRequest, MediaSettings};
 pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
 pub use network::{NetworkSettings, NoticeRemedy, ServerException, ServerHosts};
 pub use new_task::NewTask;

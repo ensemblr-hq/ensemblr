@@ -3,7 +3,7 @@ resolver = "3"
 members = ["apps/concierge/crates/*", "apps/ensemblr/crates/*", "crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Philipp Soldunov"]
@@ -19,6 +19,7 @@ concierge-protocol = { path = "apps/concierge/crates/concierge-protocol" }
 concierge-published = { path = "apps/concierge/crates/concierge-published" }
 concierge-store = { path = "apps/concierge/crates/concierge-store" }
 ensemblr-base = { path = "crates/ensemblr-base" }
+ensemblr-chart = { path = "crates/ensemblr-chart" }
 ensemblr-bench = { path = "apps/ensemblr/crates/ensemblr-bench" }
 ensemblr-bridge = { path = "crates/ensemblr-bridge" }
 ensemblr-claude = { path = "crates/ensemblr-claude" }

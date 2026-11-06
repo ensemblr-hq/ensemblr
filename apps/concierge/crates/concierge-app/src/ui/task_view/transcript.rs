@@ -12,21 +12,28 @@ use gpui_component::message_scroller::MessageScroller;
 
 use crate::model::timeline::Item;
 use crate::state::diagnostics::COPIED_FOR;
+use crate::ui::markdown;
+use crate::ui::task_view::TaskView;
 use crate::ui::task_view::history::render_row;
-use crate::ui::task_view::{ROW_GAP, TaskView};
 
 /// The key context of the history.
 const TRANSCRIPT: &str = "Transcript";
 
 impl TaskView {
-    /// Puts Claude's answer at `item` on the clipboard as the Markdown it
-    /// wrote, and says so on its button for a moment.
-    pub(crate) fn copy_answer(&mut self, item: usize, cx: &mut Context<'_, Self>) {
+    /// Puts Claude's answer at `item` on the clipboard, as the Markdown it
+    /// wrote or, when `plain`, as plain text, and says so on its button for
+    /// a moment.
+    pub(crate) fn copy_answer(&mut self, item: usize, plain: bool, cx: &mut Context<'_, Self>) {
         let Some(Item::Message { text, .. }) = self.model.read(cx).timeline().items().get(item)
         else {
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        let copied = if plain {
+            ensemblr_ui::timeline::words::plain_text(text)
+        } else {
+            text.clone()
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(copied));
         self.copied = Some(item);
         self.clearing = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(COPIED_FOR).await;
@@ -53,7 +60,7 @@ impl TaskView {
 
     /// Selects Claude's newest answer to a turn that is over, for a look at
     /// how a selected message draws.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn select_newest_answer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some(item) = self.newest_answer {
             self.select_message(item, window, cx);
@@ -77,16 +84,31 @@ impl TaskView {
     pub(super) fn history(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
         div()
+            .relative()
             .size_full()
             .key_context(TRANSCRIPT)
             .capture_action(cx.listener(|this, _: &SelectAll, window, cx| {
                 this.select_pointed(window, cx);
             }))
+            // How far a wide table may grow past the reading column: out to
+            // the rows' gutter (`history::render_row`), on either side.
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .px_6()
+                    .child(markdown::history_edges()),
+            )
             .child(
                 MessageScroller::new("timeline", self.rows.clone(), move |index, _, cx| {
                     render_row(&view, index, cx)
                 })
-                .with_row_style(StyleRefinement::default().pb(px(ROW_GAP)))
+                // The rows' room comes from the shared timeline's spacing
+                // (`ensemblr_ui::timeline::spacing`) and gutter, not the
+                // scroller's own 32 px between rows and 12 px at the sides:
+                // so the rows share their edges with the footer's cards and
+                // composer.
+                .with_row_style(StyleRefinement::default().pb(px(0.)).px(px(0.)))
                 .size_full(),
             )
     }

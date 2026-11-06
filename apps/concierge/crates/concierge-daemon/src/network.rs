@@ -24,9 +24,9 @@ pub(crate) async fn read(shared: &Shared) -> NetworkSettings {
             file: None,
             link: None,
             read_only: Some(
-                "This daemon runs without a sandbox settings file, so Tasks get the built-in \
-                 hosts only."
-                    .to_owned(),
+                "Tasks get the built-in hosts only. Concierge has no settings file to add yours \
+                 to."
+                .to_owned(),
             ),
             problem: None,
             ..built_in(&Config::default())
@@ -58,7 +58,7 @@ pub(crate) async fn set(
     let Some(path) = &shared.sandboxing.settings else {
         return Err(Failure::new(
             FailureKind::InvalidRequest,
-            "This daemon runs without a sandbox settings file, so it has nowhere to keep hosts.",
+            "Concierge has no settings file to keep your hosts in.",
         ));
     };
     let home = shared.layout.home();

@@ -5,7 +5,7 @@ use gpui::{
 };
 use gpui_component::text::TextView;
 
-use super::Claude;
+use super::Answer as AnswerPlugin;
 
 /// Claude's text, a table in it, drawn wide enough for every cell.
 struct Answer(&'static str);
@@ -15,7 +15,7 @@ impl Render for Answer {
         div().size_full().child(
             TextView::markdown("answer", self.0)
                 .selectable(true)
-                .plugin(Claude),
+                .plugin(AnswerPlugin),
         )
     }
 }
@@ -63,10 +63,17 @@ const AROUND: &str = "Before the table.\n\n\
 | Name | Tone |\n| --- | --- |\n| Servan | Warm |\n| Heinzel | Playful |\n\n\
 After the table.";
 
+/// How far a table's box sits below where the table starts: nothing, as
+/// "Copy table" floats above it.
+const STRIP: f32 = 0.;
+
+/// The middle of a table's first row, from the top of its box.
+const FIRST_ROW: f32 = 12. + STRIP;
+
 /// A point in the header's first cell, and one in the first cell of the
 /// second row, in [`AROUND`].
-const IN_HEADER: (f32, f32) = (40., 50.);
-const IN_ROW: (f32, f32) = (40., 80.);
+const IN_HEADER: (f32, f32) = (40., 50. + STRIP);
+const IN_ROW: (f32, f32) = (40., 80. + STRIP);
 
 /// Past the end of everything, nearer the table's last row than the last
 /// line of text.
@@ -79,14 +86,14 @@ fn at((x, y): (f32, f32)) -> Point<Pixels> {
 #[gpui::test]
 fn a_drag_inside_a_cell_selects_part_of_it(cx: &mut TestAppContext) {
     let cx = open(TABLE, cx);
-    let selected = drag(at((10., 12.)), at((40., 12.)), cx);
+    let selected = drag(at((10., FIRST_ROW)), at((40., FIRST_ROW)), cx);
     assert_eq!(selected.trim_end(), "Nam");
 }
 
 #[gpui::test]
 fn a_drag_from_cell_to_cell_carries_on_in_reading_order(cx: &mut TestAppContext) {
     let cx = open(TABLE, cx);
-    let selected = drag(at((10., 12.)), at((40., 60.)), cx);
+    let selected = drag(at((10., FIRST_ROW)), at((40., 60. + STRIP)), cx);
     assert_eq!(selected.trim_end(), "Name\n\nTone\n\nSer");
 }
 
@@ -146,7 +153,7 @@ fn a_cell_that_starts_like_a_block_is_text_in_the_cell(cx: &mut TestAppContext) 
     let cx = open(BLOCKY, cx);
     // Drawn as blocks, each would leave its marker out of the selection.
     for (row, text) in [(1., "# of"), (2., "> 5"), (3., "* no")] {
-        let y = 12. + ROW_HEIGHT * row;
+        let y = FIRST_ROW + ROW_HEIGHT * row;
         let selected = drag(at((10., y)), at((46., y)), cx);
         assert_eq!(selected.trim_end(), text, "row {row}");
     }

@@ -14,10 +14,6 @@ pub(crate) const CLAUDE_CODE_DEFAULT: &str = "Claude Code default";
 /// What the model group says while no `claude` has said what it offers.
 pub(crate) const MODELS_UNKNOWN: &str = "The models show up once Claude has started.";
 
-/// What the thinking level group says under its rows.
-pub(crate) const THINKING_NOTE: &str = "A model that doesn't offer the level uses the closest \
-     one it does, and one without thinking levels starts without one.";
-
 /// The value Claude Code lists for its own pick, which the first row
 /// already stands for.
 const CLAUDE_CODES_PICK: &str = "default";
@@ -187,7 +183,7 @@ impl LevelRow {
             (Some(_), _) => (self.label.to_owned(), self.detail.to_owned()),
             (None, Some(level)) => (
                 format!("{harness} default · {level}"),
-                format!("Follows {harness} if its pick changes."),
+                format!("Changes when {harness} picks another."),
             ),
             (None, None) => (
                 format!("{harness} default"),
@@ -207,27 +203,27 @@ pub(crate) const THINKING_ROWS: [LevelRow; 6] = [
     LevelRow {
         level: Some(ThinkingLevel::Low),
         label: "Low",
-        detail: "Quickest answers, for simple requests.",
+        detail: "Fastest",
     },
     LevelRow {
         level: Some(ThinkingLevel::Medium),
         label: "Medium",
-        detail: "Balances speed and depth, for everyday work.",
+        detail: "Balanced",
     },
     LevelRow {
         level: Some(ThinkingLevel::High),
         label: "High",
-        detail: "Thinks longer, for harder problems.",
+        detail: "Deeper",
     },
     LevelRow {
         level: Some(ThinkingLevel::Xhigh),
         label: "Extra high",
-        detail: "Thinks longer still, for complex work in many steps.",
+        detail: "Deeper still",
     },
     LevelRow {
         level: Some(ThinkingLevel::Max),
         label: "Max",
-        detail: "Thinks the longest, for the hardest problems.",
+        detail: "Deepest",
     },
 ];
 
@@ -315,7 +311,7 @@ mod tests {
             THINKING_ROWS[0].texts_for(Harness::ClaudeCode, Some(ThinkingLevel::Xhigh)),
             (
                 "Claude Code default · Extra high".to_owned(),
-                "Follows Claude Code if its pick changes.".to_owned()
+                "Changes when Claude Code picks another.".to_owned()
             )
         );
         assert_eq!(

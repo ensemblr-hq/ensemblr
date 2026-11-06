@@ -2,11 +2,13 @@
 //! Default Account row under the cards (ADR 0065, 0097).
 
 use concierge_core::AccountId;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::super::choices::{Pick, picker};
 use super::super::parts::{group, note, row};
@@ -28,8 +30,8 @@ impl AccountPane {
         if machines.is_empty() {
             return vec![
                 div()
-                    .px_3()
-                    .py_2p5()
+                    .px_4()
+                    .py_3()
                     .child(note(NO_MACHINES, cx))
                     .into_any_element(),
             ];
@@ -102,13 +104,13 @@ impl AccountPane {
         let theme = cx.theme();
         let tag = machine.this.then(|| {
             div()
-                .px_1p5()
-                .py_0p5()
+                .px_2()
+                .py_1()
                 .rounded(theme.radius * 0.5)
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.secondary)
-                .text_xs()
+                .text_small()
                 .text_color(theme.secondary_foreground)
                 .flex_none()
                 .child("This Machine")
@@ -117,7 +119,7 @@ impl AccountPane {
         let sign_out = (!machine.this).then(|| {
             let (model, id, name) = (self.model.clone(), machine.id, machine.name.clone());
             Button::new(SharedString::from(format!("sign-out-machine-{id}")))
-                .xsmall()
+                .dense()
                 .outline()
                 .label(if signing_out {
                     "Signing out…"
@@ -134,14 +136,14 @@ impl AccountPane {
             .child(
                 h_flex()
                     .gap_3()
-                    .px_3()
+                    .px_4()
                     .py_2()
                     .min_h(px(ROW_HEIGHT))
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                                 h_flex()
                                     .min_w_0()
@@ -150,7 +152,7 @@ impl AccountPane {
                                         div()
                                             .min_w_0()
                                             .truncate()
-                                            .text_sm()
+                                            .text_body()
                                             .font_weight(gpui::FontWeight::MEDIUM)
                                             .child(machine.name.clone()),
                                     )
@@ -160,7 +162,7 @@ impl AccountPane {
                     )
                     .children(sign_out),
             )
-            .children(failure.map(|failure| div().px_3().pb_2().child(failure)))
+            .children(failure.map(|failure| div().px_4().pb_2().child(failure)))
             .into_any_element()
     }
 }

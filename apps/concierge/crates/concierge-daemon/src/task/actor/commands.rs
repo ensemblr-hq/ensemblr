@@ -255,7 +255,7 @@ impl Actor {
                 other => Failure::new(
                     FailureKind::Internal,
                     format!(
-                        "Couldn't pass the answer to {}: {}",
+                        "Couldn't pass the answer to {}. ({})",
                         self.task.harness().agent(),
                         describe(&other)
                     ),

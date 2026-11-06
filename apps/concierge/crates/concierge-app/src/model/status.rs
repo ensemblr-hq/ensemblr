@@ -292,8 +292,7 @@ pub(crate) fn hotkey_notice(hotkey: &Hotkey) -> Option<Notice> {
     let instead = if cfg!(target_os = "macos") {
         "The Quick panel still opens from the menu-bar icon."
     } else {
-        "To open the Quick panel from the keyboard, bind \"concierge-app --quick-panel\" \
-         to a key in your desktop's keyboard settings or your compositor's config."
+        "Bind \"concierge-app --quick-panel\" to a key in your desktop's keyboard settings."
     };
     Some(Notice::new(
         Severity::Info,
@@ -306,31 +305,24 @@ pub(crate) fn hotkey_notice(hotkey: &Hotkey) -> Option<Notice> {
 fn connection_notice(connection: &Connection) -> Option<Notice> {
     Some(match connection {
         Connection::Ready => return None,
-        Connection::Connecting => Notice::new(
-            Severity::Info,
-            "Connecting to the Concierge daemon…",
-            None,
-            None,
-        ),
-        Connection::Reconnecting => Notice::new(
-            Severity::Warning,
-            "Lost the connection to the Concierge daemon. Reconnecting…",
-            None,
-            None,
-        ),
+        Connection::Connecting => Notice::new(Severity::Info, "Connecting…", None, None),
+        Connection::Reconnecting => Notice::new(Severity::Warning, "Reconnecting…", None, None),
         Connection::Unreachable { message } => Notice::new(
             Severity::Error,
-            "The Concierge daemon isn't running.",
-            Some(format!("{}. Concierge keeps trying.", capitalised(message))),
+            "Concierge isn't running in the background.",
+            Some(format!(
+                "Choose Try again, or wait: Concierge keeps trying. ({})",
+                message.trim_end_matches('.')
+            )),
             Some(Remedy::Reconnect),
         ),
         Connection::Unanswered { message } => Notice::new(
             Severity::Error,
-            "The Concierge daemon didn't answer properly.",
+            "Concierge isn't responding.",
             Some(format!(
-                "{}. Concierge keeps trying. Restarting the daemon stops working Tasks; they \
-                 continue with your next message.",
-                capitalised(message).trim_end_matches('.')
+                "Restart the service to fix it. Working Tasks stop and continue with your next \
+                 message. ({})",
+                message.trim_end_matches('.')
             )),
             Some(Remedy::Reconnect),
         )
@@ -338,7 +330,7 @@ fn connection_notice(connection: &Connection) -> Option<Notice> {
         Connection::Incompatible { daemon, reason } => incompatible_notice(*daemon, reason),
         Connection::Failed { message } => Notice::new(
             Severity::Error,
-            "Concierge can't talk to its daemon.",
+            "Can't reach Concierge in the background.",
             Some(capitalised(message)),
             Some(Remedy::Reconnect),
         ),
@@ -382,7 +374,7 @@ fn claude_notices(check: &ClaudeCheck) -> Vec<Notice> {
 pub(crate) fn claude_failure_notice(message: &str) -> Notice {
     Notice::new(
         Severity::Warning,
-        "Concierge couldn't ask its daemon about Claude Code.",
+        "Couldn't check Claude Code.",
         Some(capitalised(message)),
         Some(Remedy::CheckClaude),
     )
@@ -444,10 +436,7 @@ mod tests {
 
         assert!(connection.retries());
         let shown = notices(&connection, None, None, &Tray::Shown, true);
-        assert_eq!(
-            shown[0].title,
-            "The Concierge daemon didn't answer properly."
-        );
+        assert_eq!(shown[0].title, "Concierge isn't responding.");
         // Starting a daemon that runs does nothing; restarting it may help.
         let started = notices(
             &connection,
@@ -473,7 +462,8 @@ mod tests {
         assert_eq!(
             shown[0].detail.as_deref(),
             Some(
-                "Nothing answers at /run/user/1000/concierge/daemon.sock. Concierge keeps trying."
+                "Choose Try again, or wait: Concierge keeps trying. (Nothing answers at \
+                 /run/user/1000/concierge/daemon.sock)"
             )
         );
     }
@@ -491,7 +481,7 @@ mod tests {
         );
 
         assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].title, "Starting the Concierge daemon…");
+        assert_eq!(shown[0].title, "Starting Concierge…");
     }
 
     #[test]
@@ -503,10 +493,7 @@ mod tests {
 
         assert!(!connection.retries());
         let shown = notices(&connection, None, None, &Tray::Shown, true);
-        assert_eq!(
-            shown[0].title,
-            "This app is older than the Concierge daemon."
-        );
+        assert_eq!(shown[0].title, "Update Concierge to keep working.");
     }
 
     fn check(status: ClaudeStatus) -> ClaudeCheck {

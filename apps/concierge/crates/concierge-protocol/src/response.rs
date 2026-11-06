@@ -99,6 +99,16 @@ pub enum Response {
         /// What it found. Boxed: it is among the largest answers.
         diagnostics: Box<Diagnostics>,
     },
+    /// What a reference in a Task's answer shows as (ADR 0132).
+    Media {
+        /// It.
+        media: crate::Media,
+    },
+    /// How the daemon treats pictures from the web (ADR 0132).
+    MediaSettings {
+        /// The settings.
+        settings: crate::MediaSettings,
+    },
     /// The hosts a sandbox may reach below Home access.
     NetworkSettings {
         /// What `sandbox.json` says about them. Boxed: it is among the

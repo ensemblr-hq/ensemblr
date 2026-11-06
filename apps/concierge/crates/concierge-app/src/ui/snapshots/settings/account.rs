@@ -38,9 +38,7 @@ const LOCKED: &str = "This Machine needs the Account's Recovery key before it ca
      anything. Enter the Recovery key to start syncing.";
 
 /// What the daemon says to a Recovery key that doesn't open the Account.
-const WRONG_KEY: &str = "That Recovery key doesn't open this Account's key. Check it against \
-     the one you wrote down. If someone made a new Recovery key since this Machine signed in, \
-     sign it out and in again with the new one.";
+const WRONG_KEY: &str = "That Recovery key didn't match. Check it against the one you saved.\n\nReplaced your Recovery key? Sign this Machine out, then sign in again with the new one.";
 
 pub(super) fn machine_id(n: u8) -> MachineId {
     format!("0190f0e2-6c1e-7b1a-9f00-00000000000{n}")

@@ -134,7 +134,7 @@ impl Broker {
     /// A broker that never starts a session, for a daemon put together
     /// without one.
     pub(crate) fn unavailable() -> Self {
-        const WHY: &str = "Computer use isn't set up in this daemon.";
+        const WHY: &str = "Computer use isn't installed. Reinstall Concierge to add it.";
         let setup = ComputerUseSetup {
             backend: Arc::new(UnavailableBackend::new(WHY)) as Arc<dyn Backend>,
             kill_switch: Arc::new(UnavailableKillSwitch::new(WHY)) as Arc<dyn KillSwitch>,

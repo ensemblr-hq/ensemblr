@@ -8,7 +8,9 @@
 //! reads or files, always goes through.
 
 use concierge_core::TaskId;
-use concierge_protocol::{AccountKeyRequest, Failure, FailureKind, Request};
+use concierge_protocol::{
+    AccountKeyRequest, Failure, FailureKind, MediaRequest, MediaSettings, Request,
+};
 
 use super::Broker;
 
@@ -29,6 +31,11 @@ const NO_NEW_DEFAULTS: &str = "Computer use is running, so what new Tasks start 
 /// make it in the Settings screen.
 const NO_NEW_HOSTS: &str = "Computer use is running, so the hosts Tasks may reach can't change \
     until it stops. Stop Computer use first.";
+/// Why loading a picture from the web, or turning on loading them, is
+/// refused while a session runs: Claude's pointer could make the daemon
+/// reach a host the user never chose (ADR 0132).
+const NO_WEB_PICTURES: &str = "Computer use is running, so pictures from the web can't load until \
+    it stops. Stop Computer use first.";
 /// Why a change to what Connectors Tasks get is refused while a session
 /// runs: allowing one widens every Task it reaches, and Claude's pointer
 /// could make the change in the Settings screen (ADR 0056).
@@ -88,6 +95,13 @@ const NO_UNCLASSIFIED: &str = "Computer use is running, so this can't be done un
 /// What `request` is refused for while the session of `running` runs, or
 /// `None` when it is not refused.
 fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
+    reaches_the_web(request)
+        .then_some(NO_WEB_PICTURES)
+        .or_else(|| work_refusal(request, running))
+}
+
+/// [`refusal`] for every request but those about pictures from the web.
+fn work_refusal(request: &Request, running: TaskId) -> Option<&'static str> {
     Some(match request {
         // The session's own Task works as before.
         Request::SendMessage { task, .. } if *task == running => return None,
@@ -131,6 +145,21 @@ fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         Request::MoveToAccount(_) => NO_MOVING,
         _ => return None,
     })
+}
+
+/// Whether `request` makes the daemon fetch a picture from the web, or
+/// turns on fetching them: Claude's pointer could make it reach a host the
+/// user never chose (ADR 0132).
+fn reaches_the_web(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Media(
+            MediaRequest::LoadOnce { .. }
+                | MediaRequest::SetSettings(MediaSettings {
+                    load_from_web: true,
+                })
+        )
+    )
 }
 
 /// Whether `request` goes through while a session runs, once [`refusal`]
@@ -222,6 +251,7 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::NewTaskDefaults
             | Request::Diagnostics
             | Request::NetworkSettings
+            | Request::Media(_)
             | Request::Connectors { .. }
             | Request::Storage
             | Request::TaskStorage { .. }

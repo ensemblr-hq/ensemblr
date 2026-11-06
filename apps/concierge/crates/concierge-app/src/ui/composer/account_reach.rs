@@ -3,8 +3,8 @@
 //! message takes 2 files from ada@home.example to sync.work.example." It
 //! names where they go and doesn't stop the message.
 
+use gpui::assets::IconName as Lucide;
 use gpui::{AnyElement, App, Entity};
-use gpui_component::IconName;
 
 use super::strip::warning_strip;
 use crate::state::composer::ComposerState;
@@ -15,7 +15,7 @@ pub(super) fn strip(state: &Entity<ComposerState>, cx: &App) -> Option<AnyElemen
     let line = state.read(cx).reach()?.to_owned();
     Some(warning_strip(
         "account-reach",
-        IconName::Globe,
+        Lucide::CircleUser,
         line,
         None,
         cx,

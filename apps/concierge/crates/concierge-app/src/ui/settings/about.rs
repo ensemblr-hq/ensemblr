@@ -3,14 +3,17 @@
 //! built on (ADR 0040). Where there is no tray icon to quit from, Quit is
 //! at its foot.
 
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, Styled as _, Subscription, Task, Window, div, px,
+    AnyElement, App, ClipboardItem, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
+use super::parts::sections;
 use super::parts::{code, fact, group, note, section};
 use crate::model::about::{BUILT_ON, CRATE_LICENSES, CREATOR, LICENSE, LINKS, VERSION};
 use crate::model::shortcuts::Command;
@@ -60,17 +63,16 @@ impl AboutPane {
 
     /// The mark, the name and the version.
     fn title(cx: &App) -> impl IntoElement {
-        h_flex().gap_4().child(brand_mark(px(MARK_SIZE))).child(
-            v_flex()
-                .gap_0p5()
-                .child(
-                    div()
-                        .text_xl()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Concierge"),
-                )
-                .child(muted(format!("Version {VERSION}"), cx)),
-        )
+        h_flex()
+            .px_4()
+            .gap_4()
+            .child(brand_mark(px(MARK_SIZE)))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(div().text_title().child("Concierge"))
+                    .child(muted(format!("Version {VERSION}"), cx)),
+            )
     }
 
     fn facts(&self, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -100,7 +102,10 @@ impl AboutPane {
             ),
             fact("App id", code(info.app_id, cx), cx),
         ];
-        rows.extend(info.daemon.map(|daemon| fact("Daemon", daemon, cx)));
+        rows.extend(
+            info.daemon
+                .map(|daemon| fact("Background service", daemon, cx)),
+        );
         rows.push(fact("License", LICENSE, cx));
         group(rows, cx)
     }
@@ -120,9 +125,7 @@ impl Render for AboutPane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         // Without a tray icon, nothing else in the Main window quits.
         let show_quit = !matches!(self.app.read(cx).tray(), Tray::Shown);
-        v_flex()
-            .w_full()
-            .gap_8()
+        sections()
             .text_color(cx.theme().foreground)
             .child(Self::title(cx))
             .child(self.facts(cx))
@@ -134,7 +137,7 @@ impl Render for AboutPane {
                     .gap_y_2()
                     .child(
                         Button::new("copy-version")
-                            .small()
+                            .dense()
                             .outline()
                             .icon(if self.copied {
                                 IconName::Check
@@ -153,7 +156,7 @@ impl Render for AboutPane {
                             format!("Quit Concierge ({})", shortcuts::keys(Command::Quit, cx))
                         });
                         Button::new("settings-quit")
-                            .small()
+                            .dense()
                             .outline()
                             .label("Quit Concierge")
                             .when_some(tooltip, Button::tooltip)

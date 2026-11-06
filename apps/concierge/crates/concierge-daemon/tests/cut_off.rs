@@ -62,7 +62,7 @@ async fn a_killed_claude_fails_its_open_calls_and_says_the_turn_failed() {
     })
     .await;
 
-    let reason = "Claude was stopped by a signal.";
+    let reason = "Claude stopped. Send a message to start it again. (stopped by a signal)";
     assert!(updates.contains(&Update::TurnFinished {
         outcome: TurnOutcome::Failed {
             message: reason.to_owned(),
@@ -127,13 +127,13 @@ async fn a_turn_a_dead_daemon_left_unfinished_is_recorded_cut_off_once() {
 
     assert!(history.contains(&EntryKind::ToolResult {
         call: "call-1".to_owned(),
-        output: "The Concierge daemon stopped before this call finished.".to_owned(),
+        output: "Concierge stopped before this step finished.".to_owned(),
         failed: true,
         refused: false,
     }));
     assert_eq!(
         notices(&history),
-        ["The turn was cut off: the Concierge daemon stopped while Claude worked on it."]
+        ["Send a message to continue. Concierge stopped while Claude was working."]
     );
     // Nothing runs in it, and its next message resumes the session.
     assert_eq!(

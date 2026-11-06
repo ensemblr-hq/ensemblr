@@ -6,6 +6,8 @@
 
 use concierge_client::ContextWindowUsage;
 use concierge_core::Harness;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Div, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div, px,
@@ -13,7 +15,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::progress::{Progress, ProgressCircle};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::context_window::{
     fraction, is_mostly_full, nearly_full, percent, summary, tokens,
@@ -38,11 +40,23 @@ pub(crate) fn meter(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Po
         .anchor(Anchor::BottomRight)
         .trigger(
             Button::new("context-window-meter-ring")
-                .small()
+                .dense()
                 .ghost()
                 .compact()
                 .tooltip(label.clone())
-                .child(ring(usage, label.into(), cx)),
+                .child(h_flex()
+                        .gap_1()
+                        .child(ring(usage, label.into(), cx))
+                        // Mostly full, it says how full in words too, so
+                        // the ring reads as a gauge and not as a spinner.
+                        .when(is_mostly_full(usage), |meter| {
+                            meter.child(
+                                div()
+                                    .text_small()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!("{}%", percent(usage))),
+                            )
+                        })),
         )
         .content(move |_, _, cx| panel(usage, harness, cx))
 }
@@ -92,14 +106,14 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
                 .gap_3()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().foreground)
                         .child("Context window"),
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_small()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_color(muted)
                         .child(tokens(usage)),
@@ -112,14 +126,14 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
         )
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(muted)
                 .child(format!("{}% used", percent(usage))),
         )
         .when(is_mostly_full(usage), |panel| {
             panel.child(
                 div()
-                    .text_xs()
+                    .text_small()
                     .text_color(muted)
                     .child(nearly_full(harness)),
             )
@@ -130,7 +144,7 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
 /// brand's orange once the window is mostly full.
 fn meter_color(usage: ContextWindowUsage, cx: &App) -> Hsla {
     if is_mostly_full(usage) {
-        brand()
+        brand(cx)
     } else {
         cx.theme().muted_foreground
     }

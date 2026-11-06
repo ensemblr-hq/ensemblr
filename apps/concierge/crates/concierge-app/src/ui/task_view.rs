@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -28,7 +29,6 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::message_scroller::MessageScrollerState;
-use gpui_component::spinner::Spinner;
 use gpui_component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
@@ -45,26 +45,28 @@ use crate::state::transcript::Messages;
 use crate::ui::collaborators::INVITE_PLACEHOLDER;
 use crate::ui::composer::Composer;
 use crate::ui::connectors::{ConnectorList, Place};
-use crate::ui::outputs::Outputs;
+use crate::ui::main_window::SIDEBAR_WIDTH;
+use crate::ui::outputs::{Outputs, outputs_fit};
 use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
-mod answered;
+mod column;
+mod context_line;
 mod controls;
+pub(crate) use controls::status_mark as task_status_mark;
 mod deleted;
 mod header;
 mod history;
+mod lines;
 mod menu;
-mod message;
 mod panel;
 mod permission;
 mod reach;
-mod subagents;
 #[cfg(test)]
 mod tests;
 mod transcript;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::menu::transcript_items;
 
 pub(crate) use self::controls::elsewhere_label;
@@ -75,24 +77,10 @@ use self::permission::permission_card;
 const SHOWN_TOOL_TEXT: usize = 4_000;
 
 /// How wide the Task's history gets, so lines stay readable.
-const READING_WIDTH: f32 = 720.;
-
-/// The size of the history's text: Claude's answers and the user's
-/// messages, a step under the UI's base size.
-pub(crate) const CHAT_TEXT_SIZE: f32 = 14.;
-
-/// The space between two rows of the history.
-const ROW_GAP: f32 = 12.;
+const READING_WIDTH: f32 = ensemblr_ui::timeline::READING_WIDTH;
 
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
-
-/// The least room the header leaves its title and status before its
-/// buttons start to scroll.
-const TITLE_ROOM: f32 = 120.;
-
-/// The width of the dot that stands for the spinner under reduced motion.
-const WORKING_DOT: f32 = 8.;
 
 /// How often the working row's clock moves on.
 const TICK: Duration = Duration::from_secs(1);
@@ -113,10 +101,23 @@ struct LaidOut {
     working: bool,
 }
 
+/// The Outputs panel in a window too narrow for it.
+#[derive(Debug, Default)]
+struct OutputsFold {
+    /// Whether the window was too narrow for the panel when last drawn, so
+    /// it folded away.
+    folded: bool,
+    /// Whether the Task had a single Output when last drawn: the history's
+    /// card shows it already, so the panel starts closed.
+    single: bool,
+    /// Whether the user opened the folded panel anyway.
+    opened: bool,
+}
+
 /// The open Task.
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "each flag is whether one header panel is open, and they change independently"
+    reason = "each flag is whether one of the Task's panels is open, and they change independently"
 )]
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
@@ -135,9 +136,18 @@ pub(crate) struct TaskView {
     open_turns: HashSet<usize>,
     /// The tool calls the user opened.
     open_tools: HashSet<String>,
-    /// The Outputs whose first lines the user opened, by their turn's first
-    /// item and their path.
-    open_lines: HashSet<(usize, PathBuf)>,
+    /// The permission requests whose raw input the user opened.
+    open_details: HashSet<String>,
+    /// The long messages the user opened whole, by their line's key.
+    expanded: HashSet<usize>,
+    /// How the history draws, and what its presses do (`task_view::column`).
+    column: ensemblr_ui::timeline::Column,
+    /// How the permission cards above the composer draw.
+    cards: ensemblr_ui::timeline::Column,
+    /// Whether the window folded the Outputs panel away.
+    fold: OutputsFold,
+    /// The Outputs whose lines the user opened, and how they show.
+    lines: OpenLines,
     /// The previews of the pictures and files the history shows.
     previews: Entity<Previews>,
     /// Which of the Task's Outputs and Work files are gone.
@@ -160,10 +170,10 @@ pub(crate) struct TaskView {
     /// The answer copied a moment ago, by its item.
     copied: Option<usize>,
     clearing: Option<Task<()>>,
-    /// The Connectors the Task gets, and its list in the header's panel.
+    /// The Connectors the Task gets, and its list in the context line's panel.
     connectors: Entity<ConnectorsModel>,
     connector_list: Entity<ConnectorList>,
-    /// Whether the header's Connectors panel is open.
+    /// Whether the context line's Connectors panel is open.
     connectors_open: bool,
     /// The address field of the header's Collaborators panel.
     invite: Entity<InputState>,
@@ -174,6 +184,15 @@ pub(crate) struct TaskView {
     _subscriptions: Vec<Subscription>,
 }
 
+/// The Outputs whose lines the user opened among a turn's, by the turn's
+/// first item and their path, and the opened Markdown ones they turned back
+/// to their source.
+#[derive(Default)]
+struct OpenLines {
+    open: HashSet<(usize, PathBuf)>,
+    source: HashSet<(usize, PathBuf)>,
+}
+
 impl TaskView {
     pub(crate) fn new(
         model: Entity<TaskModel>,
@@ -181,22 +200,11 @@ impl TaskView {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let composer = cx.new(|cx| Composer::new(model.clone(), window, cx));
-        // Questions take the keyboard unless the user is writing a message.
-        let typing = composer.downgrade();
-        let questions = cx.new(|cx| {
-            QuestionCard::new(
-                model.clone(),
-                Placement::MainWindow,
-                Box::new(move |_, cx| typing.upgrade().is_none_or(|c| c.read(cx).is_empty(cx))),
-                window,
-                cx,
-            )
-        });
+        let questions = question_card(&model, &composer, window, cx);
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
         let previews = cx.new(Previews::new);
         let presence = cx.new(Presence::new);
-        let app = model.read(cx).app().clone();
-        let task = model.read(cx).id();
+        let (app, task) = (model.read(cx).app().clone(), model.read(cx).id());
         let connectors = cx.new(|cx| {
             ConnectorsModel::new(
                 app.clone(),
@@ -265,7 +273,12 @@ impl TaskView {
             laid_out: None,
             open_turns: HashSet::new(),
             open_tools: HashSet::new(),
-            open_lines: HashSet::new(),
+            open_details: HashSet::new(),
+            expanded: HashSet::new(),
+            column: column::history(cx.weak_entity()),
+            cards: column::cards(cx.weak_entity()),
+            fold: OutputsFold::default(),
+            lines: OpenLines::default(),
             previews,
             presence,
             outputs: OutputList::default(),
@@ -321,7 +334,8 @@ impl TaskView {
         // the turns the user opened may start elsewhere now.
         if rebuilt {
             self.open_turns.clear();
-            self.open_lines.clear();
+            self.expanded.clear();
+            self.lines = OpenLines::default();
             self.messages.clear();
             self.pointed.set(None);
             self.copied = None;
@@ -331,17 +345,21 @@ impl TaskView {
         let touches = outputs::touches(model.timeline());
         let listed = OutputList::of(model.timeline(), self.presence.read(cx).gone())
             .with_elsewhere(model.elsewhere_files());
-        let shown = rows(
+        let mut shown = rows(
             model.timeline(),
             &Fold {
                 live,
                 working,
                 open_turns: &self.open_turns,
                 open_tools: &self.open_tools,
-                open_lines: &self.open_lines,
+                open_lines: &self.lines.open,
+                source_lines: &self.lines.source,
                 gone: self.presence.read(cx).gone(),
             },
         );
+        if self.questions.read(cx).is_asking(cx) {
+            shown.push(Row::Asking);
+        }
         self.newest_answer = shown.iter().rev().find_map(|row| match row {
             Row::Item {
                 item, answer: true, ..
@@ -413,13 +431,13 @@ impl TaskView {
     }
 
     /// The composer under the history.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn composer(&self) -> &Entity<Composer> {
         &self.composer
     }
 
     /// The card of Claude's Questions above the composer.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn question_card(&self) -> &Entity<QuestionCard> {
         &self.questions
     }
@@ -433,7 +451,43 @@ impl TaskView {
     /// Shows the Task's Outputs panel if it is hidden, and hides it if it
     /// is shown.
     pub(crate) fn toggle_outputs(&mut self, cx: &mut Context<'_, Self>) {
-        self.model.update(cx, TaskModel::toggle_outputs);
+        // A panel the window folded away opens and closes for this view
+        // only; the saved layout is for windows it fits.
+        if self.fold.folded || self.fold.single {
+            self.fold.opened = !self.fold.opened;
+            cx.notify();
+        } else {
+            self.model.update(cx, TaskModel::toggle_outputs);
+        }
+    }
+
+    /// Shows a permission request's raw input, or hides it again.
+    pub(crate) fn toggle_details(&mut self, request: &str, cx: &mut Context<'_, Self>) {
+        if !self.open_details.remove(request) {
+            self.open_details.insert(request.to_owned());
+        }
+        cx.notify();
+    }
+
+    /// Shows the whole of a long message, or cuts it again; `key` is its
+    /// line's.
+    pub(crate) fn toggle_expanded(&mut self, key: usize, cx: &mut Context<'_, Self>) {
+        self.flip_and_lay_out(|view| &mut view.expanded, key, cx);
+    }
+
+    /// Flips `key` in the set `of` picks, and lays the history out again.
+    fn flip_and_lay_out<T: std::hash::Hash + Eq>(
+        &mut self,
+        of: fn(&mut Self) -> &mut HashSet<T>,
+        key: T,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let set = of(self);
+        if !set.remove(&key) {
+            set.insert(key);
+        }
+        self.lay_out_again(cx);
+        cx.notify();
     }
 
     /// Opens a tool call to show its input and result, or closes it.
@@ -448,9 +502,31 @@ impl TaskView {
     /// Opens a text file's first lines among the Outputs of the turn whose
     /// first item is `turn`, or folds them again.
     pub(crate) fn toggle_lines(&mut self, turn: usize, path: &Path, cx: &mut Context<'_, Self>) {
+        self.flip_lines(false, (turn, path), cx);
+    }
+
+    /// Shows an opened Markdown Output of the turn whose first item is
+    /// `turn` as its source, or formatted again.
+    pub(crate) fn toggle_source(&mut self, turn: usize, path: &Path, cx: &mut Context<'_, Self>) {
+        self.flip_lines(true, (turn, path), cx);
+    }
+
+    /// Flips whether an Output's lines are open, or shown as their source
+    /// when `source`, and lays the history out again.
+    fn flip_lines(
+        &mut self,
+        source: bool,
+        (turn, path): (usize, &Path),
+        cx: &mut Context<'_, Self>,
+    ) {
+        let set = if source {
+            &mut self.lines.source
+        } else {
+            &mut self.lines.open
+        };
         let key = (turn, path.to_path_buf());
-        if !self.open_lines.remove(&key) {
-            self.open_lines.insert(key);
+        if !set.remove(&key) {
+            set.insert(key);
         }
         self.lay_out_again(cx);
         cx.notify();
@@ -459,21 +535,17 @@ impl TaskView {
     /// Opens a finished turn's work to show its steps, or folds it again.
     /// `turn` is the index of its first item.
     pub(crate) fn toggle_turn(&mut self, turn: usize, cx: &mut Context<'_, Self>) {
-        if !self.open_turns.remove(&turn) {
-            self.open_turns.insert(turn);
-        }
-        self.lay_out_again(cx);
-        cx.notify();
+        self.flip_and_lay_out(|view| &mut view.open_turns, turn, cx);
     }
 
     /// The Connectors the Task gets.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn connectors(&self) -> &Entity<ConnectorsModel> {
         &self.connectors
     }
 
-    /// Claude's Questions, the permission requests, what went wrong, and
-    /// the composer.
+    /// Claude's Questions, the permission requests, what went wrong, the
+    /// composer and, under it, the Task's context line.
     fn footer(&self, prompts: &[PermissionPrompt], cx: &Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
         // Why the agent stopped, then whatever request of the user's failed.
@@ -492,22 +564,11 @@ impl TaskView {
         no_text_selection(v_flex())
             .min_h_0()
             .w_full()
-            .px_5()
-            .pb_4()
+            .px_6()
+            .pb_2()
             .pt_1()
-            .gap_2p5()
+            .gap_3()
             .items_center()
-            .when(self.questions.read(cx).is_asking(cx), |footer| {
-                footer.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_h_0()
-                        .w_full()
-                        .max_w(px(READING_WIDTH))
-                        .child(self.questions.clone()),
-                )
-            })
             // A permission request gives way too, scrolling inside its own
             // box, so a composer whose chips wrap in a narrow window stays
             // whole.
@@ -520,13 +581,18 @@ impl TaskView {
                         )))
                         .min_h_0()
                         .overflow_y_scroll()
-                        .child(permission_card(
-                            &self.model,
-                            prompt,
-                            model.is_answering(&prompt.request),
-                            model.outside_session(cx),
-                            cx,
-                        )),
+                        // The scroll box clips: room for the card's shadow.
+                        .m(px(-4.))
+                        .p_1()
+                        .child({
+                            let (id, card) = permission_card(
+                                prompt,
+                                model.harness().agent(),
+                                (model.is_answering(&prompt.request), model.outside_session(cx)),
+                                self.open_details.contains(&prompt.request),
+                            );
+                            ensemblr_ui::timeline::approval_card(&self.cards, &id, &card, cx)
+                        }),
                 )
                 .flex()
                 .flex_col()
@@ -537,14 +603,26 @@ impl TaskView {
                     h_flex()
                         .items_start()
                         .gap_2()
-                        .text_sm()
+                        .text_body()
                         .text_color(cx.theme().danger)
                         .child(Icon::new(IconName::CircleAlert).small().flex_none())
                         .child(div().flex_1().min_w_0().child(error)),
                 )
             }))
             .children(self.sharing_line(cx).map(readable))
-            .child(readable(self.composer.clone()).flex_none())
+            .child(
+                readable(
+                    v_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .debug_selector(|| "task-composer".to_owned())
+                                .child(self.composer.clone()),
+                        )
+                        .children(model.info().map(|info| self.context_line(info, cx))),
+                )
+                .flex_none(),
+            )
     }
 
     /// The line above the composer: that the starter removed this Account
@@ -571,7 +649,7 @@ impl TaskView {
                 .id(id)
                 .debug_selector(move || id.to_owned())
                 .w_full()
-                .text_xs()
+                .text_small()
                 .text_color(color)
                 .child(text)
                 .into_any_element(),
@@ -592,7 +670,21 @@ impl Render for TaskView {
         let attached = model.is_attached();
         let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
-        let outputs_hidden = model.app().read(cx).layout().outputs_hidden(model.id());
+        let layout = model.app().read(cx).layout();
+        let sidebar = if model.app().read(cx).sidebar_shown() {
+            SIDEBAR_WIDTH
+        } else {
+            0.
+        };
+        let folded = !outputs_fit(f32::from(window.viewport_size().width), sidebar);
+        let single = self.outputs.outputs.len() == 1;
+        let outputs_hidden = if folded || single {
+            !self.fold.opened
+        } else {
+            layout.outputs_hidden(model.id())
+        };
+        self.fold.folded = folded;
+        self.fold.single = single;
         let toggle = (!self.outputs.is_empty()).then_some(Outputs {
             count: self.outputs.outputs.len(),
             hidden: outputs_hidden,
@@ -606,18 +698,18 @@ impl Render for TaskView {
                     .h_full()
                     .child(self.header(info.as_ref(), toggle, dialog_up, cx))
                     .child(div().flex_1().min_h_0().child(if !attached {
-                        centered(Spinner::new().into_any_element()).into_any_element()
+                        centered(ensemblr_ui::status_mark::spinner(16., cx.theme().muted_foreground).into_any_element()).into_any_element()
                     } else if empty {
                         centered(
                             v_flex()
                                 .max_w_full()
-                                .px_5()
+                                .px_6()
                                 .items_center()
                                 .gap_2()
-                                .child(Icon::new(IconName::Bot).large().text_color(brand()))
+                                .child(Icon::new(IconName::Bot).large().text_color(brand(cx)))
                                 .child(
                                     div()
-                                        .text_sm()
+                                        .text_body()
                                         .text_center()
                                         .text_color(cx.theme().muted_foreground)
                                         .child(format!(
@@ -637,6 +729,26 @@ impl Render for TaskView {
             })
             .into_any_element()
     }
+}
+
+/// The card of Claude's Questions, which takes the keyboard unless the user
+/// is writing a message in `composer`.
+fn question_card(
+    model: &Entity<TaskModel>,
+    composer: &Entity<Composer>,
+    window: &mut Window,
+    cx: &mut Context<'_, TaskView>,
+) -> Entity<QuestionCard> {
+    let typing = composer.downgrade();
+    cx.new(|cx| {
+        QuestionCard::new(
+            model.clone(),
+            Placement::MainWindow,
+            Box::new(move |_, cx| typing.upgrade().is_none_or(|c| c.read(cx).is_empty(cx))),
+            window,
+            cx,
+        )
+    })
 }
 
 /// `content`, as wide as the history and centred under it.

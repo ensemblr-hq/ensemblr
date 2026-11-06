@@ -3,19 +3,23 @@
 //! Back and the button that goes on. After a first Esc the keys give way to
 //! what a second one does.
 
+use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use super::{Look, Placement, QuestionCard};
 use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::keycap;
 
 /// What the footer's other parts are guessed to take, so the key hints
@@ -60,7 +64,7 @@ pub(super) fn footer(
         + button_width(next);
     let middle = if look.armed {
         div()
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().danger)
             .child("Press Esc again to decline")
             .into_any_element()
@@ -99,7 +103,6 @@ pub(super) fn footer(
                 .child(
                     Button::new("question-decline")
                         .outline()
-                        .small()
                         .label("Decline")
                         .when(look.armed, ButtonVariants::danger)
                         .disabled(sending)
@@ -113,7 +116,6 @@ pub(super) fn footer(
                     footer.child(
                         Button::new("question-back")
                             .ghost()
-                            .small()
                             .label("Back")
                             .disabled(sending)
                             .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
@@ -126,7 +128,6 @@ pub(super) fn footer(
                 .child(
                     Button::new("question-next")
                         .primary()
-                        .small()
                         .label(next)
                         .loading(sending)
                         .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
@@ -145,16 +146,17 @@ fn note_button(cx: &mut Context<'_, QuestionCard>) -> AnyElement {
     let (hover, foreground) = (theme.secondary, theme.foreground);
     h_flex()
         .id("question-add-note")
+        .reachable()
         .flex_none()
-        .gap_1p5()
+        .gap_2()
         .px_3()
         .py_1()
         .rounded_md()
-        .text_sm()
+        .text_body()
         .text_color(theme.muted_foreground)
         .cursor_pointer()
         .hover(move |style| style.bg(hover).text_color(foreground))
-        .child(Icon::new(Lucide::StickyNote).size(px(14.)))
+        .child(Icon::new(Lucide::StickyNote).small())
         .child("Add a note")
         .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
             card.armed = None;
@@ -171,11 +173,11 @@ fn keys_button(form: &QuestionForm, placement: Placement, cx: &App) -> AnyElemen
     div()
         .id("question-keys")
         .flex_none()
-        .p_1p5()
+        .p_2()
         .rounded_md()
         .text_color(theme.muted_foreground)
         .hover(move |style| style.bg(hover).text_color(foreground))
-        .child(Icon::new(Lucide::Keyboard).size(px(16.)))
+        .child(Icon::new(Lucide::Keyboard).medium())
         .tooltip(move |window, cx| {
             let keys = keys.clone();
             Tooltip::element(move |_, cx| key_list(&keys, cx)).build(window, cx)
@@ -187,11 +189,11 @@ fn keys_button(form: &QuestionForm, placement: Placement, cx: &App) -> AnyElemen
 fn key_list(keys: &[Hint], cx: &App) -> AnyElement {
     v_flex()
         .gap_1()
-        .py_0p5()
+        .py_1()
         .children(keys.iter().map(|(key, what)| {
             h_flex()
                 .gap_3()
-                .text_xs()
+                .text_small()
                 .child(h_flex().w(px(64.)).child(keycap(key.clone(), cx)))
                 .child(what.clone())
         }))
@@ -201,28 +203,23 @@ fn key_list(keys: &[Hint], cx: &App) -> AnyElement {
 fn hint(key: String, what: String, cx: &App) -> AnyElement {
     h_flex()
         .flex_none()
-        .gap_1p5()
-        .text_xs()
+        .gap_2()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(keycap(key, cx))
         .child(what)
         .into_any_element()
 }
 
-/// The two keys the footer shows where the user is: how to choose, and
-/// where Enter goes.
+/// The one key the footer shows where the user is: where Enter goes,
+/// beside the button it presses. The arrows, numbers and the rest are in
+/// the keyboard button's legend.
 fn hints(form: &QuestionForm) -> Vec<Hint> {
     let hint = |key: &str, what: &str| (key.to_owned(), what.to_owned());
-    let Some((_, question, _)) = form.current() else {
-        return vec![hint("←", "back"), hint("Enter", "send")];
-    };
-    let numbers = format!("↑↓ 1-{}", (question.options.len() + 1).min(9));
-    let choose = if question.multi_select {
-        "toggle"
-    } else {
-        "choose"
-    };
-    vec![(numbers, choose.to_owned()), hint("Enter", enter(form))]
+    if form.current().is_none() {
+        return vec![hint("Enter", "send")];
+    }
+    vec![hint("Enter", enter(form))]
 }
 
 /// What Enter does on the open Question.

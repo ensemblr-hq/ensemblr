@@ -164,6 +164,14 @@ pub(crate) fn run() {
             }
         }
     }
+    if wanted(chat::code::NAME) {
+        for (file, hash) in chat::code::render(&dir) {
+            taken += 1;
+            if before.get(&file) != Some(&hash) {
+                changed += 1;
+            }
+        }
+    }
     println!(
         "{taken} snapshots in {}; {changed} changed since the last run",
         dir.display()

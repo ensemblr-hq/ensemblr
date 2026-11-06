@@ -5,6 +5,7 @@
 //! choices in both apps shares (ADR 0116).
 
 use concierge_core::{AccessLevel, Grant};
+use ensemblr_ui::parts::SmallText as _;
 pub(crate) use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice, choice_with_icon};
 use gpui::{App, ParentElement as _, SharedString, Styled as _, div, px};
 use gpui_component::ActiveTheme as _;
@@ -37,7 +38,7 @@ fn note_item(width: f32, note: SharedString) -> PopupMenuItem {
         div()
             .ml(px(CHECK_WIDTH + CHECK_GAP))
             .w(px(text))
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(note.clone())
     })
@@ -109,7 +110,7 @@ pub(crate) fn grant_menu(
 }
 
 /// The menus as they would drop down, side by side, for the snapshots.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn preview(
     access: gpui::Entity<PopupMenu>,
     grants: gpui::Entity<PopupMenu>,

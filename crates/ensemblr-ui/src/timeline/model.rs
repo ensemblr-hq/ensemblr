@@ -1,0 +1,415 @@
+//! The timeline's view-model: plain data, one [`Line`] per row of the
+//! column. Each app maps its own events into it (ADR 0131) and the
+//! components in [`super::draw`] draw it. Nothing here knows a Task, a
+//! Session or a client.
+
+mod cards;
+mod changes;
+mod tool;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{RenderImage, SharedString};
+
+pub use self::cards::{
+    Answered, Approval, ApprovalCard, ApprovalOutcome, Asked, Choice, ChoiceStyle, Questions, Why,
+    WhyTone,
+};
+pub use self::changes::{Changes, DiffLine, DiffSide, FileDiff, FileLines, FileTile, TileKind};
+pub use self::tool::{CallInput, CallState, OUTPUT_HEAD, RichResult, TestRun, ToolCall, ToolKind};
+
+/// Who a line is, to the app and to GPUI.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Id {
+    /// Stable across frames and unique in the column: it keys the line's
+    /// elements, so state such as a text selection follows the line when
+    /// rows move. Debug selectors are built from it, such as `work-{key}`.
+    pub key: SharedString,
+    /// The app's own index for what the line shows, handed back with every
+    /// callback; the module never reads it.
+    pub source: usize,
+}
+
+impl Id {
+    /// A line keyed `key`, standing for the app's `source`.
+    #[must_use]
+    pub fn new(key: impl Into<SharedString>, source: usize) -> Self {
+        Self {
+            key: key.into(),
+            source,
+        }
+    }
+}
+
+/// One row of the column.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// Who it is.
+    pub id: Id,
+    /// Whether it is a step of an opened ledger: a settled turn's work, or a
+    /// sub-agent's. Steps sit in under their head, on a guide line.
+    pub step: bool,
+    /// What it shows.
+    pub entry: Entry,
+}
+
+impl Line {
+    /// `entry` as a line of its own.
+    #[must_use]
+    pub const fn new(id: Id, entry: Entry) -> Self {
+        Self {
+            id,
+            step: false,
+            entry,
+        }
+    }
+
+    /// The same line, as a step of an opened ledger.
+    #[must_use]
+    pub const fn as_step(mut self) -> Self {
+        self.step = true;
+        self
+    }
+}
+
+/// What a line shows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Entry {
+    /// What the user wrote.
+    Prompt(Prompt),
+    /// What the agent said: its final answer, or words between its calls.
+    Answer(Answer),
+    /// What a local command printed: quieter than an answer, under its name.
+    Printed(Printed),
+    /// What the agent thought.
+    Thinking(Thinking),
+    /// A tool call.
+    Tool(ToolCall),
+    /// A sub-agent's card.
+    SubAgent(SubAgent),
+    /// An opened sub-agent card's result.
+    SubAgentResult(SubAgentResult),
+    /// The agent's task list.
+    Tasks(TaskList),
+    /// A permission request, waiting or resolved.
+    Approval(Approval),
+    /// The agent's Questions, waiting or answered.
+    Questions(Questions),
+    /// What a turn made or changed.
+    Changes(Changes),
+    /// Where the Harness took a checkpoint.
+    Checkpoint(Checkpoint),
+    /// Something that happened to the chat itself.
+    Notice(Notice),
+    /// What went wrong, and what to do about it.
+    Failure(Failure),
+    /// Older entries on their way.
+    Loading,
+    /// A settled turn's work, folded to one line.
+    Work(WorkLine),
+    /// The last line while a turn runs: what is under way.
+    Working(Working),
+    /// Something the app draws itself in the column's place, such as a card
+    /// that owns the keyboard. The line's key names it.
+    Slot,
+}
+
+impl Entry {
+    /// Whether the entry is one quiet line that stacks flush with the next
+    /// one-line entry: tool calls, thinking, resolved approvals and
+    /// Questions, a settled turn's work line, the task list's title.
+    #[must_use]
+    pub const fn is_one_line(&self) -> bool {
+        match self {
+            Self::Tool(call) => !call.open,
+            Self::Thinking(thinking) => !thinking.open,
+            Self::Approval(Approval::Resolved { .. })
+            | Self::Questions(Questions::Answered(_))
+            | Self::Work(_)
+            | Self::Working(_) => true,
+            Self::Tasks(list) => !list.open,
+            _ => false,
+        }
+    }
+}
+
+/// What the user wrote, in a bubble.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Prompt {
+    /// The words, verbatim.
+    pub text: SharedString,
+    /// Text the user stored and sent with it, as small cards above it.
+    pub stored: Vec<Stored>,
+    /// Files sent with it, then the ones it mentions: pictures as
+    /// thumbnails, the rest as chips.
+    pub attachments: Vec<Attachment>,
+    /// Who sent it, when it isn't the user here: a shared chat's other
+    /// people.
+    pub sender: Option<SharedString>,
+    /// Where it is on its way.
+    pub state: PromptState,
+    /// Whether the Harness can branch the chat from here.
+    pub can_branch: bool,
+    /// Whether the whole of a long prompt shows: past [`PROMPT_LINES`] lines
+    /// it is cut at a line, with Show more.
+    pub expanded: bool,
+}
+
+/// How many lines a prompt shows before Show more.
+pub const PROMPT_LINES: usize = 16;
+
+/// Text the user stored, sent with a prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stored {
+    /// Its name.
+    pub name: SharedString,
+    /// Its first two lines.
+    pub preview: SharedString,
+}
+
+/// A file a prompt carries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attachment {
+    /// The file.
+    pub path: PathBuf,
+    /// Its picture once read, for a picture: it shows as a thumbnail.
+    pub picture: Option<Picture>,
+    /// Whether it is a picture, read or not.
+    pub is_picture: bool,
+    /// Whether the prompt mentions it rather than carries it.
+    pub mentioned: bool,
+    /// Its kind's glyph, from the app's file kinds.
+    pub icon: gpui::assets::IconName,
+}
+
+/// A picture to draw: a thumbnail the app read.
+pub type Picture = Arc<RenderImage>;
+
+/// Where a prompt is on its way.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum PromptState {
+    /// In the history.
+    #[default]
+    Sent,
+    /// On its way: "Sending…" under it.
+    Sending,
+    /// Held until something else finishes, faded, with what it waits for.
+    Held(SharedString),
+    /// Refused: why, and the ways to get it out again.
+    Refused {
+        /// Why, in a sentence.
+        reason: SharedString,
+        /// What the user can do about it.
+        recoveries: Vec<Recovery>,
+    },
+}
+
+/// A way out of a failure, as a small button.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recovery {
+    /// Handed back to the app's `recover` callback.
+    pub id: SharedString,
+    /// Its label.
+    pub label: SharedString,
+    /// A tooltip, when the label needs one.
+    pub tooltip: Option<SharedString>,
+    /// How loud it is.
+    pub style: ChoiceStyle,
+    /// Whether it can't be pressed now.
+    pub disabled: bool,
+}
+
+/// What the agent said.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one thing the app knows of the answer, and they change apart"
+)]
+pub struct Answer {
+    /// The Markdown it wrote.
+    pub markdown: SharedString,
+    /// Whether a stop cut it short.
+    pub stopped: bool,
+    /// Whether it is still being written.
+    pub streaming: bool,
+    /// Whether it is a turn's final answer, with its row of actions.
+    pub last: bool,
+    /// Whether it is the newest final answer: its actions always show.
+    /// Earlier answers show them on hover.
+    pub latest: bool,
+    /// Whether it was copied a moment ago.
+    pub copied: bool,
+}
+
+/// What a local command printed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Printed {
+    /// The command's name, as shown over it.
+    pub label: SharedString,
+    /// What it printed, as Markdown.
+    pub markdown: SharedString,
+}
+
+/// What the agent thought.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Thinking {
+    /// Its text.
+    pub text: SharedString,
+    /// How long it thought, once it is done.
+    pub took: Option<Duration>,
+    /// Whether it is still thinking.
+    pub streaming: bool,
+    /// Whether the user opened it.
+    pub open: bool,
+}
+
+/// A sub-agent's card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubAgent {
+    /// What it was asked.
+    pub asked: SharedString,
+    /// Its kind, when it has one.
+    pub kind: Option<SharedString>,
+    /// How many steps it took.
+    pub steps: usize,
+    /// How long it ran, or has run.
+    pub took: Option<Duration>,
+    /// Where it is.
+    pub state: CallState,
+    /// Whether the user opened it to see its steps.
+    pub open: bool,
+    /// Whether another card started with it follows: the two share a frame.
+    pub stacked: bool,
+}
+
+/// An opened sub-agent card's result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubAgentResult {
+    /// What it reported, as Markdown, and how it ended.
+    Reported {
+        /// Its report.
+        markdown: SharedString,
+        /// How it ended: done, failed or refused.
+        state: CallState,
+    },
+    /// It reported nothing, and why.
+    Nothing(SharedString),
+}
+
+/// The agent's task list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskList {
+    /// Its tasks, in order.
+    pub items: Vec<TaskItem>,
+    /// Whether it shows its tasks: while its turn runs, or once opened.
+    pub open: bool,
+}
+
+/// One task of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskItem {
+    /// What it is.
+    pub text: SharedString,
+    /// Where it is.
+    pub state: TaskState,
+}
+
+/// Where a task is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskState {
+    /// Not started: a ring.
+    ToDo,
+    /// Under way: the working mark, its text at the medium weight.
+    Doing,
+    /// Done: the check in ink, its text secondary.
+    Done,
+}
+
+/// Where the Harness took a checkpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkpoint {
+    /// What it says.
+    pub label: SharedString,
+    /// Whether Restore shows.
+    pub can_restore: bool,
+}
+
+/// Something that happened to the chat itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// The sentence.
+    pub text: SharedString,
+    /// A link under it that deals with it, handed to the app's `act`
+    /// callback with the line's id.
+    pub action: Option<SharedString>,
+}
+
+/// What went wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    /// What happened, in one sentence.
+    pub title: SharedString,
+    /// What happens next.
+    pub next: Option<SharedString>,
+    /// Only the recoveries this failure earns.
+    pub recoveries: Vec<Recovery>,
+    /// When a rate limit lifts, in milliseconds since the Unix epoch: the
+    /// line counts down to it.
+    pub resets_at: Option<u64>,
+}
+
+/// A settled turn's work, folded to one line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkLine {
+    /// How long the turn worked, when known.
+    pub worked: Option<Duration>,
+    /// How many tool calls it made.
+    pub calls: usize,
+    /// How many of them failed.
+    pub failed_calls: usize,
+    /// Why the turn failed, when that mattered.
+    pub failure: Option<SharedString>,
+    /// Whether the user opened it.
+    pub open: bool,
+}
+
+/// What is under way while a turn runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Working {
+    /// What, in words: "Running a command".
+    pub label: SharedString,
+    /// For how long the turn has run.
+    pub elapsed: Option<Duration>,
+    /// Whether the agent waits for the user: the diamond, still.
+    pub needs_you: bool,
+    /// Whether the work is somewhere else, such as another Machine: quieter,
+    /// in secondary.
+    pub elsewhere: bool,
+}
+
+/// A turn, for an app that hands the module whole turns to settle
+/// ([`super::settle`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Turn {
+    /// Its lines, in order, its prompt first.
+    pub lines: Vec<Line>,
+    /// Where it is.
+    pub state: TurnState,
+    /// How long it worked.
+    pub worked: Option<Duration>,
+}
+
+/// Where a turn is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnState {
+    /// Under way.
+    Running,
+    /// Over, the usual way.
+    Done,
+    /// Over, in a failure: its ledger stays open.
+    Failed,
+    /// The user stopped it.
+    Stopped,
+}

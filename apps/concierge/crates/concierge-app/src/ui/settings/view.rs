@@ -1,17 +1,24 @@
-//! [`SettingsView`]: Settings in the Main window's content panel. A header
-//! with the way back and where in Settings the user is, the list of
-//! sections, and the chosen section's pane in a scrolling column. Each pane
-//! is built the first time its section is shown and lives as long as this
-//! visit to Settings.
+//! [`SettingsView`]: Settings over the Main window, as Linear's
+//! preferences are: the nav in the sidebar's place, Back and the sections
+//! in their groups, and on the content panel the chosen section's page, a
+//! centred column with its title. In a window too narrow for both, a header
+//! with the way back and a menu of the sections takes the nav's place. Each
+//! pane is built the first time its section is shown and lives as long as
+//! this visit to Settings.
 
 use concierge_client::{ConnectorScope, Support};
+use ensemblr_ui::chrome::panel;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::{self, nav, with_code};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _, Subscription, Window, div,
-    px,
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -26,24 +33,25 @@ use super::network::NetworkPane;
 use super::skills::SkillsPane;
 use super::storage::StoragePane;
 use crate::model::selection::SettingsSection;
+use crate::model::{connectors, defaults, network, skills};
 use crate::state::account::AccountModel;
 use crate::state::app::AppState;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::defaults::DefaultsModel;
 use crate::state::diagnostics::DiagnosticsModel;
 use crate::state::loading::Loading as _;
+use crate::state::media::MediaSettingsModel;
 use crate::state::network::NetworkModel;
 use crate::state::open_at_login::OpenAtLoginModel;
 use crate::state::skills::SkillsModel;
 use crate::state::storage::StorageModel;
+use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::parts::no_text_selection;
 use crate::ui::task_view::HEADER_HEIGHT;
 
-/// How wide the list of sections is.
-const LIST_WIDTH: f32 = 208.;
-
-/// How wide a pane gets, so lines stay readable.
-const PANE_WIDTH: f32 = 760.;
+/// The least room a page keeps beside the nav. With less, the nav folds
+/// into the header's section name, a menu of the sections.
+const PANE_ROOM: f32 = 520.;
 
 /// Settings, while it is open.
 pub(crate) struct SettingsView {
@@ -97,31 +105,31 @@ impl SettingsView {
     }
 
     /// The Diagnostics model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn diagnostics_model(&self) -> Option<&Entity<DiagnosticsModel>> {
         self.diagnostics.as_ref().map(|(model, _)| model)
     }
 
     /// The Defaults model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn defaults_model(&self) -> Option<&Entity<DefaultsModel>> {
         self.defaults.as_ref().map(|(model, _)| model)
     }
 
     /// The Account model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn account_model(&self) -> Option<&Entity<AccountModel>> {
         self.account.as_ref().map(|(model, _)| model)
     }
 
     /// The Connectors model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn connectors_model(&self) -> Option<&Entity<ConnectorsModel>> {
         self.connectors.as_ref().map(|(model, _)| model)
     }
 
     /// The Skills model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn skills_model(&self) -> Option<&Entity<SkillsModel>> {
         self.skills.as_ref().map(|(model, _)| model)
     }
@@ -133,13 +141,13 @@ impl SettingsView {
     }
 
     /// The Network model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn network_model(&self) -> Option<&Entity<NetworkModel>> {
         self.network.as_ref().map(|(model, _)| model)
     }
 
     /// The Storage model, once its pane was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn storage_model(&self) -> Option<&Entity<StorageModel>> {
         self.storage.as_ref().map(|(model, _)| model)
     }
@@ -240,8 +248,9 @@ impl SettingsView {
             SettingsSection::Network => self
                 .network
                 .get_or_insert_with(|| {
+                    let media = cx.new(|cx| MediaSettingsModel::new(app.clone(), cx));
                     let model = cx.new(|cx| NetworkModel::new(app, cx));
-                    let pane = cx.new(|cx| NetworkPane::new(model.clone(), window, cx));
+                    let pane = cx.new(|cx| NetworkPane::new(model.clone(), media, window, cx));
                     (model, pane)
                 })
                 .1
@@ -345,8 +354,9 @@ impl SettingsView {
         defaults.update(cx, |model, cx| model.set_no_sandbox(reason, cx));
     }
 
-    /// The bar over Settings: the way back, and the section shown after
-    /// "Settings", muted, as a breadcrumb.
+    /// The bar over Settings in a window too narrow for its nav: the way
+    /// back, and the section shown after "Settings", muted, as a menu of
+    /// every section.
     fn header(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
         no_text_selection(h_flex().id("settings-header"))
             .h(px(HEADER_HEIGHT))
@@ -358,7 +368,7 @@ impl SettingsView {
             .border_color(cx.theme().border)
             .child(
                 Button::new("settings-back")
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(IconName::ArrowLeft)
                     .tooltip("Back (Esc)")
@@ -366,8 +376,8 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_body()
+                    .text_color(cx.theme().muted_foreground)
                     .child("Settings"),
             )
             .child(
@@ -375,46 +385,127 @@ impl SettingsView {
                     .small()
                     .text_color(cx.theme().muted_foreground),
             )
-            .child(
-                div()
-                    .text_base()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(current.label()),
-            )
+            .child(Self::section_menu(current, cx))
     }
 
-    /// The sections, the current one highlighted.
-    fn list(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
-        no_text_selection(v_flex().id("settings-sections"))
-            .w(px(LIST_WIDTH))
-            .flex_none()
+    /// The section's name as a menu of every section, for a window too
+    /// narrow for the nav.
+    fn section_menu(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
+        let app = cx.entity().downgrade();
+        Button::new("settings-section-menu")
+            .dense()
+            .ghost()
+            .label(current.label())
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                SettingsSection::ALL.iter().fold(menu, |menu, &section| {
+                    let app = app.clone();
+                    menu.item(
+                        PopupMenuItem::new(section.label())
+                            .checked(section == current)
+                            .on_click(move |_, _, cx| {
+                                let _gone = app.update(cx, |this, cx| {
+                                    this.app.update(cx, |app, cx| {
+                                        app.show_settings_section(section, cx);
+                                    });
+                                });
+                            }),
+                    )
+                })
+            })
+    }
+
+    /// The nav in the sidebar's place: Back, then each group of sections
+    /// under its heading, the current one highlighted.
+    fn nav(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
+        let back = nav::back("settings-back", "Back", cx)
+            .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+            .into_any_element();
+        let mut items = Vec::new();
+        for (index, (heading, sections)) in SettingsSection::GROUPS.iter().enumerate() {
+            if index > 0 {
+                items.push(nav::gap());
+            }
+            items.push(nav::heading(*heading, cx));
+            items.extend(sections.iter().map(|&section| {
+                nav::item(
+                    section.id(),
+                    icon(section),
+                    section.label(),
+                    section == current,
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.app
+                        .update(cx, |app, cx| app.show_settings_section(section, cx));
+                }))
+                .into_any_element()
+            }));
+        }
+        div()
+            .w(px(SIDEBAR_WIDTH))
             .h_full()
-            .gap_0p5()
-            // The sidebar's own padding, so the labels line up the same way.
-            .px_1p5()
-            .py_2()
-            .border_r_1()
-            .border_color(cx.theme().border)
-            .children(SettingsSection::ALL.map(|section| {
-                let chosen = section == current;
-                // The label fills the button, so it sits on the left: a
-                // button centres what it holds.
-                Button::new(section.id())
-                    .ghost()
-                    .w_full()
-                    .px_2()
-                    .child(div().flex_1().min_w_0().truncate().child(section.label()))
-                    .when(chosen, |button| {
-                        button
-                            .bg(cx.theme().sidebar_accent)
-                            .text_color(cx.theme().sidebar_accent_foreground)
-                            .font_weight(FontWeight::MEDIUM)
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.app
-                            .update(cx, |app, cx| app.show_settings_section(section, cx));
-                    }))
-            }))
+            .flex_none()
+            .child(nav::column(back, items))
+    }
+
+    /// The section's page: its title, the line under it, and its pane, in
+    /// the column every page shares.
+    fn page(
+        current: SettingsSection,
+        pane: AnyElement,
+        short: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let line = page_line(current)
+            .map(|line| with_code(line, cx.theme().muted_foreground, cx).into_any_element());
+        div()
+            .id("settings-pane")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scrollbar()
+            .child(settings_parts::page_sized(
+                current.label(),
+                line,
+                pane,
+                short,
+                cx,
+            ))
+            .into_any_element()
+    }
+}
+
+/// A section's icon in the nav.
+fn icon(section: SettingsSection) -> Icon {
+    match section {
+        SettingsSection::General => Icon::new(IconName::Settings),
+        SettingsSection::Hotkeys => nav::svg_icon(nav::icons::KEYBOARD),
+        SettingsSection::Storage => Icon::new(IconName::HardDrive),
+        SettingsSection::Defaults => Icon::new(IconName::Settings2),
+        SettingsSection::Connectors => nav::svg_icon(nav::icons::PLUG),
+        SettingsSection::Skills => Icon::new(IconName::BookOpen),
+        SettingsSection::Network => Icon::new(IconName::Globe),
+        SettingsSection::Account => Icon::new(IconName::CircleUser),
+        SettingsSection::Diagnostics => nav::svg_icon(nav::icons::STETHOSCOPE),
+        SettingsSection::About => Icon::new(IconName::Info),
+    }
+}
+
+/// The line under a section's title, `backticked` parts in the code font.
+const fn page_line(section: SettingsSection) -> Option<&'static str> {
+    match section {
+        SettingsSection::Defaults => Some(defaults::APPLIES_TO),
+        SettingsSection::Connectors => Some(connectors::INTRO),
+        SettingsSection::Skills => Some(skills::INTRO),
+        SettingsSection::Network => Some(network::APPLIES_TO),
+        SettingsSection::General
+        | SettingsSection::Hotkeys
+        | SettingsSection::Storage
+        | SettingsSection::Account
+        | SettingsSection::Diagnostics
+        | SettingsSection::About => None,
     }
 }
 
@@ -422,37 +513,27 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let current = self.app.read(cx).settings_section();
         let pane = self.pane(current, window, cx);
+        // In a window too narrow for the nav beside a page, the nav folds
+        // into the header's section name.
+        let narrow = f32::from(window.viewport_size().width) - SIDEBAR_WIDTH < PANE_ROOM;
+        let short = f32::from(window.viewport_size().height) < settings_parts::SHORT_WINDOW;
         self.shown = Some(current);
-        v_flex()
+        h_flex()
             .id("settings")
             .key_context("Settings")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
-            .child(Self::header(current, cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(Self::list(current, cx))
-                    .child(
-                        div()
-                            .id("settings-pane")
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .overflow_y_scrollbar()
-                            .child(
-                                v_flex()
-                                    .w_full()
-                                    .max_w(px(PANE_WIDTH))
-                                    .gap_6()
-                                    .px_6()
-                                    .py_5()
-                                    .child(pane),
-                            ),
-                    ),
-            )
+            .when(!narrow, |row| row.child(Self::nav(current, cx)))
+            .child(panel(
+                narrow,
+                v_flex()
+                    .size_full()
+                    .when(narrow, |column| column.child(Self::header(current, cx)))
+                    .child(Self::page(current, pane, short, cx))
+                    .into_any_element(),
+                cx,
+            ))
     }
 }
 

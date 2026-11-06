@@ -22,8 +22,8 @@ mod skills;
 mod storage;
 mod view;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use defaults::confirm as confirm_change;
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use storage::{ask_cleanup, ask_delete_selected};
 pub(crate) use view::SettingsView;

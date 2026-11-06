@@ -3,7 +3,6 @@
 //! Collaborator whose key changed since they were invited, and as a
 //! Collaborator sees it, with the starter's key changed since they joined.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{
@@ -76,7 +75,17 @@ fn keys(scene: Scene) -> Vec<CollaboratorKey> {
 }
 
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
-    let (mut cx, app, _runtime) = headless_app();
+    open(scene, mode).shoot(path);
+}
+
+/// The Collaborators panel open, as the Account that started the Task sees
+/// it.
+pub(super) fn open_as_starter(mode: ThemeMode) -> super::surfaces::Opened {
+    open(Scene::Starter, mode)
+}
+
+fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
+    let (mut cx, app, runtime) = headless_app();
     cx.update(|cx| app.update(cx, |app, cx| app.select(Some(task_id(2)), cx)));
     let mut main = None;
     let window = cx
@@ -121,26 +130,23 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             model.collaborator_keys_loaded(keys(scene), cx);
         });
     });
-    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::surfaces::Opened::new(cx, app, main, window.into(), runtime)
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_collaborators_panel() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Starter, "collaborators-fingerprints"),
-        (
-            Scene::Collaborator,
-            "collaborators-fingerprints-collaborator",
-        ),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_the_collaborators_panel() {
+    super::render_scenes(
+        &[
+            (Scene::Starter, "collaborators-fingerprints"),
+            (
+                Scene::Collaborator,
+                "collaborators-fingerprints-collaborator",
+            ),
+        ],
+        render,
+    );
 }

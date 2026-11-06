@@ -8,35 +8,9 @@
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::timeline::TurnFailure;
 
-/// What a mark draws.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Shape {
-    /// A hollow ring.
-    Ring,
-    /// A dot and an arc that turns.
-    Working,
-    /// A filled diamond.
-    Diamond,
-    /// A filled triangle.
-    Triangle,
-    /// A check.
-    Check,
-}
-
-/// Which colour a mark takes; `ui::status_mark` holds the values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tone {
-    /// The idle grey.
-    Idle,
-    /// The text's own colour.
-    Ink,
-    /// The one blue: an agent waits for the user.
-    Needs,
-    /// Failed red.
-    Failed,
-    /// Finished green.
-    Finished,
-}
+/// What a mark draws and its colour key: `ensemblr_ui::status_mark`'s,
+/// which Concierge shares (ADR 0129).
+pub(crate) use ensemblr_ui::status_mark::{Shape, Tone};
 
 /// What a mark says to a screen reader and in its tooltip: a code
 /// `strings::sidebar::mark_name` words.

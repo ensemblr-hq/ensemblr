@@ -9,10 +9,13 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::FolderPlace;
 use concierge_core::FolderMode;
-use gpui::{AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _};
+use ensemblr_ui::parts::Dense as _;
+use gpui::{
+    Anchor, AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _,
+};
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
 
 use super::ProjectView;
 use crate::model::folder_mode::{FolderModes, mode_in};
@@ -89,7 +92,7 @@ impl ProjectView {
             Some(Mapping::Missing { attached_on }) => missing_note(attached_on),
             None => folder.display().to_string(),
         };
-        let connected = self.app.read(cx).client().is_some();
+        let connected = self.app.read(cx).connected();
         let project = self.project(cx);
         let mut buttons = h_flex()
             .gap_1()
@@ -98,7 +101,7 @@ impl ProjectView {
             let (app, folder) = (self.app.clone(), folder.to_path_buf());
             buttons = buttons.child(
                 Button::new(("map-project-folder", index))
-                    .small()
+                    .dense()
                     .outline()
                     .label("Map…")
                     .tooltip("Choose where this Folder is on this Machine")
@@ -113,10 +116,10 @@ impl ProjectView {
             let (app, folder) = (self.app.clone(), folder.to_path_buf());
             buttons = buttons.child(
                 Button::new(("forget-project-folder", index))
-                    .small()
+                    .dense()
                     .ghost()
                     .label("Forget mapping")
-                    .tooltip("This Machine stops using the path you chose for it")
+                    .tooltip("Forget this path on this Machine")
                     .disabled(!connected)
                     .on_click(move |_, _, cx| {
                         let folder = folder.clone();
@@ -129,7 +132,7 @@ impl ProjectView {
         let view = cx.entity().downgrade();
         let detached = folder.to_path_buf();
         let detach = Button::new(("detach-project-folder", index))
-            .small()
+            .dense()
             .ghost()
             .label("Detach")
             .tooltip("Takes this Folder away from the Project's Tasks")
@@ -167,7 +170,7 @@ impl ProjectView {
             project: FolderMode::ReadAndWrite,
         };
         Button::new(("project-folder-mode", index))
-            .small()
+            .dense()
             .outline()
             .label(mode.label())
             .dropdown_caret(true)
@@ -213,13 +216,13 @@ impl ProjectView {
     fn attach_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let held_back = app.new_work_held_back();
-        let connected = app.client().is_some();
+        let connected = app.connected();
         let project = self.project(cx);
         let attach = self.app.clone();
         let button = Button::new("attach-project-folder")
-            .small()
+            .dense()
             .outline()
-            .icon(IconName::FolderOpen)
+            .icon(IconName::Plus)
             .label("Attach Folder")
             .dropdown_caret(true)
             .tooltip(if held_back {
@@ -227,8 +230,13 @@ impl ProjectView {
             } else {
                 "Gives a Folder to every Task in this Project"
             });
-        attach_menu_button(button, !connected || held_back, move |mode, _, cx| {
-            attach.update(cx, |app, cx| app.attach_project_folder(project, mode, cx));
-        })
+        attach_menu_button(
+            button,
+            !connected || held_back,
+            Anchor::TopLeft,
+            move |mode, _, cx| {
+                attach.update(cx, |app, cx| app.attach_project_folder(project, mode, cx));
+            },
+        )
     }
 }

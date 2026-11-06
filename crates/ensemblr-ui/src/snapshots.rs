@@ -17,7 +17,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::base::Root;
-use gpui::{App, AppContext as _, Entity, HeadlessAppContext, Pixels, Render, Size, Window};
+use gpui::{
+    AnyWindowHandle, App, AppContext as _, Entity, HeadlessAppContext, Pixels, Render, Size, Window,
+};
 use gpui_component::{Theme, ThemeMode};
 use sha2::{Digest as _, Sha256};
 
@@ -73,8 +75,24 @@ pub fn shoot<V: Render + 'static>(
     look: Look,
     build: impl Fn(&mut Window, &mut App) -> Entity<V>,
 ) -> String {
-    let png = render(shot, look, &build);
-    let again = render(shot, look, &build);
+    shoot_with(dir, shot, look, build, |_, _| {})
+}
+
+/// [`shoot`], with `act` run on the window once it has drawn, before the
+/// shot: to move the pointer onto what shows only under it.
+///
+/// # Panics
+///
+/// As [`shoot`].
+pub fn shoot_with<V: Render + 'static>(
+    dir: &Path,
+    shot: &Shot<'_>,
+    look: Look,
+    build: impl Fn(&mut Window, &mut App) -> Entity<V>,
+    act: impl Fn(&mut HeadlessAppContext, AnyWindowHandle),
+) -> String {
+    let png = render(shot, look, &build, &act);
+    let again = render(shot, look, &build, &act);
     assert!(
         png == again,
         "{}: two renders of the same scene differ, so something in it isn't fixed \
@@ -124,6 +142,7 @@ fn render<V: Render + 'static>(
     shot: &Shot<'_>,
     look: Look,
     build: &impl Fn(&mut Window, &mut App) -> Entity<V>,
+    act: &impl Fn(&mut HeadlessAppContext, AnyWindowHandle),
 ) -> Vec<u8> {
     let mut cx = headless_in(look);
     cx.update(|cx| {
@@ -144,6 +163,7 @@ fn render<V: Render + 'static>(
         cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
     }
     cx.run_until_parked();
+    act(&mut cx, window.into());
     let image = cx
         .capture_screenshot(window.into())
         .unwrap_or_else(|error| fail(shot.name, "capture the window", &error));
@@ -170,6 +190,9 @@ fn headless_in(look: Look) -> HeadlessAppContext {
         Arc::new(Assets),
         gpui::platform::current_headless_renderer,
     );
-    cx.update(|cx| theme::init_with(look, cx));
+    cx.update(|cx| {
+        theme::init_with(look, cx);
+        cx.set_global(crate::window_frame::Offscreen);
+    });
     cx
 }

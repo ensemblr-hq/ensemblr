@@ -119,7 +119,7 @@ fn new_copy(account: &AccountKey) -> Result<(String, PublishedKey), Failure> {
     getrandom::fill(&mut bytes).map_err(|error| {
         Failure::new(
             FailureKind::Internal,
-            format!("Couldn't make the copy's id: {error}."),
+            format!("Couldn't make the copy's id. ({error})"),
         )
     })?;
     Ok((
@@ -154,7 +154,7 @@ fn seal(
         .map_err(|error| {
             Failure::new(
                 FailureKind::Internal,
-                format!("Couldn't encrypt the copy: {error}."),
+                format!("Couldn't encrypt the copy. ({error})"),
             )
         })?;
     if sealed.len() > MAX_PUBLISHED_DOCUMENT {

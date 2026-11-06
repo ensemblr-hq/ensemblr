@@ -1,8 +1,8 @@
 //! The Automation screen: the editor for the open Automation, or for a new
 //! one. A header above everything holds its name, what starts it and when,
-//! and Run now, Save and Delete; four tabs below it hold the prompt in an
-//! editor as tall as the tab, the settings, the Connectors and the Run
-//! history. The settings are built from the rows and sections Settings
+//! and Run now, Save and Delete; four tabs below it hold the prompt, to
+//! read formatted or edit as tall as the tab, the settings, the Connectors
+//! and the Run history. The settings are built from the rows and sections Settings
 //! uses, and each field says what is wrong with it once the user has left
 //! it or tried to save; a dot on a tab says it holds something unsaved, a
 //! red one something Save would refuse.
@@ -14,16 +14,21 @@ mod history;
 mod machines;
 mod prompt;
 mod reach;
+mod schedule_picker;
 mod standing;
 mod tabs;
 mod trigger;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use concierge_core::AutomationId;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, actions, div, px,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, Render,
+    SharedString, Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::clipboard::Clipboard;
 use gpui_component::input::{EditorState, InputEvent, InputState};
@@ -65,7 +70,7 @@ pub(crate) const FORM_WIDTH: f32 = 760.;
 
 /// Where the name's text, the tabs and the prompt's editor start, from the
 /// screen's left edge. The Project screen's start there too.
-pub(crate) const INSET: f32 = 16.;
+pub(crate) const INSET: f32 = 24.;
 
 /// How far a field's text sits inside its box: gpui-component's padding
 /// for a medium field and its border.
@@ -102,7 +107,17 @@ pub(crate) struct AutomationView {
     remembered_for: Option<AutomationId>,
     name: Entity<InputState>,
     prompt: Entity<EditorState>,
+    /// Whether the Prompt tab shows the prompt formatted, to read, rather
+    /// than its source in the editor.
+    reading: bool,
+    /// The reading's own, so a key there turns it to the editor.
+    reading_focus: FocusHandle,
+    /// Where the reading was last drawn, so a click on it edits about there.
+    reading_bounds: Rc<Cell<Bounds<Pixels>>>,
     schedule: Entity<InputState>,
+    /// Whether the schedule's cron field shows though the picker can show
+    /// the schedule.
+    cron_open: bool,
     /// The Connectors each Run gets.
     connectors: Entity<ConnectorList>,
     _subscriptions: Vec<Subscription>,
@@ -127,12 +142,21 @@ impl AutomationView {
                 .default_value(draft.name.clone())
         });
         let prompt = cx.new(|cx| {
+            // A prompt is prose: wrapped, without line numbers, and set in
+            // the UI's font by its view; the grammar still marks headings.
             EditorState::new(window, cx)
                 .language("markdown")
+                .line_number(false)
+                .soft_wrap(true)
                 .auto_close(false)
-                .placeholder("What should Claude do each time this runs?")
+                .placeholder("What should the agent do each time this runs?")
                 .default_value(draft.prompt.clone())
         });
+        // A saved prompt that is fine opens to read; a new, empty or
+        // refused one opens in the editor.
+        let reading = id.is_some()
+            && !draft.prompt.trim().is_empty()
+            && model.read(cx).field_error(Field::Prompt).is_none();
         let schedule = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("0 9 * * 1-5")
@@ -174,7 +198,11 @@ impl AutomationView {
             remembered_for: id,
             name,
             prompt,
+            reading,
+            reading_focus: cx.focus_handle(),
+            reading_bounds: Rc::default(),
             schedule,
+            cron_open: false,
             connectors,
             _subscriptions: subscriptions,
         }
@@ -242,13 +270,13 @@ impl AutomationView {
         self.focus_tab(window, cx);
     }
 
-    /// The prompt's editor takes the keyboard on the Prompt tab; on the
-    /// others the screen does, so its keys keep working.
+    /// The prompt's editor or its reading takes the keyboard on the Prompt
+    /// tab; on the others the screen does, so its keys keep working.
     fn focus_tab(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.tab == AutomationTab::Prompt {
-            self.prompt.update(cx, |input, cx| input.focus(window, cx));
-        } else {
-            window.focus(&self.focus, cx);
+        match self.tab {
+            AutomationTab::Prompt if self.reading => window.focus(&self.reading_focus, cx),
+            AutomationTab::Prompt => self.prompt.update(cx, |input, cx| input.focus(window, cx)),
+            _ => window.focus(&self.focus, cx),
         }
     }
 
@@ -313,19 +341,20 @@ impl AutomationView {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let messages = self.messages(cx);
+        // The same grid as the header and the Project screen: one left
+        // edge, one right edge, the form no wider than Settings' panes.
         h_flex()
             .id(id)
             .size_full()
-            .justify_center()
             .items_start()
             .overflow_y_scrollbar()
             .child(
                 v_flex()
                     .w_full()
                     .max_w(px(FORM_WIDTH))
-                    .gap_8()
-                    .px_6()
-                    .py_5()
+                    .gap_6()
+                    .px(px(INSET))
+                    .py_6()
                     .when(!messages.is_empty(), |form| {
                         form.child(v_flex().gap_3().children(messages))
                     })
@@ -456,11 +485,16 @@ fn field(
     cx: &App,
 ) -> AnyElement {
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(
             v_flex()
-                .gap_0p5()
-                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
+                .gap_1()
+                .child(
+                    div()
+                        .text_body()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label),
+                )
                 .children(hint.map(|hint| note_with_code(hint, cx))),
         )
         .child(content)
@@ -472,8 +506,8 @@ fn field(
 fn field_error(text: impl Into<SharedString>, color: Hsla) -> AnyElement {
     h_flex()
         .items_start()
-        .gap_1p5()
-        .text_xs()
+        .gap_2()
+        .text_small()
         .text_color(color)
         .child(
             div()
@@ -489,7 +523,6 @@ fn field_error(text: impl Into<SharedString>, color: Hsla) -> AnyElement {
 fn copy_button(id: &'static str, what: &'static str, text: String) -> impl IntoElement {
     div().debug_selector(move || id.to_owned()).child(
         Clipboard::new(id)
-            .small()
             .value(text)
             .tooltip(format!("Copy the {what}")),
     )

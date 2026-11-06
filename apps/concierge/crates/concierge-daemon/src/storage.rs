@@ -245,7 +245,7 @@ fn move_all(scan: &Scan, paths: &[PathBuf], layout: &Layout) -> TrashOutcome {
                 outcome.freed = outcome.freed.saturating_add(removable.size);
             }
             Err(error) => outcome.refused.push(refused(format!(
-                "Couldn't move it to the trash: {}.",
+                "Couldn't move it to the trash. ({})",
                 describe(&error)
             ))),
         }
@@ -281,7 +281,7 @@ async fn blocking<T: Send + 'static>(
     spawn_blocking(work).await.map_err(|error| {
         Failure::new(
             FailureKind::Internal,
-            format!("Measuring the files on disk failed: {error}"),
+            format!("Couldn't measure the files. Try again. ({error})"),
         )
     })
 }

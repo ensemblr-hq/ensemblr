@@ -4,7 +4,6 @@
 //! Allow under its heading; and a new Task's Composer with the Harness and
 //! Account chips at the least width.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{TaskInfo, TaskListEvent, Update};
@@ -90,47 +89,47 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     image.save(path).unwrap();
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_task_in_narrow_windows() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (
-            Scene {
-                width: 960.,
-                outputs_hidden: false,
-                chips: false,
-            },
-            "narrow",
-        ),
-        (
-            Scene {
-                width: LEAST_WIDTH,
-                outputs_hidden: false,
-                chips: false,
-            },
-            "narrowest",
-        ),
-        (
-            Scene {
-                width: LEAST_WIDTH,
-                outputs_hidden: true,
-                chips: false,
-            },
-            "narrowest-no-outputs",
-        ),
-        (
-            Scene {
-                width: LEAST_WIDTH,
-                outputs_hidden: false,
-                chips: true,
-            },
-            "narrowest-account-chips",
-        ),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_the_task_in_narrow_windows() {
+    super::render_scenes(
+        &[
+            (
+                Scene {
+                    width: 960.,
+                    outputs_hidden: false,
+                    chips: false,
+                },
+                "narrow",
+            ),
+            (
+                Scene {
+                    width: LEAST_WIDTH,
+                    outputs_hidden: false,
+                    chips: false,
+                },
+                "narrowest",
+            ),
+            (
+                Scene {
+                    width: LEAST_WIDTH,
+                    outputs_hidden: true,
+                    chips: false,
+                },
+                "narrowest-no-outputs",
+            ),
+            (
+                Scene {
+                    width: LEAST_WIDTH,
+                    outputs_hidden: false,
+                    chips: true,
+                },
+                "narrowest-account-chips",
+            ),
+        ],
+        render,
+    );
 }

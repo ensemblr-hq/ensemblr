@@ -9,9 +9,9 @@ use ensemblr_client::{AccountView, MachineApp};
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -36,9 +36,6 @@ const FIELD: f32 = 260.;
 
 /// The Recovery key field's width: the whole key shows.
 const KEY_FIELD: f32 = 380.;
-
-/// A nav row's height (the sidebar's).
-const NAV_HEIGHT: f32 = 28.;
 
 /// Opens the Account sheet.
 pub(crate) fn open_account(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
@@ -67,31 +64,16 @@ pub(crate) fn show_account(
 /// The Settings nav's row that opens the sheet, in the You group.
 pub(crate) fn nav_row(app: &Entity<AppState>, cx: &App) -> AnyElement {
     let app = app.clone();
-    h_flex()
-        .id("settings-nav-account")
-        .h(px(NAV_HEIGHT))
-        .flex_none()
-        .gap_2()
-        .px_2()
-        .rounded_md()
-        .text_sm()
-        .text_color(cx.theme().sidebar_foreground)
-        .cursor_pointer()
-        .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
-        .child(
-            Icon::new(IconName::CircleUser)
-                .size(px(16.))
-                .text_color(cx.theme().muted_foreground),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(words::NAV_ACCOUNT),
-        )
-        .on_click(move |_, window, cx| open_account(&app, window, cx))
-        .into_any_element()
+    ensemblr_ui::settings_parts::nav::item(
+        "settings-nav-account",
+        Icon::new(IconName::CircleUser),
+        words::NAV_ACCOUNT,
+        false,
+        true,
+        cx,
+    )
+    .on_click(move |_, window, cx| open_account(&app, window, cx))
+    .into_any_element()
 }
 
 /// A field, `width` wide.

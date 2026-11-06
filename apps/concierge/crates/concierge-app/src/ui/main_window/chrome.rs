@@ -4,17 +4,20 @@ use crate::model::shortcuts::Command;
 use crate::model::status::{Connection, Notice, Remedy, Severity};
 use crate::state::app::AppState;
 use crate::state::shortcuts;
-use crate::ui::parts::{brand, no_text_selection};
+use crate::ui::parts::no_text_selection;
 use concierge_client::TaskStatus;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled, div, px,
 };
+use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::spinner::Spinner;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::{FOOTER_HEIGHT, MainWindow, PANEL_INSET, PANEL_RADIUS};
 
@@ -32,16 +35,11 @@ pub(super) fn callout<E: Styled + InteractiveElement>(element: E, color: Hsla) -
         .border_color(color.opacity(0.28))
 }
 
-/// What the sidebar shows next to a Task that needs attention. The
-/// Project screen's Tasks carry the same.
+/// What the sidebar shows next to a Task that isn't at rest: the shared
+/// marks (ADR 0119, ADR 0129), a shape per state, so colour is never the
+/// only cue. The Project screen's Tasks carry the same.
 pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
-    let dot = |color| {
-        div()
-            .size(px(7.))
-            .rounded_full()
-            .bg(color)
-            .into_any_element()
-    };
+    let drawn = |shape, tone| marks::mark(shape, tone, cx).into_any_element();
     match status {
         TaskStatus::Idle => None,
         TaskStatus::Elsewhere { machine, by } => {
@@ -54,14 +52,27 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
                     .id("elsewhere")
                     .flex_none()
                     .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
-                    .child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
+                    .child(drawn(Shape::Working, Tone::Idle))
                     .into_any_element(),
             )
         }
-        TaskStatus::Working => Some(Spinner::new().xsmall().into_any_element()),
-        TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => Some(dot(brand())),
-        TaskStatus::Failed { .. } => Some(dot(cx.theme().danger)),
+        TaskStatus::Working => Some(drawn(Shape::Working, Tone::Ink)),
+        TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => {
+            Some(worded(Shape::Diamond, Tone::Needs, "Needs you", cx))
+        }
+        TaskStatus::Failed { .. } => Some(worded(Shape::Triangle, Tone::Failed, "Failed", cx)),
     }
+}
+
+/// `shape` in `tone`, its word in a tooltip: a row has no room for the
+/// word beside its title, and the title bar says it in full.
+fn worded(shape: Shape, tone: Tone, word: &'static str, cx: &App) -> AnyElement {
+    div()
+        .id(word)
+        .flex_none()
+        .tooltip(move |window, cx| Tooltip::new(word).build(window, cx))
+        .child(marks::mark(shape, tone, cx))
+        .into_any_element()
 }
 
 /// The warning or error the foot of the sidebar shows while the daemon isn't
@@ -70,10 +81,10 @@ fn connection_problem(connection: &Connection, cx: &App) -> Option<(Hsla, &'stat
     match connection {
         Connection::Ready | Connection::Connecting => None,
         Connection::Reconnecting => Some((cx.theme().warning, "Reconnecting…")),
-        Connection::Unreachable { .. } => Some((cx.theme().danger, "The daemon isn't running")),
-        Connection::Unanswered { .. } => Some((cx.theme().warning, "The daemon isn't answering")),
+        Connection::Unreachable { .. } => Some((cx.theme().danger, "Concierge isn't running")),
+        Connection::Unanswered { .. } => Some((cx.theme().warning, "Concierge isn't responding")),
         Connection::Incompatible { .. } | Connection::Failed { .. } => {
-            Some((cx.theme().danger, "Can't talk to the daemon"))
+            Some((cx.theme().danger, "Can't reach Concierge"))
         }
     }
 }
@@ -90,12 +101,12 @@ pub(super) fn sidebar_footer(
         .h(px(FOOTER_HEIGHT))
         .flex_none()
         .gap_2()
-        .px_2p5()
-        .text_xs()
+        .px_2()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(
             Button::new("open-settings")
-                .small()
+                .dense()
                 .ghost()
                 .icon(IconName::Settings)
                 .when(settings_open, |button| button.bg(cx.theme().sidebar_accent))
@@ -124,21 +135,21 @@ pub(super) fn notice_banner(
         Severity::Error => (cx.theme().danger, IconName::CircleAlert),
     };
     callout(h_flex().id(("notice", index)), color)
-        .child(Icon::new(icon).text_color(color))
+        .child(Icon::new(icon).small().text_color(color))
         .child(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(notice.title),
                 )
                 .children(notice.detail.map(|detail| {
                     div()
-                        .text_sm()
+                        .text_body()
                         .text_color(cx.theme().muted_foreground)
                         .child(detail)
                 })),
@@ -153,9 +164,10 @@ pub(super) fn notice_banner(
         .when(dismissable, |banner| {
             banner.child(
                 Button::new(SharedString::from(format!("dismiss-{index}")))
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(IconName::Close)
+                    .tooltip("Dismiss")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.app.update(cx, AppState::dismiss_error);
                     })),
@@ -178,10 +190,10 @@ fn remedy_button(
         Remedy::RestartWhenIdle => "Restart when idle",
         Remedy::RestartNow => "Restart now",
         Remedy::CancelRestart => "Cancel",
-        Remedy::RestartService => "Restart daemon",
+        Remedy::RestartService => "Restart service",
     };
     Button::new(SharedString::from(format!("remedy-{index}-{button}")))
-        .small()
+        .dense()
         .outline()
         .label(label)
         .on_click(cx.listener(move |this, _, _, cx| {

@@ -12,6 +12,8 @@ mod grants;
 mod harness;
 mod hotkey;
 mod layout;
+
+use self::layout::SidebarFold;
 mod projects;
 mod reads;
 mod restart;
@@ -62,7 +64,7 @@ const CLIENT_NAME: &str = concat!("concierge-app ", env!("CARGO_PKG_VERSION"));
 const RETRY: Duration = Duration::from_secs(2);
 
 /// What a request says when there is no daemon to send it to.
-pub(crate) const NOT_CONNECTED: &str = "Concierge isn't connected to its daemon.";
+pub(crate) const NOT_CONNECTED: &str = "Can't reach Concierge in the background.";
 
 /// What starting a Task says when another is already being started.
 pub(crate) const ALREADY_STARTING: &str = "Concierge is already starting a Task.";
@@ -177,6 +179,15 @@ pub(crate) struct AppState {
     /// place of the apps doing it.
     #[cfg(test)]
     desktop_asked: Vec<crate::desktop::Action>,
+    /// The sidebar in a window too narrow for it; see `sidebar_shown`.
+    sidebar_fold: SidebarFold,
+    /// Whether the snapshots draw the app as connected; see `show_connected`.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    shown_connected: bool,
+    /// What the snapshots resolve answers' pictures with, in place of the
+    /// daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pictures_override: Option<Arc<dyn ensemblr_ui::markdown::Resolver>>,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
@@ -292,6 +303,11 @@ impl AppState {
             connectors_revision: 0,
             #[cfg(test)]
             desktop_asked: Vec::new(),
+            sidebar_fold: SidebarFold::default(),
+            #[cfg(any(test, feature = "ui-snapshots"))]
+            shown_connected: false,
+            #[cfg(any(test, feature = "ui-snapshots"))]
+            pictures_override: None,
             unsaved_edits: false,
             pending_switch: None,
             saving_to_switch: false,
@@ -540,7 +556,7 @@ impl AppState {
                 settled(this);
                 match finished {
                     Some(Ok(answer)) => done(this, answer, cx),
-                    Some(Err(error)) => this.report(format!("{failure}: {error}"), cx),
+                    Some(Err(error)) => this.report(format!("{failure}. Try again. ({error})"), cx),
                     // The runtime is shutting down with the app.
                     None => {}
                 }
@@ -597,6 +613,45 @@ impl AppState {
     /// The client, once the daemon answered.
     pub(crate) const fn client(&self) -> Option<&Client> {
         self.client.as_ref()
+    }
+
+    /// Whether the app has a daemon to ask: the views enable what needs one.
+    pub(crate) fn connected(&self) -> bool {
+        self.client.is_some() || self.shown_connected()
+    }
+
+    /// Whether the snapshots asked to draw the app as connected.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    fn shown_connected(&self) -> bool {
+        self.shown_connected
+    }
+
+    #[cfg(not(any(test, feature = "ui-snapshots")))]
+    #[expect(clippy::unused_self, reason = "the snapshots' twin reads a field")]
+    const fn shown_connected(&self) -> bool {
+        false
+    }
+
+    /// Draws the app as connected though it has no daemon, for the
+    /// snapshots: the views enable what a connected app does, and nothing
+    /// is asked of a daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_connected(&mut self) {
+        self.shown_connected = true;
+    }
+
+    /// Resolves answers' pictures with `resolver`, for the snapshots.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn override_pictures(&mut self, resolver: Arc<dyn ensemblr_ui::markdown::Resolver>) {
+        self.pictures_override = Some(resolver);
+    }
+
+    /// The snapshots' resolver of answers' pictures, when they set one.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn pictures_override(
+        &self,
+    ) -> Option<&Arc<dyn ensemblr_ui::markdown::Resolver>> {
+        self.pictures_override.as_ref()
     }
 
     pub(crate) const fn connection(&self) -> &Connection {

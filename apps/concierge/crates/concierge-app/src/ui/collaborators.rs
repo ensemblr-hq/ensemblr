@@ -7,6 +7,8 @@
 //! can't be shared, so its button is off and says why.
 
 use concierge_client::{Sharing, TaskInfo};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -39,7 +41,8 @@ const NO_COLLABORATORS: &str = "Nobody else is in this Task yet.";
 const REMOVE_NOTE: &str =
     "The Task stops reaching their Machines. What they already received stays there.";
 
-/// The button and its panel for the Task `info`. `open` is whether the panel
+/// The header's icon and its panel for the Task `info`, with how many
+/// Collaborators there are once there are any. `open` is whether the panel
 /// shows; `on_open_change` hears the user open or close it.
 pub(crate) fn collaborators_button(
     model: &Entity<TaskModel>,
@@ -51,9 +54,8 @@ pub(crate) fn collaborators_button(
 ) -> AnyElement {
     let sharing = model.read(cx).sharing().clone();
     let glyph = Button::new("task-collaborators-button")
-        .small()
         .ghost()
-        .icon(Lucide::User);
+        .icon(Lucide::Users);
     if info.project.is_some() {
         return div()
             .debug_selector(|| "collaborators-off".to_owned())
@@ -92,7 +94,7 @@ fn panel(
     let muted = cx.theme().muted_foreground;
     let heading = |text: &'static str| {
         div()
-            .text_sm()
+            .text_body()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(cx.theme().foreground)
             .child(text)
@@ -107,7 +109,7 @@ fn panel(
     v_flex()
         .debug_selector(|| "collaborators-panel".to_owned())
         .w(px(PANEL_WIDTH))
-        .gap_2p5()
+        .gap_3()
         .child(heading("Collaborators"))
         .when_some(
             sharing.owner.as_deref().filter(|_| !starter_listed),
@@ -115,7 +117,7 @@ fn panel(
                 panel.child(
                     div()
                         .debug_selector(|| "collaborators-started-by".to_owned())
-                        .text_xs()
+                        .text_small()
                         .text_color(muted)
                         .child(started_by_line(owner)),
                 )
@@ -125,7 +127,7 @@ fn panel(
             panel.child(
                 div()
                     .debug_selector(|| "collaborators-removed".to_owned())
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().danger)
                     .child(removed_line(
                         sharing.owner.as_deref().unwrap_or("The owner"),
@@ -134,7 +136,7 @@ fn panel(
         })
         .when(owner, |panel| {
             panel
-                .child(div().text_xs().text_color(muted).child(OWNER_NOTE))
+                .child(div().text_small().text_color(muted).child(OWNER_NOTE))
                 .child(invite_form(model, invite, cx))
         })
         .child(people(model, sharing, owner, cx))
@@ -148,19 +150,19 @@ fn invite_form(model: &Entity<TaskModel>, invite: &Entity<InputState>, cx: &App)
     let (send_model, send_field) = (model.clone(), invite.clone());
     v_flex()
         .debug_selector(|| "collaborators-invite".to_owned())
-        .gap_1p5()
+        .gap_1()
         .child(
             h_flex()
-                .gap_1p5()
+                .gap_2()
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(invite).small().disabled(inviting)),
+                        .child(Input::new(invite).dense().disabled(inviting)),
                 )
                 .child(
                     Button::new("collaborators-invite-button")
-                        .small()
+                        .dense()
                         .outline()
                         .label("Invite")
                         .loading(inviting)
@@ -174,7 +176,7 @@ fn invite_form(model: &Entity<TaskModel>, invite: &Entity<InputState>, cx: &App)
         .children(model.read(cx).sharing_error().map(|error| {
             div()
                 .debug_selector(|| "collaborators-error".to_owned())
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().danger)
                 .child(SharedString::from(error.to_owned()))
         }))
@@ -187,7 +189,7 @@ fn invite_form(model: &Entity<TaskModel>, invite: &Entity<InputState>, cx: &App)
 fn people(model: &Entity<TaskModel>, sharing: &Sharing, owner: bool, cx: &App) -> AnyElement {
     if sharing.collaborators.is_empty() {
         return div()
-            .text_xs()
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(NO_COLLABORATORS)
             .into_any_element();
@@ -199,7 +201,7 @@ fn people(model: &Entity<TaskModel>, sharing: &Sharing, owner: bool, cx: &App) -
         .when(fingerprints, |list| {
             list.child(
                 div()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(COMPARE_LINE),
             )
@@ -222,98 +224,102 @@ fn person(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    let words =
-        v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_0p5()
-            .child(
+    let remove = removable.then(|| remove_button(model, index, person, cx));
+    v_flex()
+        .debug_selector(move || format!("collaborator-{index}"))
+        .min_w_0()
+        .gap_1()
+        .text_body()
+        // Remove on the address's line, so the fingerprint under it has
+        // the panel's whole width and wraps the same for everyone.
+        .child(
+            h_flex()
+                .min_w_0()
+                .gap_2()
+                .child(div().min_w_0().truncate().child(person.email.clone()))
+                .when(person.starter, |line| {
+                    line.child(
+                        div()
+                            .flex_none()
+                            .text_small()
+                            .text_color(theme.muted_foreground)
+                            .child("Started the Task"),
+                    )
+                })
+                .child(div().flex_1())
+                .children(remove),
+        )
+        .when(!person.fingerprint.is_empty(), |words| {
+            words.child(
                 h_flex()
-                    .min_w_0()
-                    .gap_1p5()
-                    .child(div().min_w_0().truncate().child(person.email.clone()))
-                    .when(person.starter, |line| {
-                        line.child(
-                            div()
-                                .flex_none()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child("Started the Task"),
-                        )
-                    }),
+                    .debug_selector(move || format!("collaborator-fingerprint-{index}"))
+                    .flex_wrap()
+                    .gap_x_1()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_small()
+                    .text_color(if person.warning.is_some() {
+                        theme.warning
+                    } else {
+                        theme.muted_foreground
+                    })
+                    .children(person.fingerprint.iter().map(|group| {
+                        div().flex_none().child(SharedString::from(group.clone()))
+                    })),
             )
-            .when(!person.fingerprint.is_empty(), |words| {
-                words.child(
-                    h_flex()
-                        .debug_selector(move || format!("collaborator-fingerprint-{index}"))
-                        .flex_wrap()
-                        .gap_x_1()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_xs()
-                        .text_color(if person.warning.is_some() {
-                            theme.warning
-                        } else {
-                            theme.muted_foreground
-                        })
-                        .children(person.fingerprint.iter().map(|group| {
-                            div().flex_none().child(SharedString::from(group.clone()))
-                        })),
-                )
-            })
-            .when_some(person.warning, |words, warning| {
-                words.child(
-                    h_flex()
-                        .debug_selector(move || format!("collaborator-key-changed-{index}"))
-                        .items_start()
-                        .gap_1()
-                        .text_xs()
-                        .text_color(theme.foreground)
-                        .child(
-                            div().pt_0p5().child(
-                                gpui_component::Icon::new(gpui_component::IconName::TriangleAlert)
-                                    .xsmall()
-                                    .text_color(theme.warning),
-                            ),
-                        )
-                        .child(div().flex_1().min_w_0().child(warning)),
-                )
-            });
+        })
+        .when_some(person.warning, |words, warning| {
+            words.child(
+                h_flex()
+                    .debug_selector(move || format!("collaborator-key-changed-{index}"))
+                    .items_start()
+                    .gap_1()
+                    .text_small()
+                    .text_color(theme.foreground)
+                    .child(
+                        div().pt_0p5().child(
+                            gpui_component::Icon::new(gpui_component::IconName::TriangleAlert)
+                                .xsmall()
+                                .text_color(theme.warning),
+                        ),
+                    )
+                    .child(div().flex_1().min_w_0().child(warning)),
+            )
+        })
+        .into_any_element()
+}
+
+/// The button that asks before removing `person` from the Task.
+fn remove_button(
+    model: &Entity<TaskModel>,
+    index: usize,
+    person: &PersonRow,
+    cx: &App,
+) -> AnyElement {
     let (model, account, email) = (model.clone(), person.account, person.email.clone());
     let removing = model.read(cx).is_inviting();
-    h_flex()
-        .debug_selector(move || format!("collaborator-{index}"))
-        .items_start()
-        .justify_between()
-        .gap_2()
-        .text_sm()
-        .child(words)
-        .when(removable, |row| {
-            row.child(
-                Button::new(("collaborator-remove", index))
-                    .debug_selector(move || format!("collaborator-remove-{index}"))
-                    .xsmall()
-                    .ghost()
-                    .label("Remove")
-                    .disabled(removing)
-                    .on_click(move |_, window, cx| {
-                        let model = model.clone();
-                        confirm(
-                            Question {
-                                title: format!("Remove {email}?").into(),
-                                description: REMOVE_NOTE.into(),
-                                ok: "Remove",
-                                variant: ButtonVariant::Danger,
-                            },
-                            move |cx| {
-                                model.update(cx, |model, cx| {
-                                    model.remove_collaborator(account, cx);
-                                });
-                            },
-                            window,
-                            cx,
-                        );
-                    }),
-            )
+    Button::new(("collaborator-remove", index))
+        .debug_selector(move || format!("collaborator-remove-{index}"))
+        .dense()
+        .ghost()
+        .label("Remove")
+        .disabled(removing)
+        .on_click(move |_, window, cx| {
+            let model = model.clone();
+            confirm(
+                Question {
+                    title: format!("Remove {email}?").into(),
+                    description: REMOVE_NOTE.into(),
+                    ok: "Remove",
+                    variant: ButtonVariant::Danger,
+                },
+                move |cx| {
+                    model.update(cx, |model, cx| {
+                        model.remove_collaborator(account, cx);
+                    });
+                },
+                window,
+                cx,
+            );
         })
         .into_any_element()
 }

@@ -593,3 +593,22 @@ fn a_project_folder_made_read_only_goes_to_the_daemon_for_the_project(cx: &mut T
         })]
     );
 }
+
+#[gpui::test]
+fn a_narrow_window_folds_the_sidebar_and_its_toggle_opens_it(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.fit_window(1280.);
+        assert!(app.sidebar_shown());
+
+        app.fit_window(800.);
+        assert!(!app.sidebar_shown());
+        app.toggle_sidebar(cx);
+        assert!(app.sidebar_shown());
+        // The saved layout keeps the sidebar for wide windows.
+        assert!(!app.layout().sidebar_hidden());
+
+        app.fit_window(1280.);
+        assert!(app.sidebar_shown());
+    });
+}

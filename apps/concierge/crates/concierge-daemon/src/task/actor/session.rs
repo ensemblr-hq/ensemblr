@@ -26,10 +26,8 @@ impl Actor {
     pub(super) async fn start_session(&mut self) {
         let harness = self.task.harness();
         let Some(backend) = self.shared.harness_backend(harness) else {
-            self.start_failed(format!(
-                "Couldn't find {harness}. Install it, then restart the Concierge daemon."
-            ))
-            .await;
+            self.start_failed(format!("Install {harness}, then restart Concierge."))
+                .await;
             return;
         };
         let shared = Arc::clone(&self.shared);
@@ -503,11 +501,12 @@ impl Actor {
 /// What a Task says when `agent`'s process ended by itself.
 fn describe_exit(exit: &Exit, agent: &str) -> String {
     let how = exit.code.map_or_else(
-        || format!("{agent} was stopped by a signal"),
-        |code| format!("{agent} exited with code {code}"),
+        || "stopped by a signal".to_owned(),
+        |code| format!("exit code {code}"),
     );
-    match exit.stderr.trim().lines().last() {
+    let detail = match exit.stderr.trim().lines().last() {
         Some(line) => format!("{how}: {}", record::sanitize(line)),
-        None => format!("{how}."),
-    }
+        None => how,
+    };
+    format!("{agent} stopped. Send a message to start it again. ({detail})")
 }

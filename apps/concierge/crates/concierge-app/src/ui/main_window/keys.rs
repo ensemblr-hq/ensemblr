@@ -66,7 +66,16 @@ impl MainWindow {
     /// Puts the cursor in the search box, showing the sidebar first if it
     /// is hidden.
     pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.app.read(cx).layout().sidebar_hidden() {
+        // Settings hides the sidebar the search sits in: leave it first,
+        // and give the search the keyboard once the sidebar is drawn again,
+        // after the Task it goes back to has claimed it.
+        if self.app.read(cx).settings_open() {
+            self.app.update(cx, AppState::close_settings);
+            self.claim_search = true;
+            cx.notify();
+            return;
+        }
+        if !self.app.read(cx).sidebar_shown() {
             self.app.update(cx, AppState::toggle_sidebar);
         }
         self.search
@@ -132,7 +141,7 @@ mod tests {
 
     /// The Main window on the Task with Settings open, and the keyboard in
     /// the sidebar's search box.
-    fn settings_with_search_focused(
+    fn settings_open_with_the_keyboard(
         cx: &mut TestAppContext,
     ) -> (
         Entity<AppState>,
@@ -161,9 +170,8 @@ mod tests {
         draw(cx);
         app.update(cx, AppState::open_settings);
         draw(cx);
-        cx.update(|window, cx| {
-            main.update(cx, |main, cx| main.focus_search(window, cx));
-        });
+        // Opening Settings gave it the keyboard; its sidebar, search and
+        // all, is out of the way while it is open.
         draw(cx);
         (app, main, cx, runtime)
     }
@@ -179,9 +187,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn escape_leaves_settings_with_the_keyboard_outside_it(cx: &mut TestAppContext) {
-        let (app, main, cx, _runtime) = settings_with_search_focused(cx);
-        assert!(search_focused(&main, cx));
+    fn escape_leaves_settings(cx: &mut TestAppContext) {
+        let (app, _main, cx, _runtime) = settings_open_with_the_keyboard(cx);
+        app.read_with(cx, |app, _| assert!(app.settings_open()));
 
         cx.simulate_keystrokes("escape");
 
@@ -192,8 +200,23 @@ mod tests {
     }
 
     #[gpui::test]
+    fn searching_from_settings_leaves_it_for_the_sidebar(cx: &mut TestAppContext) {
+        let (app, main, cx, _runtime) = settings_open_with_the_keyboard(cx);
+
+        cx.update(|window, cx| {
+            main.update(cx, |main, cx| main.focus_search(window, cx));
+        });
+        draw(cx);
+        cx.run_until_parked();
+        draw(cx);
+
+        app.read_with(cx, |app, _| assert!(!app.settings_open()));
+        assert!(search_focused(&main, cx));
+    }
+
+    #[gpui::test]
     fn opening_settings_again_gives_it_the_keyboard(cx: &mut TestAppContext) {
-        let (app, main, cx, _runtime) = settings_with_search_focused(cx);
+        let (app, main, cx, _runtime) = settings_open_with_the_keyboard(cx);
 
         cx.update(|window, cx| {
             main.update(cx, |main, cx| main.open_settings(window, cx));

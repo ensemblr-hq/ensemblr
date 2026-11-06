@@ -235,13 +235,13 @@ impl NetworkModel {
         }
         self.asked = None;
         if let Err(error) = saved {
-            self.refusal = Some(format!("Couldn't change the hosts: {error}"));
+            self.refusal = Some(format!("Couldn't change the hosts. Try again. ({error})"));
         }
         cx.notify();
     }
 
     /// Takes in settings read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded(&mut self, settings: NetworkSettings, cx: &mut Context<'_, Self>) {
         self.stored = Some(settings);
         cx.notify();

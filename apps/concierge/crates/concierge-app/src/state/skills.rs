@@ -306,7 +306,7 @@ impl SkillsModel {
                     }
                     Err(error) => {
                         this.shown.editor = None;
-                        this.shown.refusal = Some(format!("Couldn't read the Skill: {error}"));
+                        this.shown.refusal = Some(format!("Couldn't read the Skill. ({error})"));
                     }
                 }
             },
@@ -382,8 +382,16 @@ impl SkillsModel {
     fn take(&mut self, ticket: u64, answer: Result<SkillsList, String>, failure: &str) {
         match answer {
             Ok(list) => self.take_list(ticket, list),
-            Err(error) => self.shown.refusal = Some(format!("{failure}: {error}")),
+            Err(error) => self.shown.refusal = Some(format!("{failure}. Try again. ({error})")),
         }
+    }
+
+    /// Shows `list` as the daemon's answer, for the snapshot scenes, which
+    /// run without one.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_list(&mut self, list: SkillsList, cx: &mut Context<'_, Self>) {
+        self.shown.list = Some(list);
+        cx.notify();
     }
 
     /// Answers come back in any order, so a list from an older request

@@ -325,8 +325,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
     cx.update(|cx| dictation::install(models.path(), cx));
-    let directory = tempfile::tempdir().unwrap();
-    let files = files(directory.path());
+    let directory = super::fixture_dir("timeline");
+    let files = files(&directory);
     let panel = matches!(scene, Scene::WorkFiles);
     cx.update(|cx| {
         app.update(cx, |app, cx| {
@@ -359,7 +359,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     };
     let mut entries = history(&files, working);
     if panel {
-        entries = with_work_files(entries, directory.path());
+        entries = with_work_files(entries, &directory);
     }
     cx.update(|cx| {
         model.update(cx, |model, cx| {
@@ -448,10 +448,13 @@ fn render_menu(mode: ThemeMode, path: &Path) {
     image.save(path).unwrap();
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_timeline() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_the_timeline() {
+    let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Scene::Done, "timeline-done"),

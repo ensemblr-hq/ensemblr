@@ -4,25 +4,30 @@
 //! another installation, it is greyed out and a note says where to change
 //! it instead.
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 
+use super::parts::sections;
 use super::parts::{alert, dimmable_row, group, note_with_code, section};
 use crate::state::open_at_login::OpenAtLoginModel;
 use crate::ui::parts::muted;
 
-/// What opening at login does.
-const OPEN_AT_LOGIN: &str = if cfg!(target_os = "macos") {
-    "Concierge starts in the menu bar when you log in, with no window open. The daemon \
-     starts at login either way, so Automations still run."
+/// What the Open at login row says.
+const OPEN_AT_LOGIN: &str = "Start Concierge when you log in.";
+
+/// What opening at login does, under the section's heading.
+const STARTUP_LINE: &str = if cfg!(target_os = "macos") {
+    "Concierge starts in the menu bar when you log in, with no window open. \
+     Automations run at login either way."
 } else {
-    "Concierge starts in the tray when you log in, with no window open. The daemon starts \
-     at login either way, so Automations still run."
+    "Concierge starts in the tray when you log in, with no window open. \
+     Automations run at login either way."
 };
 
 /// What the pane says while the system hasn't answered yet.
@@ -79,7 +84,7 @@ impl GeneralPane {
     fn unreadable(&self, problem: &str, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.clone();
         let retry = Button::new("reload-open-at-login")
-            .small()
+            .dense()
             .outline()
             .label("Try again")
             .on_click(move |_, _, cx| model.update(cx, OpenAtLoginModel::load));
@@ -101,13 +106,11 @@ impl Render for GeneralPane {
         let model = self.model.read(cx);
         // Before the first answer, a failed read shows in the row's place.
         let problem = model.shown().and(model.problem()).map(str::to_owned);
-        v_flex()
-            .w_full()
-            .gap_8()
+        sections()
             .text_color(cx.theme().foreground)
             .children(
                 problem.map(|problem| alert(IconName::CircleAlert, cx.theme().danger, problem, cx)),
             )
-            .child(section("Startup", None, self.startup(cx), cx))
+            .child(section("Startup", Some(STARTUP_LINE), self.startup(cx), cx))
     }
 }

@@ -15,15 +15,15 @@ mod tasks;
 
 use concierge_client::ProjectInfo;
 use concierge_core::{Name, ProjectId};
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, actions, div, px,
+    Stateful, Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::spinner::Spinner;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
@@ -32,6 +32,7 @@ use crate::state::app::AppState;
 use crate::state::project::ProjectModel;
 use crate::ui::automation_view::{FORM_WIDTH, INSET};
 use crate::ui::connectors::{ConnectorList, Place};
+use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::ui::parts::muted;
 
 actions!(
@@ -149,7 +150,7 @@ impl ProjectView {
     }
 
     /// What the screen reads from the daemon.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn model(&self) -> &Entity<ProjectModel> {
         &self.model
     }
@@ -249,21 +250,20 @@ impl ProjectView {
     }
 
     /// A tab's sections in a column as wide as Settings' panes, scrolling
-    /// on its own.
+    /// on its own, its left edge under the Project's name and tabs.
     fn column(id: &'static str, sections: Vec<AnyElement>) -> AnyElement {
         h_flex()
             .id(id)
             .size_full()
-            .justify_center()
             .items_start()
             .overflow_y_scrollbar()
             .child(
                 v_flex()
                     .w_full()
                     .max_w(px(FORM_WIDTH))
-                    .gap_8()
-                    .px_6()
-                    .py_5()
+                    .gap_6()
+                    .px(px(INSET))
+                    .py_6()
                     .children(sections),
             )
             .into_any_element()
@@ -331,11 +331,14 @@ impl Render for ProjectView {
 }
 
 /// What a list shows while its first read is on its way.
-fn loading() -> AnyElement {
+fn loading(cx: &App) -> AnyElement {
     h_flex()
         .justify_center()
         .p_4()
-        .child(Spinner::new().small())
+        .child(ensemblr_ui::status_mark::spinner(
+            14.,
+            cx.theme().muted_foreground,
+        ))
         .into_any_element()
 }
 
@@ -356,7 +359,7 @@ fn failed(
         ))
         .child(
             Button::new(id)
-                .small()
+                .dense()
                 .outline()
                 .label("Try again")
                 .on_click(move |_, _, cx| model.update(cx, ProjectModel::refresh)),
@@ -366,12 +369,11 @@ fn failed(
 
 /// A row of a list on the screen: the pointer, the hover and the click
 /// that open what it shows, as the Run history's rows have.
-fn clickable<E>(row: E, cx: &App) -> E
-where
-    E: gpui::StatefulInteractiveElement + gpui::Styled,
-{
+fn clickable(row: Stateful<Div>, cx: &App) -> Reachable {
     let hover = cx.theme().accent.opacity(0.5);
-    row.cursor_pointer().hover(move |style| style.bg(hover))
+    row.reachable()
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
 }
 
 #[cfg(test)]

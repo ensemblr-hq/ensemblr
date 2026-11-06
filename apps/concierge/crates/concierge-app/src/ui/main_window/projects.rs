@@ -5,12 +5,15 @@
 
 use concierge_client::{AccountThing, ProjectInfo};
 use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
+use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
@@ -19,8 +22,9 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
+use super::sidebar_row::{Depth, SidebarRow, hover_fill, rename_box};
 use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
-use super::{MainWindow, ROW_HEIGHT, placeholder, section};
+use super::{MainWindow, placeholder, section};
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::{MovedKind, next_account};
 use crate::model::projects::{DELETION_NOTE, ProjectGroup, deletion_question};
@@ -30,6 +34,7 @@ use crate::ui::composer::account_menu::account_icon;
 use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{CONNECTORS_GLYPH, open_project_connectors};
 use crate::ui::folder_mode::READ_ONLY_GLYPH;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::brand;
 use crate::ui::placement::open_move;
 
@@ -86,10 +91,10 @@ impl MainWindow {
     )]
     pub(crate) fn new_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
-        if app.client().is_none() {
+        if !app.connected() {
             return;
         }
-        if app.layout().sidebar_hidden() {
+        if !app.sidebar_shown() {
             self.app.update(cx, AppState::toggle_sidebar);
         }
         self.start_naming(window, cx);
@@ -97,7 +102,7 @@ impl MainWindow {
 
     /// Shows the box to name a new Project, as the sidebar's "+" does, for
     /// the snapshots.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn start_naming_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.start_naming(window, cx);
     }
@@ -281,15 +286,17 @@ impl MainWindow {
             }));
         }
         if rows.is_empty() && account.is_none() {
-            rows.push(placeholder(IconName::Folder, "No Projects yet", cx));
+            rows.push(placeholder(Lucide::Box, "No Projects yet", cx));
         }
-        let connected = self.app.read(cx).client().is_some();
+        let connected = self.app.read(cx).connected();
         section(
             "Projects",
             Some(
-                Button::new("new-project")
+                // One per Account group: its own id, so each keeps its own
+                // focus and only the one the keyboard is on wears the ring.
+                Button::new(SharedString::from(format!("new-project-{account:?}")))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Plus)
                     .tooltip("New Project")
                     .when(!connected, Styled::invisible)
@@ -314,10 +321,11 @@ impl MainWindow {
             let tooltip: SharedString = format!("Click for {}", accounts.name(next)).into();
             h_flex()
                 .id("new-project-account")
-                .gap_1p5()
+                .reachable()
+                .gap_2()
                 .px_2()
                 .pb_1()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .cursor_pointer()
                 .hover(|style| style.text_color(cx.theme().sidebar_foreground))
@@ -337,7 +345,7 @@ impl MainWindow {
         });
         gpui_component::v_flex()
             .child(
-                name_box(&naming.input)
+                name_box(&naming.input, cx)
                     .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_naming(cx))),
             )
             .children(place)
@@ -367,7 +375,7 @@ impl MainWindow {
             .as_ref()
             .filter(|renaming| renaming.project == id)
         {
-            return name_box(&renaming.input)
+            return name_box(&renaming.input, cx)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_project(cx)))
                 .into_any_element();
         }
@@ -390,8 +398,15 @@ impl MainWindow {
         };
         let (tasks_app, projects_app) = (self.app.clone(), self.app.clone());
         let account = project.account;
-        h_flex()
-            .id(row_id.clone())
+        let badge = conflict_badge((row_id.clone(), "badge"), project, &self.app, cx);
+        let actions = Self::row_actions(&row_id, !holds_selected && !open, menu_target, cx)
+            .into_any_element();
+        SidebarRow::new(name)
+            .icon(Self::fold_button(&row_id, id, collapsed, cx))
+            .title_tooltip((row_id.clone(), "name"), tooltip)
+            .selected(open)
+            .trailing(badge.map(IntoElement::into_any_element).into_iter().chain([actions]))
+            .render(row_id.clone(), cx)
             .group(ROW_GROUP)
             // A Task of another Account can't move in: it moves to this
             // Project's Account first (ADR 0097).
@@ -400,55 +415,14 @@ impl MainWindow {
                 this.app.update(cx, |app, cx| app.select_project(id, cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedTask>(|style, _, _, cx| {
-                style.bg(cx.theme().sidebar_accent.opacity(0.6))
-            })
-            .drag_over::<DraggedProject>(|style, _, _, cx| {
-                style.bg(cx.theme().sidebar_accent.opacity(0.6))
-            })
+            .drag_over::<DraggedTask>(|style, _, _, cx| style.bg(hover_fill(cx)))
+            .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(hover_fill(cx)))
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 tasks_app.update(cx, |app, cx| app.drop_on_project(dragged.id(), id, cx));
             })
             .on_drop(move |dragged: &DraggedProject, _, cx| {
                 projects_app.update(cx, |app, cx| app.drop_project(dragged.id, id, cx));
             })
-            .h(px(ROW_HEIGHT))
-            .gap_2()
-            .px_2()
-            .rounded_md()
-            .cursor_pointer()
-            .text_sm()
-            .font_weight(FontWeight::MEDIUM)
-            .when(open, |row| {
-                row.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-            })
-            .when(!open, |row| {
-                row.text_color(cx.theme().sidebar_foreground)
-                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.4)))
-            })
-            .child(Self::fold_button(&row_id, id, collapsed, cx))
-            .child(
-                div()
-                    .id((row_id.clone(), "name"))
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-                    .child(name),
-            )
-            .children(conflict_badge(
-                (row_id.clone(), "badge"),
-                project,
-                &self.app,
-                cx,
-            ))
-            .child(Self::row_actions(
-                &row_id,
-                !holds_selected && !open,
-                menu_target,
-                cx,
-            ))
             .context_menu(move |menu, _, cx| project_menu(menu, &target, cx))
             .into_any_element()
     }
@@ -468,7 +442,7 @@ impl MainWindow {
         let id = target.project;
         h_flex()
             .id((row_id.clone(), "actions"))
-            .gap_0p5()
+            .gap_1()
             .when(hidden, |actions| {
                 actions.invisible().group_hover(ROW_GROUP, Styled::visible)
             })
@@ -477,7 +451,7 @@ impl MainWindow {
             .child(
                 Button::new((row_id.clone(), "new-task"))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Plus)
                     .tooltip(if held_back {
                         HELD_BACK
@@ -492,7 +466,7 @@ impl MainWindow {
             .child(
                 Button::new((row_id.clone(), "menu"))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Ellipsis)
                     .tooltip("Project actions")
                     .dropdown_menu(move |menu, _, cx| project_menu(menu, &target, cx)),
@@ -511,6 +485,7 @@ impl MainWindow {
     ) -> impl IntoElement {
         div()
             .id((row_id.clone(), "fold"))
+            .reachable()
             .flex_none()
             .tooltip(move |window, cx| {
                 Tooltip::new(if collapsed {
@@ -531,11 +506,11 @@ impl MainWindow {
 }
 
 /// The box a Project's name is typed in, with the Project's icon.
-fn name_box(input: &Entity<InputState>) -> gpui::Div {
-    div().py_0p5().child(
-        Input::new(input)
-            .small()
-            .prefix(Icon::new(IconName::Folder).small().text_color(brand())),
+fn name_box(input: &Entity<InputState>, cx: &App) -> gpui::Div {
+    rename_box(
+        Depth::Top,
+        Input::new(input),
+        Some(Icon::new(Lucide::Box).medium().text_color(brand(cx))),
     )
 }
 
@@ -544,9 +519,9 @@ fn name_box(input: &Entity<InputState>) -> gpui::Div {
 /// pointer the chevron that says what a click does.
 fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
     let (folder, chevron) = if collapsed {
-        (IconName::Folder, IconName::ChevronRight)
+        (Lucide::Box, IconName::ChevronRight)
     } else {
-        (IconName::FolderOpen, IconName::ChevronDown)
+        (Lucide::Box, IconName::ChevronDown)
     };
     let color = cx.theme().muted_foreground;
     div()
@@ -555,7 +530,7 @@ fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .group_hover(ROW_GROUP, Styled::invisible)
-                .child(Icon::new(folder).small().text_color(color)),
+                .child(Icon::new(folder).medium().text_color(color)),
         )
         .child(
             div()
@@ -564,7 +539,7 @@ fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
                 .left_0()
                 .invisible()
                 .group_hover(ROW_GROUP, Styled::visible)
-                .child(Icon::new(chevron).small().text_color(color)),
+                .child(Icon::new(chevron).medium().text_color(color)),
         )
 }
 
@@ -577,7 +552,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
     let view = target.view.clone();
     let screen = target.app.clone();
     let open = PopupMenuItem::new("Open Project")
-        .icon(IconName::FolderOpen)
+        .icon(Lucide::Box)
         .on_click(move |_, _, cx| {
             screen.update(cx, |app, cx| app.select_project(project, cx));
         });
@@ -674,7 +649,7 @@ fn move_item(target: &ProjectTarget, cx: &App) -> Option<PopupMenuItem> {
     let (app, name) = (target.app.clone(), target.name.clone());
     Some(
         PopupMenuItem::new("Move to…")
-            .icon(IconName::Globe)
+            .icon(Lucide::ArrowRightLeft)
             .on_click(move |_, window, cx| {
                 let (app, name) = (app.clone(), name.clone());
                 // After the menu has closed, so the dialog takes the focus.
@@ -761,7 +736,7 @@ fn start_menu(
     )
     .item(
         PopupMenuItem::new("New Project")
-            .icon(IconName::Folder)
+            .icon(Lucide::Box)
             .on_click(move |_, window, cx| {
                 // The window is gone only when it closed.
                 let _gone = naming.update(cx, |this, cx| this.start_naming(window, cx));
@@ -772,7 +747,7 @@ fn start_menu(
     .when(grouped, |menu| {
         menu.item(
             PopupMenuItem::new("New Automation")
-                .icon(IconName::Calendar)
+                .icon(Lucide::Zap)
                 .on_click(move |_, _, cx| {
                     automation.update(cx, AppState::start_new_automation);
                 }),

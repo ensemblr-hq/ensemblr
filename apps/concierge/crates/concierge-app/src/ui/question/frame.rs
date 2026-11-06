@@ -2,17 +2,21 @@
 //! and the review when there is more than one, the review itself, and the
 //! line that says an answer didn't go out.
 
+use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_component::Sizable as _;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::QuestionCard;
 use crate::model::question::{Answers as _, Draft, QuestionForm, Step};
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{brand, no_answer};
 
 /// How wide the review's column of headers is, so the questions line up.
@@ -34,7 +38,7 @@ pub(super) fn header(
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let icon = Icon::new(Lucide::MessageCircleQuestionMark)
-        .size(px(15.))
+        .medium()
         .text_color(muted);
     if !form.has_review() {
         return h_flex()
@@ -42,7 +46,7 @@ pub(super) fn header(
             .child(icon)
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
                     .child(format!("{agent} has a question")),
@@ -64,7 +68,7 @@ pub(super) fn header(
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_small()
                 .text_color(muted)
                 .child(progress(form)),
         )
@@ -128,10 +132,11 @@ fn step(
     let (foreground, muted) = (theme.foreground, theme.muted_foreground);
     v_flex()
         .id(("question-tab", index))
+        .reachable()
         .gap_1()
         .pt(px(STEP_MARK + 4.))
         .cursor_pointer()
-        .text_sm()
+        .text_body()
         .map(|step| {
             if active {
                 step.font_weight(FontWeight::MEDIUM).text_color(foreground)
@@ -144,7 +149,7 @@ fn step(
             h_flex()
                 .gap_1()
                 .when(answered, |line| {
-                    line.child(Icon::new(IconName::Check).size(px(12.)))
+                    line.child(Icon::new(IconName::Check).xsmall())
                 })
                 .child(label),
         )
@@ -153,7 +158,7 @@ fn step(
                 .h(px(STEP_MARK))
                 .w_full()
                 .rounded_full()
-                .when(active, |mark| mark.bg(brand())),
+                .when(active, |mark| mark.bg(brand(cx))),
         )
         .tooltip(|window, cx| {
             Tooltip::new("← → or Tab move between the questions").build(window, cx)
@@ -201,7 +206,7 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
                 .w(px(REVIEW_HEADER_WIDTH))
                 .flex_none()
                 .pt(px(1.))
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
                 .truncate()
@@ -212,23 +217,23 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
                 .flex_grow_1()
                 .flex_basis(px(REVIEW_TEXT_ROOM))
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .text_color(muted)
                         .child(question.question.clone()),
                 )
                 .child(match form.summary(index) {
                     Some(answer) => div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(answer)
                         .into_any_element(),
                     None => no_answer(cx),
                 })
                 .children(
-                    notes.map(|notes| div().text_xs().italic().text_color(muted).child(notes)),
+                    notes.map(|notes| div().text_small().italic().text_color(muted).child(notes)),
                 ),
         )
         .on_click(cx.listener(move |card, _: &ClickEvent, window, cx| {
@@ -248,13 +253,13 @@ pub(super) fn failure(cx: &App) -> AnyElement {
         .py_2()
         .rounded_lg()
         .bg(cx.theme().danger.opacity(0.08))
-        .text_sm()
+        .text_body()
         // Red text on its own tint reads too faintly in light mode; the
         // icon carries the colour.
         .text_color(cx.theme().foreground)
         .child(
             Icon::new(IconName::CircleAlert)
-                .size(px(14.))
+                .small()
                 .flex_none()
                 .text_color(cx.theme().danger),
         )

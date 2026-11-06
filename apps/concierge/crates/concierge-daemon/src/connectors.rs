@@ -639,7 +639,7 @@ pub(crate) async fn for_launch(
         .store
         .read(move |reader| Ok((reader.catalog()?, task_layers(reader, &task)?)))
         .await
-        .map_err(|error| format!("Couldn't read the Task's Connectors: {error}"))?;
+        .map_err(|error| format!("Couldn't read the Task's Connectors. ({error})"))?;
     let refs: Vec<&ConnectorChoices> = layers.iter().collect();
     Ok(Plan::new(
         &catalog,

@@ -19,6 +19,7 @@ use ensemblr_sync::wire::{PublishedCopy, PublishedEntry, PublishedEntryKind};
 
 mod files;
 mod markdown;
+mod rich;
 #[cfg(test)]
 mod tests;
 
@@ -89,7 +90,7 @@ fn body(page: &CopyPage<'_>) -> String {
         escape(&date)
     );
     let entries = &page.copy.entries;
-    let context = Context::new(entries);
+    let context = Context::new(entries, rich::Pictures::of(page));
     let mut turns = entries
         .chunk_by(|_, next| {
             next.subagent.is_some() || !matches!(next.kind, PublishedEntryKind::UserMessage { .. })
@@ -293,14 +294,17 @@ fn render_work(
 }
 
 struct Context<'a> {
+    /// The copy's pictures, for its Markdown images.
+    pictures: rich::Pictures<'a>,
     calls: HashSet<&'a str>,
     results: HashMap<&'a str, &'a PublishedEntry>,
     children: HashMap<&'a str, Vec<&'a PublishedEntry>>,
 }
 
 impl<'a> Context<'a> {
-    fn new(entries: &'a [PublishedEntry]) -> Self {
+    fn new(entries: &'a [PublishedEntry], pictures: rich::Pictures<'a>) -> Self {
         let mut context = Self {
+            pictures,
             calls: HashSet::new(),
             results: HashMap::new(),
             children: HashMap::new(),
@@ -341,14 +345,18 @@ impl<'a> Context<'a> {
         match &entry.kind {
             PublishedEntryKind::UserMessage { .. } => render_message(entry, html),
             PublishedEntryKind::ClaudeMessage { text } => {
-                let _ = write!(html, "<div class=prose>{}</div>", markdown::render(text));
+                let _ = write!(
+                    html,
+                    "<div class=prose>{}</div>",
+                    markdown::render(text, &self.pictures)
+                );
             }
             PublishedEntryKind::CommandOutput { command, text } => {
                 let _ = write!(
                     html,
                     "<div class=quiet>/{}</div><div class=prose>{}</div>",
                     escape(command.as_deref().unwrap_or("command")),
-                    markdown::render(text)
+                    markdown::render(text, &self.pictures)
                 );
             }
             PublishedEntryKind::Questions {
@@ -508,7 +516,11 @@ impl<'a> Context<'a> {
         });
         self.render_agent_steps(children, answer, html, ancestors, live);
         if let Some(answer) = answer {
-            let _ = write!(html, "<div class=prose>{}</div>", markdown::render(answer));
+            let _ = write!(
+                html,
+                "<div class=prose>{}</div>",
+                markdown::render(answer, &self.pictures)
+            );
         }
         html.push_str("</div></details>");
         ancestors.pop();

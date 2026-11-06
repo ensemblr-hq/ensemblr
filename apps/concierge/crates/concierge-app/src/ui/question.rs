@@ -27,7 +27,8 @@ use gpui_component::v_flex;
 use crate::model::harness::note_placeholder;
 use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
-use crate::ui::parts::attention_card;
+use crate::ui::keyboard::{FocusNext, FocusPrevious};
+use crate::ui::parts::{NEEDS_YOU_EDGE, attention_card, brand};
 
 mod choices;
 mod footer;
@@ -198,7 +199,7 @@ impl QuestionCard {
     }
 
     /// "Other"'s field, or with `notes` the note's, for the snapshots.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn field(&self, notes: bool) -> Entity<InputState> {
         if notes {
             self.notes.clone()
@@ -359,7 +360,11 @@ impl Render for QuestionCard {
         let (frame, most) = match self.placement {
             Placement::MainWindow => {
                 let most = window.viewport_size().height - px(WINDOW_ROOM);
-                (attention_card(cx), Some(most.max(px(LEAST_HEIGHT))))
+                // Its edge in the accent: the Task needs the user here.
+                (
+                    attention_card(cx).border_color(brand(cx).opacity(NEEDS_YOU_EDGE)),
+                    Some(most.max(px(LEAST_HEIGHT))),
+                )
             }
             // The panel is the card's surface already: a frame of its own
             // would nest one box in another. The panel scrolls the card
@@ -391,6 +396,10 @@ impl Render for QuestionCard {
             .key_context("QuestionCard")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_action(cx.listener(|card, _: &FocusNext, window, cx| card.on_tab(1, window, cx)))
+            .on_action(cx.listener(|card, _: &FocusPrevious, window, cx| {
+                card.on_tab(-1, window, cx);
+            }))
             .capture_action(cx.listener(Self::on_field_up))
             .capture_action(cx.listener(Self::on_field_down))
             .capture_action(cx.listener(Self::on_field_enter))

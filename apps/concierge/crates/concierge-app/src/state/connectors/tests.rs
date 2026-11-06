@@ -205,7 +205,7 @@ fn a_refused_change_goes_back_and_says_why(cx: &mut TestAppContext) {
             model
                 .refusal()
                 .unwrap()
-                .starts_with("Couldn't change Slack:")
+                .starts_with("Couldn't change Slack.")
         );
         assert!(!model.is_saving());
     });

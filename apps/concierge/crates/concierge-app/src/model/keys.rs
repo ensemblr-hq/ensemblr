@@ -20,7 +20,7 @@ pub(crate) const UNLOCK_LINE: &str = "32 letters and digits, as you wrote it dow
 
 /// What the fingerprint row says.
 pub(crate) const FINGERPRINT_LINE: &str =
-    "What Collaborators see for you. If theirs differs, the server swapped your key.";
+    "What Collaborators see for you. If theirs differs, share nothing until it matches.";
 
 /// What the Recovery key row of an Account that can make a new one says.
 pub(crate) const RECOVERY_ROW_LINE: &str = "Opens this Account on a new Machine.";
@@ -55,7 +55,7 @@ pub(crate) const KEPT_LABEL: &str = "I've stored it somewhere safe";
 
 /// What the Collaborator list says above the fingerprints.
 pub(crate) const COMPARE_LINE: &str = "Compare each fingerprint with that person outside \
-     Concierge. If they don't match, the server swapped a key.";
+     Concierge. If they don't match, a key may have been swapped: share nothing until they do.";
 
 /// What a Collaborator's changed key says.
 const CHANGED_SINCE_INVITED: &str = "Their key changed since they were invited. Check this fingerprint with them before you \

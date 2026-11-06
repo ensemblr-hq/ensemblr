@@ -11,6 +11,23 @@ pub(crate) const ALLOW_FOR_TASK: &str = "Allow for the rest of this Task";
 /// The most characters of a quoted trigger that show; the rest is cut.
 const TRIGGER_CHARS: usize = 120;
 
+/// What `agent` asks to do with `tool`, in words: "wants to run a
+/// command" for Bash. A tool without everyday words goes by `shown`, the
+/// name the history gives it.
+pub(crate) fn asked(agent: &str, tool: &str, shown: &str) -> String {
+    let action = match tool {
+        "Bash" => "run a command",
+        "Read" => "read a file",
+        "Write" => "write a file",
+        "Edit" | "MultiEdit" | "NotebookEdit" => "change a file",
+        "Glob" | "Grep" => "search your files",
+        "WebFetch" => "open a web page",
+        "WebSearch" => "search the web",
+        _ => return format!("{agent} wants to use {shown}"),
+    };
+    format!("{agent} wants to {action}")
+}
+
 /// What a prompt opens with, before the tool's details.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PromptWhy {
@@ -38,7 +55,22 @@ impl PromptWhy {
             .as_ref()
             .map(|deleter| format!("Allows every later \"{deleter}\" in this Task without asking."))
     }
+
+    /// The lasting allow's label: what it covers when that is short enough
+    /// for a button, `Allow every "rm" in this Task`; otherwise the plain label,
+    /// the line above the answers naming it in full.
+    pub(crate) fn allow_for_task_label(&self) -> String {
+        match &self.allow_for_task {
+            Some(what) if what.chars().count() <= LABEL_SCOPE => {
+                format!("Allow every \"{what}\" in this Task")
+            }
+            _ => ALLOW_FOR_TASK.to_owned(),
+        }
+    }
 }
+
+/// The longest scope the lasting allow's button names itself.
+const LABEL_SCOPE: usize = 16;
 
 /// A prompt that ended, as one line of the Task's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +81,8 @@ pub(crate) struct PermissionLine {
     pub(crate) trigger: Option<String>,
     /// How it ended: "Allowed", "Denied" and so on.
     pub(crate) outcome: String,
+    /// How it ended, for its mark.
+    pub(crate) resolution: Resolution,
 }
 
 impl PermissionLine {
@@ -71,6 +105,7 @@ impl PermissionLine {
             sentence: why.to_string(),
             trigger: trigger.and_then(cut),
             outcome,
+            resolution,
         }
     }
 }
@@ -100,10 +135,39 @@ fn cut(trigger: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_lasting_allow_names_a_short_scope_and_keeps_its_label_for_a_long_one() {
+        let why = |scope: &str| PromptWhy {
+            sentence: String::new(),
+            trigger: None,
+            allow_for_task: Some(scope.to_owned()),
+        };
+        assert_eq!(
+            why("rm").allow_for_task_label(),
+            "Allow every \"rm\" in this Task"
+        );
+        assert_eq!(
+            why("claude.ai Slack send_message").allow_for_task_label(),
+            ALLOW_FOR_TASK
+        );
+    }
+
+    #[test]
+    fn a_known_tool_is_asked_for_in_words_and_any_other_by_name() {
+        assert_eq!(
+            super::asked("Claude", "Bash", "Bash"),
+            "Claude wants to run a command"
+        );
+        assert_eq!(
+            super::asked("Codex", "mcp__slack__send", "Slack send"),
+            "Codex wants to use Slack send"
+        );
+    }
+
     use concierge_client::{PermissionPrompt, Resolution};
     use concierge_core::AskReason;
 
-    use super::{PermissionLine, PromptWhy};
+    use super::{ALLOW_FOR_TASK, PermissionLine, PromptWhy};
 
     fn prompt(
         why: AskReason,
@@ -131,7 +195,7 @@ mod tests {
             Some("rm -rf old"),
             None,
         ));
-        assert_eq!(why.sentence, "This deletes something for good.");
+        assert_eq!(why.sentence, "This permanently deletes files.");
         assert_eq!(why.trigger.as_deref(), Some("rm -rf old"));
     }
 
@@ -202,7 +266,7 @@ mod tests {
             "Allowed for the rest of this Task"
         );
         let allowed = line(Resolution::Allowed, None);
-        assert_eq!(allowed.sentence, "This deletes something for good.");
+        assert_eq!(allowed.sentence, "This permanently deletes files.");
         assert_eq!(allowed.trigger.as_deref(), Some("rm -rf old"));
     }
 }

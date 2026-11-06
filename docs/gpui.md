@@ -353,9 +353,10 @@ Its scroll handle is private, so nothing outside can draw one.
 So Claude's tables are drawn by Concierge (ADR 0061).
 `crates/ensemblr-ui/src/markdown/table.rs` registers a
 block parser and a block renderer through `MarkdownExtensions`, and every `TextView` of Claude's text takes them
-with `.plugin(markdown::Claude)`. The Question preview takes
+with `.plugin(markdown::Answer)`. The Question preview takes
 `markdown::pane_tables()` instead, which leaves the table on the pane's
-surface. Build each `MarkdownExtensions` once and clone it: every new set
+surface. The Task history's answers take `.plugin(markdown::History)`,
+whose tables may grow past the reading column (ADR 0130). Build each `MarkdownExtensions` once and clone it: every new set
 gets a new revision, and a `TextView` given one it hasn't seen parses its
 text again.
 
@@ -367,10 +368,17 @@ text again.
   exactly as wide as a word wraps before the space after it, and the next
   line starts with that space. GPUI also breaks after `/`, so a URL wraps
   more readily than we measure.
-- A block renderer gets no layout. A `canvas` in the table's box records
-  its width in the table's keyed state (`window.use_keyed_state`, which
-  re-renders the view that drew it on `notify`), so the layout is right
-  from the second frame. The snapshots draw twice for this.
+- A block renderer gets no layout. A `canvas` in the wrapper around the
+  table's box records the wrapper's width in the table's keyed state
+  (`window.use_keyed_state`, which re-renders the view that drew it on
+  `notify`), so the layout is right from the second frame. The snapshots
+  draw twice for this. Measure the wrapper, which never grows, not the
+  box: a history table's box grows from what is measured, and measuring
+  the box would feed its growth back into itself.
+- A history table learns how far it may grow from a GPUI global the
+  history's own `canvas` fills in prepaint, keyed by `WindowId`. That
+  canvas comes before the rows, so the rows, which `list` renders during
+  its own prepaint, read the same frame's edges.
 - The sideways scroll is gpui-base's own recipe: a box with
   `overflow_hidden` and `track_scroll`, and a `ScrollableMask` beside the
   scrolled element, not in it, which takes a sideways swipe or Shift+wheel
@@ -415,6 +423,63 @@ later.
 An absolutely positioned element with no offsets goes where it would have
 gone in the flow, after its siblings, not at the parent's top left. A
 `canvas` that measures or hit-tests its parent needs `.top_0().left_0()`.
+
+## Markdown code blocks
+
+A code block in Claude's text keeps gpui-base's own block, so it selects
+with the text around it and keeps its syntax colours, and gets a header,
+its language and "Copy code", from
+`crates/ensemblr-ui/src/markdown/verbatim.rs`, through
+`TextView::code_block_actions`. That hook draws an element at the block's
+`top_2`/`right_2` and tells it nothing else: no hover group, no width. A
+`block_parser` taking `Code` over would have to draw the code in a nested
+`TextView`, which the window orders before the message, as the table's
+cells. So the block's style hides its overflow (`StyleRefinement`'s
+`overflow_hidden`), and a `canvas` in the header reads the block's bounds
+from `window.content_mask()`, which that hidden overflow sets for its
+children: a hitbox of them says when the pointer is over the block, and
+their width lays the header out from the next frame. gpui-base wraps code
+at the block's width, so hiding the overflow cuts nothing off. The style
+also gives the block 32 px of top padding, so the button never covers the
+first line. The user's own messages are code blocks too (`verbatim`);
+they are drawn with a style of their own and no plugin, so they get no
+header.
+
+An element made `invisible()` registers no tab stop, so a button that
+shows only on hover is out of the keyboard's reach. "Copy code" stays in
+the tab order at `opacity(0.)` instead. `InteractiveElement::in_focus`
+won't show it when focused: it applies when an ancestor has focus
+(`FocusHandle::within_focused`), not a descendant, so it showed every
+button in Ensemblr, whose timeline holds the focus. The block's state
+listens with `cx.on_focus_in`/`on_focus_out` on a handle the button's
+wrapper tracks, and shows it while the keyboard is on it
+(`window.last_input_was_keyboard()`).
+
+## Markdown pictures and charts
+
+gpui-base draws a Markdown image with `img(url)`, which loads a web
+address itself. Its `TextView::image_source` can override that, but
+gpui-component's `TextView` doesn't pass it on. So
+`crates/ensemblr-ui/src/markdown/rich.rs` takes every picture over with
+parsers instead: a paragraph of only pictures, or a lone link, becomes a
+block of its own; a picture inside a line of text becomes its alt text
+(an inline `MarkdownPlugin`); and raw HTML holding `<img` and its kin
+becomes its text.
+
+A `MarkdownExtensions` rebuilt every frame doesn't parse the text again
+as long as its parsers keep their count and its `parser_revision` stays
+the same: the renderers may capture something new each frame, such as
+the app's resolver. A parser that reads a setting needs the setting in
+`parser_revision`, or the view keeps the tree it parsed under the old one.
+
+A block renderer that draws Markdown again, as a chart's fallback code
+block and its data table do, must not use a plugin whose parser takes
+the same block, or it draws itself forever. `rich::Plain` is the plugin
+without the rich parsers.
+
+A picture's size comes from `window.use_asset::<ImgResourceLoader>`,
+which redraws the view once the file is read, so the preview is given
+its exact width and height and never stretches (see "Images").
 
 ## Icons
 
@@ -575,10 +640,11 @@ rows it shows with the new ones and splices only the range that changed
 (`model::rows::changed`). `remeasure_items` is for a row whose content grew
 in place, such as the answer streaming in.
 
-The scroller's row wrapper pads every row but the last. A line down the
-side of several rows, like the guide beside a turn's opened steps, breaks
-at each pad. Give the row's own element `pb(gap)` and `mb(-gap)`: it then
-reaches through the pad and the row keeps its height.
+The scroller's row wrapper pads every row but the last, 32 px
+(`pb_8`) unless `with_row_style` says otherwise. The Task's history sets it
+to 0 and lets the shared timeline space its rows (see Timeline below). A
+line down the side of several rows, like the guide beside a turn's opened
+steps, breaks at any pad between them.
 
 GPUI draws the whole window again on each frame something in it animates,
 such as a spinner or text fading in. While Claude works that is every
@@ -601,6 +667,30 @@ while the user reads. Its `ListScrollEvent` reports the rows that were in
 view before the scroll, not after it, so paging driven by it reacts one
 wheel event late. Ensemblr's timeline
 (`apps/ensemblr/crates/ensemblr-app/src/ui/chat/timeline.rs`) accepts that.
+
+## Timeline
+
+`ensemblr_ui::timeline` (ADR 0131) draws a chat's rows. Each app keeps its
+own list and hands `Column::row` the row at an index with the line before
+it, which sets the room above it (`timeline::spacing`). Moving Concierge's
+history onto it met these:
+
+- `MessageScroller` pads each row 32 px unless its row style says
+  otherwise, which put 32 px between lines meant to stack flush. Set
+  `with_row_style(StyleRefinement::default().pb(px(0.)))`.
+- `ElementId` converts from `(&str, usize)` and has no conversion from
+  `(&str, SharedString)`, so a line keyed by text builds each id as one
+  string, `kind-key` (`frame::element_id`).
+- A callback gets an `AnyElement`, which takes no listeners. Concierge's
+  file menu needs a stateful element, so its `wrap_file` callback puts the
+  element in a `div` with an id and adds the menu to that.
+- A selection across messages, and Select All on one, need the app's own
+  `TextViewState`s. The module asks the app for a line's text
+  (`Actions::text`) and draws a `TextView` of its own only when the app
+  has none.
+- Under Concierge's preset a call's duration shows on hover. It is drawn
+  at opacity 0 and raised to 1 by `group_hover` on the line, so the
+  ledger's right edge stays put when it appears.
 
 ## Cached views
 

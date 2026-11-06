@@ -4,13 +4,13 @@
 use std::rc::Rc;
 
 use concierge_client::{CommandOption, FileMatch};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, div,
     px, relative,
 };
-use gpui_component::spinner::Spinner;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::composer::place_label;
@@ -21,7 +21,7 @@ use crate::ui::parts::file_icon;
 const MAX_HEIGHT: f32 = 280.;
 
 /// The space between the popup and the composer under it.
-const GAP: f32 = 6.;
+const GAP: f32 = ensemblr_ui::space::INLINE;
 
 /// The tag on a slash command that only works in Claude Code's terminal.
 const TERMINAL_ONLY: &str = "Terminal only";
@@ -106,8 +106,10 @@ fn item(
         .py_1()
         .rounded_md()
         .cursor_pointer()
-        .when(selected, |row| row.bg(cx.theme().accent))
         .hover(|style| style.bg(cx.theme().list_hover))
+        // The picked row in the selection's neutral, as the sidebar's open
+        // Task is: the accent stays for focus and for what needs the user.
+        .when(selected, |row| row.bg(cx.theme().list_active))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();
@@ -125,7 +127,7 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
         .flex_1()
         .min_w_0()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(
             Icon::new(IconName::SquareTerminal)
                 .small()
@@ -144,7 +146,7 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
                     .min_w_0()
                     .truncate()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(command.argument_hint.clone()),
             )
@@ -154,7 +156,7 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_xs()
+                .text_small()
                 .text_color(muted)
                 .child(command.description.clone()),
         )
@@ -162,8 +164,8 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
             row.child(
                 div()
                     .flex_none()
-                    .text_xs()
-                    .text_color(muted.opacity(0.8))
+                    .text_small()
+                    .text_color(muted)
                     .child(TERMINAL_ONLY),
             )
         })
@@ -175,7 +177,7 @@ fn file_row(file: &FileMatch, cx: &App) -> impl IntoElement {
         .flex_1()
         .min_w_0()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(
             file_icon(&file.path)
                 .small()
@@ -191,7 +193,7 @@ fn file_row(file: &FileMatch, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(place_label(file.place)),
         )
@@ -204,11 +206,14 @@ fn empty_row(searching: bool, failed: Option<&str>, cx: &App) -> AnyElement {
         .gap_2()
         .px_2()
         .py_1()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground);
     match (searching, failed) {
         (true, _) => row
-            .child(Spinner::new().xsmall())
+            .child(ensemblr_ui::status_mark::spinner(
+                12.,
+                cx.theme().muted_foreground,
+            ))
             .child("Looking for files…"),
         (false, Some(failed)) => row
             .text_color(cx.theme().danger)

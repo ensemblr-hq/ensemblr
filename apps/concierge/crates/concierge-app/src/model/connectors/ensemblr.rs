@@ -37,7 +37,7 @@ pub(crate) const NO_BRIDGE_HINT: &str =
 pub(crate) const NONE: &str = "None";
 
 /// The line under [`NONE`].
-const NONE_DETAIL: &str = "Concierge takes no messages from Ensemblr's agents";
+pub(crate) const NONE_DETAIL: &str = "Concierge takes no messages from Ensemblr's agents";
 
 /// What the picker shows for a Bridge Task this Machine doesn't list.
 const UNKNOWN_TASK: &str = "A Task not listed here";
@@ -62,7 +62,7 @@ pub(crate) fn state_status(state: &EnsemblrState) -> Status {
         }
         EnsemblrState::Untrusted { reason } => (
             Tone::Danger,
-            "Ensemblr's control file isn't private to you",
+            "Ensemblr is blocked to keep it safe",
             Some(reason),
         ),
     };

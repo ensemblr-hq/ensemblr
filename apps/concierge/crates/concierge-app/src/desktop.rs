@@ -24,7 +24,7 @@ use linux as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;
 
-pub(crate) use platform::{Parent, perform, prepare};
+pub(crate) use platform::{DesktopError, Parent, perform, prepare};
 
 /// What the user asked the system to do.
 #[derive(Debug, Clone, PartialEq, Eq)]

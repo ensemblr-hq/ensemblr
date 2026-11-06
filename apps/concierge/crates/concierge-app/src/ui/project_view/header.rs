@@ -2,11 +2,13 @@
 //! New Task and the menu beside it, and under them how many Folders, Tasks
 //! and Automations it has.
 
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window, div, px, transparent_black,
+    Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    Window, div, px, transparent_black,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input};
@@ -19,7 +21,7 @@ use super::ProjectView;
 use crate::model::grants::HELD_BACK;
 use crate::model::projects::screen::{project_automations, project_tasks, summary};
 use crate::model::projects::{DELETION_NOTE, deletion_question};
-use crate::ui::automation_view::{FIELD_INSET, INSET};
+use crate::ui::automation_view::{FIELD_INSET, FORM_WIDTH, INSET};
 use crate::ui::main_window::confirm::confirm_delete;
 use crate::ui::task_view::HEADER_HEIGHT;
 
@@ -36,8 +38,12 @@ impl ProjectView {
         v_flex()
             .id("project-header")
             .flex_none()
+            // As wide as the content under it, so its buttons end where
+            // the content does.
+            .w_full()
+            .max_w(px(FORM_WIDTH))
             .pl(px(INSET - FIELD_INSET))
-            .pr_2()
+            .pr(px(INSET))
             .pb_1()
             .child(
                 h_flex()
@@ -66,16 +72,11 @@ impl ProjectView {
                 }
                 this.focus(window, cx);
             }))
-            .child(
-                Input::new(&self.name)
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .when(!focused, |input| {
-                        input
-                            .border_color(transparent_black())
-                            .bg(transparent_black())
-                    }),
-            )
+            .child(Input::new(&self.name).text_title().when(!focused, |input| {
+                input
+                    .border_color(transparent_black())
+                    .bg(transparent_black())
+            }))
     }
 
     /// How many Folders, Tasks and Automations the Project has.
@@ -87,11 +88,11 @@ impl ProjectView {
         let automations = project_automations(app.automations(), project).len();
         h_flex()
             .id("project-counts")
-            .gap_1p5()
+            .gap_2()
             .pl(px(FIELD_INSET))
-            .text_sm()
+            .text_body()
             .text_color(cx.theme().muted_foreground)
-            .child(Icon::new(IconName::Folder).small())
+            .child(Icon::new(Lucide::Box).small())
             .child(summary(folders, tasks, automations))
     }
 
@@ -99,11 +100,11 @@ impl ProjectView {
     fn new_task_button(&self, cx: &Context<'_, Self>) -> Button {
         let app = self.app.read(cx);
         let held_back = app.new_work_held_back();
-        let blocked = app.client().is_none() || app.start_blocked();
+        let blocked = !app.connected() || app.start_blocked();
         let project = self.project(cx);
         let start = self.app.clone();
         Button::new("project-new-task")
-            .small()
+            .dense()
             .primary()
             .icon(IconName::Plus)
             .label("New Task")
@@ -129,7 +130,7 @@ impl ProjectView {
             .map(|info| info.name.clone())
             .unwrap_or_default();
         Button::new("project-menu")
-            .small()
+            .dense()
             .ghost()
             .icon(IconName::Ellipsis)
             .tooltip("Project actions")

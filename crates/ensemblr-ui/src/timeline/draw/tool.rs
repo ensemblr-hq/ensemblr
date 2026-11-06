@@ -1,0 +1,120 @@
+//! A tool call: one 28 px line, the kind's icon, the verb, the target, and
+//! at the right edge the duration, with a mark only where the call still
+//! runs, failed, waits for the user or was stopped. One click opens its
+//! input and the start of its output under it (`tool_detail`).
+
+use gpui::{
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, div,
+};
+use gpui_component::tooltip::Tooltip;
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+
+use super::{Column, frame, tool_detail};
+use crate::status_mark::{self as marks, Shape, Tone};
+use crate::timeline::actions::FilePlace;
+use crate::timeline::model::{CallState, Id, RichResult, ToolCall};
+use crate::timeline::preset::{RichResults, ToolLine};
+use crate::timeline::words;
+
+/// The line of `call`, and once opened what it opens to.
+pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> AnyElement {
+    let key = id.key.clone();
+    let mut line = frame::line("tool", id, cx)
+        .debug_selector(move || format!("tool-{key}"))
+        .child(frame::icon(frame::kind_icon(&call.kind), cx))
+        .child(words_of(column, call, cx))
+        .children(counts(column, call, cx))
+        .child(end(column, call, cx))
+        .child(frame::chevron(call.open, cx));
+    if let Some(full) = call.target_full.clone() {
+        line = line.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx));
+    }
+    let line = frame::toggles(line, column, id, cx).into_any_element();
+    let line = match (&call.file, &column.actions.wrap_file) {
+        (Some(path), Some(wrap)) => wrap(id, path, FilePlace::Call, line, cx),
+        _ => line,
+    };
+    if !call.open {
+        return line;
+    }
+    v_flex()
+        .child(line)
+        .child(tool_detail::detail(column, id, call, cx))
+        .into_any_element()
+}
+
+/// The verb and the target: one sentence under the plain preset, the verb
+/// in ink and the target in mono under the technical one.
+fn words_of(column: &Column, call: &ToolCall, cx: &App) -> Div {
+    match column.preset.tool_line {
+        ToolLine::Plain => {
+            let sentence: SharedString = match &call.target {
+                Some(target) => format!("{} {target}", call.verb).into(),
+                None => call.verb.clone(),
+            };
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(cx.theme().foreground)
+                .child(sentence)
+        }
+        ToolLine::Technical => h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .child(frame::strong(call.verb.clone(), cx))
+            .children(
+                call.target
+                    .clone()
+                    .map(|target| frame::mono(target, cx).flex_1()),
+            ),
+    }
+}
+
+/// What a line says before its end: an edit's +/− and a test run's counts,
+/// where the preset shows them.
+fn counts(column: &Column, call: &ToolCall, cx: &App) -> Option<Div> {
+    let tests = match (&call.rich, column.preset.rich_results) {
+        (Some(RichResult::Tests(run)), RichResults::DiffsAndTests) => Some(run),
+        _ => None,
+    };
+    if let Some(run) = tests {
+        let tone = if run.failed > 0 {
+            marks::tone_color(Tone::Failed, cx)
+        } else {
+            cx.theme().muted_foreground
+        };
+        return Some(frame::figure(words::tests(run.passed, run.failed), cx).text_color(tone));
+    }
+    let (added, removed) = call.counts.filter(|_| column.preset.edit_counts)?;
+    Some(frame::plus_minus(added, removed, cx))
+}
+
+/// The line's end: its mark where it has one, then its duration.
+fn end(column: &Column, call: &ToolCall, cx: &App) -> Div {
+    let duration = call
+        .duration
+        .map(|took| frame::timed(frame::figure(words::duration(took), cx), column));
+    let row = h_flex().flex_none().gap_2();
+    match &call.state {
+        // The card that asks says so in words; the line keeps the mark.
+        CallState::AwaitingApproval => row.child(marks::mark(Shape::Diamond, Tone::Needs, cx)),
+        // A failed call's duration shows with its mark, whatever the preset.
+        CallState::Failed { .. } => row.children(frame::state_mark(&call.state, cx)).children(
+            call.duration
+                .map(|took| frame::figure(words::duration(took), cx)),
+        ),
+        // Stopped and refused say so in words, so the mark isn't read alone.
+        CallState::Stopped => row
+            .children(frame::state_mark(&call.state, cx))
+            .child(frame::label("Stopped", cx)),
+        CallState::Refused => row
+            .children(frame::state_mark(&call.state, cx))
+            .child(frame::label("Refused", cx)),
+        state => row
+            .children(frame::state_mark(state, cx))
+            .children(duration),
+    }
+}

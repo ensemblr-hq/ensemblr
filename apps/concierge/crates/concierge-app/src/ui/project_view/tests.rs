@@ -406,7 +406,7 @@ fn a_memory_file_the_daemon_wont_delete_stays_and_says_why(cx: &mut TestAppConte
     model.read_with(cx, |model, _| {
         assert_eq!(
             model.memory_refusal(),
-            Some("Couldn't delete feedback_tests.md: the file is in use")
+            Some("Couldn't delete feedback_tests.md. Try again. (the file is in use)")
         );
     });
 

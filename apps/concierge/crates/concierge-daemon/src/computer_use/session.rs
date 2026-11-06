@@ -78,7 +78,7 @@ impl Broker {
             Ok(armed) => armed,
             Err(error) => {
                 let reason =
-                    format!("Computer use didn't start: couldn't bind its kill switch: {error}");
+                    format!("Computer use couldn't start. Try again. (kill switch: {error})");
                 return Err(self.fail_start(task, &request, &reason));
             }
         };

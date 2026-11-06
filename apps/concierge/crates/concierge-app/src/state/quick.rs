@@ -325,7 +325,7 @@ impl QuickPanelState {
 
     /// Shows `chat` answering `question` without sending anything, for the
     /// UI snapshots.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show(
         &mut self,
         question: &str,

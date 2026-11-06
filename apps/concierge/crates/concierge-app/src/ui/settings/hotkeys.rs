@@ -8,6 +8,8 @@
 //! the pane loses the keyboard, on a click anywhere else, and when Settings
 //! moves to another section or closes.
 
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, Keystroke,
@@ -270,7 +272,7 @@ impl HotkeysPane {
         let body = v_flex().gap_3().child(group(rows, cx)).child(
             h_flex().child(
                 Button::new("reset-all-shortcuts")
-                    .small()
+                    .dense()
                     .outline()
                     .icon(gpui::assets::IconName::Undo2)
                     .label("Reset all to defaults")
@@ -299,12 +301,12 @@ impl HotkeysPane {
             .recording
             .as_ref()
             .filter(|recording| recording.command == command);
-        let keys_button = Button::new(("record", index)).small().map(|button| {
+        let keys_button = Button::new(("record", index)).dense().map(|button| {
             if recording.is_some() {
                 button
                     .outline()
-                    .border_color(brand())
-                    .text_color(brand())
+                    .border_color(brand(cx))
+                    .text_color(brand(cx))
                     .label(RECORDING)
             } else {
                 // No padding on the right, so the caps end where the
@@ -321,7 +323,7 @@ impl HotkeysPane {
             .when(!shortcuts.is_default(command), |control| {
                 control.child(
                     Button::new(("reset", index))
-                        .xsmall()
+                        .dense()
                         .ghost()
                         .icon(gpui::assets::IconName::Undo2)
                         .tooltip(format!("Back to {}", command.default_keys()))
@@ -390,7 +392,7 @@ fn global_row(
                 .when(can_change, |control| {
                     control.child(
                         Button::new(("change-global", index))
-                            .small()
+                            .dense()
                             .outline()
                             .label("Change…")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -404,7 +406,7 @@ fn global_row(
                     v_flex()
                         .gap_1()
                         .child(warning(
-                            format!("Couldn't open your desktop's shortcut settings: {failure}"),
+                            format!("Couldn't open your desktop's shortcut settings. ({failure})"),
                             cx,
                         ))
                         .child(note(CHANGE_IN_DESKTOP, cx))
@@ -437,7 +439,7 @@ fn global_row(
 /// command to bind, and a button that copies it.
 fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(note(
             "Bind this command to a key in your desktop's settings:",
             cx,
@@ -454,13 +456,12 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
                         .rounded(cx.theme().radius)
                         .bg(cx.theme().secondary)
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_xs()
+                        .text_small()
                         .child(command),
                 )
                 .child(
                     div().flex_none().child(
                         Clipboard::new(("copy-command", index))
-                            .small()
                             .value(command)
                             .tooltip("Copy the command"),
                     ),
@@ -473,8 +474,8 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
 fn warning(message: impl Into<SharedString>, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
-        .gap_1p5()
-        .text_xs()
+        .gap_2()
+        .text_small()
         .text_color(cx.theme().warning)
         .child(Icon::new(IconName::TriangleAlert).xsmall().flex_none())
         .child(div().flex_1().min_w_0().child(message.into()))

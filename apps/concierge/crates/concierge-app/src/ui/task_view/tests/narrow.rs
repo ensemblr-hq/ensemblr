@@ -1,7 +1,8 @@
-//! The Task view in a narrow window: the header stays one row and its
-//! buttons scroll in a strip of their own, which the mouse wheel moves,
-//! rather than run over the Outputs panel or out of reach; a permission
-//! request puts Deny and Allow under its heading rather than past its card.
+//! The Task view in a narrow window: the header stays one row of icons,
+//! which scroll in a strip of their own, moved by the mouse wheel, only
+//! where the column is too narrow for them; the context line under the
+//! composer wraps inside the window; a permission request puts Deny and
+//! Allow under its heading rather than past its card.
 
 use concierge_client::{PermissionPrompt, TaskStatus};
 use gpui::{
@@ -11,14 +12,13 @@ use gpui::{
 
 use super::{Kept, attach, attach_asking, draw, history, task_view};
 use crate::state::task::{Refused, TaskModel};
-use crate::ui::task_view::{HEADER_HEIGHT, TITLE_ROOM};
+use crate::ui::task_view::{HEADER_HEIGHT, TaskView};
 
-/// Where the header, its title, the strip its buttons scroll in and the
-/// buttons themselves were drawn.
+/// Where the header, the strip its icons scroll in and the icons
+/// themselves were drawn.
 #[derive(Debug)]
 struct Header {
     whole: Bounds<Pixels>,
-    title: Bounds<Pixels>,
     strip: Bounds<Pixels>,
     buttons: Bounds<Pixels>,
 }
@@ -27,7 +27,6 @@ struct Header {
 fn header(cx: &mut VisualTestContext) -> Header {
     Header {
         whole: cx.debug_bounds("task-header").unwrap(),
-        title: cx.debug_bounds("task-title").unwrap(),
         strip: cx.debug_bounds("task-controls").unwrap(),
         buttons: cx.debug_bounds("task-buttons").unwrap(),
     }
@@ -76,47 +75,99 @@ fn attach_waiting_on_a_write(model: &Entity<TaskModel>, kept: &Kept, cx: &mut Vi
 }
 
 #[gpui::test]
-fn a_wide_window_shows_every_header_button_without_scrolling(cx: &mut TestAppContext) {
+fn the_header_shows_every_icon_without_scrolling_wide_or_narrow(cx: &mut TestAppContext) {
+    let (_view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+
+    for width in [1600., 480.] {
+        resize(width, cx);
+        let header = header(cx);
+
+        assert_eq!(header.whole.size.height, px(HEADER_HEIGHT), "{header:?}");
+        assert!(inside(header.buttons, header.strip), "{width}: {header:?}");
+        assert!(inside(header.strip, header.whole), "{width}: {header:?}");
+    }
+}
+
+#[gpui::test]
+fn the_header_holds_icons_and_the_composer_holds_the_tasks_context(cx: &mut TestAppContext) {
     let (_view, model, cx, kept) = task_view(cx);
     attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
 
     resize(1600., cx);
     let header = header(cx);
+    let composer = cx.debug_bounds("task-composer").unwrap();
+    let line = cx.debug_bounds("task-context").unwrap();
 
-    assert_eq!(header.whole.size.height, px(HEADER_HEIGHT), "{header:?}");
-    assert!(inside(header.buttons, header.strip), "{header:?}");
-    assert!(inside(header.strip, header.whole), "{header:?}");
+    // The Access level, the Connectors and the Folders left the header
+    // for the line under the composer.
+    for part in ["task-reach", "task-folders"] {
+        let part = cx.debug_bounds(part).unwrap();
+        assert!(inside(part, line), "{part:?} in {line:?}");
+    }
+    assert!(
+        line.top() >= composer.bottom(),
+        "{line:?} under {composer:?}"
+    );
+    assert!(line.bottom() <= px(800.), "{line:?}");
+    assert!(
+        cx.debug_bounds("publish-button")
+            .is_some_and(|button| inside(button, header.whole))
+    );
 }
 
 #[gpui::test]
-fn beside_the_outputs_a_narrow_header_stays_one_row_and_scrolls_its_buttons(
+fn a_narrow_context_line_wraps_inside_the_window(cx: &mut TestAppContext) {
+    let (_view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+
+    resize(1600., cx);
+    let wide = cx.debug_bounds("task-context").unwrap();
+    resize(300., cx);
+    let narrow = cx.debug_bounds("task-context").unwrap();
+    let reach = cx.debug_bounds("task-reach").unwrap();
+    let folders = cx.debug_bounds("task-folders").unwrap();
+
+    assert!(narrow.right() <= px(300.), "{narrow:?}");
+    assert!(
+        inside(reach, narrow) && inside(folders, narrow),
+        "{narrow:?}"
+    );
+    // The Folders drop under the Access level rather than run past it.
+    assert!(folders.top() >= reach.bottom(), "{reach:?} {folders:?}");
+    assert!(narrow.size.height > wide.size.height, "{wide:?} {narrow:?}");
+}
+
+#[gpui::test]
+fn a_narrow_window_folds_the_outputs_away_and_their_button_opens_them(cx: &mut TestAppContext) {
+    let (view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+
+    resize(1600., cx);
+    assert!(cx.debug_bounds("outputs").is_some());
+
+    resize(700., cx);
+    assert!(cx.debug_bounds("outputs").is_none());
+
+    view.update(cx, TaskView::toggle_outputs);
+    draw(cx);
+    assert!(cx.debug_bounds("outputs").is_some());
+}
+
+#[gpui::test]
+fn beside_outputs_opened_in_a_narrow_window_the_wheel_scrolls_the_last_icon_into_view(
     cx: &mut TestAppContext,
 ) {
-    let (_view, model, cx, kept) = task_view(cx);
+    let (view, model, cx, kept) = task_view(cx);
     attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
-
-    resize(600., cx);
-    let header = header(cx);
-
-    assert_eq!(header.whole.size.height, px(HEADER_HEIGHT), "{header:?}");
-    // The strip ends where the header does, so nothing runs on over the
-    // Outputs panel; the buttons it cuts off are there to scroll to.
-    assert!(inside(header.strip, header.whole), "{header:?}");
-    assert!(
-        header.buttons.size.width > header.strip.size.width,
-        "{header:?}"
-    );
-    // The title keeps its room rather than vanish.
-    assert!(header.title.size.width >= px(TITLE_ROOM), "{header:?}");
-}
-
-#[gpui::test]
-fn the_mouse_wheel_scrolls_the_last_header_button_into_view(cx: &mut TestAppContext) {
-    let (_view, model, cx, kept) = task_view(cx);
-    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
-    model.update(cx, TaskModel::toggle_outputs);
-    resize(400., cx);
+    resize(360., cx);
+    // The window folded the Outputs away; the user opens them anyway, which
+    // leaves the header less room than its icons take.
+    view.update(cx, TaskView::toggle_outputs);
+    draw(cx);
     let before = header(cx);
+    assert_eq!(before.whole.size.height, px(HEADER_HEIGHT), "{before:?}");
+    assert!(inside(before.strip, before.whole), "{before:?}");
     assert!(
         level(before.buttons.left(), before.strip.left()),
         "{before:?}"
@@ -140,7 +191,6 @@ fn the_mouse_wheel_scrolls_the_last_header_button_into_view(cx: &mut TestAppCont
         level(after.buttons.right(), after.strip.right()),
         "{after:?}"
     );
-    assert!(after.whole.right() <= px(400.), "{after:?}");
 }
 
 /// Where a permission request's card, heading, and Deny and Allow were
@@ -154,15 +204,17 @@ fn card(cx: &mut VisualTestContext) -> (Bounds<Pixels>, Bounds<Pixels>, Bounds<P
 }
 
 #[gpui::test]
-fn a_wide_permission_card_keeps_deny_and_allow_beside_its_heading(cx: &mut TestAppContext) {
+fn a_wide_permission_card_puts_deny_and_allow_under_what_it_asks(cx: &mut TestAppContext) {
     let (_view, model, cx, kept) = task_view(cx);
     attach_waiting_on_a_write(&model, &kept, cx);
 
     resize(1600., cx);
     let (card, heading, answers) = card(cx);
 
-    assert!(answers.top() < heading.bottom(), "{heading:?} {answers:?}");
+    assert!(answers.top() >= heading.bottom(), "{heading:?} {answers:?}");
     assert!(inside(answers, card), "{card:?} {answers:?}");
+    // The Approval mode's routine reason waits under Details.
+    assert!(cx.debug_bounds("permission-why").is_none());
 }
 
 #[gpui::test]
@@ -195,7 +247,31 @@ fn a_narrow_not_sent_line_stays_inside_the_window(cx: &mut TestAppContext) {
     });
 
     resize(400., cx);
-    let line = cx.debug_bounds("not-sent-0").unwrap();
+    let selector = super::sending::not_sent(&model, cx);
+    let line = cx.debug_bounds(selector).unwrap();
 
     assert!(line.right() <= px(400.), "{line:?}");
+}
+
+#[gpui::test]
+fn the_history_the_permission_card_and_the_composer_share_their_edges_wide_or_narrow(
+    cx: &mut TestAppContext,
+) {
+    let (_view, model, cx, kept) = task_view(cx);
+    attach_waiting_on_a_write(&model, &kept, cx);
+    model.update(cx, TaskModel::toggle_outputs);
+
+    for width in [1600., 600.] {
+        resize(width, cx);
+        let column = cx.debug_bounds("timeline-column").unwrap();
+        let (card, _, _) = card(cx);
+        let composer = cx.debug_bounds("task-composer").unwrap();
+
+        for (name, part) in [("card", card), ("composer", composer)] {
+            assert!(
+                level(part.left(), column.left()) && level(part.right(), column.right()),
+                "{width}: the {name} {part:?} against the history's column {column:?}"
+            );
+        }
+    }
 }

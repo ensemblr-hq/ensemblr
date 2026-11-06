@@ -232,6 +232,26 @@ pub(crate) fn column_widths(
     }
 }
 
+/// How wide a table that may grow lays its `columns` out: `inside`, the
+/// inside of its box in the reading column, while every cell fits on one
+/// line there, and otherwise as much wider as its cells need, up to `room`
+/// more on either side. Past that it wraps and, below its floors, scrolls,
+/// as [`column_widths`] says.
+pub(crate) fn grown_width(columns: &[ColumnNeeds], inside: f32, room: f32) -> f32 {
+    let wants: f32 = columns
+        .iter()
+        .map(|column| column.cell.max(column.word).max(0.))
+        .sum();
+    wants.min(inside + 2. * room.max(0.)).max(inside)
+}
+
+/// The room a table spanning `left` to `right` has on either side before it
+/// reaches `edges`, the left and right edges it may grow out to: the less of
+/// the two, so it grows about its own middle.
+pub(crate) fn room_beside(left: f32, right: f32, edges: (f32, f32)) -> f32 {
+    (left - edges.0).min(edges.1 - right).max(0.)
+}
+
 /// `widths` grown in proportion to them until they add up to `total`, or
 /// equally when they are all zero.
 fn share_out(widths: &[f32], total: f32) -> Vec<f32> {

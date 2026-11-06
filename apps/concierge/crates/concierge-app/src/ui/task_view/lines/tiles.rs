@@ -1,0 +1,131 @@
+//! A turn's Outputs as the shared timeline's file tiles: pictures as
+//! thumbnails once read, every other file as a card with its kind and
+//! size, a text file's first lines folded until the user opens them, an
+//! opened Markdown file formatted or as its source. An Output found gone
+//! shows faded and opens nothing until it is back; one only another
+//! Machine has says where it is.
+
+use concierge_core::OutputChange;
+use ensemblr_ui::timeline::{Changes, Entry, FileLines, FileTile, Id, Line, TileKind};
+use gpui::{App, Entity};
+
+use crate::model::previews::{Found, PreviewKind, file_line};
+use crate::model::rows::{OutputFile, tally};
+use crate::state::previews::{Content, Preview};
+use crate::ui::parts::{file_glyph_of, file_name};
+use crate::ui::task_view::TaskView;
+
+/// The Outputs of the turn whose first item is `turn`, the history's row
+/// `index`.
+pub(super) fn outputs(
+    view: &Entity<TaskView>,
+    (index, turn): (usize, usize),
+    files: &[OutputFile],
+    cx: &mut App,
+) -> Line {
+    let (previews, elsewhere) = {
+        let this = view.read(cx);
+        (
+            this.previews.clone(),
+            this.model.read(cx).elsewhere_files().clone(),
+        )
+    };
+    let tiles = files
+        .iter()
+        .map(|file| {
+            // A file only another Machine has has nothing to read here.
+            let machine = elsewhere.get(&file.path).cloned();
+            let preview = if machine.is_none() {
+                previews.update(cx, |previews, cx| {
+                    previews.get(&file.path, file.revision, cx)
+                })
+            } else {
+                None
+            };
+            tile(file, preview.as_ref(), machine.as_deref())
+        })
+        .collect();
+    Line::new(
+        Id::new(turn.to_string(), index),
+        Entry::Changes(Changes::Files {
+            tally: tally(files).into(),
+            tiles,
+        }),
+    )
+}
+
+/// `file`'s tile, from its `preview` once read; `machine` when only that
+/// Machine has it.
+fn tile(file: &OutputFile, preview: Option<&Preview>, machine: Option<&str>) -> FileTile {
+    let picture = PreviewKind::of(&file.path) == PreviewKind::Image;
+    let found = if file.gone {
+        Found::Missing
+    } else {
+        preview.map_or(Found::Pending, |preview| preview.found)
+    };
+    let detail = match machine {
+        Some(machine) => format!("On {machine}"),
+        None if picture && file.gone => "Missing".to_owned(),
+        None if picture => verb(file.change).to_owned(),
+        None => file_line(&file.path, Some(file.change), found),
+    };
+    let kind = if picture {
+        TileKind::Picture(preview.and_then(|preview| match &preview.content {
+            Content::Image(image) => Some(image.clone()),
+            _ => None,
+        }))
+    } else {
+        TileKind::File {
+            icon: file_glyph_of(&file.path),
+            lines: lines(file, preview, machine),
+        }
+    };
+    let tooltip = match machine {
+        Some(machine) => format!("On {machine}: {}", file.path.display()),
+        None => file.path.display().to_string(),
+    };
+    FileTile {
+        path: file.path.clone(),
+        name: file_name(&file.path).into(),
+        detail: detail.into(),
+        kind,
+        openable: machine.is_none() && !file.gone,
+        faded: machine.is_some() || found == Found::Missing,
+        tooltip: tooltip.into(),
+        marker: match machine {
+            Some(_) => Some("elsewhere-output"),
+            None if file.gone => Some("gone-output"),
+            None => None,
+        },
+    }
+}
+
+/// A text file's first lines, folded until opened. A file found gone, or
+/// one only another Machine has, has none to open, whatever its last
+/// preview showed; one that turned out not to be text loses them.
+fn lines(file: &OutputFile, preview: Option<&Preview>, machine: Option<&str>) -> Option<FileLines> {
+    if file.gone || machine.is_some() {
+        return None;
+    }
+    let opened = match preview.map(|preview| &preview.content) {
+        Some(Content::Text(lines)) => {
+            FileLines::Lines(lines.iter().map(|line| line.clone().into()).collect())
+        }
+        Some(Content::Markdown { text, more }) => FileLines::Markdown {
+            text: text.clone(),
+            source: file.source,
+            more: *more,
+        },
+        None if PreviewKind::of(&file.path) == PreviewKind::Text => FileLines::Lines(Vec::new()),
+        Some(_) | None => return None,
+    };
+    Some(if file.open { opened } else { FileLines::Folded })
+}
+
+/// What the Task did to a file, in a word.
+const fn verb(change: OutputChange) -> &'static str {
+    match change {
+        OutputChange::Created => "Created",
+        OutputChange::Changed => "Changed",
+    }
+}

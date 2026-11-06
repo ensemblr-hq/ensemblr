@@ -18,6 +18,7 @@ mod daemon;
 mod filing;
 mod history;
 mod keys;
+mod media;
 mod memory;
 mod messages;
 mod network;

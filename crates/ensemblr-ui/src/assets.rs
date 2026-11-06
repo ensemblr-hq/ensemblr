@@ -135,6 +135,20 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/image.svg",
         include_bytes!("../assets/icons/image.svg"),
     ),
+    // Rich answers (ADR 0132): a picture's placeholder, and a chart's View
+    // data and View chart.
+    (
+        "icons/image-off.svg",
+        include_bytes!("../assets/icons/image-off.svg"),
+    ),
+    (
+        "icons/table.svg",
+        include_bytes!("../assets/icons/table.svg"),
+    ),
+    (
+        "icons/chart-column.svg",
+        include_bytes!("../assets/icons/chart-column.svg"),
+    ),
     (
         "icons/shield.svg",
         include_bytes!("../assets/icons/shield.svg"),
@@ -279,6 +293,34 @@ const EXTRA: &[(&str, &[u8])] = &[
     (
         "icons/upload.svg",
         include_bytes!("../assets/icons/upload.svg"),
+    ),
+    (
+        "icons/webhook.svg",
+        include_bytes!("../assets/icons/webhook.svg"),
+    ),
+    (
+        "icons/circle-user.svg",
+        include_bytes!("../assets/icons/circle-user.svg"),
+    ),
+    (
+        "icons/external-link.svg",
+        include_bytes!("../assets/icons/external-link.svg"),
+    ),
+    (
+        "icons/folder-lock.svg",
+        include_bytes!("../assets/icons/folder-lock.svg"),
+    ),
+    (
+        "icons/folder-sync.svg",
+        include_bytes!("../assets/icons/folder-sync.svg"),
+    ),
+    (
+        "icons/sunrise.svg",
+        include_bytes!("../assets/icons/sunrise.svg"),
+    ),
+    (
+        "icons/users.svg",
+        include_bytes!("../assets/icons/users.svg"),
     ),
     (
         "icons/wrench.svg",

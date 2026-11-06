@@ -147,7 +147,7 @@ impl StorageModel {
             }
             Some(Err(error)) => {
                 tracing::warn!(%error, "couldn't move deleted Tasks' files to the trash");
-                problems.push(format!("Couldn't move their files to the trash: {error}"));
+                problems.push(format!("Couldn't move their files to the trash. ({error})"));
             }
             None => {}
         }

@@ -7,13 +7,14 @@
 use std::rc::Rc;
 
 use concierge_core::AccountChoice;
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{App, Entity, IntoElement, Styled as _, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
+use gpui_component::{Disableable as _, Icon};
 
-use crate::model::placement::{Accounts, CHIP_TOOLTIP, offers_account};
+use crate::model::placement::{Accounts, CHIP_TOOLTIP, offers_account, short_name};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
 use crate::ui::access::{MENU_WIDTH, choice_with_icon};
@@ -21,12 +22,12 @@ use crate::ui::access::{MENU_WIDTH, choice_with_icon};
 /// What picking a place does.
 type Choose = Rc<dyn Fn(AccountChoice, &mut App)>;
 
-/// The icon for `choice`: a globe for an Account, which reaches a server,
-/// and a drive for This Machine only.
+/// The icon for `choice`: a person for an Account, a screen for This
+/// Machine only.
 pub(crate) fn account_icon(choice: AccountChoice) -> Icon {
     match choice {
-        AccountChoice::Account(_) => Icon::new(IconName::Globe),
-        AccountChoice::ThisMachineOnly => Icon::new(Lucide::HardDrive),
+        AccountChoice::Account(_) => Icon::new(Lucide::CircleUser),
+        AccountChoice::ThisMachineOnly => Icon::new(Lucide::Monitor),
     }
 }
 
@@ -45,28 +46,35 @@ pub(crate) fn account_picker(
         return None;
     }
     let current = info.account;
+    let tooltip = format!(
+        "{}\n{}\n{CHIP_TOOLTIP}",
+        accounts.name(current),
+        accounts.detail(current)
+    );
     let state = state.clone();
     let choose: Choose = Rc::new(move |account, cx| {
         state.update(cx, |state, cx| state.set_account(account, cx));
     });
     Some(
         Button::new("account")
-            .small()
+            .dense()
             .ghost()
             .icon(account_icon(current))
-            .label(accounts.name(current))
-            // A long address stops short of pushing Send off the row.
+            .label(short_name(&accounts.name(current)))
+            // A long address stops short of the model picker; the tooltip and
+            // the menu name it in full.
             .max_w(px(CHIP_MAX_WIDTH))
             .dropdown_caret(true)
             .loading(task.is_changing_account())
             .disabled(task.is_sending())
-            .tooltip(CHIP_TOOLTIP)
+            .tooltip(tooltip)
             .dropdown_menu(move |menu, _, _| account_menu(menu, current, &accounts, &choose)),
     )
 }
 
-/// How wide the chip grows before its label is cut short.
-pub(crate) const CHIP_MAX_WIDTH: f32 = 220.;
+/// How wide the chip grows before its label is cut short: room for an
+/// address's own part and its domain's first label, as the sidebar shows them.
+pub(crate) const CHIP_MAX_WIDTH: f32 = 260.;
 
 /// Every place, with `current` checked. Picking the checked one does
 /// nothing.

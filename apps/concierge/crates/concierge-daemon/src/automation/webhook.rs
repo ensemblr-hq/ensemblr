@@ -155,9 +155,10 @@ impl From<Answer> for Response {
             Answer::Refused => Self::new(401, "The secret is missing or wrong.\n"),
             Answer::Unknown => not_found(),
             Answer::Stopping => Self::new(503, "Concierge is stopping.\n"),
-            Answer::Failed => {
-                Self::new(500, "The Run couldn't start; the daemon's log says why.\n")
-            }
+            Answer::Failed => Self::new(
+                500,
+                "The Run couldn't start. Concierge's log has the reason.\n",
+            ),
         }
     }
 }
@@ -210,11 +211,9 @@ impl WebhookListener {
             Err(error) => {
                 tracing::warn!(%error, port, "the webhook server couldn't listen; webhooks won't fire");
                 Self::Failed(format!(
-                    "The webhook server couldn't listen on 127.0.0.1:{port}: {error}. Set \
-                     CONCIERGE_WEBHOOK_PORT to a free port and restart the daemon. Then \
-                     rotate the webhook secret of every Automation that has one: whatever \
-                     holds port {port} now can read the calls, and the secrets, that were \
-                     meant for Concierge."
+                    "Set CONCIERGE_WEBHOOK_PORT to a free port, restart Concierge, then make \
+                     new webhook secrets. Port {port} is taken ({error}), and whatever holds it \
+                     can read the calls and secrets meant for Concierge."
                 ))
             }
         }
@@ -595,6 +594,6 @@ mod tests {
         };
 
         assert!(problem.contains("CONCIERGE_WEBHOOK_PORT"), "{problem}");
-        assert!(problem.contains("rotate the webhook secret"), "{problem}");
+        assert!(problem.contains("new webhook secrets"), "{problem}");
     }
 }

@@ -38,7 +38,7 @@ impl Actor {
             .map_err(|error| {
                 Failure::new(
                     FailureKind::Internal,
-                    format!("Couldn't save to the history store: {}", describe(&error)),
+                    format!("Couldn't save this Task's history. ({})", describe(&error)),
                 )
             })?;
         self.deleted.store(true, Ordering::Release);

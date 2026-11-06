@@ -4,14 +4,19 @@
 
 use std::path::Path;
 
-use concierge_client::StorageItem;
+use concierge_client::{StorageItem, StorageItemKind};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::file_name;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use super::super::parts::{code, note};
 use super::confirm::{TrashQuestion, confirm_trash};
@@ -20,7 +25,7 @@ use crate::model::storage::{TrashButton, item_facts, kind_label, trash_button};
 use crate::state::storage::StorageModel;
 
 /// How far an item's row is indented under its Task, past the chevron.
-pub(super) const NESTED_INDENT: f32 = 30.;
+pub(super) const NESTED_INDENT: f32 = ensemblr_ui::space::PAGE;
 
 /// What an item's row needs besides the item.
 pub(super) struct ItemRow<'a> {
@@ -44,14 +49,28 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
     } else {
         IconName::File
     };
-    let facts = if row.labelled {
+    // A Scratch or a session file is named by an id: it leads with what it
+    // is, and its id is in its path. An Output names itself.
+    let named_by_id = matches!(
+        item.kind,
+        StorageItemKind::Scratch { .. }
+            | StorageItemKind::ClaudeCode
+            | StorageItemKind::Codex
+            | StorageItemKind::Pi
+    );
+    let title = if named_by_id {
+        kind_label(item).to_owned()
+    } else {
+        file_name(&item.path)
+    };
+    let facts = if row.labelled && !named_by_id {
         format!("{} · {}", kind_label(item), item_facts(item))
     } else {
         item_facts(item)
     };
     h_flex()
         .items_start()
-        .gap_2p5()
+        .gap_2()
         .pl(px(12. + row.indent))
         .pr_2()
         .py_2()
@@ -60,18 +79,29 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
                 .pt_0p5()
                 .child(Icon::new(icon).small().text_color(theme.muted_foreground)),
         )
+        // Its name and what it is first; the whole path, for inspecting and
+        // copying, quieter under them.
         .child(
-            div()
+            v_flex()
                 .flex_1()
                 .min_w_0()
                 .child(
-                    code(shown_path(&item.path, row.home), cx).text_color(if item.exists {
-                        theme.foreground
-                    } else {
-                        theme.muted_foreground
-                    }),
+                    div()
+                        .text_body()
+                        .truncate()
+                        .text_color(if item.exists {
+                            theme.foreground
+                        } else {
+                            theme.muted_foreground
+                        })
+                        .child(title),
                 )
-                .child(note(facts, cx).when(!item.exists, |line| line.text_color(theme.warning))),
+                .child(note(facts, cx).when(!item.exists, |line| line.text_color(theme.warning)))
+                .child(
+                    code(shown_path(&item.path, row.home), cx)
+                        .truncate()
+                        .text_color(theme.muted_foreground),
+                ),
         )
         .child(actions(item, row))
         .into_any_element()
@@ -81,11 +111,11 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
 fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
     let id = |what: &str| SharedString::from(format!("{what}-{}", row.key));
     let (opened, revealed) = (item.path.clone(), item.path.clone());
-    h_flex().flex_none().gap_0p5().when(item.exists, |actions| {
+    h_flex().flex_none().gap_1().when(item.exists, |actions| {
         actions
             .child(
                 Button::new(id("open"))
-                    .xsmall()
+                    .dense()
                     .ghost()
                     .icon(IconName::ExternalLink)
                     .tooltip("Open")
@@ -93,7 +123,7 @@ fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
             )
             .child(
                 Button::new(id("reveal"))
-                    .xsmall()
+                    .dense()
                     .ghost()
                     .icon(IconName::FolderOpen)
                     .tooltip("Show in file manager")
@@ -113,7 +143,7 @@ fn trash_action(item: &StorageItem, row: &ItemRow<'_>, id: SharedString) -> Opti
     let model = row.model.clone();
     let asked = item.clone();
     let button = Button::new(id)
-        .xsmall()
+        .dense()
         .ghost()
         .icon(Lucide::Trash)
         .tooltip(tooltip)

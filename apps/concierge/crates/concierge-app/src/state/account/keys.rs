@@ -174,14 +174,14 @@ impl AccountModel {
 
     /// Shows the key waiting for `account` as one that replaced another,
     /// as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn showing_replaced_key(&mut self, account: AccountId, cx: &mut Context<'_, Self>) {
         self.replaced = Some(account);
         cx.notify();
     }
 
     /// Takes in keys read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn keys_loaded(&mut self, keys: Vec<AccountKeyStatus>, cx: &mut Context<'_, Self>) {
         self.take_keys(keys);
         cx.notify();

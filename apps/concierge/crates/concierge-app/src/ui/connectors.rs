@@ -8,6 +8,7 @@ mod popover;
 mod project;
 
 use concierge_core::{ConnectorKind, ConnectorSetting};
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -16,20 +17,21 @@ use gpui::{
     px,
 };
 use gpui_component::button::{Button, ButtonGroup};
-use gpui_component::scroll::Scrollbar;
+use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
+    v_flex,
 };
 
 pub(crate) use self::list::{ConnectorList, Place};
 pub(crate) use self::popover::connectors_popover;
 pub(crate) use self::project::open_project_connectors;
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::project::show_project_connectors;
 use crate::model::connectors::{SETTINGS, UNSUPPORTED, setting_hint};
 use crate::model::diagnostics::status::Tone;
 use crate::state::connectors::ConnectorsModel;
-use crate::ui::parts::{brand, brand_text, muted};
+use crate::ui::parts::muted;
 use crate::ui::settings::parts::{Waiting, alert, waiting};
 
 /// How wide a status dot is.
@@ -65,7 +67,9 @@ pub(super) fn scrolling_list(
                 .track_scroll(&scroll)
                 .child(list),
         )
-        .child(Scrollbar::vertical(&scroll))
+        // Shown while there is more, so a list cut by the panel's edge says
+        // it goes on.
+        .child(Scrollbar::vertical(&scroll).mode(ScrollbarMode::Always))
 }
 
 /// What a list says while it has nothing to show yet.
@@ -79,7 +83,7 @@ const WAITING: Waiting = Waiting {
 /// `crate::ui::assets` serves, or the icon draws nothing.
 pub(crate) fn kind_icon(kind: ConnectorKind) -> Icon {
     match kind {
-        ConnectorKind::OnlineService => Icon::new(IconName::Globe),
+        ConnectorKind::OnlineService => Icon::new(Lucide::Cloud),
         ConnectorKind::AppOnThisComputer => Icon::new(Lucide::AppWindow),
         ConnectorKind::ProgramOnThisComputer => Icon::new(IconName::SquareTerminal),
     }
@@ -107,8 +111,8 @@ pub(crate) fn status_dot(tone: Tone, cx: &App) -> Div {
 /// One choice of a segmented switch: its label and its tooltip.
 pub(crate) type Choice = (String, &'static str);
 
-/// A segmented switch of `options`, `chosen` tinted with the app's orange
-/// as the Automation editor's Trigger kinds are. `on_pick` gets the index
+/// A segmented switch of `options`, `chosen` checked and raised as the
+/// Automation editor's Trigger kinds are. `on_pick` gets the index
 /// of the option the user clicked.
 pub(crate) fn switch(
     id: SharedString,
@@ -118,10 +122,9 @@ pub(crate) fn switch(
     on_pick: impl Fn(usize, &mut App) + 'static,
     cx: &App,
 ) -> ButtonGroup {
-    let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
+    let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
     ButtonGroup::new(id.clone())
         .outline()
-        .xsmall()
         .disabled(disabled)
         .children(
             options
@@ -133,7 +136,11 @@ pub(crate) fn switch(
                         .label(label)
                         .tooltip(hint)
                         .selected(picked)
-                        .when(picked, |button| button.bg(tint).text_color(ink))
+                        // A check as well as the tint, so the choice
+                        // doesn't rest on colour alone.
+                        .when(picked, |button| {
+                            button.icon(IconName::Check).bg(tint).text_color(ink)
+                        })
                 }),
         )
         .on_click(move |picked: &Vec<usize>, _, cx| {
@@ -157,13 +164,20 @@ pub(crate) fn setting_index(setting: ConnectorSetting) -> Option<usize> {
 }
 
 /// The line a Program on this computer, or the Ensemblr Connector, that
-/// isn't Off carries: `text` after a warning sign.
+/// isn't Off carries: `text` after a warning sign, on a faint warning
+/// tint, so what it can reach stands apart from the muted lines around it.
 pub(crate) fn warning_line(text: &'static str, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
-        .gap_1p5()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
+        .gap_2()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .bg(cx.theme().warning.opacity(0.08))
+        .text_small()
+        // What a Connector can do to the user's files reads in the body's
+        // ink, above the muted technical lines around it.
+        .text_color(cx.theme().foreground)
         .child(
             div().pt_px().child(
                 Icon::new(IconName::TriangleAlert)
@@ -179,7 +193,27 @@ pub(crate) fn warning_line(text: &'static str, cx: &App) -> AnyElement {
 /// daemon doesn't know them yet, calmly, or what [`waiting`] says.
 pub(crate) fn not_shown(model: &gpui::Entity<ConnectorsModel>, cx: &App) -> AnyElement {
     if model.read(cx).is_unsupported() {
-        return alert(IconName::Info, cx.theme().muted_foreground, UNSUPPORTED, cx);
+        // The way to fix it next to what is wrong, as Diagnostics offers it.
+        let app = model.read(cx).app().clone();
+        return v_flex()
+            .items_start()
+            .gap_2()
+            .child(alert(
+                IconName::Info,
+                cx.theme().muted_foreground,
+                UNSUPPORTED,
+                cx,
+            ))
+            .child(
+                Button::new("connectors-restart-service")
+                    .outline()
+                    .label("Restart service")
+                    .tooltip("Restarts Concierge's background service, after any running Task")
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, |app, cx| app.restart_daemon(false, cx));
+                    }),
+            )
+            .into_any_element();
     }
     waiting(model, &WAITING, cx)
 }
@@ -188,7 +222,7 @@ pub(crate) fn not_shown(model: &gpui::Entity<ConnectorsModel>, cx: &App) -> AnyE
 pub(crate) fn empty(text: &'static str, cx: &App) -> AnyElement {
     div()
         .px_3()
-        .py_2p5()
+        .py_3()
         .child(muted(text, cx))
         .into_any_element()
 }

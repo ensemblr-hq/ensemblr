@@ -77,7 +77,11 @@ impl AppState {
                         this.share_to_task(id, share, cx);
                     }
                     Some(Err(error)) => {
-                        Self::return_share(share, format!("Couldn't start a Task: {error}"), cx);
+                        Self::return_share(
+                            share,
+                            format!("Couldn't start a Task. Try again. ({error})"),
+                            cx,
+                        );
                     }
                     // The runtime is shutting down with the app.
                     None => {}

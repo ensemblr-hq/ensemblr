@@ -23,11 +23,10 @@ use concierge_protocol::{Failure, FailureKind};
 const MAX_DEPTH: usize = 1024;
 
 /// What a Task's process is told.
-const TASK_PROCESS: &str = "A Task's own process can't answer Computer use's prompt or show its \
-    overlay; only the Concierge app can.";
+const TASK_PROCESS: &str = "Only the Concierge app can answer Computer use.";
 /// What a process the daemon can't trace is told.
-const UNTRACEABLE: &str = "Concierge couldn't tell which process this connection comes from, so \
-    it doesn't take Computer use answers from it.";
+const UNTRACEABLE: &str =
+    "Only the Concierge app can answer Computer use. Concierge couldn't tell where this came from.";
 
 /// What matters here about a process, as `/proc/<pid>/stat` says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

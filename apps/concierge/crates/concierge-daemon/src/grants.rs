@@ -63,7 +63,7 @@ async fn browser_control(cli: Option<&Cli>) -> GrantAvailability {
         },
         Err(error) => GrantAvailability::Unavailable {
             reason: format!(
-                "Couldn't ask Claude Code whether it supports Browser control: {error}"
+                "Couldn't ask Claude Code whether it supports Browser control. ({error})"
             ),
         },
     }

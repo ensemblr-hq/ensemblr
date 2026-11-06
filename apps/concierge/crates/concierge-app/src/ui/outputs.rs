@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use concierge_core::Harness;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -24,12 +25,24 @@ use crate::model::harness::work_files_tooltip;
 use crate::model::outputs::{OutputList, PanelRow, work_files_heading};
 use crate::state::app::AppState;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
+use crate::ui::keyboard::Reach as _;
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::parts::{OUTPUTS_GLYPH, file_icon, file_name, heading, no_text_selection};
 use crate::ui::task_view::{HEADER_HEIGHT, TaskView};
 
 /// The Outputs panel's width.
-const OUTPUTS_WIDTH: f32 = 232.;
+pub(crate) const OUTPUTS_WIDTH: f32 = 232.;
+
+/// The least width the Task's history keeps beside the Outputs panel.
+const HISTORY_ROOM: f32 = 560.;
+
+/// Whether the Outputs panel fits beside the Task's history in a window
+/// `window_width` wide whose sidebar takes `sidebar_width` of it. When it
+/// doesn't, the panel folds away and its button opens it over the room the
+/// history would lose.
+pub(crate) fn outputs_fit(window_width: f32, sidebar_width: f32) -> bool {
+    window_width - sidebar_width >= OUTPUTS_WIDTH + HISTORY_ROOM
+}
 
 /// How opaque a Work file's row is: they matter less than Outputs.
 const WORK_FILE_OPACITY: f32 = 0.75;
@@ -42,9 +55,9 @@ pub(crate) struct Outputs {
     pub(crate) hidden: bool,
 }
 
-/// The button that shows or hides the Outputs panel. While the panel is
-/// hidden it also says how many Outputs there are, so they aren't lost
-/// from sight; a Task with only Work files shows no number.
+/// The header's icon that shows or hides the Outputs panel. While the
+/// panel is hidden it also says how many Outputs there are, so they aren't
+/// lost from sight; a Task with only Work files shows no number.
 pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> impl IntoElement {
     let tooltip = if outputs.hidden {
         "Show Outputs"
@@ -52,11 +65,12 @@ pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> im
         "Hide Outputs"
     };
     Button::new("toggle-outputs")
-        .small()
         .ghost()
         .icon(OUTPUTS_GLYPH)
+        // Its word beside its count: the one header icon named outright,
+        // since a panel glyph and a number alone don't say what they hold.
         .when(outputs.hidden && outputs.count > 0, |button| {
-            button.label(outputs.count.to_string())
+            button.label(format!("Outputs {}", outputs.count))
         })
         .tooltip_with_action(tooltip, &ToggleOutputs, None)
         .on_click(move |_, _, cx| {
@@ -78,6 +92,7 @@ pub(crate) fn outputs_panel(
 ) -> impl IntoElement {
     let file = rows.iter().position(|row| *row != PanelRow::WorkFiles);
     no_text_selection(v_flex().id("outputs"))
+        .debug_selector(|| "outputs".to_owned())
         .w(px(OUTPUTS_WIDTH))
         .h_full()
         .flex_none()
@@ -95,6 +110,7 @@ pub(crate) fn outputs_panel(
                 .child(
                     Tag::secondary()
                         .xsmall()
+                        .text_small()
                         .rounded_full()
                         .child(count.to_string()),
                 ),
@@ -115,7 +131,7 @@ pub(crate) fn outputs_panel(
                     .with_width_from_item(file)
                     .track_scroll(scroll)
                     .size_full()
-                    .p_1p5(),
+                    .p_2(),
                 )
                 .vertical_scrollbar(scroll),
         )
@@ -181,13 +197,14 @@ fn work_files_toggle(
         .child(
             h_flex()
                 .id("work-files-toggle")
+                .reachable()
                 .debug_selector(|| "work-files-toggle".to_owned())
                 .gap_1()
                 .px_2()
                 .py_1()
                 .rounded_md()
                 .cursor_pointer()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .hover(|style| style.bg(cx.theme().muted))
                 .tooltip(move |window, cx| {
@@ -217,6 +234,7 @@ fn file_row(
     let full_path = SharedString::from(full_path);
     let row = h_flex()
         .id(id)
+        .reachable()
         .gap_2()
         .px_2()
         .py_1()
@@ -234,10 +252,10 @@ fn file_row(
         .child(
             v_flex()
                 .min_w_0()
-                .child(div().text_sm().truncate().child(file_name(path)))
+                .child(div().text_body().truncate().child(file_name(path)))
                 .child(
                     div()
-                        .text_xs()
+                        .text_small()
                         .truncate()
                         .text_color(cx.theme().muted_foreground)
                         .child(folder),
@@ -253,8 +271,7 @@ fn file_row(
 }
 
 /// What a file of the panel says about where it is: its whole path for the
-/// tooltip, and the line under its name, which is its folder, or "On" the
-/// Machine that has it when it isn't here.
+/// tooltip, and the line under its name, which is its folder's name, or "On" the Machine that has it when it isn't here.
 pub(crate) fn file_location(path: &Path, machine: Option<&str>) -> (String, String) {
     match machine {
         Some(machine) => (
@@ -263,10 +280,23 @@ pub(crate) fn file_location(path: &Path, machine: Option<&str>) -> (String, Stri
         ),
         None => (
             path.display().to_string(),
-            path.parent()
-                .map(|parent| parent.display().to_string())
-                .unwrap_or_default(),
+            path.parent().map(folder_end).unwrap_or_default(),
         ),
+    }
+}
+
+/// The folder `folder` names, after "…/" when it sits inside others: the
+/// end of a path tells files apart, where its start is the same for each,
+/// and one name fits the rail where two get cut.
+fn folder_end(folder: &Path) -> String {
+    let mut names = folder.components().filter_map(|part| match part {
+        std::path::Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+        _ => None,
+    });
+    let last = names.next_back();
+    match (last, names.next()) {
+        (Some(last), Some(_)) => format!("…/{last}"),
+        _ => folder.display().to_string(),
     }
 }
 

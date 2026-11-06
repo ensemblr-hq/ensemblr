@@ -6,9 +6,39 @@ use std::path::Path;
 
 use gpui::{
     App, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
-    SharedString, Styled as _, div, px,
+    SharedString, Styled, div, px,
 };
-use gpui_component::{ActiveTheme as _, GlobalState, Icon, IconName};
+use gpui_component::{ActiveTheme as _, GlobalState, Icon, IconName, Sizable as _};
+
+/// The ramp's roles, under the name views have imported it by. The ramp
+/// itself is in [`crate::type_ramp`].
+pub use crate::type_ramp::TypeRamp as SmallText;
+
+/// The smallest a control either app draws, in px: the floor for a hit
+/// target. A regular control is gpui-component's medium size, 32 px.
+pub const DENSE_CONTROL: f32 = 28.;
+
+/// A control at [`DENSE_CONTROL`], for rows, headers and toolbars where the
+/// regular size is too tall. Its icon and label keep the small size; its box,
+/// and so its hit target, is 28 px tall and at least as wide.
+pub trait Dense: gpui_component::Sizable + Styled + Sized {
+    /// Sets the control to the dense size.
+    #[must_use]
+    fn dense(self) -> Self {
+        self.small().h(px(DENSE_CONTROL)).min_w(px(DENSE_CONTROL))
+    }
+}
+
+impl Dense for gpui_component::button::Button {}
+impl Dense for gpui_component::input::Input {}
+
+/// The fill and the ink of a segmented control's picked segment: a raised
+/// neutral, not the accent, which stays for primary actions, focus and an
+/// agent needing the user. Pair it with a check or the medium weight, so
+/// the choice doesn't rest on the fill alone.
+pub fn picked_segment(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
+    (cx.theme().secondary_active, cx.theme().foreground)
+}
 
 /// The frame of a card that asks the user for something, above the
 /// composer: a permission request or Claude's Questions. It is the
@@ -21,7 +51,9 @@ pub fn attention_card(cx: &App) -> gpui::Div {
         .rounded_xl()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().background)
+        // The raised surface: a step above the page in dark, where the
+        // shadow doesn't show.
+        .bg(cx.theme().popover)
         .shadow_sm()
 }
 
@@ -34,7 +66,7 @@ pub fn keycap(key: impl Into<SharedString>, cx: &App) -> impl IntoElement {
         .border_1()
         .border_color(cx.theme().border)
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().foreground)
         .child(key.into())
 }
@@ -42,11 +74,11 @@ pub fn keycap(key: impl Into<SharedString>, cx: &App) -> impl IntoElement {
 /// A Question left unanswered: plain italic text behind a warning sign.
 pub fn no_answer(cx: &App) -> gpui::AnyElement {
     gpui_component::h_flex()
-        .gap_1p5()
-        .text_sm()
+        .gap_2()
+        .text_body()
         .child(
             Icon::new(IconName::TriangleAlert)
-                .size(px(13.))
+                .small()
                 .text_color(cx.theme().warning),
         )
         .child(
@@ -61,7 +93,7 @@ pub fn no_answer(cx: &App) -> gpui::AnyElement {
 /// A small label over a group of rows.
 pub fn heading(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
-        .text_xs()
+        .text_small()
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
@@ -70,7 +102,7 @@ pub fn heading(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
 /// Secondary text.
 pub fn muted(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
@@ -124,6 +156,56 @@ mod tests {
     use gpui_component::v_flex;
 
     use super::no_text_selection;
+
+    /// Two dense buttons, one with a label and one with only an icon, each
+    /// in a box the size it takes.
+    struct DenseButtons;
+
+    impl Render for DenseButtons {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            use gpui_component::IconName;
+            use gpui_component::button::Button;
+
+            use gpui::InteractiveElement as _;
+
+            use super::Dense as _;
+            gpui_component::h_flex()
+                .items_start()
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "labelled".to_owned())
+                        .child(Button::new("labelled").label("Open").dense()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "icon".to_owned())
+                        .child(Button::new("icon").icon(IconName::Close).dense()),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn a_dense_control_is_never_under_the_floor(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| DenseButtons);
+            Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        for name in ["labelled", "icon"] {
+            let bounds = cx.debug_bounds(name).unwrap();
+            assert!(
+                bounds.size.height >= px(super::DENSE_CONTROL),
+                "{name}: {bounds:?}"
+            );
+            assert!(
+                bounds.size.width >= px(super::DENSE_CONTROL),
+                "{name}: {bounds:?}"
+            );
+        }
+    }
 
     /// A strip of chrome over a line of selectable text, as the Task's
     /// header sits over its history.

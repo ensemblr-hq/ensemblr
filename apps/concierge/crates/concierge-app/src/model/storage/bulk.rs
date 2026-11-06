@@ -180,9 +180,9 @@ pub(crate) fn deleted_line(count: usize) -> Option<String> {
 /// `error`.
 pub(crate) fn failed_line(failed: usize, asked: usize, error: &str) -> String {
     if asked == 1 {
-        format!("Couldn't delete the Task: {error}")
+        format!("Couldn't delete the Task. ({error})")
     } else {
-        format!("Couldn't delete {failed} of {asked} Tasks: {error}")
+        format!("Couldn't delete {failed} of {asked} Tasks. ({error})")
     }
 }
 

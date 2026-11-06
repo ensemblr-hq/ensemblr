@@ -2,14 +2,15 @@
 //! editor, highlighted as Markdown, with Save and Cancel under it and the
 //! daemon's words when it refuses the text.
 
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, Entity, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
-use gpui_component::spinner::Spinner;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use crate::model::skills::editor_title;
 use crate::state::skills::{Editing, Phase, SkillsModel};
@@ -53,7 +54,7 @@ fn account_row(
             .items_center()
             .gap_x_2()
             .gap_y_1()
-            .text_sm()
+            .text_body()
             .child("Account")
             .child(picker(
                 "skill-account",
@@ -86,7 +87,10 @@ pub(super) fn editor_card(
         h_flex()
             .h(px(EDITOR_HEIGHT))
             .justify_center()
-            .child(Spinner::new().small())
+            .child(ensemblr_ui::status_mark::spinner(
+                14.,
+                cx.theme().muted_foreground,
+            ))
             .into_any_element()
     } else {
         div()
@@ -114,10 +118,10 @@ pub(super) fn editor_card(
         .bg(theme.muted.opacity(0.3))
         .child(
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(editor_title(editing.previous.as_deref())),
                 )
@@ -136,7 +140,7 @@ pub(super) fn editor_card(
                 .gap_2()
                 .child(
                     Button::new("save-skill")
-                        .small()
+                        .dense()
                         .primary()
                         .label("Save")
                         .loading(saving)
@@ -148,7 +152,7 @@ pub(super) fn editor_card(
                 )
                 .child(
                     Button::new("cancel-skill")
-                        .small()
+                        .dense()
                         .outline()
                         .label("Cancel")
                         .disabled(saving)

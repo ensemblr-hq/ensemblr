@@ -7,36 +7,33 @@
 //! the Main window's composer.
 
 use concierge_core::Harness;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FontWeight,
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
     canvas, div, px, size,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Paste, Position, Textarea, TextareaState};
-use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::spinner::Spinner;
-use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::model::composer::position_of;
+use crate::model::composer::{grow_rows, position_of};
 use crate::model::harness::{ask_anything, next_harness};
 use crate::model::placement::next_account;
-use crate::model::quick::Phase;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::composer::account_menu::{CHIP_MAX_WIDTH, account_icon};
 use crate::ui::harness_mark::harness_mark;
-use crate::ui::markdown;
+use crate::ui::keyboard::TabStops as _;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
-use crate::ui::parts::{brand, brand_mark, muted};
+use crate::ui::parts::{brand, brand_mark};
 use crate::ui::paste::PasteCatcher;
 use crate::ui::question::{Placement, QuestionCard};
-use crate::ui::task_view::CHAT_TEXT_SIZE;
 use crate::ui::window_frame;
 
 /// How far the mark sits below the top of the field, so it centres on the
@@ -58,16 +55,20 @@ pub(crate) const WIDTH: f32 = 680.;
 /// Its height before anything is asked: just the box.
 pub(crate) const COMPACT_HEIGHT: f32 = 76.;
 
-/// Its height once it shows an answer.
+/// The most it grows to once it shows an answer: a shorter one fits it,
+/// and a longer one scrolls.
 pub(crate) const EXPANDED_HEIGHT: f32 = 420.;
 
 /// The most it grows to while Claude's Questions wait under the answer.
 pub(crate) const ASKING_HEIGHT: f32 = 640.;
 
-/// What it needs around what it measures while Claude's Questions wait:
-/// its border and padding, top and bottom, and the line between the box and
-/// the answer with the space on either side of it.
+/// What it needs around what it measures once it shows an answer: its
+/// border and padding, top and bottom, and the line between the box and the
+/// answer with the space on either side of it.
 const AROUND_MEASURED: f32 = 2. * 1. + 2. * 12. + 8. + 1. + 8.;
+
+/// The space above the keyboard hint under an answer.
+const HINT_GAP: f32 = 8.;
 
 /// How much it grows before anything is asked, to say why a question didn't
 /// go out, or why an Attachment was turned away.
@@ -76,6 +77,20 @@ pub(crate) const ERROR_HEIGHT: f32 = 24.;
 /// How much it grows for the row of Attachments: a chip and the gap above
 /// it.
 pub(crate) const ATTACHMENTS_HEIGHT: f32 = 32.;
+
+/// Its border and padding, top and bottom, around the box and what sits
+/// under it.
+const AROUND_ABOVE: f32 = 2. * 1. + 2. * 12.;
+
+/// How much of the display the box may take: less than the Main window's
+/// composer, so the answer still fits under it on screen.
+const BOX_SHARE: f32 = 0.25;
+
+/// The display's height when it isn't known.
+const DISPLAY_FALLBACK: f32 = 900.;
+
+/// The lines the box starts with, before it measures the display.
+const START_ROWS: usize = 8;
 
 /// How far down the screen it sits, as a share of the display's height.
 const TOP_FRACTION: f32 = 0.18;
@@ -108,14 +123,17 @@ pub(crate) struct QuickPanel {
     height: Pixels,
     /// Keeps the panel as tall as the card.
     watching_card: Option<Subscription>,
-    /// How tall the box with what sits under it, and the answer with the
-    /// card, were when last drawn: the panel grows to fit them exactly
-    /// while Claude's Questions wait.
+    /// How tall the box with what sits under it, the answer with the card,
+    /// and the hint under it were when last drawn: the panel fits them.
     measured: Measured,
     /// Whether it points to the Setup screen, as last drawn.
     needs_setup: bool,
     /// The Harness the placeholder names.
     harness: Harness,
+    /// The most lines the box grows to, from the display's height.
+    max_rows: usize,
+    /// Whether the answer was copied since it was last asked for.
+    copied: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -162,6 +180,7 @@ impl QuickPanel {
             TextareaState::new(window, cx)
                 .placeholder(ask_anything(harness))
                 .submit_on_enter(false)
+                .auto_grow(1, START_ROWS)
         });
         let mut subscriptions = vec![
             setup_changed,
@@ -211,18 +230,27 @@ impl QuickPanel {
             measured: Measured::default(),
             needs_setup,
             harness,
+            max_rows: START_ROWS,
+            copied: false,
             _subscriptions: subscriptions,
         }
     }
 
+    /// Puts `text` in the box, for the snapshots.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn type_text(&self, text: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.composer
+            .update(cx, |composer, cx| composer.set_value(text, window, cx));
+    }
+
     /// The panel's view model.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn state(&self) -> &Entity<QuickPanelState> {
         &self.state
     }
 
     /// The height the window was last given.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn fitted_height(&self) -> Pixels {
         self.height
     }
@@ -258,7 +286,7 @@ impl QuickPanel {
         Some(
             div().pt(px(PICKER_TOP)).child(
                 Button::new("quick-harness")
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(harness_mark(current))
                     .label(current.to_string())
@@ -286,10 +314,10 @@ impl QuickPanel {
         Some(
             div().pt(px(PICKER_TOP)).child(
                 Button::new("quick-account")
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(account_icon(current))
-                    .label(accounts.name(current))
+                    .label(crate::model::placement::short_name(&accounts.name(current)))
                     .max_w(px(CHIP_MAX_WIDTH))
                     .tooltip(format!(
                         "Where this Chat syncs. Click for {}.",
@@ -340,11 +368,29 @@ impl QuickPanel {
 
     /// Gives the window the height of what the panel shows, when it changed.
     fn resize(&mut self, window: &mut Window, cx: &App) {
-        let natural = self.asking(cx).map(|_| self.measured.natural_height());
-        let height = height(self.state.read(cx), natural, cx);
+        let asking = self.asking(cx).is_some();
+        let fit = Fit {
+            natural: self.measured.natural_height(!asking),
+            asking,
+        };
+        let height = height(self.state.read(cx), fit, self.measured.above, cx);
         if height != self.height {
             self.height = height;
             overlay::resize(window, size(px(WIDTH), height), cx);
+        }
+    }
+
+    /// Lets the box grow to [`BOX_SHARE`] of the display it floats
+    /// on, then scroll inside; it shrinks back with its text.
+    fn fit_rows(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let display = window.display(cx).map_or(DISPLAY_FALLBACK, |display| {
+            f32::from(display.bounds().size.height)
+        });
+        let rows = grow_rows(display * BOX_SHARE, f32::from(window.line_height()));
+        if rows != self.max_rows {
+            self.max_rows = rows;
+            self.composer
+                .update(cx, |composer, cx| composer.set_auto_grow(1, rows, cx));
         }
     }
 
@@ -353,6 +399,7 @@ impl QuickPanel {
         let slot = match part {
             Part::Above => &mut self.measured.above,
             Part::Answer => &mut self.measured.answer,
+            Part::Hint => &mut self.measured.hint,
         };
         if *slot != height {
             *slot = height;
@@ -386,6 +433,7 @@ impl QuickPanel {
     }
 
     fn submit(&mut self, cx: &mut Context<'_, Self>) {
+        self.copied = false;
         let text = self.composer.read(cx).value().to_string();
         self.state.update(cx, |state, cx| state.submit(&text, cx));
     }
@@ -407,88 +455,6 @@ impl QuickPanel {
         {
             cx.emit(PopOut);
         }
-    }
-
-    fn answer(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let state = self.state.read(cx);
-        let answer = state.answer();
-        let thinking = state.phase() == Phase::Asking && state.error(cx).is_none();
-        // The chat is made on the daemon's default Harness, so it names its
-        // agent once it exists.
-        let agent = state
-            .chat()
-            .map_or("Claude", |chat| chat.read(cx).harness().agent());
-        let content = v_flex()
-            .relative()
-            .gap_2()
-            .child(Self::measure(Part::Answer, cx))
-            .children(state.question().map(|question| {
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(question.to_owned())
-            }))
-            .when(!answer.text.is_empty(), |column| {
-                column.child(
-                    div()
-                        .text_size(px(CHAT_TEXT_SIZE))
-                        .child(
-                            TextView::markdown("quick-answer-text", answer.text.clone())
-                                .plugin(markdown::Claude),
-                        ),
-                )
-            })
-            .when(thinking || answer.streaming, |column| {
-                column.child(
-                    h_flex()
-                        .gap_2()
-                        .child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
-                        .when(answer.text.is_empty(), |row| {
-                            row.child(muted(format!("{agent} is thinking…"), cx))
-                        }),
-                )
-            })
-            .when(answer.tools > 0, |column| {
-                let tools = match answer.tools {
-                    1 => "Used 1 tool.".to_owned(),
-                    count => format!("Used {count} tools."),
-                };
-                column.child(muted(tools, cx))
-            })
-            .children(answer.notice.clone().map(|notice| muted(notice, cx)))
-            .when(answer.needs_permission, |column| {
-                column.child(
-                    h_flex()
-                        .gap_2()
-                        .p_2()
-                        .rounded_lg()
-                        .bg(cx.theme().warning.opacity(0.12))
-                        .child(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
-                        .child(div().flex_1().text_sm().child(format!(
-                            "{agent} needs permission to go on. Answer it in the Main window."
-                        )))
-                        .child(pop_out_button("quick-pop-out-permission", cx)),
-                )
-            })
-            .children(state.error(cx).map(|error| {
-                h_flex()
-                    .gap_2()
-                    .text_sm()
-                    .text_color(cx.theme().danger)
-                    .child(Icon::new(IconName::CircleAlert).small())
-                    .child(error.to_owned())
-            }))
-            // Claude's Questions come under the answer and scroll with it
-            // when the panel can't grow enough to show both.
-            .children(self.asking(cx));
-        v_flex()
-            .id("quick-answer")
-            .flex_1()
-            .min_h_0()
-            .px_1()
-            .overflow_y_scrollbar()
-            .child(content)
-            .into_any_element()
     }
 
     /// The Attachments for the next question, in one row under the box,
@@ -516,8 +482,11 @@ impl QuickPanel {
         Some(
             h_flex()
                 .id("quick-attachments")
-                .gap_1p5()
+                .gap_2()
                 .pl(px(MARK_SIZE + MARK_GAP))
+                // Room for a chip's focus ring inside the scroll box's clip.
+                .py_1()
+                .pr_0p5()
                 .overflow_x_scroll()
                 .children(chips)
                 .into_any_element(),
@@ -527,27 +496,39 @@ impl QuickPanel {
 
 /// A line in the danger colour under the box.
 fn problem_line(problem: String, cx: &App) -> impl IntoElement {
-    div().text_xs().text_color(cx.theme().danger).child(problem)
+    div()
+        .text_small()
+        .text_color(cx.theme().danger)
+        .child(problem)
 }
 
-/// The line under the box that points to the Setup screen while Claude
-/// Code isn't set up, and opens it.
+/// The line under the box while Claude Code isn't set up: what is wrong,
+/// and the button that opens the Setup screen in Concierge.
 fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
-    let color = cx.theme().warning;
     h_flex()
         .id("quick-setup")
-        .gap_1p5()
-        .text_xs()
-        .text_color(color)
-        .cursor_pointer()
-        .hover(move |line| line.text_color(color.opacity(0.75)))
+        .gap_2()
+        .text_small()
+        .text_color(cx.theme().warning)
         .child(Icon::new(IconName::TriangleAlert).xsmall())
-        .child("Claude Code isn't set up yet. Open Concierge to finish.")
-        .on_click(cx.listener(|_, _, _, cx| cx.emit(PopOut)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child("Claude Code isn't set up yet."),
+        )
+        .child(
+            Button::new("quick-open-setup")
+                .dense()
+                .outline()
+                .label("Open Concierge")
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(PopOut))),
+        )
 }
 
 impl Render for QuickPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.fit_rows(window, cx);
         self.resize(window, cx);
         let state = self.state.read(cx);
         let has_chat = state.chat_id(cx).is_some();
@@ -577,10 +558,10 @@ impl Render for QuickPanel {
                     .min_w_0()
                     .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
                     .capture_action(cx.listener(Self::on_enter))
-                    .child(Textarea::new(&self.composer).appearance(false).h(px(44.))),
+                    .child(Textarea::new(&self.composer).appearance(false)),
             )
             .when(has_chat, |row| {
-                row.child(pop_out_button("quick-pop-out", cx))
+                row.child(pop_out_button("quick-pop-out", "Pop out", cx))
             })
             .children(harness_picker)
             .children(account_picker);
@@ -597,7 +578,11 @@ impl Render for QuickPanel {
                 cx,
             ))
             .text_color(cx.theme().foreground)
-            .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(brand()))
+            .tab_stops()
+            .drag_over::<ExternalPaths>({
+                let accent = brand(cx);
+                move |style, _, _, _| style.border_color(accent)
+            })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
                 this.state
@@ -614,6 +599,9 @@ impl Render for QuickPanel {
             .child(
                 v_flex()
                     .relative()
+                    // Its own height, never squeezed to the window's: the
+                    // panel measures it to know how tall to grow.
+                    .flex_none()
                     .gap_2()
                     .child(Self::measure(Part::Above, cx))
                     .child(above)
@@ -629,7 +617,13 @@ impl Render for QuickPanel {
                     .when(!asking, |panel| {
                         panel.child(
                             div()
-                                .text_xs()
+                                .relative()
+                                .flex_none()
+                                .child(Self::measure(Part::Hint, cx))
+                                // On the answer's edge, which sits in by
+                                // the room its scrollbar takes.
+                                .px_1()
+                                .text_small()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(send_key(cx).quick_panel_hint()),
                         )
@@ -638,12 +632,16 @@ impl Render for QuickPanel {
     }
 }
 
-fn pop_out_button(id: &'static str, cx: &Context<'_, QuickPanel>) -> impl IntoElement {
+fn pop_out_button(
+    id: &'static str,
+    label: &'static str,
+    cx: &Context<'_, QuickPanel>,
+) -> impl IntoElement {
     Button::new(id)
-        .small()
+        .dense()
         .outline()
         .icon(IconName::ExternalLink)
-        .label("Pop out")
+        .label(label)
         .on_click(cx.listener(|this, _, _, cx| this.pop_out(cx)))
 }
 
@@ -655,6 +653,8 @@ enum Part {
     /// The answer with Claude's Questions, as tall as it is, not as tall as
     /// the room it scrolls in.
     Answer,
+    /// The keyboard hint under the answer.
+    Hint,
 }
 
 /// What the panel measured of itself on its last frame.
@@ -662,27 +662,49 @@ enum Part {
 struct Measured {
     above: Pixels,
     answer: Pixels,
+    hint: Pixels,
 }
 
 impl Measured {
-    /// How tall the panel would be to show all of it.
-    fn natural_height(self) -> Pixels {
-        self.above + self.answer + px(AROUND_MEASURED)
+    /// How tall the panel would be to show all of it, the keyboard hint
+    /// under the answer when `hint`.
+    fn natural_height(self, hint: bool) -> Pixels {
+        let hint = if hint {
+            self.hint + px(HINT_GAP)
+        } else {
+            px(0.)
+        };
+        self.above + self.answer + hint + px(AROUND_MEASURED)
     }
 }
 
-/// The panel's height for what `state` shows: an answer with the card of
-/// Claude's Questions, as tall as `natural` up to [`ASKING_HEIGHT`], an
-/// answer, or the box with the Attachments, why one was turned away and why
-/// a question didn't go out, each where there is one.
-fn height(state: &QuickPanelState, natural: Option<Pixels>, cx: &App) -> Pixels {
-    let asking = natural.filter(|_| state.phase().is_expanded() && state.answer().asks);
-    if let Some(natural) = asking {
-        return natural.clamp(px(COMPACT_HEIGHT), px(ASKING_HEIGHT));
-    }
+/// What the panel would need to show all of an answer.
+#[derive(Debug, Clone, Copy)]
+struct Fit {
+    /// Its height with everything in it, as last drawn.
+    natural: Pixels,
+    /// Whether the card of Claude's Questions shows under the answer.
+    asking: bool,
+}
+
+/// The panel's height for what `state` shows: an answer, as tall as it is
+/// up to [`EXPANDED_HEIGHT`], or with the card of Claude's Questions up to
+/// [`ASKING_HEIGHT`], scrolling past that; or the box with the Attachments,
+/// why one was turned away and why a question didn't go out, each where
+/// there is one.
+///
+/// A box taller than its one line, `above` as last drawn, adds to each.
+fn height(state: &QuickPanelState, fit: Fit, above: Pixels, cx: &App) -> Pixels {
+    let grown = (above + px(AROUND_ABOVE) - px(COMPACT_HEIGHT)).max(px(0.));
     if state.phase().is_expanded() {
-        return px(EXPANDED_HEIGHT);
+        let most = if fit.asking && state.answer().asks {
+            ASKING_HEIGHT
+        } else {
+            EXPANDED_HEIGHT
+        };
+        return fit.natural.clamp(px(COMPACT_HEIGHT), px(most) + grown);
     }
+    let fitted = above + px(AROUND_ABOVE);
     let mut height = COMPACT_HEIGHT;
     if !state.attachments().is_empty() {
         height += ATTACHMENTS_HEIGHT;
@@ -696,8 +718,9 @@ fn height(state: &QuickPanelState, natural: Option<Pixels>, cx: &App) -> Pixels 
     if state.needs_setup(cx) {
         height += ERROR_HEIGHT;
     }
-    px(height)
+    px(height).max(fitted)
 }
 
+mod answer;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

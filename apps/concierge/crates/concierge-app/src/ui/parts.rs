@@ -6,12 +6,13 @@
 use std::path::Path;
 
 pub(crate) use ensemblr_ui::parts::{
-    attention_card, file_name, heading, keycap, muted, no_answer, no_text_selection, tool_icon,
+    attention_card, file_name, heading, keycap, muted, no_answer, no_text_selection,
 };
 use gpui::assets::IconName as Lucide;
 use gpui::{
     App, Bounds, Hsla, IntoElement, PathBuilder, Pixels, Styled as _, canvas, hsla, point, px,
 };
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName};
 
 use crate::mark;
@@ -19,18 +20,14 @@ use crate::model::automations::TriggerKind;
 use crate::model::files::FileKind;
 
 /// Concierge's accent: the warm orange of the mark's amber disc.
-pub(crate) fn brand() -> Hsla {
-    hsla(28. / 360., 0.79, 0.57, 1.)
+pub(crate) fn brand(cx: &App) -> Hsla {
+    ensemblr_ui::theme::accent(cx)
 }
 
 /// The brand's orange for text: [`brand`] in dark mode, and a darker burnt
 /// orange in light mode, where the bright one is too faint to read.
 pub(crate) fn brand_text(cx: &App) -> Hsla {
-    if cx.theme().is_dark() {
-        brand()
-    } else {
-        gpui::rgb(0x009a_5218).into()
-    }
+    ensemblr_ui::theme::accent_text(cx)
 }
 
 /// The light where the mark's discs overlap.
@@ -47,7 +44,7 @@ pub(crate) fn brand_mark(size: Pixels) -> impl IntoElement {
             let neutral = cx.theme().foreground.opacity(0.7);
             for (outline, color) in [
                 (mark::FIRST_ALONE, neutral),
-                (mark::SECOND_ALONE, brand()),
+                (mark::SECOND_ALONE, brand(cx)),
                 (mark::LENS, brand_glow()),
             ] {
                 match mark_path(outline, bounds) {
@@ -84,6 +81,34 @@ fn mark_path(
     path.build()
 }
 
+/// How strong a card's accent edge is while it asks the user something: a
+/// permission request or Claude's Questions.
+pub(crate) const NEEDS_YOU_EDGE: f32 = 0.55;
+
+/// The time now, as the daemon counts it (`crate::state::now_ms`), for the
+/// schedule lines' "Next Run in…".
+pub(crate) fn utc_now() -> chrono::DateTime<chrono::Utc> {
+    let ms = i64::try_from(now_ms()).unwrap_or(i64::MAX);
+    chrono::DateTime::from_timestamp_millis(ms).unwrap_or_default()
+}
+
+/// How far gpui-component draws a focus ring outside its control: what a
+/// scroll box that clips needs inside its edge to keep the ring whole.
+pub(crate) const RING_ROOM: f32 = 3.;
+
+/// `button` as a ghost in muted ink, for a quiet line such as the Task's
+/// context under its composer: it reads as the line's text until the
+/// pointer is on it.
+pub(crate) fn quiet(button: Button, cx: &App) -> Button {
+    let theme = cx.theme();
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .foreground(theme.muted_foreground)
+            .hover(theme.muted.opacity(0.5))
+            .active(theme.muted),
+    )
+}
+
 /// The glyph of the button that shows or hides the Main window's sidebar.
 /// Its SVG must be one `crate::ui::assets` serves, or the icon draws nothing.
 pub(crate) const SIDEBAR_GLYPH: Lucide = Lucide::PanelLeft;
@@ -95,7 +120,12 @@ pub(crate) const OUTPUTS_GLYPH: Lucide = Lucide::PanelRight;
 /// The icon for the file at `path`: one glyph per kind of file, as Zed's
 /// file icons have, drawn from the Lucide set Zed's icons come from.
 pub(crate) fn file_icon(path: &Path) -> Icon {
-    Icon::new(file_glyph(FileKind::of(path)))
+    Icon::new(file_glyph_of(path))
+}
+
+/// The glyph of the file at `path`'s kind.
+pub(crate) fn file_glyph_of(path: &Path) -> Lucide {
+    file_glyph(FileKind::of(path))
 }
 
 /// The glyph for `kind`. Its SVG must be one `crate::ui::assets` serves, or
@@ -119,13 +149,13 @@ const fn file_glyph(kind: FileKind) -> Lucide {
 }
 
 /// The icon an Automation shows for what starts its Runs.
-pub(crate) const fn trigger_icon(kind: TriggerKind) -> IconName {
+pub(crate) fn trigger_icon(kind: TriggerKind) -> Icon {
     match kind {
-        TriggerKind::Schedule => IconName::Calendar,
-        TriggerKind::WatchedFolder => IconName::FolderOpen,
-        TriggerKind::LocalWebhook => IconName::Globe,
-        TriggerKind::LoginOrWake => IconName::Sun,
-        TriggerKind::TerminalCommand => IconName::SquareTerminal,
+        TriggerKind::Schedule => Icon::new(IconName::Calendar),
+        TriggerKind::WatchedFolder => Icon::new(Lucide::FolderSync),
+        TriggerKind::LocalWebhook => Icon::new(Lucide::Webhook),
+        TriggerKind::LoginOrWake => Icon::new(Lucide::Sunrise),
+        TriggerKind::TerminalCommand => Icon::new(IconName::SquareTerminal),
     }
 }
 

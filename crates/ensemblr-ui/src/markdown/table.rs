@@ -12,27 +12,37 @@
 //! place, a line per row and a tab between cells. "Copy table", in the
 //! box's corner, copies it whole as Markdown. `docs/gpui.md` has the
 //! details.
+//!
+//! In the Task's history a table needing more width than the reading column
+//! grows into the room beside it, about its middle, out to the edges the
+//! history marks with `edges` (`model::table::grown_width`), before it
+//! wraps; prose keeps the column.
 
 mod measure;
 mod parse;
 
+use std::collections::HashMap;
+
 use gpui::{
-    AnyElement, App, Div, Entity, HitboxBehavior, Hsla, MouseButton, MouseMoveEvent, Point,
-    prelude::FluentBuilder as _,
+    AnyElement, App, Div, Entity, Global, HitboxBehavior, MouseButton, MouseMoveEvent, Point,
+    WindowId, prelude::FluentBuilder as _,
 };
 use gpui::{
     Axis, ClipboardItem, InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, linear_color_stop,
+    linear_gradient, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::{ScrollableMask, Scrollbar, ScrollbarMode};
 use gpui_component::text::{MarkdownExtensions, MarkdownNode, TextView};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _};
+use gpui_component::{ActiveTheme as _, IconName};
 
 use self::measure::{Measured, measure};
 use crate::model::table::{
-    Align, Cell, ColumnNeeds, ColumnWidths, Table, WORD_FLOOR_MAX, column_widths,
+    Align, Cell, ColumnNeeds, ColumnWidths, Table, WORD_FLOOR_MAX, column_widths, grown_width,
+    room_beside,
 };
+use crate::parts::Dense as _;
 
 /// The name of the node a table is parsed into.
 const NAME: &str = "concierge-table";
@@ -40,9 +50,15 @@ const NAME: &str = "concierge-table";
 const CELL_PADDING_X: f32 = 8.;
 /// The line between two columns.
 const DIVIDER: f32 = 1.;
+/// The line around a table's box, `border_1`.
+const BORDER: f32 = 1.;
 /// The room under the rows of a table that scrolls, where its scrollbar
 /// goes.
 const SCROLLBAR_ROOM: f32 = 12.;
+
+/// How wide the fade is at a table's right edge while it has more columns
+/// to scroll to.
+const EDGE_FADE: f32 = 28.;
 /// The hover group of a table's box, which shows its "Copy table".
 const GROUP: &str = "concierge-table";
 
@@ -54,17 +70,33 @@ pub(super) enum Surface {
     /// The surface around it, as in a pane that is its own box: the
     /// Question preview's, which is the theme's muted.
     Pane,
+    /// A box of its own, as `Box`, that may grow past its column into the
+    /// room the history leaves beside it: the Task's history.
+    History,
 }
 
-impl Surface {
-    /// What the table's corner is filled with, behind its "Copy table", so
-    /// that it matches what the table is on.
-    fn corner(self, cx: &App) -> Hsla {
-        match self {
-            Self::Box => cx.theme().semantic_tokens().colors.surface,
-            Self::Pane => cx.theme().muted,
-        }
-    }
+/// The left and right edges of each window's Task history, in window
+/// pixels, as its last frame drew them: how far a `Surface::History` table
+/// may grow.
+// shortcut: a closed window's entry stays, a few bytes each; drop it on
+// close if windows ever come and go by the thousand.
+#[derive(Default)]
+struct HistoryEdges(HashMap<WindowId, (f32, f32)>);
+
+impl Global for HistoryEdges {}
+
+/// Marks its own bounds as the edges this window's history tables may grow
+/// out to. Laid over the history, every frame, before its rows.
+pub(super) fn edges() -> impl IntoElement {
+    canvas(
+        |bounds, window, cx| {
+            let id = window.window_handle().window_id();
+            let edges = (f32::from(bounds.left()), f32::from(bounds.right()));
+            cx.default_global::<HistoryEdges>().0.insert(id, edges);
+        },
+        |_, (), _, _| {},
+    )
+    .size_full()
 }
 
 /// The Markdown extensions that parse tables into `Table`s and draw them on
@@ -82,14 +114,20 @@ pub(super) fn extensions(surface: Surface) -> MarkdownExtensions {
 
 /// What a table keeps between frames.
 struct TableState {
-    /// The inside of its box, as wide as the last frame drew it.
+    /// Its column, as wide as the last frame drew it: the box's outside
+    /// before it grows.
     width: Option<f32>,
+    /// The room beside its column on either side it may grow into.
+    room: f32,
     measured: Option<Measured>,
     scroll: ScrollHandle,
     /// Whether its cells take part in selections; see `armed`.
     armed: bool,
     /// Whether "Copy table" just copied it, until the pointer leaves.
     copied: bool,
+    /// Whether the pointer is on "Copy table", which floats outside the
+    /// table, so it stays while the pointer moves onto it.
+    over_copy: bool,
 }
 
 impl TableState {
@@ -123,22 +161,34 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
     let key = node.source_range().map_or(0, |range| range.start);
     let state = window.use_keyed_state((NAME, key), cx, |_, _| TableState {
         width: None,
+        room: 0.,
         measured: None,
         scroll: ScrollHandle::default(),
         armed: false,
         copied: false,
+        over_copy: false,
     });
     let needs = needs(&state, table, window, cx);
-    // The first frame doesn't know the box's width yet: the columns take what
-    // their cells need and the box squeezes them to fit, until the next.
-    let width = state
-        .read(cx)
-        .width
-        .unwrap_or_else(|| needs.iter().map(|column| column.cell).sum());
-    let layout = column_widths(&needs, width, WORD_FLOOR_MAX);
-    let (scroll, copied) = {
+    let (column, room) = {
         let state = state.read(cx);
-        (state.scroll.clone(), state.copied)
+        (state.width, state.room)
+    };
+    // The first frame doesn't know the column's width yet: the columns take
+    // what their cells need and the box squeezes them to fit, until the next.
+    let inside = column.map(|column| (column - 2. * BORDER).max(0.));
+    let width = match inside {
+        Some(inside) if surface == Surface::History => grown_width(&needs, inside, room),
+        Some(inside) => inside,
+        None => needs.iter().map(|column| column.cell).sum(),
+    };
+    let grown = column
+        .zip(inside)
+        .map(|(column, inside)| column + (width - inside).max(0.))
+        .filter(|grown| column.is_some_and(|column| *grown > column + 0.5));
+    let layout = column_widths(&needs, width, WORD_FLOOR_MAX);
+    let (scroll, copied, over_copy) = {
+        let state = state.read(cx);
+        (state.scroll.clone(), state.copied, state.over_copy)
     };
     if !layout.scrolls && scroll.offset() != Point::default() {
         // A table that fits again shows its first column.
@@ -147,11 +197,19 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
     let rows = rows(table, &layout, state.read(cx).armed, cx);
     let frame = frame(&state, &layout, rows, &scroll, key, surface, cx);
     let leaving = state.clone();
-    div()
+    // "Copy table" floats above the box's top right while the pointer is
+    // over the table: over no cell, and taking no room between the table and
+    // the paragraph before it.
+    let boxed = div()
         .id(("table", key))
         .group(GROUP)
         .relative()
-        .w_full()
+        .flex_none()
+        .map(|boxed| match (grown, column) {
+            // Grown about the column's middle, by as much on either side.
+            (Some(grown), Some(column)) => boxed.w(px(grown)).ml(px((column - grown) / 2.)),
+            _ => boxed.w_full(),
+        })
         .on_hover(move |hovered, _, cx| {
             if !hovered {
                 leaving.update(cx, |state, cx| {
@@ -163,13 +221,60 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
             }
         })
         .child(frame)
-        .child(copy_table(&state, table, copied, key, surface, cx))
+        .child(copy_table(
+            &state,
+            table,
+            (copied, copied || over_copy),
+            key,
+        ));
+    // The column, which never grows, so its width is the box's before it
+    // does, and the room beside it.
+    div()
+        .relative()
+        .w_full()
+        .child(boxed)
+        .child(measure_column(&state, surface == Surface::History))
         .into_any_element()
 }
 
+/// What measures the table's column, and when it `grows`, the room beside it
+/// out to its window's history edges, for the next frame.
+fn measure_column(state: &Entity<TableState>, grows: bool) -> impl IntoElement {
+    let measuring = state.clone();
+    canvas(
+        move |bounds, window, cx| {
+            let width = f32::from(bounds.size.width);
+            let room = if grows {
+                let id = window.window_handle().window_id();
+                cx.try_global::<HistoryEdges>()
+                    .and_then(|edges| edges.0.get(&id).copied())
+                    .map_or(0., |edges| {
+                        room_beside(f32::from(bounds.left()), f32::from(bounds.right()), edges)
+                    })
+            } else {
+                0.
+            };
+            measuring.update(cx, |state, cx| {
+                let moved = state.width.is_none_or(|known| (known - width).abs() > 0.5)
+                    || (state.room - room).abs() > 0.5;
+                if moved {
+                    state.width = Some(width);
+                    state.room = room;
+                    cx.notify();
+                }
+            });
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 /// The table's box: its rows, scrolling sideways under a scrollbar when
-/// `layout` is wider than the box, and what measures the box's width for the
-/// next frame.
+/// `layout` is wider than the box, and what tells the table the pointer is
+/// on it.
 fn frame(
     state: &Entity<TableState>,
     layout: &ColumnWidths,
@@ -181,6 +286,15 @@ fn frame(
 ) -> Div {
     let theme = cx.theme();
     let tokens = theme.semantic_tokens();
+    // What the frame stands on, for the fade at its edge.
+    let ground = if surface == Surface::Pane {
+        theme.background
+    } else {
+        tokens.colors.surface
+    };
+    // More columns to the right: the scrollbar may sit below the part of a
+    // tall table in view, so the edge says so too.
+    let more = layout.scrolls && -scroll.offset().x < scroll.max_offset().x - px(1.);
     let track = div()
         .flex()
         .flex_col()
@@ -192,7 +306,7 @@ fn frame(
             }
         })
         .children(rows);
-    let measuring = state.clone();
+    let hovering = state.clone();
     div()
         .relative()
         .w_full()
@@ -200,7 +314,7 @@ fn frame(
         .border_1()
         .border_color(theme.border)
         .overflow_hidden()
-        .when(surface == Surface::Box, |frame| {
+        .when(surface != Surface::Pane, |frame| {
             frame.bg(tokens.colors.surface)
         })
         .child(
@@ -213,15 +327,8 @@ fn frame(
         )
         .child(
             canvas(
-                move |bounds, window, cx| {
-                    let width = f32::from(bounds.size.width);
-                    measuring.update(cx, |state, cx| {
-                        if state.width.is_none_or(|known| (known - width).abs() > 0.5) {
-                            state.width = Some(width);
-                            cx.notify();
-                        }
-                    });
-                    (window.insert_hitbox(bounds, HitboxBehavior::Normal), measuring)
+                move |bounds, window, _| {
+                    (window.insert_hitbox(bounds, HitboxBehavior::Normal), hovering)
                 },
                 |_, (hitbox, state), window, _| {
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
@@ -250,6 +357,21 @@ fn frame(
                 // history around the table can, and leaves it a plain wheel.
                 .child(ScrollableMask::new(Axis::Horizontal, scroll).id(("table-mask", key)))
                 .child(Scrollbar::horizontal(scroll).mode(ScrollbarMode::Always))
+        })
+        .when(more, |frame| {
+            frame.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .h_full()
+                    .w(px(EDGE_FADE))
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(ground.opacity(0.), 0.),
+                        linear_color_stop(ground, 1.),
+                    )),
+            )
         })
 }
 
@@ -331,32 +453,39 @@ fn rows(table: &Table, layout: &ColumnWidths, armed: bool, cx: &App) -> Vec<AnyE
         .collect()
 }
 
-/// "Copy table", in the corner of the table's box while the pointer is over
-/// it: copies the table as Markdown, built from its cells, so that a table in
-/// a quote or a list copies without them.
+/// "Copy table", floating just above the table's box at its right while the
+/// pointer is over the table: copies the table as Markdown, built from its
+/// cells, so that a table in a quote or a list copies without them.
 fn copy_table(
     state: &Entity<TableState>,
     table: &Table,
-    copied: bool,
+    (copied, shown): (bool, bool),
     key: usize,
-    surface: Surface,
-    cx: &App,
 ) -> impl IntoElement {
     let markdown = table.markdown.clone();
     let state = state.clone();
+    let hovered = state.clone();
     div()
+        .id(("copy-table-corner", key))
         .absolute()
-        .top(px(4.))
-        .right(px(4.))
-        .rounded(cx.theme().radius)
-        .bg(surface.corner(cx))
-        .when(!copied, |corner| {
+        .bottom(gpui::relative(1.))
+        .right_0()
+        .on_hover(move |over, _, cx| {
+            let over = *over;
+            hovered.update(cx, |state, cx| {
+                if state.over_copy != over {
+                    state.over_copy = over;
+                    cx.notify();
+                }
+            });
+        })
+        .when(!shown, |corner| {
             corner.invisible().group_hover(GROUP, gpui::Styled::visible)
         })
         .child(
             Button::new(("copy-table", key))
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(if copied {
                     IconName::Check
                 } else {

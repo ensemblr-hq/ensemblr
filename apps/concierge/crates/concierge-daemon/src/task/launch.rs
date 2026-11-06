@@ -59,7 +59,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         .layout
         .prepare_scratch(task.id())
         .await
-        .map_err(|error| format!("Couldn't make the Task's Scratch: {error}"))?;
+        .map_err(|error| format!("Couldn't make the Task's Scratch. ({error})"))?;
     let (project_directory, memory) = prepare_project_places(shared, project.as_ref()).await?;
     let skills = crate::skills::prepared(shared).await;
     let codex_state = shared.layout.codex_state(task.id());
@@ -149,7 +149,7 @@ async fn contained(
             .layout
             .prepare_codex_state(task.id())
             .await
-            .map_err(|error| format!("Couldn't make the directory for Codex's state: {error}"))?;
+            .map_err(|error| format!("Couldn't make the directory for Codex's state. ({error})"))?;
     }
     // A Scratch holds nothing of the user's configuration: what loads
     // there is what loads in the home directory.
@@ -200,12 +200,12 @@ async fn prepare_pi(shared: &Shared, task: &Task, sandboxed: bool) -> Result<(),
         .layout
         .prepare_pi_extension()
         .await
-        .map_err(|error| format!("Couldn't write Concierge's Pi extension: {error}"))?;
+        .map_err(|error| format!("Couldn't write Concierge's Pi extension. ({error})"))?;
     if sandboxed {
         let directory = ensemblr_pi::session_directory(&files::pi_home(shared), task.session());
         tokio::fs::create_dir_all(&directory)
             .await
-            .map_err(|error| format!("Couldn't make the directory for Pi's session: {error}"))?;
+            .map_err(|error| format!("Couldn't make the directory for Pi's session. ({error})"))?;
     }
     Ok(())
 }
@@ -263,7 +263,7 @@ async fn read_project(shared: &Shared, task: &Task) -> Result<Option<Project>, S
         .store
         .read(move |reader| reader.project(id))
         .await
-        .map_err(|error| format!("Couldn't read the Task's Project: {error}"))?
+        .map_err(|error| format!("Couldn't read the Task's Project. ({error})"))?
         .ok_or_else(|| {
             format!("This Task belongs to Project {id}, which this Machine doesn't know.")
         })?;
@@ -279,7 +279,7 @@ async fn read_folders(shared: &Shared, task: &Task) -> Result<FolderMap, String>
         .store
         .read(move |reader| FolderMap::of_task(reader, machine, &task))
         .await
-        .map_err(|error| format!("Couldn't read where the Task's Folders are: {error}"))
+        .map_err(|error| format!("Couldn't read where the Task's Folders are. ({error})"))
 }
 
 /// Fails when a Folder `settings` attach isn't there. The error is a
@@ -554,7 +554,7 @@ async fn other_projects(shared: &Shared, task: &Task) -> Result<Vec<PathBuf>, St
         .store
         .read(Reader::every_project)
         .await
-        .map_err(|error| format!("Couldn't read the Projects: {error}"))?;
+        .map_err(|error| format!("Couldn't read the Projects. ({error})"))?;
     Ok(projects
         .iter()
         .filter(|project| Some(project.id()) != own)
@@ -602,7 +602,8 @@ pub(crate) async fn reachable_places(
 /// sandbox shows only the Project directory's existing entries writable
 /// (ADR 0018), and Claude may need to write the Instructions.
 async fn prepare_project(shared: &Shared, project: &Project) -> Result<PathBuf, String> {
-    let failed = |error: std::io::Error| format!("Couldn't make the Project's directory: {error}");
+    let failed =
+        |error: std::io::Error| format!("Couldn't make the Project's directory. ({error})");
     let directory = shared
         .layout
         .prepare_project(project)

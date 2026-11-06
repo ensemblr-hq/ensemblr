@@ -3,6 +3,7 @@
 //! archived ones too. A click opens the Task.
 
 use concierge_client::TaskInfo;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -18,7 +19,7 @@ use crate::model::projects::screen::{archived_count, project_tasks};
 use crate::model::tasks;
 use crate::ui::main_window::status_mark;
 use crate::ui::parts::{muted, now_ms};
-use crate::ui::settings::parts::section;
+use crate::ui::settings::parts::group;
 
 /// How tall a Task's row is.
 const ROW_HEIGHT: f32 = 40.;
@@ -34,33 +35,48 @@ impl ProjectView {
         let archived = archived_count(app.tasks(), project);
         let shown = project_tasks(app.tasks(), project, show_archived);
         let now = now_ms();
+        let count = shown.len();
         let list = if shown.is_empty() {
             muted("No Tasks in this Project yet. New Task starts one.", cx).into_any_element()
         } else {
-            v_flex()
-                .gap_0p5()
-                .children(shown.into_iter().map(|task| self.task_row(task, now, cx)))
-                .into_any_element()
+            // In the bordered group Settings and the Automation editor use,
+            // so the list keeps one left edge with the heading above it.
+            group(
+                shown
+                    .into_iter()
+                    .map(|task| self.task_row(task, now, cx))
+                    .collect(),
+                cx,
+            )
+            .into_any_element()
         };
+        // How many show, and the switch for the archived ones, on one line
+        // inside the list's edges, where the heading's words and the rows'
+        // start.
+        let summary = h_flex()
+            .justify_between()
+            .px(px(ensemblr_ui::space::CARD))
+            .child(muted(
+                match count {
+                    1 => "1 Task".to_owned(),
+                    count => format!("{count} Tasks, most recently active first"),
+                },
+                cx,
+            ))
+            .children((archived > 0).then(|| self.archived_switch(show_archived, archived)));
         let body = v_flex()
             .gap_2()
-            .children((archived > 0).then(|| self.archived_switch(show_archived, archived)))
+            .when(count > 0, |body| body.child(summary))
             .child(list);
-        section(
-            "Tasks",
-            Some("Every Task in this Project, the most recently active first."),
-            body,
-            cx,
-        )
-        .into_any_element()
+        // The tab names the list, so it starts at its count and switch.
+        body.into_any_element()
     }
 
     /// The switch that lists the `count` archived Tasks too.
     fn archived_switch(&self, shown: bool, count: usize) -> impl IntoElement {
         let model = self.model.clone();
-        h_flex().justify_end().child(
+        h_flex().child(
             Switch::new("project-show-archived")
-                .small()
                 .label(format!("Show archived ({count})"))
                 .checked(shown)
                 .on_click(move |show, _, cx| {
@@ -81,12 +97,14 @@ impl ProjectView {
             .id(SharedString::from(format!("project-task-{}", task.id)))
             .h(px(ROW_HEIGHT))
             .gap_3()
-            .px_2()
-            .rounded_md()
+            .px_4()
             .child(
                 h_flex()
                     .w(px(MARK_WIDTH))
                     .flex_none()
+                    // A mark wider than its slot is cut, never laid over
+                    // the title.
+                    .overflow_hidden()
                     .justify_center()
                     .children(status_mark(&task.status, cx)),
             )
@@ -95,19 +113,22 @@ impl ProjectView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .when(task.archived, |title| title.text_color(muted_color))
                     .child(tasks::title(task).to_owned()),
             )
-            .children(
-                task.archived
-                    .then(|| Tag::secondary().xsmall().rounded_full().child("Archived")),
-            )
+            .children(task.archived.then(|| {
+                Tag::secondary()
+                    .xsmall()
+                    .text_small()
+                    .rounded_full()
+                    .child("Archived")
+            }))
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.muted_foreground)
                     .child(relative(task.last_activity, now)),
             )

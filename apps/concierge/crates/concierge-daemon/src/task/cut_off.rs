@@ -15,12 +15,12 @@ use concierge_event::{Event, Hlc, TaskActivity};
 use concierge_store::{Cursor, MAX_PAGE, Reader, Store, StoreError};
 
 /// What a call the dying daemon left without a result returns.
-const CUT_OFF_RESULT: &str = "The Concierge daemon stopped before this call finished.";
+const CUT_OFF_RESULT: &str = "Concierge stopped before this step finished.";
 
 /// What the history says about a turn the dying daemon left unfinished,
 /// while `agent` worked on it.
 fn cut_off_notice(agent: &str) -> String {
-    format!("The turn was cut off: the Concierge daemon stopped while {agent} worked on it.")
+    format!("Send a message to continue. Concierge stopped while {agent} was working.")
 }
 
 /// How many pages of a Task's history are searched for the calls its

@@ -1,17 +1,19 @@
 //! The Run history under the editor.
 
 use concierge_core::AutomationId;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::spinner::Spinner;
 use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::AutomationView;
 use crate::model::automations::{RunRow, Tone, run_rows};
+use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{brand, muted, now_ms};
 use crate::ui::settings::parts::section;
 
@@ -38,7 +40,7 @@ impl AutomationView {
                         muted(NO_RUNS, cx).into_any_element()
                     } else {
                         v_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .children(
                                 rows.into_iter()
                                     .enumerate()
@@ -52,7 +54,10 @@ impl AutomationView {
                     h_flex()
                         .justify_center()
                         .p_4()
-                        .child(Spinner::new().small())
+                        .child(ensemblr_ui::status_mark::spinner(
+                            14.,
+                            cx.theme().muted_foreground,
+                        ))
                         .into_any_element()
                 }
             }
@@ -75,7 +80,7 @@ impl AutomationView {
             .child(muted(RUNS_FAILED, cx))
             .child(
                 Button::new("retry-runs")
-                    .small()
+                    .dense()
                     .outline()
                     .label("Try again")
                     .on_click(move |_, _, cx| {
@@ -96,17 +101,18 @@ impl AutomationView {
         };
         let line = h_flex()
             .id(("run", index))
+            .reachable()
             .h(px(40.))
             .gap_3()
             .px_2()
             .rounded_md()
-            .child(state_tag(row.state, row.tone))
+            .child(state_tag(row.state, row.tone, cx))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .text_color(title_color)
                     .font_weight(FontWeight::MEDIUM)
                     .child(row.title),
@@ -114,7 +120,7 @@ impl AutomationView {
             .child(
                 div()
                     .flex_none()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("{} · {}", row.cause, row.started)),
             );
@@ -132,19 +138,19 @@ impl AutomationView {
 }
 
 /// How a Run is going, as a small tag.
-fn state_tag(state: &'static str, tone: Tone) -> impl IntoElement {
-    let accent = brand();
+fn state_tag(state: &'static str, tone: Tone, cx: &App) -> impl IntoElement {
+    let accent = brand(cx);
     let tag = match tone {
         Tone::Good => Tag::success().outline(),
         Tone::Bad => Tag::danger().outline(),
         Tone::Working => Tag::info().outline(),
         Tone::Attention => Tag::custom(accent.opacity(0.14), accent, accent.opacity(0.4)),
-        Tone::Neutral => Tag::secondary(),
+        Tone::Neutral => Tag::secondary().outline(),
     };
     // A column as wide as the longest state, with each tag only as wide as
     // its word, so the titles beside them line up.
     h_flex()
         .w(px(88.))
         .flex_none()
-        .child(tag.child(state).xsmall().rounded_full())
+        .child(tag.child(state).xsmall().text_small().rounded_full())
 }

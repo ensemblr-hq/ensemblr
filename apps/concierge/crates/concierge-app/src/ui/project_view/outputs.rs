@@ -5,8 +5,9 @@
 //! out (ADR 0057). A file only another Machine has says "On" it and opens
 //! nothing (ADR 0076).
 
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton,
+    AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::tooltip::Tooltip;
@@ -26,7 +27,7 @@ const TASK_WIDTH: f32 = 200.;
 impl ProjectView {
     pub(super) fn outputs_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let body = match self.model.read(cx).outputs() {
-            Read::Loading => loading(),
+            Read::Loading => loading(cx),
             Read::Failed(_) => failed("retry-project-outputs", "the Outputs", &self.model, cx),
             Read::Loaded(outputs) if outputs.is_empty() => muted(
                 "No Outputs yet. The files this Project's Tasks make or change show up here.",
@@ -36,7 +37,7 @@ impl ProjectView {
             Read::Loaded(outputs) => {
                 let rows = output_rows(outputs, self.app.read(cx).tasks(), now_ms());
                 v_flex()
-                    .gap_0p5()
+                    .gap_1()
                     .children(rows.into_iter().map(|row| self.output_row(&row, cx)))
                     .into_any_element()
             }
@@ -71,7 +72,7 @@ impl ProjectView {
             .id(key.clone())
             .gap_3()
             .px_2()
-            .py_1p5()
+            .py_2()
             .rounded_md()
             .tooltip(move |window, cx| Tooltip::new(full_path.clone()).build(window, cx))
             .child(
@@ -83,10 +84,16 @@ impl ProjectView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().text_sm().truncate().child(file_name(&output.path)))
                     .child(
                         div()
-                            .text_xs()
+                            .text_body()
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate()
+                            .child(file_name(&output.path)),
+                    )
+                    .child(
+                        div()
+                            .text_small()
                             .truncate()
                             .text_color(theme.muted_foreground)
                             .child(folder),
@@ -117,7 +124,7 @@ impl ProjectView {
             .id((key, "task"))
             .max_w_full()
             .truncate()
-            .text_xs()
+            .text_small()
             .text_color(theme.muted_foreground)
             .child(output.task_title.clone());
         let title = match output.task {
@@ -145,7 +152,7 @@ impl ProjectView {
             .child(title)
             .children(output.changed.clone().map(|changed| {
                 div()
-                    .text_xs()
+                    .text_small()
                     .text_color(theme.muted_foreground)
                     .child(changed)
             }))

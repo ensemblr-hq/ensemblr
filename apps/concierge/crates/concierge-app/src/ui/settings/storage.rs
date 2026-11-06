@@ -14,15 +14,17 @@ mod totals;
 use std::path::PathBuf;
 
 use concierge_client::{StorageItem, StorageReport};
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use self::confirm::{TrashQuestion, confirm_trash as ask};
 use self::items::{ItemRow, item_row};
+use super::parts::sections;
 use super::parts::{Waiting, alert, alert_of, code, group, note, row, section, waiting};
 use crate::model::network::shown_path;
 use crate::model::status::Connection;
@@ -61,11 +63,12 @@ impl StoragePane {
         let measuring = self.model.read(cx).is_measuring();
         h_flex()
             .items_start()
+            .px_4()
             .gap_4()
             .child(div().flex_1().min_w_0().child(note(INTRO, cx)))
             .child(
                 Button::new("storage-refresh")
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(IconName::RefreshCw)
                     .label(if measuring { "Measuring…" } else { "Refresh" })
@@ -84,7 +87,7 @@ impl StoragePane {
             return None;
         }
         let dismiss = Button::new("storage-dismiss")
-            .small()
+            .dense()
             .ghost()
             .label("Dismiss")
             .on_click(cx.listener(|this, _, _, cx| {
@@ -153,7 +156,7 @@ impl StoragePane {
         };
         let model = self.model.clone();
         let button = Button::new("storage-cleanup")
-            .small()
+            .dense()
             .outline()
             .label("Clean up…")
             .disabled(locked || batch.is_empty())
@@ -189,7 +192,7 @@ impl StoragePane {
         let removable: Vec<StorageItem> = report.removable_orphans().into_iter().cloned().collect();
         let model = self.model.clone();
         let remove_all = Button::new("storage-orphans")
-            .small()
+            .dense()
             .outline()
             .label("Remove all…")
             .disabled(locked || removable.is_empty())
@@ -251,16 +254,14 @@ impl Render for StoragePane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
         let Some(report) = model.report().cloned() else {
-            return v_flex()
-                .w_full()
-                .gap_8()
-                .child(note(INTRO, cx))
-                .child(waiting(&self.model, &WAITING, cx));
+            return sections().child(note(INTRO, cx).px_4()).child(waiting(
+                &self.model,
+                &WAITING,
+                cx,
+            ));
         };
         let locked = model.is_trashing() || *model.app().read(cx).connection() != Connection::Ready;
-        v_flex()
-            .w_full()
-            .gap_8()
+        sections()
             .text_color(cx.theme().foreground)
             .child(self.header(cx))
             .children(self.notices(cx))
@@ -282,7 +283,7 @@ fn cleanup_question(items: Vec<StorageItem>) -> TrashQuestion {
 }
 
 /// Opens the question "Clean up deleted Tasks" asks, as the snapshots do.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn ask_cleanup(model: Entity<StorageModel>, window: &mut Window, cx: &mut gpui::App) {
     let items = model
         .read(cx)
@@ -294,7 +295,7 @@ pub(crate) fn ask_cleanup(model: Entity<StorageModel>, window: &mut Window, cx: 
 
 /// Opens the question before deleting the picked Tasks, as the snapshots
 /// do.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn ask_delete_selected(
     model: Entity<StorageModel>,
     window: &mut Window,

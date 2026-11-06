@@ -124,7 +124,7 @@ pub(crate) async fn ensure(
         .store
         .meta(&key)
         .await
-        .map_err(|error| format!("Couldn't read whether the Memory was imported: {error}"))?;
+        .map_err(|error| format!("Couldn't read whether the Memory was imported. ({error})"))?;
     let layout = shared.layout.clone();
     let project = project.clone();
     let first = looked.is_none();
@@ -143,13 +143,13 @@ pub(crate) async fn ensure(
     .await
     .map_err(|error| error.to_string())
     .and_then(|made| made.map_err(|error| error.to_string()))
-    .map_err(|error| format!("Couldn't make the Project's Memory directory: {error}"))?;
+    .map_err(|error| format!("Couldn't make the Project's Memory directory. ({error})"))?;
     if first {
         shared
             .store
             .append_with_meta(Vec::new(), vec![(key, "1".to_owned())])
             .await
-            .map_err(|error| format!("Couldn't note that the Memory was imported: {error}"))?;
+            .map_err(|error| format!("Couldn't note that the Memory was imported. ({error})"))?;
     }
     Ok(directory)
 }
@@ -440,7 +440,7 @@ fn failed(done: &str, name: &MemoryFileName, error: &io::Error) -> Failure {
     };
     Failure::new(
         kind,
-        format!("Couldn't {done} the Memory file {name}: {reason}."),
+        format!("Couldn't {done} the Memory file {name}. ({reason})"),
     )
 }
 

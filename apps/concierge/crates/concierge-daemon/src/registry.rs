@@ -137,6 +137,8 @@ pub(crate) struct Shared {
     /// The Ensemblr Connector's link to Ensemblr, and the Bridge Task
     /// (ADR 0124).
     pub(crate) ensemblr: crate::ensemblr::Bridge,
+    /// The pictures being fetched for Tasks' answers now (ADR 0132).
+    pub(crate) media: crate::media::Fetches,
 }
 
 impl Shared {
@@ -187,6 +189,7 @@ impl Shared {
             skills: crate::skills::Written::default(),
             moves: crate::sync::Moves::default(),
             ensemblr: crate::ensemblr::Bridge::default(),
+            media: crate::media::Fetches::default(),
         }
     }
 
@@ -758,6 +761,14 @@ impl Registry {
         let _files = self.shared.files.lock_task(task).await;
         storage::trash_deleted_task(self, task, trash).await;
         files::forget_task(&self.shared, task).await;
+        // Its answers' pictures, fetched for it and fetched again if ever
+        // needed: a cache, removed outright rather than to the trash.
+        let cache = self.shared.layout.media_cache(task);
+        if let Err(error) = tokio::fs::remove_dir_all(&cache).await
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, path = %cache.display(), "couldn't remove a deleted Task's picture cache");
+        }
         Ok(())
     }
 
@@ -944,7 +955,7 @@ pub(crate) fn internal(error: &StoreFailure) -> Failure {
     tracing::error!(%error, "the history store failed");
     Failure::new(
         FailureKind::Internal,
-        format!("The history store failed: {error}"),
+        format!("Couldn't reach this Task's history. Restart Concierge. ({error})"),
     )
 }
 

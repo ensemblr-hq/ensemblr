@@ -5,6 +5,7 @@
 //! the Task's Composer and Esc closes the picker. Nothing is sent.
 
 use concierge_core::Share;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
@@ -137,7 +138,7 @@ impl SharePicker {
     }
 
     /// The picker's view model.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn state(&self) -> &Entity<SharePickerState> {
         &self.state
     }
@@ -145,7 +146,7 @@ impl SharePicker {
     /// Puts `query` in the search field as if typed, for the snapshots. A
     /// value set from code doesn't report a change, so the state hears of it
     /// here.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn type_query(&self, query: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.search.update(cx, |search, cx| {
             search.set_value(query.to_owned(), window, cx);
@@ -241,13 +242,13 @@ impl SharePicker {
         let text = (!share.text().is_empty()).then(|| excerpt(share.text()));
         v_flex()
             .id("share-preview")
-            .gap_1p5()
-            .p_2p5()
+            .gap_1()
+            .p_3()
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().secondary.opacity(0.6))
-            .text_sm()
+            .text_body()
             .when(reading, |preview| {
                 preview.child(
                     div()
@@ -259,7 +260,7 @@ impl SharePicker {
                 preview.child(
                     h_flex()
                         .flex_wrap()
-                        .gap_1p5()
+                        .gap_2()
                         .children(files.iter().take(SHOWN_FILES).enumerate().map(
                             |(index, path)| {
                                 attachment_chip(("share-file", index), path, ChipAction::Show, cx)
@@ -268,7 +269,7 @@ impl SharePicker {
                         .when(more_files > 0, |row| {
                             row.child(
                                 div()
-                                    .text_xs()
+                                    .text_small()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(format!("and {more_files} more")),
                             )
@@ -283,7 +284,7 @@ impl SharePicker {
             }))
             .children(links.iter().take(SHOWN_LINKS).map(|link| {
                 div()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .truncate()
                     .child(link.clone())
@@ -291,7 +292,7 @@ impl SharePicker {
             .when(more_links > 0, |preview| {
                 preview.child(
                     div()
-                        .text_xs()
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(format!("and {more_links} more links")),
                 )
@@ -302,10 +303,12 @@ impl SharePicker {
                     .line_clamp(3)
                     .child(text)
             }))
-            .children(
-                left_out_note(share)
-                    .map(|note| div().text_xs().text_color(cx.theme().warning).child(note)),
-            )
+            .children(left_out_note(share).map(|note| {
+                div()
+                    .text_small()
+                    .text_color(cx.theme().warning)
+                    .child(note)
+            }))
             .into_any_element()
     }
 
@@ -330,7 +333,7 @@ impl SharePicker {
                     .w_full()
                     .gap_2()
                     .px_2()
-                    .py_1p5()
+                    .py_2()
                     .rounded_md()
                     .cursor_pointer()
                     .when(index == selected, |item| item.bg(cx.theme().accent))
@@ -370,7 +373,7 @@ impl SharePicker {
             .flex_1()
             .min_w_0()
             .gap_2()
-            .text_sm()
+            .text_body()
             .child(leading(Some(IconName::Plus), cx))
             .child(
                 div()
@@ -382,7 +385,7 @@ impl SharePicker {
                 h_flex()
                     .min_w_0()
                     .gap_1()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(
                         div()
@@ -411,7 +414,7 @@ fn task_row(app: &Entity<AppState>, task: concierge_core::TaskId, cx: &App) -> A
         .flex_1()
         .min_w_0()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(leading(None, cx))
         .child(
             div()
@@ -423,7 +426,7 @@ fn task_row(app: &Entity<AppState>, task: concierge_core::TaskId, cx: &App) -> A
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(meta),
         )
@@ -450,7 +453,7 @@ fn key_cap(key: &'static str, cx: &App) -> impl IntoElement {
         .rounded_sm()
         .border_1()
         .border_color(cx.theme().muted_foreground.opacity(0.4))
-        .text_xs()
+        .text_small()
         .child(key)
 }
 
@@ -491,7 +494,7 @@ impl Render for SharePicker {
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(shared),
                     ),
@@ -507,13 +510,16 @@ impl Render for SharePicker {
                     .small(),
             )
             .child(self.rows(cx))
-            .children(
-                problem.map(|problem| div().text_xs().text_color(cx.theme().danger).child(problem)),
-            )
+            .children(problem.map(|problem| {
+                div()
+                    .text_small()
+                    .text_color(cx.theme().danger)
+                    .child(problem)
+            }))
             .child(
                 v_flex()
-                    .gap_0p5()
-                    .text_xs()
+                    .gap_1()
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(HINT)
                     .child("Nothing is sent until you press Send."),

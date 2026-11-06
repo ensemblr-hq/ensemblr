@@ -192,19 +192,23 @@ impl ComputerUseHost {
                 self.model.answer_failed(
                     task,
                     &request,
-                    format!("Couldn't send your answer: {error}"),
+                    format!("Couldn't send your answer. Try again. ({error})"),
                 );
             }
             (HostRequest::Stop { task }, Err(error)) => {
-                self.model
-                    .stop_failed(task, format!("Couldn't stop Computer use: {error}"));
+                self.model.stop_failed(
+                    task,
+                    format!("Couldn't stop Computer use. Try again. ({error})"),
+                );
             }
             // The daemon doesn't start a session it wasn't told is shown,
             // so the overlay goes away by itself.
             (HostRequest::OverlayShown { task }, Err(error)) => {
                 tracing::warn!(%error, "couldn't tell the daemon the overlay is shown");
-                self.model
-                    .failed(task, format!("Couldn't start Computer use: {error}"));
+                self.model.failed(
+                    task,
+                    format!("Couldn't start Computer use. Try again. ({error})"),
+                );
             }
             (HostRequest::OverlayShown { .. } | HostRequest::Stop { .. }, Ok(())) => {}
         }

@@ -2,9 +2,11 @@
 //! Delete…, and each Harness's own skills, folded under its name and
 //! read-only.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use concierge_client::{AccountThing, ConciergeSkill, HarnessSkill, HarnessSkills};
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -23,6 +25,7 @@ use crate::model::placement::MovedKind;
 use crate::model::skills::{NO_OWN, counted, location};
 use crate::state::skills::SkillsModel;
 use crate::ui::harness_mark::harness_mark;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::placement::open_move;
 use crate::ui::settings::parts::{group, note, note_with_code};
 
@@ -53,9 +56,9 @@ pub(super) fn concierge_row(
     let (move_app, moved, from) = (state.app().clone(), skill.name.clone(), skill.account);
     let move_button = offers_move.then(|| {
         Button::new(SharedString::from(format!("move-skill-{}", skill.name)))
-            .small()
+            .dense()
             .ghost()
-            .icon(IconName::Globe)
+            .icon(Lucide::ArrowRightLeft)
             .tooltip("Move to Account…")
             .on_click(move |_, window, cx| {
                 open_move(
@@ -75,16 +78,16 @@ pub(super) fn concierge_row(
     h_flex()
         .debug_selector(move || format!("skill-{row_name}"))
         .gap_3()
-        .px_3()
-        .py_2p5()
+        .px_4()
+        .py_3()
         .child(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .truncate()
                         .when(!on, |name| name.text_color(theme.muted_foreground))
@@ -109,7 +112,7 @@ pub(super) fn concierge_row(
                 )
                 .child(
                     Button::new(SharedString::from(format!("edit-skill-{}", skill.name)))
-                        .small()
+                        .dense()
                         .ghost()
                         .icon(Lucide::Pencil)
                         .tooltip("Edit")
@@ -121,7 +124,7 @@ pub(super) fn concierge_row(
                 .children(move_button)
                 .child(
                     Button::new(SharedString::from(format!("delete-skill-{}", skill.name)))
-                        .small()
+                        .dense()
                         .ghost()
                         .icon(Lucide::Trash)
                         .tooltip("Delete…")
@@ -148,7 +151,7 @@ pub(super) fn harness_group(
     if open {
         rows.extend(location(&skills.directories, home).map(|text| {
             div()
-                .px_3()
+                .px_4()
                 .py_2()
                 .child(note_with_code(&text, cx))
                 .into_any_element()
@@ -156,7 +159,7 @@ pub(super) fn harness_group(
         if skills.skills.is_empty() {
             rows.push(
                 div()
-                    .px_3()
+                    .px_4()
                     .py_2()
                     .child(note(NO_OWN, cx))
                     .into_any_element(),
@@ -186,9 +189,10 @@ fn harness_header(
             "harness-skills-{}",
             harness.word()
         )))
+        .reachable()
         .gap_2()
-        .px_3()
-        .py_2p5()
+        .px_4()
+        .py_3()
         .cursor_pointer()
         .hover(|style| style.bg(theme.accent.opacity(0.5)))
         .child(
@@ -199,7 +203,7 @@ fn harness_header(
         .child(harness_mark(harness).small())
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(harness.to_string()),
         )
@@ -219,11 +223,11 @@ fn own_row(skill: &HarnessSkill, home: Option<&Path>, cx: &App) -> AnyElement {
             skill.path.display()
         )))
         .debug_selector(move || format!("own-skill-{own_name}"))
-        .gap_0p5()
-        .px_3()
+        .gap_1()
+        .px_4()
         .py_2()
         .tooltip(move |window, cx| Tooltip::new(place.clone()).build(window, cx))
-        .child(div().text_sm().truncate().child(skill.name.clone()))
+        .child(div().text_body().truncate().child(skill.name.clone()))
         .children(
             skill
                 .description

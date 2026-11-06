@@ -12,11 +12,15 @@ use std::io::{self, Cursor, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{AppContext as _, Context, DevicePixels, RenderImage, SvgRenderer, SvgSize, Task, size};
+use gpui::{
+    AppContext as _, Context, DevicePixels, RenderImage, SharedString, SvgRenderer, SvgSize, Task,
+    size,
+};
 use image::{Frame, ImageReader, Limits};
 
 use crate::model::previews::{
-    Found, PreviewKind, THUMBNAIL, snippet, thumbnail_crop, thumbnail_size,
+    Found, PreviewKind, THUMBNAIL, is_markdown, markdown_start, snippet, thumbnail_crop,
+    thumbnail_size,
 };
 
 /// The largest file a preview reads, in bytes. A larger one shows its card.
@@ -27,6 +31,11 @@ const DECODING: u64 = 256 * 1024 * 1024;
 
 /// How much of a text file is read for its first lines.
 const SNIPPET_BYTES: u64 = 8 * 1024;
+
+/// How much of a Markdown file is read to show formatted: as much as a
+/// `TextView` parses at once, so the history measures the opened card at
+/// its full height the first time it draws it.
+const MARKDOWN_BYTES: u64 = 4 * 1024;
 
 /// A file's preview, once made.
 #[derive(Clone)]
@@ -44,6 +53,9 @@ pub(crate) enum Content {
     Image(Arc<RenderImage>),
     /// The first lines.
     Text(Vec<String>),
+    /// The start of a Markdown file, its lines whole, to read formatted,
+    /// and whether the file goes on past it.
+    Markdown { text: SharedString, more: bool },
     /// Nothing more than the card: the kind of file gets no preview, or it
     /// couldn't be read as its kind.
     Nothing,
@@ -153,7 +165,7 @@ impl Previews {
 fn image_of(preview: Option<Preview>) -> Option<Arc<RenderImage>> {
     match preview?.content {
         Content::Image(image) => Some(image),
-        Content::Text(_) | Content::Nothing => None,
+        Content::Text(_) | Content::Markdown { .. } | Content::Nothing => None,
     }
 }
 
@@ -191,6 +203,7 @@ fn preview(path: &Path, svg: &SvgRenderer) -> Preview {
     }
     let content = match PreviewKind::of(path) {
         PreviewKind::Image => thumbnail(path, svg).map(Content::Image),
+        PreviewKind::Text if is_markdown(path) => start_of_markdown(path, metadata.len()),
         PreviewKind::Text => first_lines(path).map(Content::Text),
         PreviewKind::Card => Ok(Content::Nothing),
     };
@@ -245,6 +258,19 @@ fn first_lines(path: &Path) -> Result<Vec<String>, Unreadable> {
     snippet(&start).ok_or(Unreadable::NotText)
 }
 
+/// The start of the Markdown file at `path`, `len` bytes long.
+fn start_of_markdown(path: &Path, len: u64) -> Result<Content, Unreadable> {
+    let mut start = Vec::new();
+    File::open(path)?
+        .take(MARKDOWN_BYTES)
+        .read_to_end(&mut start)?;
+    let (text, more) = markdown_start(&start, len > MARKDOWN_BYTES).ok_or(Unreadable::NotText)?;
+    Ok(Content::Markdown {
+        text: text.into(),
+        more,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -256,7 +282,7 @@ mod tests {
     use crate::model::previews::Found;
 
     #[gpui::test]
-    fn a_picture_gets_a_thumbnail_and_a_text_file_its_first_lines(cx: &mut TestAppContext) {
+    fn a_picture_gets_a_thumbnail_and_a_markdown_file_its_start(cx: &mut TestAppContext) {
         let directory = tempfile::tempdir().unwrap();
         let picture = directory.path().join("chart.png");
         RgbaImage::from_pixel(1_600, 900, Rgba([200, 80, 20, 255]))
@@ -284,10 +310,11 @@ mod tests {
             .update(cx, |previews, cx| previews.get(&notes, 1, cx))
             .unwrap();
         assert!(matches!(notes.found, Found::Size(_)));
-        let Content::Text(lines) = notes.content else {
-            panic!("no first lines");
+        let Content::Markdown { text, more } = notes.content else {
+            panic!("no Markdown");
         };
-        assert_eq!(lines, ["# March", "", "Total: €1,419.12"]);
+        assert_eq!(text.as_ref(), "# March\n\nTotal: €1,419.12");
+        assert!(!more);
     }
 
     #[gpui::test]

@@ -185,7 +185,7 @@ impl EnvironmentPane {
     fn adder(&self, off: bool, cx: &mut Context<'_, Self>) -> AnyElement {
         h_flex()
             .gap_3()
-            .px_3()
+            .px_4()
             .py_2()
             .child(
                 div()
@@ -233,7 +233,7 @@ impl EnvironmentPane {
                 let (config, key) = (self.form.config().clone(), name.clone());
                 h_flex()
                     .gap_3()
-                    .px_3()
+                    .px_4()
                     .py_2()
                     .child(mono(name.clone()))
                     .child(
@@ -261,7 +261,7 @@ impl EnvironmentPane {
         if lines.is_empty() {
             lines.push(
                 div()
-                    .px_3()
+                    .px_4()
                     .py_2p5()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
@@ -316,7 +316,7 @@ impl EnvironmentPane {
         let line = |name: &'static str, status: String, cx: &App| {
             h_flex()
                 .gap_3()
-                .px_3()
+                .px_4()
                 .py_2()
                 .items_start()
                 .child(

@@ -22,6 +22,8 @@
 //! colour-blind [`Palette`], increased [`Contrast`] and a [`CodeTheme`],
 //! over the same files. Concierge never calls it, so its look stays.
 
+#[cfg(test)]
+mod charts;
 mod code;
 mod contrast;
 mod palette;
@@ -29,7 +31,7 @@ mod palette;
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use gpui::{App, Global, SharedString};
+use gpui::{App, Global, Hsla, SharedString, hsla};
 use gpui_component::highlighter::HighlightThemeStyle;
 use gpui_component::{ActiveTheme as _, Theme, ThemeConfig, ThemeRegistry, ThemeSet};
 use serde_json::Value;
@@ -164,6 +166,8 @@ pub fn init_with(look: Look, cx: &mut App) {
     if let Err(error) = &fonts {
         tracing::warn!(%error, "couldn't load the bundled fonts; using the system's");
     }
+    let applied = cx.try_global::<Applied>().copied().unwrap_or_default();
+    cx.set_global(Applied { look, ..applied });
     match serde_json::from_str::<ThemeSet>(look.themes()) {
         Ok(set) => install(set, look.mono(), fonts.is_ok(), cx),
         Err(error) => tracing::error!(%error, ?look, "couldn't read the themes"),
@@ -186,6 +190,7 @@ fn install(set: ThemeSet, mono: &'static str, fonts: bool, cx: &mut App) {
 /// defaults.
 #[derive(Debug, Clone, Copy, Default)]
 struct Applied {
+    look: Look,
     palette: Palette,
     contrast: Contrast,
 }
@@ -207,7 +212,11 @@ pub fn apply(look: Look, palette: Palette, contrast: Contrast, code: CodeTheme, 
     };
     let light = &Theme::global(cx).light_theme;
     let (font, mono) = (light.font_family.clone(), light.mono_font_family.clone());
-    cx.set_global(Applied { palette, contrast });
+    cx.set_global(Applied {
+        look,
+        palette,
+        contrast,
+    });
     let configs = configs(
         set,
         font.as_ref(),
@@ -219,10 +228,46 @@ pub fn apply(look: Look, palette: Palette, contrast: Contrast, code: CodeTheme, 
 }
 
 /// The status and diff hues of the palette [`apply`] last set, in the
-/// current mode (the design language, §2.3 to §2.5).
+/// current mode (the design language, §2.3 to §2.5). "Needs you" is the
+/// app's accent (ADR 0129).
 #[must_use]
 pub fn hues(cx: &App) -> Hues {
-    palette(cx).hues(cx.theme().is_dark())
+    let hues = palette(cx).hues(cx.theme().is_dark());
+    match look(cx) {
+        Look::Concierge => Hues {
+            needs: accent(cx),
+            ..hues
+        },
+        Look::Ensemblr => hues,
+    }
+}
+
+/// The look [`init_with`] installed; Concierge's before.
+#[must_use]
+pub fn look(cx: &App) -> Look {
+    cx.try_global::<Applied>()
+        .map_or_else(Look::default, |applied| applied.look)
+}
+
+/// The app's one accent, for fills, marks and edges: the primary action,
+/// the selection, the focus ring and "needs you" (ADR 0129). Concierge's is
+/// the amber of its mark; Ensemblr's is its blue.
+#[must_use]
+pub fn accent(cx: &App) -> Hsla {
+    match look(cx) {
+        Look::Concierge => hsla(28. / 360., 0.79, 0.57, 1.),
+        Look::Ensemblr => palette(cx).hues(cx.theme().is_dark()).needs,
+    }
+}
+
+/// [`accent`] for text: a darker cut in light mode, where the fill's would
+/// be too faint to read.
+#[must_use]
+pub fn accent_text(cx: &App) -> Hsla {
+    match (look(cx), cx.theme().is_dark()) {
+        (Look::Concierge, false) => gpui::rgb(0x009a_5218).into(),
+        _ => accent(cx),
+    }
 }
 
 /// The contrast [`apply`] last set; [`Contrast::Normal`] before.
@@ -458,8 +503,8 @@ mod tests {
     /// Text on Ensemblr's blurred chrome reads over any window behind it
     /// (ADR 0119; the design language, §2.2).
     #[test]
-    fn ensemblr_chrome_meets_the_tint_floor() {
-        for theme in themes(Look::Ensemblr).themes {
+    fn both_apps_chrome_meets_the_tint_floor() {
+        for theme in LOOKS.into_iter().flat_map(|look| themes(look).themes) {
             let floor = if theme.mode.is_dark() { 0.90 } else { 0.88 };
             let chrome = alpha(&theme.colors.sidebar.unwrap());
             // Colours are bytes: 0.88 is 0xe0, as the design language writes it.
@@ -474,6 +519,277 @@ mod tests {
 
     /// Ensemblr changes Concierge's palette only where the design language
     /// says, so the family stays one (§2.6).
+    /// `color`, `#rrggbb` or `#rrggbbaa`, painted over the opaque `base`.
+    fn over(color: &str, base: u32) -> u32 {
+        let digits = color.trim_start_matches('#');
+        let alpha = digits.get(6..8).map_or(1., |alpha| {
+            f64::from(u8::from_str_radix(alpha, 16).unwrap()) / 255.
+        });
+        let top = hex(color).to_be_bytes();
+        let under = base.to_be_bytes();
+        let mix = |channel: usize| {
+            let value = f64::from(top[channel]) * alpha + f64::from(under[channel]) * (1. - alpha);
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "0 to 255"
+            )]
+            let byte = value.round() as u8;
+            u32::from(byte)
+        };
+        (mix(1) << 16) | (mix(2) << 8) | mix(3)
+    }
+
+    /// Concierge's colours in each palette, contrast and mode a user can pick.
+    fn concierge_variants() -> Vec<(String, Map<String, Value>)> {
+        let mut variants = Vec::new();
+        for palette in [Palette::Default, Palette::ProtanDeutan, Palette::Tritan] {
+            for contrast in [Contrast::Normal, Contrast::Increased] {
+                let set: Value = serde_json::from_str(Look::Concierge.themes()).unwrap();
+                for theme in set["themes"].as_array().unwrap() {
+                    let dark = theme["mode"] == "dark";
+                    let mut colors = theme["colors"].as_object().unwrap().clone();
+                    palette.paint(&mut colors, dark);
+                    contrast.raise(&mut colors, dark);
+                    let name = format!("{palette:?} {contrast:?} {}", theme["mode"]);
+                    variants.push((name, colors));
+                }
+            }
+        }
+        variants
+    }
+
+    /// Every text colour Concierge sets on every surface it sets it on, as
+    /// (text, surface, the surface's own base when it is see-through).
+    const TEXT_ON_SURFACES: &[(&str, &str, &str)] = &[
+        ("foreground", "background", "background"),
+        ("foreground", "popover.background", "popover.background"),
+        ("foreground", "secondary.background", "background"),
+        ("foreground", "secondary.hover.background", "background"),
+        ("foreground", "muted.background", "background"),
+        ("muted.foreground", "background", "background"),
+        (
+            "muted.foreground",
+            "popover.background",
+            "popover.background",
+        ),
+        ("muted.foreground", "secondary.background", "background"),
+        ("muted.foreground", "muted.background", "background"),
+        (
+            "muted.foreground",
+            "sidebar.background",
+            "sidebar.background",
+        ),
+        ("foreground", "sidebar.background", "sidebar.background"),
+        (
+            "muted.foreground",
+            "sidebar.accent.background",
+            "sidebar.background",
+        ),
+        (
+            "sidebar.foreground",
+            "sidebar.background",
+            "sidebar.background",
+        ),
+        (
+            "sidebar.foreground",
+            "sidebar.accent.background",
+            "sidebar.background",
+        ),
+        (
+            "sidebar.accent.foreground",
+            "sidebar.accent.background",
+            "sidebar.background",
+        ),
+        (
+            "popover.foreground",
+            "popover.background",
+            "popover.background",
+        ),
+        ("secondary.foreground", "secondary.background", "background"),
+        (
+            "secondary.foreground",
+            "secondary.hover.background",
+            "background",
+        ),
+        ("accent.foreground", "accent.background", "background"),
+        ("primary.foreground", "primary.background", "background"),
+        (
+            "primary.foreground",
+            "primary.hover.background",
+            "background",
+        ),
+        (
+            "primary.foreground",
+            "primary.active.background",
+            "background",
+        ),
+        (
+            "button.danger.foreground",
+            "button.danger.background",
+            "background",
+        ),
+        (
+            "button.danger.foreground",
+            "button.danger.hover.background",
+            "background",
+        ),
+        (
+            "button.danger.foreground",
+            "button.danger.active.background",
+            "background",
+        ),
+        ("warning.foreground", "warning.background", "background"),
+        ("link", "background", "background"),
+        ("link", "popover.background", "popover.background"),
+        ("danger.background", "background", "background"),
+        (
+            "danger.background",
+            "popover.background",
+            "popover.background",
+        ),
+        ("warning.background", "background", "background"),
+        (
+            "warning.background",
+            "popover.background",
+            "popover.background",
+        ),
+        ("tab.foreground", "tab_bar.background", "background"),
+        (
+            "tab.active.foreground",
+            "tab.active.background",
+            "background",
+        ),
+        (
+            "table.head.foreground",
+            "table.head.background",
+            "background",
+        ),
+    ];
+
+    /// What has to stand out from what it sits on at 3:1 (WCAG 1.4.11): the
+    /// keyboard's ring, the primary action's fill, success marks.
+    const MARKS_ON_SURFACES: &[(&str, &str, &str)] = &[
+        ("ring", "background", "background"),
+        ("ring", "sidebar.background", "sidebar.background"),
+        ("ring", "popover.background", "popover.background"),
+        ("primary.background", "background", "background"),
+        (
+            "primary.background",
+            "sidebar.background",
+            "sidebar.background",
+        ),
+        ("success.background", "background", "background"),
+    ];
+
+    /// Every pair in `pairs` whose contrast is under `floor`, in every
+    /// variant of Concierge's theme.
+    fn under(pairs: &[(&str, &str, &str)], floor: f64) -> Vec<String> {
+        let mut misses = Vec::new();
+        for (variant, colors) in concierge_variants() {
+            for &(text, surface, base) in pairs {
+                let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+                let under = over(&color(surface), hex(&color(base)));
+                let ratio = contrast(over(&color(text), under), under);
+                if ratio < floor {
+                    misses.push(format!("{variant}: {text} on {surface} is {ratio:.2}"));
+                }
+            }
+        }
+        misses
+    }
+
+    #[gpui::test]
+    fn the_accent_follows_the_look(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            super::init_with(Look::Concierge, cx);
+            let amber = super::accent(cx);
+            assert_eq!(hues(cx).needs, amber);
+            super::init_with(Look::Ensemblr, cx);
+            assert_ne!(super::accent(cx), amber);
+            assert_eq!(super::accent(cx), hues(cx).needs);
+        });
+    }
+
+    /// The keys that carry an app's accent (ADR 0129): the only ones the two
+    /// looks may set apart.
+    const ACCENT_KEYS: &[&str] = &[
+        "ring",
+        "caret",
+        "selection.background",
+        "primary.background",
+        "primary.hover.background",
+        "primary.active.background",
+        "primary.foreground",
+        "link",
+        "link.hover",
+        "link.active",
+        "info.background",
+        "table.active.background",
+        "table.active.border",
+        "progress.bar.background",
+        "drag.border",
+        "drop_target.background",
+    ];
+
+    /// What still differs beyond the accent, each with why, until the two
+    /// looks settle on one value: Concierge sets warnings as text where
+    /// Ensemblr fills with them; Ensemblr's dark edges and raised surface
+    /// and its dark labels on status fills wait on Ensemblr's own design
+    /// work.
+    const STILL_APART: &[(&str, &str)] = &[
+        ("light", "warning.background"),
+        ("light", "warning.foreground"),
+        ("dark", "warning.background"),
+        ("dark", "border"),
+        ("dark", "input.border"),
+        ("dark", "status_bar.border"),
+        ("dark", "popover.background"),
+        ("dark", "danger.foreground"),
+        ("dark", "success.foreground"),
+        ("dark", "info.foreground"),
+    ];
+
+    #[test]
+    fn the_two_looks_differ_only_in_their_accent() {
+        let set = |look: Look| -> Value { serde_json::from_str(look.themes()).unwrap() };
+        let (concierge, ensemblr) = (set(Look::Concierge), set(Look::Ensemblr));
+        let mut apart = Vec::new();
+        for (ours, theirs) in concierge["themes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(ensemblr["themes"].as_array().unwrap())
+        {
+            let mode = ours["mode"].as_str().unwrap();
+            for (key, value) in ours["colors"].as_object().unwrap() {
+                let differs = theirs["colors"][key.as_str()] != *value;
+                let allowed = ACCENT_KEYS.contains(&key.as_str())
+                    || STILL_APART.contains(&(mode, key.as_str()));
+                if differs && !allowed {
+                    apart.push(format!("{mode}: {key}"));
+                }
+            }
+        }
+        assert!(
+            apart.is_empty(),
+            "apart beyond the accent:\n{}",
+            apart.join("\n")
+        );
+    }
+
+    #[test]
+    fn every_text_colour_is_legible_on_its_surfaces() {
+        let misses = under(TEXT_ON_SURFACES, 4.5);
+        assert!(misses.is_empty(), "under 4.5:1:\n{}", misses.join("\n"));
+    }
+
+    #[test]
+    fn focus_rings_and_marks_stand_out() {
+        let misses = under(MARKS_ON_SURFACES, 3.);
+        assert!(misses.is_empty(), "under 3:1:\n{}", misses.join("\n"));
+    }
+
     #[test]
     fn ensemblr_keeps_concierges_keys() {
         let keys = |look: Look| {

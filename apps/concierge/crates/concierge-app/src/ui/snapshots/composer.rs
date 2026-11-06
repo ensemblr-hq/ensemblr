@@ -76,7 +76,31 @@ enum Scene {
     /// desktop" in the header and under the history, and who is typing
     /// above the Composer.
     Shared,
+    /// A prompt longer than the field's room: the field grown to two
+    /// fifths of the window and scrolled to the caret at its end.
+    Long,
 }
+
+/// The prompt in the [`Scene::Long`] scenes.
+const LONG_PROMPT: &str = "Sort the March invoices into one summary I can send to my accountant.
+
+For each invoice note:
+- the date and the vendor
+- the total, and the VAT on its own line
+- whether it is paid, from the bank statements
+
+Group them by category: travel, office, software and other.
+Flag anything over CHF 500, any vendor that appears twice, and totals that don't add up.
+
+Then write the summary as march-summary.md next to the PDFs:
+one table per category with a total under each,
+a grand total at the end,
+and three lines on what needs my attention before I send it.
+
+Keep the vendor names as they appear on the invoices.
+Round to two decimals and use CHF throughout.
+If an invoice is in another currency, convert it at the rate on its date and say which rate you used.
+Leave the PDFs where they are.";
 
 /// The other Account in the [`Scene::Shared`] scene.
 const COLLABORATOR: &str = "bo@example.com";
@@ -117,7 +141,7 @@ fn command(name: &str, description: &str, argument_hint: &str) -> CommandOption 
     }
 }
 
-fn options() -> ClaudeOptions {
+pub(super) fn options() -> ClaudeOptions {
     ClaudeOptions {
         models: vec![
             ModelOption {
@@ -374,6 +398,14 @@ fn stage(
         | Scene::Shared
         | Scene::NewTaskAccount
         | Scene::Unmapped => {}
+        Scene::Long => {
+            cx.update_window(window, |_, window, cx| {
+                composer.update(cx, |composer, cx| {
+                    composer.type_text(LONG_PROMPT, window, cx);
+                });
+            })
+            .unwrap();
+        }
         Scene::Reach => {
             cx.update(|cx| {
                 composer.read(cx).state().clone().update(cx, |state, cx| {
@@ -540,10 +572,13 @@ fn panels_window(cx: &mut gpui::HeadlessAppContext) -> AnyWindowHandle {
     .into()
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_composer() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_the_composer() {
+    let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Scene::Commands, "composer-commands"),
@@ -561,6 +596,7 @@ fn render_the_composer() {
         (Scene::Unmapped, "composer-unmapped-folder"),
         (Scene::NewTaskAccount, "composer-account-chip"),
         (Scene::Reach, "composer-account-reach"),
+        (Scene::Long, "composer-long"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));

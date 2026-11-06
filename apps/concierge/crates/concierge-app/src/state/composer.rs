@@ -335,7 +335,7 @@ impl ComposerState {
             let found = match request {
                 Some(request) => match request.await {
                     Some(Ok(files)) => Ok(files),
-                    Some(Err(error)) => Err(format!("Couldn't look for files: {error}")),
+                    Some(Err(error)) => Err(format!("Couldn't look for files. ({error})")),
                     // The runtime is shutting down with the app.
                     None => return,
                 },
@@ -611,7 +611,7 @@ impl ComposerState {
 
     /// Shows `files` in the open "@" popup as if the daemon found them, for
     /// the snapshots.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_files(&mut self, files: Vec<FileMatch>, cx: &mut Context<'_, Self>) {
         self.found(self.generation, Ok(files), cx);
     }

@@ -95,10 +95,7 @@ fn daemon(status: Value, start_keys: Value) -> FakeDaemon {
             (Some("account_key"), Some("account_keys")) => answer_keys(&held),
             (Some("account_key"), Some("unlock_account")) => {
                 if request["recovery_key"] != KEY {
-                    return refused(
-                        "invalid_request",
-                        "That Recovery key doesn't open this Account's key.",
-                    );
+                    return refused("invalid_request", "That Recovery key didn't match.");
                 }
                 held.keys = keys(false, None);
                 answer_keys(&held)
@@ -258,10 +255,7 @@ fn a_refused_unlock_shows_on_its_card_until_the_key_is_typed_again(cx: &mut Test
     model.read_with(cx, |model, _| {
         let failed = model.key_failure(account()).expect("the refusal shows");
         assert_eq!(failed.action, Action::Unlock(account()));
-        assert_eq!(
-            failed.message,
-            "That Recovery key doesn't open this Account's key."
-        );
+        assert_eq!(failed.message, "That Recovery key didn't match.");
         assert!(model.is_locked(account()));
     });
 

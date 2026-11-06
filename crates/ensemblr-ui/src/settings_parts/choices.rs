@@ -12,10 +12,12 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::parts::{Dense as _, SmallText as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, Keystroke, ParentElement as _, SharedString, Styled as _, Window, div, px,
+    Anchor, AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, KeyDownEvent, Keystroke, ParentElement as _, SharedString, Styled as _, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -129,7 +131,11 @@ pub fn radios(
                     clicked.set(Some(index));
                     choose(index, window, cx);
                 });
-            div().px_3().py_2p5().child(radio).into_any_element()
+            div()
+                .px(px(crate::space::CARD))
+                .py_3()
+                .child(radio)
+                .into_any_element()
         })
         .collect();
     let keys = enabled.clone();
@@ -235,7 +241,7 @@ pub struct Pick {
 /// `choose` runs with the index of the item picked, the checked one too:
 /// it may stand in for a saved choice that is gone.
 pub fn picker(
-    id: &'static str,
+    id: impl Into<ElementId>,
     shown: impl Into<SharedString>,
     disabled: bool,
     picks: Vec<Pick>,
@@ -247,7 +253,7 @@ pub fn picker(
 /// [`picker`], in the theme's warning colour when `warning`: for the one
 /// choice that deserves a second look, such as Never ask.
 pub fn picker_marked(
-    id: &'static str,
+    id: impl Into<ElementId>,
     shown: impl Into<SharedString>,
     disabled: bool,
     warning: bool,
@@ -255,14 +261,16 @@ pub fn picker_marked(
     choose: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let choose: Choose = Rc::new(choose);
-    let button = Button::new(id).small().outline();
+    let button = Button::new(id).dense().outline();
     let button = if warning { button.warning() } else { button };
     button
         .max_w_full()
         .label(shown)
         .dropdown_caret(true)
         .disabled(disabled)
-        .dropdown_menu(move |menu, _, _| {
+        // Pickers sit at a row's right end: the menu opens leftwards from
+        // there, so it stays over its card and off the window's edge.
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
             // A list of models or Projects can outgrow the window.
             picks.iter().enumerate().fold(
                 menu.min_w(px(MENU_WIDTH))
@@ -317,6 +325,52 @@ pub fn choice(
     choice_with_icon(width, None, title, detail, checked, disabled)
 }
 
+/// A menu item whose detail is a word or two, set on the title's line at
+/// the right in the muted colour, so a list of close choices (thinking
+/// levels) stays one line each.
+pub fn brief_choice(
+    width: f32,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    checked: bool,
+    disabled: bool,
+) -> PopupMenuItem {
+    let (title, detail) = (title.into(), detail.into());
+    let text = text_width(width);
+    PopupMenuItem::element(move |_, cx| {
+        let check = if checked {
+            Icon::new(IconName::Check)
+        } else {
+            Icon::empty()
+        };
+        let name = title.clone();
+        h_flex()
+            .debug_selector(move || format!("choice-{name}"))
+            .py_1()
+            .gap(px(CHECK_GAP))
+            .child(check.xsmall())
+            .child(
+                h_flex()
+                    .w(px(text))
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_body()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_small()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(detail.clone()),
+                    ),
+            )
+    })
+    .disabled(disabled)
+}
+
 /// A [`choice`] whose title follows `icon`, such as a Harness's mark. The
 /// detail lines up under the title.
 pub fn choice_with_icon(
@@ -345,8 +399,8 @@ pub fn choice_with_icon(
         let name = title.clone();
         v_flex()
             .debug_selector(move || format!("choice-{name}"))
-            .py_0p5()
-            .gap_0p5()
+            .py_1()
+            .gap_1()
             .child(
                 h_flex()
                     .gap(px(CHECK_GAP))
@@ -355,19 +409,22 @@ pub fn choice_with_icon(
                     .child(
                         div()
                             .w(px(text))
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(title.clone()),
                     ),
             )
-            .child(
-                div()
-                    .ml(px(indent))
-                    .w(px(text))
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(detail.clone()),
-            )
+            // An item with nothing to add is one line, not a line and a gap.
+            .when(!detail.is_empty(), |item| {
+                item.child(
+                    div()
+                        .ml(px(indent))
+                        .w(px(text))
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(detail.clone()),
+                )
+            })
     })
     .disabled(disabled)
 }

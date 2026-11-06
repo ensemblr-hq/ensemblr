@@ -1,0 +1,76 @@
+//! A line's text: the app's own drawing when it supplies one, so a
+//! selection can span its messages, or else a selectable `TextView`.
+
+use gpui::{
+    AnyElement, App, ElementId, IntoElement, SharedString, StyleRefinement, Styled as _,
+    transparent_black,
+};
+use gpui_component::ActiveTheme as _;
+use gpui_component::text::{TextView, TextViewStyle};
+
+use super::Column;
+use crate::markdown;
+use crate::timeline::actions::TextPart;
+use crate::timeline::model::Id;
+use crate::type_ramp::TypeRamp as _;
+
+/// `text`, `part` of the line `id`.
+pub(super) fn text(
+    column: &Column,
+    id: &Id,
+    part: TextPart,
+    text: &SharedString,
+    cx: &mut App,
+) -> AnyElement {
+    if let Some(draw) = &column.actions.text {
+        return draw(id, part, text, cx);
+    }
+    let key = ElementId::from(SharedString::from(format!(
+        "{}-{}",
+        part_name(part),
+        id.key
+    )));
+    match part {
+        TextPart::Prompt => TextView::markdown(key, markdown::verbatim(text))
+            .selectable(true)
+            .style(verbatim_style(cx))
+            .into_any_element(),
+        TextPart::Streaming => TextView::markdown(key, text.clone())
+            .plugin(column.answers())
+            .into_any_element(),
+        TextPart::Answer | TextPart::Report => TextView::markdown(key, text.clone())
+            .selectable(true)
+            .plugin(column.answers())
+            .into_any_element(),
+        TextPart::Printed | TextPart::Thinking => TextView::markdown(key, text.clone())
+            .selectable(true)
+            .plugin(markdown::Answer)
+            .into_any_element(),
+    }
+}
+
+/// The name a part's element is keyed by.
+const fn part_name(part: TextPart) -> &'static str {
+    match part {
+        TextPart::Prompt => "prompt-text",
+        TextPart::Answer => "answer-text",
+        TextPart::Streaming => "streaming-text",
+        TextPart::Printed => "printed-text",
+        TextPart::Report => "report-text",
+        TextPart::Thinking => "thinking-text",
+    }
+}
+
+/// How a prompt is drawn: its text is fenced as a code block so it shows as
+/// typed (`markdown::verbatim`), drawn as the bubble's plain text rather
+/// than as code.
+#[must_use]
+pub fn verbatim_style(cx: &App) -> TextViewStyle {
+    let block = StyleRefinement::default()
+        .p_0()
+        .bg(transparent_black())
+        .font_family(cx.theme().font_family.clone())
+        .text_reading()
+        .text_color(cx.theme().secondary_foreground);
+    TextViewStyle::default().code_block(block)
+}

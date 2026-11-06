@@ -708,7 +708,7 @@ fn a_harness_the_daemon_refuses_says_why(cx: &mut TestAppContext) {
     task.read_with(cx, |task, _| {
         assert!(
             task.error()
-                .is_some_and(|error| error.starts_with("Couldn't change the program"))
+                .is_some_and(|error| error.starts_with("Couldn't change the agent"))
         );
     });
 }
@@ -787,7 +787,7 @@ fn a_level_the_daemon_refuses_says_why(cx: &mut TestAppContext) {
     task.read_with(cx, |task, _| {
         assert_eq!(
             task.error(),
-            Some("Couldn't change the thinking level: no such level")
+            Some("Couldn't change the thinking level. Try again. (no such level)")
         );
     });
 }
@@ -813,7 +813,7 @@ fn a_level_refused_after_the_model_changed_says_the_level_failed(cx: &mut TestAp
     task.read_with(cx, |task, _| {
         assert_eq!(
             task.error(),
-            Some("Couldn't change the thinking level: no such level")
+            Some("Couldn't change the thinking level. Try again. (no such level)")
         );
     });
 }
@@ -839,7 +839,7 @@ fn a_model_refused_with_a_level_says_the_model_failed_and_asks_no_level(cx: &mut
     task.read_with(cx, |task, _| {
         assert_eq!(
             task.error(),
-            Some("Couldn't change the model: no such model")
+            Some("Couldn't change the model. Try again. (no such model)")
         );
     });
 }

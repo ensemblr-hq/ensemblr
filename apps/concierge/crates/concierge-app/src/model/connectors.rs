@@ -9,7 +9,7 @@ use concierge_client::{
 };
 use concierge_core::{ConnectorKind, ConnectorName, ConnectorOrigin, ConnectorSetting, Harness};
 
-use crate::model::diagnostics::status::{Status, Tone, sentence};
+use crate::model::diagnostics::status::{Status, Tone};
 
 pub(crate) mod ensemblr;
 
@@ -21,18 +21,16 @@ pub(crate) const SETTINGS: [ConnectorSetting; 3] = [
 ];
 
 /// The line at the top of Settings' section.
-pub(crate) const INTRO: &str = "Every MCP server Claude Code loads is a Connector: claude.ai's \
-     connectors, your own servers and your plugins', a Project's `.mcp.json`, and Computer use. \
-     So is each of your Codex apps. An allowed Connector works at every Access level.";
+pub(crate) const INTRO: &str =
+    "Connectors give Tasks their tools. An allowed Connector works at every Access level.";
 
 /// What the three settings do, under the defaults' title.
-pub(crate) const DEFAULTS_LINE: &str = "Allowed lets Claude use it under the Task's Approval \
-     mode. Ask first asks before every call, even in Auto. Off leaves it out. A Project, an \
-     Automation or a Task can choose otherwise.";
+pub(crate) const DEFAULTS_LINE: &str = "What every Task gets, unless its Project, its \
+     Automation or the Task itself chooses otherwise.";
 
 /// What shows before any `claude` has reported its servers.
-pub(crate) const EMPTY: &str = "Concierge lists the MCP servers Claude Code loads once a Task \
-     has started, and the apps of your Codex account once Codex reports them.";
+pub(crate) const EMPTY: &str = "Your Connectors show here once a Task has started and its agent \
+     has listed them.";
 
 /// What a Program on this computer that isn't Off says.
 pub(crate) const PROGRAM_WARNING: &str = "Runs on this computer with your permissions. Tasks at \
@@ -46,8 +44,7 @@ pub(crate) const SIGN_IN: &str = "Sign in to it with `/mcp` in Claude Code.";
 pub(crate) const CODEX_SIGN_IN: &str = "Sign in to Codex with `codex login`.";
 
 /// What a daemon that doesn't know Connectors yet comes to.
-pub(crate) const UNSUPPORTED: &str = "The Concierge daemon running now doesn't know Connectors \
-     yet. They show here once it is updated and restarted.";
+pub(crate) const UNSUPPORTED: &str = "Concierge's background service is older than this app. Restart it to see your Connectors here.";
 
 /// The row for every Connector a scope doesn't name.
 pub(crate) const OTHERS: &str = "Other Connectors";
@@ -66,14 +63,14 @@ pub(crate) const AUTOMATION_LINE: &str = "What each Run gets. Turn Other Connect
 
 /// What a Project's list says.
 pub(crate) const PROJECT_LINE: &str = "What every Task in this Project gets, unless the Task \
-     chooses otherwise. A Task's Claude picks a change up the next time it starts.";
+     chooses otherwise. Each Task picks a change up the next time its agent starts.";
 
 /// What each setting does, for its button's tooltip.
 pub(crate) const fn setting_hint(setting: ConnectorSetting) -> &'static str {
     match setting {
-        ConnectorSetting::Allowed => "Claude uses it, and the Task's Approval mode applies",
+        ConnectorSetting::Allowed => "The agent uses it, and the Task's Approval mode applies",
         ConnectorSetting::AskFirst => "Every call asks first, even in Auto",
-        ConnectorSetting::Off => "Claude doesn't get it",
+        ConnectorSetting::Off => "The agent doesn't get it",
     }
 }
 
@@ -134,6 +131,11 @@ pub(crate) fn origin(name: &str) -> Option<String> {
     }
 }
 
+/// What a Connector that didn't start says under its name. What it
+/// answered, raw, is the line's tooltip.
+pub(crate) const COULDNT_CONNECT: &str =
+    "Couldn't connect. Concierge tries again with the next Task.";
+
 /// Whether it worked the last time a `claude` loaded it, as a dot's tone,
 /// a word and the reason.
 pub(crate) fn status(info: &ConnectorInfo) -> Status {
@@ -154,7 +156,7 @@ pub(crate) fn status(info: &ConnectorInfo) -> Status {
             info.error
                 .as_deref()
                 .filter(|error| !error.trim().is_empty())
-                .map(sentence),
+                .map(|_| COULDNT_CONNECT.to_owned()),
         ),
         ConnectorStatus::Starting => (Tone::Muted, "Starting", None),
         ConnectorStatus::Disabled => (

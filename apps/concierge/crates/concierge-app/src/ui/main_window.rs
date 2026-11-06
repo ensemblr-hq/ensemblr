@@ -9,11 +9,12 @@ pub(crate) mod confirm;
 mod keys;
 mod projects;
 mod setup;
+mod sidebar_row;
 mod task_rows;
 mod title_bar;
 mod welcome;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use confirm::confirm_delete_task;
 pub(crate) use keys::key_binding;
 #[cfg(target_os = "macos")]
@@ -27,17 +28,18 @@ use concierge_core::{AccountChoice, ProjectId, TaskId};
 use ensemblr_ui::chrome::{
     PANEL_INSET, PANEL_RADIUS, panel, raised, raised_edge, raised_fill_color,
 };
+use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
     InteractiveElement, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _,
-    Styled, StyledText, Subscription, Task, Window, actions, div, px,
+    Styled, StyledText, Subscription, Task, Window, actions, div, linear_color_stop,
+    linear_gradient, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::spinner::Spinner;
+use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex,
 };
@@ -47,12 +49,14 @@ use crate::model::placement::groups::by_account;
 use crate::model::projects::{ProjectGroup, sidebar};
 use crate::model::search::snippet;
 use crate::model::selection::Selection;
-use crate::model::status::{Connection, Notice, Severity};
+use crate::model::status::{Connection, Notice, Remedy, Severity};
 use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
+use crate::ui::keyboard::Reach as _;
+use crate::ui::keyboard::TabStops as _;
 use crate::ui::parts::{brand, heading, muted, no_text_selection};
 use crate::ui::project_view::ProjectView;
 use crate::ui::settings::SettingsView;
@@ -62,6 +66,7 @@ use automations::AutomationRenaming;
 pub(crate) use chrome::status_mark;
 use chrome::{callout, notice_banner, sidebar_footer};
 use projects::{Naming, ProjectRenaming, new_menu};
+use sidebar_row::placeholder;
 use task_rows::Renaming;
 
 actions!(
@@ -96,15 +101,11 @@ const SEARCH_LIMIT: u32 = 50;
 /// The height of the sidebar's foot.
 const FOOTER_HEIGHT: f32 = 40.;
 
+/// How tall the fade is where the sidebar's list meets its footer.
+const SIDEBAR_FADE: f32 = 20.;
+
 /// The sidebar's width.
-const SIDEBAR_WIDTH: f32 = 252.;
-
-/// The height of a sidebar row.
-pub(super) const ROW_HEIGHT: f32 = 28.;
-
-/// How far a Task row under a Project is indented, so its title lines up
-/// with the Project's name.
-const NESTED_INDENT: f32 = 30.;
+pub(crate) const SIDEBAR_WIDTH: f32 = 252.;
 
 /// What the search box has found.
 enum Search {
@@ -124,6 +125,10 @@ pub(crate) struct MainWindow {
     /// The platform title band a snapshot asks to draw. Real windows read
     /// theirs from the window itself.
     snapshot_chrome: Option<Chrome>,
+    /// Whether the search takes the keyboard after the next frame: the
+    /// search shortcut left Settings, and the Task it went back to claims
+    /// the keyboard as it draws.
+    claim_search: bool,
     task: Option<Entity<TaskView>>,
     /// The Project whose screen is open in the window.
     project: Option<Entity<ProjectView>>,
@@ -141,10 +146,17 @@ pub(crate) struct MainWindow {
     renaming: Option<Renaming>,
     /// The box a Project is being renamed in.
     renaming_project: Option<ProjectRenaming>,
+    /// The Account groups the user folded to their heading, for this run.
+    folded_accounts: std::collections::HashSet<AccountChoice>,
+    /// The Account groups the user opened that start folded to their
+    /// heading: an empty one, or one they aren't working in.
+    opened_empty: std::collections::HashSet<AccountChoice>,
     /// The box an Automation is being renamed in.
     renaming_automation: Option<AutomationRenaming>,
     /// The title bar was pressed; moving the pointer now moves the window.
     moving_window: bool,
+    /// Where the sidebar's list is scrolled to.
+    sidebar_scroll: gpui::ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -159,7 +171,7 @@ impl MainWindow {
 
     /// A Main window whose title band draws `chrome`, regardless of the
     /// platform running a snapshot.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn new_for_snapshot(
         app: Entity<AppState>,
         chrome: Chrome,
@@ -238,13 +250,17 @@ impl MainWindow {
             automation: None,
             settings: None,
             search,
+            claim_search: false,
             results: Search::Idle,
             searching: None,
             naming: None,
             renaming: None,
             renaming_project: None,
+            folded_accounts: std::collections::HashSet::new(),
+            opened_empty: std::collections::HashSet::new(),
             renaming_automation: None,
             moving_window: false,
+            sidebar_scroll: gpui::ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         this.open_selected(window, cx);
@@ -252,25 +268,25 @@ impl MainWindow {
     }
 
     /// The Task view open in the window, if any.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn task_view(&self) -> Option<&Entity<TaskView>> {
         self.task.as_ref()
     }
 
     /// Settings, while it is open in the window.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn settings_view(&self) -> Option<&Entity<SettingsView>> {
         self.settings.as_ref()
     }
 
     /// The Project screen open in the window, if any.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn project_view(&self) -> Option<&Entity<ProjectView>> {
         self.project.as_ref()
     }
 
     /// The Automation view open in the window, if any.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn automation_view(&self) -> Option<&Entity<AutomationView>> {
         self.automation.as_ref().map(|(_, view)| view)
     }
@@ -476,14 +492,16 @@ impl MainWindow {
         let connected = *app.connection() == Connection::Ready;
         let held_back = app.new_work_held_back();
         // No background of its own: the sidebar is the frame's chrome.
+        let chrome = window_frame::see_through(cx.theme().sidebar, cx);
         no_text_selection(v_flex())
             .w(px(SIDEBAR_WIDTH))
             .h_full()
             .flex_none()
+            .relative()
             .child(
                 v_flex()
                     .gap_2()
-                    .px_2p5()
+                    .px_2()
                     .pt_1()
                     .pb_2()
                     .child(
@@ -513,19 +531,28 @@ impl MainWindow {
                     ),
             )
             .child(
-                v_flex()
-                    .id("sidebar-list")
+                // Its scrollbar shows while there is more to scroll to, so
+                // a short window says the list goes on.
+                div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .px_1p5()
+                    .child(
+                v_flex()
+                    .id("sidebar-list")
+                    .size_full()
+                    .px_2()
+                    // Room for a renamed first row's focus ring.
+                    .pt_0p5()
                     .pb_2()
-                    .overflow_y_scrollbar()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.sidebar_scroll)
                     .child(match &self.results {
                         Search::Idle => self.sections(cx).into_any_element(),
                         Search::Running => h_flex()
                             .justify_center()
                             .p_6()
-                            .child(Spinner::new().small())
+                            .child(ensemblr_ui::status_mark::spinner(14., cx.theme().muted_foreground))
                             .into_any_element(),
                         Search::Found(hits) => self.results(hits, cx).into_any_element(),
                         Search::Failed(error) => div()
@@ -533,8 +560,27 @@ impl MainWindow {
                             .child(muted(error.clone(), cx))
                             .into_any_element(),
                     }),
+                    )
+                    .child(Scrollbar::vertical(&self.sidebar_scroll).mode(ScrollbarMode::Always)),
             )
             .child(sidebar_footer(app.connection(), app.settings_open(), cx))
+            // The list fades into the footer, so a row running under it
+            // reads as more to scroll to rather than cut off. Over a blur
+            // the chrome is see-through, and a fade into it would lay a
+            // second, darker tint over the sidebar's own.
+            .when(chrome.a >= 1., |sidebar| sidebar.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(FOOTER_HEIGHT))
+                    .h(px(SIDEBAR_FADE))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(chrome.opacity(0.), 0.),
+                        linear_color_stop(chrome, 1.),
+                    )),
+            ))
     }
 
     /// The pinned Tasks, the Projects with theirs, the Tasks that stand
@@ -554,7 +600,7 @@ impl MainWindow {
                 .gap_3()
                 .children(pinned)
                 .child(self.projects_section(&groups, selected, &projects, None, cx))
-                .child(self.tasks_section(&sidebar.standalone, selected, &projects, None, cx))
+                .child(self.tasks_section(&sidebar.standalone, selected, &projects, None, true, cx))
                 .child(self.automations_section(None, &projects, cx));
         }
         let default = accounts.default_choice();
@@ -574,7 +620,7 @@ impl MainWindow {
         let highlight = HighlightStyle {
             font_weight: Some(FontWeight::SEMIBOLD),
             color: Some(cx.theme().foreground),
-            background_color: Some(brand().opacity(0.25)),
+            background_color: Some(brand(cx).opacity(0.25)),
             ..HighlightStyle::default()
         };
         let rows: Vec<AnyElement> = hits
@@ -590,9 +636,10 @@ impl MainWindow {
                 let task = hit.task;
                 v_flex()
                     .id(("hit", index))
-                    .gap_0p5()
+                    .reachable()
+                    .gap_1()
                     .px_2()
-                    .py_1p5()
+                    .py_2()
                     .rounded_md()
                     .cursor_pointer()
                     .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
@@ -601,14 +648,14 @@ impl MainWindow {
                     }))
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(title),
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .line_clamp(3)
                             .child(StyledText::new(text).with_highlights(
@@ -634,6 +681,19 @@ impl MainWindow {
     fn notices(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let mut notices = app.notices();
+        // With nothing open the pane itself says the daemon is gone and
+        // offers Try again; the banner would say it a second time.
+        let pane_says_offline = self.settings.is_none()
+            && self.automation.is_none()
+            && self.project.is_none()
+            && self.task.is_none()
+            && matches!(
+                app.connection(),
+                Connection::Unreachable { .. } | Connection::Unanswered { .. }
+            );
+        if pane_says_offline {
+            notices.retain(|notice| notice.remedy != Some(Remedy::Reconnect));
+        }
         let failed_request = app.error().map(|error| Notice {
             severity: Severity::Error,
             title: error.to_owned(),
@@ -651,12 +711,9 @@ impl MainWindow {
         )
     }
 
-    /// The open Task, Project or Automation, Settings, or the welcome, on
-    /// the panel.
+    /// The open Task, Project or Automation, or the welcome, on the panel.
     fn content(&self, sidebar_hidden: bool, cx: &Context<'_, Self>) -> impl IntoElement {
-        let shown = if let Some(settings) = &self.settings {
-            settings.clone().into_any_element()
-        } else if let Some((_, automation)) = &self.automation {
+        let shown = if let Some((_, automation)) = &self.automation {
             automation.clone().into_any_element()
         } else if let Some(project) = &self.project {
             project.clone().into_any_element()
@@ -671,8 +728,20 @@ impl MainWindow {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // The views drawn after this one read whether the sidebar folded.
+        if std::mem::take(&mut self.claim_search) {
+            cx.defer_in(window, |this, window, cx| {
+                this.search
+                    .update(cx, |search, cx| search.focus(window, cx));
+            });
+        }
+        let width = f32::from(window.viewport_size().width);
+        self.app.update(cx, |app, _| app.fit_window(width));
         let app = self.app.read(cx);
-        let sidebar_hidden = app.layout().sidebar_hidden();
+        // Settings has its own navigation and a way back: the Task sidebar
+        // steps aside, so there is one navigation column, not two.
+        let in_settings = matches!(app.selection(), Some(Selection::Settings(_)));
+        let sidebar_hidden = !app.sidebar_shown() || in_settings;
         let setup = app.setup();
         // The frame paints the chrome behind the title bar and the sidebar;
         // the open Task or Automation sits on an opaque panel inset from it.
@@ -680,6 +749,11 @@ impl Render for MainWindow {
         let body = match setup {
             Some(setup) => {
                 panel(true, self.setup_screen(setup, cx).into_any_element(), cx).into_any_element()
+            }
+            // Settings draws its own nav in the sidebar's place, beside its
+            // own panel.
+            None if in_settings && let Some(settings) = &self.settings => {
+                settings.clone().into_any_element()
             }
             None => h_flex()
                 .size_full()
@@ -690,6 +764,7 @@ impl Render for MainWindow {
         v_flex()
             .size_full()
             .text_color(cx.theme().foreground)
+            .tab_stops()
             .on_key_down(cx.listener(Self::on_key_down))
             .child(self.title_bar(window, cx))
             .child(self.notices(cx))
@@ -707,10 +782,15 @@ fn section(
     cx: &App,
 ) -> impl IntoElement {
     v_flex()
-        .gap_0p5()
+        .gap_1()
         .child(
             h_flex()
-                .h(px(24.))
+                // Room for a dense button where there is one, no more.
+                .h(px(if action.is_some() {
+                    ensemblr_ui::parts::DENSE_CONTROL
+                } else {
+                    24.
+                }))
                 .pl_2()
                 .pr_0p5()
                 .justify_between()
@@ -718,16 +798,4 @@ fn section(
                 .children(action),
         )
         .children(rows)
-}
-
-fn placeholder(icon: impl Into<Icon>, text: &'static str, cx: &App) -> AnyElement {
-    h_flex()
-        .h(px(ROW_HEIGHT))
-        .gap_2()
-        .px_2()
-        .text_sm()
-        .text_color(cx.theme().muted_foreground.opacity(0.8))
-        .child(Icon::new(icon).small())
-        .child(text)
-        .into_any_element()
 }

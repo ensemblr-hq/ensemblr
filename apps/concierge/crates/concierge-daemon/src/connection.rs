@@ -240,8 +240,8 @@ async fn handshake(
     };
     if hello.protocol != PROTOCOL_VERSION {
         let reason = format!(
-            "This Concierge daemon speaks protocol version {PROTOCOL_VERSION}, and {} speaks \
-             version {}. Update whichever is older, then restart the daemon.",
+            "Update Concierge, then restart it. These versions don't match: \
+             {PROTOCOL_VERSION} here, and {} speaks version {}.",
             hello.client, hello.protocol
         );
         reject(writer, reason.clone()).await;
@@ -675,7 +675,7 @@ fn sent(pending: Pending<Sent>, copies: Vec<PathBuf>) -> Answer {
 fn misrouted(request: &Request) -> Failure {
     Failure::new(
         FailureKind::Internal,
-        format!("The daemon routed {request:?} to the wrong place."),
+        format!("Something went wrong. Try again. (misrouted {request:?})"),
     )
 }
 

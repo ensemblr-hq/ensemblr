@@ -45,6 +45,10 @@ const PROJECTS: &str = "projects";
 /// The directory that holds every Task's Scratch.
 const SCRATCH: &str = "scratch";
 
+/// The directory that holds each Task's cache of the pictures its answers
+/// link to (ADR 0132).
+const MEDIA: &str = "media";
+
 /// The directory that holds every sandboxed Codex Task's own databases
 /// and logs.
 const CODEX_STATE: &str = "codex";
@@ -283,6 +287,12 @@ impl Layout {
     /// plugin whose `skills` directory Codex and Pi load too (ADR 0090).
     pub(crate) fn skills(&self) -> PathBuf {
         self.data.join(SKILLS)
+    }
+
+    /// Where the pictures `task`'s answers link to are cached, whether it
+    /// exists yet or not (ADR 0132).
+    pub(crate) fn media_cache(&self, task: TaskId) -> PathBuf {
+        self.data.join(MEDIA).join(task.to_string())
     }
 
     /// `task`'s Scratch, whether it exists yet or not.

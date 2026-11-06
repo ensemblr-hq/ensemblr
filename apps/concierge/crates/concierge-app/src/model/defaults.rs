@@ -239,13 +239,11 @@ pub(crate) const APPROVAL_MODES: [(ApprovalMode, &str); 3] = [
     ),
     (
         ApprovalMode::Auto,
-        "Goes ahead with anything inside the Access level, but asks before deleting for good \
-         outside the Task's own Scratch.",
+        "Goes ahead, but asks before deleting for good outside the Task's own Scratch.",
     ),
     (
         ApprovalMode::NeverAsk,
-        "Doesn't stop to ask, deletes for good included, except for Connectors set to Ask \
-         first. Anything outside the Access level is refused.",
+        "Doesn't stop to ask, except for Connectors set to Ask first.",
     ),
 ];
 

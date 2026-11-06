@@ -108,8 +108,10 @@ pub(crate) fn heading(
     cx: &App,
 ) -> AnyElement {
     let muted = state.off.is_some();
+    // Inset as a section's heading is, to the rows' words.
     h_flex()
         .items_start()
+        .px_4()
         .gap_4()
         .child(
             gpui_component::v_flex()

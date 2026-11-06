@@ -220,7 +220,7 @@ fn a_copy_written_for_an_earlier_try_still_takes_the_refused_message_away() {
     let id = timeline.post("Plan my week", Vec::new(), 10);
     timeline.refuse(id, "lost the connection to the Concierge daemon".to_owned());
     timeline.resend(id);
-    timeline.refuse(id, "Concierge isn't connected to its daemon.".to_owned());
+    timeline.refuse(id, "Can't reach Concierge in the background.".to_owned());
 
     timeline.reread(
         vec![message(11, Author::User, "Plan my week")],

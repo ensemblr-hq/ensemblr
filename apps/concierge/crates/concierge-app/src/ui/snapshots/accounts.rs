@@ -6,7 +6,6 @@
 //! the box a new Project is named in, with the Account it goes in under it;
 //! and the dialog that moves a Task, showing the daemon's refusal.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{AccountEntry, AccountThing, TaskInfo, TaskListEvent};
@@ -40,6 +39,10 @@ enum Scene {
     Naming,
     /// Moving a Task, refused because Computer use runs in it.
     MoveRefused,
+    /// The home Account's group folded to its heading.
+    Folded,
+    /// The keyboard moved by this many presses of Tab, its ring showing.
+    Tabbed(usize),
 }
 
 pub(super) fn home() -> AccountChoice {
@@ -127,7 +130,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::GroupedNarrow => (LEAST_WIDTH, HEIGHT),
         Scene::GroupedShort => (LEAST_WIDTH, LEAST_HEIGHT),
         Scene::GroupedWide => (1440., 900.),
-        Scene::Grouped | Scene::Naming | Scene::MoveRefused => (1280., HEIGHT),
+        Scene::Grouped | Scene::Naming | Scene::MoveRefused | Scene::Folded | Scene::Tabbed(_) => {
+            (1280., HEIGHT)
+        }
     };
     let mut main = None;
     let window = cx
@@ -173,7 +178,32 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 });
             });
         }
-        Scene::Grouped | Scene::GroupedNarrow | Scene::GroupedWide | Scene::GroupedShort => {}
+        // A window this narrow folds the sidebar away; the scene opens it,
+        // as its toggle does, to show it grouped by Account.
+        Scene::GroupedNarrow | Scene::GroupedShort => {
+            cx.run_until_parked();
+            cx.update(|cx| app.update(cx, AppState::toggle_sidebar));
+        }
+        Scene::Folded => {
+            cx.update(|cx| main.update(cx, |main, _| main.fold_account(home())));
+        }
+        Scene::Tabbed(presses) => {
+            cx.update(crate::ui::keyboard::bind_keys);
+            cx.run_until_parked();
+            for _ in 0..presses {
+                cx.update_window(window.into(), |_, window, cx| {
+                    // Headless, no window is active, so nothing takes a
+                    // press with no focus; Tab from nowhere does this.
+                    if window.focused(cx).is_none() {
+                        window.focus_next(cx);
+                    }
+                    window.dispatch_keystroke(gpui::Keystroke::parse("tab").unwrap(), cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+        }
+        Scene::Grouped | Scene::GroupedWide => {}
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
@@ -181,21 +211,24 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     image.save(path).unwrap();
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_accounts() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Grouped, "accounts-sidebar"),
-        (Scene::GroupedNarrow, "accounts-sidebar-narrow"),
-        (Scene::GroupedWide, "accounts-sidebar-wide"),
-        (Scene::GroupedShort, "accounts-sidebar-short"),
-        (Scene::Naming, "accounts-new-project"),
-        (Scene::MoveRefused, "accounts-move-refused"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_the_accounts() {
+    super::render_scenes(
+        &[
+            (Scene::Grouped, "accounts-sidebar"),
+            (Scene::GroupedNarrow, "accounts-sidebar-narrow"),
+            (Scene::Folded, "accounts-sidebar-folded"),
+            (Scene::Tabbed(1), "focus-ring-button"),
+            (Scene::Tabbed(4), "focus-ring-row"),
+            (Scene::GroupedWide, "accounts-sidebar-wide"),
+            (Scene::GroupedShort, "accounts-sidebar-short"),
+            (Scene::Naming, "accounts-new-project"),
+            (Scene::MoveRefused, "accounts-move-refused"),
+        ],
+        render,
+    );
 }

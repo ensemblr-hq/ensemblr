@@ -5,6 +5,8 @@
 use std::path::Path;
 
 use concierge_client::TaskStorage;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -25,8 +27,9 @@ use crate::model::storage::{
     remove_from_server_question, task_facts, title,
 };
 use crate::state::storage::StorageModel;
+use crate::ui::keyboard::Reach as _;
 use crate::ui::main_window::confirm::{Question, confirm};
-use crate::ui::parts::{brand, brand_text, no_text_selection, now_ms};
+use crate::ui::parts::{no_text_selection, now_ms};
 
 /// The Tasks' section.
 pub(super) fn tasks(
@@ -51,31 +54,24 @@ pub(super) fn tasks(
             Some(report) if report.hidden_deleted_tasks > 0 => "No Tasks keep anything on disk.",
             _ => "No Tasks yet.",
         };
-        rows.push(
-            div()
-                .px_3()
-                .py_2p5()
-                .child(note(text, cx))
-                .into_any_element(),
-        );
+        rows.push(div().px_4().py_3().child(note(text, cx)).into_any_element());
     }
     let hidden = report.and_then(|report| hidden_line(report, model.read(cx).listing()));
     let body = gpui_component::v_flex()
         .gap_3()
         .child(filters(model, cx))
         .child(group(rows, cx))
-        .children(hidden.map(|line| note(line, cx)));
+        .children(hidden.map(|line| note(line, cx).px_4()));
     section("Tasks", Some(TASKS_LINE), body, cx).into_any_element()
 }
 
 /// Which Tasks show, their Project, and their order.
 fn filters(model: &Entity<StorageModel>, cx: &App) -> impl IntoElement {
     let listing = *model.read(cx).listing();
-    let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
+    let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
     let segmented = |id: &'static str, labels: Vec<&'static str>, chosen: usize| {
         ButtonGroup::new(id)
             .outline()
-            .small()
             .children(labels.into_iter().enumerate().map(move |(index, label)| {
                 Button::new((id, index))
                     .label(label)
@@ -166,7 +162,7 @@ fn task_row(
     // lets its click through to what holds it.
     h_flex()
         .pl_3()
-        .gap_2p5()
+        .gap_2()
         .hover(|row| row.bg(theme.muted.opacity(0.6)))
         .child(task_checkbox(task, model, cx))
         .child(task_summary(task, model, now, locked, cx))
@@ -188,9 +184,10 @@ fn task_summary(
     no_text_selection(
         h_flex()
             .id(SharedString::from(format!("storage-task-{id}")))
+            .reachable()
             .flex_1()
             .min_w_0()
-            .gap_2p5()
+            .gap_2()
             .pr_3()
             .py_2()
             .cursor_pointer()
@@ -218,7 +215,7 @@ fn task_summary(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .when(task.title.is_none(), |title| {
                                 title.text_color(theme.muted_foreground)
@@ -233,7 +230,7 @@ fn task_summary(
     .child(
         div()
             .flex_none()
-            .text_sm()
+            .text_body()
             .text_color(theme.muted_foreground)
             .child(size(task.size)),
     )
@@ -257,7 +254,7 @@ fn removal_button(
     let (id, model) = (task.id, model.clone());
     Some(
         Button::new(SharedString::from(format!("storage-remove-{id}")))
-            .xsmall()
+            .dense()
             .outline()
             .label("Remove from the server")
             .disabled(locked)
@@ -286,12 +283,12 @@ fn deleted_mark(cx: &App) -> AnyElement {
     let theme = cx.theme();
     div()
         .flex_none()
-        .px_1p5()
+        .px_2()
         .rounded(theme.radius * 0.5)
         .border_1()
         .border_color(theme.danger.opacity(0.35))
         .bg(theme.danger.opacity(0.08))
-        .text_xs()
+        .text_small()
         .text_color(theme.danger)
         .child("Deleted")
         .into_any_element()

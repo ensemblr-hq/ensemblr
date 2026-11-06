@@ -225,7 +225,7 @@ fn a_refused_move_says_why_and_keeps_the_report(cx: &mut TestAppContext) {
     model.read_with(cx, |model, _| {
         assert_eq!(
             model.refusal(),
-            Some("Couldn't move them to the trash: The trash isn't available.")
+            Some("Couldn't move them to the trash. Try again. (The trash isn't available.)")
         );
         assert_eq!(model.report().unwrap().totals.sum(), 7_400);
         assert_eq!(model.notice(), None);
@@ -498,7 +498,7 @@ fn a_task_the_daemon_wont_delete_is_named_and_the_rest_still_goes(cx: &mut TestA
     model.read_with(cx, |model, _| {
         assert_eq!(
             model.refusal(),
-            Some("Couldn't delete the Task: There's no such Task.")
+            Some("Couldn't delete the Task. (There's no such Task.)")
         );
         assert_eq!(
             model.notice().unwrap().moved.as_deref(),

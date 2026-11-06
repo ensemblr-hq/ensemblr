@@ -1,18 +1,19 @@
-//! What the Task can reach, on one button in its header: the Access level,
-//! the Approval mode and the Grants, each a row of its menu that opens a
-//! submenu of its choices. One button keeps the header short enough for a
-//! narrow window.
+//! What the Task can reach, on one quiet button in its context line under
+//! the composer: the Access level, the Approval mode and the Grants, each a
+//! row of its menu that opens a submenu of its choices.
 
 use concierge_client::TaskInfo;
 use concierge_core::{ApprovalMode, Grant};
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
-use gpui::{Anchor, App, Context, Entity, IntoElement, Window, px};
+use gpui::{Anchor, App, Context, Entity, InteractiveElement as _, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _};
+use gpui_component::{ActiveTheme as _, Icon};
 
 use crate::model::approval::is_warning;
 use crate::ui::never_ask::confirm_never_ask;
+use ensemblr_ui::settings_parts::choices::brief_choice;
 
 use crate::model::grants::{
     HELD_BACK, access_change_note, access_items, access_row, approval_row, grant_change_note,
@@ -20,6 +21,7 @@ use crate::model::grants::{
 };
 use crate::state::task::TaskModel;
 use crate::ui::access::{SUBMENU_WIDTH, access_menu, grant_menu};
+use crate::ui::parts::quiet;
 
 /// How wide the menu of the three rows is. Every row fits in it, so the
 /// menu is never wider.
@@ -40,9 +42,9 @@ const SUBMENU_REACH: f32 = ROWS_WIDTH + SUBMENU_WIDTH;
 const REACH_GLYPH: Lucide = Lucide::Shield;
 
 /// The button, labelled with the Access level and Approval mode and any
-/// Grant that is on. It spins while the Access level changes. Its menu
-/// hangs from its right edge, toward the open Task, since the button sits
-/// at the header's right.
+/// Grant that is on, in the line's muted ink but for Never ask. It spins
+/// while the Access level changes. Its menu opens upward, from under the
+/// composer.
 pub(super) fn reach_picker(
     model: &Entity<TaskModel>,
     info: &TaskInfo,
@@ -50,24 +52,26 @@ pub(super) fn reach_picker(
     cx: &App,
 ) -> impl IntoElement {
     let model = model.clone();
-    let button = Button::new("task-reach").small();
+    let button = Button::new("task-reach");
     let button = if is_warning(info.approval_mode) {
         button.custom(warning_variant(cx))
     } else {
-        button.ghost()
+        quiet(button, cx)
     };
     button
+        .dense()
         .icon(Icon::new(REACH_GLYPH))
         .label(reach_label(info.access, info.approval_mode, &info.grants))
         .loading(changing)
         .tooltip("Access level, Approval mode and Grants")
+        .debug_selector(|| "task-reach".to_owned())
         .dropdown_caret(true)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+        .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, window, cx| {
             reach_menu(menu, &model, window, cx)
         })
 }
 
-/// The header button while the Task is in Never ask: ghost, in the theme's
+/// The button while the Task is in Never ask: ghost, in the theme's
 /// warning colour, so the one mode that never stops to ask stays in view.
 fn warning_variant(cx: &App) -> ButtonCustomVariant {
     let theme = cx.theme();
@@ -140,25 +144,41 @@ fn approval_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Pop
     let held_back = task.held_back(cx);
     let menu = ApprovalMode::ALL.into_iter().fold(menu, |menu, mode| {
         let model = model.clone();
+        // What each mode does in a word or two, on its own line, so the
+        // submenu keeps its height and opens beside its item.
         menu.item(
-            PopupMenuItem::new(mode.to_string())
-                .checked(mode == current)
-                .disabled(held_back && widens_approval(current, mode))
-                .on_click(move |_, window, cx| {
-                    let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
-                    if let Some(question) = asked {
-                        let model = model.clone();
-                        confirm_never_ask(question, window, cx, move |cx| {
-                            model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
-                        });
-                    }
-                }),
+            brief_choice(
+                SUBMENU_WIDTH,
+                mode.to_string(),
+                approval_brief(mode),
+                mode == current,
+                held_back && widens_approval(current, mode),
+            )
+            .on_click(move |_, window, cx| {
+                let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
+                if let Some(question) = asked {
+                    let model = model.clone();
+                    confirm_never_ask(question, window, cx, move |cx| {
+                        model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
+                    });
+                }
+            }),
         )
     });
     if held_back {
         menu.separator().item(PopupMenuItem::label(HELD_BACK))
     } else {
         menu
+    }
+}
+
+/// When `mode` stops to ask, in a few words; Settings and the Automation
+/// picker say it in full.
+const fn approval_brief(mode: ApprovalMode) -> &'static str {
+    match mode {
+        ApprovalMode::Ask => "asks before acting",
+        ApprovalMode::Auto => "asks before deleting for good",
+        ApprovalMode::NeverAsk => "asks only for Connectors",
     }
 }
 

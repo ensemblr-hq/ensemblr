@@ -5,6 +5,8 @@
 
 use std::time::Duration;
 
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, Entity, EntityId, IntoElement, ParentElement as _, SharedString,
@@ -12,7 +14,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::progress::Progress;
-use gpui_component::spinner::Spinner;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -66,7 +67,6 @@ pub(super) fn microphone(
     };
     let dictation = dictation.clone();
     let button = Button::new("dictate")
-        .small()
         .icon(IconName::Mic)
         .tooltip(tooltip)
         .disabled(!ours)
@@ -111,7 +111,7 @@ pub(super) fn status(
         .gap_y_1()
         .px_2()
         .min_h(px(28.))
-        .text_sm();
+        .text_body();
     let element = match model.phase() {
         Phase::Idle => return None,
         Phase::Confirming => line
@@ -151,13 +151,19 @@ pub(super) fn status(
         }
         Phase::Starting => line
             .text_color(cx.theme().muted_foreground)
-            .child(Spinner::new().xsmall())
+            .child(ensemblr_ui::status_mark::spinner(
+                12.,
+                cx.theme().muted_foreground,
+            ))
             .child("Starting the microphone…")
             .into_any_element(),
         Phase::Recording(recording) => listening(line, recording.level(), recording.elapsed(), cx),
         Phase::Transcribing => line
             .text_color(cx.theme().muted_foreground)
-            .child(Spinner::new().xsmall())
+            .child(ensemblr_ui::status_mark::spinner(
+                12.,
+                cx.theme().muted_foreground,
+            ))
             .child(TRANSCRIBING)
             .into_any_element(),
         Phase::Failed {
@@ -228,8 +234,8 @@ fn listening(line: Div, level: f32, elapsed: Duration, cx: &App) -> AnyElement {
     )
     .child(
         words("Enter finishes · Esc cancels")
-            .text_xs()
-            .text_color(cx.theme().muted_foreground.opacity(0.8)),
+            .text_small()
+            .text_color(cx.theme().muted_foreground),
     )
     .into_any_element()
 }
@@ -263,8 +269,8 @@ fn failure(
         .gap_x_2()
         .gap_y_1()
         .px_2()
-        .py_0p5()
-        .text_sm()
+        .py_1()
+        .text_body()
         .child(Icon::new(icon).small().flex_none().text_color(colour))
         .child(words(message.to_owned()).text_color(colour))
         .child(
@@ -283,7 +289,7 @@ fn failure(
                 .child(
                     Button::new("dictation-dismiss")
                         .ghost()
-                        .xsmall()
+                        .dense()
                         .icon(IconName::Close)
                         .tooltip("Close")
                         .on_click({
@@ -313,7 +319,7 @@ fn action(
 ) -> impl IntoElement {
     let dictation = dictation.clone();
     Button::new(id)
-        .xsmall()
+        .dense()
         .label(label)
         .map(|button| {
             if primary {

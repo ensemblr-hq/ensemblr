@@ -6,36 +6,42 @@
 //! from, and one it can't read shows its error with a way to open it.
 
 mod hosts;
+mod pictures;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use concierge_client::NetworkSettings;
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use self::hosts::{Adder, adder, empty_row, host_row, remove_button, server_header};
+use super::parts::sections;
 use super::parts::{
     alert, alert_of, chips, code, fact, group, note, note_with_code, section, with_code,
 };
 use crate::model::grants::HELD_BACK;
 use crate::model::network::{
-    APPLIES_TO, BUILT_IN_LINE, HostList, LOCALHOST_NOTE, PLACEHOLDER, PORTS_NOTE, PROBLEM_NOTE,
-    REFUSED_LINE, SERVERS_LINE, YOUR_HOSTS_LINE, editable, shown_path,
+    BUILT_IN_LINE, HostList, LOCALHOST_NOTE, PLACEHOLDER, PORTS_NOTE, PROBLEM_NOTE, REFUSED_LINE,
+    SERVERS_LINE, YOUR_HOSTS_LINE, editable, shown_path,
 };
 use crate::model::status::Connection;
 use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::media::MediaSettingsModel;
 use crate::state::network::NetworkModel;
 use crate::ui::parts::muted;
 
 /// The pane.
 pub(crate) struct NetworkPane {
     model: Entity<NetworkModel>,
+    /// *Load images from the web* (ADR 0132).
+    media: Entity<MediaSettingsModel>,
     /// Each editable list's field, made the first time the list shows.
     fields: HashMap<HostList, Entity<InputState>>,
     /// The user's home, to show paths under it from `~`.
@@ -46,17 +52,22 @@ pub(crate) struct NetworkPane {
 impl NetworkPane {
     pub(crate) fn new(
         model: Entity<NetworkModel>,
+        media: Entity<MediaSettingsModel>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         // The fields follow the drafts, so a host that was added leaves its
         // field empty.
-        let subscriptions = vec![cx.observe_in(&model, window, |this, _, window, cx| {
-            this.show_drafts(window, cx);
-            cx.notify();
-        })];
+        let subscriptions = vec![
+            cx.observe_in(&model, window, |this, _, window, cx| {
+                this.show_drafts(window, cx);
+                cx.notify();
+            }),
+            cx.observe(&media, |_, _, cx| cx.notify()),
+        ];
         Self {
             model,
+            media,
             fields: HashMap::new(),
             home: std::env::var_os("HOME").map(PathBuf::from),
             subscriptions,
@@ -135,7 +146,7 @@ impl NetworkPane {
                 let model = self.model.downgrade();
                 let added = host.clone();
                 let button = Button::new(gpui::SharedString::from(format!("add-refused-{host}")))
-                    .xsmall()
+                    .dense()
                     .outline()
                     .label("Add")
                     .disabled(locked)
@@ -149,10 +160,12 @@ impl NetworkPane {
             .collect();
         let app = self.model.read(cx).app().downgrade();
         // A button in a stretched box centres itself, so it sits in a row.
+        // The ghost button's own padding plus this lines its word up with
+        // the rows' words.
         let body = v_flex().gap_2().child(group(rows, cx)).child(
-            h_flex().child(
+            h_flex().pl_2().child(
                 Button::new("dismiss-refused")
-                    .small()
+                    .dense()
                     .ghost()
                     .label("Dismiss")
                     .on_click(move |_, _, cx| {
@@ -247,8 +260,8 @@ impl NetworkPane {
         let body = v_flex()
             .gap_3()
             .children(groups)
-            .children(editable(settings).then(|| note_with_code(LOCALHOST_NOTE, cx)));
-        Some(section("MCP servers", Some(SERVERS_LINE), body, cx).into_any_element())
+            .children(editable(settings).then(|| note_with_code(LOCALHOST_NOTE, cx).px_4()));
+        Some(section("Connectors", Some(SERVERS_LINE), body, cx).into_any_element())
     }
 
     fn built_in(settings: &NetworkSettings, cx: &Context<'_, Self>) -> AnyElement {
@@ -304,9 +317,9 @@ impl NetworkPane {
                         .gap_2()
                         .children(file.map(|file| {
                             Button::new("open-sandbox-settings")
-                                .small()
+                                .dense()
                                 .outline()
-                                .label("Open sandbox.json")
+                                .label("Open settings file")
                                 .on_click(move |_, _, cx| cx.open_with_system(&file))
                         }))
                         .child(Self::reload_button(cx)),
@@ -327,7 +340,7 @@ impl NetworkPane {
 
     fn reload_button(cx: &Context<'_, Self>) -> Button {
         Button::new("reload-network")
-            .small()
+            .dense()
             .outline()
             .label("Try again")
             .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, NetworkModel::load)))
@@ -345,7 +358,7 @@ impl NetworkPane {
                 .child(alert(
                     IconName::CircleAlert,
                     cx.theme().danger,
-                    format!("Couldn't read the network settings: {failed}"),
+                    format!("Couldn't read the network settings. Try again. ({failed})"),
                     cx,
                 ))
                 .child(div().child(Self::reload_button(cx)))
@@ -357,13 +370,8 @@ impl NetworkPane {
 
 impl Render for NetworkPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let scope = note_with_code(APPLIES_TO, cx);
         let Some(settings) = self.model.read(cx).shown().cloned() else {
-            return v_flex()
-                .w_full()
-                .gap_8()
-                .child(scope)
-                .child(self.waiting(cx));
+            return sections().child(self.waiting(cx));
         };
         if editable(&settings) {
             self.make_fields(&settings, window, cx);
@@ -375,11 +383,8 @@ impl Render for NetworkPane {
         let locked = held_back || *app.connection() != Connection::Ready;
         let refusal = model.refusal().map(str::to_owned);
         let readable = settings.problem.is_none();
-        v_flex()
-            .w_full()
-            .gap_8()
+        sections()
             .text_color(cx.theme().foreground)
-            .child(scope)
             .children(
                 held_back
                     .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx)),
@@ -396,9 +401,11 @@ impl Render for NetworkPane {
                     .then(|| self.servers(&settings, locked, cx))
                     .flatten(),
             )
+            .children(pictures::pictures(&self.media, cx))
             .child(Self::built_in(&settings, cx))
             .child(
                 v_flex()
+                    .px_4()
                     .gap_1()
                     .child(note_with_code(PORTS_NOTE, cx))
                     .children(self.kept_in(&settings, cx)),

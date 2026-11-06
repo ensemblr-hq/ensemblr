@@ -3,13 +3,15 @@
 //! when, in words; and the switch that turns it on and off, Run now, Save
 //! and Delete.
 
-use chrono::{Local, Utc};
+use chrono::Local;
 use concierge_client::{list_names, run_machines_note};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window, div, px, transparent_black,
+    Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    Window, div, px, transparent_black,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
@@ -19,14 +21,14 @@ use gpui_component::{
 };
 
 use super::standing::Standing;
-use super::{AutomationView, FIELD_INSET, INSET, field_error, save_keys};
+use super::{AutomationView, FIELD_INSET, FORM_WIDTH, INSET, field_error, save_keys};
 use crate::model::automations::form::Field;
 use crate::model::automations::header::{run_now_tooltip, trigger_line};
 use crate::model::automations::{DELETION_NOTE, deletion_question, relative, terminal_command};
 use crate::model::grants::HELD_BACK;
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::main_window::confirm::confirm_delete;
-use crate::ui::parts::{muted, now_ms, trigger_icon};
+use crate::ui::parts::{muted, now_ms, trigger_icon, utc_now};
 use crate::ui::task_view::HEADER_HEIGHT;
 
 /// How wide the name's box gets, so the buttons keep their place.
@@ -40,8 +42,12 @@ impl AutomationView {
         v_flex()
             .id("automation-header")
             .flex_none()
+            // As wide as the content under it, so its buttons end where
+            // the content does.
+            .w_full()
+            .max_w(px(FORM_WIDTH))
             .pl(px(INSET - FIELD_INSET))
-            .pr_2()
+            .pr(px(INSET))
             .pb_1()
             .child(
                 h_flex()
@@ -67,8 +73,7 @@ impl AutomationView {
         div().flex_1().min_w_0().max_w(px(NAME_WIDTH)).child(
             Input::new(&self.name)
                 .disabled(!model.is_editable())
-                .text_base()
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_title()
                 .when(!focused && !invalid, |input| {
                     input
                         .border_color(transparent_black())
@@ -89,7 +94,7 @@ impl AutomationView {
         let info = model.id().and_then(|id| app.automations().get(id));
         let enabled = info.is_none_or(|info| info.enabled);
         let command = terminal_command(&draft.name, model.id(), app.automations());
-        let line = trigger_line(draft, enabled, &command, Utc::now(), &Local);
+        let line = trigger_line(draft, enabled, &command, utc_now(), &Local);
         let last = info
             .and_then(|info| info.last_run)
             .map(|last| format!("Last Run {}", relative(last, now_ms())));
@@ -105,11 +110,11 @@ impl AutomationView {
             .id("automation-trigger-line")
             .min_w_0()
             .flex_wrap()
-            .gap_x_1p5()
-            .gap_y_0p5()
+            .gap_x_2()
+            .gap_y_1()
             .pl(px(FIELD_INSET))
             .pr_1()
-            .text_sm()
+            .text_body()
             .text_color(theme.muted_foreground)
             .children(
                 name_error.map(|error| div().flex_none().child(field_error(error, theme.danger))),
@@ -119,7 +124,7 @@ impl AutomationView {
             .child(
                 // What follows the line drops under it rather than cut it
                 // short; alone on its line, it is cut short.
-                div().flex_grow_1().min_w_0().truncate().child(line),
+                div().min_w_0().truncate().child(line),
             )
             .children(last.map(|last| div().flex_none().child(format!("· {last}"))))
             .children(machines.map(|note| div().flex_none().child(format!("· {note}"))))
@@ -134,19 +139,18 @@ impl AutomationView {
     fn enabled_switch(&self, cx: &Context<'_, Self>) -> Option<Switch> {
         let model = self.model.read(cx);
         let enabled = model.shows_enabled(cx)?;
-        let connected = self.app.read(cx).client().is_some();
+        let connected = self.app.read(cx).connected();
         let busy = model.pending().is_some();
         let held_back = model.held_back(cx);
         let switch = self.model.clone();
         Some(
             Switch::new("automation-enabled")
-                .small()
                 .label("Enabled")
                 .checked(enabled)
                 .tooltip(match (enabled, held_back) {
-                    (true, _) => "Turn off to stop the Trigger starting Runs. Run now still works.",
+                    (true, _) => "Pause the Trigger. Run now still works.",
                     (false, true) => HELD_BACK,
-                    (false, false) => "Turn on to let the Trigger start Runs again",
+                    (false, false) => "Let the Trigger start Runs again",
                 })
                 // Turning one off stays possible.
                 .disabled(!connected || busy || (held_back && !enabled))
@@ -161,7 +165,7 @@ impl AutomationView {
     fn run_now_button(&self, cx: &Context<'_, Self>) -> Button {
         let model = self.model.read(cx);
         let held_back = model.held_back(cx);
-        let connected = self.app.read(cx).client().is_some();
+        let connected = self.app.read(cx).connected();
         let pending = model.pending();
         let run = self.model.clone();
         let elsewhere = model
@@ -170,7 +174,7 @@ impl AutomationView {
             .filter(|info| !info.runs_here)
             .map(|info| list_names(&info.machine_names));
         Button::new("run-now")
-            .small()
+            .dense()
             .outline()
             .icon(IconName::Play)
             .label("Run now")
@@ -189,7 +193,7 @@ impl AutomationView {
         let held_back = model.held_back(cx);
         let save = self.model.clone();
         Button::new("save-automation")
-            .small()
+            .dense()
             .primary()
             .icon(IconName::Check)
             .label("Save")
@@ -218,7 +222,7 @@ impl AutomationView {
         let delete = self.model.clone();
         Some(
             Button::new("delete-automation")
-                .small()
+                .dense()
                 .ghost()
                 .icon(Lucide::Trash)
                 .text_color(cx.theme().muted_foreground)

@@ -2,26 +2,29 @@
 //! file, and a legend with each kind's size.
 
 use concierge_client::StorageTotals;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, Font, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, Styled as _,
-    div, font, hsla, px, relative, rems,
+    div, font, hsla, px, relative,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::super::parts::{group, section};
 use crate::model::previews::size;
 use crate::model::storage::{Share, fraction, shares};
+use ensemblr_ui::type_ramp::{SMALL, Step, TITLE};
+
 use crate::ui::parts::brand;
 
-/// How big the total is, in rems: `text_xl`.
-const TOTAL_SIZE: f32 = 1.25;
+/// The total, at the ramp's title.
+const TOTAL: Step = TITLE;
 
-/// How big the "in total" after it is, in rems: `text_xs`.
-const NOTE_SIZE: f32 = 0.75;
-
-/// How tall the line the total and its note share is, in rems: Tailwind's
-/// for `text_xl`.
-const TOTAL_LINE_HEIGHT: f32 = 1.75;
+/// "in total" after it: the small text on the total's line, so the two
+/// share one line height.
+const NOTE: Step = Step {
+    size: SMALL.size,
+    line: TITLE.line,
+};
 
 /// How tall the bar is.
 const BAR_HEIGHT: f32 = 10.;
@@ -37,7 +40,7 @@ const LEGEND_ENTRY_WIDTH: f32 = 220.;
 /// database in grey as the part no one cleans up.
 fn colors(cx: &App) -> [Hsla; 8] {
     [
-        brand(),
+        brand(cx),
         hsla(44. / 360., 0.78, 0.55, 1.),
         cx.theme().info,
         hsla(162. / 360., 0.48, 0.42, 1.),
@@ -58,7 +61,7 @@ pub(super) fn totals(totals: &StorageTotals, cx: &App) -> AnyElement {
     let rows = vec![
         v_flex()
             .gap_3()
-            .px_3()
+            .px_4()
             .py_3()
             .child(sum(whole, cx))
             .child(bar(&shares, &colors, whole, cx))
@@ -76,18 +79,12 @@ pub(super) fn totals(totals: &StorageTotals, cx: &App) -> AnyElement {
 fn sum(whole: u64, cx: &App) -> impl IntoElement {
     h_flex()
         .gap_2()
-        .line_height(rems(TOTAL_LINE_HEIGHT))
-        .child(
-            div()
-                .text_size(rems(TOTAL_SIZE))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(size(whole)),
-        )
+        .child(div().text_title().child(size(whole)))
         .child(
             div()
                 .relative()
                 .top(note_drop(cx))
-                .text_size(rems(NOTE_SIZE))
+                .text_step(NOTE)
                 .text_color(cx.theme().muted_foreground)
                 .child("in total"),
         )
@@ -99,16 +96,16 @@ fn sum(whole: u64, cx: &App) -> impl IntoElement {
 fn note_drop(cx: &App) -> Pixels {
     let theme = cx.theme();
     let text = cx.text_system();
-    let rise = |weight: FontWeight, rem_size: f32| {
+    let rise = |weight: FontWeight, step: Step| {
         let font_id = text.resolve_font(&Font {
             weight,
             ..font(theme.font_family.clone())
         });
-        let font_size = theme.font_size * rem_size;
+        let font_size = px(step.size);
         // Linux's font metrics give the descent as negative.
         text.ascent(font_id, font_size) - text.descent(font_id, font_size).abs()
     };
-    (rise(FontWeight::SEMIBOLD, TOTAL_SIZE) - rise(FontWeight::NORMAL, NOTE_SIZE)) / 2.
+    (rise(FontWeight::SEMIBOLD, TOTAL) - rise(FontWeight::NORMAL, NOTE)) / 2.
 }
 
 /// The bar, each kind as wide as its share of `whole`.
@@ -141,12 +138,12 @@ fn legend(shares: &[Share; 8], colors: &[Hsla; 8], cx: &App) -> impl IntoElement
     h_flex()
         .flex_wrap()
         .gap_x_4()
-        .gap_y_1p5()
+        .gap_y_1()
         .children(shares.iter().zip(colors).map(|(share, color)| {
             h_flex()
                 .w(px(LEGEND_ENTRY_WIDTH))
                 .gap_2()
-                .text_sm()
+                .text_body()
                 .child(
                     div()
                         .size(px(DOT_SIZE))

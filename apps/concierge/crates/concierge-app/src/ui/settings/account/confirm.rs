@@ -107,9 +107,9 @@ pub(super) fn forget_here(
             .confirm()
             .title("Sign out on this Machine only?")
             .description(
-                "The Account's things leave this Machine. The server couldn't be told, so it \
-                 keeps listing this Machine and refuses its next sign-in until another Machine \
-                 or the server's operator signs it out.",
+                "This Account's Tasks and Projects leave this Machine. The Sync server \
+                 couldn't be told, so it still lists this Machine and refuses this Machine's \
+                 next sign-in until another Machine or the server's operator signs it out.",
             )
             .ok_text("Sign out on this Machine only")
             .ok_variant(ButtonVariant::Danger)

@@ -48,7 +48,7 @@ impl Actor {
         let recorded = recorded.map_err(|error| {
             Failure::new(
                 FailureKind::Internal,
-                format!("Couldn't save to the history store: {}", describe(&error)),
+                format!("Couldn't save this Task's history. ({})", describe(&error)),
             )
         })?;
         let outputs = recorded.iter().any(|recorded| {

@@ -220,7 +220,10 @@ async fn a_crashed_claude_puts_the_task_in_an_error_state() {
     else {
         unreachable!()
     };
-    assert_eq!(message, "Claude exited with code 3: boom");
+    assert_eq!(
+        message,
+        "Claude stopped. Send a message to start it again. (exit code 3: boom)"
+    );
     assert!(updates.iter().any(|update| matches!(
         update,
         Update::TurnFinished {
@@ -396,7 +399,7 @@ async fn without_claude_a_message_fails_the_task_with_what_is_missing() {
 
     assert!(matches!(
         updates.last(),
-        Some(Update::Status { status: TaskStatus::Failed { message } }) if message.contains("Install it")
+        Some(Update::Status { status: TaskStatus::Failed { message } }) if message.starts_with("Install ")
     ));
     drop(subscription);
     daemon.shutdown().await;

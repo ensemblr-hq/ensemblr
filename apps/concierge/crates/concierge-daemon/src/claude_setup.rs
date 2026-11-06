@@ -309,7 +309,7 @@ impl Registry {
         let sign_in = backend.cli().sign_in(cli_method(method)).map_err(|error| {
             Failure::new(
                 FailureKind::Internal,
-                format!("Couldn't start claude auth login: {}", explain(&error)),
+                format!("Couldn't start claude auth login. ({})", explain(&error)),
             )
         })?;
         tracing::info!(?method, "started claude auth login");

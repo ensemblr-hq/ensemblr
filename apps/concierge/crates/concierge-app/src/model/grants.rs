@@ -251,9 +251,9 @@ pub(crate) fn grants_changed_notice(on: &[Grant], off: &[Grant]) -> String {
     }
 }
 
-/// The Task header's one button for its Access level, Approval mode and
+/// The Task context line's one button for its Access level, Approval mode and
 /// Grants: "Full access · Auto", and the Grants after them only when any
-/// is on, so the header stays short.
+/// is on, so the context line stays short.
 pub(crate) fn reach_label(level: AccessLevel, approval: ApprovalMode, on: &[Grant]) -> String {
     if on.is_empty() {
         format!("{level} · {approval}")
@@ -262,17 +262,17 @@ pub(crate) fn reach_label(level: AccessLevel, approval: ApprovalMode, on: &[Gran
     }
 }
 
-/// The row of the header's menu that opens the Access levels.
+/// The row of the reach menu that opens the Access levels.
 pub(crate) fn access_row(level: AccessLevel) -> String {
     format!("Access level: {level}")
 }
 
-/// The row of the header's menu that opens the Approval modes.
+/// The row of the reach menu that opens the Approval modes.
 pub(crate) fn approval_row(approval: ApprovalMode) -> String {
     format!("Approval mode: {approval}")
 }
 
-/// The row of the header's menu that opens the Grants: the one that is on
+/// The row of the reach menu that opens the Grants: the one that is on
 /// by name, or how many are, so the row stays short enough for its menu.
 pub(crate) fn grants_row(on: &[Grant]) -> String {
     match on {
@@ -444,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn the_header_names_the_level_and_mode_and_grants_only_when_on() {
+    fn the_reach_button_names_the_level_and_mode_and_grants_only_when_on() {
         use super::{access_row, approval_row, grants_row, reach_label};
 
         assert_eq!(

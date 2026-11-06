@@ -3,13 +3,14 @@
 //! all, says what is picked and asks before deleting it.
 
 use concierge_client::TaskStorage;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, div,
 };
 use gpui_component::button::Button;
 use gpui_component::checkbox::Checkbox;
-use gpui_component::{Disableable as _, Sizable as _, h_flex};
+use gpui_component::{Disableable as _, h_flex};
 
 use super::confirm::confirm_delete_tasks;
 use crate::model::storage::bulk::{BulkDeletion, NOTHING_TO_CLEAN, selectable, selection_line};
@@ -42,7 +43,7 @@ pub(super) fn selection_row(
     let model = model.clone();
     let empty = picked.is_empty();
     let delete = Button::new("storage-delete-selected")
-        .small()
+        .dense()
         .outline()
         .label("Delete…")
         .disabled(locked || empty)
@@ -51,8 +52,8 @@ pub(super) fn selection_row(
         });
     Some(
         h_flex()
-            .gap_2p5()
-            .px_3()
+            .gap_2()
+            .px_4()
             .py_2()
             .child(all)
             .child(div().flex_1())

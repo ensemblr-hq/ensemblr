@@ -7,7 +7,7 @@ use concierge_core::{AccessLevel, AccountChoice, AccountId, ApprovalMode, Harnes
 use super::groups::{TopLevel, by_account, count, top_level};
 use super::{
     Accounts, KnownAccount, LAST_MACHINE, Leaving, MovedKind, host, leaving_line, move_line,
-    next_account, offers_account, reach_line,
+    next_account, offers_account, reach_line, short_name,
 };
 use crate::model::projects::{ProjectList, sidebar};
 use crate::model::tasks::TaskList;
@@ -377,4 +377,16 @@ fn an_accounts_top_level_things_are_counted_without_what_its_projects_hold() {
             skills: 0,
         }
     );
+}
+
+#[test]
+fn a_short_name_keeps_the_part_of_the_address_that_tells_accounts_apart() {
+    assert_eq!(
+        short_name("ada.lovelace@lovelace-labs.example"),
+        "ada.lovelace@lovelace-labs"
+    );
+    assert_eq!(short_name("ada@home.example"), "ada@home");
+    // An Alias, or anything that isn't an address, stays as it is.
+    assert_eq!(short_name("Work"), "Work");
+    assert_eq!(short_name("This Machine only"), "This Machine only");
 }

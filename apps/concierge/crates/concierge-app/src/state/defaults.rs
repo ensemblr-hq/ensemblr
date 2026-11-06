@@ -240,14 +240,16 @@ impl DefaultsModel {
         self.asked = None;
         if let Err(error) = saved {
             self.note = None;
-            self.refusal = Some(format!("Couldn't change the defaults: {error}"));
+            self.refusal = Some(format!(
+                "Couldn't change the defaults. Try again. ({error})"
+            ));
         }
         cx.notify();
     }
 
     /// Takes in defaults and offered models read elsewhere, as the
     /// snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded(
         &mut self,
         defaults: NewTaskDefaults,
@@ -256,6 +258,13 @@ impl DefaultsModel {
     ) {
         self.stored = Some(defaults);
         self.models = models;
+        cx.notify();
+    }
+
+    /// Takes in the installed Harnesses read elsewhere, as the snapshots do.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn harnesses_loaded(&mut self, installed: Vec<Harness>, cx: &mut Context<'_, Self>) {
+        self.installed_harnesses = installed;
         cx.notify();
     }
 

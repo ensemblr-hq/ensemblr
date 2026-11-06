@@ -76,7 +76,7 @@ const MODIFIER_NAMES: [&str; 5] = ["shift", "control", "alt", "platform", "funct
 
 impl Keys {
     /// `key` with Ctrl.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn ctrl(key: &str) -> Self {
         Self::with(true, false, false, key)
     }

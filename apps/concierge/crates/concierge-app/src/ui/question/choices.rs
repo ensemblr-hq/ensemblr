@@ -9,14 +9,17 @@
 //! cells.
 
 use concierge_client::{Question, QuestionOption};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled, div, px,
 };
+use gpui_component::Sizable as _;
 use gpui_component::input::Input;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::preview::{self, PREVIEW_HEIGHT, STACKED_PREVIEW_HEIGHT};
 use super::reveal;
@@ -31,8 +34,8 @@ const PREVIEW_WIDTH: f32 = 320.;
 const CELL_SIZE: f32 = 20.;
 const CHECKBOX_SIZE: f32 = 16.;
 
-/// The size of a choice's description, a step under its label.
-const DESCRIPTION_SIZE: f32 = 12.5;
+/// The dot a picked radio holds.
+const RADIO_DOT: f32 = 8.;
 
 /// What the card's body is guessed to need, so it keeps one height as the
 /// user steps through the Questions: a line of question, the hint under a
@@ -63,7 +66,14 @@ pub(super) fn question(
         look.keys.lit(),
         cx,
     );
-    let preview = preview::preview(question, form.focus(), look.side_by_side, cx);
+    // A single choice previews what is picked, so the preview never
+    // describes an answer other than the one given; until then, and for
+    // several choices, it follows the keyboard.
+    let shown = match draft.picked() {
+        [picked] if !question.multi_select => *picked,
+        _ => form.focus(),
+    };
+    let preview = preview::preview(question, shown, look.side_by_side, cx);
     let body = match preview {
         Some(preview) if look.side_by_side => h_flex()
             .items_start()
@@ -83,7 +93,7 @@ pub(super) fn question(
         .gap_3()
         .child(
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     h_flex()
                         .items_start()
@@ -93,15 +103,14 @@ pub(super) fn question(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_heading()
                                 .child(question.question.clone()),
                         ),
                 )
                 .when(question.multi_select, |text| {
                     text.child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child("Pick as many as you like"),
                     )
@@ -158,11 +167,11 @@ pub(super) fn header_chip(header: &str, cx: &App) -> AnyElement {
     div()
         .flex_none()
         .mt(px(2.))
-        .px_1p5()
+        .px_2()
         .py(px(1.))
         .rounded_md()
         .bg(cx.theme().secondary)
-        .text_xs()
+        .text_small()
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
         .child(header.to_owned())
@@ -230,9 +239,10 @@ impl Choice {
     }
 }
 
-/// The frame every choice's row shares: its leading cell, a faint accent
-/// with an edge while the keyboard is on it, and a neutral hover. The row
-/// the keyboard is on reports where it is drawn, to be kept in view.
+/// The frame every choice's row shares: its leading cell, tinted in the
+/// accent once picked, a strong accent edge while the keyboard is on it,
+/// and a neutral hover. The row the keyboard is on reports where it is drawn, to
+/// be kept in view.
 fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Stateful<gpui::Div> {
     let hover = cx.theme().secondary;
     let card = cx.entity().downgrade();
@@ -247,15 +257,23 @@ fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Statefu
         .px_3()
         .py_2()
         .rounded_lg()
-        .border_1()
+        // Two pixels on every row, so the keyboard's heavier edge moves
+        // nothing.
+        .border_2()
         .cursor_pointer()
+        // A tinted fill alone marks what is picked; an accent edge alone
+        // marks where the keyboard is, so the two never read as one.
         .map(|row| {
-            if choice.lit() {
-                row.border_color(brand().opacity(0.45))
-                    .bg(brand().opacity(0.06))
+            let edge = if choice.lit() {
+                brand(cx)
             } else {
-                row.border_color(gpui::transparent_black())
-                    .hover(move |style| style.bg(hover))
+                gpui::transparent_black()
+            };
+            let row = row.border_color(edge);
+            if choice.picked {
+                row.bg(cx.theme().list_active)
+            } else {
+                row.hover(move |style| style.bg(hover))
             }
         })
         .child(cell(choice, cx))
@@ -279,7 +297,7 @@ fn option_row(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .pt(px(1.))
                 .child(
                     h_flex()
@@ -289,7 +307,7 @@ fn option_row(
                             div()
                                 .flex_grow_1()
                                 .min_w_0()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(option.plain_label().to_owned()),
                         )
@@ -297,10 +315,10 @@ fn option_row(
                             label.child(
                                 div()
                                     .flex_none()
-                                    .px_1p5()
+                                    .px_2()
                                     .rounded_md()
                                     .bg(secondary)
-                                    .text_xs()
+                                    .text_small()
                                     .text_color(muted_text)
                                     .child("Recommended"),
                             )
@@ -309,13 +327,13 @@ fn option_row(
                 .when(!option.description.is_empty(), |text| {
                     text.child(
                         div()
-                            .text_size(px(DESCRIPTION_SIZE))
+                            .text_small()
                             .text_color(muted_text)
                             .child(option.description.clone()),
                     )
                 }),
         )
-        .when(choice.multi, |row| row.child(quiet_number(choice, cx)))
+        .child(quiet_number(choice, cx))
         .into_any_element()
 }
 
@@ -339,29 +357,29 @@ fn other_row(
             div().flex_1().min_w_0().child(
                 Input::new(&card.other)
                     .appearance(false)
-                    .small()
+                    .dense()
                     .px_0()
-                    .text_sm(),
+                    .text_body(),
             ),
         )
         .when(choice.multi, |row| row.child(quiet_number(choice, cx)))
         .into_any_element()
 }
 
-/// The cell that leads a choice: the number that picks it, filled with a
-/// check once picked, or a checkbox in a multi-select Question.
+/// The cell that leads a choice: a radio in a single-choice Question, a
+/// checkbox in a multi-select one; the number that picks it sits beside.
 fn cell(choice: Choice, cx: &App) -> AnyElement {
     let theme = cx.theme();
+    // Amber marks what is picked; the row's focus ring alone says where the
+    // keyboard is, so the two never look alike.
     let edge = if choice.picked {
-        brand()
-    } else if choice.lit() {
-        brand().opacity(0.7)
+        brand(cx)
     } else {
         theme.input
     };
     let check = || {
         Icon::new(IconName::Check)
-            .size(px(12.))
+            .xsmall()
             .text_color(theme.primary_foreground)
     };
     let frame = div()
@@ -382,43 +400,41 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
                     .border_1()
                     .border_color(edge)
                     .bg(theme.background)
-                    .when(choice.picked, |frame| frame.bg(brand()).child(check())),
+                    .when(choice.picked, |frame| frame.bg(brand(cx)).child(check())),
             )
             .into_any_element();
     }
+    // One answer of several: a radio, round where a checkbox is square, so
+    // the marker says how many may be picked; its number sits beside it.
     frame
-        .rounded(px(5.))
-        .border_1()
-        .border_color(edge)
-        .map(|frame| {
-            if choice.picked {
-                frame.bg(brand()).child(check())
-            } else {
-                frame
-                    .font_family(theme.mono_font_family.clone())
-                    .text_xs()
-                    .text_color(if choice.lit() {
-                        brand_text(cx)
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .child((choice.index + 1).to_string())
-            }
-        })
+        .child(
+            div()
+                .size(px(CHECKBOX_SIZE))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(edge)
+                .bg(theme.background)
+                .when(choice.picked, |radio| {
+                    radio.child(div().size(px(RADIO_DOT)).rounded_full().bg(brand(cx)))
+                }),
+        )
         .into_any_element()
 }
 
-/// The number that toggles a multi-select choice, quiet at the row's end.
+/// The number that picks or toggles a choice, quiet at the row's end.
 fn quiet_number(choice: Choice, cx: &App) -> impl IntoElement {
     div()
         .flex_none()
         .pt(px(2.))
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .text_color(if choice.lit() {
             brand_text(cx)
         } else {
-            cx.theme().muted_foreground.opacity(0.7)
+            cx.theme().muted_foreground
         })
         .child((choice.index + 1).to_string())
 }
@@ -441,7 +457,7 @@ fn note(card: &QuestionCard, cx: &App) -> AnyElement {
                 .justify_center()
                 .child(
                     Icon::new(Lucide::StickyNote)
-                        .size(px(14.))
+                        .small()
                         .text_color(cx.theme().muted_foreground),
                 ),
         )
@@ -449,9 +465,9 @@ fn note(card: &QuestionCard, cx: &App) -> AnyElement {
             div().flex_1().min_w_0().child(
                 Input::new(&card.notes)
                     .appearance(false)
-                    .small()
+                    .dense()
                     .px_0()
-                    .text_sm(),
+                    .text_body(),
             ),
         )
         .into_any_element()

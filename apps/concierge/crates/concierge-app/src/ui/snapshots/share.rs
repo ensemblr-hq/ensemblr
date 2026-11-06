@@ -96,15 +96,22 @@ fn render_share_picker(scene: Scene, mode: ThemeMode, path: &Path) {
             state.update(cx, |state, cx| state.cycle_project(1, cx));
         }),
     }
+    // A headless window draws again only when a view in it notifies, so a
+    // scene that changes nothing after the theme keeps its first, light
+    // frame without this.
+    cx.update(|cx| picker.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_share_picker() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
+pub(super) fn render_the_share_picker() {
+    let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Scene::Files, "share-files"),

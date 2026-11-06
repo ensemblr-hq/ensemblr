@@ -486,7 +486,7 @@ mod tests {
 
         assert!(
             text.starts_with(
-                "This deletes something for good.\n  Because of: \"rm -rf build\"\nClaude wants to use Bash\n"
+                "This permanently deletes files.\n  Because of: \"rm -rf build\"\nClaude wants to use Bash\n"
             ),
             "{text}"
         );
@@ -551,19 +551,19 @@ mod tests {
 
         assert_eq!(
             said(Some("rm  -rf build"), Resolution::Allowed),
-            "This deletes something for good. \"rm -rf build\": allowed"
+            "This permanently deletes files. \"rm -rf build\": allowed"
         );
         assert_eq!(
             said(Some("rm x"), Resolution::AllowedForTask),
-            "This deletes something for good. \"rm x\": allowed for the rest of this Task"
+            "This permanently deletes files. \"rm x\": allowed for the rest of this Task"
         );
         assert_eq!(
             said(None, Resolution::Denied),
-            "This deletes something for good. Bash: denied"
+            "This permanently deletes files. Bash: denied"
         );
         assert_eq!(
             said(Some(""), Resolution::Withdrawn),
-            "This deletes something for good. Bash: withdrawn before anyone answered"
+            "This permanently deletes files. Bash: withdrawn before anyone answered"
         );
     }
 
@@ -577,7 +577,7 @@ mod tests {
                 "Bash",
                 Resolution::AllowedForTask,
             ),
-            "This deletes something for good. \"find . -delete\": allowed \"find -delete\" for \
+            "This permanently deletes files. \"find . -delete\": allowed \"find -delete\" for \
              the rest of this Task"
         );
     }

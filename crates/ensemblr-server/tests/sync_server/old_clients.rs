@@ -46,7 +46,7 @@ fn a_concierge_from_before_is_answered_as_a_0_1_server_answered_it() {
             let body = answer["body"].as_object_mut().unwrap();
             assert_eq!(body.remove("apps"), Some(json!(["concierge", "ensemblr"])));
             let version = body.insert("version".to_owned(), json!("0.1.0"));
-            assert_eq!(version, Some(json!("0.2.0")));
+            assert_eq!(version, Some(json!(env!("CARGO_PKG_VERSION"))));
         }
         assert_eq!(
             answer, recorded["response"],

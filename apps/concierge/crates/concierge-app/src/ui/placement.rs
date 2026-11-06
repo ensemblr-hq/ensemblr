@@ -7,6 +7,9 @@
 
 use concierge_client::{AccountEntry, AccountThing};
 use concierge_core::AccountChoice;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
@@ -14,7 +17,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::model::placement::{Accounts, MovedKind, move_line, move_question, sign_out_question};
@@ -89,7 +92,7 @@ fn footer(confirm: Button, busy: bool) -> AnyElement {
         .pt_1()
         .child(
             Button::new("dialog-cancel")
-                .small()
+                .dense()
                 .outline()
                 .label("Cancel")
                 .disabled(busy)
@@ -177,7 +180,7 @@ impl SignOutDialog {
         };
         let confirm = self.model.clone();
         Button::new("sign-out-confirm")
-            .small()
+            .dense()
             .danger()
             .label(label)
             .loading(model.is_running())
@@ -211,7 +214,7 @@ impl Render for SignOutDialog {
         let busy = model.is_running();
         v_flex()
             .gap_3()
-            .text_sm()
+            .text_body()
             .child(div().text_color(cx.theme().foreground).child(leaving))
             .children(last)
             .children(self.move_choice(cx))
@@ -283,16 +286,23 @@ impl Render for MoveDialog {
             )
         });
         let confirm = self.model.clone();
+        // Refused, Move gives up the accent to the reason above it; it stays
+        // pressable, for once the user has dealt with that.
+        let refused = refusal.is_some();
         let button = Button::new("move-confirm")
-            .small()
-            .primary()
-            .label(if busy { "Moving…" } else { "Move" })
+            .dense()
+            .when(!refused, gpui_component::button::ButtonVariants::primary)
+            .label(match (busy, refused) {
+                (true, _) => "Moving…",
+                (false, true) => "Try again",
+                (false, false) => "Move",
+            })
             .loading(busy)
             .disabled(busy)
             .on_click(move |_, _, cx| confirm.update(cx, MoveModel::confirm));
         v_flex()
             .gap_3()
-            .text_sm()
+            .text_body()
             .child(place)
             .children(
                 (!said.is_empty()).then(|| div().text_color(cx.theme().foreground).child(said)),

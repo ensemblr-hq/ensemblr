@@ -186,7 +186,9 @@ fn a_refusal_shows_and_the_file_as_it_was_comes_back(cx: &mut TestAppContext) {
         assert_eq!(model.shown().unwrap().allow, ["mcp.linear.app"]);
         assert_eq!(
             model.refusal(),
-            Some("Couldn't change the hosts: Not while a Task is using your computer.")
+            Some(
+                "Couldn't change the hosts. Try again. (Not while a Task is using your computer.)"
+            )
         );
     });
 }

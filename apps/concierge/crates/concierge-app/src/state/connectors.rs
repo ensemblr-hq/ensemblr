@@ -237,7 +237,7 @@ impl ConnectorsModel {
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't change the Bridge Task");
                         if this.drop_pick(number) {
-                            this.refusal = Some(format!("{BRIDGE_REFUSED}: {error}"));
+                            this.refusal = Some(format!("{BRIDGE_REFUSED}. Try again. ({error})"));
                         }
                     }
                     // The runtime stopped, as it does when the app quits.
@@ -331,7 +331,8 @@ impl ConnectorsModel {
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't change the Connectors");
                         this.drop_changes(after, last);
-                        this.refusal = Some(format!("Couldn't change {subject}: {error}"));
+                        this.refusal =
+                            Some(format!("Couldn't change {subject}. Try again. ({error})"));
                     }
                     // The runtime stopped, as it does when the app quits.
                     None => this.drop_changes(after, last),
@@ -416,14 +417,14 @@ impl ConnectorsModel {
     }
 
     /// Takes in a report read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded_report(&mut self, report: ConnectorsReport, cx: &mut Context<'_, Self>) {
         self.loaded(report, (0, 0));
         cx.notify();
     }
 
     /// Takes in a refusal to read them, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn load_refused(
         &mut self,
         error: &concierge_client::ClientError,

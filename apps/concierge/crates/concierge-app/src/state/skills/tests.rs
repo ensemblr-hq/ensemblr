@@ -210,7 +210,7 @@ fn a_switch_the_daemon_refuses_goes_back_and_says_why(cx: &mut TestAppContext) {
         assert!(model.is_on(&model.list().unwrap().concierge[0]));
         assert_eq!(
             model.refusal(),
-            Some("Couldn't turn the Skill on or off: there is no such Skill")
+            Some("Couldn't turn the Skill on or off. Try again. (there is no such Skill)")
         );
     });
     model.update(cx, SkillsModel::dismiss_refusal);
@@ -395,7 +395,7 @@ fn without_a_daemon_a_change_says_so(cx: &mut TestAppContext) {
     model.read_with(cx, |model, _| {
         assert_eq!(
             model.refusal(),
-            Some("Couldn't turn the Skill on or off: Concierge isn't connected to its daemon.")
+            Some("Couldn't turn the Skill on or off. Try again. (Can't reach Concierge in the background.)")
         );
         assert!(model.list().is_none());
     });

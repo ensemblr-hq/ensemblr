@@ -93,7 +93,7 @@ impl SettingsFilePane {
         rows.push(
             v_flex()
                 .gap_3()
-                .px_3()
+                .px_4()
                 .py_2p5()
                 .child(on_left(preview))
                 .children(Self::outcome(state.merge(), targets, pending, cx))
@@ -175,7 +175,7 @@ impl SettingsFilePane {
         let question = self.confirming.then(|| {
             v_flex()
                 .gap_2()
-                .px_3()
+                .px_4()
                 .pb_2p5()
                 .child(note_with_code(words::RESTORE_QUESTION, cx))
                 .child(
@@ -207,7 +207,7 @@ impl SettingsFilePane {
         let restored = match state.merge() {
             Merge::Restored { snapshot } => Some(
                 div()
-                    .px_3()
+                    .px_4()
                     .pb_2p5()
                     .child(note_with_code(&words::restored(snapshot), cx)),
             ),

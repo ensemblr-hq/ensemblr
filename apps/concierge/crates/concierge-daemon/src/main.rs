@@ -326,8 +326,8 @@ async fn find_sandbox(cli: Option<&Cli>) -> Result<Sandbox, Unavailable> {
         .and_then(|daemon| Some(daemon.parent()?.join(SANDBOX_INIT)))
         .filter(|init| init.is_file())
         .ok_or_else(|| Unavailable {
-            reason: format!("{SANDBOX_INIT} isn't next to the daemon's binary"),
-            fix: "Install it alongside concierge-daemon, then restart the daemon.".to_owned(),
+            reason: format!("{SANDBOX_INIT} is missing from this install"),
+            fix: "Reinstall Concierge.".to_owned(),
         })?;
     let own = env::var_os("PATH");
     let paths: Vec<&OsStr> = cli

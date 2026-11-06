@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, Entity, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div,
     px,
@@ -31,8 +33,8 @@ pub(super) fn key(list: &HostList) -> String {
 pub(super) fn host_row(host: &str, control: Option<AnyElement>, cx: &App) -> AnyElement {
     h_flex()
         .gap_3()
-        .px_3()
-        .py_1p5()
+        .px_4()
+        .py_2()
         .min_h(px(36.))
         .child(
             code(host.to_owned(), cx)
@@ -46,11 +48,7 @@ pub(super) fn host_row(host: &str, control: Option<AnyElement>, cx: &App) -> Any
 
 /// A muted line in a group that has no rows yet.
 pub(super) fn empty_row(text: &'static str, cx: &App) -> AnyElement {
-    div()
-        .px_3()
-        .py_2p5()
-        .child(note(text, cx))
-        .into_any_element()
+    div().px_4().py_3().child(note(text, cx)).into_any_element()
 }
 
 /// The button that takes `host` out of `list`.
@@ -61,7 +59,7 @@ pub(super) fn remove_button(
     on_click: impl Fn(&mut gpui::Window, &mut App) + 'static,
 ) -> AnyElement {
     Button::new(SharedString::from(format!("remove-{}-{host}", key(list))))
-        .xsmall()
+        .dense()
         .ghost()
         .icon(IconName::Close)
         .tooltip("Remove")
@@ -90,7 +88,7 @@ pub(super) fn adder(
     let theme = cx.theme();
     let ready = matches!(adder.entry, Entry::Ready { .. });
     let refused = matches!(adder.entry, Entry::Refused(_));
-    let mut input = Input::new(adder.input).small().disabled(adder.locked);
+    let mut input = Input::new(adder.input).dense().disabled(adder.locked);
     if refused {
         input = input.border_color(theme.danger);
     }
@@ -127,16 +125,16 @@ pub(super) fn adder(
             .collect(),
     };
     v_flex()
-        .gap_1p5()
-        .px_3()
-        .py_2p5()
+        .gap_1()
+        .px_4()
+        .py_3()
         .child(
             h_flex()
                 .gap_2()
                 .child(div().flex_1().min_w_0().child(input))
                 .child(
                     Button::new(SharedString::from(format!("add-{}", key(adder.list))))
-                        .small()
+                        .dense()
                         .outline()
                         .label("Add")
                         .disabled(adder.locked || !ready)
@@ -153,8 +151,8 @@ pub(super) fn adder(
 fn line(icon: IconName, icon_color: Hsla, text_color: Hsla, text: &str, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
-        .gap_1p5()
-        .text_xs()
+        .gap_2()
+        .text_small()
         .text_color(text_color)
         .child(
             div()
@@ -197,11 +195,11 @@ pub(super) fn server_header(
     };
     v_flex()
         .gap_1()
-        .px_3()
-        .py_2p5()
+        .px_4()
+        .py_3()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(name.to_owned()),
         )

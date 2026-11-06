@@ -3,6 +3,7 @@
 //! file manager, the box a Task is renamed in, and dragging a Task to pin
 //! it, order a list or move it into a Project.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use concierge_client::{AccountThing, TaskInfo};
@@ -10,18 +11,19 @@ use concierge_core::{AccountChoice, ProjectId, TaskId};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled,
+    Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, v_flex};
 
 use super::confirm::confirm_delete_task;
 use super::projects::same_account;
-use super::{MainWindow, NESTED_INDENT, ROW_HEIGHT, placeholder, section, status_mark};
+use super::sidebar_row::{Depth, SidebarRow, hover_fill, rename_box};
+use super::{MainWindow, placeholder, section, status_mark};
 use crate::model::file_menu::TaskPlace;
 use crate::model::placement::MovedKind;
 use crate::model::storage::deletion::Deletion;
@@ -66,7 +68,7 @@ pub(super) fn drag_preview(title: SharedString, cx: &App) -> impl IntoElement {
         .py_1()
         .rounded_md()
         .truncate()
-        .text_sm()
+        .text_body()
         .bg(cx.theme().popover)
         .text_color(cx.theme().popover_foreground)
         .border_1()
@@ -224,6 +226,7 @@ impl MainWindow {
         selected: Option<TaskId>,
         projects: &MenuProjects,
         account: Option<AccountChoice>,
+        headed: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let rows: Vec<AnyElement> = if standalone.is_empty() && account.is_none() {
@@ -249,7 +252,13 @@ impl MainWindow {
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 app.update(cx, |app, cx| app.drop_on_tasks(dragged.id, cx));
             })
-            .child(section("Tasks", None, rows, cx))
+            .map(|target| {
+                if headed {
+                    target.child(section("Tasks", None, rows, cx))
+                } else {
+                    target.child(v_flex().gap_1().children(rows))
+                }
+            })
             .into_any_element()
     }
 
@@ -267,17 +276,18 @@ impl MainWindow {
         projects: &MenuProjects,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let nested = place == RowPlace::InProject;
+        let depth = if place == RowPlace::InProject {
+            Depth::Nested
+        } else {
+            Depth::Top
+        };
         if let Some(renaming) = self
             .renaming
             .as_ref()
             .filter(|renaming| renaming.task == task.id)
         {
-            return div()
-                .py_0p5()
-                .when(nested, |row| row.pl(px(NESTED_INDENT - 8.)))
+            return rename_box(depth, Input::new(&renaming.input), None)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming(cx)))
-                .child(Input::new(&renaming.input).small())
                 .into_any_element();
         }
         let id = task.id;
@@ -313,37 +323,23 @@ impl MainWindow {
                         .xsmall()
                         .text_color(cx.theme().muted_foreground),
                 )
+                .into_any_element()
         });
         let account = task.account;
-        h_flex()
-            .id(row_id.clone())
+        SidebarRow::new(title)
+            .depth(depth)
+            .selected(selected)
+            .trailing(mark.into_iter().chain(status_mark(&task.status, cx)))
+            .render(row_id, cx)
             // Moving into a list of another Account's isn't a drop (ADR 0097).
             .when(place != RowPlace::Pinned, |row| {
                 row.can_drop(move |dragged, _, _| same_account(dragged, account))
-            })
-            .h(px(ROW_HEIGHT))
-            .gap_2()
-            .px_2()
-            .when(nested, |row| row.pl(px(NESTED_INDENT)))
-            .rounded_md()
-            .cursor_pointer()
-            .text_sm()
-            .when(selected, |row| {
-                row.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-                    .font_weight(FontWeight::MEDIUM)
-            })
-            .when(!selected, |row| {
-                row.text_color(cx.theme().sidebar_foreground)
-                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.app.update(cx, |app, cx| app.select(Some(id), cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedTask>(|style, _, _, cx| {
-                style.bg(cx.theme().sidebar_accent.opacity(0.6))
-            })
+            .drag_over::<DraggedTask>(|style, _, _, cx| style.bg(hover_fill(cx)))
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 app.update(cx, |app, cx| match place {
                     RowPlace::Pinned => app.drop_on_pinned(dragged.id, Some(id), cx),
@@ -352,9 +348,6 @@ impl MainWindow {
                     }
                 });
             })
-            .child(div().flex_1().min_w_0().truncate().child(title))
-            .children(mark)
-            .children(status_mark(&task.status, cx))
             .context_menu(move |menu, window, cx| task_menu(menu, &target, window, cx))
             .into_any_element()
     }
@@ -428,7 +421,7 @@ fn task_menu(
     let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
     let (move_app, move_title, from) = (target.app.clone(), target.title.clone(), target.account);
     let move_to = PopupMenuItem::new("Move to Account…")
-        .icon(IconName::Globe)
+        .icon(Lucide::ArrowRightLeft)
         .on_click(move |_, window, cx| {
             let (app, title) = (move_app.clone(), move_title.clone());
             // After the menu has closed, so the dialog takes the focus.
@@ -444,9 +437,10 @@ fn task_menu(
                 );
             });
         });
+    // Three groups: the Task itself, where it is and where it goes, and
+    // Delete apart.
     let menu = menu.item(rename).item(pin).separator();
-    places_items(menu, target)
-        .separator()
+    places_items(menu, target, cx)
         .submenu_with_icon(
             Some(Icon::new(Lucide::FolderInput)),
             "Move to Project",
@@ -461,7 +455,7 @@ fn task_menu(
 
 /// The items that open the Task's Scratch, and its Project's directory when
 /// it is in a Project, in the file manager.
-fn places_items(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
+fn places_items(mut menu: PopupMenu, target: &MenuTarget, cx: &App) -> PopupMenu {
     let task = target.task;
     let places = [
         Some((TaskPlace::Scratch, OPEN_SCRATCH)),
@@ -471,12 +465,14 @@ fn places_items(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
     ];
     for (place, label) in places.into_iter().flatten() {
         let app = target.app.clone();
-        menu = menu.item(PopupMenuItem::new(label).icon(place_icon(&place)).on_click(
-            move |_, window, cx| {
-                let place = place.clone();
-                app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
-            },
-        ));
+        menu = menu.item(
+            PopupMenuItem::new(label)
+                .icon(place_icon(&place, cx))
+                .on_click(move |_, window, cx| {
+                    let place = place.clone();
+                    app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
+                }),
+        );
     }
     menu
 }
@@ -494,7 +490,7 @@ fn project_menu(menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
         let app = target.app.clone();
         menu = menu.item(
             PopupMenuItem::new(name.clone())
-                .icon(IconName::Folder)
+                .icon(Lucide::Box)
                 .checked(target.project == Some(project))
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| app.move_task(task, Some(project), cx));
@@ -619,7 +615,7 @@ mod tests {
         rename("Tax receipts", cx);
         assert_eq!(
             app.read_with(cx, |app, _| app.error().map(str::to_owned)),
-            Some("Concierge isn't connected to its daemon.".to_owned())
+            Some("Can't reach Concierge in the background.".to_owned())
         );
     }
 

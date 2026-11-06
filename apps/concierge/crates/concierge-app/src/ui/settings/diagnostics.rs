@@ -5,6 +5,7 @@
 use concierge_client::report::{human_bytes, human_duration};
 use concierge_client::{Diagnostics, HarnessCheck, LogSink, StorageKind};
 use concierge_core::Harness;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
@@ -12,8 +13,9 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
+use super::parts::sections;
 use super::parts::{
     alert, code, fact, group, harness_section, note, note_with_code, section, status,
 };
@@ -56,6 +58,7 @@ impl DiagnosticsPane {
             .gap_3()
             .child(
                 h_flex()
+                    .px_4()
                     .gap_3()
                     .child(div().flex_1().min_w_0().child(note(
                         "What Concierge, its Harnesses and this machine report right now.",
@@ -63,7 +66,7 @@ impl DiagnosticsPane {
                     )))
                     .child(
                         Button::new("refresh-diagnostics")
-                            .small()
+                            .dense()
                             .outline()
                             .icon(IconName::RefreshCw)
                             .label("Refresh")
@@ -126,18 +129,18 @@ impl DiagnosticsPane {
         let app_entity = self.model.read(cx).app().clone();
         let cancel = app_entity.clone();
         v_flex()
-            .gap_1p5()
-            .px_3()
-            .py_2p5()
+            .gap_1()
+            .px_4()
+            .py_3()
             .child(
                 h_flex()
                     .gap_2()
                     .child(
                         Button::new("restart-daemon")
-                            .small()
+                            .dense()
                             .outline()
                             .icon(IconName::RotateCw)
-                            .label("Restart daemon")
+                            .label("Restart service")
                             .loading(restarting)
                             .disabled(restarting || waiting)
                             .on_click(move |_, _, cx| {
@@ -153,7 +156,7 @@ impl DiagnosticsPane {
                     .when(waiting, |row| {
                         row.child(
                             Button::new("cancel-restart")
-                                .small()
+                                .dense()
                                 .ghost()
                                 .label("Cancel")
                                 .on_click(move |_, _, cx| {
@@ -283,7 +286,7 @@ impl DiagnosticsPane {
     fn environment_section(diagnostics: &Diagnostics, cx: &App) -> impl IntoElement {
         let value: AnyElement = match &diagnostics.path {
             Some(path) => v_flex()
-                .gap_0p5()
+                .gap_1()
                 .children(
                     path_entries(path)
                         .into_iter()
@@ -315,7 +318,7 @@ impl DiagnosticsPane {
                 fact(
                     storage_label(usage.kind),
                     v_flex()
-                        .gap_0p5()
+                        .gap_1()
                         .child(code(usage.path.display().to_string(), cx))
                         .child(note(size, cx)),
                     cx,
@@ -325,11 +328,11 @@ impl DiagnosticsPane {
         if let Some(folder) = data_directory(diagnostics) {
             rows.push(
                 h_flex()
-                    .px_3()
-                    .py_2p5()
+                    .px_4()
+                    .py_3()
                     .child(
                         Button::new("open-data-folder")
-                            .small()
+                            .dense()
                             .outline()
                             .icon(IconName::FolderOpen)
                             .label("Open data folder")
@@ -351,7 +354,7 @@ impl DiagnosticsPane {
                 .child(
                     div()
                         .flex_none()
-                        .child(Clipboard::new(id).xsmall().value(text).tooltip(tooltip)),
+                        .child(Clipboard::new(id).value(text).tooltip(tooltip)),
                 )
                 .into_any_element()
         };
@@ -378,7 +381,7 @@ impl DiagnosticsPane {
                     fact(
                         "This app",
                         v_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .child(APP_LOG)
                             .child(code(APP_LOG_COMMAND, cx)),
                         cx,
@@ -402,7 +405,7 @@ impl DiagnosticsPane {
             .border_color(cx.theme().border)
             .child(
                 Button::new("copy-diagnostics")
-                    .small()
+                    .dense()
                     .outline()
                     .icon(if copied {
                         IconName::Check
@@ -436,9 +439,7 @@ impl DiagnosticsPane {
 impl Render for DiagnosticsPane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let diagnostics = self.model.read(cx).diagnostics().cloned();
-        v_flex()
-            .w_full()
-            .gap_8()
+        sections()
             .text_color(cx.theme().foreground)
             .child(self.top(cx))
             .child(self.concierge_section(diagnostics.as_ref(), cx))

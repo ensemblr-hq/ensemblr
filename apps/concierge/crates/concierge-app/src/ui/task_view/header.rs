@@ -1,27 +1,30 @@
-//! The Task view's header: the title and status, the buttons and pickers
-//! beside them (Folders, Access, Connectors, Collaborators, Publish and the
-//! Outputs toggle), the line about changes that wait for the turn at work, and the
-//! strip of Folders.
+//! The Task view's header: a quiet band of icons at its right (Open,
+//! Collaborators, Publish and the Outputs toggle), what runs in the Task and
+//! its Project's Conflict copies at its left, and the line about changes
+//! that wait for the turn at work. The Task's title and status are in the
+//! title bar's breadcrumb; its Folders, Access level and Connectors are in
+//! the context line under the composer (`context_line`).
 
 use concierge_client::TaskInfo;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
-    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled, div, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::controls::status_mark;
-use super::reach::reach_picker;
-use super::{HEADER_HEIGHT, TITLE_ROOM, TaskView};
+use super::{HEADER_HEIGHT, TaskView};
 use crate::model::subagents::{running_label, shown_running};
-use crate::model::{tasks, waiting};
+use crate::model::waiting;
 use crate::ui::collaborators::collaborators_button;
 use crate::ui::conflicts::conflict_badge;
-use crate::ui::connectors::connectors_popover;
-use crate::ui::folders::{attach_button, folder_strip, places_button};
+use crate::ui::folders::places_button;
 use crate::ui::outputs::{Outputs, outputs_toggle};
-use crate::ui::parts::no_text_selection;
+use crate::ui::parts::{RING_ROOM, no_text_selection};
 use crate::ui::publishing::publish_button;
+
+/// How tall the hairline between the header's groups is.
+const GROUP_RULE: f32 = 16.;
 
 impl TaskView {
     /// `dialog_up` is whether a dialog is open in the window: the
@@ -33,14 +36,10 @@ impl TaskView {
         dialog_up: bool,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
-        let project = info
-            .and_then(|info| info.project)
-            .and_then(|id| self.model.read(cx).app().read(cx).projects().get(id));
         no_text_selection(v_flex())
             .flex_none()
             .child(self.title_row(info, outputs, dialog_up, cx))
             .children(self.waiting_line(cx).map(|line| waiting_strip(line, cx)))
-            .children(info.and_then(|info| folder_strip(&self.model, info, project, cx)))
     }
 
     /// What the header says about the changes that wait for the turn at
@@ -53,11 +52,12 @@ impl TaskView {
         })
     }
 
-    /// The Task's title, its status, its buttons and pickers and, once it
-    /// has Outputs, the button that shows or hides their panel. When the
-    /// row is too narrow for them all, the title gives way first, down to
-    /// [`TITLE_ROOM`]; then the buttons scroll sideways, the mouse wheel
-    /// moving them too, rather than run past the view, over the Outputs
+    /// The Task's one band of chrome, as tall as the Outputs panel's
+    /// heading beside it and, like the title bar above, with no rule under
+    /// it: what runs in the Task at its left, and its icons
+    /// at its right with, once it has Outputs, the one that shows or hides
+    /// their panel. In a column too narrow for the icons, as beside Outputs
+    /// opened in a narrow window, they scroll rather than run over the
     /// panel or out of reach.
     fn title_row(
         &self,
@@ -66,39 +66,30 @@ impl TaskView {
         dialog_up: bool,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
-        let title = info.map_or(tasks::UNTITLED, tasks::title).to_owned();
         h_flex()
             .id("task-header")
             .debug_selector(|| "task-header".to_owned())
             .h(px(HEADER_HEIGHT))
             .flex_none()
-            // Only a pane narrower than the title's room has anything to
-            // clip; the menus the buttons open draw outside it.
+            // The menus the icons open draw outside it.
             .overflow_hidden()
-            .gap_1()
+            .gap_2()
             .pl_4()
-            .pr_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
+            // The rest of the edge is the icons' ring room.
+            .pr(px(8. - RING_ROOM))
             .child(
                 h_flex()
-                    .debug_selector(|| "task-title".to_owned())
+                    .id("task-status")
+                    .debug_selector(|| "task-status".to_owned())
                     .flex_1()
-                    .min_w(px(TITLE_ROOM))
+                    .min_w_0()
+                    .h_full()
+                    .overflow_x_scroll()
                     .gap_2()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .children(info.and_then(|info| status_mark(&info.status, cx)))
                     .children(self.subagents_running(cx))
                     .children(self.project_conflicts(info, cx)),
             )
-            // No scrollbar: one would lie over the buttons' lower edge and
+            // No scrollbar: one would lie over the icons' lower edge and
             // take their clicks (`docs/gpui.md`).
             .child(
                 h_flex()
@@ -111,44 +102,31 @@ impl TaskView {
                         h_flex()
                             .debug_selector(|| "task-buttons".to_owned())
                             .flex_none()
+                            // The scroll box clips: keep the end icons' focus rings in it.
+                            .px(px(RING_ROOM))
                             .gap_1()
                             .children(info.map(|info| places_button(&self.model, info, cx)))
-                            .child(attach_button(&self.model, cx))
-                            .children(info.map(|info| {
-                                reach_picker(
-                                    &self.model,
-                                    info,
-                                    self.model.read(cx).is_changing_access(),
-                                    cx,
-                                )
+                            // A hairline between the window's actions and
+                            // the ones that share the Task.
+                            .children(info.map(|_| {
+                                div()
+                                    .flex_none()
+                                    .mx_1()
+                                    .w(px(1.))
+                                    .h(px(GROUP_RULE))
+                                    .bg(cx.theme().border)
                             }))
-                            .children(self.connectors_button(cx))
                             .children(
                                 info.map(|info| self.collaborators_button(info, dialog_up, cx)),
                             )
                             .children(info.map(|_| self.publish_button(dialog_up, cx)))
                             .children(
-                                outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)),
+                                outputs.map(|outputs| {
+                                    outputs_toggle(cx.entity().downgrade(), outputs)
+                                }),
                             ),
                     ),
             )
-    }
-
-    /// How many Connectors the Task gets, opening the list where it can
-    /// choose otherwise, once the daemon has said.
-    fn connectors_button(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
-        let view = cx.entity().downgrade();
-        connectors_popover(
-            &self.connectors,
-            &self.connector_list,
-            self.model.read(cx).harness(),
-            self.connectors_open,
-            move |open, _, cx| {
-                let open = *open;
-                let _gone = view.update(cx, |view, cx| view.set_connectors_open(open, cx));
-            },
-            cx,
-        )
     }
 
     /// The Collaborators button: it opens the panel that invites and removes
@@ -218,15 +196,7 @@ impl TaskView {
         }
     }
 
-    /// Opens or closes the header's Connectors panel.
-    pub(crate) fn set_connectors_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
-        if self.connectors_open != open {
-            self.connectors_open = open;
-            cx.notify();
-        }
-    }
-
-    /// The badge beside the title while the Task's Project holds a Conflict
+    /// The badge at the header's left while the Task's Project holds a Conflict
     /// copy of its Instructions or Memory.
     fn project_conflicts(
         &self,
@@ -240,7 +210,7 @@ impl TaskView {
         conflict_badge("task-project", project, app, cx)
     }
 
-    /// How many Subagents are running, beside the status, while any are.
+    /// How many Subagents are running, at the header's left, while any are.
     fn subagents_running(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
         let model = self.model.read(cx);
         let running = shown_running(model.harness(), model.timeline().running().len());
@@ -248,7 +218,7 @@ impl TaskView {
             div()
                 .flex_none()
                 .debug_selector(|| "subagents-running".to_owned())
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(running_label(running))
         })
@@ -266,7 +236,7 @@ fn waiting_strip(line: String, cx: &App) -> impl IntoElement {
         .py_1()
         .border_b_1()
         .border_color(cx.theme().border)
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(line)
 }

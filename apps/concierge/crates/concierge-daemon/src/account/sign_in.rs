@@ -217,7 +217,7 @@ impl Inner {
             tracing::error!(%error, account = %id, "couldn't make the Account's stream");
             return Err(Failure::new(
                 FailureKind::Internal,
-                format!("Couldn't keep the Account's events apart: {error}"),
+                format!("Couldn't keep the Account's events apart. ({error})"),
             ));
         }
         let parked = self.unpark(id);
@@ -284,7 +284,7 @@ impl Inner {
                 tracing::error!(%error, account = %id, "couldn't take the Account's old stream over");
                 Failure::new(
                     FailureKind::Internal,
-                    format!("Couldn't keep the Account's events apart: {error}"),
+                    format!("Couldn't keep the Account's events apart. ({error})"),
                 )
             })?;
         tracing::info!(account = %id, %old, carried = taken.carried, "a new stream took over one the server still lists");

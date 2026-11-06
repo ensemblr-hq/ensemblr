@@ -26,10 +26,9 @@ the job.
 ";
 
 /// What the section opens with.
-pub(crate) const INTRO: &str = "A Skill is a set of instructions an agent loads when its \
-    description fits the job. Concierge Skills reach every agent: Claude Code, Codex and Pi. \
-    They sync to your other Machines. A Task reads them. Below Full access, a Task can't change \
-    them: an agent that drafts a Skill leaves a SKILL.md in its Scratch for you to add here.";
+pub(crate) const INTRO: &str = "Skills are instructions every agent loads when the job fits: \
+    Claude Code, Codex and Pi. They sync to your other Machines. Below Full access, a Task leaves \
+    new Skills in its Scratch for you to add.";
 
 /// What the Concierge Skills' section says under its title.
 pub(crate) const CONCIERGE_LINE: &str =

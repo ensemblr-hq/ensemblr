@@ -1,5 +1,6 @@
 //! Renders the Main window (with its Automation list and an Automation's
 //! Prompt, Settings and Runs tabs, the composer's popups and dictation, and Claude's Questions),
+//! code blocks in Claude's answer with their Copy button,
 //! the Quick panel, the Share picker, the Access level and Grant menus,
 //! Computer use's consent prompt and overlay, Settings on each of its
 //! sections, the Connectors a Task, a Project and an Automation get, the
@@ -13,6 +14,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use concierge_client::{
     Author, AutomationInfo, AutomationSpec, ClientError, Entry, EntryId, EntryKind,
@@ -35,6 +37,8 @@ use crate::ui::parts::now_ms;
 mod accounts;
 mod approval;
 mod automation;
+mod automation_fixtures;
+mod code;
 mod collaborators;
 mod composer;
 mod connectors;
@@ -45,13 +49,128 @@ mod narrow;
 mod project;
 mod questions;
 mod quick;
+mod rich;
 mod settings;
 mod setup;
 mod share;
 mod storage;
 mod subagents;
+mod surfaces;
+mod surfaces_dialogs;
+mod surfaces_menus;
+mod surfaces_pickers;
+mod surfaces_popovers;
 mod tables;
 mod timeline;
+mod timeline_kinds;
+
+/// Where the scenes write: `target/ui-snapshots`, unless [`render_all`]'s first
+/// pass points them at a directory of its own.
+use automation_fixtures::{HOUR, automation_id, automations, runs};
+
+static FIRST_PASS: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// The directory every scene writes its PNGs to.
+fn directory() -> PathBuf {
+    FIRST_PASS
+        .lock()
+        .ok()
+        .and_then(|first| first.clone())
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots")
+        })
+}
+
+/// Every scene renderer that writes its PNGs once, by the name
+/// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
+/// through `shoot`, which renders each twice itself.
+const SCENES: [(&str, fn()); 26] = [
+    ("main", render_the_main_window),
+    ("accounts", accounts::render_the_accounts),
+    ("approval", approval::render_approval),
+    ("automation", automation::render_the_new_automation_screen),
+    ("code", code::render_the_code_blocks),
+    (
+        "collaborators",
+        collaborators::render_the_collaborators_panel,
+    ),
+    ("composer", composer::render_the_composer),
+    ("connectors", connectors::render_connectors),
+    ("files", files::render_the_file_menus),
+    ("grants", grants::render_grants_and_computer_use),
+    ("hotkeys", hotkeys::render_the_hotkeys_pane),
+    ("narrow", narrow::render_the_task_in_narrow_windows),
+    ("project", project::render_the_project_screen),
+    ("questions", questions::render_the_questions),
+    ("quick", quick::render_the_quick_panel),
+    ("rich", rich::render_the_rich_answers),
+    ("settings", settings::render_settings),
+    ("setup", setup::render_the_setup_screen),
+    ("share", share::render_the_share_picker),
+    ("subagents", subagents::render_the_subagents),
+    ("surface-dialogs", surfaces_dialogs::render_the_dialogs),
+    ("surface-menus", surfaces_menus::render_the_menus),
+    ("surface-popovers", surfaces_popovers::render_the_popovers),
+    ("tables", tables::render_the_tables),
+    ("timeline", timeline::render_the_timeline),
+    ("timeline-kinds", timeline_kinds::render_the_timeline_kinds),
+];
+
+/// `just ui-snapshots` for Concierge: every scene twice, first into a
+/// scratch directory and then into `target/ui-snapshots/`, and the two
+/// passes byte for byte the same. `CONCIERGE_SCENES=composer,timeline`
+/// renders only the renderers it names; `ensemblr-connector` names the
+/// Ensemblr Connector's scenes at every size.
+///
+/// # Panics
+///
+/// When a scene renders differently the second time, or a file can't be
+/// read or written.
+pub(crate) fn render_all() {
+    crate::state::freeze_now();
+    let only = std::env::var("CONCIERGE_SCENES").unwrap_or_default();
+    let wanted = |name: &str| only.is_empty() || only.split(',').any(|pick| pick == name);
+    let root = directory();
+    let first = root.join("first-pass");
+    let _ = fs::remove_dir_all(&first);
+    fs::create_dir_all(&first).unwrap();
+    for pass in [Some(first.clone()), None] {
+        *FIRST_PASS.lock().unwrap() = pass;
+        for (name, scene) in SCENES {
+            if wanted(name) {
+                scene();
+            }
+        }
+    }
+    if wanted("ensemblr-connector") {
+        connectors::ensemblr::render_the_ensemblr_connector_scenes();
+    }
+    let mut differ = Vec::new();
+    let mut taken = 0_usize;
+    for file in fs::read_dir(&first).unwrap() {
+        let name = file.unwrap().file_name();
+        taken += 1;
+        if fs::read(first.join(&name)).ok() != fs::read(root.join(&name)).ok() {
+            differ.push(name.to_string_lossy().into_owned());
+        }
+    }
+    fs::remove_dir_all(&first).unwrap();
+    println!(
+        "{taken} Concierge snapshots, each rendered twice, in {}",
+        root.display()
+    );
+    assert!(
+        differ.is_empty(),
+        "two renders differ, so something in these scenes isn't fixed: {}",
+        differ.join(", ")
+    );
+}
+
+#[test]
+#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
+fn render_the_concierge_app() {
+    render_all();
+}
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
@@ -103,193 +222,6 @@ impl Scene {
 
 /// How tall the Main window is in every scene.
 const HEIGHT: f32 = 820.;
-
-/// A prompt as long as real ones get, in sections.
-const TRIAGE_PROMPT: &str = "# Weekly receipts
-
-Sort the new receipts into one summary I can send to my accountant.
-
-## Step 1: find the new ones
-
-Look in the Folder for PDFs and photos added since the last Run. Skip anything in `archive/`.
-
-## Step 2: read each one
-
-For each receipt, note the date, the shop, the total and the VAT. A photo that is too blurry to read goes on a list for me.
-
-## Step 3: sort
-
-Group them by month, then by category: **travel**, **office**, **software**, **other**.
-
-## Step 4: check
-
-- Totals that don't add up
-- The same receipt twice
-- Anything over CHF 500
-
-## Step 5: write the summary
-
-One table per month, with a total under each.
-
-## Step 6: file
-
-Move each receipt into `archive/<year>-<month>/`.
-
-## Step 7: report
-
-Three lines: how many receipts, the grand total, and what needs my attention.";
-
-fn automation_id(n: u8) -> AutomationId {
-    format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02}")
-        .parse()
-        .unwrap()
-}
-
-fn automation(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
-    AutomationInfo {
-        id: automation_id(n),
-        slug: concierge_core::Slug::of(name).to_string(),
-        spec: AutomationSpec {
-            name: name.to_owned(),
-            prompt: "Go through the new files and write a one-page summary of what changed. \
-                     Flag anything that looks unusual."
-                .to_owned(),
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FolderAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Auto,
-            trigger,
-            machines: None,
-        },
-        machine_names: Vec::new(),
-        runs_here: true,
-        enabled: true,
-        armed: true,
-        problem: None,
-        next_run: None,
-        last_run: None,
-        webhook: None,
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-    }
-}
-
-const HOUR: u64 = 60 * 60 * 1000;
-
-fn automations() -> Vec<AutomationInfo> {
-    let now = now_ms();
-    let mut receipts = automation(
-        1,
-        "Weekly receipts",
-        TriggerSpec::Schedule {
-            cron: "0 9 * * MON".to_owned(),
-        },
-    );
-    receipts.spec.project = Some(project_id(1));
-    receipts.spec.folders = vec!["/home/me/Documents/Receipts".into()];
-    receipts.spec.prompt = TRIAGE_PROMPT.to_owned();
-    receipts.next_run = Some(now + 51 * HOUR);
-    receipts.last_run = Some(now - 5 * 60 * 1000);
-    let mut inbox = automation(
-        2,
-        "Inbox watcher",
-        TriggerSpec::WatchedFolder {
-            path: "/home/me/Downloads/Inbox".into(),
-        },
-    );
-    inbox.last_run = Some(now - 26 * HOUR);
-    let mut digest = automation(3, "Standup digest", TriggerSpec::LocalWebhook);
-    digest.webhook = Some(WebhookInfo {
-        url: "http://127.0.0.1:47831/hooks/0190f0e2-6c1e-7b1a-9f00-000000000203".to_owned(),
-        secret: "k3Rm0vQ9c2YtXb7LwHnE5sZaPdFuJ8gA".to_owned(),
-    });
-    digest.last_run = Some(now - 3 * HOUR);
-    let mut brief = automation(4, "Morning brief", TriggerSpec::LoginOrWake);
-    brief.armed = false;
-    brief.problem = Some("Concierge can't see wake-ups: logind isn't answering.".to_owned());
-    let mut backup = automation(5, "Backup check", TriggerSpec::TerminalCommand);
-    backup.spec.project = Some(project_id(2));
-    backup.enabled = false;
-    backup.armed = false;
-    vec![receipts, inbox, digest, brief, backup]
-}
-
-fn run(
-    n: u8,
-    automation: u8,
-    task: u8,
-    ago: u64,
-    cause: RunCause,
-    outcome: Option<RunOutcome>,
-) -> RunInfo {
-    RunInfo {
-        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000003{n:02}")
-            .parse()
-            .unwrap(),
-        automation: automation_id(automation),
-        task: task_id(task),
-        cause,
-        started: now_ms() - ago,
-        title: None,
-        task_deleted: false,
-        status: TaskStatus::Idle,
-        outcome,
-        state: RunState::resolve(outcome, &TaskStatus::Idle, false),
-    }
-}
-
-fn runs(automation: u8) -> Vec<RunInfo> {
-    match automation {
-        1 => vec![
-            run(1, 1, 2, 5 * 60 * 1000, RunCause::Schedule, None),
-            run(
-                2,
-                1,
-                3,
-                7 * 24 * HOUR,
-                RunCause::Schedule,
-                Some(RunOutcome::Completed),
-            ),
-            run(
-                3,
-                1,
-                4,
-                8 * 24 * HOUR,
-                RunCause::RunNow,
-                Some(RunOutcome::Failed),
-            ),
-            run(
-                4,
-                1,
-                6,
-                14 * 24 * HOUR,
-                RunCause::Schedule,
-                Some(RunOutcome::Interrupted),
-            ),
-            run(5, 1, 1, 15 * 24 * HOUR, RunCause::Schedule, None),
-        ],
-        3 => vec![
-            run(
-                6,
-                3,
-                3,
-                3 * HOUR,
-                RunCause::LocalWebhook,
-                Some(RunOutcome::Completed),
-            ),
-            run(
-                7,
-                3,
-                4,
-                27 * HOUR,
-                RunCause::LocalWebhook,
-                Some(RunOutcome::Completed),
-            ),
-        ],
-        _ => Vec::new(),
-    }
-}
 
 fn task_id(n: u8) -> TaskId {
     format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
@@ -407,7 +339,7 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
 /// The Task's history. Its Output is written under the temporary
 /// directory, so the Task view finds it there and lists it.
 fn history() -> Vec<Entry> {
-    let invoices = std::env::temp_dir().join("concierge-ui-snapshots/Invoices/2026-03");
+    let invoices = fixture_dir("Invoices/2026-03");
     let totals = invoices.join("totals.csv");
     fs::create_dir_all(&invoices).unwrap();
     fs::write(&totals, "vendor,amount\nACME GmbH,1240.00\n").unwrap();
@@ -448,8 +380,15 @@ fn history() -> Vec<Entry> {
         result(3, "c1", "acme.pdf\nfigma.pdf\nhetzner.pdf\nlinear.pdf"),
         tool(4, "c2", "Read", r#"{"file_path": "/home/me/Documents/Invoices/2026-03/acme.pdf"}"#),
         result(5, "c2", "Invoice 2026-031 · ACME GmbH · EUR 1,240.00"),
-        entry(
+        tool(
             6,
+            "c4",
+            "mcp__gmail__search_threads",
+            r#"{"query": "invoice March 2026"}"#,
+        ),
+        result(7, "c4", "3 threads: Hetzner, Figma, Linear"),
+        entry(
+            8,
             EntryKind::Message {
                 author: Author::Claude,
                 text: "I found **four invoices** for March:\n\n| Vendor | Amount |\n| --- | ---: |\n| ACME GmbH | €1,240.00 |\n| Figma | €45.00 |\n| Hetzner | €38.12 |\n| Linear | €96.00 |\n\nI'll put them in `march-summary.md` next to the PDFs."
@@ -460,7 +399,7 @@ fn history() -> Vec<Entry> {
             },
         ),
         entry(
-            7,
+            9,
             EntryKind::Output {
                 path: totals,
                 change: OutputChange::Created,
@@ -468,7 +407,7 @@ fn history() -> Vec<Entry> {
             },
         ),
         tool(
-            8,
+            10,
             "c3",
             "Write",
             r#"{"file_path": "/home/me/Documents/Invoices/2026-03/march-summary.md"}"#,
@@ -494,7 +433,7 @@ fn prompt() -> PermissionPrompt {
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
-    let mut cx = ensemblr_ui::snapshots::headless();
+    let mut cx = snapshot_app();
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| match scene {
@@ -515,6 +454,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             | Scene::AutomationRuns
             | Scene::AutomationWebhook
             | Scene::AutomationDisabled => {
+                app.show_connected();
                 app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
                 app.projects_loaded(projects(), cx);
                 app.automations_loaded(automations(), cx);
@@ -576,11 +516,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         })
         .unwrap();
     }
-    // A headless window draws again only when a view it shows notifies, so
-    // a scene that changes nothing after the theme keeps its first, light
-    // frame without this.
-    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
-    cx.run_until_parked();
+    settle(&main, &mut cx);
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
 }
@@ -604,7 +540,8 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
                         partial: None,
                         prompts: vec![prompt()],
                         questions: Vec::new(),
-                        options: concierge_client::ClaudeOptions::default(),
+                        // The models a signed-in Claude Code lists.
+                        options: composer::options(),
                         context_window: None,
                         subagents: Vec::new(),
                         held: Vec::new(),
@@ -625,10 +562,13 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
     });
 }
 
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
+#[cfg_attr(test, test)]
+#[cfg_attr(
+    test,
+    ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
+)]
 fn render_the_main_window() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
+    let directory = directory();
     fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Scene::Welcome, "welcome"),
@@ -649,6 +589,53 @@ fn render_the_main_window() {
     }
 }
 
+/// Draws `view` once more once everything it waits on has come in. A
+/// headless window draws again only when a view in it notifies, so a scene
+/// that changes nothing after the theme would keep its first, light frame;
+/// and the editor wraps its lines on a background thread the test executor
+/// doesn't wait for, so the scene gives it a moment first.
+/// Renders each of `scenes` light and dark into [`directory`], as
+/// `<name>-light.png` and `<name>-dark.png`.
+pub(super) fn render_scenes<S: Copy>(scenes: &[(S, &str)], render: impl Fn(S, ThemeMode, &Path)) {
+    let directory = directory();
+    fs::create_dir_all(&directory).unwrap();
+    for &(scene, name) in scenes {
+        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+        }
+    }
+}
+
+pub(super) fn settle<V: 'static>(view: &Entity<V>, cx: &mut HeadlessAppContext) {
+    cx.run_until_parked();
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+}
+
+/// A directory for files a scene's views must find on disk, at the same
+/// path in every run: a temporary directory's random name would show in the
+/// views and change between the two renders.
+pub(super) fn fixture_dir(name: &str) -> PathBuf {
+    let directory = Path::new("/tmp/concierge-ui-snapshots").join(name);
+    fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+/// The headless app every scene renders in, as `shoot` sets its own up:
+/// both clocks stopped at `FROZEN_AT` and motion reduced, so the spinners
+/// stand still and two renders match.
+pub(super) fn snapshot_app() -> HeadlessAppContext {
+    crate::state::freeze_now();
+    let mut cx = ensemblr_ui::snapshots::headless();
+    cx.update(|cx| {
+        ensemblr_ui::clock::freeze(ensemblr_ui::snapshots::FROZEN_AT, cx);
+        cx.set_reduce_motion(true);
+        crate::state::motion::set_for_test(true, cx);
+    });
+    cx
+}
+
 /// A headless app with the sample Tasks listed.
 fn headless_app() -> (
     HeadlessAppContext,
@@ -657,10 +644,11 @@ fn headless_app() -> (
 ) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
-    let mut cx = ensemblr_ui::snapshots::headless();
+    let mut cx = snapshot_app();
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| {
+            app.show_connected();
             app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
         });
     });

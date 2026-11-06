@@ -174,10 +174,10 @@ fn the_outcome_counts_the_tasks_deleted_and_those_that_werent() {
     assert_eq!(deleted_line(3).as_deref(), Some("Deleted 3 Tasks."));
     assert_eq!(
         failed_line(1, 1, "unknown Task"),
-        "Couldn't delete the Task: unknown Task"
+        "Couldn't delete the Task. (unknown Task)"
     );
     assert_eq!(
         failed_line(2, 5, "unknown Task"),
-        "Couldn't delete 2 of 5 Tasks: unknown Task"
+        "Couldn't delete 2 of 5 Tasks. (unknown Task)"
     );
 }

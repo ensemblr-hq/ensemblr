@@ -497,7 +497,7 @@ impl TaskModel {
                     Some(Ok(())) => done(this, true, cx),
                     Some(Err(error)) => {
                         this.error = Some(match failure {
-                            Some(failure) => format!("{failure}: {error}"),
+                            Some(failure) => format!("{failure}. Try again. ({error})"),
                             None => error.to_string(),
                         });
                         done(this, false, cx);

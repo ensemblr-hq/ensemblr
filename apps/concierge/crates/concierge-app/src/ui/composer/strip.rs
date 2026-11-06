@@ -3,6 +3,7 @@
 //! under the line. The unmapped Folders and the files from another Account
 //! both use it.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px,
@@ -22,15 +23,15 @@ pub(super) fn warning_strip(
         .id(ElementId::from(id))
         .debug_selector(move || id.to_owned())
         .w_full()
-        .mb_1p5()
-        .px_2p5()
+        .mb_2()
+        .px_2()
         .py_2()
-        .gap_1p5()
+        .gap_1()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().warning.opacity(0.4))
         .bg(cx.theme().warning.opacity(0.1))
-        .text_sm()
+        .text_body()
         .child(
             h_flex()
                 .items_start()

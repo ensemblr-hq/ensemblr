@@ -1,7 +1,7 @@
 //! The app starting the daemon through its service manager while nothing
 //! answers on the socket (ADR 0064), and what it tells the user meanwhile.
 
-use super::status::{Connection, Notice, Remedy, Severity, capitalised};
+use super::status::{Connection, Notice, Remedy, Severity};
 
 /// Where the app stands in starting a daemon that doesn't answer.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -75,9 +75,9 @@ pub(crate) const RESTARTS_THROUGH: &str = if cfg!(target_os = "macos") {
 
 /// Where the daemon's log is, for a daemon that doesn't stay up.
 const LOG: &str = if cfg!(target_os = "macos") {
-    "Its log, ~/Library/Logs/Concierge/daemon.log, may say why."
+    "If it keeps stopping, its log may say why: ~/Library/Logs/Concierge/daemon.log."
 } else {
-    "Its log may say why: run \"journalctl --user -u concierge-daemon\"."
+    "If it keeps stopping, its log may say why: run \"journalctl --user -u concierge-daemon\"."
 };
 
 /// The notice while the app starts a daemon that doesn't answer, or
@@ -96,23 +96,21 @@ pub(crate) fn start_notice(connection: &Connection, start: &ServiceStart) -> Opt
     Some(match start {
         ServiceStart::Failed { message } => Notice::new(
             Severity::Error,
-            "Concierge couldn't start its daemon.",
+            "Couldn't start Concierge in the background.",
             Some(format!(
-                "{}. Concierge keeps trying.",
-                capitalised(message).trim_end_matches('.')
+                "Choose Try again, or wait: Concierge keeps trying. ({})",
+                message.trim_end_matches('.')
             )),
             Some(Remedy::Reconnect),
         ),
         start if start.stalls() => Notice::new(
             Severity::Error,
-            "The Concierge daemon stops right after it starts.",
-            Some(format!(
-                "Concierge started it, but it didn't answer. {LOG} Concierge keeps trying."
-            )),
+            "Concierge keeps stopping in the background.",
+            Some(format!("Choose Try again. {LOG}")),
             Some(Remedy::Reconnect),
         ),
         ServiceStart::Idle | ServiceStart::Asking { .. } | ServiceStart::Started { .. } => {
-            Notice::new(Severity::Info, "Starting the Concierge daemon…", None, None)
+            Notice::new(Severity::Info, "Starting Concierge…", None, None)
         }
     })
 }
@@ -141,7 +139,7 @@ mod tests {
         ] {
             let notice = start_notice(&unreachable(), &start).unwrap();
 
-            assert_eq!(notice.title, "Starting the Concierge daemon…");
+            assert_eq!(notice.title, "Starting Concierge…");
             assert_eq!(notice.severity, Severity::Info);
             assert_eq!(notice.remedy, None);
         }
@@ -155,10 +153,13 @@ mod tests {
 
         let notice = start_notice(&unreachable(), &failed).unwrap();
 
-        assert_eq!(notice.title, "Concierge couldn't start its daemon.");
+        assert_eq!(notice.title, "Couldn't start Concierge in the background.");
         assert_eq!(
             notice.detail.as_deref(),
-            Some("Unit concierge-daemon.service not found. Concierge keeps trying.")
+            Some(
+                "Choose Try again, or wait: Concierge keeps trying. (Unit \
+                 concierge-daemon.service not found)"
+            )
         );
         assert_eq!(notice.remedy, Some(Remedy::Reconnect));
     }
@@ -171,10 +172,7 @@ mod tests {
         for start in [again.clone(), again.answered(Ok(()))] {
             let notice = start_notice(&unreachable(), &start).unwrap();
 
-            assert_eq!(
-                notice.title,
-                "The Concierge daemon stops right after it starts."
-            );
+            assert_eq!(notice.title, "Concierge keeps stopping in the background.");
             let detail = notice.detail.unwrap();
             let log = if cfg!(target_os = "macos") {
                 "~/Library/Logs/Concierge/daemon.log"
@@ -201,7 +199,7 @@ mod tests {
         assert_eq!(title(&Connection::Reconnecting, &ServiceStart::Idle), None);
         assert_eq!(
             title(&Connection::Reconnecting, &ServiceStart::Idle.asking()).as_deref(),
-            Some("Starting the Concierge daemon…")
+            Some("Starting Concierge…")
         );
     }
 

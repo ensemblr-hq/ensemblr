@@ -128,7 +128,7 @@ impl ActionsPane {
         });
         let below = v_flex()
             .gap_2()
-            .px_3()
+            .px_4()
             .pb_3()
             .child(shared(&shown, cx))
             .children(field)

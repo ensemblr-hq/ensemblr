@@ -29,8 +29,7 @@ pub(crate) const SOCKET_NAME: &str = "computer-use.sock";
 const HELLO_PATIENCE: Duration = Duration::from_secs(5);
 
 /// What a wrong or stale token is told.
-const REFUSED: &str = "Computer use refused this connection: its token isn't one the daemon gave \
-    out, or the claude it was given to has stopped.";
+const REFUSED: &str = "Computer use stopped this request. Start the Task again.";
 
 /// Makes the socket at `path`, clearing one a dead daemon left.
 pub(crate) fn listen(path: &Path) -> Result<UnixListener, SocketError> {

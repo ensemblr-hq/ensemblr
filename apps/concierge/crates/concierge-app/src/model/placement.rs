@@ -20,8 +20,7 @@ pub(crate) const THIS_MACHINE_DETAIL: &str = "Stays on this Machine. No Sync ser
 const UNKNOWN_ACCOUNT: &str = "Another Account";
 
 /// The composer chip's tooltip.
-pub(crate) const CHIP_TOOLTIP: &str =
-    "Where this Task syncs. It can change until the first message.";
+pub(crate) const CHIP_TOOLTIP: &str = "Where this Task syncs. Set before sending.";
 
 /// One Account, as the app names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -350,6 +349,19 @@ pub(crate) fn reach_line(warnings: &[Option<ReachWarning>], accounts: &Accounts)
         "This message takes {files} {from} to {}.",
         host(&first.server)
     ))
+}
+
+/// `name` where room is short: an address keeps its own part and the first
+/// label of its domain, the part that tells two Accounts apart
+/// (`ada@home.example` is `ada@home`); an Alias stays as it is.
+pub(crate) fn short_name(name: &str) -> String {
+    match name.split_once('@') {
+        Some((own, domain)) => {
+            let label = domain.split('.').next().unwrap_or(domain);
+            format!("{own}@{label}")
+        }
+        None => name.to_owned(),
+    }
 }
 
 #[cfg(test)]

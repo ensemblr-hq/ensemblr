@@ -212,7 +212,8 @@ fn a_turn_on_anothers_message_says_whose_message_and_where(cx: &mut TestAppConte
     );
     draw(cx);
 
-    assert!(cx.debug_bounds("elsewhere-mark").is_some());
+    // The mark beside the Task's name is the title bar's; the history says
+    // it too.
     assert!(cx.debug_bounds("elsewhere-row").is_some());
     assert_eq!(
         elsewhere_label("desktop", Some(BO)),

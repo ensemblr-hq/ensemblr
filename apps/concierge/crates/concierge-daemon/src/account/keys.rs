@@ -31,9 +31,7 @@ pub(crate) const LOCKED: &str = "This Machine needs the Account's Recovery key b
     read or send anything. Enter the Recovery key to start syncing.";
 
 /// What a Recovery key that doesn't open the Account key gets.
-const WRONG_KEY: &str = "That Recovery key doesn't open this Account's key. Check it against the \
-    one you wrote down. If someone made a new Recovery key since this Machine signed in, sign it \
-    out and in again with the new one.";
+const WRONG_KEY: &str = "That Recovery key didn't match. Check it against the one you saved.\n\nReplaced your Recovery key? Sign this Machine out, then sign in again with the new one.";
 
 /// What a sign-in with a wrong Recovery key leaves as its notice.
 const WRONG_KEY_AT_SIGN_IN: &str = "Signed in, but that Recovery key doesn't open the Account's \
@@ -289,7 +287,7 @@ fn crypto_failure(error: &CryptoError) -> Failure {
     tracing::error!(%error, "a key operation failed");
     Failure::new(
         FailureKind::Internal,
-        format!("Couldn't make or open a key: {error}."),
+        format!("Couldn't make or open a key. ({error})"),
     )
 }
 

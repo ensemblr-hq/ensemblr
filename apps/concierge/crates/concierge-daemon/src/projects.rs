@@ -87,7 +87,7 @@ impl Registry {
             .map_err(|error| {
                 Failure::new(
                     FailureKind::Internal,
-                    format!("Couldn't make the Project's directory: {error}"),
+                    format!("Couldn't make the Project's directory. ({error})"),
                 )
             })?;
         self.shared
@@ -136,7 +136,7 @@ impl Registry {
             .map_err(|error| {
                 Failure::new(
                     FailureKind::Internal,
-                    format!("Couldn't make the Project's Instructions file: {error}"),
+                    format!("Couldn't make the Project's Instructions file. ({error})"),
                 )
             })
     }
@@ -161,7 +161,7 @@ impl Registry {
         .map_err(|error| {
             Failure::new(
                 FailureKind::Internal,
-                format!("Couldn't read the Project's Instructions file: {error}"),
+                format!("Couldn't read the Project's Instructions file. ({error})"),
             )
         })
     }
@@ -504,7 +504,7 @@ pub(crate) fn unknown_project(project: ProjectId) -> Failure {
 fn unmade(what: &str, error: &io::Error) -> Failure {
     Failure::new(
         FailureKind::Internal,
-        format!("Couldn't make {what}: {error}"),
+        format!("Couldn't make {what}. ({error})"),
     )
 }
 

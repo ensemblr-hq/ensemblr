@@ -178,7 +178,7 @@ async fn read_lines(pipe: impl AsyncRead + Unpin, printed: Arc<Mutex<VecDeque<St
 fn failure(status: ExitStatus, printed: &[String]) -> String {
     let ended = status.code().map_or_else(
         || "claude auth login was stopped".to_owned(),
-        |code| format!("claude auth login exited with code {code}"),
+        |code| format!("claude auth login, exit code {code}"),
     );
     let told: Vec<&str> = printed
         .iter()
@@ -192,8 +192,11 @@ fn failure(status: ExitStatus, printed: &[String]) -> String {
         .collect();
     let start = told.len().saturating_sub(TOLD_LINES);
     match told.get(start..) {
-        Some(lines) if !lines.is_empty() => format!("{ended}: {}", lines.join(" ")),
-        _ => format!("{ended}."),
+        Some(lines) if !lines.is_empty() => format!(
+            "Sign-in didn't finish. Try again. ({ended}: {})",
+            lines.join(" ")
+        ),
+        _ => format!("Sign-in didn't finish. Try again. ({ended})"),
     }
 }
 
@@ -235,7 +238,9 @@ mod tests {
         assert_eq!(
             SignIn::watch(child).end().await,
             SignInEnd::Failed(
-                "claude auth login exited with code 1: OAuth error: invalid_grant".to_owned()
+                "Sign-in didn't finish. Try again. (claude auth login, exit code 1: OAuth error: \
+                 invalid_grant)"
+                    .to_owned()
             )
         );
     }
@@ -289,14 +294,14 @@ mod tests {
     fn a_failure_without_output_names_only_how_it_ended() {
         assert_eq!(
             failure(ExitStatus::from_raw(2 << 8), &[]),
-            "claude auth login exited with code 2."
+            "Sign-in didn't finish. Try again. (claude auth login, exit code 2)"
         );
         assert_eq!(
             failure(
                 ExitStatus::from_raw(9),
                 &["Paste code here if prompted >".to_owned()]
             ),
-            "claude auth login was stopped."
+            "Sign-in didn't finish. Try again. (claude auth login was stopped)"
         );
     }
 }

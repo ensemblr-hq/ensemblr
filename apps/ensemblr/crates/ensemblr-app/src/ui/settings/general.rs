@@ -96,7 +96,7 @@ fn storage(config: &Entity<ConfigModel>, cx: &App) -> AnyElement {
             },
             cx,
         ),
-        div().px_3().pb_2p5().child(path).into_any_element(),
+        div().px_4().pb_2p5().child(path).into_any_element(),
     ];
     let body = gpui_component::v_flex()
         .rounded_lg()
@@ -182,7 +182,7 @@ fn version(cx: &App) -> AnyElement {
             cx,
         ))
         .child(fact(words::LICENSE, SharedString::from("Apache-2.0"), cx))
-        .child(div().px_3().pb_2().child(note(words::NOTICES, cx)));
+        .child(div().px_4().pb_2().child(note(words::NOTICES, cx)));
     section(
         words::group(GroupId::Version),
         None,

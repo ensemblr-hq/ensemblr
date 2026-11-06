@@ -5,11 +5,12 @@
 use std::rc::Rc;
 
 use concierge_core::FolderMode;
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
-use gpui::{App, Context, ElementId, IntoElement, Window, px};
+use gpui::{Anchor, App, Context, ElementId, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_component::{Disableable as _, Icon, Sizable as _};
+use gpui_component::{Disableable as _, Icon};
 
 use crate::model::folder_mode::{ModeChoice, attach_choices};
 use crate::ui::access::choice;
@@ -50,36 +51,40 @@ pub(crate) fn mode_menu(
 }
 
 /// The leading button of an attached Folder's chip: its folder, or the lock
-/// when Claude only reads it, opening the menu `menu` builds unless
-/// `disabled`.
+/// when Claude only reads it, opening the menu `menu` builds from its
+/// `anchor` corner unless `disabled`.
 pub(crate) fn mode_button(
     id: impl Into<ElementId>,
     glyph: Icon,
     disabled: bool,
+    anchor: Anchor,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + 'static,
 ) -> impl IntoElement {
     Button::new(id)
         .ghost()
-        .xsmall()
+        .dense()
         .icon(glyph)
         .tooltip(MODE_TOOLTIP)
         .disabled(disabled)
-        .dropdown_menu(menu)
+        .dropdown_menu_with_anchor(anchor, menu)
 }
 
 /// A button that attaches a Folder: `button`, disabled when `disabled`,
-/// opening the two modes to attach it with. `attach` runs with the one
-/// picked.
+/// opening the two modes to attach it with from its `anchor` corner.
+/// `attach` runs with the one picked.
 pub(crate) fn attach_menu_button(
     button: Button,
     disabled: bool,
+    anchor: Anchor,
     attach: impl Fn(FolderMode, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let attach = Rc::new(attach);
-    button.disabled(disabled).dropdown_menu(move |menu, _, _| {
-        let attach = attach.clone();
-        mode_menu(menu, attach_choices(), move |mode, window, cx| {
-            attach(mode, window, cx);
+    button
+        .disabled(disabled)
+        .dropdown_menu_with_anchor(anchor, move |menu, _, _| {
+            let attach = attach.clone();
+            mode_menu(menu, attach_choices(), move |mode, window, cx| {
+                attach(mode, window, cx);
+            })
         })
-    })
 }

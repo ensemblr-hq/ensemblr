@@ -94,6 +94,7 @@ pub(crate) fn decorate(
     let Some(caller) = caller else {
         return settings;
     };
+    let settings = appended(settings, ensemblr_chart::INSTRUCTIONS);
     let Some(endpoint) = server::endpoint(shared) else {
         tracing::warn!(session = %caller.session, "the control server isn't listening: the Session starts without its tools");
         return settings;
@@ -126,12 +127,7 @@ fn wire(
 ) -> SpawnSettings {
     let spelling = Spelling::of(caller.harness);
     let playbook = describe::instructions(&audience, spelling);
-    if !playbook.is_empty() {
-        settings.append_system_prompt = Some(match settings.append_system_prompt.take() {
-            Some(own) => format!("{own}\n\n{playbook}"),
-            None => playbook,
-        });
-    }
+    settings = appended(settings, &playbook);
     settings.native_subagents = caller.lineage.delegation == Delegation::Native;
     if settings.skills.is_none() {
         settings.skills = stage::plugin(shared);
@@ -162,6 +158,19 @@ fn wire(
         settings
             .environment
             .push((TOOLS_FILE.into(), Some(file.into_os_string())));
+    }
+    settings
+}
+
+/// `settings` with `paragraph` after the extra system prompt it has, if
+/// `paragraph` says anything. Only that prompt: nothing narrows where the
+/// Harness reads its settings (ADR 0001).
+fn appended(mut settings: SpawnSettings, paragraph: &str) -> SpawnSettings {
+    if !paragraph.is_empty() {
+        settings.append_system_prompt = Some(match settings.append_system_prompt.take() {
+            Some(own) => format!("{own}\n\n{paragraph}"),
+            None => paragraph.to_owned(),
+        });
     }
     settings
 }

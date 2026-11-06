@@ -5,6 +5,7 @@
 
 use concierge_client::SignInMethod;
 use concierge_client::claude::sign_in_command;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, IntoElement, ParentElement as _, Styled as _, div,
@@ -12,7 +13,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
-use gpui_component::spinner::Spinner;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -30,6 +30,9 @@ const MARK_SIZE: f32 = 44.;
 
 /// The size of a row's mark.
 const ROW_MARK_SIZE: f32 = 18.;
+
+/// What the Setup screen says first when the last sign-in failed.
+const SIGN_IN_FAILED: &str = "Sign-in didn't finish. Try again.";
 
 impl MainWindow {
     pub(super) fn setup_screen(&self, setup: Setup, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -51,13 +54,8 @@ impl MainWindow {
                             .child(
                                 v_flex()
                                     .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .text_xl()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child("Set up Claude Code"),
-                                    )
+                                    .gap_1()
+                                    .child(div().text_title().child("Set up Claude Code"))
                                     .child(div().text_center().child(muted(
                                         "Concierge needs Claude Code installed on this computer \
                                          and signed in. Codex and Pi are optional: Concierge \
@@ -90,7 +88,10 @@ impl MainWindow {
             Action::Restarting => v_flex()
                 .items_center()
                 .gap_3()
-                .child(Spinner::new())
+                .child(ensemblr_ui::status_mark::spinner(
+                    16.,
+                    cx.theme().muted_foreground,
+                ))
                 .child(div().text_center().child(muted(
                     "Found Claude Code. Concierge is restarting its background service to use it…",
                     cx,
@@ -107,7 +108,7 @@ impl MainWindow {
         v_flex()
             .items_center()
             .gap_4()
-            .child(div().text_sm().text_center().child(muted(
+            .child(div().text_body().text_center().child(muted(
                 "There are several ways to install it. Follow the guide, and Concierge carries \
                  on by itself once Claude Code is installed.",
                 cx,
@@ -148,10 +149,23 @@ impl MainWindow {
                 h_flex()
                     .items_start()
                     .gap_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small().mt_0p5())
-                    .child(div().flex_1().min_w_0().child(failed))
+                    // What to do first; what the sign-in said, raw, under it.
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(SIGN_IN_FAILED)
+                            .child(
+                                div()
+                                    .text_small()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(failed),
+                            ),
+                    )
             }))
             .child(
                 h_flex()
@@ -210,7 +224,7 @@ impl MainWindow {
                     .gap_2()
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .text_color(muted_color)
                             .child("Browser didn't open? Run this in a terminal instead:"),
                     )
@@ -229,7 +243,7 @@ fn command_chip(command: &'static str, cx: &App) -> impl IntoElement {
         .gap_2()
         .pl_2()
         .pr_1()
-        .py_0p5()
+        .py_1()
         .rounded(cx.theme().radius)
         .border_1()
         .border_color(cx.theme().border)
@@ -237,13 +251,12 @@ fn command_chip(command: &'static str, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().secondary_foreground)
                 .child(command),
         )
         .child(
             Clipboard::new("setup-copy-command")
-                .xsmall()
                 .value(command)
                 .tooltip("Copy the command"),
         )
@@ -266,10 +279,10 @@ fn status_row(row: &Row, cx: &App) -> impl IntoElement {
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .when(waiting, |label| {
                             label.text_color(cx.theme().muted_foreground)
@@ -278,7 +291,7 @@ fn status_row(row: &Row, cx: &App) -> impl IntoElement {
                 )
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .text_color(detail_color)
                         .child(row.detail.clone()),
                 ),

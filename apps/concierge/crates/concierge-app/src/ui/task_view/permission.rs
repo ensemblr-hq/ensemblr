@@ -1,222 +1,121 @@
-//! A permission request Claude is waiting on, as a card above the composer
-//! with Allow and Deny, and "Allow for the rest of this Task" on a delete in
-//! Auto. The card opens with why Concierge asks and quotes what made it ask
-//! (ADR 0084). The history keeps each prompt as one line, once it ended.
+//! A permission request Claude waits on, as the shared timeline's approval
+//! card above the composer (ADR 0131): what the call does, why Concierge
+//! asks (ADR 0084) and what made it ask, then Details on the left and Deny,
+//! "Allow for the rest of this Task" when the prompt offers it, and Allow,
+//! which reads "Allow once" beside it. The history keeps each prompt as one
+//! line once it ended (`task_view::lines`).
 
-use concierge_client::{PermissionAnswer, PermissionPrompt};
-use gpui::assets::IconName as Lucide;
-use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, div, px,
-};
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+use concierge_client::PermissionPrompt;
+use concierge_core::AskReason;
+use ensemblr_ui::timeline::{ApprovalCard, Choice, ChoiceStyle, Id, Why, WhyTone};
 
+use super::column::{ALLOW, ALLOW_FOR_TASK, DENY};
 use super::shortened;
 use crate::model::grants::HELD_BACK;
-use crate::model::permission::{ALLOW_FOR_TASK, PermissionLine, PromptWhy};
-use crate::state::task::TaskModel;
-use crate::ui::parts::{attention_card, tool_icon};
+use crate::model::permission::{self, PromptWhy};
+use crate::model::timeline::ToolCall;
+use crate::model::tool_words::words;
 
+/// What the card of `prompt` shows: `answering` while its answer is on its
+/// way, `held_back` while Computer use holds the Task's prompts back, and
+/// `details_open` when the user opened Details.
 pub(super) fn permission_card(
-    model: &Entity<TaskModel>,
     prompt: &PermissionPrompt,
-    answering: bool,
-    held_back: bool,
-    cx: &App,
-) -> impl IntoElement {
+    agent: &str,
+    (answering, held_back): (bool, bool),
+    details_open: bool,
+) -> (Id, ApprovalCard) {
     let tool = prompt
         .display_name
         .clone()
         .unwrap_or_else(|| prompt.tool.clone());
     let why = PromptWhy::of(prompt);
-    let agent = model.read(cx).harness().agent();
-    let request = prompt.request.clone();
-    attention_card(cx)
-        .debug_selector(move || format!("permission-{request}"))
-        // Deny and Allow wrap under the heading, together and still on the
-        // right, when the card is too narrow for both on one line.
-        .child(
-            h_flex()
-                .flex_wrap()
-                .justify_end()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .debug_selector(|| "permission-heading".to_owned())
-                        .flex_grow_1()
-                        .min_w_0()
-                        .gap_2()
-                        .child(
-                            Icon::new(tool_icon(&prompt.tool))
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("{agent} wants to use {tool}")),
-                        ),
-                )
-                .child(answers(model, prompt, &why, answering, held_back)),
-        )
-        .child(
-            div()
-                .debug_selector(|| "permission-why".to_owned())
-                .text_sm()
-                .child(why.sentence.clone()),
-        )
-        .children(why.trigger.clone().map(|trigger| quoted(&trigger, cx)))
-        .children(
-            prompt
-                .description
-                .clone()
-                .map(|text| div().text_sm().child(text)),
-        )
-        .children(prompt.reason.clone().map(|reason| {
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(reason)
-        }))
-        .children(held_back.then(|| {
-            h_flex()
-                .items_start()
-                .gap_2()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(Icon::new(IconName::Eye).small().flex_none())
-                .child(div().flex_1().min_w_0().child(format!(
-                    "{} Answer it once the session ends.",
-                    HELD_BACK.trim_end_matches('.')
-                )))
-        }))
-        .child(
-            div()
-                .id("permission-input")
-                .max_h(px(120.))
-                .px_2p5()
-                .py_2()
-                .rounded_md()
-                .bg(cx.theme().background)
-                .border_1()
-                .border_color(cx.theme().border)
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
-                .overflow_y_scrollbar()
-                .child(shortened(&prompt.input)),
-        )
-}
-
-/// Deny, "Allow for the rest of this Task" when the prompt offers it, and
-/// Allow.
-fn answers(
-    model: &Entity<TaskModel>,
-    prompt: &PermissionPrompt,
-    why: &PromptWhy,
-    answering: bool,
-    held_back: bool,
-) -> AnyElement {
-    let allow = (model.clone(), prompt.request.clone());
-    let deny = allow.clone();
-    let for_task = allow.clone();
-    let for_task_id = prompt.request.clone();
-    h_flex()
-        .debug_selector(|| "permission-answers".to_owned())
-        // The answers wrap among themselves when even a line of their own is
-        // too narrow for all three.
-        .flex_wrap()
-        .justify_end()
-        .max_w_full()
-        .gap_2()
-        .child(
-            Button::new(SharedString::from(format!("deny-{}", prompt.request)))
-                .small()
-                .outline()
-                .label("Deny")
-                .disabled(answering || held_back)
-                .on_click(move |_, _, cx| {
-                    let (model, request) = deny.clone();
-                    model.update(cx, |model, cx| model.answer(request, false, cx));
-                }),
-        )
-        .children(why.allow_for_task.is_some().then(|| {
-            Button::new(SharedString::from(format!(
-                "allow-for-task-{}",
-                prompt.request
-            )))
-            .debug_selector(move || format!("allow-for-task-{for_task_id}"))
-            .small()
-            .outline()
-            .label(ALLOW_FOR_TASK)
-            .tooltip(why.allow_for_task_note().unwrap_or_default())
-            .disabled(answering || held_back)
-            .on_click(move |_, _, cx| {
-                let (model, request) = for_task.clone();
-                model.update(cx, |model, cx| {
-                    model.answer_with(request, PermissionAnswer::AllowForTask, cx);
-                });
-            })
-        }))
-        .child(
-            Button::new(SharedString::from(format!("allow-{}", prompt.request)))
-                .small()
-                .primary()
-                .label("Allow")
-                .loading(answering)
-                .disabled(held_back)
-                .on_click(move |_, _, cx| {
-                    let (model, request) = allow.clone();
-                    model.update(cx, |model, cx| model.answer(request, true, cx));
-                }),
-        )
-        .into_any_element()
-}
-
-/// The part of the call that made Concierge ask, in monospace under the
-/// reason.
-fn quoted(trigger: &str, cx: &App) -> AnyElement {
-    div()
-        .debug_selector(|| "permission-trigger".to_owned())
-        .min_w_0()
-        .px_2p5()
-        .py_1p5()
-        .rounded_md()
-        .bg(cx.theme().muted.opacity(0.5))
-        .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
-        .overflow_hidden()
-        .child(trigger.to_owned())
-        .into_any_element()
-}
-
-/// A prompt that ended, as one quiet line in the history: a shield, why it
-/// asked, what it quoted and how it ended.
-pub(super) fn permission_line(item: usize, line: &PermissionLine, cx: &App) -> AnyElement {
-    h_flex()
-        .debug_selector(move || format!("permission-line-{item}"))
-        .flex_wrap()
-        .items_center()
-        .gap_x_1p5()
-        .px_2p5()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(Icon::new(Lucide::Shield).size(px(12.)).flex_none())
-        .child(line.sentence.clone())
-        .when_some(line.trigger.clone(), |row, trigger| {
-            row.child(
-                div()
-                    .min_w_0()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .child(trigger),
+    // The card leads with what the call does, when Claude said, and says
+    // under it what kind of thing it is; the tool's name is in Details.
+    let asked = permission::asked(agent, &prompt.tool, &tool);
+    let (title, subtitle) = match prompt.description.clone() {
+        Some(description) => (description, Some(asked)),
+        None => (asked, None),
+    };
+    let tone = match prompt.why {
+        AskReason::PermanentDelete => WhyTone::Warning,
+        AskReason::ApprovalMode => WhyTone::Note,
+        _ => WhyTone::Plain,
+    };
+    let kind = words(
+        &ToolCall {
+            call: String::new(),
+            tool: prompt.tool.clone(),
+            input: prompt.input.clone(),
+            result: None,
+        },
+        true,
+        &[],
+    )
+    .kind;
+    let card = ApprovalCard {
+        request: prompt.request.clone().into(),
+        kind,
+        title: title.into(),
+        subtitle: subtitle.map(Into::into),
+        position: None,
+        why: Some(Why {
+            sentence: why.sentence.clone().into(),
+            tone,
+        }),
+        trigger: why.trigger.clone().map(Into::into),
+        reason: prompt.reason.clone().map(Into::into),
+        held: held_back.then(|| {
+            format!(
+                "{} Answer it once the session ends.",
+                HELD_BACK.trim_end_matches('.')
             )
-        })
-        .child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .child(line.outcome.clone()),
-        )
-        .into_any_element()
+            .into()
+        }),
+        input: shortened(&prompt.input).into(),
+        details_open,
+        choices: choices(&why, answering, held_back),
+    };
+    (Id::new(prompt.request.clone(), 0), card)
+}
+
+/// Deny, the lasting allow when the prompt offers it, and the one-time
+/// allow.
+fn choices(why: &PromptWhy, answering: bool, held_back: bool) -> Vec<Choice> {
+    let lasting = why.allow_for_task.is_some().then(|| Choice {
+        id: ALLOW_FOR_TASK.into(),
+        label: why.allow_for_task_label().into(),
+        tooltip: why.allow_for_task_note().map(Into::into),
+        style: ChoiceStyle::Outline,
+        disabled: answering || held_back,
+        loading: false,
+    });
+    [
+        Some(Choice {
+            id: DENY.into(),
+            label: "Deny".into(),
+            tooltip: None,
+            style: ChoiceStyle::Outline,
+            disabled: answering || held_back,
+            loading: false,
+        }),
+        lasting,
+        Some(Choice {
+            id: ALLOW.into(),
+            // Beside a lasting permission, this one is for this call.
+            label: if why.allow_for_task.is_some() {
+                "Allow once"
+            } else {
+                "Allow"
+            }
+            .into(),
+            tooltip: None,
+            style: ChoiceStyle::Primary,
+            disabled: held_back,
+            loading: answering,
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }

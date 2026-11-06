@@ -6,21 +6,25 @@
 
 use concierge_client::{ConnectorInfo, ConnectorsReport};
 use concierge_core::ConnectorSetting;
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
+use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
-use super::{
-    Choice, empty, kind_icon, not_shown, setting_index, setting_options, status_dot, switch,
-    warning_line,
+use super::{Choice, empty, kind_icon, not_shown, status_dot, switch, warning_line};
+use crate::model::connectors::{
+    ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, own, setting_hint, warning,
 };
-use crate::model::connectors::{ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, own, warning};
 use crate::model::diagnostics::status::Tone;
 use crate::model::grants::HELD_BACK;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::settings::parts::{alert, group, note, rules};
+use ensemblr_ui::settings_parts::choices::{Pick, picker};
 
 /// Where the list shows, which names its element ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +80,8 @@ impl ConnectorList {
     }
 
     /// The row for `info`: its icon, title and kind, what the default comes
-    /// to while it follows it, and Default / Allowed / Ask first / Off.
+    /// to while it follows it, and under them Default / Allowed / Ask first
+    /// / Off.
     fn row(
         &self,
         report: &ConnectorsReport,
@@ -86,34 +91,37 @@ impl ConnectorList {
     ) -> AnyElement {
         let row = ConnectorRow::of(info);
         let chosen = own(report, &info.name);
-        let mut details = vec![row.kind.to_string()];
-        if row.status.tone != Tone::Good {
-            details.push(row.status.word.clone());
-        }
-        if chosen.is_none() {
-            details.push(format!("{DEFAULT}: {}", followed(report, info)));
-        }
-        let options: Vec<Choice> = std::iter::once((DEFAULT.to_owned(), "Follow the default"))
-            .chain(setting_options())
-            .collect();
-        let index = chosen.map_or(Some(0), |setting| setting_index(setting).map(|i| i + 1));
+        // The kind is the icon's, named in its tooltip; the line under the
+        // title is for a Connector that needs the user.
+        let kind = SharedString::from(row.kind.to_string());
+        // One picker naming what the row comes to: its own setting, or the
+        // default it follows and what that is now.
+        let followed_now = followed(report, info);
+        let shown = match chosen {
+            Some(setting) => setting.to_string(),
+            None => format!("{DEFAULT} · {followed_now}"),
+        };
+        let picks: Vec<Pick> = std::iter::once(Pick {
+            label: DEFAULT.into(),
+            detail: format!("Follow the default, {followed_now} now").into(),
+            checked: chosen.is_none(),
+        })
+        .chain(SETTINGS.iter().map(|setting| Pick {
+            label: setting.to_string().into(),
+            detail: setting_hint(*setting).into(),
+            checked: chosen == Some(*setting),
+        }))
+        .collect();
         let model = self.model.downgrade();
         let name = info.name.clone();
         let id = SharedString::from(format!("{}-connector-{}", self.place.key(), info.name));
-        let control = switch(
-            id,
-            options,
-            index,
-            locked,
-            move |picked, cx| {
-                let setting = picked
-                    .checked_sub(1)
-                    .and_then(|index| SETTINGS.get(index).copied());
-                let name = name.clone();
-                let _gone = model.update(cx, |model, cx| model.set(Some(name), setting, cx));
-            },
-            cx,
-        );
+        let control = picker(id.clone(), shown, locked, picks, move |picked, _, cx| {
+            let setting = picked
+                .checked_sub(1)
+                .and_then(|index| SETTINGS.get(index).copied());
+            let name = name.clone();
+            let _gone = model.update(cx, |model, cx| model.set(Some(name), setting, cx));
+        });
         let tone = row.status.tone;
         v_flex()
             .gap_1()
@@ -123,24 +131,33 @@ impl ConnectorList {
                 h_flex()
                     .gap_3()
                     .child(
-                        kind_icon(row.kind)
-                            .small()
-                            .text_color(cx.theme().muted_foreground),
+                        div()
+                            .id(SharedString::from(format!("{id}-kind")))
+                            .flex_none()
+                            .tooltip(move |window, cx| Tooltip::new(kind.clone()).build(window, cx))
+                            .child(
+                                kind_icon(row.kind)
+                                    .small()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     )
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_0p5()
+                            .gap_1()
                             .child(title_line(&row, cx))
-                            .child(
-                                h_flex()
-                                    .gap_1p5()
-                                    .children((tone != Tone::Good).then(|| status_dot(tone, cx)))
-                                    .child(note(details.join(" · "), cx).truncate()),
-                            ),
+                            .when(tone != Tone::Good, |text| {
+                                text.child(
+                                    h_flex()
+                                        .gap_2()
+                                        .child(status_dot(tone, cx))
+                                        .child(note(row.status.word.clone(), cx)),
+                                )
+                            }),
                     )
-                    .child(control),
+                    // The choice at the row's end, as a Setting's picker is.
+                    .child(div().flex_none().child(control)),
             )
             // Under the title, past the icon.
             .children(
@@ -160,7 +177,7 @@ impl ConnectorList {
             ),
             (
                 ConnectorSetting::Off.to_string(),
-                "Only the Connectors set above, and Claude gets none added later",
+                "Only the Connectors set above, and none added later",
             ),
         ];
         let index = match report.others {
@@ -189,10 +206,10 @@ impl ConnectorList {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_1()
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(OTHERS),
                     )
@@ -207,12 +224,12 @@ impl ConnectorList {
 fn title_line(row: &ConnectorRow, cx: &App) -> impl IntoElement {
     h_flex()
         .min_w_0()
-        .gap_1p5()
+        .gap_2()
         .child(
             div()
                 .min_w_0()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(row.title.clone()),
         )

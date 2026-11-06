@@ -2,14 +2,16 @@
 //! settings of that kind. A schedule says in words what it means and when
 //! its next Run is, as it is typed.
 
-use chrono::{Local, Utc};
+use chrono::Local;
 use concierge_client::AutomationInfo;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonGroup};
+use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_component::input::Input;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
@@ -18,10 +20,15 @@ use gpui_component::{
 
 use super::{AutomationView, copy_button, field, field_error};
 use crate::model::automations::form::{Field, schedule_line};
+use crate::model::automations::simple_schedule::SimpleSchedule;
 use crate::model::automations::{AutomationDraft, TriggerKind, terminal_command};
 use crate::state::automation::{AutomationModel, Pending};
-use crate::ui::parts::{brand, brand_text, trigger_icon};
+use crate::ui::parts::{RING_ROOM, trigger_icon, utc_now};
 use crate::ui::settings::parts::section;
+
+/// How the cron field reads.
+const CRON_HINT: &str = "Minute, hour, day of the month, month and weekday. \
+                         `0 9 * * 1-5` is every weekday at 09:00.";
 
 /// What the secret is drawn as. It is copied, not read off the screen.
 const SECRET_MASK: &str = "••••••••••••••••";
@@ -41,12 +48,11 @@ impl AutomationView {
             .id()
             .and_then(|id| self.app.read(cx).automations().get(id).cloned());
         let model = self.model.clone();
-        // The chosen kind is tinted with the app's orange: the group's own
-        // selected style is too faint to find, in dark above all.
-        let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
+        // The chosen kind is raised: the group's own selected style is too
+        // faint to find, in dark above all.
+        let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
         let kinds = ButtonGroup::new("trigger-kinds")
             .outline()
-            .small()
             .disabled(!editable)
             .children(TriggerKind::ALL.into_iter().map(|kind| {
                 Button::new(("trigger-kind", kind as usize))
@@ -79,16 +85,22 @@ impl AutomationView {
         };
         section(
             "Trigger",
-            Some("What starts a Run without you. Run now works whatever it is."),
+            Some("When this Automation runs on its own. Run now always works."),
             v_flex()
                 .gap_4()
+                // Nothing here is boxed, so it all starts where the
+                // heading's words do, as the rows in a group do.
+                .px(px(ensemblr_ui::space::CARD))
                 // The five kinds don't fit a narrow column: they scroll.
                 .child(
                     div()
                         .id("trigger-kinds-scroll")
                         .min_w_0()
                         .overflow_x_scroll()
-                        .child(div().flex_none().child(kinds)),
+                        // The scroll box clips: its edge sits a ring's width
+                        // outside the kinds, so a focused one keeps its ring.
+                        .m(px(-RING_ROOM))
+                        .child(div().flex_none().p(px(RING_ROOM)).child(kinds)),
                 )
                 .child(settings),
             cx,
@@ -113,11 +125,16 @@ impl AutomationView {
         let invalid = error.is_some();
         // A turned-off Automation's schedule starts nothing until it is on.
         let enabled = saved.is_none_or(|info| info.enabled);
-        let line = schedule_line(&draft.schedule, enabled, Utc::now(), &Local);
+        let line = schedule_line(&draft.schedule, enabled, utc_now(), &Local);
         let theme = cx.theme();
+        let simple =
+            draft.schedule.trim().is_empty() || SimpleSchedule::parse(&draft.schedule).is_some();
+        let cron_shown = !simple || self.cron_open || invalid;
+        // The picker shows its days and time itself, and the header when it
+        // runs next; only cron needs reading back in words.
         let below = match (error, line) {
             (Some(error), _) => Some(field_error(error, theme.danger)),
-            (None, Some(line)) => Some(
+            (None, Some(line)) if cron_shown => Some(
                 h_flex()
                     .items_start()
                     .gap_2()
@@ -130,36 +147,56 @@ impl AutomationView {
                     )
                     .child(
                         v_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_body()
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(line.words),
                             )
                             .child(
                                 div()
-                                    .text_xs()
+                                    .text_small()
                                     .text_color(theme.muted_foreground)
                                     .child(line.next),
                             ),
                     )
                     .into_any_element(),
             ),
-            (None, None) => None,
+            (None, _) => None,
         };
         let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
-        field(
-            "Schedule",
-            Some(
-                "Minute, hour, day of the month, month and weekday. \
-                 `0 9 * * 1-5` is every weekday at 09:00.",
-            ),
+        let cron = v_flex().gap_1().child(note(CRON_HINT, cx)).child(
             Input::new(&self.schedule)
                 .font_family(mono)
                 .disabled(!editable)
-                .when(invalid, |input| input.border_color(danger))
+                .when(invalid, |input| input.border_color(danger)),
+        );
+        let advanced = simple.then(|| {
+            Button::new("schedule-advanced")
+                .ghost()
+                .dense()
+                .icon(if cron_shown {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .label("Advanced: cron")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.cron_open = !this.cron_open;
+                    cx.notify();
+                }))
+        });
+        field(
+            "Schedule",
+            None,
+            v_flex()
+                .items_start()
+                .gap_2()
+                .child(self.schedule_picker(draft, editable, cx))
+                .children(advanced)
+                .when(cron_shown, |content| content.child(cron))
                 .into_any_element(),
             below,
             cx,
@@ -189,7 +226,7 @@ impl AutomationView {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .when(!chosen, |text| text.text_color(cx.theme().muted_foreground))
                         .child(draft.watched.as_ref().map_or_else(
                             || "No Folder chosen".to_owned(),
@@ -198,7 +235,7 @@ impl AutomationView {
                 )
                 .child(
                     Button::new("choose-watched-folder")
-                        .small()
+                        .dense()
                         .outline()
                         .icon(IconName::FolderOpen)
                         .label(if chosen {
@@ -258,7 +295,7 @@ impl AutomationView {
             .child(
                 h_flex().child(
                     Button::new("rotate-secret")
-                        .small()
+                        .dense()
                         .outline()
                         .icon(IconName::RefreshCw)
                         .label("Make a new secret")
@@ -296,7 +333,7 @@ fn value_row(text: String, copy: impl IntoElement, cx: &gpui::App) -> AnyElement
     h_flex()
         .gap_2()
         .px_3()
-        .py_1p5()
+        .py_2()
         .rounded_md()
         .border_1()
         .border_color(cx.theme().border)
@@ -307,7 +344,7 @@ fn value_row(text: String, copy: impl IntoElement, cx: &gpui::App) -> AnyElement
                 .min_w_0()
                 .truncate()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_sm()
+                .text_body()
                 .child(text),
         )
         .child(copy)
@@ -318,7 +355,7 @@ fn value_row(text: String, copy: impl IntoElement, cx: &gpui::App) -> AnyElement
 fn note(text: &'static str, cx: &gpui::App) -> AnyElement {
     h_flex()
         .gap_2()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(IconName::Info).small().flex_none())
         .child(div().flex_1().min_w_0().child(text))

@@ -2,6 +2,7 @@
 //! drawing as it is in monospace, on a quiet surface under a small label.
 
 use concierge_client::Question;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px, rems,
@@ -18,7 +19,7 @@ use crate::ui::markdown;
 pub(super) const PREVIEW_HEIGHT: f32 = 260.;
 pub(super) const STACKED_PREVIEW_HEIGHT: f32 = 160.;
 
-/// The preview of the choice the keyboard is on, when any of the Question's
+/// The preview of the choice `focus` names, when any of the Question's
 /// options has one, on a quiet surface under a small label. It stays in
 /// place while the keyboard is on a choice without one, so the list doesn't
 /// jump. One code block needs no surface of its own: Markdown sets it on a
@@ -29,10 +30,12 @@ pub(super) fn preview(
     side_by_side: bool,
     cx: &App,
 ) -> Option<AnyElement> {
-    if !question
-        .options
-        .iter()
-        .any(|option| option.preview.is_some())
+    // Something else has nothing to preview: its field takes the room.
+    if focus >= question.options.len()
+        || !question
+            .options
+            .iter()
+            .any(|option| option.preview.is_some())
     {
         return None;
     }
@@ -44,10 +47,15 @@ pub(super) fn preview(
         .as_deref()
         .is_none_or(|text| PreviewStyle::of(text) != PreviewStyle::Code);
     let muted = cx.theme().muted_foreground;
+    // Named for the choice it shows.
+    let heading = question.options.get(focus).map_or_else(
+        || "Preview".to_owned(),
+        |option| format!("Preview · {}", option.label),
+    );
     let content = match text {
         Some(text) => preview_text(focus, &text, cx),
         None => div()
-            .text_sm()
+            .text_body()
             .text_color(muted)
             .child("Nothing to preview for this choice.")
             .into_any_element(),
@@ -63,15 +71,16 @@ pub(super) fn preview(
         .overflow_y_scrollbar()
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
-                .child("Preview"),
+                .truncate()
+                .child(heading),
         )
         .child(content);
     Some(if framed {
         pane.px_3()
-            .py_2p5()
+            .py_3()
             .rounded_lg()
             .bg(cx.theme().muted)
             .into_any_element()
@@ -86,7 +95,7 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
     let text = unwrapped(text).to_owned();
     match PreviewStyle::of(&text) {
         PreviewStyle::Markdown | PreviewStyle::Code => div()
-            .text_sm()
+            .text_body()
             .child(
                 TextView::markdown(("question-preview-text", focus), text)
                     .style(
@@ -104,7 +113,7 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
         PreviewStyle::Monospace => div()
             .id(("question-preview-drawing", focus))
             .font_family(cx.theme().mono_font_family.clone())
-            .text_xs()
+            .text_small()
             // Box-drawing lines join up only when the lines touch.
             .line_height(gpui::relative(1.15))
             .whitespace_nowrap()

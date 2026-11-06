@@ -189,7 +189,9 @@ impl StorageModel {
                     }
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't remove a Task from the Sync server");
-                        this.refusal = Some(format!("Couldn't remove it from the server: {error}"));
+                        this.refusal = Some(format!(
+                            "Couldn't remove it from the server. Try again. ({error})"
+                        ));
                     }
                     None => {}
                 }
@@ -213,7 +215,9 @@ impl StorageModel {
             }
             Err(error) => {
                 tracing::warn!(%error, "couldn't move files to the trash");
-                self.refusal = Some(format!("Couldn't move them to the trash: {error}"));
+                self.refusal = Some(format!(
+                    "Couldn't move them to the trash. Try again. ({error})"
+                ));
             }
         }
     }
@@ -292,21 +296,21 @@ impl StorageModel {
     }
 
     /// Takes in a report read elsewhere, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn loaded(&mut self, report: StorageReport, cx: &mut Context<'_, Self>) {
         self.set_report(report);
         cx.notify();
     }
 
     /// Takes in what a move to the trash did, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_outcome(&mut self, outcome: TrashOutcome, cx: &mut Context<'_, Self>) {
         self.trashed(Ok(outcome));
         cx.notify();
     }
 
     /// Takes in a failure to read the report, as the snapshots do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn failed(&mut self, error: &str, cx: &mut Context<'_, Self>) {
         self.load_failed = Some(error.to_owned());
         cx.notify();

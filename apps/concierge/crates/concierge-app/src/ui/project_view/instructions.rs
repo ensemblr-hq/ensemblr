@@ -3,9 +3,11 @@
 //! can be deleted; and its Connectors, inline rather than in the sidebar
 //! menu's dialog.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use concierge_client::{InstructionsPreview, MemoryFile};
+use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -36,7 +38,7 @@ fn is_instructions_copy(copy: &Path) -> bool {
 impl ProjectView {
     pub(super) fn instructions_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let preview = match self.model.read(cx).instructions() {
-            Read::Loading => loading(),
+            Read::Loading => loading(cx),
             Read::Failed(_) => failed(
                 "retry-project-instructions",
                 "the Instructions",
@@ -75,11 +77,11 @@ impl ProjectView {
         let project = self.project(cx);
         let open = self.app.clone();
         Button::new("edit-project-instructions")
-            .small()
+            .dense()
             .outline()
             .icon(Lucide::Pencil)
             .label("Edit in editor")
-            .disabled(self.app.read(cx).client().is_none())
+            .disabled(!self.app.read(cx).connected())
             .on_click(move |_, _, cx| {
                 open.update(cx, |app, cx| app.open_instructions(project, cx));
             })
@@ -87,7 +89,7 @@ impl ProjectView {
 
     pub(super) fn memory_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let body = match self.model.read(cx).memory() {
-            Read::Loading => loading(),
+            Read::Loading => loading(cx),
             Read::Failed(_) => failed("retry-project-memory", "the Memory", &self.model, cx),
             Read::Loaded(memory) if memory.files.is_empty() => {
                 muted(MEMORY_EMPTY, cx).into_any_element()
@@ -163,7 +165,7 @@ impl ProjectView {
             )))
             .gap_3()
             .px_3()
-            .py_2p5()
+            .py_3()
             .child(
                 file_icon(&file.path)
                     .small()
@@ -173,8 +175,8 @@ impl ProjectView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
-                    .child(div().text_sm().truncate().child(memory_name(&file.path)))
+                    .gap_1()
+                    .child(div().text_body().truncate().child(memory_name(&file.path)))
                     .children(
                         file.description
                             .clone()
@@ -203,7 +205,7 @@ impl ProjectView {
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
                 Button::new(SharedString::from(format!("delete-memory-{file_name}")))
-                    .small()
+                    .dense()
                     .ghost()
                     .icon(Lucide::Trash)
                     .tooltip("Delete…")
@@ -230,7 +232,7 @@ impl ProjectView {
 /// tab's column scrolls. A note under it says when the file goes on.
 fn preview_box(preview: &InstructionsPreview, cx: &Context<'_, ProjectView>) -> AnyElement {
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(
             div()
                 .id("project-instructions-preview")
@@ -239,7 +241,7 @@ fn preview_box(preview: &InstructionsPreview, cx: &Context<'_, ProjectView>) -> 
                 .border_color(cx.theme().border)
                 .px_4()
                 .py_3()
-                .text_sm()
+                .text_body()
                 .child(
                     TextView::markdown("project-instructions-text", preview.text.clone())
                         // Headings stay small: the screen's own header is

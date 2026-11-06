@@ -48,6 +48,23 @@ impl TaskModel {
         self.publishing.error.as_deref()
     }
 
+    /// Takes in what the daemon would have said, for the snapshot scenes,
+    /// which run without one.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_published_copies(
+        &mut self,
+        signed_in: bool,
+        copies: Vec<PublishedCopy>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.publishing = Publishing {
+            copies,
+            signed_in: Some(signed_in),
+            ..Publishing::default()
+        };
+        cx.notify();
+    }
+
     /// Asks whether this Machine is signed in and, if it is, for the Task's
     /// copies. Done when the Task opens and each time its panel does.
     pub(crate) fn refresh_publishing(&mut self, cx: &mut Context<'_, Self>) {

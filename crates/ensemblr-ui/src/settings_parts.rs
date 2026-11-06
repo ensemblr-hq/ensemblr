@@ -1,14 +1,22 @@
-//! The pieces every Settings pane is built from (phase 15): a section with
-//! its title, a bordered group of rows, a row that puts its control under
-//! its label when the pane is narrow, a fact, code, an alert, a note, chips
-//! and key caps; and, in [`choices`], radios and a picker. They are
-//! Concierge's own (`concierge-app`'s `ui/settings/{parts,choices}.rs`),
-//! moved here with their bodies unchanged so both apps' Settings read
-//! alike (ADR 0116); Concierge's Harness section, status dot and loading
-//! state stay in Concierge.
+//! The pieces every Settings page is built from (phase 15), shaped as
+//! Linear's preferences are: a centred [`page`] column of one width with
+//! its title, sections under a heading and an optional muted line, and
+//! each section's settings as rows in a filled, rounded [`group`], a
+//! row's title and one-line description on the left, its control on the
+//! right, a hairline inset between rows. Then a fact, code, an alert, a
+//! note, chips and key caps; in [`choices`], radios and a picker; in
+//! [`nav`], the nav beside the page. Both apps' Settings are built from
+//! them (ADR 0116, 0129); Concierge's Harness section, status dot and
+//! loading state stay in Concierge.
+//!
+//! A row holds a sentence at most. A longer explanation goes on the
+//! section's line, or behind a link, never in a row.
 
 pub mod choices;
+pub mod nav;
 
+use crate::parts::SmallText as _;
+use crate::space;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
@@ -28,7 +36,77 @@ const FACT_LABEL_WIDTH: f32 = 150.;
 /// squeeze the words into a sliver a letter wide.
 const WORDS_ROOM: f32 = 160.;
 
-/// A section: its title and an optional line under it, over `body`.
+/// How wide a Settings page's column is at most, whatever the window:
+/// Linear's preferences keep their cards at 640 px of a 1440 px window,
+/// centred in the room beside the nav.
+pub const PAGE_WIDTH: f32 = 640.;
+
+/// A Settings page: `title` and an optional muted `line` over `body`, in a
+/// column [`PAGE_WIDTH`] wide at most, centred in what holds it. The
+/// scrolling stays with the app, which keeps its handle.
+pub fn page(
+    title: impl Into<SharedString>,
+    line: Option<AnyElement>,
+    body: impl IntoElement,
+    cx: &App,
+) -> Div {
+    page_sized(title, line, body, false, cx)
+}
+
+/// How tall a window is, at most, for its Settings page to be [`short`]: a
+/// laptop's half-height window.
+///
+/// [`short`]: page_sized
+pub const SHORT_WINDOW: f32 = 640.;
+
+/// A [`page`] that, when `short`, keeps a page's inset above its title and
+/// between its title and its sections, not the larger room it has in a tall
+/// window, so the first sections' controls stay in view.
+pub fn page_sized(
+    title: impl Into<SharedString>,
+    line: Option<AnyElement>,
+    body: impl IntoElement,
+    short: bool,
+    cx: &App,
+) -> Div {
+    let (around, under_title) = if short {
+        (space::PAGE, space::PAGE)
+    } else {
+        (space::HERO, space::SECTION)
+    };
+    h_flex().w_full().justify_center().child(
+        v_flex()
+            .w_full()
+            .max_w(px(PAGE_WIDTH + 2. * space::PAGE))
+            .px(px(space::PAGE))
+            .pt(px(around))
+            .pb(px(around))
+            .gap(px(under_title))
+            .child(
+                v_flex()
+                    .px(px(space::CARD))
+                    .gap_1()
+                    .child(div().text_title().child(title.into()))
+                    .children(line.map(|line| {
+                        div()
+                            .text_body()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(line)
+                    })),
+            )
+            .child(body),
+    )
+}
+
+/// A page's sections, one under the other.
+#[must_use]
+pub fn sections() -> Div {
+    v_flex().w_full().gap(px(space::SECTION))
+}
+
+/// A section: its heading and an optional muted line under it, over
+/// `body`. The heading lines up with the rows' words, inside the group's
+/// edge.
 pub fn section(
     title: &'static str,
     line: Option<&'static str>,
@@ -43,32 +121,60 @@ fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &A
         .gap_3()
         .child(
             v_flex()
-                .gap_0p5()
-                .child(title.text_sm().font_weight(FontWeight::SEMIBOLD))
+                .px(px(space::CARD))
+                .gap_1()
+                .child(title.text_heading())
                 .children(line.map(|line| note(line, cx))),
         )
         .child(body)
 }
 
-/// Rows in a rounded box, a hairline between each two.
+/// Rows in a filled, rounded box, a hairline between each two.
 pub fn group(rows: Vec<AnyElement>, cx: &App) -> Div {
-    rules(rows, cx)
-        .rounded_lg()
-        .border_1()
-        .border_color(cx.theme().border)
+    card(rules(rows, cx), cx)
 }
 
-/// Rows with a hairline between each two and no box: a [`group`]'s rows
-/// for a box that scrolls, which draws the box itself so its edges stay
-/// put while the rows move.
+/// `body` in a [`group`]'s box: filled, rounded and edged.
+pub fn card(body: Div, cx: &App) -> Div {
+    body.rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(card_fill(cx))
+}
+
+/// A group's fill: a step lighter than the page under it in both modes,
+/// as Linear's cards are. In light mode the page is all but white, so the
+/// card takes the raised controls' white wash.
+#[must_use]
+pub fn card_fill(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        cx.theme().group_box
+    } else {
+        crate::chrome::raised_fill_color(cx)
+    }
+}
+
+/// Rows with a hairline between each two, inset to the rows' words, and
+/// no box: a [`group`]'s rows for a box that scrolls, which draws the box
+/// itself so its edges stay put while the rows move.
 pub fn rules(rows: Vec<AnyElement>, cx: &App) -> Div {
-    v_flex().children(rows.into_iter().enumerate().map(|(index, row)| {
-        div()
-            .when(index > 0, |row| {
-                row.border_t_1().border_color(cx.theme().border)
-            })
-            .child(row)
+    let color = cx.theme().border;
+    v_flex().children(rows.into_iter().enumerate().flat_map(move |(index, row)| {
+        (index > 0)
+            .then(|| hairline(color))
+            .into_iter()
+            .chain([row])
     }))
+}
+
+/// The line between two rows, inset to their words.
+fn hairline(color: Hsla) -> AnyElement {
+    div()
+        .flex_none()
+        .h(px(1.))
+        .mx(px(space::CARD))
+        .bg(color)
+        .into_any_element()
 }
 
 /// A row: its label and optional description on the left, `control` on
@@ -95,7 +201,7 @@ pub fn dimmable_row(
     cx: &App,
 ) -> AnyElement {
     let label = div()
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::MEDIUM)
         .when(!enabled, |label| {
             label.text_color(cx.theme().muted_foreground)
@@ -116,7 +222,7 @@ pub fn one_line_row(
 ) -> AnyElement {
     let label = div()
         .truncate()
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::MEDIUM)
         .child(label.into());
     row_of(label, description, control, below, cx)
@@ -131,21 +237,21 @@ fn row_of(
     cx: &App,
 ) -> AnyElement {
     v_flex()
-        .gap_1p5()
-        .px_3()
-        .py_2p5()
+        .gap_1()
+        .px(px(space::CARD))
+        .py_3()
         .child(
             h_flex()
                 .flex_wrap()
                 .gap_x_4()
-                .gap_y_1p5()
+                .gap_y_1()
                 .child(
                     v_flex()
                         .debug_selector(|| "row-words".to_owned())
                         .flex_grow_1()
                         .flex_basis(px(WORDS_ROOM))
                         .min_w_0()
-                        .gap_0p5()
+                        .gap_1()
                         .child(label)
                         .children(description.map(|description| note(description, cx))),
                 )
@@ -163,14 +269,14 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
         .flex_wrap()
         .items_start()
         .gap_x_4()
-        .gap_y_0p5()
-        .px_3()
+        .gap_y_1()
+        .px(px(space::CARD))
         .py_2()
         .child(
             div()
                 .w(px(FACT_LABEL_WIDTH))
                 .flex_none()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(label.into()),
         )
@@ -179,7 +285,7 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
                 .flex_grow_1()
                 .flex_basis(px(WORDS_ROOM))
                 .min_w_0()
-                .text_sm()
+                .text_body()
                 .child(value),
         )
         .into_any_element()
@@ -189,7 +295,7 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
 pub fn code(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .child(text.into())
 }
 
@@ -210,7 +316,7 @@ pub fn alert_of(icon: IconName, color: Hsla, body: impl IntoElement, cx: &App) -
         .border_1()
         .border_color(color.opacity(0.28))
         .bg(color.opacity(0.08))
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().foreground)
         .child(
             div()
@@ -224,7 +330,7 @@ pub fn alert_of(icon: IconName, color: Hsla, body: impl IntoElement, cx: &App) -
 /// A line of small muted text.
 pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
@@ -234,7 +340,7 @@ pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
 pub fn note_with_code(text: &str, cx: &App) -> Div {
     let color = cx.theme().muted_foreground;
     div()
-        .text_xs()
+        .text_small()
         .text_color(color)
         .child(with_code(text, color, cx))
 }
@@ -271,17 +377,17 @@ pub fn with_code(text: &str, color: Hsla, cx: &App) -> StyledText {
 pub fn chips(items: &[String], cx: &App) -> Div {
     h_flex()
         .flex_wrap()
-        .gap_1p5()
+        .gap_2()
         .children(items.iter().map(|item| {
             div()
-                .px_1p5()
-                .py_0p5()
+                .px_2()
+                .py_1()
                 .rounded(cx.theme().radius * 0.5)
                 .border_1()
                 .border_color(cx.theme().border)
                 .bg(cx.theme().secondary)
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().secondary_foreground)
                 .child(item.clone())
         }))
@@ -293,13 +399,13 @@ pub fn key_caps(caps: Vec<String>, cx: &App) -> Div {
         h_flex()
             .h(px(CAP_HEIGHT))
             .min_w(px(CAP_HEIGHT))
-            .px_1p5()
+            .px_2()
             .justify_center()
             .rounded(cx.theme().radius * 0.5)
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().secondary)
-            .text_xs()
+            .text_small()
             .font_weight(FontWeight::MEDIUM)
             .text_color(cx.theme().secondary_foreground)
             .child(cap)

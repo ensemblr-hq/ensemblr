@@ -15,6 +15,8 @@ chrono.workspace = true
 # The Concierge Bridge's wire: Ensemblr's control file and the ops its
 # Bridge token calls (ADR 0124).
 ensemblr-bridge.workspace = true
+# The line that tells a Task how a `chart` block draws a chart (ADR 0132).
+ensemblr-chart.workspace = true
 ensemblr-claude.workspace = true
 # Runs Codex Tasks through the user's `codex app-server` (ADR 0087).
 ensemblr-codex.workspace = true
@@ -45,6 +47,8 @@ percent-encoding.workspace = true
 rustix = { workspace = true, features = ["fs", "stdio", "system"] }
 serde.workspace = true
 serde_json.workspace = true
+# Names a cached picture by its address (ADR 0132).
+sha2.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = [
@@ -65,6 +69,8 @@ tracing-subscriber.workspace = true
 # The Concierge Bridge's short loopback calls use a blocking worker. Its
 # cancellable message poll uses tokio's socket directly (ADR 0124).
 ureq.workspace = true
+# Reads the addresses of the pictures an answer links to (ADR 0132).
+url.workspace = true
 # v4 for Claude Code session ids, v7 for Task ids that sort by creation.
 uuid = { workspace = true, features = ["v4", "v7"] }
 

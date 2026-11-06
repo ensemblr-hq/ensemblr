@@ -2,7 +2,7 @@
 //! Account, counted for signing out or listed for moving them first.
 
 use concierge_client::{AutomationInfo, ConciergeSkill, ProjectInfo, TaskInfo};
-use concierge_core::AccountChoice;
+use concierge_core::{AccountChoice, TaskId};
 
 use super::{Accounts, Leaving};
 use crate::model::projects::{ProjectGroup, Sidebar};
@@ -22,6 +22,12 @@ pub(crate) struct AccountGroup<'a> {
 impl AccountGroup<'_> {
     pub(crate) fn is_empty(&self) -> bool {
         self.projects.is_empty() && self.standalone.is_empty() && self.automations.is_empty()
+    }
+
+    /// Whether the open Task is in the group.
+    pub(crate) fn holds(&self, selected: Option<TaskId>) -> bool {
+        self.projects.iter().any(|project| project.holds(selected))
+            || self.standalone.iter().any(|task| Some(task.id) == selected)
     }
 }
 
@@ -98,7 +104,7 @@ impl AccountGroup<'_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TopLevel {
     Project(concierge_core::ProjectId),
-    Task(concierge_core::TaskId),
+    Task(TaskId),
     Automation(concierge_core::AutomationId),
     Skill(String, AccountChoice),
 }

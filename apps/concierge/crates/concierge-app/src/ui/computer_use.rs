@@ -8,15 +8,17 @@
 //! runs, then opens and closes the windows to match what the daemon says.
 
 use concierge_core::TaskId;
+use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, FontWeight, Global,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _,
     Subscription, Window, WindowBackgroundAppearance, div, px, size,
 };
+use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use crate::model::computer_use::{consent_body, consent_question, overlay_line};
 use crate::state::app::AppState;
@@ -220,7 +222,7 @@ impl Render for ConsentPrompt {
         v_flex()
             .id("computer-use-consent")
             .size_full()
-            .p_5()
+            .p_6()
             .gap_3()
             .rounded_xl()
             .border_1()
@@ -236,15 +238,10 @@ impl Render for ConsentPrompt {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(Icon::new(IconName::Eye).text_color(brand()))
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(consent_question(harness)),
-                    ),
+                    .child(Icon::new(IconName::Eye).medium().text_color(brand(cx)))
+                    .child(div().text_heading().child(consent_question(harness))),
             )
-            .child(div().text_sm().child(consent_body(&title, harness)))
+            .child(div().text_body().child(consent_body(&title, harness)))
             .child(muted(
                 format!(
                     "A bar stays at the top of the screen the whole time. Its Stop button ends \
@@ -255,7 +252,7 @@ impl Render for ConsentPrompt {
             .children(error.map(|error| {
                 h_flex()
                     .gap_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small().flex_none())
                     .child(div().flex_1().min_w_0().child(error))
@@ -267,7 +264,7 @@ impl Render for ConsentPrompt {
                     .gap_2()
                     .child(
                         Button::new("computer-use-deny")
-                            .small()
+                            .dense()
                             .outline()
                             .label("Don't allow")
                             .disabled(answering)
@@ -275,7 +272,7 @@ impl Render for ConsentPrompt {
                     )
                     .child(
                         Button::new("computer-use-allow")
-                            .small()
+                            .dense()
                             .primary()
                             .label("Allow for this turn")
                             .loading(answering)
@@ -330,10 +327,10 @@ impl Render for ComputerUseOverlay {
             .items_center()
             .rounded_xl()
             .border_2()
-            .border_color(brand())
+            .border_color(brand(cx))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(div().size(px(10.)).flex_none().rounded_full().bg(brand()))
+            .child(div().size(px(10.)).flex_none().rounded_full().bg(brand(cx)))
             .child(
                 v_flex()
                     .flex_1()
@@ -341,15 +338,15 @@ impl Render for ComputerUseOverlay {
                     .child(
                         div()
                             .truncate()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(overlay_line(&title, harness)),
                     )
-                    .child(hint.truncate().text_xs()),
+                    .child(hint.truncate().text_small()),
             )
             .child(
                 Button::new("stop-computer-use")
-                    .small()
+                    .dense()
                     .danger()
                     .icon(IconName::Square)
                     .label("Stop")
