@@ -1,0 +1,57 @@
+//! The review's surfaces: the right-click menus of a Changes row, an All
+//! files row and a Checks thread, the Changes source dropdown, and the
+//! Merge, Discard, Reply and Delete comment dialogs opened from their
+//! buttons and menus.
+
+use super::super::surface::Surface;
+use super::{dialog, on, surface};
+
+/// Every review surface.
+pub(super) fn scenes() -> Vec<Surface> {
+    vec![
+        surface("surface-review-change-menu", on("review-changes"), |d| {
+            d.right_click("change-README.md");
+        }),
+        surface("surface-review-file-menu", on("review-files"), |d| {
+            d.right_click("file-README.md");
+        }),
+        surface(
+            "surface-review-thread-menu",
+            on("review-checks-ready"),
+            |d| {
+                d.right_click("thread-You");
+            },
+        ),
+        surface("surface-review-source", on("review-changes"), |d| {
+            d.click("changes-source");
+        }),
+        surface("surface-review-merge", on("review-checks-ready"), |d| {
+            dialog(d, |d| d.click("pr-merge"));
+        }),
+        surface("surface-review-reply", on("review-checks-ready"), |d| {
+            dialog(d, |d| {
+                d.right_click("thread-You");
+                // Add to Chat, Reply, Resolve | Delete Comment.
+                d.click_item("open-menu", 1, 0);
+            });
+        }),
+        surface(
+            "surface-review-delete-comment",
+            on("review-checks-ready"),
+            |d| {
+                dialog(d, |d| {
+                    d.right_click("thread-You");
+                    d.click_item("open-menu", 3, 1);
+                });
+            },
+        ),
+        surface("surface-review-discard", on("review-changes"), |d| {
+            dialog(d, |d| {
+                d.click("changes-source");
+                // All changes, Uncommitted | Commits, two commits |
+                // Discard All Uncommitted Changes….
+                d.click_below("changes-source", 168.);
+            });
+        }),
+    ]
+}

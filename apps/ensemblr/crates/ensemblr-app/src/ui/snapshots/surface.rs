@@ -227,6 +227,14 @@ impl<'a> Driver<'a> {
         );
     }
 
+    /// Clicks `drop` px below the bottom edge of the control probed as
+    /// `name`, at its middle: an item of the menu it dropped down.
+    pub(super) fn click_below(&mut self, name: &str, drop: f32) {
+        let bounds = self.find(name);
+        let at = Point::new(bounds.center().x, bounds.bottom() + px(drop));
+        self.press_at(&format!("a click under {name:?}"), at, MouseButton::Left);
+    }
+
     /// Right-clicks `rise` px above the bottom edge of the control probed as
     /// `name`, at its middle: the last line of a list kept at its end.
     pub(super) fn right_click_above_bottom(&mut self, name: &str, rise: f32) {

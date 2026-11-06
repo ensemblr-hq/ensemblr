@@ -97,7 +97,7 @@ fn window(
     (app, main)
 }
 
-fn backlog(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn backlog(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
     window(false, chrome, window_handle, cx).1.into()
 }
 

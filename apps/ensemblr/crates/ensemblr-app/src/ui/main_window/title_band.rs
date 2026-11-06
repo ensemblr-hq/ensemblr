@@ -3,6 +3,7 @@
 //! where the user is, and the right panel's toggle. The band's geometry,
 //! moves and window controls are `ensemblr_ui::title_bar`'s.
 
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::title_bar::{Chrome, TitleBar};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -192,5 +193,6 @@ fn command_button(
         .size(px(BUTTON))
         .disabled(!live)
         .tooltip(tooltip)
+        .probe(id)
         .on_click(move |_, window, cx| window.dispatch_action(command::action(command), cx))
 }

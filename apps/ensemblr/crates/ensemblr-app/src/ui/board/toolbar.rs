@@ -7,6 +7,7 @@
 
 use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
@@ -119,6 +120,7 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
         .small()
         .child(label)
         .dropdown_caret(true)
+        .probe("board-facet")
         .dropdown_menu(move |menu, _, _| {
             let all = {
                 let board = board.clone();
@@ -180,6 +182,7 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
         .small()
         .label(said::source(filters.source))
         .dropdown_caret(true)
+        .probe("board-issue-view")
         .dropdown_menu(move |menu, _, _| issue_view_menu(menu, &filters, &people, &board))
 }
 

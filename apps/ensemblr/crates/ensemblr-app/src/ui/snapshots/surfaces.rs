@@ -5,8 +5,11 @@
 //! `surface-<area>-<thing>`; the forced hover, press and focus states are
 //! `hover-*`, `pressed-*` and `focus-ring-*`.
 
+mod board;
 mod chat;
+mod review;
 mod shell;
+mod states;
 
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -17,10 +20,16 @@ use super::surface::{Act, Driver, Surface};
 
 /// Every surface scene.
 pub(super) fn scenes() -> Vec<Surface> {
-    [shell::scenes(), chat::scenes()]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        shell::scenes(),
+        chat::scenes(),
+        board::scenes(),
+        review::scenes(),
+        states::scenes(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// A surface scene at every size, in both chromes.
@@ -36,6 +45,19 @@ fn surface(
         build,
         act: Some(act),
     }
+}
+
+/// The builder of the existing scene `name`, to open a surface over it.
+///
+/// # Panics
+///
+/// When no scene is called `name`.
+fn on(name: &str) -> fn(Chrome, &mut Window, &mut App) -> AnyView {
+    super::scenes()
+        .into_iter()
+        .find(|scene| scene.name == name)
+        .unwrap_or_else(|| panic!("no scene is called {name:?}"))
+        .build
 }
 
 /// Opens a dialog with `open`, then checks one is up.

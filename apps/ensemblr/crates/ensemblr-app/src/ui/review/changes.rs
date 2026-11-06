@@ -12,6 +12,7 @@ use std::ops::Range;
 use ensemblr_client::{ChangeList, ChangesProblem, DiscardScope};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::{ChangeStatus, DiffSource};
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -143,6 +144,7 @@ impl ChangesTab {
         };
         let discard = self.review.clone();
         let menu = Button::new("changes-source")
+            .probe("changes-source")
             .ghost()
             .small()
             .label(label)
@@ -340,6 +342,7 @@ impl ChangesTab {
         let label = words::file_label(&name, &file.status);
         h_flex()
             .id(id)
+            .probe(format!("change-{name}"))
             .aria_label(label)
             .h(px(parts::ROW))
             .w_full()
