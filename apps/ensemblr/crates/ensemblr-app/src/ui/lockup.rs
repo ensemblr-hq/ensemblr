@@ -103,8 +103,12 @@ impl Render for Lockup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let dark = cx.theme().is_dark();
         let scale = window.scale_factor();
-        let picture = |piece| PICTURES[source(piece, dark, scale)].clone();
-        let word = img(picture(Piece::Word))
+        let picture = |piece| PICTURES.get(source(piece, dark, scale)).cloned();
+        // Every source has its picture (a test holds it); none draws nothing.
+        let (Some(word), Some(mark_picture)) = (picture(Piece::Word), picture(Piece::Mark)) else {
+            return gpui::Empty.into_any_element();
+        };
+        let word = img(word)
             .w(px(WORD_HEIGHT * WORD_ASPECT))
             .h(px(WORD_HEIGHT));
         if self.word_only {
@@ -114,7 +118,7 @@ impl Render for Lockup {
         v_flex()
             .gap(px(WORD_HEIGHT * GAP_SHARE))
             .items_center()
-            .child(img(picture(Piece::Mark)).size(px(mark)))
+            .child(img(mark_picture).size(px(mark)))
             .child(word)
             .into_any_element()
     }
