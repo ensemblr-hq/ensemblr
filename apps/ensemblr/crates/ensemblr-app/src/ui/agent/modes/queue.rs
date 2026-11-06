@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use gpui::{
     App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, ScrollStrategy, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
-    UniformListScrollHandle, Window, div, px, uniform_list,
+    Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -209,8 +209,19 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
             },
         )
     });
+    let group = SharedString::from(format!("compute-job-{key}"));
+    // The Workspace and the state get the row's width; the actions show on
+    // hover or under the keyboard, laid over the row's end on its own fill.
+    let actions = h_flex()
+        .flex_none()
+        .pl_2()
+        .bg(theme.sidebar)
+        .child(slot().children(start).children(open))
+        .child(slot().child(cancel));
     h_flex()
         .id(("compute-job", key))
+        .group(group.clone())
+        .relative()
         .w_full()
         .h(px(ROW))
         .px_1p5()
@@ -243,9 +254,17 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
                 ),
         )
         .child(
-            h_flex()
-                .flex_none()
-                .child(slot().children(start).children(open))
-                .child(slot().child(cancel)),
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .flex()
+                .items_center()
+                .child(crate::ui::reveal::Reveal::new(
+                    ("compute-job-actions", key),
+                    group,
+                    actions,
+                )),
         )
 }
