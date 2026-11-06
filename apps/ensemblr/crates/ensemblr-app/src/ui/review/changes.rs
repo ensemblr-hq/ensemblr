@@ -12,6 +12,7 @@ use std::ops::Range;
 use ensemblr_client::{ChangeList, ChangesProblem, DiscardScope};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::{ChangeStatus, DiffSource};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -23,9 +24,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_component::{
-    ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, h_flex, v_flex};
 
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 
@@ -148,7 +147,7 @@ impl ChangesTab {
         let menu = Button::new("changes-source")
             .probe("changes-source")
             .ghost()
-            .small()
+            .dense()
             .label(label)
             .icon(Icon::new(IconName::ChevronDown).size_3p5())
             .dropdown_menu(move |menu, _, cx| {
@@ -220,7 +219,7 @@ impl ChangesTab {
             let review = self.review.clone();
             Button::new(id)
                 .ghost()
-                .xsmall()
+                .dense()
                 .label(label)
                 .selected(grouping == this)
                 .on_click(move |_, _, cx| {
@@ -399,7 +398,6 @@ impl ChangesTab {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         Checkbox::new(SharedString::from(format!("viewed-{path}")))
-                            .small()
                             .checked(viewed)
                             .on_click(move |viewed: &bool, window, cx| {
                                 let handle = Some(window.window_handle());
@@ -463,7 +461,7 @@ impl ChangesTab {
                         let review = self.review.clone();
                         Button::new("changes-resolve")
                             .outline()
-                            .small()
+                            .dense()
                             .label(crate::strings::review::checks::RESOLVE)
                             .on_click(move |_, window, cx| {
                                 commands::run(ReviewCommand::ResolveConflicts, &review, window, cx);

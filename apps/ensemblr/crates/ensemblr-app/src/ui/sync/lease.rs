@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::title_bar::TitleBar;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -24,7 +25,7 @@ use gpui::{
     StyleRefinement, Styled as _, Subscription, Window, deferred, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use crate::command::sync::{
     KeepWorkspaceThere, MoveWorkspaceHere, ShowOrphanedChanges, StopAndMoveWorkspaceHere,
@@ -94,7 +95,7 @@ pub(crate) fn title_band(band: TitleBar, app: &Entity<AppState>, cx: &App) -> Ti
     band.trailing(
         ensemblr_ui::chrome::raised(
             Button::new("sync-move-here")
-                .small()
+                .dense()
                 .h(px(30.))
                 .icon(machine_icon())
                 .label(words::MOVE_HERE),
@@ -303,7 +304,7 @@ fn strip(
 fn strip_of(banner: &Banner, cx: &App) -> AnyElement {
     let move_here = || {
         Button::new("sync-banner-move-here")
-            .small()
+            .dense()
             .primary()
             .label(words::MOVE_HERE)
             .on_click(|_, window, cx| window.dispatch_action(MoveWorkspaceHere.boxed_clone(), cx))
@@ -329,14 +330,14 @@ fn strip_of(banner: &Banner, cx: &App) -> AnyElement {
             parked.clone(),
             vec![
                 Button::new("sync-banner-stop")
-                    .small()
+                    .dense()
                     .outline()
                     .label(words::STOP_AND_MOVE_HERE)
                     .on_click(|_, window, cx| {
                         window.dispatch_action(StopAndMoveWorkspaceHere.boxed_clone(), cx);
                     }),
                 Button::new("sync-banner-keep")
-                    .small()
+                    .dense()
                     .ghost()
                     .label(words::KEEP_IT_THERE)
                     .on_click(|_, window, cx| {
@@ -363,7 +364,7 @@ fn notice_strip(
         None,
         vec![
             Button::new("sync-orphaned-show")
-                .small()
+                .dense()
                 .outline()
                 .label(words::SHOW_CHANGES)
                 .on_click(|_, window, cx| {
@@ -371,7 +372,7 @@ fn notice_strip(
                 }),
             Button::new("sync-orphaned-dismiss")
                 .debug_selector(|| "sync-orphaned-dismiss".to_owned())
-                .small()
+                .dense()
                 .ghost()
                 .label(words::DISMISS)
                 .on_click(move |_, _, cx| {

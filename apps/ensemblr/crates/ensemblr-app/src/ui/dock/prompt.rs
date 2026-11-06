@@ -8,6 +8,7 @@
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::terminal::{Secret, TerminalId};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -15,7 +16,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::pane::failed;
 use super::{DockView, EDGE};
@@ -131,7 +132,7 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
     };
     let send = Button::new("prompt-send")
         .primary()
-        .small()
+        .dense()
         .label(words::SEND)
         .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)));
     // On a strip of the terminal's own ground, so no row peeks above it.
@@ -179,7 +180,7 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                                     window.blur(cx);
                                     cx.stop_propagation();
                                 })
-                                .child(Input::new(&field.input).small())
+                                .child(Input::new(&field.input).dense())
                         })
                         .child(send),
                 )

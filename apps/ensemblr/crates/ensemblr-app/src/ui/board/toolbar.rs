@@ -7,6 +7,7 @@
 
 use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -65,7 +66,7 @@ pub(super) fn toolbar(
         .px_4()
         .child(
             Input::new(filter)
-                .small()
+                .dense()
                 .w(px(if wide { FILTER_WIDTH } else { FILTER_NARROW }))
                 .cleanable(true)
                 .prefix(Icon::new(IconName::Search).small()),
@@ -80,7 +81,7 @@ pub(super) fn toolbar(
         .child(
             Button::new("board-new-workspace")
                 .primary()
-                .small()
+                .dense()
                 .icon(IconName::Plus)
                 .label(words::NEW_WORKSPACE)
                 .on_click(|_, window, cx| window.dispatch_action(NewWorkspace.boxed_clone(), cx)),
@@ -117,7 +118,7 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
     let (board, app) = (cx.entity().downgrade(), view.app.clone());
     Button::new("board-facet")
         .outline()
-        .small()
+        .dense()
         .child(label)
         .dropdown_caret(true)
         .probe("board-facet")
@@ -179,7 +180,7 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
     let board = cx.entity().downgrade();
     Button::new("board-issue-view")
         .outline()
-        .small()
+        .dense()
         .label(said::source(filters.source))
         .dropdown_caret(true)
         .probe("board-issue-view")
@@ -293,7 +294,7 @@ fn refresh_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> 
     };
     Button::new("board-refresh")
         .ghost()
-        .small()
+        .dense()
         .icon(IconName::RefreshCw)
         .loading(backlog.refreshing)
         .tooltip(tooltip)

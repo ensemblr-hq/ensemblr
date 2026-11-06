@@ -7,13 +7,14 @@
 
 use std::rc::Rc;
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::{
     Action, Anchor, AnyElement, App, Context, IntoElement, ParentElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use super::Sidebar;
 use super::nav::chord_of;
@@ -45,7 +46,7 @@ pub(super) fn footer(
     let harnesses = app.store().harnesses();
     let phrase = health::worst(app.connection(), harnesses);
     let lines: Rc<Vec<(Line, Phrase)>> = Rc::new(health::lines(app.connection(), harnesses));
-    let trigger = Button::new("health").ghost().small().probe("health").child(
+    let trigger = Button::new("health").ghost().dense().probe("health").child(
         h_flex()
             .gap_2()
             .child(mark(health::tone(phrase), cx))
@@ -59,7 +60,7 @@ pub(super) fn footer(
         .content(move |_, _, cx| panel(&lines, cx));
     let settings = Button::new("settings")
         .ghost()
-        .small()
+        .dense()
         .icon(Icon::new(gpui::assets::IconName::Settings))
         .tooltip(
             chord_of(CommandId::Settings(SettingsCommand::OpenSettings)).map_or_else(
@@ -70,7 +71,7 @@ pub(super) fn footer(
         .on_click(|_, window, cx| window.dispatch_action(OpenSettings.boxed_clone(), cx));
     let shortcuts = Button::new("shortcuts")
         .ghost()
-        .small()
+        .dense()
         .icon(Icon::new(gpui::assets::IconName::Keyboard))
         .tooltip(chord_of(CommandId::ShowShortcuts).map_or_else(
             || words::SHORTCUTS.to_owned(),
@@ -219,7 +220,7 @@ fn setup_rollup(cx: &App) -> Option<AnyElement> {
                 h_flex().pt_1().child(
                     Button::new("open-diagnostics")
                         .outline()
-                        .small()
+                        .dense()
                         .label(setup_words::OPEN_DIAGNOSTICS)
                         .on_click(|_, window, cx| {
                             window.dispatch_action(

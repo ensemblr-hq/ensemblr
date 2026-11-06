@@ -54,7 +54,7 @@ pub(super) fn scenes() -> Vec<Scene> {
 
 /// The crowded fixtures with the selected Workspace's own Session named,
 /// in `state` and open, and two more tabs beside it.
-pub(in crate::ui::snapshots) fn app(state: SessionState) -> AppState {
+pub(crate) fn app(state: SessionState) -> AppState {
     let mut app = app_fixtures::crowded();
     let ours = SessionSummary {
         name: Some("Fix the login redirect".to_owned()),
@@ -146,11 +146,7 @@ pub(super) fn kinds(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVie
 
 /// Shows T1's timeline in `main`'s open tab: the shell's scene of the
 /// Workspace with the sidebar hidden.
-pub(in crate::ui::snapshots) fn open_kinds(
-    main: &Entity<MainWindow>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+pub(crate) fn open_kinds(main: &Entity<MainWindow>, window: &mut Window, cx: &mut App) {
     let make: MakeTimeline = Box::new(|_, cx| {
         timeline(
             fixtures::kinds(),

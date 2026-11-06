@@ -66,7 +66,7 @@ pub(super) fn row(
         ChecksRow::NewTodo => div()
             .px_3()
             .py_1()
-            .child(Input::new(inputs.todo).small().w_full())
+            .child(Input::new(inputs.todo).dense().w_full())
             .into_any_element(),
         ChecksRow::Branch => branch(&review, checks.as_deref(), window, cx),
         ChecksRow::Conflict(index) => conflict(&review, checks.as_deref(), *index, cx),
@@ -88,7 +88,7 @@ fn button(
     let busy = review.read(cx).busy();
     let review = review.clone();
     Button::new(id)
-        .small()
+        .dense()
         .label(label)
         .probe(id)
         .disabled(busy)
@@ -129,7 +129,7 @@ fn pull(
                         .child(
                             Button::new("pr-manual")
                                 .ghost()
-                                .xsmall()
+                                .dense()
                                 .icon(IconName::ExternalLink)
                                 .tooltip(words::CREATE_MANUALLY)
                                 .on_click(move |_, window, cx| {
@@ -231,7 +231,7 @@ fn pr_head(
                 .child(
                     Button::new("pr-open")
                         .ghost()
-                        .xsmall()
+                        .dense()
                         .icon(IconName::ExternalLink)
                         .tooltip(words::OPEN_ON_GITHUB)
                         .on_click(move |_, _, cx| cx.open_url(&url)),
@@ -352,7 +352,7 @@ fn editor(inputs: &Inputs<'_>) -> AnyElement {
         .px_3()
         .pb_2()
         .gap_1p5()
-        .child(Input::new(inputs.title).small().w_full())
+        .child(Input::new(inputs.title).dense().w_full())
         .child(Textarea::new(inputs.body).small().w_full().h(px(92.)))
         .into_any_element()
 }
@@ -457,7 +457,7 @@ fn check_row(check: &ensemblr_core::review::pr::Check, cx: &App) -> AnyElement {
         .children(link.map(|link| {
             Button::new(SharedString::from(format!("check-{}", check.name)))
                 .ghost()
-                .xsmall()
+                .dense()
                 .label(words::DETAILS)
                 .on_click(move |_, _, cx| cx.open_url(&link))
         }))
@@ -641,7 +641,6 @@ fn todo(review: &Entity<ReviewState>, view: &ReviewView, index: usize, cx: &App)
         .text_size(px(13.))
         .child(
             Checkbox::new(SharedString::from(format!("todo-box-{id}")))
-                .small()
                 .checked(todo.done)
                 .on_click(move |done: &bool, window, cx| {
                     let handle = Some(window.window_handle());
@@ -665,7 +664,7 @@ fn todo(review: &Entity<ReviewState>, view: &ReviewView, index: usize, cx: &App)
                 .child(
                     Button::new(SharedString::from(format!("todo-remove-{id}")))
                         .ghost()
-                        .xsmall()
+                        .dense()
                         .icon(IconName::Close)
                         .tooltip(words::REMOVE_TODO)
                         .on_click(move |_, window, cx| {
@@ -844,7 +843,7 @@ fn preview(checks: Option<&ChecksView>, cx: &App) -> AnyElement {
         .child(
             Button::new("preview-open")
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(Icon::new(IconName::ExternalLink))
                 .label(words::OPEN_PREVIEW)
                 .on_click(move |_, _, cx| cx.open_url(&url)),

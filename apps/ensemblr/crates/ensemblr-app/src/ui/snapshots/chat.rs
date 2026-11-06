@@ -7,7 +7,7 @@ pub(super) mod code;
 pub(super) mod composer;
 pub(crate) mod fixtures;
 mod tabs;
-pub(super) mod timeline;
+pub(crate) mod timeline;
 
 use super::Scene;
 

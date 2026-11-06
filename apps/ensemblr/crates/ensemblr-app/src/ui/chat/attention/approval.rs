@@ -8,13 +8,14 @@
 use ensemblr_client::PendingApproval;
 use ensemblr_core::activity::NeedsYou;
 use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 
 use super::{Answer, AttentionCard};
 use crate::strings::chat::timeline as words;
@@ -126,7 +127,7 @@ fn button(
         ApprovalAnswer::Deny => words::DENY,
     };
     let id = SharedString::from(format!("approval-{label}-{}", request.request));
-    let button = Button::new(id).small().label(label);
+    let button = Button::new(id).dense().label(label);
     let button = if answer == ApprovalAnswer::Allow {
         button
             .primary()

@@ -278,6 +278,20 @@ impl MainWindow {
             .collect()
     }
 
+    /// The region that holds the keyboard, by name, for the keyboard tests.
+    #[cfg(test)]
+    pub(crate) fn focused_area(&self, window: &Window, cx: &gpui::App) -> Option<&'static str> {
+        Area::ALL
+            .into_iter()
+            .find(|area| self.areas.of(*area).contains_focused(window, cx))
+            .map(|area| match area {
+                Area::Sidebar => "sidebar",
+                Area::Centre => "centre",
+                Area::RightPanel => "right panel",
+                Area::Dock => "dock",
+            })
+    }
+
     /// Moves the keyboard `step` regions on, round the shown ones, back to
     /// what had it last in that region.
     fn cycle(&mut self, forward: bool, window: &mut Window, cx: &mut Context<'_, Self>) {

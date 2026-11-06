@@ -6,6 +6,7 @@ use ensemblr_client::{HarnessInfo, Readiness};
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::CheckId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -113,7 +114,7 @@ impl HarnessesPane {
                 let chosen = harness == self.tab;
                 Button::new(SharedString::from(format!("harness-tab-{harness:?}")))
                     .ghost()
-                    .small()
+                    .dense()
                     .flex_1()
                     .child(
                         h_flex()
@@ -210,14 +211,14 @@ impl HarnessesPane {
         let config = self.form.config().clone();
         let choose = Button::new("harness-choose")
             .outline()
-            .small()
+            .dense()
             .label(words::CHOOSE)
             .disabled(off)
             .on_click(move |_, _, cx| choose(config.clone(), id, cx));
         let config = self.form.config().clone();
         let reset = Button::new("harness-reset")
             .ghost()
-            .small()
+            .dense()
             .label(words::RESET)
             .disabled(off || set.is_none())
             .on_click(move |_, _, cx| {

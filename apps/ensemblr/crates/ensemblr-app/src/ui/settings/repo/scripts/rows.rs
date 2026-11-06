@@ -4,6 +4,7 @@
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use gpui::{
     AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _, SharedString,
@@ -11,7 +12,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{Disableable as _, IconName, Sizable as _, h_flex};
+use gpui_component::{Disableable as _, IconName, h_flex};
 
 use super::super::{field, row_state, switch_picker};
 use super::{COMMAND_WIDTH, ScriptsPane, problem};
@@ -145,7 +146,7 @@ pub(super) fn run_script(
     let remover = cx.entity();
     let remove = Button::new(ElementId::Name(format!("scripts-remove-{index}").into()))
         .ghost()
-        .small()
+        .dense()
         .icon(IconName::Close)
         .tooltip(words::remove(&script.name))
         .disabled(off)
@@ -177,7 +178,7 @@ pub(super) fn run_script(
         .gap_2()
         .flex_wrap()
         .child(field(
-            Input::new(command).small().disabled(off),
+            Input::new(command).dense().disabled(off),
             COMMAND_WIDTH,
         ))
         .child(h_flex().w(gpui::px(ICON_WIDTH)).flex_none().child(icons))

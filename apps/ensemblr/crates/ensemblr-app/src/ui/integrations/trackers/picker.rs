@@ -4,6 +4,7 @@
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -155,7 +156,7 @@ impl IssuePicker {
         let picker = cx.entity().downgrade();
         Button::new("issue-project")
             .outline()
-            .small()
+            .dense()
             .label(label)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
@@ -191,7 +192,7 @@ impl IssuePicker {
         let picker = cx.entity().downgrade();
         Button::new("issue-assignee")
             .outline()
-            .small()
+            .dense()
             .label(label)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
@@ -338,14 +339,14 @@ impl Render for IssuePicker {
                     .child(
                         Button::new("issue-cancel")
                             .ghost()
-                            .small()
+                            .dense()
                             .label(words::PICKER_CANCEL)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("issue-create")
                             .primary()
-                            .small()
+                            .dense()
                             .label(words::PICKER_CREATE)
                             .disabled(!can_create)
                             .on_click(cx.listener(|this, _, window, cx| {

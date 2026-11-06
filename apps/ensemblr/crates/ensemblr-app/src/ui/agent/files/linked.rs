@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -19,7 +20,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::popover::Popover;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use crate::command::agent::AgentCommand;
 use crate::model::agent::files::shown_path;
@@ -65,7 +66,7 @@ pub(crate) fn attach_button(composer: &Entity<ComposerState>, cx: &App) -> Optio
             .trigger(
                 Button::new("composer-attach-more-button")
                     .ghost()
-                    .small()
+                    .dense()
                     .icon(Icon::new(gpui::assets::IconName::FolderPlus))
                     .tooltip(words::MENU)
                     .probe("composer-attach-more-button"),
@@ -253,7 +254,7 @@ fn chip(
         .child(
             Button::new(("composer-unlink", ix))
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(IconName::Close)
                 .tooltip(words::UNLINK)
                 .on_click(move |_, window, cx| unlink(&composer, &gone, window, cx)),
@@ -282,7 +283,7 @@ fn offer_row(
         .child(div().min_w_0().truncate().child(text))
         .child(
             Button::new("composer-link-offer-link")
-                .small()
+                .dense()
                 .label(words::LINK_IT)
                 .on_click(move |_, window, cx| link(&linking, vec![folder.clone()], window, cx)),
         )
@@ -290,7 +291,7 @@ fn offer_row(
         .child(
             Button::new("composer-link-offer-dismiss")
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(IconName::Close)
                 .tooltip(words::DISMISS)
                 .on_click(move |_, _, cx| dismiss_offer(&dismissing, cx)),

@@ -5,12 +5,13 @@
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyElement, App, ElementId, FontWeight, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, div,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::parts::{Tone, card, mark, mono, pill};
 use crate::model::onboarding::{harness_checks, optional};
@@ -135,7 +136,7 @@ fn fix_row(harness: HarnessId, fix: &Fix, cx: &App) -> AnyElement {
     // The one place every fix is done, as the setup rollup does it.
     let button = Button::new(id)
         .outline()
-        .small()
+        .dense()
         .label(words::fix(fix))
         .on_click(move |_, window, cx| {
             crate::ui::setup::apply(&applied, CheckId::Harness(harness), window, cx);

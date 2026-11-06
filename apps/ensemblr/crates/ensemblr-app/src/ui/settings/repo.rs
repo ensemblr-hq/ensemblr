@@ -17,6 +17,7 @@ mod settings_file;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::layers::Provenance;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, note, note_with_code, with_code};
 use gpui::prelude::FluentBuilder as _;
@@ -25,7 +26,7 @@ use gpui::{
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::pane::PaneContext;
 use super::row::{Badge, RowState, setting_row};
@@ -233,7 +234,7 @@ fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
 fn layers_button(id: impl Into<ElementId>, row: &KeyRow, open: bool) -> Button {
     Button::new(id)
         .ghost()
-        .xsmall()
+        .dense()
         .icon(if open {
             IconName::ChevronDown
         } else {

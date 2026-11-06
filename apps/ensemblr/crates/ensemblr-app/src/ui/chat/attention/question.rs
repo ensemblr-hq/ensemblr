@@ -17,6 +17,7 @@ mod keys;
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::timeline::QuestionItem;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Focusable as _, FontWeight, InteractiveElement as _,
@@ -27,9 +28,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
 use gpui_component::scroll::{ScrollableElement as _, ScrollbarAxis};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::AttentionCard;
 use crate::strings::chat::timeline::{self as words, Next};
@@ -389,7 +388,7 @@ fn question(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(notes).appearance(false).small().px_0().text_sm()),
+                        .child(Input::new(notes).appearance(false).dense().px_0().text_sm()),
                 )
                 .into_any_element()
         }));
@@ -515,7 +514,7 @@ fn other_row(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(Input::new(field).appearance(false).small().px_0().text_sm())
+                .child(Input::new(field).appearance(false).dense().px_0().text_sm())
         }))
         .into_any_element()
 }
@@ -680,7 +679,7 @@ fn footer(
         .map(|_| {
             Button::new("question-add-note")
                 .ghost()
-                .small()
+                .dense()
                 .icon(Icon::new(gpui::assets::IconName::StickyNote))
                 .label(words::ADD_NOTE)
                 .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
@@ -731,7 +730,7 @@ fn footer(
                 .child(
                     Button::new("question-decline")
                         .outline()
-                        .small()
+                        .dense()
                         .label(words::DECLINE)
                         .disabled(sending)
                         .on_click(cx.listener(|card, _: &ClickEvent, _, cx| card.decline(cx))),
@@ -740,7 +739,7 @@ fn footer(
                     footer.child(
                         Button::new("question-back")
                             .ghost()
-                            .small()
+                            .dense()
                             .label(words::BACK)
                             .disabled(sending)
                             .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
@@ -753,7 +752,7 @@ fn footer(
                 .child(
                     Button::new("question-next")
                         .primary()
-                        .small()
+                        .dense()
                         .label(words::next(next))
                         .loading(sending)
                         .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {

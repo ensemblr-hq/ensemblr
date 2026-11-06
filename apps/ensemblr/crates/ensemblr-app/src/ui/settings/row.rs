@@ -8,6 +8,7 @@
 
 pub(crate) mod form;
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -151,7 +152,7 @@ fn problem_line(problem: SharedString, cx: &App) -> AnyElement {
         .child(
             Button::new("row-open-config")
                 .ghost()
-                .xsmall()
+                .dense()
                 .label(words::OPEN_CONFIG)
                 .on_click(|_, window, cx| {
                     window.dispatch_action(

@@ -2,13 +2,14 @@
 
 use ensemblr_client::integrations::LinearAccountState;
 use ensemblr_core::integrations::{LinearAccountId, SignInId};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, SharedString,
     Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex};
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::state::app::AppState;
@@ -124,7 +125,7 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         Some(format!("Signed in as {viewer} · {state_label}").into()),
         Button::new(SharedString::from(format!("linear-account-{id}")))
             .ghost()
-            .small()
+            .dense()
             .label(label)
             .disabled(state == LinearAccountState::ReconnectRequired && !can_connect)
             .on_click(move |_, window, cx| {
@@ -160,7 +161,7 @@ fn connect_row(
         blocked.map(SharedString::from),
         Button::new("linear-connect-settings")
             .primary()
-            .small()
+            .dense()
             .label(if starting {
                 "Starting…"
             } else if sign_in.is_some() {

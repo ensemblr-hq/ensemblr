@@ -17,6 +17,7 @@ pub(crate) mod cutover;
 pub(crate) mod dock;
 pub(crate) mod history;
 pub(crate) mod integrations;
+mod keyboard;
 pub(crate) mod main_window;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;

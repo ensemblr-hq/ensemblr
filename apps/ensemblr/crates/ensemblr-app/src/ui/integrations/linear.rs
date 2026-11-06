@@ -6,6 +6,7 @@ pub(crate) mod settings;
 use ensemblr_client::integrations::{IssuePatch, LinearFilter, LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{IssueState, TrackerIssue};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -98,7 +99,7 @@ impl LinearView {
             .child(
                 Button::new("linear-reset")
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .label(words::RESET_FILTERS)
                     .disabled(
                         model.filter == LinearFilter::default()
@@ -296,7 +297,7 @@ impl LinearView {
                 h_flex().child(
                     Button::new("linear-edit")
                         .secondary()
-                        .small()
+                        .dense()
                         .label(words::EDIT)
                         .on_click(move |_, _, cx| {
                             app.update(cx, |app, cx| app.edit_linear(true, cx));
@@ -363,7 +364,7 @@ impl LinearView {
             .child(
                 Button::new("linear-editor-close")
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Close)
                     .tooltip(words::CLOSE_EDITOR)
                     .on_click(move |_, _, cx| {
@@ -379,11 +380,11 @@ impl LinearView {
         v_flex()
             .gap_1()
             .child(note(words::TITLE, cx))
-            .child(Input::new(field).small())
+            .child(Input::new(field).dense())
             .child(
                 Button::new("linear-save-title")
                     .secondary()
-                    .xsmall()
+                    .dense()
                     .label(words::SAVE_TITLE)
                     .on_click(move |_, _, cx| {
                         let title = value.read(cx).value().to_string();
@@ -411,7 +412,7 @@ impl LinearView {
             .child(
                 Button::new("linear-save-description")
                     .secondary()
-                    .xsmall()
+                    .dense()
                     .label(words::SAVE_DESCRIPTION)
                     .on_click(move |_, _, cx| {
                         let description = value.read(cx).value().to_string();
@@ -684,7 +685,7 @@ pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElemen
     let tooltip = format!("{} · {}", linked.label(), linked.title());
     let button = Button::new("linked-issue")
         .ghost()
-        .xsmall()
+        .dense()
         .icon(IconName::ExternalLink)
         .label(linked.label().to_owned())
         .tooltip(tooltip);

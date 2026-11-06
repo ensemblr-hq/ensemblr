@@ -25,12 +25,13 @@ use ensemblr_client::StartTerminal;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::settings::RunIcon;
 use ensemblr_core::terminal::TuiHarness;
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, px,
 };
 use gpui_component::button::{Button, ButtonVariant};
-use gpui_component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
+use gpui_component::{ActiveTheme as _, WindowExt as _, v_flex};
 
 use crate::command::handlers::on;
 use crate::command::terminals::{
@@ -319,7 +320,7 @@ fn pick_agent(dock: &Entity<DockView>, window: &mut Window, cx: &mut App) {
                 list.child(
                     Button::new(SharedString::from(harness.program()))
                         .outline()
-                        .small()
+                        .dense()
                         .w_full()
                         .label(words::agent(harness))
                         .on_click(move |_, window, cx| {

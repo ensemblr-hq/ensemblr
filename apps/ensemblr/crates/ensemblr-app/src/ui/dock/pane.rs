@@ -9,13 +9,14 @@ use ensemblr_client::{StartTerminal, TerminalInfo};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{TerminalKind, script_label};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Div, Entity, FontWeight, Hsla, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::{DockView, EDGE, prompt, run_icon};
 use crate::command::settings::open_repo;
@@ -134,7 +135,7 @@ impl Pane<'_> {
         let (app, layout, workspace) = (self.app.clone(), self.layout.clone(), self.workspace);
         Button::new(id)
             .outline()
-            .small()
+            .dense()
             .icon(icon)
             .label(label)
             .on_click(move |_, window, cx| {
@@ -162,7 +163,7 @@ impl Pane<'_> {
         let (app, terminal) = (self.app.clone(), info.id);
         Button::new(id)
             .outline()
-            .small()
+            .dense()
             .icon(icon)
             .label(label)
             .on_click(move |_, window, cx| stop(&app, terminal, close, window.window_handle(), cx))
@@ -254,7 +255,7 @@ fn run_header(
 fn open_port(port: u16) -> Button {
     Button::new("run-open-port")
         .ghost()
-        .small()
+        .dense()
         .icon(IconName::ExternalLink)
         .label(words::open_port(port))
         .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{port}")))
@@ -279,7 +280,7 @@ fn empty(ctx: &Pane<'_>, body: Div, said: &'static str, cx: &App) -> Div {
             .child(
                 Button::new("set-up-scripts")
                     .link()
-                    .small()
+                    .dense()
                     .label(words::SET_UP_SCRIPTS)
                     .on_click(move |_, window, cx| {
                         let app = app.clone();
@@ -324,7 +325,7 @@ fn ended(ctx: &Pane<'_>, info: &TerminalInfo, cx: &App) -> Div {
     let (layout, workspace) = (ctx.layout.clone(), ctx.workspace);
     let restart = Button::new("shell-restart")
         .outline()
-        .small()
+        .dense()
         .icon(IconName::RotateCw)
         .label(words::RESTART)
         .on_click(move |_, window, cx| {

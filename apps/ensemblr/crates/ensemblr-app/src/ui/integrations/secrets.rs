@@ -1,6 +1,7 @@
 //! The keyring, Infisical Machine Identities and their commands.
 
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -10,7 +11,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::command::integrations::IntegrationsCommand;
@@ -138,7 +139,7 @@ impl AccountsPanel {
                 controls.child(
                     Button::new("accept-weak-secret-store")
                         .outline()
-                        .small()
+                        .dense()
                         .label(words::ACCEPT_WEAK)
                         .disabled(state.busy)
                         .on_click(move |_, window, cx| {
@@ -207,7 +208,7 @@ impl AccountsPanel {
             .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
         let add = Button::new("infisical-add-from-settings")
             .outline()
-            .small()
+            .dense()
             .label(words::ADD_IDENTITY)
             .on_click(|_, window, cx| {
                 window.dispatch_action(
@@ -243,7 +244,7 @@ fn identity_controls(
         .child(
             Button::new(SharedString::from(format!("infisical-check-{id}")))
                 .ghost()
-                .small()
+                .dense()
                 .label(words::RECHECK)
                 .disabled(busy)
                 .on_click(move |_, _, cx| check.update(cx, |state, cx| state.check(id, cx))),
@@ -251,7 +252,7 @@ fn identity_controls(
         .child(
             Button::new(SharedString::from(format!("infisical-remove-{id}")))
                 .ghost()
-                .small()
+                .dense()
                 .label(words::REMOVE)
                 .disabled(busy)
                 .on_click(move |_, window, cx| {
@@ -339,7 +340,7 @@ impl AddIdentity {
 
 impl Render for AddIdentity {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let input = |state: &Entity<InputState>, _masked| Input::new(state).small();
+        let input = |state: &Entity<InputState>, _masked| Input::new(state).dense();
         v_flex()
             .gap_3()
             .child(note(
@@ -390,14 +391,14 @@ impl Render for AddIdentity {
                     .child(
                         Button::new("infisical-add-cancel")
                             .ghost()
-                            .small()
+                            .dense()
                             .label(words::CANCEL)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("infisical-add-confirm")
                             .primary()
-                            .small()
+                            .dense()
                             .label(words::ADD)
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     ),

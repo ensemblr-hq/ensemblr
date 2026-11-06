@@ -8,6 +8,7 @@ use std::ops::Range;
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::section;
 use gpui::{
@@ -382,7 +383,7 @@ impl ModelsPane {
                     .border_color(cx.theme().border)
                     .child(
                         Input::new(&self.filter)
-                            .small()
+                            .dense()
                             .cleanable(true)
                             .prefix(Icon::new(IconName::Search).small()),
                     ),
@@ -461,7 +462,7 @@ impl ModelsPane {
                 .child(
                     Button::new(ElementId::from(("models-provider", index)))
                         .ghost()
-                        .xsmall()
+                        .dense()
                         .label(if all {
                             words::SHOW_ALL
                         } else {

@@ -6,6 +6,7 @@
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::followup::SendHow;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -16,9 +17,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::popover::Popover;
 use gpui_component::progress::ProgressCircle;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::{ComposerView, Gauge};
 use crate::command::chat::AttachFile;
@@ -61,7 +60,7 @@ impl ComposerView {
                     .child(
                         Button::new("composer-attach")
                             .ghost()
-                            .small()
+                            .dense()
                             .icon(Icon::new(gpui::assets::IconName::Paperclip))
                             .tooltip(words::ATTACH)
                             .on_click(|_, window, cx| {
@@ -90,7 +89,7 @@ impl ComposerView {
                     .child(
                         Button::new("composer-preview-toggle")
                             .ghost()
-                            .small()
+                            .dense()
                             .icon(if self.preview.is_some() {
                                 IconName::EyeOff
                             } else {
@@ -109,7 +108,7 @@ impl ComposerView {
                         let stopping = self.state.clone();
                         row.child(
                             Button::new("composer-stop")
-                                .small()
+                                .dense()
                                 .outline()
                                 .icon(IconName::Square)
                                 .label(words::STOP)
@@ -119,7 +118,7 @@ impl ComposerView {
                     })
                     .child(
                         Button::new("composer-send")
-                            .small()
+                            .dense()
                             .primary()
                             .icon(IconName::ArrowUp)
                             .label(words::SEND)
@@ -152,7 +151,7 @@ impl ComposerView {
             .trigger(
                 Button::new("composer-picker-button")
                     .ghost()
-                    .small()
+                    .dense()
                     .label(label)
                     .dropdown_caret(true)
                     .tooltip(words::PICK_MODEL)
@@ -239,7 +238,7 @@ impl ComposerView {
             .trigger(
                 Button::new("composer-gauge-button")
                     .ghost()
-                    .small()
+                    .dense()
                     .compact()
                     .tooltip(words::gauge(percent))
                     .child(ring),

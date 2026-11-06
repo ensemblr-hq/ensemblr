@@ -6,6 +6,7 @@
 
 use ensemblr_client::settings::{DiffLine, DiffLineKind, MergePreview};
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert_of, code, group, note_with_code, section, with_code};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -13,7 +14,7 @@ use gpui::{
     Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::{column, follow, last_failure, live_targets, loaded, on_left, target_picker};
 use crate::model::settings::repo::Target;
@@ -71,7 +72,7 @@ impl SettingsFilePane {
         );
         let previewing = target.clone();
         let preview = Button::new("settings-file-preview")
-            .small()
+            .dense()
             .outline()
             .label(words::PREVIEW)
             .disabled(pending || !stranded || target.is_none())
@@ -133,7 +134,7 @@ impl SettingsFilePane {
             } => {
                 let workspace = name(*workspace);
                 let publish = Button::new("settings-file-publish")
-                    .small()
+                    .dense()
                     .primary()
                     .label(words::publish(&workspace))
                     .disabled(pending)
@@ -164,7 +165,7 @@ impl SettingsFilePane {
         let state = self.state.read(cx);
         let pending = state.pending();
         let ask = Button::new("settings-file-restore")
-            .small()
+            .dense()
             .ghost()
             .label(words::RESTORE_BUTTON)
             .disabled(pending || self.confirming || !stranded)
@@ -183,7 +184,7 @@ impl SettingsFilePane {
                         .gap_2()
                         .child(
                             Button::new("settings-file-restore-cancel")
-                                .small()
+                                .dense()
                                 .outline()
                                 .label(words::CANCEL)
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -193,7 +194,7 @@ impl SettingsFilePane {
                         )
                         .child(
                             Button::new("settings-file-restore-confirm")
-                                .small()
+                                .dense()
                                 .danger()
                                 .label(words::RESTORE_CONFIRM)
                                 .disabled(pending)

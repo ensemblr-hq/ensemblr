@@ -7,6 +7,7 @@
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::{Comment, CommentAuthor};
 use ensemblr_core::review::pr::GithubThread;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -15,7 +16,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Escape, Textarea};
 use gpui_component::text::TextView;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::{CodeSurface, Under};
 use crate::command::review::{COMPOSER_CONTEXT, ReviewCommand, SubmitComment};
@@ -166,7 +167,7 @@ fn action(
     let (review, thread) = (review.clone(), thread.clone());
     Button::new(SharedString::from(format!("{id}-{label}")))
         .ghost()
-        .xsmall()
+        .dense()
         .label(label)
         .on_click(move |_, window, cx| on_thread(command, &review, &thread, window, cx))
 }
@@ -341,7 +342,7 @@ pub(super) fn composer(
                         .child(parts::quiet(chord, cx).px_0().py_0().text_size(px(12.)))
                         .child(
                             Button::new("composer-cancel")
-                                .small()
+                                .dense()
                                 .outline()
                                 .label(words::CANCEL)
                                 .on_click(move |_, window, cx| {
@@ -352,7 +353,7 @@ pub(super) fn composer(
                         )
                         .child(
                             Button::new("composer-post")
-                                .small()
+                                .dense()
                                 .primary()
                                 .label(if composer.sending {
                                     words::POSTING

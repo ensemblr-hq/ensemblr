@@ -16,12 +16,15 @@ pub(crate) use close::close_front;
 pub(crate) use close::question as close_question;
 mod tab;
 
+use std::collections::HashMap;
+
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AppContext as _, Bounds, Context, DismissEvent, Entity, Focusable as _,
+    Anchor, AppContext as _, Bounds, Context, DismissEvent, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas,
 };
@@ -29,7 +32,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::menu::PopupMenu;
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex};
 
 use crate::model::chat::TabKey;
 use crate::model::chat::previews;
@@ -92,6 +95,10 @@ pub(crate) struct TabStrip {
     /// The "N more" menu, while open.
     more: Option<Entity<PopupMenu>>,
     renaming: Option<Renaming>,
+    /// Each chat tab's focus, so its close button shows while the keyboard
+    /// is on it; the preview tabs', by place.
+    focus: HashMap<TabKey, FocusHandle>,
+    preview_focus: Vec<FocusHandle>,
     #[cfg(test)]
     renders: u32,
     _subscriptions: Vec<Subscription>,
@@ -127,12 +134,28 @@ impl TabStrip {
             menu: None,
             more: None,
             renaming: None,
+            focus: HashMap::new(),
+            preview_focus: Vec::new(),
             #[cfg(test)]
             renders: 0,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
         this
+    }
+
+    /// A focus handle for each tab it shows, and none for a tab gone.
+    fn keep_focus(&mut self, cx: &mut Context<'_, Self>) {
+        let keys: Vec<TabKey> = self.facts.iter().map(|facts| facts.key).collect();
+        self.focus.retain(|key, _| keys.contains(key));
+        for key in keys {
+            self.focus.entry(key).or_insert_with(|| cx.focus_handle());
+        }
+        let previews = self.previews.len();
+        self.preview_focus.truncate(previews);
+        while self.preview_focus.len() < previews {
+            self.preview_focus.push(cx.focus_handle());
+        }
     }
 
     /// What each tab shows, worked out again; a notify only if it changed.
@@ -343,7 +366,7 @@ impl TabStrip {
             .trigger(
                 Button::new("chat-tabs-more-button")
                     .ghost()
-                    .small()
+                    .dense()
                     .label(words::more(count))
                     .dropdown_caret(true),
             )
@@ -365,13 +388,14 @@ impl TabStrip {
 const NEW_TAB_ROOM: f32 = 44.;
 
 impl Render for TabStrip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         #[cfg(test)]
         {
             self.renders += 1;
         }
         let Fit { shown, more } = self.fit();
         let strip = cx.entity().downgrade();
+        self.keep_focus(cx);
         let tabs: Vec<_> = shown
             .into_iter()
             .filter_map(|index| self.facts.get(index).map(|facts| (index, facts)))
@@ -382,12 +406,33 @@ impl Render for TabStrip {
                     .as_ref()
                     .filter(|renaming| facts.key == TabKey::Session(renaming.session))
                     .map(|renaming| renaming.input.clone());
-                tab::tab(index, facts, active, renaming, &self.tabs, &strip, cx)
+                let focus = tab::Focus::of(&self.focus[&facts.key], window, cx);
+                tab::tab(
+                    index,
+                    facts,
+                    (active, focus),
+                    renaming,
+                    &self.tabs,
+                    &strip,
+                    cx,
+                )
+            })
+            .collect();
+        let previews: Vec<_> = self
+            .previews
+            .iter()
+            .zip(&self.preview_focus)
+            .enumerate()
+            .map(|(at, (facts, focus))| {
+                let focus = tab::Focus::of(focus, window, cx);
+                let active = self.preview == Some(at);
+                tab::preview_tab(at, facts, (active, focus), &self.tabs, cx)
             })
             .collect();
         let measured = cx.entity().downgrade();
         h_flex()
             .id("chat-tab-strip")
+            .key_context(crate::command::chat::CHAT_TABS_CONTEXT)
             .role(gpui::Role::TabList)
             .aria_label(words::STRIP)
             .size_full()
@@ -412,16 +457,14 @@ impl Render for TabStrip {
                 .size_full(),
             )
             .children(tabs)
-            .children(self.previews.iter().enumerate().map(|(at, facts)| {
-                tab::preview_tab(at, facts, self.preview == Some(at), &self.tabs, cx)
-            }))
+            .children(previews)
             .when(!more.is_empty(), |strip| {
                 strip.child(self.more_button(more.len(), cx))
             })
             .child(
                 Button::new("chat-tabs-new")
                     .ghost()
-                    .small()
+                    .dense()
                     .icon(IconName::Plus)
                     .tooltip(words::NEW_TAB)
                     .on_click(cx.listener(|this, _, _, cx| {

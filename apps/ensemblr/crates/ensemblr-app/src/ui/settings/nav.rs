@@ -4,6 +4,7 @@
 //! on the chrome, is the shared `ensemblr_ui::settings_parts::nav`, which
 //! Concierge's Settings draw too.
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::nav as shared;
 pub(super) use ensemblr_ui::settings_parts::nav::icons;
 
@@ -132,8 +133,8 @@ fn project_picker(
     let button = ensemblr_ui::chrome::raised(Button::new("settings-project"), cx)
         .probe("settings-project")
         .w_full()
+        .dense()
         .h(px(PICKER_HEIGHT))
-        .small()
         .child(
             h_flex()
                 .w_full()

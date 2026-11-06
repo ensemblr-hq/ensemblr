@@ -4,13 +4,14 @@
 
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SetupReport;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{fact, group, note, section};
 use gpui::{
     Action as _, AnyElement, AnyView, App, AppContext as _, Context, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::pane::{Blank, PaneContext};
 use super::row::form::{Form, config_of, stack};
@@ -162,7 +163,7 @@ impl DiagnosticsPane {
         }
         let bundle = Button::new("diagnostics-bundle")
             .outline()
-            .small()
+            .dense()
             .label(words::COPY_BUNDLE)
             .on_click(|_, window, cx| {
                 // Only the daemon builds the bundle: with none, say so.
@@ -205,7 +206,7 @@ impl DiagnosticsPane {
         };
         let pane = cx.entity();
         Button::new("diagnostics-compact")
-            .small()
+            .dense()
             .outline()
             .label(label)
             .loading(running)
@@ -270,7 +271,7 @@ impl DiagnosticsPane {
             .and_then(|row| row.text().map(str::to_owned));
         let control = Button::new("diagnostics-rerun")
             .outline()
-            .small()
+            .dense()
             .label(words::RERUN)
             .disabled(!self.form.config().read(cx).connected())
             .on_click(|_, window, cx| window.dispatch_action(RunSetupWizard.boxed_clone(), cx))

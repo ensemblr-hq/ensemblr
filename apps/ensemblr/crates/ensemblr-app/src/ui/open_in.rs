@@ -11,6 +11,7 @@ use std::path::Path;
 use ensemblr_client::settings::OpenTarget;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::desktop_entry::TargetKind;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _,
@@ -20,7 +21,7 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex};
 
 use crate::command::settings::OpenInTarget;
 use crate::model::open_in::{Entry, entries};
@@ -99,7 +100,7 @@ pub(crate) fn button(
         |target| target_icon(target, cx),
     );
     let main = ensemblr_ui::chrome::raised(Button::new("open-in-primary"), cx)
-        .small()
+        .dense()
         .rounded_r_none()
         .child(icon)
         .tooltip(tooltip)
@@ -108,7 +109,7 @@ pub(crate) fn button(
             move |_, window, cx| launch(&open_in, workspace, None, window, cx)
         });
     let more = ensemblr_ui::chrome::raised(Button::new("open-in-more"), cx)
-        .small()
+        .dense()
         .rounded_l_none()
         .icon(IconName::ChevronDown)
         .tooltip(words::MORE)

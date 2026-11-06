@@ -8,13 +8,14 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::TuiHarness;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::{BAR, DockView, run_button, run_icon};
 use crate::command::terminals::TerminalCommand;
@@ -67,7 +68,7 @@ pub(super) fn bar(
         .child(
             Button::new("dock-toggle")
                 .ghost()
-                .small()
+                .dense()
                 .icon(if open {
                     IconName::ChevronDown
                 } else {
@@ -90,7 +91,7 @@ pub(super) fn bar(
                 Button::new("dock-new-terminal")
                     .debug_selector(|| "dock-new-terminal".to_owned())
                     .ghost()
-                    .small()
+                    .dense()
                     .icon(IconName::Plus)
                     .tooltip(with_chord(
                         words::label(TerminalCommand::NewTerminal),
@@ -187,7 +188,7 @@ fn tab_pill(
                             .child(
                                 Button::new(SharedString::from(format!("dock-close-{at}")))
                                     .ghost()
-                                    .xsmall()
+                                    .dense()
                                     .icon(IconName::Close)
                                     .tooltip(words::label(TerminalCommand::CloseTerminal))
                                     .on_click(move |_, window, cx| {

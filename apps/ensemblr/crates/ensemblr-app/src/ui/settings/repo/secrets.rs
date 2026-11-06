@@ -3,6 +3,7 @@
 use ensemblr_client::integrations::{AccountMatch, LinkOrigin};
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, chips, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
@@ -12,7 +13,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::super::pane::PaneContext;
 use crate::model::secrets::{RowScope, masked};
@@ -350,7 +351,7 @@ impl SecretsPane {
         let dismiss = self.state.clone();
         let save = Button::new("secrets-link-save")
             .primary()
-            .small()
+            .dense()
             .label(words::SAVE_LINK)
             // Off until a project and an environment are chosen: then a
             // click always saves something.
@@ -375,7 +376,7 @@ impl SecretsPane {
             row(
                 words::LINK_PATH,
                 Some("/ reads the environment's root folder.".into()),
-                field(Input::new(&self.path).small()),
+                field(Input::new(&self.path).dense()),
                 None,
                 cx,
             ),
@@ -405,7 +406,7 @@ impl SecretsPane {
                     controls.child(
                         Button::new("secrets-link-dismiss")
                             .ghost()
-                            .small()
+                            .dense()
                             .label(words::DISMISS)
                             .disabled(busy)
                             .on_click(move |_, _, cx| {
@@ -466,7 +467,7 @@ impl SecretsPane {
                 Some("Stored on this computer. The value stays hidden.".into()),
                 Button::new(SharedString::from(format!("secret-delete-{index}")))
                     .ghost()
-                    .small()
+                    .dense()
                     .label(words::DELETE)
                     .disabled(busy)
                     .on_click(move |_, window, cx| {
@@ -501,12 +502,12 @@ impl SecretsPane {
                 .flex_wrap()
                 .gap_2()
                 .gap_y_2()
-                .child(field(Input::new(&self.name).small()))
-                .child(field(Input::new(&self.value).small()))
+                .child(field(Input::new(&self.name).dense()))
+                .child(field(Input::new(&self.value).dense()))
                 .child(
                     Button::new("secret-row-add")
                         .outline()
-                        .small()
+                        .dense()
                         .label(words::ADD)
                         .disabled(busy)
                         .on_click(cx.listener(|this, _, window, cx| this.add_row(window, cx))),

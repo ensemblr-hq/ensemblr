@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use ensemblr_client::{ClientError, Failure, OrphanedRef, SyncFailure};
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -17,8 +18,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::state::app::AppState;
@@ -107,7 +107,7 @@ fn orphan_row(orphan: &OrphanedRef, now: i64, index: usize, cx: &App) -> AnyElem
                 .child(
                     Button::new(SharedString::from(format!("sync-orphan-copy-{index}")))
                         .ghost()
-                        .small()
+                        .dense()
                         .icon(Icon::new(IconName::Copy))
                         .tooltip(words::COPY)
                         .on_click(move |_, window, cx| {
@@ -157,7 +157,7 @@ fn done_row() -> impl IntoElement {
     h_flex().w_full().pt_1().justify_end().child(
         Button::new("sync-dialog-done")
             .ghost()
-            .small()
+            .dense()
             .label(words::DONE)
             .on_click(|_, window, cx| window.close_dialog(cx)),
     )
@@ -307,7 +307,7 @@ impl Render for ProjectsList {
                             .child(
                                 Button::new(SharedString::from(format!("sync-map-{project}")))
                                     .ghost()
-                                    .small()
+                                    .dense()
                                     .label(words::MAP_TO_FOLDER)
                                     .disabled(working)
                                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -317,7 +317,7 @@ impl Render for ProjectsList {
                             .child(
                                 Button::new(SharedString::from(format!("sync-clone-{project}")))
                                     .outline()
-                                    .small()
+                                    .dense()
                                     .label(words::CLONE_HERE)
                                     .loading(working)
                                     .disabled(working)

@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use ensemblr_client::settings::{RepoFile, RepoKey, RepoSettingsView};
 use ensemblr_core::settings::Scripts;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
@@ -16,7 +17,7 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{Disableable as _, IconName, Sizable as _, h_flex};
+use gpui_component::{Disableable as _, IconName, h_flex};
 
 use super::{
     below, column, empty_with_action, field, follow, key_row, last_failure, layers_button,
@@ -295,7 +296,7 @@ impl ScriptsPane {
         key_row(
             label,
             description,
-            field(Input::new(input).small().disabled(off), COMMAND_WIDTH),
+            field(Input::new(input).dense().disabled(off), COMMAND_WIDTH),
             &state,
             below(&shown, open, toggle, cx),
             cx,
@@ -345,16 +346,16 @@ impl ScriptsPane {
             .gap_2()
             .flex_wrap()
             .child(field(
-                Input::new(&self.new_name).small().disabled(off),
+                Input::new(&self.new_name).dense().disabled(off),
                 NAME_WIDTH,
             ))
             .child(field(
-                Input::new(&self.new_command).small().disabled(off),
+                Input::new(&self.new_command).dense().disabled(off),
                 COMMAND_WIDTH,
             ))
             .child(
                 Button::new("scripts-add")
-                    .small()
+                    .dense()
                     .outline()
                     .label(words::ADD)
                     .disabled(off)
@@ -443,7 +444,7 @@ impl ScriptsPane {
         let state = self.state.read(cx);
         let (app, project) = (state.app().clone(), state.project());
         let button = Button::new("scripts-new-workspace")
-            .small()
+            .dense()
             .outline()
             .icon(IconName::Plus)
             .label(words::NEW_WORKSPACE)

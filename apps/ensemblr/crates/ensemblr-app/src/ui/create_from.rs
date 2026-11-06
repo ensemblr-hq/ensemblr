@@ -10,6 +10,7 @@ use std::rc::Rc;
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -402,7 +403,7 @@ impl CreateFrom {
                 words::tab(tab)
             )))
             .ghost()
-            .small()
+            .dense()
             .label(words::tab(tab))
             .selected(self.tab == tab)
             .on_click(cx.listener(move |this, _, window, cx| this.show_tab(tab, window, cx)))
@@ -433,7 +434,7 @@ impl CreateFrom {
         let picker = cx.entity().downgrade();
         Button::new("create-from-project")
             .ghost()
-            .small()
+            .dense()
             .child(
                 h_flex()
                     .gap_2()
@@ -625,7 +626,7 @@ fn buttons(at: usize, act: &Act, this: &gpui::WeakEntity<CreateFrom>, cx: &App) 
     let button = |id: &'static str, label: &'static str, enter: bool, duplicate: bool| {
         let this = this.clone();
         let button = Button::new(id)
-            .small()
+            .dense()
             .label(label)
             .on_click(move |_, window, cx| {
                 let _gone = this.update(cx, |this, cx| this.act(at, duplicate, window, cx));

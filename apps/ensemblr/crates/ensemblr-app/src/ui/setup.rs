@@ -13,6 +13,7 @@ use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, SettingsPane};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, FontWeight, IntoElement, ParentElement as _, PathPromptOptions,
@@ -20,7 +21,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 
 use crate::command::settings::OpenSettingsPane;
 use crate::state::prefs::Prefs;
@@ -134,7 +135,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
                 div().flex_none().child(
                     Button::new(SharedString::from(format!("retry-{key}")))
                         .ghost()
-                        .small()
+                        .dense()
                         .label(words::RETRY)
                         .loading(check.state == CheckState::Running)
                         .on_click(move |_, _, cx| recheck(id, cx)),
@@ -148,7 +149,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
 fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId) -> Button {
     let fix = fix.clone();
     let button = Button::new(SharedString::from(format!("fix-{key}-{n}")))
-        .small()
+        .dense()
         .label(words::fix(&fix));
     let button = if n == 0 {
         button.outline()

@@ -9,6 +9,7 @@ use std::ops::Range;
 use ensemblr_client::{CheckpointInfo, CheckpointPreview, SessionSummary};
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -19,8 +20,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::dialog::Dialog;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
@@ -117,7 +117,7 @@ fn failed(text: SharedString, cx: &App) -> gpui::Div {
 fn retry(on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static) -> Button {
     Button::new("files-dialog-retry")
         .ghost()
-        .small()
+        .dense()
         .label(words::RETRY)
         .on_click(on_click)
 }

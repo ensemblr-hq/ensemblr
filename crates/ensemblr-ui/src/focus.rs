@@ -7,8 +7,8 @@
 //! click handler.
 
 use gpui::{
-    App, Div, InteractiveElement, IntoElement, KeyBinding, MouseButton, ParentElement as _,
-    RenderOnce, Stateful, Styled as _, Window, actions, div, prelude::*,
+    App, Div, FocusHandle, InteractiveElement, IntoElement, KeyBinding, MouseButton,
+    ParentElement as _, RenderOnce, Stateful, Styled as _, Window, actions, div, prelude::*,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::input::{IndentInline, OutdentInline};
@@ -102,19 +102,61 @@ impl<T: InteractiveElement> ArrowKeys for T {}
 /// pointer leaves the keyboard where it was, so clicking a row doesn't take
 /// it from the composer.
 #[derive(IntoElement)]
-pub struct Reachable(Stateful<Div>);
+pub struct Reachable {
+    element: Stateful<Div>,
+    /// The view's own handle, when it needs to know where the keyboard is.
+    focus: Option<FocusHandle>,
+    /// A press of the pointer gives it the keyboard.
+    taking_focus: bool,
+}
 
 /// Turns a clickable element into a [`Reachable`] one.
 pub trait Reach {
     /// The element, reachable by the keyboard.
     #[must_use]
     fn reachable(self) -> Reachable;
+
+    /// The element, reachable by the keyboard through `focus`, a handle the
+    /// view keeps: it can then ask [`keyboard_within`] whether to show what
+    /// otherwise shows only under the pointer.
+    #[must_use]
+    fn reachable_by(self, focus: &FocusHandle) -> Reachable;
 }
 
 impl Reach for Stateful<Div> {
     fn reachable(self) -> Reachable {
-        Reachable(self)
+        Reachable {
+            element: self,
+            focus: None,
+            taking_focus: false,
+        }
     }
+
+    fn reachable_by(self, focus: &FocusHandle) -> Reachable {
+        Reachable {
+            focus: Some(focus.clone()),
+            ..self.reachable()
+        }
+    }
+}
+
+impl Reachable {
+    /// A press of the pointer gives it the keyboard too, as a list's row
+    /// takes it in a native list, so ↑ and ↓ go on from the row clicked.
+    #[must_use]
+    pub fn taking_focus(self) -> Self {
+        Self {
+            taking_focus: true,
+            ..self
+        }
+    }
+}
+
+/// Whether the keyboard is on `focus` or on a control inside it, moved
+/// there by a key: what a row shows its hover-only controls for, so Tab
+/// can reach them (a hidden control is never a tab stop).
+pub fn keyboard_within(focus: &FocusHandle, window: &Window, cx: &App) -> bool {
+    focus.contains_focused(window, cx) && window.last_input_was_keyboard()
 }
 
 impl std::fmt::Debug for Reachable {
@@ -125,19 +167,19 @@ impl std::fmt::Debug for Reachable {
 
 impl Styled for Reachable {
     fn style(&mut self) -> &mut gpui::StyleRefinement {
-        self.0.style()
+        self.element.style()
     }
 }
 
 impl ParentElement for Reachable {
     fn extend(&mut self, elements: impl IntoIterator<Item = gpui::AnyElement>) {
-        self.0.extend(elements);
+        self.element.extend(elements);
     }
 }
 
 impl InteractiveElement for Reachable {
     fn interactivity(&mut self) -> &mut gpui::Interactivity {
-        self.0.interactivity()
+        self.element.interactivity()
     }
 }
 
@@ -145,22 +187,29 @@ impl StatefulInteractiveElement for Reachable {}
 
 impl RenderOnce for Reachable {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let element = self.0;
+        let Self {
+            mut element,
+            focus,
+            taking_focus,
+        } = self;
         let Some(id) = Element::id(&element) else {
             return element;
         };
-        let mut element = element;
         let corners = element.style().corner_radii.clone();
-        let focus = window
-            .use_keyed_state(id, cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
+        let focus = focus.unwrap_or_else(|| {
+            window
+                .use_keyed_state(id, cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
+        });
         let ringed = focus.is_focused(window) && window.last_input_was_keyboard();
         element
             // A screen reader announces it as what it is, not the window.
             .role(gpui::Role::Button)
             .track_focus(&focus.clone().tab_stop(true))
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .when(!taking_focus, |element| {
+                element.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            })
             .when(ringed, |element| element.child(ring(corners, cx)))
     }
 }
