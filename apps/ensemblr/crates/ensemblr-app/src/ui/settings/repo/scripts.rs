@@ -21,7 +21,7 @@ use gpui_component::{Disableable as _, IconName, h_flex};
 
 use super::{
     below, column, empty_with_action, field, follow, key_row, last_failure, layers_button,
-    live_targets, loaded, on_left, row_state, source, target_picker, workspace_branch,
+    live_targets, loaded, on_left, source, summarised_state, target_picker, workspace_branch,
 };
 use crate::model::settings::repo::{
     Target, diagnostics_under, row, text_value, with_command, with_new,
@@ -286,7 +286,7 @@ impl ScriptsPane {
                 cx.notify();
             }))
             .into_any_element();
-        let mut state = row_state(&shown, self.state.read(cx).pending());
+        let mut state = summarised_state(self.state.read(cx).pending());
         let (path, (label, description), input) = if setup {
             ("$.scripts.setup", words::SETUP, &self.setup)
         } else {

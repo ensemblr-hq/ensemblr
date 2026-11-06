@@ -82,15 +82,20 @@ impl OnboardingView {
         let wizard = onboarding.wizard();
         let step = wizard.step;
         let top = match step {
-            Step::Welcome => div()
-                .pb_2()
-                .child(AnyView::from(self.lockup.clone()))
-                .into_any_element(),
-            _ => progress(onboarding, cx),
+            Step::Welcome => Some(
+                div()
+                    .pb_2()
+                    .child(AnyView::from(self.lockup.clone()))
+                    .into_any_element(),
+            ),
+            step if shows_progress(step) => Some(progress(onboarding, cx)),
+            // Ready's tally sits in its card: dots here would read as
+            // step 1 again.
+            _ => None,
         };
         v_flex()
             .gap_3()
-            .child(top)
+            .children(top)
             .child(
                 v_flex()
                     .gap_1()
@@ -134,6 +139,12 @@ fn title(step: Step, onboarding: &Onboarding) -> &'static str {
     }
 }
 
+/// Whether `step`'s header shows the dots and "Step 2 of 3": the gated
+/// steps only, not Welcome's wordmark nor Ready's summary.
+const fn shows_progress(step: Step) -> bool {
+    !matches!(step, Step::Welcome | Step::Ready)
+}
+
 /// "Step 2 of 3" and a dot a gated step: filled when resolved or passed,
 /// hollow ahead, a ring for one left for later.
 fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
@@ -141,8 +152,7 @@ fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
     let of = Step::GATED.len();
     let dots = Step::GATED.map(|step| {
         let outcome = wizard.outcome(step, onboarding.report());
-        let filled =
-            outcome == Outcome::Resolved || (step <= wizard.step && wizard.step != Step::Ready);
+        let filled = outcome == Outcome::Resolved || step <= wizard.step;
         div()
             .size(px(DOT))
             .rounded_full()
@@ -153,16 +163,11 @@ fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
                     .border_color(cx.theme().foreground)
             })
     });
-    let label = wizard.step.number().map_or_else(
-        || {
-            let resolved = Step::GATED
-                .iter()
-                .filter(|step| wizard.outcome(**step, onboarding.report()) == Outcome::Resolved)
-                .count();
-            words::set_up(resolved, of)
-        },
-        |number| words::progress(number, of),
-    );
+    let label = wizard
+        .step
+        .number()
+        .map(|number| words::progress(number, of))
+        .unwrap_or_default();
     h_flex()
         .gap_2()
         .text_small()

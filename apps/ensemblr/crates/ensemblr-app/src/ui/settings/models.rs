@@ -98,6 +98,18 @@ fn lines(catalogue: &Catalogue, hidden: &BTreeSet<String>, filter: &str) -> Vec<
     lines
 }
 
+/// What a picker shows for the model `id`: its name in the whole
+/// catalogue, whatever Visibility's filter or hidden list leave out, else
+/// the id itself, for a model the catalogue doesn't list.
+fn display_name(catalogue: &Catalogue, id: &str) -> String {
+    catalogue
+        .groups
+        .iter()
+        .flat_map(|group| group.models.iter())
+        .find(|model| model.id == id)
+        .map_or_else(|| id.to_owned(), |model| model.display_name.clone())
+}
+
 /// The hidden list with `ids` hidden (`hide`) or shown, unless that would
 /// hide every model: at least one stays (Ensemblr 0.2's guide 11).
 fn toggled(
@@ -197,14 +209,7 @@ impl ModelsPane {
         let catalogue = config.catalogue().cloned().unwrap_or_default();
         let shown = current.as_ref().map_or_else(
             || none.to_owned(),
-            |current| {
-                catalogue
-                    .groups
-                    .iter()
-                    .flat_map(|group| group.models.iter())
-                    .find(|model| &model.id == current)
-                    .map_or_else(|| current.clone(), |model| model.display_name.clone())
-            },
+            |current| display_name(&catalogue, current),
         );
         // The composer's picker's groups, names and checks (r6), with
         // `none` first and hidden models left out.
@@ -558,7 +563,7 @@ mod tests {
     use ensemblr_core::HarnessId;
     use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 
-    use super::{Line, lines, toggled};
+    use super::{Line, display_name, lines, toggled};
 
     fn model(id: &str, provider: &str) -> ModelEntry {
         ModelEntry {
@@ -599,6 +604,14 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_picker_names_its_model_from_the_whole_catalogue_whatever_visibility_hides() {
+        // Visibility's filter shows only Sonnet and hides Opus; the
+        // picker still names Opus.
+        assert_eq!(display_name(&catalogue(), "opus"), "OPUS");
+        assert_eq!(display_name(&catalogue(), "gone"), "gone");
     }
 
     #[test]

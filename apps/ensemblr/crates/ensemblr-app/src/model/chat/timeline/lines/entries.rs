@@ -25,7 +25,6 @@ use super::{Facts, Source};
 use crate::model::chat::failure::{self, REFUSED};
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::strings::chat::timeline as words;
-use crate::strings::shell;
 
 /// What a turn's permission requests do to its lines: a call that waits
 /// takes the diamond, one denied is refused, and the request of a call
@@ -530,10 +529,15 @@ fn refused(tool: &str, facts: &Facts<'_>) -> Entry {
             .map(|recovery| Recovery {
                 menu: ensemblr_core::permission::PermissionMode::ALL
                     .iter()
-                    .map(|choice| MenuChoice {
-                        id: failure::mode_id(*choice).into(),
-                        label: shell::permission(*choice).into(),
-                        checked: mode == Some(*choice),
+                    .map(|choice| {
+                        // The names and lines Settings' Security pane uses.
+                        let (name, line) = crate::strings::repo_settings::permission_mode(*choice);
+                        MenuChoice {
+                            id: failure::mode_id(*choice).into(),
+                            label: name.into(),
+                            detail: Some(line.into()),
+                            checked: mode == Some(*choice),
+                        }
                     })
                     .collect(),
                 ..button(*recovery)

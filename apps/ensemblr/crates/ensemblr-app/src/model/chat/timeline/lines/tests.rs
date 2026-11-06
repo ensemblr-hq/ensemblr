@@ -382,3 +382,39 @@ fn a_source_comes_back_from_its_id() {
         assert_eq!(Source::of(&source.id("k")), Some(source));
     }
 }
+
+#[test]
+fn a_refused_tools_permission_menu_names_the_modes_as_settings_does() {
+    let refused = row(
+        entry(
+            2,
+            1,
+            EntryKind::ToolRefused {
+                request: "perm-1".to_owned(),
+                tool: "Bash".to_owned(),
+                reason: ensemblr_core::permission::RefuseReason::ReadOnly,
+            },
+        ),
+        Vec::new(),
+    );
+    let built = lines_of(&[prompt(1, 1, false), refused], None, &idle_detail(), &[]);
+    let Entry::Failure(failure) = &built.lines[1].entry else {
+        unreachable!();
+    };
+    let menu: Vec<(&str, Option<&str>)> = failure.recoveries[0]
+        .menu
+        .iter()
+        .map(|choice| (choice.label.as_ref(), choice.detail.as_deref()))
+        .collect();
+    assert_eq!(
+        menu,
+        [
+            (
+                "Workspace trusted",
+                Some("Work inside the workspace runs freely; leaving it asks first.")
+            ),
+            ("Approval required", Some("Every write asks first.")),
+            ("Read only", Some("Agents change nothing.")),
+        ]
+    );
+}

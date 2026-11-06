@@ -183,55 +183,71 @@ fn row_state(row: &KeyRow, pending: bool) -> RowState {
     }
 }
 
-/// What a key's row says under it: the value in effect and where it comes
-/// from, the user's value when a layer above hides it, and, opened, every
-/// layer.
+/// The state of a row whose summary, under it, says where its value comes
+/// from ([`below`]): no badge beside its control, so the row reads as one
+/// value in effect rather than as fragments to put together.
+fn summarised_state(pending: bool) -> RowState {
+    RowState {
+        pending,
+        ..RowState::default()
+    }
+}
+
+/// A key's summary: the value in effect, with its source when only one
+/// place sets it. Set in several, the source waits in the disclosure.
+fn summary(row: &KeyRow) -> Option<String> {
+    let effective = row.effective.as_ref()?;
+    let value = words::shown(row.key, &effective.value);
+    Some(if row.layers.len() > 1 {
+        words::in_effect_alone(&value)
+    } else {
+        words::in_effect(&value, effective.provenance)
+    })
+}
+
+/// What a key's row says under it: its [`summary`] with the disclosure
+/// beside it and, opened, every layer, the one in effect marked, then the
+/// user's own value when a layer above hides it.
 fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> Option<AnyElement> {
     let shown = |value: &serde_json::Value| words::shown(row.key, value);
-    // The control shows the user's own value, and a row nothing sets says
-    // so in its field.
-    let effect = row
-        .effective
-        .as_ref()
-        .filter(|effective| effective.provenance != Provenance::Personal)
-        .map(|effective| {
-            note_with_code(
-                &words::in_effect(&shown(&effective.value), effective.provenance),
-                cx,
-            )
-        });
-    let hidden = row
-        .personal
-        .as_ref()
-        .zip(row.effective.as_ref())
-        .filter(|_| row.shadowed)
-        .map(|(yours, winner)| {
-            note_with_code(&words::shadowed(&shown(yours), winner.provenance), cx)
-        });
+    let has_layers = row.layers.len() > 1;
+    let summary = summary(row);
+    if summary.is_none() && !has_layers {
+        return None;
+    }
+    let line = h_flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_2()
+        .children(summary.map(|summary| note_with_code(&summary, cx)))
+        .when(has_layers, |line| line.child(toggle));
+    let winner = row.effective.as_ref().map(|effective| effective.provenance);
     let layers = open.then(|| {
         v_flex()
             .gap_1()
             .pl_3()
             .children(row.layers.iter().map(|layer| {
+                let winning = Some(layer.provenance) == winner;
                 note_with_code(
-                    &words::layer_line(layer.provenance, &shown(&layer.value)),
+                    &words::layer_line(layer.provenance, &shown(&layer.value), winning),
                     cx,
                 )
             }))
     });
-    let has_layers = row.layers.len() > 1;
-    if effect.is_none() && hidden.is_none() && !has_layers {
-        return None;
-    }
-    // What applies comes first; the user's own value a layer above hides,
-    // and every layer, wait in the disclosure.
+    let hidden = row
+        .personal
+        .as_ref()
+        .zip(row.effective.as_ref())
+        .filter(|_| open && row.shadowed)
+        .map(|(yours, winner)| {
+            note_with_code(&words::shadowed(&shown(yours), winner.provenance), cx)
+        });
     Some(
         v_flex()
             .gap_1()
-            .children(effect)
-            .when(has_layers, |below| below.child(h_flex().child(toggle)))
-            .when(open, |below| below.children(hidden))
+            .child(line)
             .children(layers)
+            .children(hidden)
             .into_any_element(),
     )
 }
@@ -392,4 +408,63 @@ fn switch_picker(
 /// Notifies `cx`'s view whenever `state` changes.
 fn follow<V: 'static>(state: &Entity<RepoSettings>, cx: &mut Context<'_, V>) -> gpui::Subscription {
     cx.observe(state, |_, _, cx| cx.notify())
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::settings::{LayerValue, RepoKey};
+    use ensemblr_core::layers::Provenance;
+    use serde_json::json;
+
+    use super::{summarised_state, summary};
+    use crate::model::settings::repo::KeyRow;
+    use crate::strings::repo_settings as words;
+
+    fn layer(provenance: Provenance, value: &str) -> LayerValue {
+        LayerValue {
+            provenance,
+            value: json!(value),
+        }
+    }
+
+    fn branch_from(layers: Vec<LayerValue>) -> KeyRow {
+        KeyRow {
+            key: RepoKey::BranchFrom,
+            effective: layers.first().cloned(),
+            personal: None,
+            shadowed: false,
+            fallback: None,
+            layers,
+        }
+    }
+
+    #[test]
+    fn a_key_set_in_several_places_leads_with_its_value_and_leaves_the_source_to_the_disclosure() {
+        let row = branch_from(vec![
+            layer(Provenance::Committed, "master"),
+            layer(Provenance::Personal, "develop"),
+        ]);
+
+        assert_eq!(summary(&row).as_deref(), Some("In effect: `master`"));
+        assert_eq!(
+            words::layer_line(Provenance::Committed, "`master`", true),
+            "settings.toml: `master`, in effect"
+        );
+    }
+
+    #[test]
+    fn a_key_set_in_one_place_says_where_in_its_summary() {
+        let row = branch_from(vec![layer(Provenance::Personal, "upstream")]);
+
+        assert_eq!(
+            summary(&row).as_deref(),
+            Some("In effect: `upstream`, your saved value.")
+        );
+    }
+
+    #[test]
+    fn a_summarised_row_wears_no_badge_beside_its_control() {
+        assert_eq!(summarised_state(true).badge, None);
+        assert!(summarised_state(true).pending);
+    }
 }

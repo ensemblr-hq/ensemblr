@@ -6,16 +6,19 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyView, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, div, px,
+    AnyElement, AnyView, App, ClipboardItem, Context, ElementId, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::notification::Notification;
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
+};
 
 use super::{MainWindow, region};
 use crate::command::settings::SettingsCommand;
@@ -36,11 +39,17 @@ impl MainWindow {
         match app.connection() {
             Connection::Connecting => skeleton(cx).into_any_element(),
             Connection::Unreachable => {
-                failure(shell::UNREACHABLE, shell::UNREACHABLE_NEXT, ctx, cx).into_any_element()
+                failure(shell::UNREACHABLE, shell::UNREACHABLE_NEXT, None, ctx, cx)
+                    .into_any_element()
             }
-            Connection::Incompatible => {
-                failure(shell::INCOMPATIBLE, shell::INCOMPATIBLE_NEXT, ctx, cx).into_any_element()
-            }
+            Connection::Incompatible => failure(
+                shell::INCOMPATIBLE,
+                shell::INCOMPATIBLE_NEXT,
+                Some(shell::STOP_OLD_DAEMON),
+                ctx,
+                cx,
+            )
+            .into_any_element(),
             Connection::Ready => match app.view() {
                 View::Board => region(self.board.clone()),
                 View::History => region(self.history.clone()),
@@ -190,8 +199,35 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
 /// The daemon can't serve the window: what failed, in the block it failed
 /// in, what happens next, and Retry (the design language, §4.1: never a
 /// banner across the window).
-fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl IntoElement {
+fn failure(
+    what: &'static str,
+    next: &'static str,
+    recovery: Option<&'static str>,
+    ctx: &Ctx,
+    cx: &App,
+) -> impl IntoElement {
     let live = command::availability(CommandId::Retry, ctx).is_live();
+    let shown = recovery.map(|recovery| {
+        div()
+            .debug_selector(|| "failure-command".to_owned())
+            .mt_1()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(ensemblr_ui::settings_parts::code(recovery, cx))
+    });
+    let copy = recovery.map(|recovery| {
+        Button::new("copy-recovery-command")
+            .outline()
+            .label(shell::COPY_COMMAND)
+            .tip(Tip::code(recovery))
+            .on_click(move |_, window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(recovery.to_owned()));
+                window.push_notification(Notification::info(shell::COMMAND_COPIED), cx);
+            })
+    });
     middle().child(
         h_flex()
             .items_start()
@@ -218,8 +254,9 @@ fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl 
                             .text_color(cx.theme().muted_foreground)
                             .child(next),
                     )
+                    .children(shown)
                     .child(
-                        h_flex().pt_1().child(
+                        h_flex().pt_1().gap_2().children(copy).child(
                             Button::new("retry-connecting")
                                 .outline()
                                 .label(shell::RETRY)
