@@ -63,10 +63,15 @@ pub fn raised_fill_color(cx: &App) -> Hsla {
 }
 
 /// `button` raised off the chrome like the search box: the same fill and
-/// edge, lighter under the pointer and when pressed.
+/// edge, lighter under the pointer, and pressed a step past that: in the
+/// light look a shade darker than the chrome, since a lighter one reads as
+/// rest against white.
 ///
 /// The fill and the border are set on the button itself: a custom variant
 /// mixes its colour towards black and draws no border.
+/// How much ink a pressed raised control takes in the light look.
+const PRESSED_INK_LIGHT: f32 = 0.08;
+
 #[must_use]
 pub fn raised(button: Button, cx: &App) -> Button {
     let fill = raised_fill_color(cx);
@@ -77,9 +82,13 @@ pub fn raised(button: Button, cx: &App) -> Button {
             a: fill.a + step,
             ..fill
         })
-        .active(Hsla {
-            a: fill.a + 2. * step,
-            ..fill
+        .active(if cx.theme().is_dark() {
+            Hsla {
+                a: fill.a + 2. * step,
+                ..fill
+            }
+        } else {
+            hsla(0., 0., 0., PRESSED_INK_LIGHT)
         })
         .foreground(cx.theme().sidebar_foreground);
     button
