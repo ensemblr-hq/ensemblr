@@ -192,7 +192,9 @@ fn subtitle(app: &Entity<AppState>, count: usize, cx: &App) -> impl IntoElement 
         .text_small()
         .text_color(cx.theme().muted_foreground);
     match project {
-        None => line.child(shell::archived(count)),
+        // With none, the empty note below says so: "0 archived" over it
+        // would say it twice.
+        None => line.when(count > 0, |line| line.child(shell::archived(count))),
         Some(project) => {
             let app = app.clone();
             line.child(shell::archived_in(count, project.name.as_str()))
