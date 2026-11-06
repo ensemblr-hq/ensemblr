@@ -32,6 +32,8 @@ mod shell;
 #[cfg(test)]
 mod steering_tests;
 #[cfg(test)]
+mod image_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;

@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
+use ensemblr_ui::timeline::ReadPictures;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -39,6 +40,7 @@ use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::sharing::{removed_line, typing_line};
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::presence::{Flipped, Presence};
+use crate::state::pictures;
 use crate::state::previews::Previews;
 use crate::state::task::{Invited, Sent, TaskModel};
 use crate::state::transcript::Messages;
@@ -150,6 +152,10 @@ pub(crate) struct TaskView {
     lines: OpenLines,
     /// The previews of the pictures and files the history shows.
     previews: Entity<Previews>,
+    /// The pictures the opened image reads show, and those whose raw
+    /// Details are open, by call.
+    read_pictures: Entity<ReadPictures>,
+    open_read_details: HashSet<String>,
     /// Which of the Task's Outputs and Work files are gone.
     presence: Entity<Presence>,
     /// What the Outputs panel lists, as last laid out.
@@ -205,6 +211,8 @@ impl TaskView {
         let previews = cx.new(Previews::new);
         let presence = cx.new(Presence::new);
         let (app, task) = (model.read(cx).app().clone(), model.read(cx).id());
+        let resolver = pictures::resolver(&app, task, cx);
+        let read_pictures = cx.new(|cx| ReadPictures::new(resolver.clone(), cx));
         let connectors = cx.new(|cx| {
             ConnectorsModel::new(
                 app.clone(),
@@ -247,6 +255,10 @@ impl TaskView {
             cx.subscribe(&model, |this, _, _: &Sent, cx| {
                 this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
+            cx.observe(&read_pictures, |this, _, cx| {
+                this.lay_out_again(cx);
+                cx.notify();
+            }),
             cx.observe(&previews, |this, _, cx| {
                 this.measure_outputs(cx);
                 cx.notify();
@@ -275,11 +287,13 @@ impl TaskView {
             open_tools: HashSet::new(),
             open_details: HashSet::new(),
             expanded: HashSet::new(),
-            column: column::history(cx.weak_entity()),
+            column: column::history(cx.weak_entity(), resolver),
             cards: column::cards(cx.weak_entity()),
             fold: OutputsFold::default(),
             lines: OpenLines::default(),
             previews,
+            read_pictures,
+            open_read_details: HashSet::new(),
             presence,
             outputs: OutputList::default(),
             panel_rows: Vec::new(),
@@ -467,6 +481,11 @@ impl TaskView {
             self.open_details.insert(request.to_owned());
         }
         cx.notify();
+    }
+
+    /// Shows an opened image read's raw Details, or folds them again.
+    pub(crate) fn toggle_read_details(&mut self, call: &str, cx: &mut Context<'_, Self>) {
+        self.flip_and_lay_out(|view| &mut view.open_read_details, call.to_owned(), cx);
     }
 
     /// Shows the whole of a long message, or cuts it again; `key` is its

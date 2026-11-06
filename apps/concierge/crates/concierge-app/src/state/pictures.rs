@@ -75,6 +75,13 @@ impl Resolver for TaskPictures {
         })
     }
 
+    fn resolve_read(&self, call: &str, path: &str, _: &mut App) -> Resolving {
+        let (task, call, owned) = (self.task, call.to_owned(), path.to_owned());
+        self.answer(path, move |client| async move {
+            client.read_image(task, call, owned).await
+        })
+    }
+
     fn load_once(&self, url: &str, _: &mut App) -> Resolving {
         let (task, owned) = (self.task, url.to_owned());
         self.answer(url, move |client| async move {

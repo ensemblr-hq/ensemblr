@@ -8,6 +8,7 @@
 //! | `fileChange` | per file: `Write` (add), `Edit` (update), `Bash` `rm` (delete) |
 //! | `mcpToolCall` | `mcp__<server>__<tool>` |
 //! | `webSearch` | `WebSearch` |
+//! | `imageView` | `Read` of the picture, its result noting an image |
 //! | `subAgentActivity` | `Agent`, whose thread's items name it as their parent |
 //! | `contextCompaction` | the `compact_boundary` system message |
 
@@ -62,6 +63,7 @@ impl Translator {
                 self.call(id, parent.as_deref(), "WebSearch", input, out);
             }
             "subAgentActivity" => self.subagent_activity(id, item, parent.as_deref(), out),
+            "imageView" => self.call(id, parent.as_deref(), "Read", viewed(item), out),
             _ => {}
         }
     }
@@ -88,6 +90,12 @@ impl Translator {
                 for (call, ..) in self.file_calls.remove(id).unwrap_or_default() {
                     self.finish(&call, content.clone().into(), failed, out);
                 }
+            }
+            // Started here too when Codex sent no start for it.
+            "imageView" => {
+                self.call(id, parent.as_deref(), "Read", viewed(item), out);
+                let note = ensemblr_harness::image_note(&media_type(text(item.get("path"))));
+                self.finish(id, note.into(), false, out);
             }
             "contextCompaction" if parent.is_none() => {
                 out.push(Output::Event(Event::System(SystemMessage {
@@ -293,6 +301,25 @@ impl Translator {
             open.parent.as_deref(),
             vec![build::tool_result(call, content, failed)],
         )));
+    }
+}
+
+/// A viewed picture as the `Read` it stands for.
+fn viewed(item: &Value) -> Value {
+    json!({"file_path": text(item.get("path"))})
+}
+
+/// The media type of the picture at `path`, by its extension.
+fn media_type(path: &str) -> String {
+    let extension = path
+        .rsplit_once('.')
+        .map_or("", |(_, extension)| extension)
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "jpg" | "jpeg" => "image/jpeg".to_owned(),
+        "svg" => "image/svg+xml".to_owned(),
+        "" => "image".to_owned(),
+        other => format!("image/{other}"),
     }
 }
 

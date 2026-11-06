@@ -2888,6 +2888,7 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tracing",
  "wayland-backend",
  "wayland-client",

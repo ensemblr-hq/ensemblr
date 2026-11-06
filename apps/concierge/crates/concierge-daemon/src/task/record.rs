@@ -124,13 +124,25 @@ pub(crate) fn user_activities(task: TaskId, message: &UserMessage) -> Vec<TaskAc
 }
 
 /// A tool result's content as text: a string as it is, a list of blocks as
-/// their text joined by blank lines, anything else as JSON.
+/// their text joined by blank lines, an image block as its note ("[an
+/// image, image/png]"), anything else as JSON.
 fn tool_output(content: &Value) -> String {
     match content {
         Value::String(text) => text.clone(),
         Value::Array(blocks) => blocks
             .iter()
-            .filter_map(|block| block.get("text").and_then(Value::as_str))
+            .filter_map(|block| match block.get("type").and_then(Value::as_str) {
+                Some("image") => Some(ensemblr_harness::image_note(
+                    block
+                        .pointer("/source/media_type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("image"),
+                )),
+                _ => block
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            })
             .collect::<Vec<_>>()
             .join("\n\n"),
         Value::Null => String::new(),
@@ -809,7 +821,13 @@ mod tests {
             tool_output(
                 &json!([{"type": "text", "text": "a"}, {"type": "image"}, {"type": "text", "text": "b"}])
             ),
-            "a\n\nb"
+            "a\n\n[an image, image]\n\nb"
+        );
+        assert_eq!(
+            tool_output(&json!([{"type": "image", "source": {
+                "type": "base64", "media_type": "image/jpeg", "data": "AAEC",
+            }}])),
+            "[an image, image/jpeg]"
         );
         assert_eq!(tool_output(&json!({"n": 1})), r#"{"n":1}"#);
     }

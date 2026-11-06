@@ -78,6 +78,8 @@ pub struct Actions {
     /// Opens or folds a line: a tool call, thinking, a work line, a
     /// sub-agent, the task list, a long prompt, an approval's Details.
     pub toggle: Option<OnLine>,
+    /// Opens or folds an opened image read's raw Details.
+    pub details: Option<OnLine>,
     /// Copies an answer as its Markdown.
     pub copy: Option<OnLine>,
     /// Copies an answer as plain text.
@@ -110,6 +112,7 @@ impl fmt::Debug for Actions {
         let on = |set: bool| if set { "set" } else { "-" };
         f.debug_struct("Actions")
             .field("toggle", &on(self.toggle.is_some()))
+            .field("details", &on(self.details.is_some()))
             .field("copy", &on(self.copy.is_some()))
             .field("recover", &on(self.recover.is_some()))
             .field("answer", &on(self.answer.is_some()))

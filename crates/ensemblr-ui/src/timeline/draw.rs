@@ -9,6 +9,7 @@ mod lines;
 mod notes;
 mod prompt;
 mod questions;
+mod read_image;
 mod sub_agent;
 mod text;
 mod tiles;
@@ -32,6 +33,7 @@ use crate::type_ramp::TypeRamp as _;
 
 pub use self::approval::{NEEDS_YOU_EDGE, approval_card};
 pub use self::frame::ROW_GROUP;
+pub use self::read_image::PREVIEW_HEIGHT;
 pub use self::text::verbatim_style;
 pub use self::tiles::{LONE_TILE, SNIPPET_LINES, TILE, tile_size};
 pub use self::work::breath as work_breath;
@@ -139,11 +141,14 @@ impl Column {
 }
 
 /// One of an opened ledger's steps, set in under its head on a guide line,
-/// `room` below the step before it.
+/// `room` below the step before it. A line's hover reaches [`frame::INSET`]
+/// past its words on either side; a step keeps that reach inside itself, so
+/// a nested line's hover ends at its head's right edge, never past it.
 fn step(content: AnyElement, room: f32, cx: &App) -> AnyElement {
     div()
         .pt(px(room))
         .pl(px(STEP_INDENT))
+        .pr(px(frame::INSET))
         .border_l_2()
         .border_color(cx.theme().border)
         .child(content)

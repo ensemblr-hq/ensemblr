@@ -10,7 +10,7 @@ use gpui::{
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::{Column, frame, tool_detail};
+use super::{Column, frame, read_image, tool_detail};
 use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::actions::FilePlace;
 use crate::timeline::model::{CallState, Id, RichResult, ToolCall};
@@ -22,7 +22,7 @@ pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> A
     let key = id.key.clone();
     let mut line = frame::line("tool", id, cx)
         .debug_selector(move || format!("tool-{key}"))
-        .child(frame::icon(frame::kind_icon(&call.kind), cx))
+        .child(frame::icon(icon_of(call), cx))
         .child(words_of(column, call, cx))
         .children(counts(column, call, cx))
         .child(end(column, call, cx))
@@ -38,10 +38,20 @@ pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> A
     if !call.open {
         return line;
     }
-    v_flex()
-        .child(line)
-        .child(tool_detail::detail(column, id, call, cx))
-        .into_any_element()
+    let detail = match &call.image {
+        Some(image) => read_image::detail(column, id, call, image, cx),
+        None => tool_detail::detail(column, id, call, cx),
+    };
+    v_flex().child(line).child(detail).into_any_element()
+}
+
+/// The line's icon: the picture's for an image read, else its kind's.
+fn icon_of(call: &ToolCall) -> gpui_component::Icon {
+    if call.image.is_some() {
+        gpui_component::Icon::new(gpui::assets::IconName::Image)
+    } else {
+        frame::kind_icon(&call.kind)
+    }
 }
 
 /// The verb and the target: one sentence under the plain preset, the verb

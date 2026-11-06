@@ -18,7 +18,10 @@ pub use self::cards::{
     WhyTone,
 };
 pub use self::changes::{Changes, DiffLine, DiffSide, FileDiff, FileLines, FileTile, TileKind};
-pub use self::tool::{CallInput, CallState, OUTPUT_HEAD, RichResult, TestRun, ToolCall, ToolKind};
+pub use self::tool::{
+    CallInput, CallState, ImageShown, OUTPUT_HEAD, ReadImage, RichResult, TestRun, ToolCall,
+    ToolKind,
+};
 
 /// Who a line is, to the app and to GPUI.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

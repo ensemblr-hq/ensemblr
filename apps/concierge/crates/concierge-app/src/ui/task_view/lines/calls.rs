@@ -5,7 +5,8 @@
 use std::time::Duration;
 
 use ensemblr_ui::timeline::{
-    CallState, Entry, Id, Line, OUTPUT_HEAD, SubAgent, SubAgentResult, ToolCall, WorkLine, Working,
+    CallState, Entry, Id, Line, OUTPUT_HEAD, ReadImage, SubAgent, SubAgentResult, ToolCall,
+    WorkLine, Working, image_read, read_pictures,
 };
 use gpui::{App, Entity};
 
@@ -22,11 +23,11 @@ use crate::ui::task_view::{TaskView, elsewhere_label};
 pub(super) fn tool(
     view: &Entity<TaskView>,
     (index, item): (usize, usize),
-    open: bool,
-    cut_off: bool,
-    cx: &App,
+    (open, cut_off): (bool, bool),
+    cx: &mut App,
 ) -> Line {
     let id = Id::new(item.to_string(), index);
+    let image = read_image(view, item, open, cx);
     let model = view.read(cx).model.read(cx);
     let folders = model
         .info()
@@ -63,9 +64,33 @@ pub(super) fn tool(
             output_cut,
             rich: None,
             file: tool_file(&call.tool, &call.input),
+            image,
             open,
         }),
     )
+}
+
+/// The picture of the call at `item` when it read one, found once its line
+/// is `open` and it has finished.
+fn read_image(view: &Entity<TaskView>, item: usize, open: bool, cx: &mut App) -> Option<ReadImage> {
+    let this = view.read(cx);
+    let Some(Item::Tool(call)) = this.model.read(cx).timeline().items().get(item) else {
+        return None;
+    };
+    let file = words(call, false, &[]).file?;
+    let output = call.result.as_ref().map(|result| result.output.as_str());
+    if !image_read::is_image_read(&call.tool, Some(&file), output) {
+        return None;
+    }
+    let finished = call.result.is_some();
+    let details_open = this.open_read_details.contains(&call.call);
+    let (pictures, id) = (this.read_pictures.clone(), call.call.clone());
+    let shown = read_pictures::shown_when_open(&pictures, (&id, &file), open && finished, cx);
+    Some(ReadImage {
+        name: read_pictures::file_name(&file.to_string_lossy()),
+        shown,
+        details_open,
+    })
 }
 
 /// How a call with `result` ended. One that was refused is no failure of
