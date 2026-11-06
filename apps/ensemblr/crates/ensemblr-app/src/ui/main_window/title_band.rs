@@ -4,6 +4,7 @@
 //! moves and window controls are `ensemblr_ui::title_bar`'s.
 
 use ensemblr_ui::title_bar::{Chrome, TitleBar};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
@@ -157,7 +158,7 @@ impl MainWindow {
                     .ghost()
                     .icon(IconName::Menu)
                     .size(px(BUTTON))
-                    .tooltip(shell::MAIN_MENU),
+                    .tip(shell::MAIN_MENU),
             )
             .open(open.is_some())
             .on_open_change(cx.listener(|this, open: &bool, window, cx| {
@@ -191,6 +192,6 @@ fn command_button(
         .icon(icon)
         .size(px(BUTTON))
         .disabled(!live)
-        .tooltip(tooltip)
+        .tip(tooltip)
         .on_click(move |_, window, cx| window.dispatch_action(command::action(command), cx))
 }

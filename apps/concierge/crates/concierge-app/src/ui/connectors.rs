@@ -9,6 +9,7 @@ mod project;
 
 use concierge_core::{ConnectorKind, ConnectorSetting};
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -134,7 +135,7 @@ pub(crate) fn switch(
                     let picked = chosen == Some(index);
                     Button::new(SharedString::from(format!("{id}-{index}")))
                         .label(label)
-                        .tooltip(hint)
+                        .tip(hint)
                         .selected(picked)
                         // A check as well as the tint, so the choice
                         // doesn't rest on colour alone.
@@ -208,7 +209,7 @@ pub(crate) fn not_shown(model: &gpui::Entity<ConnectorsModel>, cx: &App) -> AnyE
                 Button::new("connectors-restart-service")
                     .outline()
                     .label("Restart service")
-                    .tooltip("Restarts Concierge's background service, after any running Task")
+                    .tip("Restarts Concierge's background service, after any running Task")
                     .on_click(move |_, _, cx| {
                         app.update(cx, |app, cx| app.restart_daemon(false, cx));
                     }),

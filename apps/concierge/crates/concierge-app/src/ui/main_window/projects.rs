@@ -8,6 +8,7 @@ use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -18,7 +19,6 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
@@ -298,7 +298,7 @@ impl MainWindow {
                     .ghost()
                     .dense()
                     .icon(IconName::Plus)
-                    .tooltip("New Project")
+                    .tip("New Project")
                     .when(!connected, Styled::invisible)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.start_naming_in(account, window, cx);
@@ -334,7 +334,7 @@ impl MainWindow {
                     cx.stop_propagation();
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.next_naming_account(cx)))
-                .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                .tip(tooltip.clone())
                 .child(account_icon(naming.account).xsmall())
                 .child(
                     div()
@@ -453,7 +453,7 @@ impl MainWindow {
                     .ghost()
                     .dense()
                     .icon(IconName::Plus)
-                    .tooltip(if held_back {
+                    .tip(if held_back {
                         HELD_BACK
                     } else {
                         "New Task in this Project"
@@ -468,7 +468,7 @@ impl MainWindow {
                     .ghost()
                     .dense()
                     .icon(IconName::Ellipsis)
-                    .tooltip("Project actions")
+                    .tip("Project actions")
                     .dropdown_menu(move |menu, _, cx| project_menu(menu, &target, cx)),
             )
     }
@@ -487,13 +487,10 @@ impl MainWindow {
             .id((row_id.clone(), "fold"))
             .reachable()
             .flex_none()
-            .tooltip(move |window, cx| {
-                Tooltip::new(if collapsed {
-                    "Show its Tasks"
-                } else {
-                    "Fold its Tasks away"
-                })
-                .build(window, cx)
+            .tip(if collapsed {
+                "Show its Tasks"
+            } else {
+                "Fold its Tasks away"
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -707,7 +704,7 @@ pub(super) fn new_menu(
     let app = app.clone();
     super::raised(Button::new("new-menu"), cx)
         .icon(IconName::ChevronDown)
-        .tooltip("More ways to start")
+        .tip("More ways to start")
         .disabled(!connected)
         .dropdown_menu(move |menu, _, cx| start_menu(menu, &view, &app, cx))
 }

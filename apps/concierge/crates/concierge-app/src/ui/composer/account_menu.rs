@@ -4,6 +4,7 @@
 //! Machine has two Accounts (ADR 0097, 0099); after that the sidebar's
 //! groups say where the Task lives.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
 
 use concierge_core::AccountChoice;
@@ -67,7 +68,7 @@ pub(crate) fn account_picker(
             .dropdown_caret(true)
             .loading(task.is_changing_account())
             .disabled(task.is_sending())
-            .tooltip(tooltip)
+            .tip(tooltip)
             .dropdown_menu(move |menu, _, _| account_menu(menu, current, &accounts, &choose)),
     )
 }

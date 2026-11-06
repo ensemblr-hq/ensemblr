@@ -10,6 +10,7 @@ use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::verbatim;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -326,7 +327,7 @@ fn branch_button(
                 .ghost()
                 .xsmall()
                 .icon(Icon::from(Drawn::GitBranch).text_color(cx.theme().muted_foreground))
-                .tooltip(words::BRANCH)
+                .tip(words::BRANCH)
                 .on_click(move |_, window, cx| menu::branch(session, seq, window, cx)),
         )
 }

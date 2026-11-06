@@ -202,3 +202,15 @@ fn no_view_frames_a_scroller() {
         misses.join("\n")
     );
 }
+
+#[test]
+fn every_tooltip_is_a_tip() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let found = ensemblr_ui::source_scan::foreign_tooltips_under(&manifest.join("src")).unwrap();
+    assert!(
+        found.is_empty(),
+        "a tooltip that isn't ensemblr_ui::tooltip's has no width limit and runs off the \
+         window; use `.tip(..)`:\n{}",
+        found.join("\n")
+    );
+}

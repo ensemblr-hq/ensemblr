@@ -4,6 +4,7 @@
 //! confirmation, which warns when it is the Account's last Machine and
 //! offers to sign out anyway when changes haven't gone up.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::collections::BTreeMap;
 
 use ensemblr_client::{ClientError, Failure, OrphanedRef, SyncFailure};
@@ -108,7 +109,7 @@ fn orphan_row(orphan: &OrphanedRef, now: i64, index: usize, cx: &App) -> AnyElem
                         .ghost()
                         .small()
                         .icon(Icon::new(IconName::Copy))
-                        .tooltip(words::COPY)
+                        .tip(words::COPY)
                         .on_click(move |_, window, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
                             toast(window.window_handle(), words::COPIED.into(), false, cx);

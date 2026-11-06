@@ -10,14 +10,14 @@
 use ensemblr_ui::icon_size::{self, Row as _};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::space;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::input::Input;
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::ui::keyboard::{Reach as _, Reachable};
@@ -148,10 +148,7 @@ impl SidebarRow {
             .when(self.selected, |title| title.font_weight(FontWeight::MEDIUM))
             .child(self.title);
         let title = match self.title_tooltip {
-            Some((id, said)) => title
-                .id(id)
-                .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
-                .into_any_element(),
+            Some((id, said)) => title.id(id).tip(said.clone()).into_any_element(),
             None => title.into_any_element(),
         };
         let two_lines = self.detail.is_some();

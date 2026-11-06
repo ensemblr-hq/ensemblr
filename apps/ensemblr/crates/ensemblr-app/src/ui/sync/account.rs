@@ -7,6 +7,7 @@
 
 use ensemblr_client::{AccountView, MachineApp};
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight, IntoElement,
@@ -212,7 +213,7 @@ impl AccountSheet {
                     .ghost()
                     .small()
                     .icon(Icon::new(IconName::Copy))
-                    .tooltip(words::COPY)
+                    .tip(words::COPY)
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
                     }),

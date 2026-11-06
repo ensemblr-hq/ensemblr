@@ -357,6 +357,11 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   `crate::ui::{assets, markdown, theme, window_frame}` and
   `crate::ui::parts`. Snapshot tests open their headless app with
   `ensemblr_ui::snapshots::headless()` (feature `test-support`).
+- Every tooltip in both apps is `ensemblr_ui::tooltip`'s: `.tip(..)` on
+  any interactive element, a `Button` included, with `Tip::code` for a
+  command or a path. A `Button`'s own `.tooltip(..)` and gpui-component's
+  `Tooltip` have no width limit and run off the window; a source scan in
+  each app fails on them.
 - The app keeps behaviour out of its views: `model` holds plain data
   folded from the daemon's answers, `state` holds the GPUI entities that keep
   it current, `ui` renders them. View-model tests use `#[gpui::test]`.

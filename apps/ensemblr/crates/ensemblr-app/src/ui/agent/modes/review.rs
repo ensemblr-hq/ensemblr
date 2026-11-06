@@ -9,6 +9,7 @@ use ensemblr_client::PlanAnswer;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::plan::PlanDecision;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -77,7 +78,7 @@ fn pending(
             .small()
             .icon(Icon::new(gpui::assets::IconName::FileText))
             .label(words::OPEN_PLAN)
-            .tooltip(words::OPEN_PLAN_DOES)
+            .tip(words::OPEN_PLAN_DOES)
             .on_click(move |_, window, cx| {
                 if let Some(composer) = composer.upgrade() {
                     super::open_plan(&composer, window.window_handle(), cx);
@@ -143,7 +144,7 @@ fn pending(
                                 .outline()
                                 .small()
                                 .label(words::REFINE)
-                                .tooltip(words::REFINE_DOES)
+                                .tip(words::REFINE_DOES)
                                 .on_click(answer(PlanAnswer::Refine)),
                         )
                         .child(
@@ -151,7 +152,7 @@ fn pending(
                                 .primary()
                                 .small()
                                 .label(words::APPROVE)
-                                .tooltip(words::APPROVE_DOES)
+                                .tip(words::APPROVE_DOES)
                                 .on_click(answer(PlanAnswer::Approve { message: None })),
                         ),
                 ),
@@ -189,7 +190,7 @@ where
         .outline()
         .small()
         .label(words::HAND_OFF)
-        .tooltip(words::HAND_OFF_DOES)
+        .tip(words::HAND_OFF_DOES)
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, cx| {
             let same = std::rc::Rc::clone(&same);

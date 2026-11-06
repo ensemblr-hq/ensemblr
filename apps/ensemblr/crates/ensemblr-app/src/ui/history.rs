@@ -3,6 +3,7 @@
 //! Project and branch, and what it had changed. The rows are worked out
 //! when the summaries' revision changes, never in `render`.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
 
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
@@ -285,7 +286,7 @@ fn action(id: CommandId, workspace: WorkspaceId, ctx: &Ctx, app: &Entity<AppStat
         }
         Availability::Disabled(why) => button
             .disabled(true)
-            .tooltip(shell::disabled(label, commands::reason(why))),
+            .tip(shell::disabled(label, commands::reason(why))),
     }
 }
 

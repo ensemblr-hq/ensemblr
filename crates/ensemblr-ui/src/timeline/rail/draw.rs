@@ -166,16 +166,12 @@ fn resting(cx: &Context<'_, Rail>) -> Hsla {
 /// and stays inside the window.
 fn card(prompt: &RailPrompt, cx: &Context<'_, Rail>) -> AnyElement {
     let theme = cx.theme();
-    let body = v_flex()
+    let body = crate::tooltip::surface(cx)
         .debug_selector(|| "rail-card".to_owned())
+        .flex()
+        .flex_col()
         .w(px(CARD_WIDTH))
         .gap_1()
-        .p_3()
-        .rounded_lg()
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.popover)
-        .shadow_md()
         .child(
             div()
                 .text_body()

@@ -3,6 +3,7 @@
 //! file manager, the box a Task is renamed in, and dragging a Task to pin
 //! it, order a list or move it into a Project.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
@@ -17,7 +18,6 @@ use gpui::{
 };
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, v_flex};
 
 use super::confirm::confirm_delete_task;
@@ -311,7 +311,7 @@ impl MainWindow {
             div()
                 .id((row_id.clone(), "account"))
                 .flex_none()
-                .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+                .tip(name.clone())
                 .child(
                     account_icon(task.account)
                         .xsmall()

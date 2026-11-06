@@ -16,11 +16,6 @@ pub(crate) const PLAN_DOES: &str =
 pub(crate) const AFK_DOES: &str =
     "AFK: works without asking you. Opens a pull request, never merges.";
 
-/// `tooltip`, with the chord that toggles it.
-pub(crate) fn with_chord(tooltip: &str, chord: &str) -> String {
-    format!("{tooltip} ({chord})")
-}
-
 /// The review bar while a plan waits.
 pub(crate) fn plan_ready(title: &str) -> String {
     if title.trim().is_empty() {

@@ -2,6 +2,7 @@
 //! a checkpoint, a failure with only the recoveries it earns, and the line
 //! under a prompt that wasn't sent.
 
+use crate::tooltip::Tipped as _;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
@@ -262,7 +263,7 @@ fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery]) -> Div {
                 ChoiceStyle::Ghost => button.ghost(),
             };
             let button = match recovery.tooltip.clone() {
-                Some(tooltip) => button.tooltip(tooltip),
+                Some(tooltip) => button.tip(tooltip),
                 None => button,
             };
             match column.actions.recover.clone() {

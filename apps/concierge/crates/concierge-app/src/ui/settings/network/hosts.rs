@@ -1,6 +1,7 @@
 //! The Network pane's pieces: a host's row, the field that adds one with
 //! what it says under it, and the read-only lists.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::path::PathBuf;
 
 use ensemblr_ui::parts::Dense as _;
@@ -62,7 +63,7 @@ pub(super) fn remove_button(
         .dense()
         .ghost()
         .icon(IconName::Close)
-        .tooltip("Remove")
+        .tip("Remove")
         .disabled(disabled)
         .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()

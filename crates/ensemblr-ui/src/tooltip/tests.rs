@@ -1,0 +1,171 @@
+use gpui::Bounds;
+
+use super::*;
+
+/// The command from the owner's screenshot, cut off at the window's edge.
+const LONG_COMMAND: &str = "which figlet toilet 2>&1; timeout 90 nix shell nixpkgs#toilet \
+    nixpkgs#figlet -c sh -c 'for f in future pagga smblock; do echo \"== toilet $f\"; \
+    toilet -f $f ensemblr; done; for f in colossal; do echo \"== figlet $f\"; \
+    figlet -f $f ensemblr; done'";
+
+/// Measures as a font with one advance per character would: the mono
+/// font's 0.6 em at 12 px for code, a little less for the interface font.
+/// GPUI's real text system needs the Mac platform on the main thread, which
+/// tests don't run on (docs/gpui.md); the snapshots show the real text.
+#[expect(
+    clippy::unnecessary_wraps,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the shape of the measure the app passes; a count of whole lines"
+)]
+fn measure(text: &SharedString, code: bool, wrap: Option<Pixels>) -> Option<Measured> {
+    let advance = if code { 7.2 } else { 6.6 };
+    let widths: Vec<f32> = text
+        .split('\n')
+        .map(|line| f32::from(u16::try_from(line.chars().count()).unwrap_or(u16::MAX)) * advance)
+        .collect();
+    let widest = px(widths.iter().copied().fold(0., f32::max));
+    let lines = widths
+        .iter()
+        .map(|width| match wrap {
+            Some(wrap) => (width / f32::from(wrap)).ceil().max(1.) as usize,
+            None => 1,
+        })
+        .sum();
+    Some(Measured { widest, lines })
+}
+
+fn shape_of(tip: &Tip, viewport_width: f32) -> Shape {
+    tip.shape(
+        max_width(px(viewport_width), Edges::all(px(MARGIN))),
+        measure,
+    )
+}
+
+/// `tip` placed for `pointer` in a window `viewport` big, as bounds.
+fn placed(shape: Shape, pointer: Point<Pixels>, viewport: Size<Pixels>) -> Bounds<Pixels> {
+    let size = shape.size();
+    Bounds::new(place(pointer, size, viewport, Edges::all(px(MARGIN))), size)
+}
+
+fn assert_inside(bounds: Bounds<Pixels>, viewport: Size<Pixels>, case: &str) {
+    let margin = px(MARGIN);
+    assert!(bounds.left() >= margin, "{case}: {bounds:?}");
+    assert!(bounds.top() >= margin, "{case}: {bounds:?}");
+    assert!(
+        bounds.right() <= viewport.width - margin,
+        "{case}: {bounds:?}"
+    );
+    assert!(
+        bounds.bottom() <= viewport.height - margin,
+        "{case}: {bounds:?}"
+    );
+}
+
+#[test]
+fn a_long_command_wraps_within_the_max_width_and_stays_inside_the_window() {
+    let tip = Tip::code(LONG_COMMAND);
+    for width in [760., 1280., 2560.] {
+        let viewport = size(px(width), px(800.));
+        let shape = shape_of(&tip, width);
+        assert!(shape.width <= px(MAX_WIDTH), "{width}: {shape:?}");
+        assert!(
+            (2..MAX_LINES).contains(&shape.lines),
+            "a long command wraps and shows whole at {width}: {shape:?}"
+        );
+        let pointers = [
+            ("near the right edge", point(px(width - 12.), px(300.))),
+            ("near the left edge", point(px(4.), px(300.))),
+            ("near the bottom", point(px(width / 2.), px(790.))),
+            (
+                "in the bottom right corner",
+                point(px(width - 4.), px(796.)),
+            ),
+        ];
+        for (case, pointer) in pointers {
+            let bounds = placed(shape, pointer, viewport);
+            assert_inside(bounds, viewport, &format!("{case} at {width}"));
+        }
+    }
+}
+
+#[test]
+fn a_tip_goes_below_the_pointer_and_above_it_near_the_bottom() {
+    let shape = shape_of(&Tip::code(LONG_COMMAND), 1280.);
+    let viewport = size(px(1280.), px(800.));
+
+    let pointer = point(px(600.), px(300.));
+    let below = placed(shape, pointer, viewport);
+    assert_eq!(below.top(), pointer.y + px(BELOW_POINTER));
+
+    let pointer = point(px(600.), px(780.));
+    let above = placed(shape, pointer, viewport);
+    assert_eq!(above.bottom(), pointer.y - px(ABOVE_POINTER));
+}
+
+#[test]
+fn a_narrow_window_narrows_the_tip() {
+    let shape = shape_of(&Tip::code(LONG_COMMAND), 300.);
+    assert_eq!(shape.width, px(300. - 2. * MARGIN));
+    let viewport = size(px(300.), px(800.));
+    let bounds = placed(shape, point(px(290.), px(100.)), viewport);
+    assert_inside(bounds, viewport, "a 300 px window");
+}
+
+#[test]
+fn a_short_tip_is_one_line_sized_to_its_text() {
+    let copy = shape_of(&Tip::new("Copy"), 1280.);
+    let copy_code = shape_of(&Tip::new("Copy code"), 1280.);
+    assert_eq!(copy.lines, 1);
+    assert!(copy.width < px(80.), "{copy:?}");
+    assert!(copy_code.width > copy.width);
+
+    let with_keys = shape_of(&Tip::new("Copy").shortcut("Ctrl+C"), 1280.);
+    assert_eq!(with_keys.lines, 1);
+    assert!(
+        with_keys.width >= copy.width + px(SHORTCUT_GAP),
+        "{with_keys:?}"
+    );
+}
+
+#[test]
+fn a_two_line_command_shows_whole() {
+    let command = "git log --oneline --graph --decorate --all -- crates/ensemblr-ui/src/tooltip.rs";
+    let shape = shape_of(&Tip::code(command), 1280.);
+    assert!(shape.lines <= 3, "{shape:?}");
+}
+
+#[test]
+fn code_without_spaces_breaks_anywhere() {
+    let path = format!(
+        "/home/someone/{}/notes.md",
+        "deeply-nested-folder/".repeat(8)
+    );
+    let shape = shape_of(&Tip::code(path), 1280.);
+    assert_eq!(shape.width, px(MAX_WIDTH));
+    assert!(shape.lines > 1, "{shape:?}");
+}
+
+#[test]
+fn a_really_long_command_stops_at_the_line_limit() {
+    let command = LONG_COMMAND.repeat(5);
+    let shape = shape_of(&Tip::code(command), 1280.);
+    assert_eq!(shape.lines, MAX_LINES);
+    assert_eq!(
+        shape.size().height,
+        px(
+            f32::from(u8::try_from(MAX_LINES).unwrap_or(u8::MAX)) * SMALL.line
+                + 2. * (PAD_Y + BORDER)
+        )
+    );
+}
+
+#[test]
+fn a_tip_keeps_clear_of_an_untiled_client_inset() {
+    let viewport = size(px(1280.), px(800.));
+    let clear = Edges::all(px(20. + MARGIN));
+    let tip = size(px(MAX_WIDTH), px(100.));
+    let origin = place(point(px(1270.), px(790.)), tip, viewport, clear);
+    assert_eq!(origin.x, px(1280. - 28. - MAX_WIDTH));
+    assert!(origin.y + tip.height <= px(800. - 28.));
+}

@@ -5,6 +5,7 @@
 //! it says how many Tasks lose the Folder, that a Task on a turn keeps it
 //! until its next message, and that nothing on disk changes.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::path::{Path, PathBuf};
 
 use concierge_client::FolderPlace;
@@ -104,7 +105,7 @@ impl ProjectView {
                     .dense()
                     .outline()
                     .label("Map…")
-                    .tooltip("Choose where this Folder is on this Machine")
+                    .tip("Choose where this Folder is on this Machine")
                     .disabled(!connected)
                     .on_click(move |_, _, cx| {
                         let folder = folder.clone();
@@ -119,7 +120,7 @@ impl ProjectView {
                     .dense()
                     .ghost()
                     .label("Forget mapping")
-                    .tooltip("Forget this path on this Machine")
+                    .tip("Forget this path on this Machine")
                     .disabled(!connected)
                     .on_click(move |_, _, cx| {
                         let folder = folder.clone();
@@ -135,7 +136,7 @@ impl ProjectView {
             .dense()
             .ghost()
             .label("Detach")
-            .tooltip("Takes this Folder away from the Project's Tasks")
+            .tip("Takes this Folder away from the Project's Tasks")
             .disabled(!connected)
             .on_click(move |_, window, cx| {
                 let detached = detached.clone();
@@ -225,7 +226,7 @@ impl ProjectView {
             .icon(IconName::Plus)
             .label("Attach Folder")
             .dropdown_caret(true)
-            .tooltip(if held_back {
+            .tip(if held_back {
                 HELD_BACK
             } else {
                 "Gives a Folder to every Task in this Project"

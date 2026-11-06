@@ -331,8 +331,8 @@ fn push(found: &mut Vec<Literal>, chars: &[char], at: usize, line: usize, text: 
 /// Whether the literal after `before` is a tooltip's text.
 fn is_tooltip(before: &str) -> bool {
     let code = before.trim_end();
-    code.ends_with(".tooltip(")
-        || code.ends_with("Tooltip::new(")
+    code.ends_with(".tip(")
+        || code.ends_with("Tip::new(")
         || code
             .rsplit("const ")
             .next()

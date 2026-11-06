@@ -4,13 +4,13 @@
 
 use concierge_core::{AccountChoice, TaskId};
 use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::task_rows::MenuProjects;
@@ -175,7 +175,7 @@ fn account_heading(
         .text_body()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().sidebar_foreground)
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .tip(tooltip.clone())
         .child(
             account_icon(account)
                 .medium()

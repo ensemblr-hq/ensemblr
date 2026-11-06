@@ -9,13 +9,13 @@ use concierge_client::{ConnectorInfo, ConnectorTool, EnsemblrBridge};
 use concierge_core::ConnectorSetting;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::parts::{code, note, note_with_code};
@@ -237,9 +237,7 @@ fn details(
                 "connector-reason-{}",
                 info.name
             )))
-            .when_some(raw, |line, raw| {
-                line.tooltip(move |window, cx| Tooltip::new(raw.clone()).build(window, cx))
-            })
+            .when_some(raw, |line, raw| line.tip(raw.clone()))
     });
     let warning = match warning(info, info.default) {
         Some(text) if bridge.is_some() => Some(marked_warning(text, cx)),

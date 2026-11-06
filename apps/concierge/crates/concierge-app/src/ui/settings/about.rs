@@ -4,6 +4,7 @@
 //! at its foot.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -84,7 +85,7 @@ impl AboutPane {
                 Button::new(("about-link", index))
                     .link()
                     .label(*shown)
-                    .tooltip(*link)
+                    .tip(Tip::code(*link))
                     .on_click(move |_, _, cx| cx.open_url(link))
                     .into_any_element()
             })

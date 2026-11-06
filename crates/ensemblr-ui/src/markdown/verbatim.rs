@@ -11,6 +11,7 @@
 //! and the header reads the block's bounds from the content mask that sets:
 //! where the pointer is over it, and how wide it is.
 
+use crate::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, HitboxBehavior,
@@ -215,7 +216,7 @@ fn copy_code(
                 })
                 // Copied says so in words beside its check.
                 .when(copied, |button| button.label("Copied"))
-                .tooltip(if copied { "Copied" } else { "Copy code" })
+                .tip(if copied { "Copied" } else { "Copy code" })
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
                     state.update(cx, |state, cx| {

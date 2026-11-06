@@ -4,6 +4,7 @@
 //! file manager, with a menu of every place the Task reaches beside it.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use std::path::Path;
 
@@ -13,12 +14,11 @@ use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{
     Anchor, AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use crate::model::file_menu::{TaskPlace, task_places};
@@ -58,7 +58,7 @@ pub(crate) fn attach_button(
         .dense()
         .icon(IconName::Plus)
         .when(labelled, |button| button.label("Add Folder"))
-        .tooltip(if held_back {
+        .tip(if held_back {
             HELD_BACK
         } else {
             "Attach a Folder"
@@ -86,7 +86,7 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
     let button = Button::new("open-scratch")
         .ghost()
         .icon(Lucide::ExternalLink)
-        .tooltip(OPEN_SCRATCH)
+        .tip(OPEN_SCRATCH)
         .on_click(move |_, window, cx| {
             opener.update(cx, |app, cx| {
                 app.open_task_place(task, TaskPlace::Scratch, window, cx);
@@ -103,7 +103,7 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
             Button::new("task-places")
                 .ghost()
                 .dropdown_caret(true)
-                .tooltip(OPEN_PLACE)
+                .tip(OPEN_PLACE)
                 .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
                     places_menu(menu, task, &places, &app, cx)
                 }),
@@ -260,7 +260,7 @@ impl Chip<'_> {
     /// The tooltip: the path `shown`, how the Folder was attached when that
     /// differs, that Claude only reads it, the Machine it was attached on,
     /// and the `note`.
-    fn tooltip(&self, shown: &Path) -> String {
+    fn tip_text(&self, shown: &Path) -> String {
         let mut tooltip = shown.display().to_string();
         if self.modes.mode().is_read_only() {
             tooltip = format!("{tooltip}\n{}", FolderMode::ReadOnly);
@@ -292,7 +292,7 @@ impl Chip<'_> {
             Some(Mapping::Here(here)) => *here,
             _ => folder,
         };
-        let tooltip = SharedString::from(self.tooltip(shown));
+        let tooltip = SharedString::from(self.tip_text(shown));
         let missing = match mapping {
             Some(Mapping::Missing { attached_on }) => Some(missing_note(attached_on)),
             _ => None,
@@ -326,7 +326,7 @@ impl Chip<'_> {
             .hover(|chip| chip.bg(cx.theme().muted.opacity(0.5)))
             .text_small()
             .text_color(cx.theme().muted_foreground)
-            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .tip(tooltip.clone())
             .child(self.mode_button(mode_id, removable && missing.is_none(), model, cx))
             .child(div().min_w_0().truncate().child(file_name(shown)))
             // The line's chip names the Folder; the warning above the
@@ -339,7 +339,7 @@ impl Chip<'_> {
                         quiet(Button::new((map, self.index)), cx)
                             .dense()
                             .label("Map…")
-                            .tooltip("Choose where this Folder is on this Machine")
+                            .tip("Choose where this Folder is on this Machine")
                             .on_click(move |_, _, cx| {
                                 let folder = map_from.clone();
                                 mapper.update(cx, |model, cx| model.map_folder(target, folder, cx));
@@ -350,7 +350,7 @@ impl Chip<'_> {
                 quiet(Button::new((forget, self.index)), cx)
                     .dense()
                     .label("Forget mapping")
-                    .tooltip("Forget this path on this Machine")
+                    .tip("Forget this path on this Machine")
                     .on_click(move |_, _, cx| {
                         let folder = original.clone();
                         forgetter.update(cx, |model, cx| model.forget_mapping(target, folder, cx));
@@ -363,7 +363,7 @@ impl Chip<'_> {
                 quiet(Button::new((detach_id, self.index)), cx)
                     .dense()
                     .icon(IconName::Close)
-                    .tooltip("Detach this Folder")
+                    .tip("Detach this Folder")
                     .disabled(pending)
                     .on_click(move |_, _, cx| {
                         let folder = folder.clone();

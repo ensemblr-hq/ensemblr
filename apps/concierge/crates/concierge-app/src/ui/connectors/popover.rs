@@ -5,6 +5,7 @@
 
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Anchor, App, Entity, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window,
@@ -59,7 +60,7 @@ pub(crate) fn connectors_popover(
                     .dense()
                     .icon(CONNECTORS_GLYPH)
                     .label(count.to_string())
-                    .tooltip(connectors_tooltip(&count_label(count), harness)),
+                    .tip(connectors_tooltip(&count_label(count), harness)),
             )
             .content(move |_, window, cx| {
                 let most = px(LIST_HEIGHT)
@@ -91,7 +92,7 @@ pub(crate) fn connectors_popover(
                                             .dense()
                                             .ghost()
                                             .label("Defaults…")
-                                            .tooltip("Open Settings' Connectors section")
+                                            .tip("Open Settings' Connectors section")
                                             .on_click(move |_, _, cx| {
                                                 app.update(cx, |app, cx| {
                                                     app.show_settings_section(
