@@ -24,6 +24,10 @@ use crate::strings::{commands, shell};
 /// Below this window width the branch leaves the breadcrumb.
 const BRANCH_FROM: f32 = 1280.;
 
+/// The most of a branch the breadcrumb shows; a longer one loses its
+/// middle.
+const BRANCH_CHARS: usize = 32;
+
 /// Below this window width the Project leaves the breadcrumb.
 const PROJECT_FROM: f32 = 1100.;
 
@@ -110,7 +114,8 @@ impl MainWindow {
                                 .project(workspace.project)
                                 .map(|project| project.name.to_string().into()),
                             workspace.name.to_string().into(),
-                            Some(workspace.branch.to_string().into()),
+                            branch_crumb(workspace.name.as_str(), workspace.branch.as_str())
+                                .map(SharedString::from),
                         ),
                         None => (None, shell::PRODUCT.into(), None),
                     }
@@ -142,7 +147,7 @@ impl MainWindow {
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_small()
-                        .text_color(muted)
+                        .text_color(ensemblr_ui::ink::meta(cx))
                         .child(branch),
                 )
             })
@@ -197,4 +202,58 @@ fn command_button(
         .tip(tooltip)
         .probe(id)
         .on_click(move |_, window, cx| window.dispatch_action(command::action(command), cx))
+}
+
+/// The branch beside the Workspace's name: none when it only repeats the
+/// name's slug, else the branch, cut in the middle past [`BRANCH_CHARS`]
+/// so its owner and its end both show.
+fn branch_crumb(name: &str, branch: &str) -> Option<String> {
+    let last = branch.rsplit('/').next().unwrap_or(branch);
+    if ensemblr_core::naming::slug(name).is_some_and(|slug| slug == last) {
+        return None;
+    }
+    let chars: Vec<char> = branch.chars().collect();
+    if chars.len() <= BRANCH_CHARS {
+        return Some(branch.to_owned());
+    }
+    let head = (BRANCH_CHARS - 1) / 2;
+    let tail = BRANCH_CHARS - 1 - head;
+    let start: String = chars[..head].iter().collect();
+    let end: String = chars[chars.len() - tail..].iter().collect();
+    Some(format!("{start}\u{2026}{end}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BRANCH_CHARS, branch_crumb};
+
+    #[test]
+    fn a_branch_that_only_repeats_the_names_slug_leaves_the_band() {
+        assert_eq!(
+            branch_crumb(
+                "Virtualize the sidebar and splice one row per change",
+                "you/virtualize-the-sidebar-and-splice-one-row-per-change",
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_long_branch_loses_its_middle_and_keeps_both_ends() {
+        let shown = branch_crumb(
+            "Status marks",
+            "you/fix-the-status-marks-in-the-sidebar-and-the-board",
+        )
+        .unwrap();
+        assert_eq!(shown.chars().count(), BRANCH_CHARS);
+        assert!(
+            shown.starts_with("you/fix") && shown.ends_with("the-board"),
+            "{shown}"
+        );
+        assert!(shown.contains('\u{2026}'));
+        assert_eq!(
+            branch_crumb("Status marks", "you/hotfix").as_deref(),
+            Some("you/hotfix")
+        );
+    }
 }
