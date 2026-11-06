@@ -730,6 +730,20 @@ the whole centre instead. It draws at its bottom from a root with no
 listeners and reports its height through a `canvas`; the timeline keeps
 that much padding under its last row.
 
+A cached view made during a render, as Ensemblr's chat tabs make the
+composer and the timeline view in theirs, can stop drawing its own
+changes (gpui-pre 0.3.8). A view's cache records the entities its render
+read that weren't read earlier in the frame, and making the view counted
+as a read. So its cache leaves the view out. The window redraws for an
+entity's notify only when the last frame read that entity, and a frame
+that reuses the cache doesn't read it. After any later frame that reuses
+the cache, such as the timeline drawing a streamed line, the view's
+`cx.notify()` draws nothing until a click or a key refreshes the window.
+Notify the new views once more from `cx.defer`, which runs after the
+frame, so they draw again in a clean frame and their caches record them
+(`make_views` in `apps/ensemblr/crates/ensemblr-app/src/ui/chat/view.rs`).
+`window.on_next_frame` doesn't help: in tests its callback never runs.
+
 GPUI refreshes the whole window when the input modality changes from the
 pointer to the keyboard. The first keystroke after a click draws every
 cached view once. The keys after it draw only the view that changed.

@@ -190,7 +190,6 @@ impl ChatTabsView {
     }
 
     /// The shown tab's timeline view, while it has a Session.
-    #[cfg(test)]
     pub(crate) fn timeline_view(&self) -> Option<&Entity<TimelineView>> {
         self.shown
             .as_ref()
@@ -390,6 +389,32 @@ impl ChatTabsView {
             .as_ref()
             .and_then(|(timeline, _, _)| timeline.read(cx).detail().map(slot))
             .unwrap_or(Slot::Composer);
+        let made: Vec<EntityId> = (!same_timeline)
+            .then(|| {
+                timeline
+                    .iter()
+                    .flat_map(|(_, view, card)| [view.entity_id(), card.entity_id()])
+            })
+            .into_iter()
+            .flatten()
+            .chain(
+                (!same_composer)
+                    .then(|| composer.as_ref().map(|(_, view)| view.entity_id()))
+                    .flatten(),
+            )
+            .collect();
+        if !made.is_empty() {
+            // Views made in a render draw in that frame, where GPUI already
+            // counts them as read, so their caches leave them out; once a
+            // later frame reuses those caches, their own notify draws
+            // nothing (docs/gpui.md §Cached views). Drawing them again once
+            // the frame is done fixes it.
+            cx.defer(move |cx| {
+                for view in made {
+                    cx.notify(view);
+                }
+            });
+        }
         if let Some(Shown {
             tabs,
             strip,

@@ -2,6 +2,7 @@
 //! handlers (`command::chat::handlers`) call [`ChatTabsView::run`].
 
 use ensemblr_core::followup::SendHow;
+use ensemblr_ui::timeline::rail::Step;
 use gpui::{Context, PathPromptOptions, Window};
 
 use super::ChatTabsView;
@@ -48,6 +49,8 @@ impl ChatTabsView {
                 self.on_timeline(cx, SessionTimeline::collapse_all);
             }
             ChatTabCommand::JumpToLatest => self.on_timeline(cx, SessionTimeline::jump_to_latest),
+            ChatTabCommand::PreviousPrompt => self.jump_prompt(Step::Previous, window, cx),
+            ChatTabCommand::NextPrompt => self.jump_prompt(Step::Next, window, cx),
             ChatTabCommand::FocusComposer => self.focus_composer(window, cx),
             ChatTabCommand::TogglePreview => {
                 self.on_composer(window, cx, ComposerView::toggle_preview);
@@ -77,6 +80,13 @@ impl ChatTabsView {
             }
         })
         .detach();
+    }
+
+    /// Jumps the open tab's timeline a `step` between its prompts.
+    fn jump_prompt(&self, step: Step, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(view) = self.timeline_view().cloned() {
+            view.update(cx, |view, cx| view.jump_prompt(step, window, cx));
+        }
     }
 
     fn on_tabs(

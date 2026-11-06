@@ -461,8 +461,14 @@ impl SessionTimeline {
 
     /// Home: scrolls to the first row the window holds; older pages follow.
     pub(crate) fn scroll_to_top(&mut self, cx: &mut Context<'_, Self>) {
+        self.scroll_to_row(0, cx);
+    }
+
+    /// Scrolls the list so `row` is at its top: the rail's jump to a
+    /// prompt.
+    pub(crate) fn scroll_to_row(&mut self, row: usize, cx: &mut Context<'_, Self>) {
         self.list.scroll_to(ListOffset {
-            item_ix: 0,
+            item_ix: row,
             offset_in_item: px(0.),
         });
         self.scrolled_by_keys(cx);

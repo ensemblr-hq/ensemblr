@@ -11,6 +11,7 @@
 
 pub(crate) mod handlers;
 
+use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt};
 use gpui::{Action, actions};
 
 use super::{
@@ -107,6 +108,10 @@ pub(crate) enum ChatTabCommand {
     FocusComposer,
     TogglePreview,
     JumpToLatest,
+    /// The shared rail's: the prompt before the one at the timeline's top.
+    PreviousPrompt,
+    /// The shared rail's: the prompt after it.
+    NextPrompt,
     AttachFile,
     ToggleModelPicker,
     CycleThinking,
@@ -177,6 +182,24 @@ pub(crate) const COMMANDS: &[Command] = &[
         ChatTabCommand::TogglePreview,
         &[(MenuPlace::View, 10)],
         Keys::None,
+    ),
+    // Concierge's chords for the same jump; on Linux a focused terminal
+    // keeps Ctrl+Shift+arrows for itself.
+    command(
+        ChatTabCommand::PreviousPrompt,
+        &[(MenuPlace::View, 10)],
+        Keys::Platform {
+            mac: "ctrl-cmd-up",
+            linux: "ctrl-shift-up",
+        },
+    ),
+    command(
+        ChatTabCommand::NextPrompt,
+        &[(MenuPlace::View, 10)],
+        Keys::Platform {
+            mac: "ctrl-cmd-down",
+            linux: "ctrl-shift-down",
+        },
     ),
     // Window.
     command(
@@ -269,6 +292,8 @@ pub(crate) fn action(id: ChatTabCommand) -> Box<dyn Action> {
         ChatTabCommand::FocusComposer => Box::new(FocusComposer),
         ChatTabCommand::TogglePreview => Box::new(TogglePreview),
         ChatTabCommand::JumpToLatest => Box::new(JumpToLatest),
+        ChatTabCommand::PreviousPrompt => Box::new(PreviousPrompt),
+        ChatTabCommand::NextPrompt => Box::new(NextPrompt),
         ChatTabCommand::AttachFile => Box::new(AttachFile),
         ChatTabCommand::ToggleModelPicker => Box::new(ToggleModelPicker),
         ChatTabCommand::CycleThinking => Box::new(CycleThinking),
@@ -302,7 +327,7 @@ mod tests {
                 "{id:?} can't be reached"
             );
         }
-        assert_eq!(ids.len(), 24);
+        assert_eq!(ids.len(), 26);
     }
 
     #[test]

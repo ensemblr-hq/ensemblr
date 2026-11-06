@@ -30,6 +30,8 @@ pub(crate) fn label(id: ChatTabCommand) -> &'static str {
         ChatTabCommand::FocusComposer => "Focus Composer",
         ChatTabCommand::TogglePreview => "Toggle Markdown Preview",
         ChatTabCommand::JumpToLatest => "Jump to Latest",
+        ChatTabCommand::PreviousPrompt => "Previous Prompt",
+        ChatTabCommand::NextPrompt => "Next Prompt",
         ChatTabCommand::AttachFile => "Attach File…",
         ChatTabCommand::ToggleModelPicker => "Choose Model",
         ChatTabCommand::CycleThinking => "Next Thinking Level",

@@ -196,6 +196,15 @@ fn the_review_bar_shows_while_a_plan_waits(cx: &mut TestAppContext) {
         )
     );
 
+    // The timeline draws again on its own, as it does while a turn streams,
+    // reusing the composer's cached frame: the composer still draws its own
+    // changes after that (docs/gpui.md §Cached views).
+    let timeline_view = cx
+        .update(|_, cx| chat.read(cx).timeline_view().cloned())
+        .unwrap();
+    cx.update(|_, cx| timeline_view.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+
     // The user refines elsewhere (the CLI): only the Session's state moves,
     // which the composer's own facts don't follow; the watch draws it.
     let before = cx.update(|_, cx| view.read(cx).renders());

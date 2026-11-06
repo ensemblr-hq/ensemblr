@@ -4,6 +4,7 @@
 //! tabs' view ([`ChatTabsView::run`]), which acts on the shown
 //! Workspace's open tab.
 
+use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt};
 use gpui::{Div, Entity};
 
 use super::{
@@ -69,6 +70,14 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, view: &Entity<ChatTabsView>) -> Div {
     let root = on(root, id(ChatTabCommand::JumpToLatest), ctx, {
         let run = run(ChatTabCommand::JumpToLatest);
         move |_: &JumpToLatest, window, cx| run(window, cx)
+    });
+    let root = on(root, id(ChatTabCommand::PreviousPrompt), ctx, {
+        let run = run(ChatTabCommand::PreviousPrompt);
+        move |_: &PreviousPrompt, window, cx| run(window, cx)
+    });
+    let root = on(root, id(ChatTabCommand::NextPrompt), ctx, {
+        let run = run(ChatTabCommand::NextPrompt);
+        move |_: &NextPrompt, window, cx| run(window, cx)
     });
     on(root, id(ChatTabCommand::AttachFile), ctx, {
         let run = run(ChatTabCommand::AttachFile);

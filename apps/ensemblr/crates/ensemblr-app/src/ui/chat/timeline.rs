@@ -14,6 +14,9 @@
 //! a click into a message gives that message the keyboard, and the keys
 //! here work from there. End is the Jump to latest command's chord; `PgUp`,
 //! `PgDn` and Home scroll, as a text view's keys do, and aren't commands.
+//!
+//! The shared rail (`ensemblr_ui::timeline::rail`) sits in the left gutter
+//! with a tick per prompt; Previous and Next Prompt jump between them.
 
 mod column;
 pub(crate) mod empty;
@@ -26,13 +29,14 @@ use std::time::Duration;
 
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_ui::clock::{self, Clock};
+use ensemblr_ui::timeline::rail::{Rail, Step};
 use ensemblr_ui::timeline::{Column, Entry};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Task, Window, div, list, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, Window, div, list, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName};
@@ -42,6 +46,7 @@ use crate::command::{self, CommandId};
 #[cfg(test)]
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::lines::{self, Built, Facts};
+use crate::model::chat::timeline::prompts::rail_prompts;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings;
 
@@ -60,6 +65,8 @@ type RowFn = fn(&Row, &Entity<SessionTimeline>, &mut Window, &mut App) -> AnyEle
 pub(crate) struct TimelineView {
     timeline: Entity<SessionTimeline>,
     column: Column,
+    /// The tick per prompt in the left gutter.
+    rail: Entity<Rail>,
     /// The rows' lines, and what they were laid out from: the timeline's
     /// revision, and the second when a line reads the clock.
     built: Rc<Built>,
@@ -78,9 +85,19 @@ impl TimelineView {
     pub(crate) fn new(timeline: Entity<SessionTimeline>, cx: &mut Context<'_, Self>) -> Self {
         let changed = cx.observe(&timeline, |_, _, cx| cx.notify());
         let column = column::column(&timeline.downgrade(), &cx.weak_entity());
+        let rail = {
+            let timeline = timeline.downgrade();
+            cx.new(|_| {
+                Rail::new(move |row, _, cx| {
+                    // The timeline is gone only with its view.
+                    let _gone = timeline.update(cx, |timeline, cx| timeline.scroll_to_row(row, cx));
+                })
+            })
+        };
         Self {
             timeline,
             column,
+            rail,
             built: Rc::default(),
             built_from: None,
             copied: None,
@@ -135,6 +152,7 @@ impl TimelineView {
             turns_flipped: timeline.toggled_turns(),
         };
         let built = lines::build(timeline.rows(), &facts);
+        let prompts = rail_prompts(timeline.rows());
         let list = timeline.list().clone();
         for (index, range) in built.rows.iter().enumerate() {
             let old = self.built.lines.get(self.built.of_row(index));
@@ -144,6 +162,16 @@ impl TimelineView {
         }
         self.built_from = Some((from.0, built.timed.then_some(now / 1_000)));
         self.built = Rc::new(built);
+        self.rail
+            .update(cx, |rail, cx| rail.set_prompts(prompts, cx));
+    }
+
+    /// Previous or Next Prompt: scrolls to the prompt before the one at the
+    /// top, or the one after.
+    pub(crate) fn jump_prompt(&self, step: Step, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.rail.update(cx, |rail, cx| {
+            rail.jump(step, window, cx);
+        });
     }
 
     /// Draws again in a second while something on screen shows the time
@@ -186,27 +214,35 @@ impl TimelineView {
     }
 
     /// What draws each row.
-    fn rows(&self) -> impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static {
+    fn rows(&self, cx: &App) -> impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static {
         let (timeline, column, built, copied) = (
             self.timeline.clone(),
             self.column.clone(),
             self.built.clone(),
             self.copied,
         );
+        // The rail measures where the reader is from each row laid out.
+        let probe = self.rail.read(cx).probe();
         #[cfg(test)]
         let render_row = self.render_row;
         move |index, window, cx| {
             #[cfg(test)]
             if let Some(render_row) = render_row {
                 let row = timeline.read(cx).rows().get(index).cloned();
-                return row.map_or_else(
+                let drawn = row.map_or_else(
                     || gpui::Empty.into_any_element(),
                     |row| render_row(&row, &timeline, window, cx),
                 );
+                return probe.row(index, drawn).into_any_element();
             }
             #[cfg(not(test))]
             let _ = window;
-            row::draw(&column, &built, index, &timeline, copied, cx)
+            probe
+                .row(
+                    index,
+                    row::draw(&column, &built, index, &timeline, copied, cx),
+                )
+                .into_any_element()
         }
     }
 }
@@ -219,7 +255,8 @@ impl Render for TimelineView {
             let shown = self.timeline.read(cx);
             (shown.list().clone(), shown.following(), shown.unseen())
         };
-        let rows = list(state, self.rows()).size_full();
+        let rows = list(state, self.rows(cx)).size_full();
+        let probe = self.rail.read(cx).probe();
         div()
             .id("timeline")
             .key_context(TIMELINE_CONTEXT)
@@ -229,7 +266,10 @@ impl Render for TimelineView {
             .size_full()
             .min_h_0()
             .on_key_down(cx.listener(Self::key_down))
+            // The viewport first, so the rail measures it before the rows.
+            .child(probe.viewport())
             .child(rows)
+            .child(self.rail.clone())
             .when(!following, |this| this.child(jump(unseen, cx)))
     }
 }
