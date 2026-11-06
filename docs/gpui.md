@@ -725,6 +725,13 @@ wheel event late. Ensemblr's timeline
 
 ## Timeline
 
+A Markdown link in gpui-base's `TextView` is underlined in the theme's
+`link` ink at rest, and the pointer changes over it; nothing else changes
+on hover. A drag that starts on a link selects and opens nothing. The
+user's prompts get their links this way, as escaped Markdown with a hard
+break per line, because a code block has no links
+(`ensemblr_ui::markdown::verbatim`).
+
 `ensemblr_ui::timeline` (ADR 0131) draws a chat's rows. Each app keeps its
 own list and hands `Column::row` the row at an index with the line before
 it, which sets the room above it (`timeline::spacing`). Moving Concierge's
@@ -808,6 +815,14 @@ scroll area: put the canvas in a `relative` column inside the scrolling
 one. The scroll area is as tall as the window gives it; the column inside
 is as tall as its content. `apps/concierge/crates/concierge-app/src/ui/quick_panel.rs`
 fits the Quick panel to Claude's Questions this way.
+
+`Window::refresh` does nothing while the window draws, so a canvas can't
+call it from its prepaint to have the next frame use what it measured.
+Defer a notify of the view being drawn instead:
+`let view = window.current_view(); cx.defer(move |cx| cx.notify(view))`.
+That also redraws a `.cached` view, and a row of a `list`, which lays out
+the rows in view on every frame. The shared timeline's file grid measures
+its column this way (`Column::width_probe`).
 
 Keep the `top_0().left_0()`. An absolute canvas without insets sits where it
 would in the flow, after its siblings, so a canvas after a row's content

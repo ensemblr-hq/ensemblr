@@ -26,6 +26,19 @@ fn the_fence_outlasts_every_run_of_backticks_in_the_message() {
     assert_eq!(verbatim("`````"), "``````\n`````\n``````");
 }
 
+#[test]
+fn a_message_with_a_link_is_one_paragraph_with_the_link_live() {
+    assert_eq!(
+        verbatim("Read https://example.com/a.\n  then *this*\n\nok"),
+        "Read [https\\:\\/\\/example\\.com\\/a](<https://example.com/a>)\\.\\\n\
+         &#32;&#32;then \\*this\\*\\\n\\\nok"
+    );
+    assert_eq!(
+        verbatim("see www.example.com\n"),
+        "see [www\\.example\\.com](<https://www.example.com>)"
+    );
+}
+
 /// Markdown in a window: Claude's text, or the user's message drawn plain
 /// with a style of its own, as both apps draw it.
 struct Shown {
@@ -177,4 +190,31 @@ fn copy_code_is_in_reach_of_the_keyboard(cx: &mut TestAppContext) {
     }
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("make check"));
+}
+
+/// A message with a link in it, as a user might type one.
+const LINKED: &str = "Read https://example.com/a now.\n  and *this* too";
+
+#[gpui::test]
+fn a_message_with_a_link_selects_and_copies_as_typed(cx: &mut TestAppContext) {
+    let cx = open(verbatim(LINKED), false, cx);
+    let selected = drag(point(px(1.), px(2.)), point(px(600.), px(400.)), cx);
+    assert_eq!(selected.trim_end(), LINKED);
+    assert_eq!(
+        cx.opened_url(),
+        None,
+        "a drag over a link doesn't follow it"
+    );
+}
+
+#[gpui::test]
+fn a_click_on_a_link_in_a_message_opens_it(cx: &mut TestAppContext) {
+    let cx = open(verbatim(LINKED), false, cx);
+    // "Read " is about 30 px wide; the link runs on past 100.
+    let on_link = point(px(70.), px(8.));
+    cx.simulate_mouse_move(on_link, None, Modifiers::default());
+    draw(cx);
+    cx.simulate_click(on_link, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/a"));
 }

@@ -139,6 +139,7 @@ fn shown(timeline: &Timeline, live: bool, open_tools: &[&str]) -> Vec<Row> {
             open_tools: &open_tools,
             open_lines: &NO_OPEN_LINES,
             source_lines: &NO_OPEN_LINES,
+            all_files: &HashSet::new(),
             gone: &HashSet::new(),
         },
     )

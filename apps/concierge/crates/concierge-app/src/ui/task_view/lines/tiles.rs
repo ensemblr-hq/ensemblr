@@ -6,7 +6,7 @@
 //! Machine has says where it is.
 
 use concierge_core::OutputChange;
-use ensemblr_ui::timeline::{Changes, Entry, FileLines, FileTile, Id, Line, TileKind};
+use ensemblr_ui::timeline::{Changes, Entry, FileLines, FileTile, Id, Line, TileChange, TileKind};
 use gpui::{App, Entity};
 
 use crate::model::previews::{Found, PreviewKind, file_line};
@@ -16,11 +16,11 @@ use crate::ui::parts::{file_glyph_of, file_name};
 use crate::ui::task_view::TaskView;
 
 /// The Outputs of the turn whose first item is `turn`, the history's row
-/// `index`.
+/// `index`; `all` when the user showed them all.
 pub(super) fn outputs(
     view: &Entity<TaskView>,
     (index, turn): (usize, usize),
-    files: &[OutputFile],
+    (files, all): (&[OutputFile], bool),
     cx: &mut App,
 ) -> Line {
     let (previews, elsewhere) = {
@@ -50,6 +50,7 @@ pub(super) fn outputs(
         Entry::Changes(Changes::Files {
             tally: tally(files).into(),
             tiles,
+            all,
         }),
     )
 }
@@ -91,6 +92,8 @@ fn tile(file: &OutputFile, preview: Option<&Preview>, machine: Option<&str>) -> 
         kind,
         openable: machine.is_none() && !file.gone,
         faded: machine.is_some() || found == Found::Missing,
+        change: change_of(file.change),
+        missing: machine.is_none() && found == Found::Missing,
         tooltip: tooltip.into(),
         marker: match machine {
             Some(_) => Some("elsewhere-output"),
@@ -120,6 +123,14 @@ fn lines(file: &OutputFile, preview: Option<&Preview>, machine: Option<&str>) ->
         Some(_) | None => return None,
     };
     Some(if file.open { opened } else { FileLines::Folded })
+}
+
+/// What the Task did to a file, as a tile says it.
+const fn change_of(change: OutputChange) -> TileChange {
+    match change {
+        OutputChange::Created => TileChange::Created,
+        OutputChange::Changed => TileChange::Changed,
+    }
 }
 
 /// What the Task did to a file, in a word.

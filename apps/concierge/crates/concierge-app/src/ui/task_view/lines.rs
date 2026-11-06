@@ -58,7 +58,9 @@ pub(super) fn line_of(view: &Entity<TaskView>, index: usize, row: &Row, cx: &mut
             summary,
             open,
         } => calls::work(index, *turn, summary, *open),
-        Row::Outputs { turn, files } => tiles::outputs(view, (index, *turn), files, cx),
+        Row::Outputs { turn, files, all } => {
+            tiles::outputs(view, (index, *turn), (files, *all), cx)
+        }
         Row::Partial => {
             let partial = view.read(cx).model.read(cx).timeline().partial();
             Line::new(

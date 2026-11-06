@@ -100,6 +100,8 @@ pub(crate) enum Row {
         turn: usize,
         /// The files.
         files: Vec<OutputFile>,
+        /// Whether the user showed them all, past the grid's first row.
+        all: bool,
     },
     /// The answer Claude is writing.
     Partial,
@@ -240,6 +242,8 @@ pub(crate) struct Fold<'a> {
     pub(crate) source_lines: &'a HashSet<(usize, PathBuf)>,
     /// The Outputs found to be gone from where the Task left them.
     pub(crate) gone: &'a HashSet<PathBuf>,
+    /// The turns whose Outputs the user showed all of, by their first item.
+    pub(crate) all_files: &'a HashSet<usize>,
 }
 
 /// The rows the history shows, oldest first.
@@ -274,7 +278,11 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
         }
         let files = outputs(items, start..end, &revisions, fold);
         if !files.is_empty() {
-            rows.push(Row::Outputs { turn: start, files });
+            rows.push(Row::Outputs {
+                turn: start,
+                files,
+                all: fold.all_files.contains(&start),
+            });
         }
     }
     if starts.is_empty() && !partial_after && timeline.partial().is_some() {

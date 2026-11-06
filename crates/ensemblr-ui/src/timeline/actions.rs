@@ -21,6 +21,19 @@ pub type OnChoice = Rc<dyn Fn(&Id, &SharedString, &mut Window, &mut App)>;
 /// An action on a file a line shows.
 pub type OnFile = Rc<dyn Fn(&Id, &Path, FileAction, &mut Window, &mut App)>;
 
+/// Shows all of a turn's files, or folds them to their first row again.
+pub type OnFiles = Rc<dyn Fn(&Id, FilesPress, &mut Window, &mut App)>;
+
+/// Where the user pressed to show all of a turn's files, or fold them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilesPress {
+    /// Their heading, which stays where it is either way.
+    Heading,
+    /// The control under them, which a fold pulls up: the app keeps it on
+    /// screen.
+    End,
+}
+
 /// Draws a line's text: the app may keep its own state for it, such as a
 /// selection that spans messages.
 pub type DrawText = Rc<dyn Fn(&Id, TextPart, &SharedString, &mut App) -> AnyElement>;
@@ -96,6 +109,9 @@ pub struct Actions {
     pub answer: Option<OnChoice>,
     /// Acts on a file a line shows.
     pub file: Option<OnFile>,
+    /// Shows all of a turn's files, or folds them to their first row;
+    /// without it they all show.
+    pub files: Option<OnFiles>,
     /// Wraps an element that shows a file, such as with the app's menu.
     pub wrap_file: Option<WrapFile>,
     /// Draws a line's text; without it the text is a plain `TextView`.
@@ -117,6 +133,7 @@ impl fmt::Debug for Actions {
             .field("recover", &on(self.recover.is_some()))
             .field("answer", &on(self.answer.is_some()))
             .field("file", &on(self.file.is_some()))
+            .field("files", &on(self.files.is_some()))
             .field("text", &on(self.text.is_some()))
             .field("slot", &on(self.slot.is_some()))
             .field("media", &on(self.media.is_some()))
