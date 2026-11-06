@@ -3,9 +3,10 @@
 //! and the Board open it the same way; its items come from the table.
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     AnyElement, App, Context, DismissEvent, Entity, Focusable as _, IntoElement,
-    ParentElement as _, Pixels, Point, Subscription, Window, anchored, deferred, px,
+    ParentElement as _, Pixels, Point, Subscription, Window, anchored, deferred, div, px,
 };
 use gpui_component::menu::PopupMenu;
 
@@ -60,7 +61,7 @@ impl OpenMenu {
             anchored()
                 .position(self.at)
                 .snap_to_window_with_margin(px(MARGIN))
-                .child(self.menu.clone()),
+                .child(div().probe("open-menu").child(self.menu.clone())),
         )
         .with_priority(1)
         .into_any_element()

@@ -24,13 +24,15 @@ mod settings;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod surface;
+mod surfaces;
 mod sync;
 mod terminals;
 mod tray;
 
 use std::path::Path;
 
-use ensemblr_ui::snapshots::{Shot, read_manifest, shoot};
+use ensemblr_ui::snapshots::{Shot, read_manifest, shoot_with};
 use ensemblr_ui::theme::Look;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{
@@ -59,6 +61,15 @@ pub(super) struct Scene {
     /// Builds its view, in `chrome`, from fixtures alone: no runtime, no
     /// client, the clock frozen.
     pub(super) build: fn(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView,
+}
+
+/// Every scene, the surfaces' with what a person does to open each.
+fn all() -> Vec<surface::Surface> {
+    scenes()
+        .into_iter()
+        .map(surface::Surface::from)
+        .chain(surfaces::scenes())
+        .collect()
 }
 
 /// Every part's scenes.
@@ -145,7 +156,7 @@ pub(crate) fn run() {
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|p| name.starts_with(p));
     let pack = std::env::var("ENSEMBLR_PACK").unwrap_or_default();
     let (mut taken, mut changed) = (0_usize, 0_usize);
-    for scene in scenes().into_iter().filter(|scene| wanted(scene.name)) {
+    for scene in all().into_iter().filter(|scene| wanted(scene.name)) {
         for &(size_name, width, height) in scene.sizes {
             for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
                 for (chrome_name, chrome) in scene.chromes.each() {
@@ -159,10 +170,21 @@ pub(crate) fn run() {
                         mode,
                         chrome,
                     };
-                    let hash = shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
-                        let view = (scene.build)(chrome, window, cx);
-                        cx.new(|_| Shown(view))
-                    });
+                    let hash = shoot_with(
+                        &dir,
+                        &shot,
+                        Look::Ensemblr,
+                        |window, cx| {
+                            ensemblr_ui::probe::clear();
+                            let view = (scene.build)(chrome, window, cx);
+                            cx.new(|_| Shown(view))
+                        },
+                        |cx, window| {
+                            if let Some(act) = scene.act {
+                                act(&mut surface::Driver::new(&name, cx, window));
+                            }
+                        },
+                    );
                     taken += 1;
                     if before.get(&format!("{name}.png")) != Some(&hash) {
                         changed += 1;

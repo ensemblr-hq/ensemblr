@@ -14,7 +14,9 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InlineTokenContext, TextareaState};
 use gpui_component::text::{TextView, TextViewState, TextViewStyle};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, ThemeStyled as _, h_flex, v_flex,
+};
 
 use super::ComposerView;
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, TrayItem, popup_label};
@@ -26,8 +28,24 @@ const TOKEN_HEIGHT: f32 = 22.;
 /// The most a popup shows before it scrolls.
 const POPUP_HEIGHT: f32 = 280.;
 
-/// A popup row's height.
-const POPUP_ROW: f32 = 30.;
+/// A popup row's height: a gpui-component menu item's, so the popup reads
+/// as every other menu.
+const POPUP_ROW: f32 = 26.;
+
+/// The room the popup keeps from the top of the chat's column, and the gap
+/// under it, above the composer.
+const POPUP_MARGIN: f32 = 8. + 4.;
+
+/// The tallest the popup may be with `room` px between the top of the
+/// chat's column and the composer: [`POPUP_HEIGHT`], or less so it stays
+/// inside the column, never under a row and its padding. `room` is 0
+/// until the column was measured.
+pub(super) fn popup_max(room: f32) -> f32 {
+    if room <= 0. {
+        return POPUP_HEIGHT;
+    }
+    (room - POPUP_MARGIN).clamp(POPUP_ROW + 8., POPUP_HEIGHT)
+}
 
 /// A tray item's width.
 const TRAY_ITEM: f32 = 220.;
@@ -458,15 +476,12 @@ impl ComposerView {
                 .child(
                     v_flex()
                         .id("composer-popup")
-                        .max_h(px(POPUP_HEIGHT))
+                        .max_h(px(popup_max(self.room_above())))
                         .overflow_y_scroll()
                         .track_scroll(&self.popup_scroll)
                         .p_1()
-                        .rounded(px(10.))
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .bg(cx.theme().popover)
-                        .shadow_md()
+                        .gap_y_0p5()
+                        .popover_style(cx)
                         .children(rows)
                         .when_some(footer, |list, footer| {
                             list.child(
@@ -490,15 +505,24 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
     let row = h_flex()
         .id(("composer-popup-row", index))
         .aria_label(popup_label(item))
+        .flex_none()
         .h(px(POPUP_ROW))
         .px_2()
         .gap_2()
-        .rounded_md()
+        .rounded(cx.theme().radius.min(px(8.)))
         .text_sm()
-        .when(selected, |row| row.bg(cx.theme().list_active));
+        .when(selected, |row| {
+            row.bg(cx.theme().tokens.accent)
+                .text_color(cx.theme().accent_foreground)
+        });
     match item {
         PopupItem::File(found) => row
-            .hover(|style| style.bg(cx.theme().list_hover))
+            .cursor_pointer()
+            .hover(|style| {
+                style
+                    .bg(cx.theme().tokens.accent)
+                    .text_color(cx.theme().accent_foreground)
+            })
             .child(
                 Icon::new(if found.dir {
                     IconName::Folder
@@ -510,7 +534,12 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
             )
             .child(matched(found, cx)),
         PopupItem::Command(command) => row
-            .hover(|style| style.bg(cx.theme().list_hover))
+            .cursor_pointer()
+            .hover(|style| {
+                style
+                    .bg(cx.theme().tokens.accent)
+                    .text_color(cx.theme().accent_foreground)
+            })
             .child(
                 div()
                     .flex_none()

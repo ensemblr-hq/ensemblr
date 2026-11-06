@@ -6,6 +6,7 @@
 use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, ReviewFailure};
 use ensemblr_core::review::CommentId;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
+use ensemblr_ui::grow::GrowCap;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -555,6 +556,9 @@ impl Render for DiscardDialog {
     }
 }
 
+/// A line of the Reply field: 14 px text at the windows' 1.45 line height.
+const REPLY_LINE: f32 = 14. * 1.45;
+
 /// Opens a reply to `comment`.
 pub(crate) fn reply(
     review: Entity<ReviewState>,
@@ -562,18 +566,26 @@ pub(crate) fn reply(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let cap = std::rc::Rc::new(std::cell::Cell::new(GrowCap::for_window(
+        window, REPLY_LINE,
+    )));
     let input = cx.new(|cx| {
         TextareaState::new(window, cx)
             .placeholder(surface::REPLY)
             .submit_on_enter(false)
+            .auto_grow(1, cap.get().rows())
     });
     input.update(cx, |input, cx| input.focus(window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (review, input) = (review.clone(), input.clone());
+        // It grows with the reply to two fifths of the window, then scrolls.
+        let mut grow = cap.get();
+        grow.fit(&input, REPLY_LINE, window, cx);
+        cap.set(grow);
         dialog
             .width(px(NARROW))
             .title(surface::REPLY)
-            .child(div().h(px(96.)).child(Textarea::new(&input).h(px(96.))))
+            .child(div().text_size(px(14.)).child(Textarea::new(&input)))
             .footer(
                 h_flex()
                     .gap_2()

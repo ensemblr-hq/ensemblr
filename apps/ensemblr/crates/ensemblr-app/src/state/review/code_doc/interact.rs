@@ -9,10 +9,11 @@ use std::time::Duration;
 use ensemblr_client::{HunkWords, NewComment};
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::rows::{FILE_MODE, GAP_STEP};
+use ensemblr_ui::grow::GrowCap;
 use gpui::{AppContext as _, Context, Window};
 use gpui_component::input::TextareaState;
 
-use super::{CodeDoc, Composer, Content, slot_mut};
+use super::{COMPOSER_LINE, CodeDoc, Composer, Content, slot_mut};
 use crate::model::review::diff_rows::{self, DiffRow, Kind, Piece};
 use crate::state::review::actions::toast;
 use crate::strings::{failures, review::surface as words};
@@ -101,6 +102,7 @@ impl CodeDoc {
             TextareaState::new(window, cx)
                 .placeholder(words::COMPOSER_PLACEHOLDER)
                 .submit_on_enter(false)
+                .auto_grow(1, GrowCap::for_window(window, COMPOSER_LINE).rows())
         });
         input.update(cx, |input, cx| input.focus(window, cx));
         self.composer = Some(Composer {

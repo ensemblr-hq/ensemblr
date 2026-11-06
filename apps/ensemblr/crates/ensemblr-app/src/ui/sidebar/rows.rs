@@ -4,6 +4,7 @@
 //! daemon, with no Project or when the filter matches nothing.
 
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, FontWeight, InteractiveElement as _,
@@ -290,6 +291,7 @@ fn project_header(
     let (fold, reorder) = (layout.clone(), layout);
     let creator = sidebar.app.clone();
     header(ElementId::from(group.clone()), cx)
+        .probe(group.clone())
         .group(group)
         .cursor_pointer()
         .when(targeted, |header| {
@@ -430,6 +432,7 @@ fn workspace_row(
         .id(ElementId::from(SharedString::from(format!(
             "workspace-{id}"
         ))))
+        .probe(format!("workspace-{id}"))
         .group(group.clone())
         .w_full()
         .h(px(ROW_HEIGHT))

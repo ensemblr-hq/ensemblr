@@ -325,3 +325,17 @@ fn escape_closes_autocomplete_first(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     assert_eq!(field(&chat, cx), "see @lib");
 }
+
+#[test]
+fn the_popup_never_reaches_past_the_top_of_the_chat_column() {
+    use super::parts::popup_max;
+    // Room enough: its full height.
+    assert!((popup_max(900.) - 280.).abs() < f32::EPSILON);
+    // A grown composer at the smallest window: it shrinks to fit, keeping
+    // its margin.
+    assert!((popup_max(200.) - 188.).abs() < f32::EPSILON);
+    // Never under one row, whatever is left.
+    assert!((popup_max(10.) - 34.).abs() < f32::EPSILON);
+    // Not measured yet: as before.
+    assert!((popup_max(0.) - 280.).abs() < f32::EPSILON);
+}
