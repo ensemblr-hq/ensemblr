@@ -211,3 +211,37 @@ fn older_pages_arrive_without_moving_the_rows_in_view(cx: &mut TestAppContext) {
         })
     );
 }
+
+#[gpui::test]
+fn the_wheel_comes_back_to_the_same_end_as_jump_to_latest(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(1..=50), Vec::new(), false), cx);
+    let mut cx = open(&shown, cx);
+    let following = |cx: &VisualTestContext| shown.read_with(cx, |timeline, _| timeline.following());
+
+    // Back down in small trackpad steps, well past the end, and in one
+    // long flick.
+    for steps in [vec![-37.; 40], vec![-5000.]] {
+        wheel(600., &mut cx);
+        assert!(!following(&cx), "the wheel left the end");
+        for dy in steps {
+            wheel(dy, &mut cx);
+        }
+        assert!(pinned(&shown, &cx), "the wheel came to the end");
+        assert!(following(&cx), "and Jump to latest went");
+    }
+
+    // Pinned there, what streams in next keeps it there.
+    shown.update(&mut cx, |timeline, cx| {
+        timeline.receive(
+            TimelineFeed::Changes(vec![SessionChange::Entry {
+                entry: text(51, "a"),
+                completes: None,
+            }]),
+            cx,
+        );
+    });
+    draw(&mut cx);
+    assert!(pinned(&shown, &cx));
+    assert!(following(&cx));
+}

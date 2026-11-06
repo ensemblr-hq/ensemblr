@@ -683,6 +683,15 @@ history onto it met these:
 - `MessageScroller` pads each row 32 px unless its row style says
   otherwise, which put 32 px between lines meant to stack flush. Set
   `with_row_style(StyleRefinement::default().pb(px(0.)))`.
+- The wheel stops short of a `list`'s vertical padding under
+  `MessageScroller`. Its `ScrollableMask` takes the wheel first and clamps
+  to `max_offset_for_scrollbar`, which leaves the padding out, while the
+  list's own end and Jump to latest count it. A flick that the mask stops
+  ends 16 px (the scroller's `py_2`) above the end, short of where the
+  list resumes following, so Jump to latest stays up. Give the list no
+  vertical padding (`with_list_style(StyleRefinement::default().py(px(0.)))`)
+  and put the room in the first and last rows (`task_view/transcript.rs`).
+  A plain `list` without the mask, as in Ensemblr, doesn't have this.
 - `ElementId` converts from `(&str, usize)` and has no conversion from
   `(&str, SharedString)`, so a line keyed by text builds each id as one
   string, `kind-key` (`frame::element_id`).
