@@ -56,6 +56,15 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-composer-attach", chat, |d| {
             d.click("composer-attach-more-button");
         }),
+        surface(
+            "surface-plan-hand-off",
+            super::on("plan-review-pending"),
+            |d| {
+                // Same model, then each provider's models.
+                d.click("plan-hand-off");
+            },
+        ),
+        still("composer-problem", problem),
         still("composer-grow-one", one_line),
         still("composer-grow-capped", capped),
         Surface {
@@ -125,6 +134,18 @@ fn one_line(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 fn capped(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     filled(chrome, window, cx, |composer, window, cx| {
         composer.update(cx, |composer, cx| composer.fill(&lines(80), window, cx));
+    })
+}
+
+/// A draft the composer couldn't send yet, its strip saying why.
+fn problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    filled(chrome, window, cx, |composer, window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.fill("Ship it once the checks pass", window, cx);
+            composer.state().update(cx, |state, cx| {
+                state.show_problem(crate::strings::chat::composer::STILL_STORING, cx);
+            });
+        });
     })
 }
 

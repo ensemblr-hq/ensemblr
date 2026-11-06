@@ -365,6 +365,11 @@ impl ComposerState {
 
 #[cfg(any(test, feature = "ui-snapshots"))]
 impl ComposerState {
+    /// Says `problem` in the strip above the field, for the snapshots.
+    pub(crate) fn show_problem(&mut self, problem: &'static str, cx: &mut Context<'_, Self>) {
+        self.say(problem, cx);
+    }
+
     /// Opens `popup` as it is, for the snapshots, which have no daemon to
     /// search.
     pub(crate) fn show_popup(&mut self, popup: Popup, cx: &mut Context<'_, Self>) {

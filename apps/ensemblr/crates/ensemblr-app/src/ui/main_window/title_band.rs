@@ -171,7 +171,7 @@ impl MainWindow {
                 }
             }))
             .when_some(open, |popover, menu| {
-                popover.content(move |_, _, _| menu.clone())
+                popover.content(move |_, _, _| div().probe("main-menu").child(menu.clone()))
             })
     }
 }

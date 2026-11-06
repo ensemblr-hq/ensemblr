@@ -470,6 +470,7 @@ impl Render for TabStrip {
                         this.tabs.update(cx, TabsModel::new_tab);
                     })),
             )
+            .child(tab::end_drop(&self.tabs, cx))
             .when_some(self.menu.as_ref(), |strip, menu| strip.child(menu.render()))
     }
 }
