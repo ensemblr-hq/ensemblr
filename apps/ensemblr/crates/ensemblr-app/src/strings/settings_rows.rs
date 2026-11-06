@@ -824,8 +824,8 @@ pub(crate) mod harnesses {
 
     /// The program row.
     pub(crate) const PROGRAM: &str = "Executable";
-    /// Under it, with no override.
-    pub(crate) const FROM_PATH: &str = "Found on your PATH.";
+    /// Under it, with no override: true whether or not it was found.
+    pub(crate) const FROM_PATH: &str = "Looked for on your PATH.";
     /// Its button.
     pub(crate) const CHOOSE: &str = "Choose…";
     /// The file picker's button.

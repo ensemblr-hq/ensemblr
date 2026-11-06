@@ -5,6 +5,7 @@
 //! looks like one) never goes into `config.json`: until phase 14's keyring
 //! arrives it can't be added here, and the row says why.
 
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
@@ -262,6 +263,7 @@ impl EnvironmentPane {
                     )
                     .child(
                         Button::new(ElementId::from(("env-remove", index)))
+                            .probe(format!("env-remove-{index}"))
                             .ghost()
                             .dense()
                             .icon(IconName::Close)

@@ -1,10 +1,11 @@
 //! Settings' surfaces: the nav's Repository picker and two panes'
 //! pickers, the Models pane's default model and General's send shortcut,
-//! each opened from its button; and the Sync status popover from the
-//! sidebar's footer.
+//! each opened from its button; the confirmations the two Remove buttons
+//! ask; Scripts' Writes to picker; and the Sync status
+//! popover from the sidebar's footer.
 
 use super::super::surface::Surface;
-use super::{on, surface};
+use super::{dialog, on, surface};
 
 /// Every Settings and Sync surface.
 pub(super) fn scenes() -> Vec<Surface> {
@@ -30,6 +31,23 @@ pub(super) fn scenes() -> Vec<Surface> {
                 d.click("app.general.sendShortcut");
             },
         ),
+        surface(
+            "surface-settings-env-remove-confirm",
+            on("settings-environment"),
+            |d| dialog(d, |d| d.click("env-remove-0")),
+        ),
+        surface(
+            "surface-settings-script-remove-confirm",
+            on("repo-scripts"),
+            |d| {
+                // The run scripts sit below the fold at the smaller sizes.
+                d.scroll_down("scripts-writes-to", 600.);
+                dialog(d, |d| d.click("scripts-remove-0"));
+            },
+        ),
+        surface("surface-settings-writes-to", on("repo-scripts"), |d| {
+            d.click("scripts-writes-to")
+        }),
         surface("surface-sync-status", on("sync-board"), |d| {
             d.click("sync-status");
         }),

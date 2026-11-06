@@ -5,11 +5,12 @@ use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, div,
+    Styled as _,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -146,6 +147,7 @@ pub(super) fn run_script(
     );
     let remover = cx.entity();
     let remove = Button::new(ElementId::Name(format!("scripts-remove-{index}").into()))
+        .probe(format!("scripts-remove-{index}"))
         .ghost()
         .dense()
         .icon(IconName::Close)
@@ -175,10 +177,7 @@ pub(super) fn run_script(
                 );
             }
         });
-    // The control takes the row's width, so each script's × sits at the
-    // row's end, in line with the pickers above, not after the icon's slot.
     let control = h_flex()
-        .flex_grow(1.)
         .gap_2()
         .flex_wrap()
         .child(field(
@@ -186,7 +185,6 @@ pub(super) fn run_script(
             COMMAND_WIDTH,
         ))
         .child(h_flex().w(gpui::px(ICON_WIDTH)).flex_none().child(icons))
-        .child(div().flex_1())
         .child(remove)
         .into_any_element();
     let line = words::run_script_line(
