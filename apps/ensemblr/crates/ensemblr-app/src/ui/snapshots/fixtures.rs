@@ -14,6 +14,7 @@ use ensemblr_client::{
     WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::activity::{Activity, Mark, NeedsYou};
+use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{BoardColumn, HarnessId, Lifecycle, SessionId, WorkspaceId};
 
@@ -154,9 +155,27 @@ fn mark(n: u128) -> Mark {
         41 => Mark::Failed {
             failure: TurnFailure::RateLimit { resets_at: None },
         },
+        14 => Mark::Failed {
+            failure: TurnFailure::Interrupted,
+        },
         _ if n % 4 == 1 => Mark::Working,
         _ if n % 7 == 2 => Mark::Finished,
         _ => Mark::Idle,
+    }
+}
+
+/// Workspace `n`'s pull request: every state on the first Projects'
+/// rows at rest, so the sidebar shows each git mark (ADR 0138).
+const fn pr(n: u128) -> Option<PrPill> {
+    match n {
+        2 | 18 => Some(PrPill::Ready),
+        6 | 22 => Some(PrPill::Draft),
+        7 | 23 => Some(PrPill::Open),
+        10 | 26 => Some(PrPill::Failing),
+        11 | 27 | 53 => Some(PrPill::Merged),
+        12 | 28 => Some(PrPill::Closed),
+        15 | 30 => Some(PrPill::Checking),
+        _ => None,
     }
 }
 
@@ -188,6 +207,8 @@ fn workspaces() -> Vec<WorkspaceSummary> {
             };
             summary.column = column(n);
             summary.pinned = matches!(n, 2 | 12);
+            summary.pr = pr(n);
+            summary.pr_number = pr(n).map(|_| 60 + u64::try_from(n).unwrap_or(0));
             summary.changes = (n % 6 != 0).then(|| ChangeTotals {
                 files: u32::try_from(n % 9 + 1).unwrap(),
                 added: u64::try_from(n * 37 % 500).unwrap(),
@@ -201,6 +222,8 @@ fn workspaces() -> Vec<WorkspaceSummary> {
             let at = usize::try_from(n - 51).unwrap();
             let mut summary = workspace(n, n % 10 + 1, ARCHIVED[at]);
             summary.lifecycle = Lifecycle::Archived;
+            summary.pr = pr(n);
+            summary.pr_number = pr(n).map(|_| 40 + u64::try_from(n).unwrap_or(0));
             summary.column = BoardColumn::Done;
             summary.changes = (n != 53).then(|| ChangeTotals {
                 files: u32::try_from(n % 7 + 1).unwrap(),
