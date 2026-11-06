@@ -55,6 +55,22 @@ pub fn files_changed(n: usize) -> String {
     }
 }
 
+/// The control under a folded file grid: "Show all 106 files".
+#[must_use]
+pub fn show_all_files(n: usize) -> String {
+    if n == 2 {
+        "Show both files".to_owned()
+    } else {
+        format!("Show all {n} files")
+    }
+}
+
+/// The control under a file grid shown whole, which folds it again.
+pub const SHOW_FEWER: &str = "Show fewer";
+
+/// The tooltip of a file grid's controls once it shows whole.
+pub const FOLD_FILES: &str = "Fold to the first row";
+
 /// A settled turn's work line: "Worked for 9s · 4 tool calls", or only the
 /// calls when the turn took under a second or its times aren't known.
 #[must_use]

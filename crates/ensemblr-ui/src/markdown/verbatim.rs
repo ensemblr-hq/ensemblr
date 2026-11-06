@@ -41,15 +41,26 @@ const CORNER: f32 = 8.;
 /// How far the code is from the block's left, gpui-base's `p_3`.
 const CODE_INSET: f32 = 12.;
 
-/// `text` as a Markdown code block, so a Markdown view shows it exactly as
-/// the user typed it: line breaks, spaces and `*`, `_` or `#` stay what they
-/// are, and selecting it copies the same text back. The fence is longer than
-/// any run of backticks in `text`, so nothing in it closes the block.
+/// `text` as Markdown that shows it exactly as the user typed it: line
+/// breaks, spaces and `*`, `_` or `#` stay what they are, and selecting it
+/// copies the same text back.
+///
+/// Text without a link becomes a code block, whose fence is longer than any
+/// run of backticks in `text`, so nothing in it closes the block. Text with
+/// one ([`super::links`]) becomes one paragraph instead, a code block having
+/// no links: every punctuation mark escaped, each line break a hard break,
+/// the spaces that start a line written as character references so they
+/// keep their place, and each link a Markdown link to where it goes.
 ///
 /// Draw it with a `TextViewStyle` of its own, never through
-/// [`super::Answer`] or [`super::History`], which would give it a header.
+/// [`super::Answer`] or [`super::History`], which would give a code block a
+/// header.
 #[must_use]
 pub fn verbatim(text: &str) -> String {
+    let found = super::links::find(text);
+    if !found.is_empty() {
+        return linked(text, &found);
+    }
     let longest = text
         .split(|c| c != '`')
         .map(str::len)
@@ -57,6 +68,63 @@ pub fn verbatim(text: &str) -> String {
         .unwrap_or_default();
     let fence = "`".repeat(FENCE.max(longest + 1));
     format!("{fence}\n{text}\n{fence}")
+}
+
+/// `text` as one Markdown paragraph that reads as typed, its `found`
+/// links live.
+fn linked(text: &str, found: &[super::links::Found]) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    let mut at = 0;
+    for link in found {
+        let before = text.get(at..link.range.start).unwrap_or_default();
+        out.push_str(&escaped(before, starts_line(text, at)));
+        out.push('[');
+        let shown = text.get(link.range.clone()).unwrap_or_default();
+        out.push_str(&escaped(shown, false));
+        out.push_str("](<");
+        out.push_str(&link.href.replace('\\', "\\\\"));
+        out.push_str(">)");
+        at = link.range.end;
+    }
+    let rest = text.get(at..).unwrap_or_default();
+    out.push_str(&escaped(rest, starts_line(text, at)));
+    // A break at the paragraph's end would show as a backslash.
+    while out.ends_with("\\\n") {
+        out.truncate(out.len() - 2);
+    }
+    out
+}
+
+/// `text` with every punctuation mark escaped, each line break a hard
+/// break, and the spaces and tabs that start a line as character
+/// references, which Markdown keeps where it would drop whitespace;
+/// `line_start` when `text` starts a line.
+fn escaped(text: &str, mut line_start: bool) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    for c in text.chars() {
+        match c {
+            '\r' => {}
+            '\n' => {
+                out.push_str("\\\n");
+                line_start = true;
+                continue;
+            }
+            ' ' if line_start => out.push_str("&#32;"),
+            '\t' if line_start => out.push_str("&#9;"),
+            c if c.is_ascii_punctuation() => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+        line_start = line_start && (c == ' ' || c == '\t');
+    }
+    out
+}
+
+/// Whether byte `at` of `text` starts a line.
+fn starts_line(text: &str, at: usize) -> bool {
+    at == 0 || text.get(..at).is_some_and(|before| before.ends_with('\n'))
 }
 
 /// How a code block in Claude's text is drawn: with room at its top for

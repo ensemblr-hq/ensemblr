@@ -54,6 +54,7 @@ mod rich;
 mod settings;
 mod setup;
 mod share;
+mod sidebar;
 mod storage;
 mod subagents;
 mod surfaces;
@@ -86,7 +87,7 @@ fn directory() -> PathBuf {
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
 /// through `shoot`, which renders each twice itself.
-const SCENES: [(&str, fn()); 28] = [
+const SCENES: [(&str, fn()); 29] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
     ("approval", approval::render_approval),
@@ -110,6 +111,7 @@ const SCENES: [(&str, fn()); 28] = [
     ("settings", settings::render_settings),
     ("setup", setup::render_the_setup_screen),
     ("share", share::render_the_share_picker),
+    ("sidebar", sidebar::render_the_sidebar),
     ("subagents", subagents::render_the_subagents),
     ("surface-dialogs", surfaces_dialogs::render_the_dialogs),
     ("surface-menus", surfaces_menus::render_the_menus),

@@ -10,7 +10,8 @@ use ensemblr_ui::timeline::{
     CallState, Changes, Checkpoint, Choice, ChoiceStyle, DiffLine, DiffSide, Entry, Failure,
     FileDiff, FileLines, FileTile, Id, Line, Notice, Picture, Printed, Prompt, PromptState,
     Questions, Recovery, RichResult, Stored, SubAgent, SubAgentResult, TaskItem, TaskList,
-    TaskState, TestRun, Thinking, TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine, Working,
+    TaskState, TestRun, Thinking, TileChange, TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine,
+    Working,
 };
 use gpui::RenderImage;
 use gpui::assets::IconName as Lucide;
@@ -483,7 +484,7 @@ pub(super) fn questions() -> Vec<Line> {
 }
 
 /// A bar chart in `colour` as a thumbnail, in the BGRA GPUI draws.
-fn chart([red, green, blue]: [u8; 3], bars: &[u32]) -> Picture {
+pub(super) fn chart([red, green, blue]: [u8; 3], bars: &[u32]) -> Picture {
     let (width, height) = (480_u32, 300_u32);
     let slot = width / u32::try_from(bars.len()).unwrap_or(1);
     let image = RgbaImage::from_fn(width, height, |x, y| {
@@ -513,6 +514,8 @@ pub(super) fn tiles() -> Line {
         faded: false,
         tooltip: format!("/home/ada/Taxes/{name}").into(),
         marker: None,
+        change: TileChange::Created,
+        missing: false,
     };
     let lines = [
         "vendor,invoices,total",
@@ -530,6 +533,7 @@ pub(super) fn tiles() -> Line {
     );
     gone.openable = false;
     gone.faded = true;
+    gone.missing = true;
     line(
         "outputs",
         Entry::Changes(Changes::Files {
@@ -557,6 +561,9 @@ pub(super) fn tiles() -> Line {
                 ),
                 gone,
             ],
+            // The gallery's tiles, whole: the folded grid has scenes of
+            // its own (`files`).
+            all: true,
         }),
     )
 }

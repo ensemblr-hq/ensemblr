@@ -32,6 +32,7 @@ pub mod parts;
 pub mod pill;
 pub mod probe;
 pub mod question;
+pub mod scrollbars;
 pub mod settings_parts;
 #[cfg(feature = "test-support")]
 pub mod snapshots;

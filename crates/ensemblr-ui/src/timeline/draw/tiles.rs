@@ -38,10 +38,10 @@ pub const LONE_TILE: (f32, f32) = (352., 160.);
 const CAPTION_HEIGHT: f32 = 30.;
 
 /// A file card's width, two to a row.
-const CARD_WIDTH: f32 = 352.;
+pub(super) const CARD_WIDTH: f32 = 352.;
 
 /// An opened Markdown file's card: the whole row, to read as a document.
-const DOCUMENT_WIDTH: f32 = CARD_WIDTH * 2. + GAP;
+pub(super) const DOCUMENT_WIDTH: f32 = CARD_WIDTH * 2. + GAP;
 
 /// The height of one of a text file's first lines.
 const SNIPPET_LINE: f32 = 16.;
@@ -269,6 +269,36 @@ pub(super) fn file_card(
         )
         .children(body);
     wrap(column, id, file, element.into_any_element(), cx)
+}
+
+/// The top of `file`'s tile, `width` wide, as the sliver of the next row a
+/// folded grid shows under its first: no press, no keyboard, no caption.
+pub(super) fn ghost(file: &FileTile, width: f32, cx: &App) -> AnyElement {
+    let height = match &file.kind {
+        TileKind::Picture(_) => TILE.1,
+        TileKind::File { .. } => CAPTION_HEIGHT,
+    };
+    div()
+        .flex_none()
+        .w(px(width))
+        .max_w_full()
+        .h(px(height))
+        .overflow_hidden()
+        .rounded_t_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().muted.opacity(0.4))
+        .when(file.faded, |tile| tile.opacity(FADED))
+        .when_some(picture_of(file), |tile, image| {
+            tile.child(picture(
+                Some(image),
+                gpui::assets::IconName::FileImage,
+                Corners::Top,
+                width / height,
+                cx,
+            ))
+        })
+        .into_any_element()
 }
 
 /// `element`, a tile: a click opens its file when it can be opened, and the

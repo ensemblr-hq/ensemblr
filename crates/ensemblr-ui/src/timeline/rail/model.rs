@@ -8,8 +8,9 @@ use gpui::SharedString;
 use crate::timeline::draw::READING_WIDTH;
 use crate::timeline::words::plain_text;
 
-/// The height of one tick's row, its hit target, in px.
-pub const PITCH: f32 = 20.;
+/// The height of one tick's row, in px: ticks sit this far apart, and the
+/// rows touch, so each tick's hit target fills the room around it.
+pub const PITCH: f32 = crate::space::STACK;
 
 /// The rail's width, its ticks' hit target, in px. It stays inside the
 /// history's gutter, outside the reading column that tables keep to
@@ -28,8 +29,9 @@ pub const CLEARANCE: f32 = 2. * RAIL_WIDTH;
 pub(super) const RAIL_PAD: f32 = 12.;
 
 /// How many ticks at a cut end of a long rail fade out, to say there is
-/// more past them.
-pub(super) const FADE: usize = 3;
+/// more past them: about 60 px of rail, as long as the fade was when the
+/// ticks sat 20 px apart.
+pub(super) const FADE: usize = 5;
 
 /// How far under the viewport's top a row may start and still be the one
 /// the reader is at, in px: the room a prompt keeps above its bubble.
@@ -170,4 +172,17 @@ pub fn strength(index: usize, span: &Range<usize>, count: usize) -> f32 {
         }
     };
     near(from_start, span.start > 0).min(near(from_end, span.end < count))
+}
+
+/// How a tick near the current one is magnified, by its distance from it:
+/// its length in px and how far its colour goes from the resting ink toward
+/// the strong ink. The ticks right beside it most, two away a touch less,
+/// the rest not at all. The current tick itself draws in full, not here.
+#[must_use]
+pub const fn falloff(distance: usize) -> Option<(f32, f32)> {
+    match distance {
+        1 => Some((12., 0.3)),
+        2 => Some((10.5, 0.15)),
+        _ => None,
+    }
 }

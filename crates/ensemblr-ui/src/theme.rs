@@ -174,6 +174,7 @@ pub fn init_with(look: Look, cx: &mut App) {
         Err(error) => tracing::error!(%error, ?look, "couldn't read the themes"),
     }
     crate::highlight::HighlightCache::install(cx);
+    crate::scrollbars::init(cx);
 }
 
 /// Makes `set`'s themes the ones light and dark switch between, in the

@@ -1,6 +1,7 @@
 //! How an agent's Markdown is drawn wherever it shows: the Task's history,
 //! the answer still streaming in, the Quick panel and a Question's preview,
-//! and the user's own messages fenced as typed ([`verbatim`]). A code
+//! and the user's own messages as typed ([`verbatim`]), their links live
+//! ([`links`]). A code
 //! block in Claude's text gets a header, its language and "Copy code"
 //! (`verbatim::header`).
 //!
@@ -15,6 +16,7 @@
 //! in its own box, with a scrollbar. A table never grows past the column it
 //! sits in (ADR 0135). `docs/gpui.md` has the details.
 
+pub mod links;
 mod rich;
 mod table;
 mod verbatim;

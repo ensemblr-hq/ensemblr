@@ -12,7 +12,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::model::{
-    PITCH, RAIL_PAD, RAIL_WIDTH, RailPrompt, current, shows, slots, span, strength,
+    PITCH, RAIL_PAD, RAIL_WIDTH, RailPrompt, current, falloff, shows, slots, span, strength,
 };
 use super::{Drawn, Rail};
 use crate::theme::{self, Contrast};
@@ -110,10 +110,13 @@ fn tick(
     cx: &mut Context<'_, Rail>,
 ) -> AnyElement {
     let hovered = rail.hovered == Some(index);
+    let near = at.and_then(|at| falloff(at.abs_diff(index)));
     let (length, color) = if at == Some(index) {
         (CURRENT_TICK, cx.theme().foreground)
     } else if hovered {
         (HOVERED_TICK, cx.theme().foreground.opacity(0.7))
+    } else if let Some((length, lift)) = near {
+        (length, mix(resting(cx), cx.theme().foreground, lift))
     } else {
         (TICK, resting(cx))
     };
@@ -158,6 +161,18 @@ fn resting(cx: &Context<'_, Rail>) -> Hsla {
         muted
     } else {
         muted.opacity(0.5)
+    }
+}
+
+/// `from` taken `by` (0 to 1) of the way to `to`: its lightness, saturation
+/// and opacity. The rail's inks are neutral, so the hue stays `from`'s.
+fn mix(from: Hsla, to: Hsla, by: f32) -> Hsla {
+    let step = |a: f32, b: f32| a + (b - a) * by;
+    Hsla {
+        h: from.h,
+        s: step(from.s, to.s),
+        l: step(from.l, to.l),
+        a: step(from.a, to.a),
     }
 }
 

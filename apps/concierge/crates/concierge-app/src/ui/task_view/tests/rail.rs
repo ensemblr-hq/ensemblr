@@ -10,7 +10,7 @@ use crate::ui::task_view::TaskView;
 
 /// `turns` turns, each a prompt and an answer long enough to fill a
 /// window.
-fn turns(turns: u64) -> Vec<Entry> {
+pub(super) fn turns(turns: u64) -> Vec<Entry> {
     let says = |sequence, author, text: String| {
         entry(
             sequence,

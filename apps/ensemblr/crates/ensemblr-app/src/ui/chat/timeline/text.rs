@@ -77,7 +77,11 @@ fn draw(
     }
     let view = TextView::new(&state).selectable(true);
     let view = match part {
-        TextPart::Prompt => view.style(verbatim_style(cx)),
+        TextPart::Prompt => view
+            .style(verbatim_style(cx))
+            // A prompt with a link is a paragraph, not a code block: it takes
+            // the bubble's ink (`ensemblr_ui::markdown::verbatim`).
+            .text_color(cx.theme().secondary_foreground),
         TextPart::Answer | TextPart::Report | TextPart::Streaming => {
             view.plugin(timeline.read(cx).answers())
         }

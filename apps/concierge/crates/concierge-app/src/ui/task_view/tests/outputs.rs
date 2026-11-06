@@ -146,6 +146,12 @@ fn a_deleted_output_leaves_the_panel_and_its_chip_turns_off_until_it_is_back(
     let list = listed(&view, cx);
     assert_eq!(list.outputs, [kept.files.path().join("notes.md")]);
     assert_eq!(list.work_files, Vec::<PathBuf>::new());
+    // A missing file takes no place in the grid's first row: it waits
+    // behind Show all, after the file that is there.
+    assert_eq!(cx.debug_bounds("gone-output"), None);
+    let show_all = cx.debug_bounds("outputs-toggle-0").unwrap();
+    cx.simulate_click(show_all.center(), gpui::Modifiers::default());
+    draw(cx);
     assert!(cx.debug_bounds("gone-output").is_some());
     assert_eq!(cx.debug_bounds("work-files-toggle"), None);
 

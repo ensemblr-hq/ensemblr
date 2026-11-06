@@ -336,6 +336,11 @@ fn a_text_files_first_lines_stay_folded_until_the_user_opens_them(cx: &mut TestA
     attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
     draw(cx);
     assert_eq!(cx.debug_bounds("first-lines"), None);
+    // The turn's grid may fold to its picture in this window: show it all.
+    if !matches!(shown(&view, cx)[3], Row::Outputs { all: true, .. }) {
+        view.update(cx, |view, cx| view.toggle_all_files((0, 3), false, cx));
+        draw(cx);
+    }
 
     let notes = kept.files.path().join("notes.md");
     view.update(cx, |view, cx| view.toggle_lines(0, &notes, cx));
@@ -344,7 +349,7 @@ fn a_text_files_first_lines_stay_folded_until_the_user_opens_them(cx: &mut TestA
     assert!(
         matches!(
             &opened[3],
-            Row::Outputs { turn: 0, files }
+            Row::Outputs { turn: 0, files, .. }
                 if files.iter().any(|file| file.path == notes && file.open)
         ),
         "{opened:?}"
@@ -559,6 +564,7 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
 }
 
 mod copying;
+mod file_grid;
 mod harness;
 mod mentions;
 mod narrow;
@@ -566,6 +572,7 @@ mod outputs;
 mod permission;
 mod publishing;
 mod rail;
+mod scrolling;
 
 #[gpui::test]
 fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut TestAppContext) {
