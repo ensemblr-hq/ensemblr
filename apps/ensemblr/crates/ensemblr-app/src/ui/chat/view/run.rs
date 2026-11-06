@@ -45,12 +45,10 @@ impl ChatTabsView {
                 view.send(SendHow::Queue, window, cx);
             }),
             ChatTabCommand::Stop => self.on_state(cx, ComposerState::stop),
-            ChatTabCommand::CollapseToolCalls => {
-                self.on_timeline(cx, SessionTimeline::collapse_all);
-            }
-            ChatTabCommand::JumpToLatest => self.on_timeline(cx, SessionTimeline::jump_to_latest),
-            ChatTabCommand::PreviousPrompt => self.jump_prompt(Step::Previous, window, cx),
-            ChatTabCommand::NextPrompt => self.jump_prompt(Step::Next, window, cx),
+            ChatTabCommand::CollapseToolCalls
+            | ChatTabCommand::JumpToLatest
+            | ChatTabCommand::PreviousPrompt
+            | ChatTabCommand::NextPrompt => self.run_on_timeline(command, window, cx),
             ChatTabCommand::FocusComposer => self.focus_composer(window, cx),
             ChatTabCommand::TogglePreview => {
                 self.on_composer(window, cx, ComposerView::toggle_preview);
@@ -60,6 +58,24 @@ impl ChatTabsView {
             }
             ChatTabCommand::CycleThinking => self.on_state(cx, ComposerState::cycle_thinking),
             ChatTabCommand::AttachFile => self.attach_files(cx),
+        }
+    }
+
+    /// The commands on the open tab's timeline.
+    fn run_on_timeline(
+        &mut self,
+        command: ChatTabCommand,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match command {
+            ChatTabCommand::CollapseToolCalls => {
+                self.on_timeline(cx, SessionTimeline::collapse_all);
+            }
+            ChatTabCommand::JumpToLatest => self.on_timeline(cx, SessionTimeline::jump_to_latest),
+            ChatTabCommand::PreviousPrompt => self.jump_prompt(Step::Previous, window, cx),
+            ChatTabCommand::NextPrompt => self.jump_prompt(Step::Next, window, cx),
+            _ => {}
         }
     }
 

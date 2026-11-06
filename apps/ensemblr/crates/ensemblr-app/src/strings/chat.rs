@@ -26,6 +26,14 @@ pub(crate) fn label(id: ChatTabCommand) -> &'static str {
         ChatTabCommand::SendNow => "Send Now",
         ChatTabCommand::Queue => "Queue Follow-up",
         ChatTabCommand::Stop => "Stop",
+        _ => view_label(id),
+    }
+}
+
+/// The label of a command on what the open tab shows. [`label`] answers
+/// the rest; a test holds that every command has one.
+const fn view_label(id: ChatTabCommand) -> &'static str {
+    match id {
         ChatTabCommand::CollapseToolCalls => "Collapse or Expand Tool Calls",
         ChatTabCommand::FocusComposer => "Focus Composer",
         ChatTabCommand::TogglePreview => "Toggle Markdown Preview",
@@ -35,6 +43,7 @@ pub(crate) fn label(id: ChatTabCommand) -> &'static str {
         ChatTabCommand::AttachFile => "Attach File…",
         ChatTabCommand::ToggleModelPicker => "Choose Model",
         ChatTabCommand::CycleThinking => "Next Thinking Level",
+        _ => "",
     }
 }
 

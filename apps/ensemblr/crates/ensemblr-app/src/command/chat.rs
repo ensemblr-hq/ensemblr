@@ -288,6 +288,15 @@ pub(crate) fn action(id: ChatTabCommand) -> Box<dyn Action> {
         ChatTabCommand::SendNow => Box::new(SendNow),
         ChatTabCommand::Queue => Box::new(QueueMessage),
         ChatTabCommand::Stop => Box::new(StopTurn),
+        _ => view_action(id),
+    }
+}
+
+/// The action of a command on what the open tab shows: its timeline and
+/// its composer. [`action`] answers the rest; a test holds that every
+/// command has a real one.
+fn view_action(id: ChatTabCommand) -> Box<dyn Action> {
+    match id {
         ChatTabCommand::CollapseToolCalls => Box::new(CollapseToolCalls),
         ChatTabCommand::FocusComposer => Box::new(FocusComposer),
         ChatTabCommand::TogglePreview => Box::new(TogglePreview),
@@ -297,6 +306,7 @@ pub(crate) fn action(id: ChatTabCommand) -> Box<dyn Action> {
         ChatTabCommand::AttachFile => Box::new(AttachFile),
         ChatTabCommand::ToggleModelPicker => Box::new(ToggleModelPicker),
         ChatTabCommand::CycleThinking => Box::new(CycleThinking),
+        _ => Box::new(gpui::NoAction),
     }
 }
 

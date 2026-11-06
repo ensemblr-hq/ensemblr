@@ -285,27 +285,6 @@ impl SessionTimeline {
         }
     }
 
-    /// The Markdown plugin its answers draw with: the rich pieces
-    /// Ensemblr's preset turns on, pictures through the daemon.
-    pub(crate) fn answers(&self) -> Answers {
-        Answers::answer(Preset::ensemblr().shown()).media(self.media.clone())
-    }
-
-    /// Where its pictures come from, when anywhere: an image read's too.
-    pub(crate) fn media(&self) -> Option<Arc<dyn Resolver>> {
-        self.media.clone()
-    }
-
-    /// The same timeline, its pictures through `media`: the snapshots'
-    /// stand-in for the daemon.
-    #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn with_media(self, media: Arc<dyn Resolver>) -> Self {
-        Self {
-            media: Some(media),
-            ..self
-        }
-    }
-
     /// Takes what the subscription or a page brought.
     pub(crate) fn receive(&mut self, feed: TimelineFeed, cx: &mut Context<'_, Self>) {
         match feed {
@@ -692,6 +671,30 @@ impl SessionTimeline {
     fn visible(&self) -> Range<usize> {
         let rows = self.window.rows().len();
         self.visible.clone().unwrap_or(rows..rows)
+    }
+}
+
+/// Its pictures (ADR 0132): where they come from.
+impl SessionTimeline {
+    /// The Markdown plugin its answers draw with: the rich pieces
+    /// Ensemblr's preset turns on, pictures through the daemon.
+    pub(crate) fn answers(&self) -> Answers {
+        Answers::answer(Preset::ensemblr().shown()).media(self.media.clone())
+    }
+
+    /// Where its pictures come from, when anywhere: an image read's too.
+    pub(crate) fn media(&self) -> Option<Arc<dyn Resolver>> {
+        self.media.clone()
+    }
+
+    /// The same timeline, its pictures through `media`: the snapshots'
+    /// stand-in for the daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn with_media(self, media: Arc<dyn Resolver>) -> Self {
+        Self {
+            media: Some(media),
+            ..self
+        }
     }
 }
 
