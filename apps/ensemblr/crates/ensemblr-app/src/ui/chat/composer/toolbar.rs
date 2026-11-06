@@ -167,11 +167,8 @@ impl ComposerView {
                 }
             }))
             .when_some(open, |popover, menu| {
-                popover.content(move |_, _, _| {
-                    gpui::div()
-                        .probe("composer-picker-menu")
-                        .child(menu.clone())
-                })
+                popover
+                    .content(move |_, _, _| div().probe("composer-picker-menu").child(menu.clone()))
             })
     }
 

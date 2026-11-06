@@ -166,30 +166,11 @@ impl<'a> Driver<'a> {
         self.press_at(&format!("a click on {name:?}"), at, MouseButton::Left);
     }
 
-    /// Clicks `offset` from the top left of the control probed as `name`.
-    pub(super) fn click_in(&mut self, name: &str, offset: (f32, f32)) {
-        let origin = self.find(name).origin;
-        let at = Point::new(origin.x + px(offset.0), origin.y + px(offset.1));
-        self.press_at(&format!("a click in {name:?}"), at, MouseButton::Left);
-    }
-
     /// Right-clicks the control probed as `name`.
     pub(super) fn right_click(&mut self, name: &str) {
         let at = self.centre(name);
         self.press_at(
             &format!("a right click on {name:?}"),
-            at,
-            MouseButton::Right,
-        );
-    }
-
-    /// Right-clicks `offset` from the top left of the control probed as
-    /// `name`.
-    pub(super) fn right_click_in(&mut self, name: &str, offset: (f32, f32)) {
-        let origin = self.find(name).origin;
-        let at = Point::new(origin.x + px(offset.0), origin.y + px(offset.1));
-        self.press_at(
-            &format!("a right click in {name:?}"),
             at,
             MouseButton::Right,
         );
