@@ -20,13 +20,13 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use ensemblr_core::terminal::{CellPx, GridSize, TerminalKind, TerminalState, TuiHarness};
+use ensemblr_core::terminal::{CellPx, GridSize, Input, TerminalKind, TerminalState, TuiHarness};
 use ensemblr_daemon::Daemon;
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::{
     ClientFrame, Failure, Outcome, Request, RequestId, Response, ServerFrame, SetupState,
-    StartTerminal, TerminalFailure, TerminalRequest, TerminalResponse, Update,
+    StartTerminal, TerminalFailure, TerminalOp, TerminalRequest, TerminalResponse, Update,
 };
 use support::{Fixture, archive, archive_folder, setup_done};
 use terminal_support::{
@@ -476,6 +476,50 @@ command = 'i=0; while :; do i=$((i+1)); printf "\033[5;1Hn%s" "$i"; sleep 0.1; d
             .unwrap()
             .contains('n')
     );
+    daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_shell_that_exits_is_reported_ended_to_the_workspaces_follower() {
+    let (fixture, _) = fixture("");
+    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let client = ensemblr_client::Client::connect(daemon.socket(), "terminal tests")
+        .await
+        .unwrap();
+    let project = client.add_project(fixture.root.clone()).await.unwrap();
+    let created = client
+        .create_workspace(support::new_workspace(
+            project.id,
+            ensemblr_protocol::SourceRequest::DefaultBranch,
+        ))
+        .await
+        .unwrap();
+    let mut detail = client
+        .subscribe_workspace(created.summary.id)
+        .await
+        .unwrap();
+    let shell = client
+        .start_terminal(created.summary.id, StartTerminal::Shell)
+        .await
+        .unwrap();
+
+    let exit = TerminalOp::Input {
+        input: Input::Text("exit\r".to_owned()),
+    };
+    client.terminal_op(shell.id, exit).await.unwrap();
+
+    let ended = |dock: &ensemblr_protocol::Dock| {
+        dock.terminals
+            .iter()
+            .any(|info| info.id == shell.id && info.state != TerminalState::Running)
+    };
+    let mut current = detail.detail().clone();
+    while !ended(&current.dock) {
+        match timeout(PATIENCE, detail.next()).await.unwrap().unwrap() {
+            ensemblr_client::WorkspaceEvent::Changed(next) => current = *next,
+            other => panic!("expected a detail, got {other:?}"),
+        }
+    }
     daemon.shutdown().await;
 }
 

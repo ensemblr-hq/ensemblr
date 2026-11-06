@@ -40,6 +40,16 @@ pub(crate) enum After {
     Show,
 }
 
+/// The terminal that should be on screen.
+#[derive(Debug, Clone, Copy)]
+struct Wanted {
+    terminal: TerminalId,
+    /// Its kind takes typing: a Shell or a Terminal agent.
+    takes_input: bool,
+    /// Its program has ended.
+    ended: bool,
+}
+
 /// The dock's state, one per Main window.
 pub(crate) struct DockState {
     app: Entity<AppState>,
@@ -161,21 +171,32 @@ impl DockState {
             self.start_shell(workspace, cx);
         }
         let current = self.shown.as_ref().map(|shown| shown.read(cx).terminal());
-        if current == wanted.map(|(terminal, _)| terminal) {
+        if current == wanted.map(|wanted| wanted.terminal) {
+            // The same terminal; its program may have ended since (W.7).
+            if let (Some(shown), Some(wanted)) = (&self.shown, wanted) {
+                shown.update(cx, |model, cx| {
+                    if model.set_ended(wanted.ended) {
+                        cx.notify();
+                    }
+                });
+            }
             return;
         }
         if let Some(old) = self.shown.take() {
             old.update(cx, |old, _| old.stop());
         }
-        self.shown =
-            wanted.and_then(|(terminal, takes_input)| self.model(terminal, takes_input, cx));
+        self.shown = wanted.and_then(|wanted| {
+            let model = self.model(wanted.terminal, wanted.takes_input, cx)?;
+            model.update(cx, |model, _| model.set_ended(wanted.ended));
+            Some(model)
+        });
         cx.notify();
     }
 
     /// The terminal that should be on screen, with whether it takes typing;
     /// and the Workspace whose default Terminal tab shows with no Shell
     /// behind it yet.
-    fn wanted(&self, cx: &App) -> (Option<(TerminalId, bool)>, Option<WorkspaceId>) {
+    fn wanted(&self, cx: &App) -> (Option<Wanted>, Option<WorkspaceId>) {
         let app = self.app.read(cx);
         let saved = self.layout.read(cx).saved();
         let visible = saved.open.dock
@@ -190,8 +211,11 @@ impl DockState {
         let shown = dock::shown(facts, saved.dock_tabs.get(&facts.workspace).copied());
         let start = (shown == Shown::NewShell && self.starting != Some(facts.workspace))
             .then_some(facts.workspace);
-        let terminal =
-            dock::terminal_of(facts, shown).map(|info| (info.id, info.kind.takes_input()));
+        let terminal = dock::terminal_of(facts, shown).map(|info| Wanted {
+            terminal: info.id,
+            takes_input: info.kind.takes_input(),
+            ended: !dock::runs(info),
+        });
         (terminal, start)
     }
 

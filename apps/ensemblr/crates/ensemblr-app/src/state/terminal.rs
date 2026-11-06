@@ -8,7 +8,7 @@
 //! were made. Frames that arrive while the app is busy are applied
 //! together, with one redraw (ADR 0108).
 
-use ensemblr_client::{Client, ClientError, TerminalEvent, TerminalOp};
+use ensemblr_client::{Client, ClientError, Failure, TerminalEvent, TerminalFailure, TerminalOp};
 use ensemblr_core::terminal::{CellPx, Frame, GridSize, Input, Palette, Secret, TerminalId};
 use gpui::{AnyWindowHandle, Context, Task};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -96,6 +96,9 @@ struct Link {
 pub(crate) struct TerminalModel {
     terminal: TerminalId,
     takes_input: bool,
+    /// Its program has ended, as the daemon's dock says: it takes no more
+    /// typing and draws no cursor.
+    ended: bool,
     screen: Option<Screen>,
     fit: Option<Fit>,
     link: Option<Link>,
@@ -151,6 +154,7 @@ impl TerminalModel {
         Self {
             terminal,
             takes_input,
+            ended: false,
             screen: None,
             fit: None,
             link: Some(Link {
@@ -178,6 +182,7 @@ impl TerminalModel {
         Self {
             terminal,
             takes_input,
+            ended: false,
             screen: None,
             fit: None,
             link: None,
@@ -197,9 +202,15 @@ impl TerminalModel {
         self.terminal
     }
 
-    /// The user types into it.
+    /// The user types into it: a Shell's or a Terminal agent's, until its
+    /// program ends.
     pub(crate) const fn takes_input(&self) -> bool {
-        self.takes_input
+        self.takes_input && !self.ended
+    }
+
+    /// Keeps whether its program has ended; whether that changed.
+    pub(crate) fn set_ended(&mut self, ended: bool) -> bool {
+        std::mem::replace(&mut self.ended, ended) != ended
     }
 
     /// Its screen, once the first frame came.
@@ -274,7 +285,7 @@ impl TerminalModel {
 
     /// Types, pastes, clicks: a Shell's or a Terminal agent's only.
     pub(crate) fn input(&self, input: Input) {
-        if self.takes_input {
+        if self.takes_input() {
             self.act(TerminalOp::Input { input });
         }
     }
@@ -285,7 +296,7 @@ impl TerminalModel {
             .screen
             .as_ref()
             .is_some_and(|screen| screen.modes().focus_in_out);
-        if let (true, true, Some(link)) = (self.takes_input, asked, &self.link) {
+        if let (true, true, Some(link)) = (self.takes_input(), asked, &self.link) {
             let input = Input::Focus(focused);
             let _closed = link.ops.send(Op::Quiet(TerminalOp::Input { input }));
         }
@@ -336,9 +347,16 @@ impl TerminalModel {
         cx.notify();
     }
 
-    /// Says in the window, in a toast, why the daemon refused.
+    /// Says in the window, in a toast, why the daemon refused; that its
+    /// program has ended isn't worth one: its pane says so (W.7).
     fn say(&self, error: &ClientError, cx: &mut Context<'_, Self>) {
         tracing::warn!(%error, terminal = %self.terminal, "the daemon refused a terminal op");
+        if matches!(
+            error,
+            ClientError::Daemon(Failure::Terminal(TerminalFailure::Exited))
+        ) {
+            return;
+        }
         let Some(link) = &self.link else {
             return;
         };
