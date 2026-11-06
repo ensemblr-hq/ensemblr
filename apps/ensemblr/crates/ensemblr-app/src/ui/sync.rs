@@ -19,6 +19,8 @@ mod collaborators;
 mod dialogs;
 mod lease;
 mod status;
+#[cfg(test)]
+mod tests;
 
 use ensemblr_client::WorkspaceSyncView;
 use ensemblr_core::WorkspaceId;

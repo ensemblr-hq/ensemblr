@@ -51,9 +51,13 @@ pub(crate) fn show_account(
     let sheet = cx.new(|cx| AccountSheet::new(app.clone(), window, cx));
     let shown = sheet.clone();
     let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let locked = shown.read(cx).must_stay_open();
         dialog
             .title(words::ACCOUNT_TITLE)
+            .keyboard(!locked)
+            .overlay_closable(!locked)
+            .close_button(!locked)
             .w(width)
             .p(px(20.))
             .child(shown.clone())

@@ -154,6 +154,12 @@ impl AccountSheet {
         self.settle(Ok(Step::Start), cx);
     }
 
+    /// The Recovery key is on screen, shown once: Esc and the backdrop
+    /// mustn't close the sheet before "I've kept it".
+    pub(crate) fn must_stay_open(&self) -> bool {
+        matches!(self.step, Step::Key { .. })
+    }
+
     /// The new Account's Recovery key is kept: it never shows again.
     pub(crate) fn kept_it(&mut self, cx: &mut Context<'_, Self>) {
         self.settle(Ok(Step::Start), cx);
