@@ -209,7 +209,16 @@ fn command_button(
 /// so its owner and its end both show.
 fn branch_crumb(name: &str, branch: &str) -> Option<String> {
     let last = branch.rsplit('/').next().unwrap_or(branch);
-    if ensemblr_core::naming::slug(name).is_some_and(|slug| slug == last) {
+    // The name's words, lowercase and hyphened, uncut: a branch made from
+    // a long name may hold more than its capped slug.
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let repeats = words.join("-") == last
+        || ensemblr_core::naming::slug(name).is_some_and(|slug| slug == last);
+    if repeats {
         return None;
     }
     let chars: Vec<char> = branch.chars().collect();
