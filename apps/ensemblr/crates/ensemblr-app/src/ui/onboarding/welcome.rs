@@ -1,6 +1,7 @@
 //! Welcome: the three ways to start, as cards to pick. The pick is kept
 //! and done on Ready, once an agent and GitHub are set (phase 15 Q2).
 
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement as _,
@@ -21,6 +22,8 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
     let picked = onboarding.wizard().start;
     v_flex()
         .gap_2()
+        // Tab reaches the cards, ↑ ↓ step them, ↵ or Space picks one.
+        .arrow_keys()
         .children(Start::ALL.map(|start| {
             let chosen = picked == Some(start);
             let entity = entity.clone();
@@ -70,6 +73,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                         )
                     }),
             )
+            .reachable()
         }))
         .into_any_element()
 }

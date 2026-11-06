@@ -3,6 +3,7 @@
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -128,16 +129,20 @@ impl IssuePicker {
         v_flex()
             .max_h(px(LIST_MAX_HEIGHT))
             .overflow_y_scrollbar()
+            // Tab reaches the issues, ↑ ↓ step them, ↵ or Space picks one.
+            .arrow_keys()
             .children(rows.into_iter().map(|issue| {
                 let key = issue.key.clone();
                 let this = this.clone();
-                issue_row(&issue, selected.as_ref() == Some(&key), cx).on_click(move |_, _, cx| {
-                    let key = key.clone();
-                    let _gone = this.update(cx, |this, cx| {
-                        this.selected = Some(key);
-                        cx.notify();
-                    });
-                })
+                issue_row(&issue, selected.as_ref() == Some(&key), cx)
+                    .on_click(move |_, _, cx| {
+                        let key = key.clone();
+                        let _gone = this.update(cx, |this, cx| {
+                            this.selected = Some(key);
+                            cx.notify();
+                        });
+                    })
+                    .reachable()
             }))
             .into_any_element()
     }

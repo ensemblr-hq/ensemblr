@@ -26,6 +26,8 @@ use gpui_component::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
 };
 
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+
 use super::{commands, menus, parts};
 use crate::command::review::ReviewCommand;
 use crate::model::review::changes::{self, ChangeRow, Grouping};
@@ -414,6 +416,8 @@ impl ChangesTab {
                     this.open_menu(menu.clone(), event, window, cx);
                 }),
             )
+            // Tab reaches it, ↑ ↓ step the list, ↵ opens its diff.
+            .reachable()
             .into_any_element()
     }
 
@@ -517,6 +521,7 @@ impl Render for ChangesTab {
             .track_scroll(&self.scroll)
             .flex_1()
             .p_1()
+            .arrow_keys()
             .into_any_element(),
         };
         let notes = list.as_ref().and_then(|list| self.notes(list, cx));

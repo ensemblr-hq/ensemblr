@@ -247,13 +247,16 @@ mod tests {
         fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
             use super::ArrowKeys as _;
             use gpui::StatefulInteractiveElement as _;
-            div().size_full().arrow_keys().children((0..2).map(|at| {
-                div()
-                    .id(("row", at))
-                    .size(px(40.))
-                    .on_click(|_, _, _| {})
-                    .reachable()
-            }))
+            div()
+                .size_full()
+                .arrow_keys()
+                .children((0_usize..2).map(|at| {
+                    div()
+                        .id(("row", at))
+                        .size(px(40.))
+                        .on_click(|_, _, _| {})
+                        .reachable()
+                }))
         }
     }
 

@@ -16,6 +16,8 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+
 use super::{commands, menus, parts};
 use crate::command::review::ReviewCommand;
 use crate::model::review::files::FileRow;
@@ -225,6 +227,7 @@ impl FilesTab {
                     this.open_menu(pressed.clone(), event, window, cx);
                 }),
             )
+            .reachable()
             .into_any_element()
     }
 }
@@ -250,7 +253,8 @@ impl Render for FilesTab {
                     )
                     .track_scroll(&self.scroll)
                     .flex_1()
-                    .p_1(),
+                    .p_1()
+                    .arrow_keys(),
                 )
             })
             .children(self.menu.as_ref().map(OpenMenu::render))

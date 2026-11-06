@@ -5,6 +5,7 @@ pub(crate) mod settings;
 
 use ensemblr_client::integrations::{IssuePatch, LinearFilter, LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{IssueState, TrackerIssue};
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::settings_parts::note;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -196,6 +197,7 @@ impl LinearView {
                 .collect::<Vec<_>>()
         })
         .size_full()
+        .arrow_keys()
         .into_any_element()
     }
 
@@ -577,6 +579,7 @@ fn issue_row(
                 app.open_linear_issue(account, identifier, cx);
             });
         })
+        .reachable()
         .into_any_element()
 }
 
