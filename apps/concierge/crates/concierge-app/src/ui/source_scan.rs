@@ -214,3 +214,27 @@ fn every_tooltip_is_a_tip() {
         found.join("\n")
     );
 }
+
+/// The icons only a state mark draws (ADR 0138): a view that wants one
+/// takes `ensemblr_ui::status_mark`, so no view draws a mark of its own.
+const STATE_GLYPHS: [&str; 9] = [
+    "IconName::LoaderCircle",
+    "IconName::Bell",
+    "icons/git-pull-request-draft",
+    "icons/git-pull-request-closed",
+    "icons/git-pull-request-ready",
+    "icons/git-merge",
+    "icons/circle-dashed",
+    "icons/circle-stop",
+    "icons/cloud-off",
+];
+
+#[test]
+fn no_view_draws_a_state_mark_of_its_own() {
+    let misses = misses(&views(), &STATE_GLYPHS, &["status_mark.rs", "assets.rs"]);
+    assert!(
+        misses.is_empty(),
+        "a state mark drawn outside the shared part:\n{}",
+        misses.join("\n")
+    );
+}
