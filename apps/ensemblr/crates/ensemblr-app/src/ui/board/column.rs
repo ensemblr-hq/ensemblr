@@ -284,6 +284,7 @@ fn empty(says: &'static str, cx: &Context<'_, BoardView>) -> impl IntoElement {
             .border_color(cx.theme().muted_foreground.opacity(0.4))
             .text_step(SMALL)
             .text_color(cx.theme().muted_foreground)
-            .child(says),
+            // A width of its own, so the words wrap inside the box.
+            .child(div().w_full().min_w_0().child(says)),
     )
 }

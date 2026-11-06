@@ -574,7 +574,8 @@ fn note_row(
         )
         .child(
             div()
-                .truncate()
+                // Two lines of the comment, enough to judge it from here.
+                .line_clamp(2)
                 .text_size(px(13.))
                 .when(note.resolved, |body| body.line_through().text_color(muted))
                 .child(first),
