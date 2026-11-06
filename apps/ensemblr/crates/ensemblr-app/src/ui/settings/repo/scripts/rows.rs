@@ -149,13 +149,29 @@ pub(super) fn run_script(
         .icon(IconName::Close)
         .tooltip(words::remove(&script.name))
         .disabled(off)
-        .on_click(move |_, _, cx| {
-            remover.update(cx, |this, cx| {
-                let next = this
-                    .scripts(cx)
-                    .and_then(|scripts| without(&scripts, index));
-                this.write(next, cx);
-            });
+        .on_click({
+            let name = script.name.clone();
+            move |_, window, cx| {
+                let remover = remover.clone();
+                ensemblr_ui::dialog::confirm(
+                    ensemblr_ui::dialog::Question {
+                        title: words::remove_question(&name).into(),
+                        description: words::REMOVE_SCRIPT_LINE.into(),
+                        ok: words::REMOVE.into(),
+                        variant: gpui_component::button::ButtonVariant::Danger,
+                    },
+                    move |cx| {
+                        remover.update(cx, |this, cx| {
+                            let next = this
+                                .scripts(cx)
+                                .and_then(|scripts| without(&scripts, index));
+                            this.write(next, cx);
+                        });
+                    },
+                    window,
+                    cx,
+                );
+            }
         });
     let control = h_flex()
         .gap_2()

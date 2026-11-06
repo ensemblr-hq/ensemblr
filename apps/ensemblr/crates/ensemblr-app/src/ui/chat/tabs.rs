@@ -235,11 +235,12 @@ impl TabStrip {
                 &input,
                 window,
                 |this, input, event: &InputEvent, _, cx| match event {
-                    InputEvent::PressEnter { .. } => {
+                    // Enter and clicking away both keep the name typed;
+                    // Esc alone (`tab::rename_field`) keeps the old one.
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
                         let name = input.read(cx).value().to_string();
                         this.finish_rename(Some(name), cx);
                     }
-                    InputEvent::Blur => this.finish_rename(None, cx),
                     InputEvent::Change | InputEvent::Focus => {}
                 },
             );

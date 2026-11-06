@@ -914,11 +914,20 @@ pub(crate) mod environment {
     pub(crate) const ADD: &str = "Add";
     /// A row's remove button.
     pub(crate) const REMOVE: &str = "Remove";
+    /// The question before removing a variable.
+    pub(crate) fn remove_question(name: &str) -> String {
+        format!("Remove {name}?")
+    }
+    /// What removing one does.
+    pub(crate) const REMOVE_LINE: &str = "Programs started after this no longer see it.";
     /// No variable yet.
     pub(crate) const NONE_YET: &str = "No variables yet.";
     /// A name that isn't one.
     pub(crate) const BAD_NAME: &str =
         "A name has only letters, digits and underscores, and doesn't start with a digit.";
+    /// A name already in the list.
+    pub(crate) const ALREADY_SET: &str =
+        "That variable is already set. Change its value in its own row.";
     /// A secret, until phase 14's keyring.
     pub(crate) const SECRET_WAITS: &str = "That looks like a secret. Secrets go in the keyring, \
                                            not config.json; they can be added once it's here.";

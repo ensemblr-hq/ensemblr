@@ -542,3 +542,11 @@ mod tests {
         );
     }
 }
+
+/// The question before removing a Collaborator.
+pub(crate) fn remove_collaborator(email: &str) -> String {
+    format!("Remove {email}?")
+}
+
+pub(crate) const REMOVE_COLLABORATOR_LINE: &str =
+    "They lose access to the Workspaces you share. Invite them again to give it back.";

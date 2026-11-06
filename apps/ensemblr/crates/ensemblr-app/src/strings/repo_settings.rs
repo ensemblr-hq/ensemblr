@@ -341,6 +341,15 @@ pub(crate) fn remove(name: &str) -> String {
     format!("Remove {name}")
 }
 
+/// The question before removing a run script.
+pub(crate) fn remove_question(name: &str) -> String {
+    format!("Remove {name}?")
+}
+
+pub(crate) const REMOVE: &str = "Remove";
+pub(crate) const REMOVE_SCRIPT_LINE: &str =
+    "It goes from this Project's settings.toml. Add it again to bring it back.";
+
 /// The new script's fields.
 pub(crate) const NEW_NAME: &str = "Name";
 /// Its command.

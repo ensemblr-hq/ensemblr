@@ -91,7 +91,23 @@ impl CollaboratorsSheet {
                 .small()
                 .label(words::REMOVE)
                 .disabled(self.busy)
-                .on_click(cx.listener(move |this, _, _, cx| this.remove(account, cx)))
+                .on_click({
+                    let (sheet, email) = (cx.entity(), collaborator.email.as_str().to_owned());
+                    move |_, window, cx| {
+                        let sheet = sheet.clone();
+                        ensemblr_ui::dialog::confirm(
+                            ensemblr_ui::dialog::Question {
+                                title: words::remove_collaborator(&email).into(),
+                                description: words::REMOVE_COLLABORATOR_LINE.into(),
+                                ok: words::REMOVE.into(),
+                                variant: gpui_component::button::ButtonVariant::Danger,
+                            },
+                            move |cx| sheet.update(cx, |this, cx| this.remove(account, cx)),
+                            window,
+                            cx,
+                        );
+                    }
+                })
                 .into_any_element()
         };
         v_flex()
