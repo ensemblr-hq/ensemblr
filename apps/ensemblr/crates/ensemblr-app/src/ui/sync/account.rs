@@ -53,11 +53,27 @@ pub(crate) fn show_account(
     let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, cx| {
         let locked = shown.read(cx).must_stay_open();
+        let asking = shown.read(cx).signing_out();
         dialog
-            .title(words::ACCOUNT_TITLE)
+            // Asking about signing out, the sheet is that question alone.
+            .title(if asking {
+                words::SIGN_OUT_TITLE
+            } else {
+                words::ACCOUNT_TITLE
+            })
             // Esc and the backdrop can't close it while the key shows; Enter
-            // still says it was kept.
-            .on_cancel(move |_, _, _| !locked)
+            // still says it was kept. Asking about signing out, Esc goes
+            // back to the Account.
+            .on_cancel({
+                let sheet = shown.clone();
+                move |_, _, cx| {
+                    if sheet.read(cx).signing_out() {
+                        sheet.update(cx, AccountSheet::keep_signed_in);
+                        return false;
+                    }
+                    !locked
+                }
+            })
             .overlay_closable(!locked)
             .close_button(!locked)
             .on_ok({
@@ -307,15 +323,12 @@ impl AccountSheet {
                     .into_any_element()
             })
             .collect();
-        let app = self.app.clone();
         let sign_out = Button::new("sync-sign-out")
             .probe("sync-sign-out")
             .outline()
             .dense()
             .label(words::SIGN_OUT)
-            .on_click(move |_, window, cx| {
-                super::dialogs::confirm_sign_out(&app, false, window, cx);
-            });
+            .on_click(cx.listener(|sheet, _, _, cx| sheet.ask_sign_out(cx)));
         vec![
             facts.into_any_element(),
             section(
@@ -330,6 +343,53 @@ impl AccountSheet {
                 vec![close("sync-done", words::DONE).primary()],
             ),
         ]
+    }
+}
+
+impl AccountSheet {
+    /// Asking about signing out: what it does, then Cancel and Sign out,
+    /// in the sheet's own foot.
+    fn sign_out_step(&self, anyway: bool, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+        let last = self.last_machine(cx);
+        let line = div()
+            .text_body()
+            .child(words::SIGN_OUT_LINE)
+            .into_any_element();
+        let warning = last.then(|| {
+            alert(
+                IconName::TriangleAlert,
+                cx.theme().danger,
+                words::LAST_MACHINE_LINE,
+                cx,
+            )
+            .into_any_element()
+        });
+        let cancel = Button::new("sync-sign-out-cancel")
+            .outline()
+            .dense()
+            .label(words::CANCEL)
+            .disabled(self.busy)
+            .on_click(cx.listener(|sheet, _, _, cx| sheet.keep_signed_in(cx)));
+        let confirm = Button::new("sync-sign-out-confirm")
+            .dense()
+            .label(if anyway {
+                words::SIGN_OUT_ANYWAY
+            } else {
+                words::SIGN_OUT_CONFIRM
+            })
+            .loading(self.busy)
+            .disabled(self.busy)
+            .on_click(cx.listener(|sheet, _, _, cx| sheet.sign_out(cx)));
+        // Losing the Account or unsent changes reads as danger.
+        let confirm = if last || anyway {
+            confirm.danger()
+        } else {
+            confirm.primary()
+        };
+        std::iter::once(line)
+            .chain(warning)
+            .chain([foot(None, vec![cancel, confirm])])
+            .collect()
     }
 }
 
@@ -351,6 +411,9 @@ impl Render for AccountSheet {
             (Step::Start, Some(account)) => self.signed_in_step(account, cx),
             (Step::Start, None) => self.start_step(cx),
             (Step::Code { needs_key }, _) => self.code_step(*needs_key, cx),
+            (Step::SignOut { anyway }, Some(_)) => self.sign_out_step(*anyway, cx),
+            // Signed out under the question: back to signing in.
+            (Step::SignOut { .. }, None) => self.start_step(cx),
         };
         let failure = self
             .failure

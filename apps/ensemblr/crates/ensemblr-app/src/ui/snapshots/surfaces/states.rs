@@ -82,6 +82,11 @@ pub(super) fn scenes() -> Vec<Surface> {
                 super::dialog(d, |d| d.click("sync-sign-out"));
             },
         ),
+        surface(
+            "surface-sync-remove-collaborator",
+            super::on("sync-collaborators"),
+            |d| super::dialog(d, |d| d.click("sync-remove-grace@example.com")),
+        ),
         surface("pressed-button", crowded, |d| d.hold("search-workspaces")),
         surface("focus-ring-button", board, |d| {
             // The first tab stop: the Board's filter, then its buttons.
