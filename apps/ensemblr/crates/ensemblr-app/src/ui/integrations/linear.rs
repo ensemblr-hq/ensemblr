@@ -212,6 +212,7 @@ impl LinearView {
                 .collect::<Vec<_>>()
         })
         .size_full()
+        .py_2()
         .arrow_keys()
         .into_any_element()
     }
@@ -325,15 +326,14 @@ fn issue_row(
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ");
-    v_flex()
+    // An inset tile with no rule under it, as the sidebar's rows: the room
+    // around the words, not a line, keeps one issue from the next.
+    let tile = v_flex()
         .id(SharedString::from(format!("linear-issue-{identifier}")))
-        .h(px(ROW_HEIGHT))
-        .w_full()
+        .size_full()
         .px_3()
         .justify_center()
-        .gap_1()
-        .border_b_1()
-        .border_color(cx.theme().border)
+        .rounded_md()
         .cursor_pointer()
         .when(selected, |row| row.bg(cx.theme().secondary))
         .hover(|row| row.bg(cx.theme().secondary.opacity(0.7)))
@@ -341,7 +341,12 @@ fn issue_row(
             div()
                 .truncate()
                 .text_body()
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(if selected {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(cx.theme().foreground)
                 .child(issue.title.clone()),
         )
         .child(div().truncate().text_small().text_color(muted).child(facts))
@@ -351,7 +356,12 @@ fn issue_row(
                 app.open_linear_issue(account, identifier, cx);
             });
         })
-        .reachable()
+        .reachable();
+    div()
+        .h(px(ROW_HEIGHT))
+        .w_full()
+        .px_2()
+        .child(tile)
         .into_any_element()
 }
 

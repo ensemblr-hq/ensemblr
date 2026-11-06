@@ -4,7 +4,8 @@
 //! action (Merge… is the needs-you move, DL §2.3), then the title and
 //! description; then what shipping turns on: the checks failing first,
 //! the branch with Push and Commit and push, the conflicts and the preview;
-//! then the comments, unresolved first, and the todos. A refresh that failed says so with its time; it never
+//! then the todos, and the comments last, unresolved first as compact rows
+//! that open one at a time. A refresh that failed says so with its time; it never
 //! shows stale green. The feed follows only while this tab shows.
 
 mod rows;
@@ -46,6 +47,8 @@ pub(crate) struct ChecksTab {
     editing: bool,
     /// The folds the user opened.
     opened: checks::Opened,
+    /// The thread opened to its whole body and actions.
+    expanded: checks::Expanded<ThreadRef>,
     menu: Option<OpenMenu>,
     subscriptions: Vec<Subscription>,
 }
@@ -61,6 +64,7 @@ impl ChecksTab {
             fields: None,
             editing: false,
             opened: checks::Opened::default(),
+            expanded: checks::Expanded::default(),
             menu: None,
             subscriptions,
         })
@@ -138,6 +142,20 @@ impl ChecksTab {
             checks::Fold::Passed(_) => self.opened.passed,
             checks::Fold::Resolved(_) => self.opened.resolved,
         }
+    }
+
+    /// Opens `thread` to its whole body and actions, closing the last; or
+    /// closes it when it is the open one.
+    pub(crate) fn toggle_thread(&mut self, thread: ThreadRef, cx: &mut Context<'_, Self>) {
+        self.expanded.toggle(thread);
+        // Same rows, new heights: the relayout remeasures.
+        self.laid = None;
+        cx.notify();
+    }
+
+    /// Whether `thread` is the open one.
+    pub(crate) fn is_expanded(&self, thread: &ThreadRef) -> bool {
+        self.expanded.is(thread)
     }
 
     /// Opens or closes the title and description editor over a pull request.

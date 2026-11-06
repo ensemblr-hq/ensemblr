@@ -30,6 +30,15 @@ pub(super) fn scenes() -> Vec<Surface> {
                 open_thread_menu(d);
             },
         ),
+        surface(
+            "surface-review-thread-open",
+            on("review-checks-ready"),
+            |d| {
+                // A thread opens in place to its whole body and its actions.
+                d.scroll_down("pr-merge", 360.);
+                d.click("thread-You");
+            },
+        ),
         surface("surface-review-diff-menu", on("review-diff-unified"), |d| {
             d.right_click("code-surface");
         }),

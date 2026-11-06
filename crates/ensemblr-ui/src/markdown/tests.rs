@@ -158,3 +158,11 @@ fn a_cell_that_starts_like_a_block_is_text_in_the_cell(cx: &mut TestAppContext) 
         assert_eq!(selected.trim_end(), text, "row {row}");
     }
 }
+
+#[test]
+fn under_a_title_every_heading_sits_a_step_below_it() {
+    use crate::type_ramp::{HEADING, TITLE};
+    assert!((1..=6).all(|level| super::heading_size(true, level) < TITLE.size));
+    assert!((super::heading_size(true, 1) - HEADING.size).abs() < f32::EPSILON);
+    assert!((super::heading_size(false, 1) - TITLE.size).abs() < f32::EPSILON);
+}

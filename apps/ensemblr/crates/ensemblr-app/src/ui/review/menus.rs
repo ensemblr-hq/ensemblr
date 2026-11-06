@@ -25,7 +25,7 @@ type Pick = Rc<dyn Fn(ReviewCommand, &mut Window, &mut App)>;
 
 /// A toggle's item reads what picking it does next: Mark Viewed or Mark
 /// Not Viewed, Resolve or Reopen.
-fn item_label(command: ReviewCommand, on: bool) -> &'static str {
+pub(crate) fn item_label(command: ReviewCommand, on: bool) -> &'static str {
     match (command, on) {
         (ReviewCommand::ToggleViewed, true) => crate::strings::review::MARK_NOT_VIEWED,
         (ReviewCommand::ResolveComment, true) => crate::strings::review::surface::REOPEN,
