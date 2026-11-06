@@ -1,0 +1,206 @@
+//! The timeline's rail: a thin column of ticks in the history's left
+//! gutter, one per prompt the user wrote, to jump between them. The tick
+//! of the prompt the reader is at is longer and in the strong ink.
+//! Hovering a tick previews its prompt and the start of its reply in a
+//! floating card; clicking it scrolls that prompt to the top. Previous and
+//! next prompt go the same way from the keyboard, and show the card for a
+//! moment. Below [`MIN_PROMPTS`] prompts, or in a window too narrow to keep
+//! it clear of the reading column ([`shows`]), it draws nothing. A long
+//! conversation shows the ticks that fit around the current one, and fades
+//! the ends that are cut.
+//!
+//! An app adds it to its history in four steps:
+//!
+//! 1. Make one per history: `cx.new(|_| Rail::new(on_jump))`, where
+//!    `on_jump(row, window, cx)` scrolls the app's list so `row` is at the
+//!    top (`MessageScrollerState::scroll_to_item`, `ListState::scroll_to`).
+//! 2. Hand it the prompts whenever the rows change:
+//!    `rail.update(cx, |rail, cx| rail.set_prompts(prompts, cx))`, each a
+//!    [`RailPrompt::new(row, prompt_text, reply_markdown)`](RailPrompt::new).
+//! 3. Let it measure: in the scrolling area, put `rail.read(cx).probe()`'s
+//!    [`Probe::viewport`] before the list, wrap each row the list draws in
+//!    [`Probe::row`], and put the rail itself after the list, in the same
+//!    `relative` parent.
+//! 4. Bind [`PreviousPrompt`] and [`NextPrompt`] to keys and route them to
+//!    `rail.update(cx, |rail, cx| rail.jump(Step::Previous, window, cx))`.
+
+mod draw;
+mod model;
+mod probe;
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::{App, Context, IntoElement, Render, Task, Window, actions};
+
+pub use self::model::{
+    CLEARANCE, MIN_PROMPTS, PITCH, RAIL_WIDTH, RailPrompt, Step, current, shows, slots, span,
+    strength, target,
+};
+pub use self::probe::Probe;
+
+actions!(
+    timeline,
+    [
+        /// Scrolls the history to the prompt before the one the reader is at.
+        PreviousPrompt,
+        /// Scrolls the history to the prompt after the one the reader is at.
+        NextPrompt
+    ]
+);
+
+/// How long a jump from the keyboard shows the card of the prompt it
+/// landed on.
+pub const PREVIEW_FOR: Duration = Duration::from_millis(1600);
+
+/// What a jump does: scrolls the app's list so `row` is at its top.
+pub type OnJump = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// The rail of one history.
+pub struct Rail {
+    prompts: Vec<RailPrompt>,
+    probe: Probe,
+    on_jump: OnJump,
+    /// The prompt whose tick the pointer is on.
+    hovered: Option<usize>,
+    /// The prompt a jump from the keyboard landed on, while its card shows.
+    previewed: Option<usize>,
+    clearing: Option<Task<()>>,
+    /// What the last render drew from, to tell when the probe moved on.
+    drawn: Drawn,
+}
+
+impl std::fmt::Debug for Rail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Rail")
+            .field("prompts", &self.prompts.len())
+            .field("hovered", &self.hovered)
+            .field("previewed", &self.previewed)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a render read from the probe.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Drawn {
+    anchor: Option<usize>,
+    size: Option<(f32, f32)>,
+}
+
+impl Rail {
+    /// A rail with no prompts yet, jumping through `on_jump`.
+    pub fn new(on_jump: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        Self {
+            prompts: Vec::new(),
+            probe: Probe::default(),
+            on_jump: Rc::new(on_jump),
+            hovered: None,
+            previewed: None,
+            clearing: None,
+            drawn: Drawn {
+                anchor: None,
+                size: None,
+            },
+        }
+    }
+
+    /// The probe its history measures with.
+    #[must_use]
+    pub fn probe(&self) -> Probe {
+        self.probe.clone()
+    }
+
+    /// The prompts it ticks, in the order of their rows.
+    #[must_use]
+    pub fn prompts(&self) -> &[RailPrompt] {
+        &self.prompts
+    }
+
+    /// Ticks `prompts`, in the order of their rows.
+    pub fn set_prompts(&mut self, prompts: Vec<RailPrompt>, cx: &mut Context<'_, Self>) {
+        if prompts != self.prompts {
+            self.hovered = self.hovered.filter(|index| *index < prompts.len());
+            self.previewed = self.previewed.filter(|index| *index < prompts.len());
+            self.prompts = prompts;
+            cx.notify();
+        }
+    }
+
+    /// The prompt the reader is at, by index in [`Rail::prompts`].
+    #[must_use]
+    pub fn current(&self) -> Option<usize> {
+        current(&self.prompts, self.probe.anchor())
+    }
+
+    /// Whether it draws, as the last frame measured.
+    #[must_use]
+    pub fn showing(&self) -> bool {
+        self.probe
+            .size()
+            .is_some_and(|(width, _)| shows(self.prompts.len(), width))
+    }
+
+    /// Jumps a `step` from the prompt the reader is at, and shows the card
+    /// of the one it lands on for [`PREVIEW_FOR`]. Whether there was one.
+    pub fn jump(&mut self, step: Step, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+        let Some(to) = target(&self.prompts, self.probe.anchor(), step) else {
+            return false;
+        };
+        self.jump_to(to, window, cx);
+        if self.showing() {
+            self.previewed = Some(to);
+            self.clearing = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PREVIEW_FOR).await;
+                let _gone = this.update(cx, |this, cx| {
+                    this.previewed = None;
+                    cx.notify();
+                });
+            }));
+        }
+        true
+    }
+
+    /// Scrolls to the prompt at `index` of [`Rail::prompts`].
+    pub fn jump_to(&mut self, index: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(prompt) = self.prompts.get(index) {
+            (self.on_jump)(prompt.row, window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The pointer came onto the tick of `index`, or left it: its card
+    /// shows while it is there.
+    pub fn hover(&mut self, index: usize, hovered: bool, cx: &mut Context<'_, Self>) {
+        let now = if hovered {
+            Some(index)
+        } else {
+            self.hovered.filter(|was| *was != index)
+        };
+        if now != self.hovered {
+            self.hovered = now;
+            self.previewed = None;
+            cx.notify();
+        }
+    }
+
+    /// The prompt whose card shows.
+    const fn carded(&self) -> Option<usize> {
+        match self.hovered {
+            Some(index) => Some(index),
+            None => self.previewed,
+        }
+    }
+}
+
+impl Render for Rail {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.drawn = Drawn {
+            anchor: self.probe.anchor(),
+            size: self.probe.size(),
+        };
+        draw::rail(self, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests;

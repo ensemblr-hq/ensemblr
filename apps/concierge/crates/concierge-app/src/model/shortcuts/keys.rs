@@ -105,6 +105,17 @@ impl Keys {
         keys
     }
 
+    /// `key` with Ctrl and Shift on Linux, Ctrl and ⌘ on macOS: the
+    /// timeline's jumps between prompts.
+    pub(crate) fn prompt_jump_in(style: KeyStyle, key: &str) -> Self {
+        let mut keys = Self::with(true, false, false, key);
+        match style {
+            KeyStyle::Linux => keys.held.shift = true,
+            KeyStyle::Mac => keys.held.super_key = true,
+        }
+        keys
+    }
+
     /// `key` with Alt.
     pub(crate) fn alt(key: &str) -> Self {
         Self::with(false, true, false, key)

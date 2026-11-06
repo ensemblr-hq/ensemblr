@@ -13,6 +13,7 @@
 //! Concierge stays in the menu bar; the menu-bar icon's Quit ends it (ADR
 //! 0063).
 
+use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt};
 use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
@@ -119,6 +120,9 @@ fn menus() -> [Menu; 6] {
             MenuItem::separator(),
             MenuItem::action("Previous Task", PreviousTask),
             MenuItem::action("Next Task", NextTask),
+            MenuItem::separator(),
+            MenuItem::action("Previous Prompt", PreviousPrompt),
+            MenuItem::action("Next Prompt", NextPrompt),
         ]),
         // AppKit lists the open windows under a menu named "Window".
         Menu::new(window).items([
