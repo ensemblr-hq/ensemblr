@@ -10,6 +10,7 @@ use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -110,11 +111,11 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
         })
         .mx_3()
         .h(px(28.))
-        .gap_1p5()
+        .gap_2()
         .rounded_md()
         .px_1()
         .cursor_pointer()
-        .text_size(px(13.))
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .hover(|style| style.bg(cx.theme().secondary))
         .child(
@@ -138,11 +139,11 @@ fn local_work(review: &Entity<ReviewState>, checks: &ChecksView, cx: &App) -> Op
     Some(
         h_flex()
             .gap_2()
-            .px_2p5()
-            .py_1p5()
+            .px_3()
+            .py_2()
             .rounded_md()
             .bg(cx.theme().muted)
-            .text_size(px(12.))
+            .text_body()
             .child(div().flex_1().min_w_0().child(said))
             .child(
                 button(
@@ -182,13 +183,7 @@ fn pull(
                 .child(
                     h_flex()
                         .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(words::NO_PR),
-                        )
+                        .child(div().flex_1().text_heading().child(words::NO_PR))
                         .child(
                             Button::new("pr-manual")
                                 .ghost()
@@ -205,12 +200,7 @@ fn pull(
                                 }),
                         ),
                 )
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .text_color(muted)
-                        .child(words::NO_PR_NEXT),
-                )
+                .child(div().text_body().text_color(muted).child(words::NO_PR_NEXT))
         }
         Some(pr) => pr_head(tab, review, pr, checks, cx),
     };
@@ -227,7 +217,7 @@ fn pull(
             h_flex()
                 .gap_2()
                 .items_start()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .child(div().mt(px(2.)).child(status_mark(
                     Mark::Failed {
@@ -256,7 +246,7 @@ fn pr_head(
     let edit = tab.clone();
     let editable = matches!(pr.state, PrState::Draft | PrState::Open);
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(
             h_flex()
                 .gap_2()
@@ -265,8 +255,7 @@ fn pr_head(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_heading()
                         .line_clamp(2)
                         .child(pr.title.clone()),
                 )
@@ -310,8 +299,8 @@ fn pr_head(
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
-                        .text_color(cx.theme().muted_foreground)
+                        .text_small()
+                        .text_color(ensemblr_ui::ink::meta(cx))
                         .child(words::branches(
                             pr.pr.number,
                             pr.pr.head.as_str(),
@@ -364,7 +353,7 @@ fn actions(review: &Entity<ReviewState>, checks: &ChecksView, cx: &App) -> AnyEl
     };
     let open = !matches!(next, Next::Create | Next::NotGithub);
     h_flex()
-        .gap_1p5()
+        .gap_2()
         .flex_wrap()
         .children(primary.map(gpui_component::button::ButtonVariants::primary))
         .when(next == Next::Wait, |row| {
@@ -415,7 +404,7 @@ fn editor(inputs: &Inputs<'_>) -> AnyElement {
         .w_full()
         .px_3()
         .pb_2()
-        .gap_1p5()
+        .gap_1()
         .child(Input::new(inputs.title).dense().w_full())
         .child(Textarea::new(inputs.body).small().w_full().h(px(92.)))
         .into_any_element()
@@ -429,10 +418,10 @@ fn heading(
     view: &ReviewView,
     cx: &App,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     let note = |text: String| {
         div()
-            .text_size(px(12.))
+            .text_small()
             .font_weight(FontWeight::NORMAL)
             .font_features(parts::tnum())
             .text_color(muted)
@@ -500,7 +489,7 @@ fn check_row(check: &ensemblr_core::review::pr::Check, cx: &App) -> AnyElement {
         .h(px(parts::ROW))
         .px_3()
         .gap_2()
-        .text_size(px(13.))
+        .text_body()
         .child(div().flex_none().child(status_mark(mark, cx)))
         .child(
             div()
@@ -513,8 +502,8 @@ fn check_row(check: &ensemblr_core::review::pr::Check, cx: &App) -> AnyElement {
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.))
-                .text_color(cx.theme().muted_foreground)
+                .text_small()
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(workflow)
         }))
         .child(div().flex_1())
@@ -617,7 +606,7 @@ fn note_row(
     note: Note,
     cx: &App,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     let first = note.body.lines().next().unwrap_or_default().to_owned();
     let (open, menu, hover) = (review.clone(), tab.clone(), review.clone());
     let (thread, hovered) = (note.thread.clone(), note.thread.clone());
@@ -641,7 +630,7 @@ fn note_row(
             // Who and where, as a caption over the words.
             h_flex()
                 .gap_2()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .child(
                     div()
@@ -669,7 +658,7 @@ fn note_row(
             div()
                 // Two lines of the comment, enough to judge it from here.
                 .line_clamp(2)
-                .text_size(px(13.))
+                .text_body()
                 .when(note.resolved, |body| body.line_through().text_color(muted))
                 .child(first),
         )
@@ -711,7 +700,7 @@ fn todo(review: &Entity<ReviewState>, view: &ReviewView, index: usize, cx: &App)
         .h(px(parts::ROW))
         .px_3()
         .gap_2()
-        .text_size(px(13.))
+        .text_body()
         .child(
             Checkbox::new(SharedString::from(format!("todo-box-{id}")))
                 .checked(todo.done)
@@ -768,12 +757,12 @@ fn branch(
         .px_3()
         .pb_2()
         .gap_1()
-        .text_size(px(13.))
+        .text_body()
         .children(facts(&git, base.as_deref(), cx))
         .child(
             h_flex()
-                .pt_1p5()
-                .gap_1p5()
+                .pt_1()
+                .gap_2()
                 .child(
                     button(
                         "branch-push",
@@ -853,7 +842,7 @@ fn conflict(
         .px_2()
         .gap_2()
         .rounded_md()
-        .text_size(px(13.))
+        .text_body()
         .hover(|style| style.bg(parts::hover_fill(cx)))
         .cursor_pointer()
         .child(parts::status_letter(
@@ -865,7 +854,7 @@ fn conflict(
         .child(
             div()
                 .flex_none()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::conflict(in_progress)),
         )
@@ -895,7 +884,7 @@ fn preview(checks: Option<&ChecksView>, cx: &App) -> AnyElement {
         .px_3()
         .pt_2()
         .gap_2()
-        .text_size(px(13.))
+        .text_body()
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -905,8 +894,8 @@ fn preview(checks: Option<&ChecksView>, cx: &App) -> AnyElement {
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.))
-                .text_color(cx.theme().muted_foreground)
+                .text_small()
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(shown),
         )
         .child(div().flex_1())

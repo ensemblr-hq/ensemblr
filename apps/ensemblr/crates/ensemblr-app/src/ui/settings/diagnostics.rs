@@ -6,6 +6,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SetupReport;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{fact, group, note, section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Action as _, AnyElement, AnyView, App, AppContext as _, Context, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
@@ -101,8 +102,8 @@ impl DiagnosticsPane {
             None => vec![
                 div()
                     .px_4()
-                    .py_2p5()
-                    .text_sm()
+                    .py_2()
+                    .text_body()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::CHECKING)
                     .into_any_element(),
@@ -128,7 +129,7 @@ impl DiagnosticsPane {
         let snapshot = config.snapshot();
         let mono = |text: String| {
             div()
-                .text_xs()
+                .text_small()
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(text)
         };
@@ -180,7 +181,7 @@ impl DiagnosticsPane {
             .flex_wrap()
             .gap_2()
             .px_4()
-            .py_2p5()
+            .py_2()
             .child(bundle)
             .child(compact)
             .children(self.compact_note(cx));

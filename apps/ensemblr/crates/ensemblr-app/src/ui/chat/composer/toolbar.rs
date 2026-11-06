@@ -9,6 +9,7 @@ use ensemblr_core::followup::SendHow;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Context, DismissEvent, Div, Entity, Focusable as _, FontFeatures, FontWeight,
@@ -54,7 +55,7 @@ impl ComposerView {
             .w_full()
             .flex_wrap()
             .gap_x_1()
-            .gap_y_0p5()
+            .gap_y_1()
             // Three groups apart: what goes in (attachments), how it runs
             // (model and modes), and sending.
             .child(
@@ -63,7 +64,7 @@ impl ComposerView {
                     .gap_3()
                     .child(
                         h_flex()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                         Button::new("composer-attach")
                             .ghost()
@@ -336,7 +337,7 @@ fn picker_menu(
             menu = menu.item(
                 PopupMenuItem::element(move |_, cx| {
                     div()
-                        .text_xs()
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(why.clone())
                 })
@@ -422,14 +423,14 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
         .gap_3()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().foreground)
                 .child(words::CONTEXT),
         )
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(muted)
                 .child(gauge.usage.map_or_else(
@@ -443,7 +444,7 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
             .pt_1()
             .child(
                 div()
-                    .text_xs()
+                    .text_small()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
                     .child(words::PLAN),
@@ -451,7 +452,7 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
             .children(plan.windows.iter().map(|window| {
                 h_flex()
                     .justify_between()
-                    .text_xs()
+                    .text_small()
                     .text_color(cx.theme().foreground)
                     .child(window.window.clone())
                     .child(
@@ -482,14 +483,19 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_small()
                         .text_color(muted)
                         .child(words::percent_used(percent(share))),
                 )
         })
         .children(plan)
         .when_some(gauge.cost, |panel, cost| {
-            panel.child(div().text_xs().text_color(muted).child(words::cost(cost)))
+            panel.child(
+                div()
+                    .text_small()
+                    .text_color(muted)
+                    .child(words::cost(cost)),
+            )
         })
 }
 

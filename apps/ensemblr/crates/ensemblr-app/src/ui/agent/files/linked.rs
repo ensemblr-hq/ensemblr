@@ -6,6 +6,7 @@
 //! offer to link a folder the Workspace doesn't hold.
 
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -186,7 +187,7 @@ pub(crate) fn linked_row(composer: &Entity<ComposerState>, cx: &App) -> Option<A
                 div()
                     .id("composer-linked-label")
                     .pr_1()
-                    .text_size(px(12.))
+                    .text_small()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
                     .child(words::LINKED)
@@ -201,7 +202,7 @@ pub(crate) fn linked_row(composer: &Entity<ComposerState>, cx: &App) -> Option<A
                 row.child(
                     div()
                         .pl_1()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(muted)
                         .child(words::PENDING),
                 )
@@ -231,7 +232,7 @@ fn chip(
     h_flex()
         .h(px(CHIP_HEIGHT))
         .max_w(px(CHIP_MAX))
-        .pl_1p5()
+        .pl_2()
         .pr_0p5()
         .gap_1()
         .rounded_full()
@@ -248,7 +249,7 @@ fn chip(
                 .min_w_0()
                 .truncate()
                 .font_family(theme.mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .child(shown_path(dir, home())),
         )
         .child(
@@ -274,7 +275,7 @@ fn offer_row(
     h_flex()
         .id("composer-link-offer")
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(
             Icon::new(IconName::FolderOpen)
                 .size(px(14.))

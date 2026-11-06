@@ -300,7 +300,11 @@ fn themed(look: Look, palette: Palette, contrast: Contrast) -> serde_json::Resul
 }
 
 /// [`themed`]'s themes as their JSON, colours still written as hex.
-fn painted(look: Look, palette: Palette, contrast: Contrast) -> serde_json::Result<Value> {
+pub(crate) fn painted(
+    look: Look,
+    palette: Palette,
+    contrast: Contrast,
+) -> serde_json::Result<Value> {
     let mut set: Value = serde_json::from_str(look.themes())?;
     let themes = set.get_mut("themes").and_then(Value::as_array_mut);
     for theme in themes.into_iter().flatten() {

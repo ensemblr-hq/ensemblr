@@ -9,6 +9,7 @@ use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -36,7 +37,7 @@ const LIST_WIDTH: f32 = 318.;
 const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
 
 const EDITOR_WIDTH: f32 = 272.;
-const ROW_HEIGHT: f32 = 66.;
+const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// Linear's cached centre-region view.
 pub(crate) struct LinearView {
@@ -88,7 +89,7 @@ impl LinearView {
             .border_color(cx.theme().border)
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::ISSUES),
             )
@@ -222,16 +223,16 @@ impl LinearView {
             .id("linear-issue-detail")
             .size_full()
             .overflow_y_scrollbar()
-            .px_5()
+            .px_6()
             .py_4()
-            .gap_5()
+            .gap_6()
             // The issue reads in the answers' column, centred in a wide pane.
             .items_center()
             .child(
                 v_flex()
                     .w_full()
                     .max_w(px(READING))
-                    .gap_1p5()
+                    .gap_1()
                     .child(
                         h_flex()
                             .gap_2()
@@ -240,16 +241,14 @@ impl LinearView {
                     )
                     .child(
                         div()
-                            .text_size(px(20.))
-                            .line_height(px(27.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_title()
                             .child(detail.issue.title.clone()),
                     )
                     .child(
                         h_flex()
                             .gap_2()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
+                            .text_small()
+                            .text_color(ensemblr_ui::ink::meta(cx))
                             .children(detail.issue.organization_name.clone())
                             .children(detail.issue.project_name.clone()),
                     ),
@@ -260,7 +259,11 @@ impl LinearView {
                     .max_w(px(READING))
                     .gap_2()
                     .child(section_title(words::DESCRIPTION))
-                    .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Answer))
+                    .child(
+                        div()
+                            .text_reading()
+                            .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Answer)),
+                    )
                     .when(description.contains("uploads.linear.app"), |body| {
                         let images = model.assets.values().map(|path| {
                             img(path.clone())
@@ -289,14 +292,14 @@ impl LinearView {
                             .border_t_1()
                             .border_color(cx.theme().border)
                             .child(
-                                div().text_xs().font_weight(FontWeight::MEDIUM).child(
+                                div().text_small().font_weight(FontWeight::MEDIUM).child(
                                     comment
                                         .author
                                         .clone()
                                         .unwrap_or_else(|| "Linear".to_owned()),
                                 ),
                             )
-                            .child(div().text_sm().child(comment.body.clone()))
+                            .child(div().text_reading().child(comment.body.clone()))
                     })),
             )
             .child(
@@ -476,7 +479,7 @@ impl Render for LinearView {
                 .border_b_1()
                 .border_color(cx.theme().danger.opacity(0.3))
                 .bg(cx.theme().danger.opacity(0.08))
-                .text_sm()
+                .text_body()
                 .child(failure)
         });
         let notice = model
@@ -490,7 +493,7 @@ impl Render for LinearView {
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .bg(cx.theme().secondary.opacity(0.45))
-                    .text_sm()
+                    .text_body()
                     .child(notice)
             });
         v_flex()
@@ -536,7 +539,7 @@ fn issue_row(
     let identifier = issue.identifier.clone();
     let account = issue.account;
     let app = app.clone();
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     // The title takes the row's width; the number, state, Project and
     // organisation share one quiet line under it.
     let facts = [
@@ -560,7 +563,7 @@ fn issue_row(
         .w_full()
         .px_3()
         .justify_center()
-        .gap_0p5()
+        .gap_1()
         .border_b_1()
         .border_color(cx.theme().border)
         .cursor_pointer()
@@ -569,11 +572,11 @@ fn issue_row(
         .child(
             div()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(issue.title.clone()),
         )
-        .child(div().truncate().text_xs().text_color(muted).child(facts))
+        .child(div().truncate().text_small().text_color(muted).child(facts))
         .on_click(move |_, _, cx| {
             let identifier = identifier.clone();
             app.update(cx, |app, cx| {
@@ -586,12 +589,12 @@ fn issue_row(
 
 fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
-        .px_1p5()
-        .py_0p5()
+        .px_2()
+        .py_1()
         .rounded_sm()
         .bg(cx.theme().secondary)
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .child(text.into())
         .into_any_element()
 }
@@ -632,7 +635,7 @@ fn labelled(label: &'static str, control: impl IntoElement, cx: &App) -> AnyElem
 
 fn section_title(title: &'static str) -> AnyElement {
     div()
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::SEMIBOLD)
         .child(title)
         .into_any_element()
@@ -644,7 +647,7 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
         .items_center()
         .justify_center()
         .p_6()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -661,7 +664,7 @@ fn image_placeholder(cx: &App) -> AnyElement {
         .border_1()
         .border_dashed()
         .border_color(cx.theme().input)
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(IconName::File).small())
         .child(words::IMAGE)

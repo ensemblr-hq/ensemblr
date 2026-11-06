@@ -8,6 +8,7 @@ use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::{Comment, CommentAuthor};
 use ensemblr_core::review::pr::GithubThread;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -148,7 +149,7 @@ fn card(cx: &App) -> gpui::Div {
         .max_w(px(720.))
         .px_3()
         .py_2()
-        .gap_1p5()
+        .gap_1()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -178,7 +179,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
     let head = |author: &str, at: i64| {
         h_flex()
             .gap_2()
-            .text_size(px(12.))
+            .text_small()
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
@@ -189,13 +190,13 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
     };
     let body = |id: String, text: &str| {
         div()
-            .text_size(px(13.))
+            .text_body()
             .child(TextView::markdown(SharedString::from(id), text.to_owned()))
     };
     let github = matches!(shown.thread, ThreadRef::Github(_));
     let actions = if github {
         h_flex()
-            .gap_0p5()
+            .gap_1()
             .child(action(
                 &shown.id,
                 words::ON_GITHUB,
@@ -212,7 +213,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
             ))
     } else {
         h_flex()
-            .gap_0p5()
+            .gap_1()
             .child(action(
                 &shown.id,
                 words::REPLY,
@@ -273,7 +274,7 @@ fn collapsed(shown: &Shown, by: &str, review: &Entity<ReviewState>, cx: &App) ->
         .child(
             h_flex()
                 .gap_2()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(parts::pill(parts::Tone::Finished, words::resolved(by), cx))
                 .child(
@@ -325,21 +326,21 @@ pub(super) fn composer(
                 .when(composer.line.is_none(), |card| {
                     card.child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::ON_FILE),
                     )
                 })
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_body()
                         .child(Textarea::new(&composer.input).appearance(false)),
                 )
                 .child(
                     h_flex()
                         .gap_2()
                         .child(div().flex_1())
-                        .child(parts::quiet(chord, cx).px_0().py_0().text_size(px(12.)))
+                        .child(parts::quiet(chord, cx).px_0().py_0().text_small())
                         .child(
                             Button::new("composer-cancel")
                                 .dense()

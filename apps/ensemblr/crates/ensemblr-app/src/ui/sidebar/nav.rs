@@ -5,6 +5,7 @@
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
@@ -26,7 +27,7 @@ use crate::strings::sidebar as words;
 use crate::ui::status_mark::{color, status_mark};
 
 /// A nav row's height (Concierge's `ROW_HEIGHT`).
-pub(crate) const NAV_HEIGHT: f32 = 28.;
+pub(crate) const NAV_HEIGHT: f32 = ensemblr_ui::space::rows::DENSE;
 
 /// Lucide's `history`, which gpui-kit's bundle leaves out (ISC licence).
 const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>"##;
@@ -84,7 +85,7 @@ pub(super) fn top(
     v_flex()
         .flex_none()
         .gap_2()
-        .px_2p5()
+        .px_3()
         .pt_1()
         .pb_2()
         .child(h_flex().gap_1().child(new).child(search))
@@ -112,7 +113,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
     let history = Icon::default().data(HISTORY_ICON);
     v_flex()
         .flex_none()
-        .px_1p5()
+        .px_2()
         .pb_2()
         .child(nav_row(
             "nav-board",
@@ -190,7 +191,7 @@ fn row(
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().sidebar_foreground)
         .when(active, |row| row.bg(cx.theme().sidebar_accent))
         .when(!active, |row| {

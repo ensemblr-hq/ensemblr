@@ -6,6 +6,7 @@
 //! arrives it can't be added here, and the row says why.
 
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_core::config::spec::SettingId;
@@ -238,7 +239,7 @@ impl EnvironmentPane {
                 .w(px(NAME_WIDTH))
                 .flex_none()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(name)
         };
@@ -292,8 +293,8 @@ impl EnvironmentPane {
             lines.push(
                 div()
                     .px_4()
-                    .py_2p5()
-                    .text_sm()
+                    .py_2()
+                    .text_body()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::NONE_YET)
                     .into_any_element(),
@@ -353,7 +354,7 @@ impl EnvironmentPane {
                     div()
                         .w(px(NAME_WIDTH))
                         .flex_none()
-                        .text_sm()
+                        .text_body()
                         .font_family(cx.theme().mono_font_family.clone())
                         .child(name),
                 )
@@ -361,10 +362,10 @@ impl EnvironmentPane {
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_0p5()
+                        .gap_1()
                         .child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(status),
                         )

@@ -15,6 +15,7 @@ use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, SettingsPane};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, FontWeight, IntoElement, ParentElement as _, PathPromptOptions,
@@ -75,16 +76,16 @@ fn command_block(command: &str, cx: &App) -> AnyElement {
         .child(
             div()
                 .px_2()
-                .py_1p5()
+                .py_1()
                 .rounded_md()
                 .bg(cx.theme().muted)
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .child(command.to_owned()),
         )
         .child(
             div()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::RUN_THEN_CHECK),
         )
@@ -106,7 +107,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
         .items_start()
-        .gap_2p5()
+        .gap_2()
         .py_2()
         .when(dimmed, |row| row.opacity(DIMMED))
         .child(div().flex_none().pt(px(4.)).child(if dimmed {
@@ -127,7 +128,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words::name(id)),
                         )
@@ -148,8 +149,7 @@ fn what_next(check: &Check, cx: &App) -> gpui::Div {
         .gap_1()
         .child(
             div()
-                .text_size(px(12.))
-                .line_height(px(17.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(line(check)),
         )
@@ -162,7 +162,7 @@ fn what_next(check: &Check, cx: &App) -> gpui::Div {
         })
         .when(failing && !check.fixes.is_empty(), |column| {
             column.child(
-                h_flex().flex_wrap().gap_1p5().pt_0p5().children(
+                h_flex().flex_wrap().gap_2().pt_0p5().children(
                     check
                         .fixes
                         .iter()
@@ -197,7 +197,7 @@ pub(crate) fn check_recovery(check: &Check, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
         .items_start()
-        .gap_2p5()
+        .gap_2()
         .child(div().flex_1().min_w_0().child(what_next(check, cx)))
         .children(retry(check))
         .into_any_element()

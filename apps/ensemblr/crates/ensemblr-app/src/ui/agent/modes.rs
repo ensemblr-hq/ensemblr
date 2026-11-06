@@ -113,7 +113,7 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         h_flex()
             .relative()
             .flex_none()
-            .gap_0p5()
+            .gap_1()
             .child(toggle(AgentCommand::TogglePlanMode, modes.plan))
             .child(toggle(AgentCommand::ToggleAfkMode, modes.afk))
             .child(watch)

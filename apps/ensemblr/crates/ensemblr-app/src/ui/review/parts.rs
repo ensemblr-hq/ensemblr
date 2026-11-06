@@ -7,6 +7,7 @@ use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::review::{ChangeStatus, Lines};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, ParentElement as _, SharedString,
@@ -19,7 +20,7 @@ use crate::state::review::ReviewState;
 use crate::strings::review::{checks as checks_words, panel as words};
 
 /// A file row's, a check's and a heading's height (DL §2.8).
-pub(crate) const ROW: f32 = 28.;
+pub(crate) const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 
 pub(crate) use ensemblr_ui::pill::{Tone, pill};
 
@@ -59,7 +60,7 @@ pub(crate) fn pr_pill(pill: PrPill, cx: &App) -> Div {
 /// A pill with a mark before its words.
 fn pill_with_mark(tone: Tone, text: &'static str, mark: Option<Mark>, cx: &App) -> Div {
     pill(tone, text, cx).gap_1().when_some(mark, |pill, mark| {
-        pill.pl_1p5()
+        pill.pl_2()
             .child(crate::ui::status_mark::status_mark(mark, cx))
     })
 }
@@ -81,7 +82,7 @@ pub(crate) fn stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
     (!text.is_empty()).then(|| {
         div()
             .flex_none()
-            .text_size(px(12.))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .font_features(tnum())
             .child(text)
@@ -100,8 +101,8 @@ fn stats_in(lines: Option<Lines>, (add, remove): (Hsla, Hsla)) -> Option<Div> {
     Some(
         h_flex()
             .flex_none()
-            .gap_1p5()
-            .text_size(px(12.))
+            .gap_2()
+            .text_small()
             .font_features(tnum())
             .when(lines.added > 0, |row| {
                 row.child(div().text_color(add).child(format!("+{}", lines.added)))
@@ -117,13 +118,13 @@ fn stats_in(lines: Option<Lines>, (add, remove): (Hsla, Hsla)) -> Option<Div> {
 }
 
 /// A Workspace's change totals on its sidebar row or Board card: quiet
-/// metadata in the secondary ink, where a list of them in green and red
+/// metadata in the meta ink, where a list of them in green and red
 /// would outshout the names; nothing while they aren't known or the diff
 /// is empty, so a row with no changes says nothing rather than `±0`.
 pub(crate) fn change_stats(totals: Option<&ChangeTotals>, cx: &App) -> Option<Div> {
     let totals = totals.filter(|totals| totals.added > 0 || totals.removed > 0)?;
     let lines = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     stats_in(
         Some(Lines {
             added: lines(totals.added),
@@ -148,7 +149,7 @@ pub(crate) fn status_letter(status: &ChangeStatus, cx: &App) -> Div {
     div()
         .flex_none()
         .w(px(14.))
-        .text_size(px(12.))
+        .text_small()
         .font_weight(FontWeight::SEMIBOLD)
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(color)
@@ -164,8 +165,7 @@ pub(crate) fn heading(name: &'static str, cx: &App) -> Div {
         .px_3()
         .gap_2()
         .items_center()
-        .text_size(px(13.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_heading()
         .text_color(cx.theme().foreground)
         .child(name)
 }
@@ -174,8 +174,8 @@ pub(crate) fn heading(name: &'static str, cx: &App) -> Div {
 pub(crate) fn quiet(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .px_3()
-        .py_1p5()
-        .text_size(px(13.))
+        .py_1()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }

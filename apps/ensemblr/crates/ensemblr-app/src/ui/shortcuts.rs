@@ -6,6 +6,7 @@
 //! A snapshot of the Mac chrome sets [`KeyStyle`] to draw the Mac's on a
 //! Linux machine.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, Global, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
@@ -21,7 +22,7 @@ use crate::strings::shortcuts as words;
 const WIDTH: f32 = 720.;
 
 /// A row's height.
-const ROW: f32 = 28.;
+const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 
 /// What the window keeps around the reference's scrolling list: the
 /// title band and the dialog's top margin, its title, note and filter,
@@ -53,7 +54,7 @@ pub(crate) fn table(filter: &str, window: &mut Window, cx: &mut App) -> AnyEleme
     if groups.is_empty() {
         return div()
             .py_4()
-            .text_sm()
+            .text_body()
             .text_color(muted)
             .child(words::NOTHING)
             .into_any_element();
@@ -67,7 +68,7 @@ pub(crate) fn table(filter: &str, window: &mut Window, cx: &mut App) -> AnyEleme
                 .child(
                     div()
                         .h(px(24.))
-                        .text_size(px(12.))
+                        .text_small()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(muted)
                         .child(words::scope(scope)),
@@ -90,7 +91,7 @@ fn row(shortcut: &Shortcut, cx: &App) -> impl IntoElement {
             div()
                 .min_w_0()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .child(shortcut.label.clone()),
         )
         .child(
@@ -136,7 +137,7 @@ impl Render for ShortcutsDialog {
             .gap_3()
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::READ_ONLY),
             )

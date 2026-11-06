@@ -5,6 +5,7 @@
 //! Open with Duplicate branch beside it. What a row does is
 //! `model::create_from`'s; this only shows it.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
@@ -43,7 +44,7 @@ const SIDES: f32 = 48.;
 const PADDING: f32 = 12.;
 
 /// A row's height.
-const ROW: f32 = 44.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The list's tallest: seven rows and a half, so more reads as more.
 const LIST_MAX: f32 = ROW * 7.5;
@@ -547,7 +548,7 @@ fn status(text: String, cx: &App) -> AnyElement {
     h_flex()
         .h(px(ROW * 2.))
         .justify_center()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -587,7 +588,7 @@ fn row(
                 div()
                     .flex_none()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(lead),
             )
@@ -597,7 +598,7 @@ fn row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .child(line.title.clone()),
         )
         .when_some(line.tag.clone(), |row, tag| {
@@ -607,11 +608,11 @@ fn row(
                     .max_w(px(160.))
                     .truncate()
                     .px_2()
-                    .py_0p5()
+                    .py_1()
                     .rounded_full()
                     .border_1()
                     .border_color(cx.theme().border)
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(tag),
             )
@@ -640,7 +641,7 @@ fn buttons(at: usize, act: &Act, this: &gpui::WeakEntity<CreateFrom>, cx: &App) 
     let row = h_flex().flex_none().gap_2();
     match act {
         Act::Source(Pick::Fork) => row
-            .text_size(px(12.))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(words::FROM_A_FORK),
         Act::Source(Pick::Held { .. }) => row

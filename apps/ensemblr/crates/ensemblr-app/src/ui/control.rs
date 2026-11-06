@@ -18,6 +18,7 @@ use ensemblr_client::{ConfirmationKind, PendingConfirmation};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
@@ -133,51 +134,50 @@ fn draw(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
                 .children((shown.of > 1).then(|| {
                     row::tabular(div())
                         .flex_none()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .child(position(0, shown.of))
                 })),
         )
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .text_color(theme.muted_foreground)
                 .child(words::why(&confirmation.kind)),
         )
         .children(words::detail(&confirmation.kind).map(|detail| {
-            let step = div().px_2p5().py_2().rounded_lg().bg(theme.muted);
+            let step = div().px_3().py_2().rounded_lg().bg(theme.muted);
             // Only an op Ensemblr has no words for is a code; the rest is prose.
             if matches!(confirmation.kind, ConfirmationKind::ControlWrite { .. }) {
                 step.font_family(theme.mono_font_family.clone())
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_small()
                     .child(detail)
             } else {
-                step.text_sm().child(detail)
+                step.text_body().child(detail)
             }
         }))
         .children(setting_rows(&confirmation.kind, cx))
         // What the action reaches, in the code face: a merge's branches.
         .children(target.map(|target| {
             div()
-                .px_2p5()
+                .px_3()
                 .py_2()
                 .rounded_lg()
                 .bg(theme.muted)
                 .font_family(theme.mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .child(target)
         }))
         .children(failed.then(|| {
             div()
-                .text_sm()
+                .text_body()
                 .text_color(theme.foreground)
                 .child(words::NOT_SENT)
         }))
@@ -189,7 +189,7 @@ fn draw(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .children(from),
                 )
@@ -227,7 +227,7 @@ fn setting_rows(kind: &ConfirmationKind, cx: &App) -> Option<AnyElement> {
     let theme = cx.theme();
     Some(
         gpui_component::v_flex()
-            .px_2p5()
+            .px_3()
             .py_1()
             .rounded_lg()
             .bg(theme.muted)
@@ -235,7 +235,7 @@ fn setting_rows(kind: &ConfirmationKind, cx: &App) -> Option<AnyElement> {
                 h_flex()
                     .min_h(px(28.))
                     .gap_3()
-                    .text_sm()
+                    .text_body()
                     .child(div().flex_1().min_w_0().truncate().child(label))
                     .child(
                         div()

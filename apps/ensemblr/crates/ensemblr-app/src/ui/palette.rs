@@ -10,6 +10,7 @@
 //! shows the Workspace's All files (phase 10's file view takes the path
 //! once it has a door the palette can reach). Each pick goes to Recent.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -48,7 +49,7 @@ const TOP: f32 = 0.15;
 const INPUT: f32 = 44.;
 
 /// A row's height, and how many show before the list scrolls.
-const ROW: f32 = 32.;
+const ROW: f32 = ensemblr_ui::space::rows::ROW;
 const VISIBLE: usize = 10;
 
 /// The palette's key context.
@@ -301,20 +302,20 @@ impl Render for PaletteView {
                     .gap_2()
                     .child(Icon::new(IconName::Search).text_color(muted))
                     .child(
-                        div().flex_1().min_w_0().text_size(px(14.)).child(
+                        div().flex_1().min_w_0().text_reading().child(
                             Input::new(&self.input)
                                 .appearance(false)
                                 .px_0()
-                                .text_size(px(14.)),
+                                .text_reading(),
                         ),
                     ),
             )
             .child(div().h(px(1.)).w_full().bg(cx.theme().border))
-            .child(div().px_1p5().py_1p5().child(if count == 0 {
+            .child(div().px_2().py_1().child(if count == 0 {
                 h_flex()
                     .h(px(ROW))
                     .px_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(muted)
                     .child(if indexing {
                         words::INDEXING
@@ -352,7 +353,7 @@ fn hints(cx: &App) -> impl IntoElement {
         .h(px(32.))
         .px_3()
         .gap_4()
-        .text_size(px(12.))
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(pair([cap("up"), cap("down")].concat(), words::HINT_MOVE))
         .child(pair(cap("enter"), words::HINT_OPEN))
@@ -379,7 +380,7 @@ fn heading(group: Group, cx: &App) -> AnyElement {
         .h(px(ROW))
         .px_2()
         .pt(px(12.))
-        .text_size(px(12.))
+        .text_small()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().muted_foreground)
         .child(words::group(group))
@@ -407,7 +408,7 @@ fn row_view(
         .w_full()
         .h(px(ROW))
         .px_2()
-        .gap_2p5()
+        .gap_2()
         .rounded_md()
         .when(selected, |row| row.bg(theme.list_active))
         // A row that can't run now takes no hover and no pointer.
@@ -438,7 +439,7 @@ fn row_view(
                 .flex_none()
                 .max_w(px(360.))
                 .truncate()
-                .text_sm()
+                .text_body()
                 .text_color(label_color)
                 .child(highlighted(&row.label, &row.label_hits)),
         )
@@ -447,7 +448,7 @@ fn row_view(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .when(mono, |detail| {
                     detail.font_family(theme.mono_font_family.clone())
@@ -462,7 +463,7 @@ fn row_view(
                     .flex_none()
                     .max_w(px(240.))
                     .truncate()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(commands::reason(why)),
             )

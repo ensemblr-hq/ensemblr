@@ -4,6 +4,7 @@
 //! right-aligned. Each is a view that notifies itself when the daemon
 //! answers; the dialog layer only frames it.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_client::{CheckpointInfo, CheckpointPreview, SessionSummary};
@@ -31,11 +32,11 @@ use crate::state::app::AppState;
 use crate::strings::agent::files as words;
 
 /// A picker row: two lines.
-const PICKER_ROW: f32 = 44.;
+const PICKER_ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 /// The most picker rows that show before the list scrolls.
 const PICKER_ROWS: usize = 7;
 /// A file's row in the restore dialog.
-const FILE_ROW: f32 = 26.;
+const FILE_ROW: f32 = ensemblr_ui::space::rows::DENSE;
 /// The most file rows that show before the list scrolls.
 const FILE_ROWS: usize = 8;
 
@@ -89,19 +90,15 @@ pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &m
     });
 }
 
-/// A dialog's title: 16/600.
+/// A dialog's title, at the heading step.
 fn title(text: impl Into<SharedString>) -> impl IntoElement {
-    div()
-        .text_size(px(16.))
-        .line_height(px(23.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text.into())
+    div().text_heading().child(text.into())
 }
 
 /// A line of secondary text.
 fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
@@ -110,7 +107,7 @@ fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
 fn failed(text: SharedString, cx: &App) -> gpui::Div {
     h_flex()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(
             Icon::new(IconName::TriangleAlert)
                 .size(px(14.))
@@ -253,7 +250,7 @@ fn picker_row(
         .child(
             div()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(if info.session.is_none() {
                     SharedString::new_static(words::BACKUP)
@@ -261,13 +258,7 @@ fn picker_row(
                     info.prompt.clone().into()
                 }),
         )
-        .child(
-            div()
-                .truncate()
-                .text_size(px(12.))
-                .text_color(muted)
-                .child(meta),
-        )
+        .child(div().truncate().text_small().text_color(muted).child(meta))
         .on_click(move |_, window, cx| {
             window.close_dialog(cx);
             let prompt = Some(prompt.clone());
@@ -349,10 +340,10 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
         cx.theme().mono_font_family.clone(),
     );
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::files_change(count)),
         )
@@ -375,13 +366,13 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
                                             .min_w_0()
                                             .truncate()
                                             .font_family(mono.clone())
-                                            .text_size(px(12.))
+                                            .text_small()
                                             .child(path.clone()),
                                     )
                                     .child(
                                         div()
                                             .flex_none()
-                                            .text_size(px(12.))
+                                            .text_small()
                                             .text_color(muted)
                                             .child(*what),
                                     )

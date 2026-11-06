@@ -19,6 +19,7 @@ use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::timeline::QuestionItem;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Focusable as _, FontWeight, InteractiveElement as _,
@@ -86,7 +87,7 @@ pub(super) fn card(
     let body = v_flex()
         .id("question-body")
         .min_h_0()
-        .gap_0p5()
+        .gap_1()
         .overflow_y_scroll()
         .track_scroll(&scroll);
     let body = match form.step() {
@@ -119,7 +120,7 @@ pub(super) fn card(
         )
         .children(
             card.failed
-                .then(|| div().flex_none().text_sm().child(words::NOT_SENT)),
+                .then(|| div().flex_none().text_body().child(words::NOT_SENT)),
         )
         .child(div().flex_none().child(footer(card, &form, engaged, cx)))
         .into_any_element()
@@ -202,7 +203,7 @@ fn header(
             .child(mark)
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::has_a_question(agent)),
             )
@@ -255,7 +256,7 @@ fn header(
         .child(
             row::tabular(div())
                 .flex_none()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .child(progress),
         )
@@ -299,7 +300,7 @@ fn step(
         .gap_1()
         .pt(px(STEP_MARK + 2.))
         .cursor_pointer()
-        .text_sm()
+        .text_body()
         .map(|step| {
             if open {
                 step.font_weight(FontWeight::MEDIUM).text_color(foreground)
@@ -346,7 +347,7 @@ fn question(
     let mut children = vec![
         div()
             .flex_none()
-            .pb_2p5()
+            .pb_3()
             .child(question_text(question, cx))
             .into_any_element(),
     ];
@@ -371,9 +372,9 @@ fn question(
         children.extend(card.notes.as_ref().map(|notes| {
             h_flex()
                 .flex_none()
-                .mt_2p5()
-                .gap_2p5()
-                .px_2p5()
+                .mt_3()
+                .gap_2()
+                .px_3()
                 .py_1()
                 .rounded_lg()
                 .bg(theme.muted)
@@ -385,10 +386,13 @@ fn question(
                     ),
                 )
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(notes).appearance(false).dense().px_0().text_sm()),
+                    div().flex_1().min_w_0().child(
+                        Input::new(notes)
+                            .appearance(false)
+                            .dense()
+                            .px_0()
+                            .text_body(),
+                    ),
                 )
                 .into_any_element()
         }));
@@ -400,18 +404,12 @@ fn question(
 /// picked.
 fn question_text(question: &QuestionItem, cx: &App) -> impl IntoElement {
     v_flex()
-        .gap_0p5()
-        .child(
-            div()
-                .text_size(px(14.))
-                .line_height(px(20.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(question.question.clone()),
-        )
+        .gap_1()
+        .child(div().text_heading().child(question.question.clone()))
         .when(question.multi_select, |text| {
             text.child(
                 div()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::PICK_SEVERAL),
             )
@@ -437,9 +435,9 @@ fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
         .id(("question-choice", choice.index))
         .flex_none()
         .items_start()
-        .gap_2p5()
-        .px_2p5()
-        .py(px(7.))
+        .gap_2()
+        .px_3()
+        .py_2()
         .rounded_lg()
         .border_1()
         .cursor_pointer()
@@ -475,15 +473,14 @@ fn option_row(
                 .min_w_0()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(label.to_owned()),
                 )
                 .when(!description.is_empty(), |text| {
                     text.child(
                         div()
-                            .text_size(px(12.))
-                            .line_height(px(17.))
+                            .text_small()
                             .text_color(muted)
                             .child(description.to_owned()),
                     )
@@ -511,10 +508,13 @@ fn other_row(
             }
         }))
         .children(card.other.as_ref().map(|field| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Input::new(field).appearance(false).dense().px_0().text_sm())
+            div().flex_1().min_w_0().child(
+                Input::new(field)
+                    .appearance(false)
+                    .dense()
+                    .px_0()
+                    .text_body(),
+            )
         }))
         .into_any_element()
 }
@@ -572,7 +572,7 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
             } else {
                 frame
                     .font_family(theme.mono_font_family.clone())
-                    .text_size(px(11.))
+                    .text_small()
                     .text_color(if choice.lit {
                         theme.foreground
                     } else {
@@ -600,11 +600,11 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                 .filter(|notes| !notes.is_empty());
             let answer = match form.summary(index) {
                 Some(answer) => div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .child(answer),
                 None => div()
-                    .text_sm()
+                    .text_body()
                     .italic()
                     .text_color(muted)
                     .child(words::NO_ANSWER),
@@ -613,7 +613,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                 .id(("question-review", index))
                 .items_start()
                 .gap_4()
-                .px_2p5()
+                .px_3()
                 .py_2()
                 .rounded_lg()
                 .cursor_pointer()
@@ -623,7 +623,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                         .w(px(REVIEW_HEADER))
                         .flex_none()
                         .pt(px(1.))
-                        .text_size(px(12.))
+                        .text_small()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(muted)
                         .truncate()
@@ -633,20 +633,16 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_0p5()
+                        .gap_1()
                         .child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .text_color(muted)
                                 .child(question.question.clone()),
                         )
                         .child(answer)
                         .children(notes.map(|notes| {
-                            div()
-                                .text_size(px(12.))
-                                .italic()
-                                .text_color(muted)
-                                .child(notes)
+                            div().text_small().italic().text_color(muted).child(notes)
                         })),
                 )
                 .on_click(cx.listener(move |card, _: &ClickEvent, window, cx| {
@@ -657,7 +653,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                 .into_any_element()
         })
         .collect();
-    v_flex().gap_0p5().children(rows).into_any_element()
+    v_flex().gap_1().children(rows).into_any_element()
 }
 
 /// The footer: Add a note, the two keys that matter where the user is (or,
@@ -689,7 +685,7 @@ fn footer(
         });
     let middle = if card.armed.is_some() {
         div()
-            .text_size(px(12.))
+            .text_small()
             .font_weight(FontWeight::MEDIUM)
             .child(words::ESC_AGAIN)
             .into_any_element()
@@ -700,8 +696,8 @@ fn footer(
             .children(hints.into_iter().map(|(key, what)| {
                 h_flex()
                     .flex_none()
-                    .gap_1p5()
-                    .text_size(px(11.))
+                    .gap_2()
+                    .text_small()
                     .text_color(muted)
                     .child(ensemblr_ui::parts::keycap(key, cx))
                     .child(what)

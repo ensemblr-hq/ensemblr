@@ -184,6 +184,6 @@ fn the_scan_finds_a_small_button_and_an_unnamed_icon() {
     let bare = "row.child(Button::new(\"close\").dense().icon(IconName::Close));";
     assert_eq!(unnamed_icon_buttons(bare), vec![1]);
     let named =
-        "raised(Button::new(\"s\"), cx)\n    .icon(IconName::Search)\n    .tooltip(\"Search\");";
+        "raised(Button::new(\"s\"), cx)\n    .icon(IconName::Search)\n    .tip(\"Search\");";
     assert!(unnamed_icon_buttons(named).is_empty(), "{named}");
 }

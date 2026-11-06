@@ -162,7 +162,7 @@ fn project_picker(
                 },
             )
         });
-    div().px_0p5().py_1().child(button).into_any_element()
+    div().px_1().py_1().child(button).into_any_element()
 }
 
 /// The Project a Repository pane is about: the route's, else the selected

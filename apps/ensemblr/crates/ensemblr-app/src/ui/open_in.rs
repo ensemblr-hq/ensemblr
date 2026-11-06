@@ -7,6 +7,7 @@
 //! which `state::open_in` holds so the button draws it whoever opened it.
 
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use ensemblr_client::settings::OpenTarget;
@@ -257,7 +258,7 @@ fn items(
                                 row.child(
                                     div()
                                         .flex_none()
-                                        .text_size(px(12.))
+                                        .text_small()
                                         .text_color(cx.theme().muted_foreground)
                                         .child(key.to_string()),
                                 )

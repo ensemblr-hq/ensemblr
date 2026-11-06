@@ -8,6 +8,7 @@ use ensemblr_client::ConflictKind;
 use ensemblr_core::review::ChangeStatus;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, Window, div,
@@ -104,11 +105,11 @@ pub(super) fn header(
         .child(
             h_flex()
                 .min_w_0()
-                .gap_1p5()
+                .gap_2()
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(13.))
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .when(
                             status == Some(ChangeStatus::Deleted),
@@ -121,7 +122,7 @@ pub(super) fn header(
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(dir)
                 })),
@@ -150,7 +151,7 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
     });
     h_flex()
         .flex_none()
-        .gap_0p5()
+        .gap_1()
         .when(diff, |bar| {
             bar.child(choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review))
                 .child(
@@ -195,9 +196,9 @@ pub(super) fn notices(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> 
         div()
             .flex_none()
             .px_3()
-            .py_1p5()
+            .py_1()
             .bg(cx.theme().muted)
-            .text_size(px(12.))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(text)
             .into_any_element()
@@ -250,10 +251,10 @@ fn conflict_bar(
     h_flex()
         .flex_none()
         .px_3()
-        .py_1p5()
+        .py_1()
         .gap_3()
         .bg(cx.theme().muted)
-        .text_size(px(12.))
+        .text_small()
         .child(div().flex_1().min_w_0().child(words::conflict(kind, split)))
         .child(
             Button::new("conflict-ask")

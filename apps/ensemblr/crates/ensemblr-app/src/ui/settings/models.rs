@@ -2,6 +2,7 @@
 //! which models the pickers hide (virtualized), and delegation (phase 15
 //! §1.2, Builder C).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -34,7 +35,7 @@ use crate::strings::settings_rows as rows;
 use crate::strings::settings_rows::models as words;
 
 /// A row of the visibility list (the design language, §3.4).
-const ROW_HEIGHT: f32 = 32.;
+const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::ROW;
 
 /// The list's box at its tallest; it scrolls inside.
 const LIST_HEIGHT: f32 = 360.;
@@ -335,8 +336,8 @@ impl ModelsPane {
         let Some(catalogue) = config.catalogue() else {
             let loading = div()
                 .px_4()
-                .py_2p5()
-                .text_sm()
+                .py_2()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::LOADING);
             return section(
@@ -367,8 +368,8 @@ impl ModelsPane {
         let empty = (total == 0).then(|| {
             div()
                 .px_4()
-                .py_2p5()
-                .text_sm()
+                .py_2()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::no_match(&filter))
         });
@@ -454,7 +455,7 @@ impl ModelsPane {
                 row.child(
                     div()
                         .flex_1()
-                        .text_xs()
+                        .text_small()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().muted_foreground)
                         .child(words::provider(&name)),
@@ -498,7 +499,7 @@ impl ModelsPane {
                     .child(div().flex_1())
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_color(cx.theme().muted_foreground)
                             .child(id),

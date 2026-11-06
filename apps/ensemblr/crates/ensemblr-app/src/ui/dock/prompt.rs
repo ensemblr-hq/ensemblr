@@ -9,6 +9,7 @@
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::terminal::{Secret, TerminalId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -165,7 +166,7 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                                 .flex_1()
                                 .truncate()
                                 .font_family(theme.mono_font_family.clone())
-                                .text_size(px(12.))
+                                .text_small()
                                 .child(field.prompt.clone()),
                         )
                         .child({
@@ -188,7 +189,7 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                     card.child(
                         div()
                             .pl(px(20.))
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(failed(cx))
                             .child(words::PROMPT_CLOSED),
                     )

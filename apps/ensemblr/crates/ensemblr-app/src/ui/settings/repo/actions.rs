@@ -4,6 +4,7 @@
 //! the shared one). A field saves when it loses the keyboard; Enter adds a
 //! line.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
@@ -128,8 +129,6 @@ impl ActionsPane {
         });
         let below = v_flex()
             .gap_2()
-            .px_4()
-            .pb_3()
             .child(shared(&shown, cx))
             .children(field)
             .children(
@@ -142,7 +141,7 @@ impl ActionsPane {
             description,
             div().into_any_element(),
             &row_state(&shown, pending),
-            below,
+            Some(below),
             cx,
         )
     }
@@ -164,11 +163,11 @@ fn shared(shown: &KeyRow, cx: &gpui::App) -> AnyElement {
         .child(note(heading, cx))
         .child(
             div()
-                .px_2p5()
+                .px_3()
                 .py_2()
                 .rounded_md()
                 .bg(cx.theme().muted)
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().foreground)
                 .child(layer.value.as_str().unwrap_or_default().to_owned()),
         )

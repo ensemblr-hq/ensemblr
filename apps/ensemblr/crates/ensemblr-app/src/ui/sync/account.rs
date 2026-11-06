@@ -10,6 +10,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -128,7 +129,7 @@ impl AccountSheet {
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.send_code(cx)));
         vec![
-            note(words::SIGN_IN_LINE, cx).text_sm().into_any_element(),
+            note(words::SIGN_IN_LINE, cx).text_body().into_any_element(),
             group(
                 vec![
                     row(
@@ -188,7 +189,7 @@ impl AccountSheet {
             .on_click(cx.listener(|this, _, _, cx| this.back(cx)));
         vec![
             note(words::code_line(&email), cx)
-                .text_sm()
+                .text_body()
                 .into_any_element(),
             group(rows, cx).into_any_element(),
             foot(Some(back), vec![sign_in]),
@@ -202,7 +203,7 @@ impl AccountSheet {
             .w_full()
             .gap_2()
             .px_3()
-            .py_2p5()
+            .py_2()
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
@@ -217,7 +218,7 @@ impl AccountSheet {
                     .flex_1()
                     .min_w_0()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_sm()
+                    .text_body()
                     .child(SharedString::from(recovery_key.to_owned())),
             )
             .child(
@@ -237,12 +238,12 @@ impl AccountSheet {
             .on_click(cx.listener(|this, _, _, cx| this.kept_it(cx)));
         vec![
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::KEY_TITLE)
                 .into_any_element(),
             key_box.into_any_element(),
-            note(words::KEY_LINE, cx).text_sm().into_any_element(),
+            note(words::KEY_LINE, cx).text_body().into_any_element(),
             foot(None, vec![kept]),
         ]
     }
@@ -252,7 +253,7 @@ impl AccountSheet {
         let mono = |text: &str| {
             div()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .child(SharedString::from(text.to_owned()))
         };
         let facts = group(
@@ -279,7 +280,7 @@ impl AccountSheet {
                     })
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::app(machine.app)),
                     )
@@ -300,7 +301,7 @@ impl AccountSheet {
                     .px_3()
                     .py_2()
                     .gap_4()
-                    .text_sm()
+                    .text_body()
                     .child(div().flex_1().min_w_0().truncate().child(label))
                     .child(control)
                     .into_any_element()

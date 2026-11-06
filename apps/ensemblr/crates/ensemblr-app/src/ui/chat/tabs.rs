@@ -432,7 +432,7 @@ impl Render for TabStrip {
             .size_full()
             .relative()
             .px_2()
-            .gap_0p5()
+            .gap_1()
             .border_b_1()
             .border_color(cx.theme().border)
             .child(

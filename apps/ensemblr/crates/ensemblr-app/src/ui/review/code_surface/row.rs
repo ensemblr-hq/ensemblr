@@ -6,6 +6,7 @@
 
 use ensemblr_core::review::anchor::Side;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, Entity, HighlightStyle, Hsla, InteractiveElement as _,
@@ -60,7 +61,7 @@ fn number(line: Option<u32>, first: bool, cx: &App) -> Div {
         .flex_none()
         .pr_2()
         .text_right()
-        .text_size(px(12.))
+        .text_small()
         .font_features(tnum())
         .text_color(cx.theme().muted_foreground)
         .children(line.filter(|_| first).map(|line| (line + 1).to_string()))
@@ -230,7 +231,7 @@ pub(super) fn split(
         .h(px(LINE))
         .w_full()
         .font_family(paint.mono.clone())
-        .text_size(px(13.))
+        .text_body()
         .child(half(Side::Old, left, cx))
         .child(div().w(px(1.)).h_full().flex_none().bg(cx.theme().border))
         .child(half(Side::New, right, cx))
@@ -243,7 +244,7 @@ fn line_frame(paint: &Paint<'_>, kind: Kind) -> Div {
         .h(px(LINE))
         .w_full()
         .font_family(paint.mono.clone())
-        .text_size(px(13.))
+        .text_body()
         .when_some(line_tint(kind, &paint.colors), Div::bg)
 }
 
@@ -296,7 +297,7 @@ pub(super) fn gap(
         .pl(px(NUMBER))
         .gap_1()
         .bg(cx.theme().muted)
-        .text_size(px(12.))
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .when(old.start > 0, |row| {
             row.child(open("gap-up", words::GAP_UP.into(), Open::Up))

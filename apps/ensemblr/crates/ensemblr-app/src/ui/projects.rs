@@ -13,6 +13,7 @@ mod quick_start;
 #[cfg(test)]
 mod tests;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use gpui::prelude::FluentBuilder as _;
@@ -144,7 +145,12 @@ fn field(label: &'static str, control: impl IntoElement) -> impl IntoElement {
     v_flex()
         .w_full()
         .gap_2()
-        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
+        .child(
+            div()
+                .text_body()
+                .font_weight(FontWeight::MEDIUM)
+                .child(label),
+        )
         .child(control)
 }
 
@@ -170,7 +176,7 @@ fn confirm(id: &'static str, label: &'static str, busy: Option<&'static str>) ->
         .child(
             div()
                 .ml_2()
-                .text_xs()
+                .text_small()
                 .opacity(0.6)
                 .child(chord("secondary-enter")),
         )
@@ -204,7 +210,7 @@ fn location_row(
                 .min_w_0()
                 .truncate()
                 .font_family(theme.mono_font_family.clone())
-                .text_sm()
+                .text_body()
                 .child(shown),
         ),
         // Words, not a path: the root isn't known yet.
@@ -212,7 +218,7 @@ fn location_row(
             div()
                 .min_w_0()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .text_color(theme.muted_foreground)
                 .child(words::DEFAULT_FOLDER),
         ),

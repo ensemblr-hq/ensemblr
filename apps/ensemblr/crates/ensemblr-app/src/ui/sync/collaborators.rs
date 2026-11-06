@@ -7,6 +7,7 @@ use ensemblr_client::CollaboratorView;
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, group, note};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -74,11 +75,11 @@ impl CollaboratorsSheet {
         let words_column = v_flex()
             .flex_1()
             .min_w_0()
-            .gap_0p5()
+            .gap_1()
             .child(
                 div()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .when(collaborator.removed, |name| name.text_color(muted))
                     .child(SharedString::from(collaborator.email.as_str().to_owned())),
             )
@@ -86,7 +87,7 @@ impl CollaboratorsSheet {
                 div()
                     .truncate()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(SharedString::from(collaborator.fingerprint.clone())),
             );
@@ -166,7 +167,7 @@ impl Render for CollaboratorsSheet {
             );
         let list = if collaborators.is_empty() {
             note(words::NO_COLLABORATORS, cx)
-                .text_sm()
+                .text_body()
                 .into_any_element()
         } else {
             group(
@@ -181,7 +182,7 @@ impl Render for CollaboratorsSheet {
         v_flex()
             .w_full()
             .gap_4()
-            .child(note(words::COLLABORATORS_LINE, cx).text_sm())
+            .child(note(words::COLLABORATORS_LINE, cx).text_body())
             .child(invite)
             .children(
                 self.failure

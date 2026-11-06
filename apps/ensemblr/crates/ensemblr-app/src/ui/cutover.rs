@@ -7,6 +7,7 @@ use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -157,8 +158,7 @@ impl CutoverView {
                     )
                     .children(detail.map(|detail| {
                         div()
-                            .text_sm()
-                            .line_height(px(20.))
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(detail)
                     })),
@@ -191,7 +191,7 @@ impl CutoverView {
         h_flex()
             .w_full()
             .flex_wrap()
-            .gap_x_5()
+            .gap_x_6()
             .gap_y_2()
             .children([
                 count(
@@ -304,7 +304,7 @@ impl CutoverView {
             });
         v_flex()
             .w_full()
-            .gap_5()
+            .gap_6()
             .children(section(words::PROJECTS, projects.collect(), cx))
             .children(section(words::WORKSPACES, workspaces.collect(), cx))
             .children(section(words::SESSIONS, sessions.collect(), cx))
@@ -374,7 +374,7 @@ impl CutoverView {
                     .when_some(held, |row, held| {
                         row.child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(match held {
                                     HeldBack::NotRelease => words::ONLY_RELEASE,
@@ -478,7 +478,7 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
         .gap_1()
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
@@ -496,8 +496,8 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
 
 fn count(label: &'static str, value: String, cx: &App) -> AnyElement {
     h_flex()
-        .gap_1p5()
-        .text_sm()
+        .gap_2()
+        .text_body()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
         .child(div().text_color(cx.theme().muted_foreground).child(label))
         .into_any_element()
@@ -510,7 +510,7 @@ fn section(label: &'static str, rows: Vec<AnyElement>, cx: &App) -> Option<AnyEl
             .gap_2()
             .child(
                 div()
-                    .text_xs()
+                    .text_small()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().muted_foreground)
                     .child(label),
@@ -545,14 +545,14 @@ fn path_row(
         .w_full()
         .items_center()
         .gap_3()
-        .py_2p5()
+        .py_2()
         .border_b_1()
         .border_color(cx.theme().border)
         .child(
             v_flex().w_1_4().min_w_0().child(
                 div()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .child(name.to_owned()),
             ),
@@ -561,9 +561,9 @@ fn path_row(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(div().truncate().child(source.to_owned()))
                 .children(
@@ -573,7 +573,7 @@ fn path_row(
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(verdict_color)
                 .child(verdict),

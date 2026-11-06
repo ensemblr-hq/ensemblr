@@ -4,6 +4,7 @@
 //! `Running m:ss`, and Start now, Cancel and Open log. A running job's
 //! clock ticks once a second while the panel is drawn and the clock runs.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -26,7 +27,7 @@ use crate::ui::chat::timeline::row::tabular;
 use crate::ui::status_mark::{self, status_mark};
 
 /// A row's height: two lines (DL §2.8, the workspace rows').
-const ROW: f32 = 44.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The rows shown before the list scrolls.
 const SHOWN: usize = 4;
@@ -120,13 +121,13 @@ impl Render for QueuePanel {
             .debug_selector(|| "compute-queue".to_owned())
             .flex_none()
             .pt_1()
-            .px_1p5()
+            .px_2()
             .child(
                 h_flex()
                     .h(px(HEADER))
-                    .px_1p5()
+                    .px_2()
                     .gap_2()
-                    .text_size(px(12.))
+                    .text_small()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.muted_foreground)
                     .child(div().flex_1().min_w_0().truncate().child(words::QUEUE))
@@ -136,7 +137,7 @@ impl Render for QueuePanel {
                             .flex_none()
                             .h(px(20.))
                             .min_w(px(20.))
-                            .px_1p5()
+                            .px_2()
                             .rounded_full()
                             .flex()
                             .items_center()
@@ -224,20 +225,20 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
         .relative()
         .w_full()
         .h(px(ROW))
-        .px_1p5()
+        .px_2()
         .gap_2()
         .rounded_md()
         .child(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     h_flex().gap_2().child(status_mark(mark, cx)).child(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(13.))
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.sidebar_foreground)
                             .child(row.label.clone()),
@@ -247,7 +248,7 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
                     h_flex()
                         .pl(px(status_mark::SIZE + 7.5))
                         .gap_2()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .child(div().flex_1().min_w_0().truncate().child(row.place.clone()))
                         .child(tabular(div()).flex_none().text_color(ink).child(state)),

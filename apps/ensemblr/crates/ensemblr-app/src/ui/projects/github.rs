@@ -6,6 +6,7 @@
 //! a failure stays in the log and the form comes back. It ends with the
 //! new Project's first Workspace open.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -31,7 +32,7 @@ use crate::ui::avatar::owner_avatar;
 use crate::ui::setup::{PillTone, pill};
 
 /// A repository's row.
-const ROW: f32 = 48.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The list's tallest: four rows, and a little of the fifth when the
 /// window has room.
@@ -41,7 +42,7 @@ const LIST_MAX: f32 = ROW * 4.5;
 const AVATAR: f32 = 28.;
 
 /// A log line's height, in the mono font at 12 pixels.
-const LOG_LINE: f32 = 18.;
+const LOG_LINE: f32 = ensemblr_ui::type_ramp::SMALL.line;
 
 /// The lines the log shows at once.
 const LOG_ROWS: f32 = 5.;
@@ -470,8 +471,7 @@ impl GithubDialog {
             .border_color(theme.border)
             .rounded(theme.radius_lg)
             .font_family(theme.mono_font_family.clone())
-            .text_size(px(12.))
-            .line_height(px(LOG_LINE))
+            .text_small()
             .child(
                 v_flex()
                     .id("clone-log")
@@ -591,7 +591,7 @@ fn status(text: &str, cx: &App) -> AnyElement {
     h_flex()
         .h(px(ROW))
         .px_2()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.to_owned())
         .into_any_element()
@@ -617,7 +617,7 @@ fn typed_row(typed: &str, cx: &App) -> AnyElement {
             div()
                 .min_w_0()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::clone_typed(typed)),
         )
@@ -643,7 +643,7 @@ fn repository_row(app: &Entity<AppState>, repository: &GhRepo, cx: &mut App) -> 
                 .flex_1()
                 .min_w_0()
                 .justify_center()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     h_flex()
                         .min_w_0()
@@ -652,7 +652,7 @@ fn repository_row(app: &Entity<AppState>, repository: &GhRepo, cx: &mut App) -> 
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(repository.name_with_owner.clone()),
                         )
@@ -665,7 +665,7 @@ fn repository_row(app: &Entity<AppState>, repository: &GhRepo, cx: &mut App) -> 
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(muted)
                             .child(description),
                     )

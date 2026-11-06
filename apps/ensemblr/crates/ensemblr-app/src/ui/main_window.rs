@@ -28,6 +28,7 @@ mod title_band;
 
 use ensemblr_ui::chrome;
 use ensemblr_ui::title_bar::Chrome;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::window_frame;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -441,6 +442,9 @@ impl Render for MainWindow {
             .size_full()
             .key_context(WINDOW_CONTEXT)
             .track_focus(&self.focus)
+            // Rows, controls and nav read at the body step. Text read at length
+            // (the transcript, the composer, an issue) opts into reading.
+            .text_body()
             .text_color(cx.theme().foreground);
         let root = handlers::attach(root, &ctx, &self.app, &self.layout);
         let root = chat_handlers::attach(root, &ctx, &self.chat);

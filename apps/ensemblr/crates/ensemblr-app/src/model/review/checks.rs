@@ -172,7 +172,9 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
         }
         let (quiet, loud): (Vec<usize>, Vec<usize>) =
             ordered(listed).into_iter().partition(|&index| {
-                matches!(listed[index].state, CheckState::Pass | CheckState::Skipped)
+                listed.get(index).is_some_and(|check| {
+                    matches!(check.state, CheckState::Pass | CheckState::Skipped)
+                })
             });
         rows.extend(loud.into_iter().map(ChecksRow::Check));
         folded(

@@ -19,6 +19,7 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::title_bar::TitleBar;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, FontWeight, Global, InteractiveElement as _,
@@ -58,7 +59,7 @@ pub(crate) fn second_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) 
         .w_full()
         .min_w_0()
         .gap_1()
-        .text_size(px(12.))
+        .text_small()
         .text_color(muted)
         .child(machine_icon().size(px(12.)).text_color(muted))
         .child(div().min_w_0().truncate().child(text))
@@ -268,7 +269,7 @@ fn strip(
         .h(px(height))
         .gap_2()
         .px_3()
-        .py_1p5()
+        .py_1()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -278,11 +279,11 @@ fn strip(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(SharedString::from(text)),
                 )
@@ -290,7 +291,7 @@ fn strip(
                     words.child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(muted)
                             .child(SharedString::from(second)),
                     )

@@ -20,6 +20,7 @@ use ensemblr_core::layers::Provenance;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, note, note_with_code, with_code};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, IntoElement as _,
@@ -29,7 +30,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::pane::PaneContext;
-use super::row::{Badge, RowState, setting_row};
+use super::row::{Badge, RowState};
 use crate::model::settings::Pane;
 use crate::model::settings::repo::{KeyRow, Target, targets};
 use crate::state::repo_settings::RepoSettings;
@@ -113,7 +114,7 @@ fn empty_with_action(
         .border_color(cx.theme().input)
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(title),
         )
@@ -185,7 +186,7 @@ fn row_state(row: &KeyRow, pending: bool) -> RowState {
 /// What a key's row says under it: the value in effect and where it comes
 /// from, the user's value when a layer above hides it, and, opened, every
 /// layer.
-fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
+fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> Option<AnyElement> {
     let shown = |value: &serde_json::Value| words::shown(row.key, value);
     // The control shows the user's own value, and a row nothing sets says
     // so in its field.
@@ -209,7 +210,7 @@ fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
         });
     let layers = open.then(|| {
         v_flex()
-            .gap_0p5()
+            .gap_1()
             .pl_3()
             .children(row.layers.iter().map(|layer| {
                 note_with_code(
@@ -220,19 +221,19 @@ fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
     });
     let has_layers = row.layers.len() > 1;
     if effect.is_none() && hidden.is_none() && !has_layers {
-        return div().into_any_element();
+        return None;
     }
     // What applies comes first; the user's own value a layer above hides,
     // and every layer, wait in the disclosure.
-    v_flex()
-        .gap_1()
-        .px_4()
-        .pb_2p5()
-        .children(effect)
-        .when(has_layers, |below| below.child(h_flex().child(toggle)))
-        .when(open, |below| below.children(hidden))
-        .children(layers)
-        .into_any_element()
+    Some(
+        v_flex()
+            .gap_1()
+            .children(effect)
+            .when(has_layers, |below| below.child(h_flex().child(toggle)))
+            .when(open, |below| below.children(hidden))
+            .children(layers)
+            .into_any_element(),
+    )
 }
 
 /// The text button that opens or closes a row's layers.
@@ -255,19 +256,10 @@ fn key_row(
     description: &'static str,
     control: AnyElement,
     state: &RowState,
-    below: AnyElement,
+    below: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    v_flex()
-        .child(setting_row(
-            label,
-            Some(description.into()),
-            control,
-            state,
-            cx,
-        ))
-        .child(below)
-        .into_any_element()
+    super::row::setting_row_over(label, Some(description.into()), control, state, below, cx)
 }
 
 /// The workspace picker: `targets`, `chosen` checked.

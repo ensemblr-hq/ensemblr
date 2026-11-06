@@ -5,6 +5,7 @@
 //! nothing inside it is open; the block error over every You pane while
 //! `config.json` doesn't parse.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_client::settings::FileState;
@@ -193,7 +194,7 @@ impl SettingsView {
                         .flex_1()
                         .min_w_0()
                         .gap_2()
-                        .child(div().text_sm().child(words::unparseable(
+                        .child(div().text_body().child(words::unparseable(
                             line,
                             column,
                             when.as_deref(),

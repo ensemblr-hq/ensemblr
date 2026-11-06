@@ -95,7 +95,7 @@ impl SettingsFilePane {
             v_flex()
                 .gap_3()
                 .px_4()
-                .py_2p5()
+                .py_2()
                 .child(on_left(preview))
                 .children(Self::outcome(state.merge(), targets, pending, cx))
                 .into_any_element(),
@@ -177,7 +177,7 @@ impl SettingsFilePane {
             v_flex()
                 .gap_2()
                 .px_4()
-                .pb_2p5()
+                .pb_3()
                 .child(note_with_code(words::RESTORE_QUESTION, cx))
                 .child(
                     h_flex()
@@ -209,7 +209,7 @@ impl SettingsFilePane {
             Merge::Restored { snapshot } => Some(
                 div()
                     .px_4()
-                    .pb_2p5()
+                    .pb_3()
                     .child(note_with_code(&words::restored(snapshot), cx)),
             ),
             _ => None,

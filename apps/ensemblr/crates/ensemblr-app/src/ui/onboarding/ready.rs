@@ -2,6 +2,7 @@
 //! and the start picked on Welcome, done by the footer's primary.
 
 use ensemblr_ui::settings_parts::group;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement as _, ParentElement as _, PathPromptOptions,
     Styled as _, Window, div, px,
@@ -42,22 +43,22 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                 .items_start()
                 .gap_3()
                 .px_3()
-                .py_2p5()
+                .py_2()
                 .child(div().pt(px(2.)).child(icon.size(px(ICON))))
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_0p5()
+                        .gap_1()
                         .child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words::summary(step)),
                         )
                         .child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(
                                     consequence

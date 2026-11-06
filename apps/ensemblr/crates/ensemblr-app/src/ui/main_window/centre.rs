@@ -6,6 +6,7 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
@@ -80,9 +81,9 @@ impl MainWindow {
             .child(mark)
             .child(
                 div()
-                    .pt_5()
+                    .pt_6()
                     .pb_8()
-                    .text_size(px(14.))
+                    .text_reading()
                     .text_color(cx.theme().muted_foreground)
                     .child(if first {
                         shell::WELCOME_FIRST
@@ -164,14 +165,14 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
                 )
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(onboarding::start(start)),
                 ),
         )
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(onboarding::start_line(start)),
         );
@@ -191,7 +192,7 @@ fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl 
     middle().child(
         h_flex()
             .items_start()
-            .gap_2p5()
+            .gap_2()
             .max_w(px(440.))
             .child(div().flex_none().mt(px(4.)).child(status_mark(
                 Mark::Failed {
@@ -204,13 +205,13 @@ fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl 
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(14.))
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(what),
                     )
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(next),
                     )
@@ -257,7 +258,7 @@ fn skeleton(cx: &App) -> impl IntoElement {
                 .h(px(STRIP_HEIGHT))
                 .flex_none()
                 .px_2()
-                .gap_0p5()
+                .gap_1()
                 .border_b_1()
                 .border_color(cx.theme().border)
                 .child(tab(120.))
@@ -275,9 +276,9 @@ fn skeleton(cx: &App) -> impl IntoElement {
                     v_flex()
                         .w_full()
                         .gap_3()
-                        .px_2p5()
+                        .px_3()
                         .pt_3()
-                        .pb_2p5()
+                        .pb_3()
                         .rounded_xl()
                         .border_1()
                         .border_color(cx.theme().input)

@@ -5,6 +5,7 @@
 //! Settings a pane draws itself (models, programs, variables) are skipped
 //! here and left to the pane.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_core::config::spec::{Kind, SettingId};
@@ -372,7 +373,7 @@ impl Form {
                     .min_w(px(36.))
                     .flex()
                     .justify_center()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .when(off, |value| value.text_color(cx.theme().muted_foreground))
                     .child(format!("{now}{}", unit.unwrap_or_default())),
@@ -481,7 +482,7 @@ fn list(row: &RowModel, cx: &App) -> AnyElement {
         .unwrap_or_default();
     if items.is_empty() {
         return div()
-            .text_sm()
+            .text_body()
             .text_color(cx.theme().muted_foreground)
             .child(words::NONE)
             .into_any_element();

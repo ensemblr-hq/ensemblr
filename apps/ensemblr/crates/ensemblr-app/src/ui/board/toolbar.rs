@@ -10,6 +10,7 @@ use ensemblr_core::ProjectId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
@@ -106,7 +107,7 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
     let chosen = facet.and_then(|facet| projects.iter().find(|(id, ..)| *id == facet));
     let label = match chosen {
         Some((_, name, remote)) => h_flex()
-            .gap_1p5()
+            .gap_2()
             .child(project_avatar(
                 &view.app,
                 remote.as_deref(),
@@ -262,7 +263,7 @@ fn stamp(view: &BoardView, wide: bool, cx: &App) -> Option<AnyElement> {
     Some(
         div()
             .flex_none()
-            .text_size(px(12.))
+            .text_small()
             .text_color(if stale {
                 cx.theme().warning
             } else {
@@ -340,7 +341,7 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                     .border_1()
                     .border_color(warning.opacity(0.45))
                     .bg(warning.opacity(0.08))
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().foreground)
                     .tip(said::banner_sources(banner))
                     .child(

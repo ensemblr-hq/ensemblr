@@ -12,6 +12,7 @@ use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -66,7 +67,7 @@ pub(super) fn bar(
         .flex_none()
         .w_full()
         .px_1()
-        .gap_0p5()
+        .gap_1()
         .child(
             Button::new("dock-toggle")
                 .ghost()
@@ -166,7 +167,7 @@ fn tab_pill(
                 .id(SharedString::from(format!("dock-pill-{at}")))
                 .h(px(TAB))
                 .px(px(TAB_PAD))
-                .gap_1p5()
+                .gap_2()
                 .rounded_md()
                 .group_hover(group.clone(), |pill| pill.bg(theme.list_hover))
                 .group_active(group.clone(), |pill| pill.bg(theme.list_active))
@@ -175,7 +176,7 @@ fn tab_pill(
                     div()
                         .max_w(px(LABEL_MAX))
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .text_color(ink)
                         .when(current, |text| text.font_weight(FontWeight::MEDIUM))
                         .child(label),

@@ -11,6 +11,7 @@ use ensemblr_core::plan::PlanDecision;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -29,11 +30,6 @@ use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::agent::modes as words;
 use crate::ui::status_mark::status_mark;
-
-/// The text sizes the bar and the card use (DL §2.7: ui, small, read).
-const UI: f32 = 13.;
-const SMALL: f32 = 12.;
-const READ: f32 = 14.;
 
 /// The Hand off menu's width, the model picker's.
 const MENU_WIDTH: f32 = 260.;
@@ -90,9 +86,9 @@ fn pending(
     v_flex()
         .id("plan-review")
         .w_full()
-        .gap_1p5()
+        .gap_1()
         .px_3()
-        .py_2p5()
+        .py_2()
         .rounded_xl()
         .border_1()
         .border_color(theme.border)
@@ -113,7 +109,7 @@ fn pending(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(UI))
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.foreground)
                         .child(words::plan_ready(title)),
@@ -125,13 +121,13 @@ fn pending(
                 .w_full()
                 .flex_wrap()
                 .gap_x_3()
-                .gap_y_1p5()
+                .gap_y_1()
                 .justify_between()
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(160.))
-                        .text_size(px(SMALL))
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .child(words::LOCKED),
                 )
@@ -139,7 +135,7 @@ fn pending(
                     h_flex()
                         .flex_none()
                         .ml_auto()
-                        .gap_1p5()
+                        .gap_2()
                         .child(hand_off(composer, &answer, deciding))
                         .child(
                             Button::new("plan-refine")
@@ -239,7 +235,7 @@ fn refining(cx: &App) -> AnyElement {
         .px_3()
         .rounded_lg()
         .bg(theme.muted)
-        .text_size(px(SMALL))
+        .text_small()
         .text_color(theme.muted_foreground)
         .child(Icon::new(gpui::assets::IconName::Pencil).size(px(14.)))
         .child(div().min_w_0().truncate().child(words::REFINING))
@@ -283,14 +279,13 @@ pub(crate) fn plan_card(
         div()
             .id(("plan-text", seq.0))
             .w_full()
-            .text_size(px(READ))
-            .line_height(px(20.))
+            .text_reading()
             .child(
                 TextView::new(&text)
                     .selectable(true)
                     .plugin(ensemblr_ui::markdown::Answer)
                     // The card's title outranks the plan's own headings.
-                    .style(TextViewStyle::default().heading_font_size(|_, _| px(READ))),
+                    .style(TextViewStyle::default().heading_font_size(|_, _| px(ensemblr_ui::type_ramp::READING.size))),
             )
             .into_any_element()
     };
@@ -314,7 +309,7 @@ pub(crate) fn plan_card(
             .w_full()
             .gap_2()
             .px_3()
-            .pt_2p5()
+            .pt_3()
             .pb_2()
             .rounded_lg()
             .border_1()
@@ -342,14 +337,13 @@ fn card_header(title: &str, path: &str, revision: u32, cx: &App) -> impl IntoEle
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(READ))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_heading()
                         .child(title.to_owned()),
                 )
                 .child(
                     crate::ui::chat::timeline::row::tabular(div())
                         .flex_none()
-                        .text_size(px(SMALL))
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .child(words::revision(revision)),
                 ),
@@ -365,8 +359,9 @@ fn card_header(title: &str, path: &str, revision: u32, cx: &App) -> impl IntoEle
                     .rounded_full()
                     .bg(theme.muted)
                     .font_family(theme.mono_font_family.clone())
-                    .text_size(px(SMALL))
-                    .line_height(px(20.))
+                    .text_small()
+                    .flex()
+                    .items_center()
                     .text_color(theme.muted_foreground)
                     .child(path.to_owned()),
             ),
@@ -377,8 +372,8 @@ fn card_header(title: &str, path: &str, revision: u32, cx: &App) -> impl IntoEle
 fn skeleton(cx: &App) -> AnyElement {
     v_flex()
         .w_full()
-        .gap(px(10.))
-        .py(px(5.))
+        .gap_2()
+        .py_1()
         .children([1., 0.9, 0.62].map(|width| {
             div()
                 .h(px(10.))
@@ -401,7 +396,7 @@ pub(crate) fn plan_decided(decision: PlanDecision, cx: &App) -> Option<AnyElemen
             .w_full()
             .h(px(20.))
             .gap_3()
-            .text_size(px(SMALL))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(rule())
             .child(div().flex_none().child(words::decided(decision)))

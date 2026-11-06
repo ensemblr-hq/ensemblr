@@ -16,6 +16,7 @@ mod keys;
 mod parts;
 mod toolbar;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_client::{ContextUsage, PlanUsage, QueuedMessage, SessionState};
@@ -473,8 +474,8 @@ impl ComposerView {
             .when(afk.is_some(), gpui::Styled::border_dashed)
             .bg(cx.theme().background)
             .shadow_sm()
-            .px_1p5()
-            .pt_1p5()
+            .px_2()
+            .pt_1()
             .pb_1()
             .gap_1()
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ink))
@@ -483,7 +484,7 @@ impl ComposerView {
                 this.state
                     .update(cx, |state, cx| state.attach_paths(paths, cx));
             }))
-            .child(div().px_1().text_size(px(14.)).child(field))
+            .child(div().px_1().text_reading().child(field))
             .when_some(problem, |column, problem| {
                 column.child(parts::problem(problem, &self.state, cx))
             })

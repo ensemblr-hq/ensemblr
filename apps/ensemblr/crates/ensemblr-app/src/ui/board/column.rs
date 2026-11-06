@@ -6,7 +6,7 @@
 //! in a 38 px dashed box.
 
 use ensemblr_core::BoardColumn;
-use ensemblr_ui::type_ramp::{SMALL, TypeRamp as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, DragMoveEvent, ElementId, FontWeight, InteractiveElement as _,
@@ -236,7 +236,7 @@ fn header(
         .h(px(HEADER))
         .gap_2()
         .px_3()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().foreground)
         // A header a click opens or closes says so under the pointer.
         .when(chevron.is_some(), |head| {
@@ -260,8 +260,8 @@ fn header(
         .child(
             div()
                 .flex_none()
-                .text_size(px(12.))
-                .text_color(cx.theme().muted_foreground)
+                .text_small()
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(count.to_string()),
         )
         .when_some(chevron, |head, chevron| {
@@ -291,7 +291,7 @@ fn empty(says: &'static str, cx: &Context<'_, BoardView>) -> impl IntoElement {
             .border_dashed()
             // A dash reads as one in both themes: the muted ink, faint.
             .border_color(cx.theme().muted_foreground.opacity(0.4))
-            .text_step(SMALL)
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             // A width of its own, so the words wrap inside the box.
             .child(div().w_full().min_w_0().child(says)),

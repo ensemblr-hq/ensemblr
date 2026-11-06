@@ -15,6 +15,7 @@ mod tests;
 mod welcome;
 
 use ensemblr_ui::chrome;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -92,7 +93,7 @@ impl OnboardingView {
             .child(top)
             .child(
                 v_flex()
-                    .gap_1p5()
+                    .gap_1()
                     .child(
                         div()
                             .text_xl()
@@ -101,7 +102,7 @@ impl OnboardingView {
                     )
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::line(step)),
                     ),
@@ -164,9 +165,9 @@ fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
     );
     h_flex()
         .gap_2()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
-        .child(h_flex().gap_1p5().children(dots))
+        .child(h_flex().gap_2().children(dots))
         .child(label)
         .into_any_element()
 }

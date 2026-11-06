@@ -7,6 +7,7 @@
 //! a right click its menu. Its one question: what did this Workspace
 //! change, and what is left to look at?
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_client::{ChangeList, ChangesProblem, DiscardScope};
@@ -196,14 +197,14 @@ impl ChangesTab {
         parts::hairline_bottom(h_flex(), window, cx)
             .h(px(36.))
             .flex_none()
-            .px_1p5()
+            .px_2()
             .gap_1()
             .child(menu)
             .child(div().flex_1())
             .children(viewed.map(|(seen, of)| {
                 div()
                     .px_1()
-                    .text_size(px(12.))
+                    .text_small()
                     .font_features(parts::tnum())
                     .text_color(cx.theme().muted_foreground)
                     .child(words::viewed(seen, of))
@@ -231,7 +232,7 @@ impl ChangesTab {
                 })
         };
         h_flex()
-            .gap_0p5()
+            .gap_1()
             .child(button("changes-flat", words::FLAT, Grouping::Flat))
             .child(button("changes-folders", words::FOLDERS, Grouping::Folders))
             .into_any_element()
@@ -292,9 +293,9 @@ impl ChangesTab {
             .w_full()
             .px_2()
             .pl(px(8. + f32::from(depth) * INDENT))
-            .gap_1p5()
+            .gap_2()
             .rounded_md()
-            .text_size(px(13.))
+            .text_body()
             .text_color(cx.theme().muted_foreground)
             .hover(|style| style.bg(parts::hover_fill(cx)))
             .cursor_pointer()
@@ -361,13 +362,13 @@ impl ChangesTab {
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_1p5()
+                    .gap_2()
                     .child(
                         div()
                             .flex_none()
                             .max_w_full()
                             .truncate()
-                            .text_size(px(13.))
+                            .text_body()
                             .text_color(cx.theme().foreground)
                             .when(
                                 file.status == ChangeStatus::Deleted,
@@ -379,8 +380,8 @@ impl ChangesTab {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
-                            .text_color(cx.theme().muted_foreground)
+                            .text_small()
+                            .text_color(ensemblr_ui::ink::meta(cx))
                             .child(folder)
                     })),
             )
@@ -388,7 +389,7 @@ impl ChangesTab {
                 // Binary, or too big to count: a dash, not a zero.
                 div()
                     .flex_none()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child("\u{2014}")
             }))
@@ -434,7 +435,7 @@ impl ChangesTab {
                     .items_start()
                     .rounded_lg()
                     .bg(cx.theme().muted)
-                    .text_size(px(13.))
+                    .text_body()
                     .child(div().mt(px(3.)).child(crate::ui::status_mark::status_mark(
                         ensemblr_core::activity::Mark::Failed {
                             failure: ensemblr_core::timeline::TurnFailure::Refusal,
@@ -483,8 +484,8 @@ fn heading(group: changes::Group, count: u32, cx: &App) -> AnyElement {
     h_flex()
         .h(px(parts::ROW))
         .px_3()
-        .gap_1p5()
-        .text_size(px(12.))
+        .gap_2()
+        .text_small()
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
         .child(words::group(group))

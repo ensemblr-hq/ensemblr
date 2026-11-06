@@ -4,6 +4,7 @@
 //! when the summaries' revision changes, never in `render`.
 
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
@@ -25,7 +26,7 @@ use crate::state::layout::SavedLayout;
 use crate::strings::{commands, shell};
 
 /// A row's height: two lines (the design language, §2.8).
-const ROW: f32 = 44.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The widest the list runs: a list of names and a few figures reads
 /// badly stretched across a wide window.
@@ -143,12 +144,10 @@ impl Render for HistoryView {
                         .flex_none()
                         .pt_6()
                         .pb_3()
-                        .gap_0p5()
+                        .gap_1()
                         .child(
                             div()
-                                .text_size(px(20.))
-                                .line_height(px(29.))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_title()
                                 .child(shell::view(crate::model::View::History)),
                         )
                         .child(subtitle(&self.app, count, cx)),
@@ -158,7 +157,7 @@ impl Render for HistoryView {
                         div()
                             .mt_2()
                             .max_w(px(520.))
-                            .text_size(px(14.))
+                            .text_body()
                             .text_color(muted)
                             .child(shell::NOTHING_ARCHIVED),
                     )
@@ -190,7 +189,7 @@ fn subtitle(app: &Entity<AppState>, count: usize, cx: &App) -> impl IntoElement 
         .and_then(|id| state.store().project(id));
     let line = h_flex()
         .gap_2()
-        .text_size(px(12.))
+        .text_small()
         .text_color(cx.theme().muted_foreground);
     match project {
         None => line.child(shell::archived(count)),
@@ -213,7 +212,7 @@ fn subtitle(app: &Entity<AppState>, count: usize, cx: &App) -> impl IntoElement 
 /// One archived Workspace: its name over its Project and branch, what it
 /// had changed, and its actions from the command table.
 fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     h_flex()
         .w_full()
         .h(px(ROW))
@@ -225,15 +224,15 @@ fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl I
                 .child(
                     div()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(row.name.clone()),
                 )
                 .child(
                     h_flex()
                         .min_w_0()
-                        .gap_1p5()
-                        .text_size(px(12.))
+                        .gap_2()
+                        .text_small()
                         .text_color(muted)
                         .when_some(row.project.clone(), |line, project| {
                             line.child(div().flex_none().child(project))
@@ -253,7 +252,7 @@ fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl I
                 .w(px(CHANGES_WIDTH))
                 .flex_none()
                 .text_right()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
                 .child(row.changes.clone().unwrap_or_else(|| "—".into())),

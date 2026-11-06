@@ -9,6 +9,7 @@ use ensemblr_core::review::merge::{MergeMethod, MergePreview};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -208,11 +209,11 @@ impl MergeDialog {
                     div()
                         .w(px(112.))
                         .flex_none()
-                        .text_size(px(13.))
+                        .text_body()
                         .text_color(cx.theme().muted_foreground)
                         .child(label),
                 )
-                .child(div().flex_1().min_w_0().text_size(px(13.)).child(value))
+                .child(div().flex_1().min_w_0().text_body().child(value))
         };
         let tally = checks_words::tally(tally(&preview.checks));
         let checks = if tally.is_empty() {
@@ -226,7 +227,7 @@ impl MergeDialog {
             .as_ref()
             .map_or("main", |base| base.as_str());
         let after = v_flex()
-            .gap_0p5()
+            .gap_1()
             .when(preview.after.card_done, |after| {
                 after.child(words::CARD_DONE)
             })
@@ -241,18 +242,12 @@ impl MergeDialog {
             .child(words::archive(preview.after.archive));
         v_flex()
             .gap_1()
-            .child(
-                div()
-                    .pb_2()
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(preview.title.clone()),
-            )
+            .child(div().pb_2().text_heading().child(preview.title.clone()))
             .child(row(
                 words::BRANCH,
                 div()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(12.))
+                    .text_small()
                     .child(checks_words::branches(
                         preview.pr.number,
                         preview.pr.head.as_str(),
@@ -282,7 +277,7 @@ impl MergeDialog {
         (!preview.blockers.is_empty()).then(|| {
             v_flex()
                 .mt_2()
-                .p_2p5()
+                .p_3()
                 .gap_1()
                 .rounded_lg()
                 .bg(cx.theme().muted)
@@ -290,7 +285,7 @@ impl MergeDialog {
                     h_flex()
                         .gap_2()
                         .items_start()
-                        .text_size(px(13.))
+                        .text_body()
                         .child(div().mt(px(3.)).child(crate::ui::status_mark::status_mark(
                             ensemblr_core::activity::Mark::Failed {
                                 failure: ensemblr_core::timeline::TurnFailure::Refusal,
@@ -404,7 +399,7 @@ impl Render for MergeDialog {
                     .child(
                         div()
                             .w(px(112.))
-                            .text_size(px(13.))
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::METHOD),
                     )
@@ -603,7 +598,7 @@ impl Render for DiscardDialog {
         let muted = cx.theme().muted_foreground;
         v_flex()
             .gap_2()
-            .text_size(px(13.))
+            .text_body()
             .when(self.stale, |body| {
                 body.child(div().font_weight(FontWeight::MEDIUM).child(words::STALE))
             })
@@ -691,7 +686,7 @@ pub(crate) fn reply(
                     .as_ref()
                     .map(|(place, body)| quote_block(place, body, cx)),
             )
-            .child(div().text_size(px(14.)).child(Textarea::new(&input)))
+            .child(div().text_reading().child(Textarea::new(&input)))
             .footer(
                 h_flex()
                     .gap_2()
@@ -750,12 +745,12 @@ fn quote_block(place: &SharedString, body: &SharedString, cx: &App) -> gpui::Div
         .border_color(cx.theme().border)
         .child(
             div()
-                .text_size(px(12.))
+                .text_small()
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().muted_foreground)
                 .child(place.clone()),
         )
-        .child(div().text_size(px(13.)).line_clamp(4).child(body.clone()))
+        .child(div().text_body().line_clamp(4).child(body.clone()))
 }
 
 /// Sends the Reply dialog's text, when it has any, and closes it.
