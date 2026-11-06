@@ -480,3 +480,11 @@ fn every_command_has_a_menu_place_unless_it_is_a_binding() {
         );
     }
 }
+
+#[test]
+fn a_tooltip_names_the_keys_of_its_own_key_context() {
+    let keys = |command| find(CommandId::ChatTab(command)).and_then(|found| found.keys.any());
+    // Jump to latest answers End only in the timeline, where its button is.
+    assert_eq!(keys(ChatTabCommand::JumpToLatest), Some("end"));
+    assert_eq!(keys(ChatTabCommand::NewTab), Some("secondary-t"));
+}

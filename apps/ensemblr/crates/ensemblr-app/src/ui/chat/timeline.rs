@@ -303,7 +303,10 @@ fn jump(unseen: u32, cx: &App) -> impl IntoElement {
     let button = Button::new("jump-to-latest")
         .outline()
         .icon(IconName::ArrowDown)
-        .tip(strings::chat::label(ChatTabCommand::JumpToLatest))
+        .tip(crate::ui::sidebar::nav::tip_with_keys(
+            strings::chat::label(ChatTabCommand::JumpToLatest),
+            command,
+        ))
         .rounded_full()
         .bg(cx.theme().background)
         .when(unseen > 0, |button| button.label(unseen.to_string()))

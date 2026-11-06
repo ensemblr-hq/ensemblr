@@ -300,6 +300,15 @@ impl Keys {
             Self::None | Self::Context(..) => None,
         }
     }
+
+    /// The chord this platform binds, in its key context or none: what a
+    /// control's tooltip names when the keys work where it is.
+    pub(crate) const fn any(self) -> Option<&'static str> {
+        match self {
+            Self::Context(_, chord) => Some(chord),
+            keys => keys.global(),
+        }
+    }
 }
 
 /// Where a command's handler lives.

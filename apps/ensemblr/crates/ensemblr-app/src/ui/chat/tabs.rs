@@ -460,7 +460,12 @@ impl Render for TabStrip {
                     .ghost()
                     .dense()
                     .icon(IconName::Plus)
-                    .tip(words::NEW_TAB)
+                    .tip(crate::ui::sidebar::nav::tip_with_keys(
+                        words::NEW_TAB,
+                        crate::command::CommandId::ChatTab(
+                            crate::command::chat::ChatTabCommand::NewTab,
+                        ),
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.tabs.update(cx, TabsModel::new_tab);
                     })),

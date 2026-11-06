@@ -11,7 +11,7 @@ pub(crate) mod dialogs;
 mod footer;
 mod keys;
 pub(crate) mod menu;
-mod nav;
+pub(crate) mod nav;
 mod project_menu;
 pub(crate) mod rows;
 
