@@ -131,6 +131,17 @@ pub fn file_name(path: &Path) -> String {
     )
 }
 
+/// `text` cut to `most` characters with an ellipsis when it is longer.
+#[must_use]
+pub fn ellipsized(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(most.saturating_sub(1)).collect();
+    cut.push('\u{2026}');
+    cut
+}
+
 /// `element`, its presses kept from selecting text, as gpui-component's
 /// buttons and inputs keep theirs.
 ///

@@ -275,3 +275,38 @@ fn the_history_the_permission_card_and_the_composer_share_their_edges_wide_or_na
         }
     }
 }
+
+#[gpui::test]
+fn a_long_prompts_bubble_stays_in_the_history_column_wide_or_narrow(cx: &mut TestAppContext) {
+    let (_view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+    model.update(cx, TaskModel::toggle_outputs);
+    let key = model.read_with(cx, |model, _| model.timeline().items().len());
+    let bubble: &'static str = Box::leak(format!("user-message-{key}").into_boxed_str());
+    // No daemon: it is refused at once, and stays in the history.
+    model.update(cx, |model, cx| {
+        model.send(
+            "Make one combined list of every field both invoice templates ask for, \
+             with types and options baked in, so an agent can build the form."
+                .repeat(3),
+            Vec::new(),
+            Refused::StaysInHistory,
+            cx,
+        );
+    });
+
+    for width in [2560., 1280., 600.] {
+        resize(width, cx);
+        let column = cx.debug_bounds("timeline-column").unwrap();
+        let drawn = cx.debug_bounds(bubble).unwrap();
+
+        assert!(
+            drawn.left() >= column.left() && level(drawn.right(), column.right()),
+            "{width}: the bubble {drawn:?} in the column {column:?}, at its right"
+        );
+        assert!(
+            drawn.size.width <= column.size.width * 0.8 + px(0.5),
+            "{width}: the bubble {drawn:?} is at most 80% of the column {column:?}"
+        );
+    }
+}

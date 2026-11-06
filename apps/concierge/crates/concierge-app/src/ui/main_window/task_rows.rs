@@ -22,7 +22,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, v_flex};
 
 use super::confirm::confirm_delete_task;
 use super::projects::same_account;
-use super::sidebar_row::{Depth, SidebarRow, hover_fill, rename_box};
+use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
 use super::{MainWindow, placeholder, section, status_mark};
 use crate::model::file_menu::TaskPlace;
 use crate::model::placement::MovedKind;
@@ -77,8 +77,7 @@ pub(super) fn drag_preview(title: SharedString, cx: &App) -> impl IntoElement {
         .child(title)
 }
 
-/// Where a Task row sits, which says how it's indented and what a Task
-/// dropped on it does.
+/// Where a Task row sits, which says what a Task dropped on it does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RowPlace {
     /// Among the pinned Tasks: a Task dropped on it is pinned in its place.
@@ -276,17 +275,12 @@ impl MainWindow {
         projects: &MenuProjects,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let depth = if place == RowPlace::InProject {
-            Depth::Nested
-        } else {
-            Depth::Top
-        };
         if let Some(renaming) = self
             .renaming
             .as_ref()
             .filter(|renaming| renaming.task == task.id)
         {
-            return rename_box(depth, Input::new(&renaming.input), None)
+            return rename_box(Input::new(&renaming.input), None)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming(cx)))
                 .into_any_element();
         }
@@ -327,7 +321,6 @@ impl MainWindow {
         });
         let account = task.account;
         SidebarRow::new(title)
-            .depth(depth)
             .selected(selected)
             .trailing(mark.into_iter().chain(status_mark(&task.status, cx)))
             .render(row_id, cx)
@@ -617,6 +610,59 @@ mod tests {
             app.read_with(cx, |app, _| app.error().map(str::to_owned)),
             Some("Can't reach Concierge in the background.".to_owned())
         );
+    }
+
+    #[gpui::test]
+    fn a_projects_tasks_start_their_titles_under_its_name(cx: &mut TestAppContext) {
+        let runtime = runtime::start().unwrap();
+        let io = Io::new(runtime.handle().clone());
+        cx.update(gpui_component::init);
+        let app = cx.new(|_| AppState::new(io));
+        let project: concierge_core::ProjectId =
+            "0190f0e2-6c1e-7b1a-9f00-0000000000bb".parse().unwrap();
+        let inside = TaskInfo {
+            project: Some(project),
+            ..task()
+        };
+        let pinned = TaskInfo {
+            id: "0190f0e2-6c1e-7b1a-9f00-000000000002".parse().unwrap(),
+            title: Some("Pinned".to_owned()),
+            pinned: Some(0),
+            ..task()
+        };
+        app.update(cx, |app, cx| {
+            app.show_connected();
+            app.receive(
+                ListFeed::Event(TaskListEvent::Resubscribed(vec![inside, pinned])),
+                cx,
+            );
+            app.projects_loaded(
+                vec![concierge_client::ProjectInfo {
+                    id: project,
+                    name: "Taxes".to_owned(),
+                    folders: Vec::new(),
+                    read_only: Vec::new(),
+                    places: Vec::new(),
+                    conflicts: Vec::new(),
+                    account: concierge_core::AccountChoice::ThisMachineOnly,
+                }],
+                cx,
+            );
+        });
+        let (_root, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
+            gpui::base::Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+        let project = cx.debug_bounds("sidebar-title-Taxes").unwrap().left();
+        let nested = cx.debug_bounds("sidebar-title-Receipts").unwrap().left();
+        let pinned = cx.debug_bounds("sidebar-title-Pinned").unwrap().left();
+
+        assert_eq!(nested, project);
+        assert_eq!(pinned, project);
     }
 
     #[test]

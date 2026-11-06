@@ -202,14 +202,19 @@ fn tasks_body(description: String, bulk: &BulkDeletion, cx: &App) -> impl IntoEl
 fn listing(id: &'static str, rows: impl Iterator<Item = AnyElement>, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     div()
-        .id(id)
-        .max_h(px(LIST_HEIGHT))
-        .overflow_y_scrollbar()
+        // The frame stays put around the scroller: the scrollbar wrapper
+        // scrolls its element's own border with the rows.
         .rounded_lg()
         .border_1()
         .border_color(theme.border)
         .bg(theme.muted.opacity(0.5))
-        .child(v_flex().py_1().children(rows))
+        .child(
+            div()
+                .id(id)
+                .max_h(px(LIST_HEIGHT))
+                .overflow_y_scrollbar()
+                .child(v_flex().py_1().children(rows)),
+        )
 }
 
 /// "Total: 3 items, 2.1 MB" under the list.

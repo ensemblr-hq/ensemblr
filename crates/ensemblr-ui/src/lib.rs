@@ -34,6 +34,8 @@ pub mod question;
 pub mod settings_parts;
 #[cfg(feature = "test-support")]
 pub mod snapshots;
+#[cfg(any(test, feature = "test-support"))]
+pub mod source_scan;
 pub mod space;
 pub mod status_mark;
 pub mod theme;

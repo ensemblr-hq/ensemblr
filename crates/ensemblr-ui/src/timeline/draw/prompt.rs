@@ -10,12 +10,12 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px,
+    Styled as _, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 
-use super::{Column, READING_WIDTH, frame, notes, text, tiles};
+use super::{Column, frame, notes, text, tiles};
 use crate::parts::Dense as _;
 use crate::timeline::actions::{FilePlace, TextPart};
 use crate::timeline::model::{Attachment, Id, Prompt, PromptState, Stored, cut_prompt};
@@ -23,8 +23,9 @@ use crate::timeline::preset::Sending;
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
 
-/// The widest a bubble gets.
-const BUBBLE: f32 = READING_WIDTH * 0.8;
+/// The widest a bubble gets, and the cards, pictures and chips around it,
+/// as a share of the column it is in: a narrow window's column too.
+const BUBBLE: f32 = 0.8;
 
 /// How faded a held prompt is.
 const HELD_OPACITY: f32 = 0.6;
@@ -46,7 +47,10 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
         })
         .collect();
     let chips = chips(column, id, &files, cx);
+    // As wide as the column in every state, so the bubble's share is of
+    // the column.
     let content = v_flex()
+        .w_full()
         .items_end()
         .gap_1()
         .pt_1()
@@ -66,7 +70,7 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
         .when(!thumbnails.is_empty(), |message| {
             message.child(
                 h_flex()
-                    .max_w(px(BUBBLE))
+                    .max_w(relative(BUBBLE))
                     .flex_wrap()
                     .justify_end()
                     .gap_2()
@@ -77,7 +81,7 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
         .when(!chips.is_empty(), |message| {
             message.child(
                 h_flex()
-                    .max_w(px(BUBBLE))
+                    .max_w(relative(BUBBLE))
                     .flex_wrap()
                     .justify_end()
                     .gap_2()
@@ -132,14 +136,19 @@ fn bubble(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> Option<Any
         });
     let key = id.key.clone();
     Some(
+        // The row is the column's width, so the bubble's share is of the
+        // column, and the bubble shrinks with it and wraps its words.
         h_flex()
+            .w_full()
+            .justify_end()
             .items_start()
             .gap_1()
             .children(branch)
             .child(
                 v_flex()
                     .debug_selector(move || format!("user-message-{key}"))
-                    .max_w(px(BUBBLE))
+                    .min_w_0()
+                    .max_w(relative(BUBBLE))
                     .px_4()
                     .py_2()
                     .rounded_xl()
@@ -178,7 +187,7 @@ fn show_more(column: &Column, id: &Id, expanded: bool, cx: &App) -> AnyElement {
 /// two lines of preview, each cut on its own.
 fn stored(stored: &[Stored], cx: &App) -> Div {
     h_flex()
-        .max_w(px(BUBBLE))
+        .max_w(relative(BUBBLE))
         .flex_wrap()
         .justify_end()
         .gap_2()

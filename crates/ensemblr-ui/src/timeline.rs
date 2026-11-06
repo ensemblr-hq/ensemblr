@@ -15,6 +15,7 @@ mod draw;
 pub mod model;
 pub mod preset;
 mod settle;
+pub mod shell_words;
 pub mod spacing;
 pub mod words;
 

@@ -634,6 +634,16 @@ Give a plain `div` an id, `max_h`, `overflow_y_scroll()` and
 in a `relative` parent (`scrolling_list` in
 `apps/concierge/crates/concierge-app/src/ui/connectors.rs`).
 
+A frame on gpui-component's scroller scrolls away. `overflow_*_scrollbar()`
+makes its element the content that scrolls (`h_auto().min_h_full()`) and
+lifts only its size and flex onto the box that stays put, so the element's
+border, background, corners and shadow move with the text. A framed box as
+tall as its pane loses its top and bottom edges once it scrolls. Put the
+frame on a plain box and the scroller inside it (`reading` in
+`apps/concierge/crates/concierge-app/src/ui/automation_view/prompt.rs`).
+`ensemblr_ui::source_scan::framed_scrollers` finds a chain that does both,
+and a test on each side of the workspace runs it.
+
 `MessageScrollerState` keeps no data, only row heights. `splice` replaces
 a range of rows and keeps the scroll anchor, so the Task view compares the
 rows it shows with the new ones and splices only the range that changed

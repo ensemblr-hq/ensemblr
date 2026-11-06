@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use ensemblr_ui::source_scan::chain;
+
 /// Every `.rs` file under `dir`, but tests and snapshot scenes.
 fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -147,38 +149,6 @@ fn every_padding_gap_and_margin_is_on_the_scale() {
     );
 }
 
-/// The methods of the chain that starts at `at` (an `Icon::new(`): each
-/// `.name(` after the call closes, while the chain goes on.
-fn chain(code: &str, at: usize) -> Vec<&str> {
-    let bytes = code.as_bytes();
-    let mut depth = 0usize;
-    let mut i = at;
-    let mut methods = Vec::new();
-    while i < bytes.len() {
-        match bytes[i] {
-            b'(' => depth += 1,
-            b')' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    let rest = code[i + 1..].trim_start();
-                    let Some(next) = rest.strip_prefix('.') else {
-                        break;
-                    };
-                    let name_end = next
-                        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .unwrap_or(next.len());
-                    methods.push(&next[..name_end]);
-                    i = code.len() - rest.len();
-                    continue;
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    methods
-}
-
 /// The sizes an icon takes: gpui-component's steps, which are
 /// `ensemblr_ui::icon_size`'s. A `.size(px(..))` of its own isn't one.
 const ICON_SIZES: [&str; 4] = ["xsmall", "small", "medium", "large"];
@@ -213,6 +183,22 @@ fn every_icon_is_set_at_a_size_for_its_context() {
     assert!(
         misses.is_empty(),
         "icons with no size:\n{}",
+        misses.join("\n")
+    );
+}
+
+#[test]
+fn no_view_frames_a_scroller() {
+    let misses: Vec<String> = views()
+        .iter()
+        .flat_map(|(file, source)| {
+            ensemblr_ui::source_scan::framed_scrollers(&file.display().to_string(), source)
+        })
+        .collect();
+    assert!(
+        misses.is_empty(),
+        "a frame on a gpui-component scroller scrolls away with its content; \
+         put it on a box around the scroller:\n{}",
         misses.join("\n")
     );
 }

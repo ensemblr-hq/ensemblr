@@ -19,6 +19,9 @@ use crate::ui::markdown;
 pub(super) const PREVIEW_HEIGHT: f32 = 260.;
 pub(super) const STACKED_PREVIEW_HEIGHT: f32 = 160.;
 
+/// The padding inside a framed preview.
+const FRAME_PADDING: f32 = 12.;
+
 /// The preview of the choice `focus` names, when any of the Question's
 /// options has one, on a quiet surface under a small label. It stays in
 /// place while the keyboard is on a choice without one, so the list doesn't
@@ -60,13 +63,15 @@ pub(super) fn preview(
             .child("Nothing to preview for this choice.")
             .into_any_element(),
     };
+    let height = if side_by_side {
+        PREVIEW_HEIGHT
+    } else {
+        STACKED_PREVIEW_HEIGHT
+    };
     let pane = v_flex()
         .id("question-preview")
-        .max_h(px(if side_by_side {
-            PREVIEW_HEIGHT
-        } else {
-            STACKED_PREVIEW_HEIGHT
-        }))
+        // A frame's padding comes out of the height, so it is as tall framed.
+        .max_h(px(if framed { height - 2. * FRAME_PADDING } else { height }))
         .gap_2()
         .overflow_y_scrollbar()
         .child(
@@ -78,11 +83,14 @@ pub(super) fn preview(
                 .child(heading),
         )
         .child(content);
+    // The frame stays put around the scroller: the scrollbar wrapper
+    // scrolls its element's own background and corners with the text.
     Some(if framed {
-        pane.px_3()
-            .py_3()
+        div()
+            .p(px(FRAME_PADDING))
             .rounded_lg()
             .bg(cx.theme().muted)
+            .child(pane)
             .into_any_element()
     } else {
         pane.into_any_element()

@@ -80,18 +80,20 @@ pub(super) fn card(
                 .child(words::why(request.reason)),
         )
         .child(
-            div()
-                .id("approval-input")
-                .max_h(px(INPUT_MAX))
-                .px_2p5()
-                .py_2()
-                .rounded_lg()
-                .bg(theme.muted)
-                .font_family(theme.mono_font_family.clone())
-                .text_size(px(12.))
-                .line_height(px(17.))
-                .overflow_y_scrollbar()
-                .child(row::input_text(&request.tool, &request.input)),
+            // The frame stays put around the scroller: the scrollbar
+            // wrapper scrolls its element's own background with the text.
+            div().rounded_lg().bg(theme.muted).child(
+                div()
+                    .id("approval-input")
+                    .max_h(px(INPUT_MAX))
+                    .px_2p5()
+                    .py_2()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_size(px(12.))
+                    .line_height(px(17.))
+                    .overflow_y_scrollbar()
+                    .child(row::input_text(&request.tool, &request.input)),
+            ),
         )
         .children(card.failed.then(|| {
             div()
