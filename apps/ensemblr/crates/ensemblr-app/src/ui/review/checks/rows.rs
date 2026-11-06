@@ -2,11 +2,9 @@
 
 use ensemblr_client::{ChecksView, ReviewView};
 use ensemblr_core::activity::Mark;
-use ensemblr_core::review::anchor::Placement;
 use ensemblr_core::review::pr::PrState;
 use ensemblr_core::review::pr::{CheckState, PrSnapshot};
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -14,8 +12,8 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
@@ -25,15 +23,17 @@ use gpui_component::{
 };
 
 use self::branch::{branch, local_work};
+use self::thread::{comment, github};
 use super::ChecksTab;
 use crate::command::review::ReviewCommand;
 use crate::model::review::checks::{ChecksRow, Fold, Next, Section, next, tally};
-use crate::state::review::{ReviewState, ThreadRef};
+use crate::state::review::ReviewState;
 use crate::strings::review::{self as review_words, checks as words};
 use crate::ui::review::{commands, parts};
 use crate::ui::status_mark::status_mark;
 
 mod branch;
+mod thread;
 
 /// The fields rows draw.
 pub(super) struct Inputs<'a> {
@@ -508,176 +508,6 @@ fn check_row(check: &ensemblr_core::review::pr::Check, cx: &App) -> AnyElement {
                 .on_click(move |_, _, cx| cx.open_url(&link))
         }))
         .into_any_element()
-}
-
-/// One of Ensemblr's comments: author, place, its first line.
-fn comment(
-    tab: &Entity<ChecksTab>,
-    review: &Entity<ReviewState>,
-    view: &ReviewView,
-    index: usize,
-    cx: &App,
-) -> AnyElement {
-    let Some(comment) = view.comments.get(index) else {
-        return gpui::Empty.into_any_element();
-    };
-    let line = match comment.placement {
-        Placement::At { line } => Some(line),
-        Placement::File | Placement::Outdated => comment.comment.anchor.line,
-    };
-    let session = match &comment.comment.author {
-        ensemblr_core::review::comment::CommentAuthor::Agent { session } => review
-            .read(cx)
-            .app()
-            .read(cx)
-            .store()
-            .sessions
-            .get(session)
-            .and_then(|summary| summary.name.clone()),
-        _ => None,
-    };
-    let note = Note {
-        id: format!("comment-{}", comment.comment.id),
-        author: words::author(&comment.comment.author, session.as_deref()),
-        place: words::place(comment.comment.path.as_str(), line),
-        body: comment.comment.body.clone(),
-        resolved: comment.comment.resolved.is_some(),
-        outdated: comment.placement == Placement::Outdated,
-        thread: ThreadRef::Local(comment.comment.id),
-        path: Some(comment.comment.path.clone()),
-    };
-    note_row(tab, review, note, cx)
-}
-
-/// One of GitHub's threads.
-fn github(
-    tab: &Entity<ChecksTab>,
-    review: &Entity<ReviewState>,
-    view: &ReviewView,
-    index: usize,
-    cx: &App,
-) -> AnyElement {
-    let Some(thread) = view.github.threads.get(index) else {
-        return gpui::Empty.into_any_element();
-    };
-    let Some(first) = thread.comments.first() else {
-        return gpui::Empty.into_any_element();
-    };
-    let note = Note {
-        id: format!("github-{}", first.url),
-        author: format!("@{}", first.login),
-        place: thread
-            .path
-            .as_ref()
-            .map_or_else(String::new, |path| words::place(path.as_str(), thread.line)),
-        body: first.body.clone(),
-        resolved: thread.resolved,
-        outdated: thread.outdated,
-        thread: ThreadRef::Github(first.url.clone()),
-        path: thread.path.clone(),
-    };
-    note_row(tab, review, note, cx)
-}
-
-/// What a comment row shows.
-struct Note {
-    id: String,
-    author: String,
-    place: String,
-    body: String,
-    resolved: bool,
-    outdated: bool,
-    thread: ThreadRef,
-    path: Option<ensemblr_core::RepoPath>,
-}
-
-/// A comment row: two lines, its menu on a right click, its file's diff
-/// on a click.
-fn note_row(
-    tab: &Entity<ChecksTab>,
-    review: &Entity<ReviewState>,
-    note: Note,
-    cx: &App,
-) -> AnyElement {
-    let muted = ensemblr_ui::ink::meta(cx);
-    let first = note.body.lines().next().unwrap_or_default().to_owned();
-    let (open, menu, hover) = (review.clone(), tab.clone(), review.clone());
-    let (thread, hovered) = (note.thread.clone(), note.thread.clone());
-    let path = note.path.clone();
-    let opens = note.path.is_some();
-    let row = v_flex()
-        .id(ElementId::from(SharedString::from(note.id)))
-        .probe(format!("thread-{}", note.author))
-        .mx_1()
-        .mb_1()
-        .px_2()
-        .py_2()
-        .gap_1()
-        .rounded_md()
-        // A thread with no file opens nothing on a click: no pointer then.
-        .when(note.path.is_some(), |row| {
-            row.hover(|style| style.bg(parts::hover_fill(cx)))
-                .cursor_pointer()
-        })
-        .child(
-            // Who and where, as a caption over the words.
-            h_flex()
-                .gap_2()
-                .text_small()
-                .text_color(muted)
-                .child(
-                    div()
-                        .flex_none()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(note.author),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_color(muted)
-                        .child(note.place),
-                )
-                .child(div().flex_1())
-                .when(note.outdated, |row| {
-                    row.child(parts::pill(parts::Tone::Neutral, words::OUTDATED, cx))
-                })
-                .when(note.resolved, |row| {
-                    row.child(parts::pill(parts::Tone::Finished, words::RESOLVED, cx))
-                }),
-        )
-        .child(
-            div()
-                // Two lines of the comment, enough to judge it from here.
-                .line_clamp(2)
-.text_ellipsis()
-                .text_body()
-                .when(note.resolved, |body| body.line_through().text_color(muted))
-                .child(first),
-        )
-        .on_hover(move |hovering, _, cx| {
-            if *hovering {
-                hover.update(cx, |review, _| review.set_thread(hovered.clone()));
-            }
-        })
-        .on_click(move |_, window, cx| {
-            if let Some(path) = path.clone() {
-                commands::on_file(ReviewCommand::OpenDiff, &open, path, window, cx);
-            }
-        })
-        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
-            let thread = thread.clone();
-            menu.update(cx, |tab, cx| {
-                tab.open_menu(thread, event.position, window, cx);
-            });
-        });
-    // A thread with a file opens it: the keyboard reaches it too.
-    if opens {
-        row.reachable().into_any_element()
-    } else {
-        row.into_any_element()
-    }
 }
 
 /// A todo: its box, its words, its remove button.

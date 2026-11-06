@@ -4,7 +4,6 @@ use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, group, note, row, section};
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -22,6 +21,7 @@ use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::secrets::SecretsAccounts;
 use crate::strings::integrations::secrets as words;
+use crate::ui::field_fault;
 use ensemblr_ui::dialog::{Question, confirm};
 use gpui_component::button::ButtonVariant;
 
@@ -290,19 +290,31 @@ struct AddIdentity {
     site: Entity<InputState>,
     client_id: Entity<InputState>,
     secret: Entity<InputState>,
-    /// Why the last Add was refused, above the buttons.
-    refused: Option<&'static str>,
+    /// Which field the last Add was refused for, and why: said under it.
+    refused: Option<(IdentityField, &'static str)>,
 }
 
-/// Why an identity with this `site`, `client_id` and `secret` can't be
-/// added, if it can't.
-fn identity_refusal(site: &str, client_id: &str, secret: &str) -> Option<&'static str> {
+/// A field of the Add Machine Identity form a refusal can be about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IdentityField {
+    Site,
+    ClientId,
+    Secret,
+}
+
+/// Which field stops an identity with this `site`, `client_id` and
+/// `secret` being added, and why, if one does.
+fn identity_refusal(
+    site: &str,
+    client_id: &str,
+    secret: &str,
+) -> Option<(IdentityField, &'static str)> {
     if !site.starts_with("https://") {
-        Some(words::SITE_NEEDS_HTTPS)
+        Some((IdentityField::Site, words::SITE_NEEDS_HTTPS))
     } else if client_id.is_empty() {
-        Some(words::NEEDS_CLIENT_ID)
+        Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID))
     } else if secret.trim().is_empty() {
-        Some(words::NEEDS_SECRET)
+        Some((IdentityField::Secret, words::NEEDS_SECRET))
     } else {
         None
     }
@@ -351,7 +363,14 @@ impl AddIdentity {
 
 impl Render for AddIdentity {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let input = |state: &Entity<InputState>, _masked| Input::new(state).dense();
+        let refused = self.refused;
+        let fault =
+            |field: IdentityField| refused.and_then(|(at, why)| (at == field).then_some(why));
+        let input = |state: &Entity<InputState>, field: IdentityField| {
+            crate::ui::field_fault::field(Input::new(state).dense(), fault(field).is_some(), cx)
+        };
+        // Why a field was refused sits right under that field.
+        let why = |field: IdentityField| fault(field).map(|why| field_fault::message(why, cx));
         v_flex()
             .gap_3()
             .child(note(words::INSTANCE_HINT, cx))
@@ -360,38 +379,34 @@ impl Render for AddIdentity {
                     row(
                         words::LABEL,
                         None,
-                        input(&self.label, false).into_any_element(),
+                        Input::new(&self.label).dense().into_any_element(),
                         None,
                         cx,
                     ),
                     row(
                         words::SITE,
                         Some(format!("US: {} · EU: {}", words::US_CLOUD, words::EU_CLOUD).into()),
-                        input(&self.site, false).into_any_element(),
-                        None,
+                        input(&self.site, IdentityField::Site),
+                        why(IdentityField::Site),
                         cx,
                     ),
                     row(
                         words::CLIENT_ID,
                         None,
-                        input(&self.client_id, false).into_any_element(),
-                        None,
+                        input(&self.client_id, IdentityField::ClientId),
+                        why(IdentityField::ClientId),
                         cx,
                     ),
                     row(
                         words::CLIENT_SECRET,
                         Some(words::SECRET_ONCE.into()),
-                        input(&self.secret, true).into_any_element(),
-                        None,
+                        input(&self.secret, IdentityField::Secret),
+                        why(IdentityField::Secret),
                         cx,
                     ),
                 ],
                 cx,
             ))
-            .children(
-                self.refused
-                    .map(|why| div().text_body().text_color(cx.theme().danger).child(why)),
-            )
             .child(
                 h_flex()
                     .justify_end()
@@ -444,19 +459,20 @@ mod tests {
     use crate::state::app::AppState;
 
     #[test]
-    fn an_identity_needs_an_https_site_a_client_id_and_a_secret() {
-        use super::{identity_refusal, words};
+    fn an_identity_refusal_names_the_field_at_fault_and_why() {
+        use super::{IdentityField, identity_refusal, words};
         assert_eq!(
             identity_refusal("http://x", "id", "s"),
-            Some(words::SITE_NEEDS_HTTPS)
+            Some((IdentityField::Site, words::SITE_NEEDS_HTTPS))
         );
+        // The refusal names the field it is about, to be said under it.
         assert_eq!(
             identity_refusal("https://x", "", "s"),
-            Some(words::NEEDS_CLIENT_ID)
+            Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID))
         );
         assert_eq!(
             identity_refusal("https://x", "id", " "),
-            Some(words::NEEDS_SECRET)
+            Some((IdentityField::Secret, words::NEEDS_SECRET))
         );
         assert_eq!(identity_refusal("https://x", "id", "s"), None);
     }

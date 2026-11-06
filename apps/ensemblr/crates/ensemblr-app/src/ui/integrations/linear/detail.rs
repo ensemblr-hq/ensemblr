@@ -132,7 +132,7 @@ impl LinearView {
             .child(
                 div()
                     .text_reading()
-                    .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Answer)),
+                    .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Titled)),
             )
             .when(description.contains("uploads.linear.app"), |body| {
                 if model.assets.is_empty() {

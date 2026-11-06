@@ -16,6 +16,7 @@ pub(crate) mod create_from;
 pub(crate) mod cutover;
 pub(crate) mod destructive;
 pub(crate) mod dock;
+pub(crate) mod field_fault;
 mod focus_set;
 pub(crate) mod history;
 pub(crate) mod integrations;

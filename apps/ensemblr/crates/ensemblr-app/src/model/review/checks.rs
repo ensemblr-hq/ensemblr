@@ -1,7 +1,7 @@
 //! The Checks tab's rows (plan §1.7): the pull request and what to do
 //! next, the title and description, its checks failing first, the
-//! comments unresolved first, the todos, the branch against its upstream
-//! and base, the conflicts and the preview. Its one question is "can this
+//! branch against its upstream and base, the conflicts and the preview,
+//! the todos, then the comments unresolved first. Its one question is "can this
 //! be merged, and if not, what is in the way?", so the pull request's
 //! state and its next action lead.
 
@@ -186,7 +186,9 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
         );
     }
     // What shipping turns on comes first: the checks, the branch, its
-    // conflicts and the preview; then the discussion and the todos.
+    // conflicts and the preview; then the user's own todos, short and
+    // scannable, and the discussion last, where long bodies can't push
+    // anything else down.
     rows.push(ChecksRow::Heading(Section::Branch));
     rows.push(ChecksRow::Branch);
     let conflicts = checks.conflicts.in_progress.len() + checks.conflicts.against_base.len();
@@ -197,11 +199,47 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
     if checks.deployment.is_some() {
         rows.push(ChecksRow::Preview);
     }
-    comments(review, open, &mut rows);
     rows.push(ChecksRow::Heading(Section::Todos));
     rows.extend((0..review.todos.len()).map(ChecksRow::Todo));
     rows.push(ChecksRow::NewTodo);
+    comments(review, open, &mut rows);
     rows
+}
+
+/// The one thread opened to its whole body and its actions; every other
+/// shows as a compact row. Opening one closes the last.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Expanded<T>(Option<T>);
+
+impl<T> Default for Expanded<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T: PartialEq> Expanded<T> {
+    /// Opens `thread`, or closes it when it is the open one.
+    pub(crate) fn toggle(&mut self, thread: T) {
+        self.0 = if self.0.as_ref() == Some(&thread) {
+            None
+        } else {
+            Some(thread)
+        };
+    }
+
+    /// Whether `thread` is the open one.
+    pub(crate) fn is(&self, thread: &T) -> bool {
+        self.0.as_ref() == Some(thread)
+    }
+}
+
+/// A compact thread row's excerpt: the comment's first line with words
+/// on it; the row clamps it to one line with an ellipsis.
+pub(crate) fn excerpt(body: &str) -> &str {
+    body.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
 }
 
 /// Whether the title and description can be written: no pull request
@@ -347,7 +385,9 @@ mod tests {
     use ensemblr_core::review::pr::{CheckState, PrPill, PrState};
 
     use super::testing::{check, view};
-    use super::{ChecksRow, Fold, Next, Opened, Section, next, ordered, rows, tally};
+    use super::{
+        ChecksRow, Expanded, Fold, Next, Opened, Section, excerpt, next, ordered, rows, tally,
+    };
 
     #[test]
     fn failing_checks_lead_and_are_tallied() {
@@ -398,10 +438,10 @@ mod tests {
                 ChecksRow::Empty(Section::Checks),
                 ChecksRow::Heading(Section::Branch),
                 ChecksRow::Branch,
-                ChecksRow::Heading(Section::Comments),
-                ChecksRow::Empty(Section::Comments),
                 ChecksRow::Heading(Section::Todos),
                 ChecksRow::NewTodo,
+                ChecksRow::Heading(Section::Comments),
+                ChecksRow::Empty(Section::Comments),
             ]
         );
     }
@@ -435,5 +475,26 @@ mod tests {
         };
         let opened = rows(&checks, &ReviewView::default(), open);
         assert!(opened.contains(&ChecksRow::Check(0)) && opened.contains(&ChecksRow::Check(2)));
+    }
+
+    #[test]
+    fn threads_show_compact_and_open_one_at_a_time() {
+        let mut expanded = Expanded::default();
+        assert!(!expanded.is(&1) && !expanded.is(&2));
+        expanded.toggle(1);
+        assert!(expanded.is(&1));
+        expanded.toggle(2);
+        assert!(expanded.is(&2) && !expanded.is(&1));
+        expanded.toggle(2);
+        assert_eq!(expanded, Expanded::default());
+    }
+
+    #[test]
+    fn a_compact_thread_shows_its_first_line_with_words() {
+        assert_eq!(
+            excerpt("\n  Use the shared Lru here.\nAnd more."),
+            "Use the shared Lru here."
+        );
+        assert_eq!(excerpt(""), "");
     }
 }
