@@ -113,4 +113,17 @@ grep -q 'ensemblr-notarize.sh.*dmg' "$root/packaging/macos/ensemblr-artifacts.sh
 grep -q 'rm -rf.*ENSEMBLR_APP' "$root/packaging/macos/ensemblr-artifacts.sh" ||
     fail "an incomplete Developer ID aggregate can leave an app output"
 
+# The app icon is Icon Composer's file (ADR 0137): every layer it names is
+# there, and the bundle points macOS 26 at Assets.car and macOS 15 at the icns.
+icon="$root/packaging/macos/ensemblr/Ensemblr.icon"
+for layer in $(sed -n 's/.*"image-name" : "\(.*\)".*/\1/p' "$icon/icon.json"); do
+    [ -s "$icon/Assets/$layer" ] || fail "the app icon names $layer, which is missing"
+done
+[ "$(grep -c '"image-name"' "$icon/icon.json")" -eq 3 ] ||
+    fail "the app icon no longer draws the mark's three lines as three layers"
+grep -A1 'CFBundleIconName' "$root/packaging/macos/ensemblr/Info.plist.in" | grep -q '<string>Ensemblr</string>' ||
+    fail "the bundle doesn't name the compiled app icon"
+grep -q 'actool "$here/ensemblr/Ensemblr.icon"' "$root/packaging/macos/ensemblr-bundle.sh" ||
+    fail "the bundle no longer compiles the Icon Composer file"
+
 echo "ensemblr macOS packaging: contract passed"

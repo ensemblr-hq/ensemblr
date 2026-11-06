@@ -1,5 +1,5 @@
-//! Ensemblr's tray icon (phase 7 §2.8): its glyph, the wordmark's
-//! dot-matrix E (ADR 0128), blue while a
+//! Ensemblr's tray icon (phase 7 §2.8): its glyph, the brand's symbolic e
+//! (ADR 0137), blue while a
 //! Workspace needs the user (ADR 0119: blue only for needs you), and the
 //! menu `model::tray` lays out, in the commands' own words.
 
@@ -14,7 +14,6 @@ use crate::model::tray::{self as tray_model, Entry, Shown, Tray};
 use crate::model::workspaces::Store;
 use crate::runtime::Io;
 use crate::strings;
-use crate::ui::wordmark;
 
 /// The glyph's colour while a Workspace needs the user: the needs-you blue
 /// that reads on light and dark panels alike.
@@ -24,8 +23,16 @@ const ATTENTION_RGB: [u8; 3] = [0x46, 0x93, 0xf1];
 /// its widest item, so a longer one ends in an ellipsis.
 const NAME_CHARS: usize = 32;
 
-/// How round a cell of the glyph is, as a share of its side.
-const CELL_ROUND: f64 = 0.2;
+/// The brand's hand-drawn glyph (ADR 0137), one alpha byte per pixel, at
+/// each side it is drawn for: a solid open e at 16, two lines at 24 and 32,
+/// three at 48. Each keeps its own clear border, and none has a partial
+/// pixel.
+const TIERS: [(u32, &[u8]); 4] = [
+    (16, include_bytes!("../../assets/brand/tray-16.a8")),
+    (24, include_bytes!("../../assets/brand/tray-24.a8")),
+    (32, include_bytes!("../../assets/brand/tray-32.a8")),
+    (48, include_bytes!("../../assets/brand/tray-48.a8")),
+];
 
 /// What the icon is: the panel knows it by the app id.
 fn spec() -> TraySpec {
@@ -156,68 +163,47 @@ pub(super) fn refresh(cx: &mut App) {
 }
 
 /// The glyph's coverage in a `size` square with `margin` of it clear on
-/// every side: the wordmark's dot-matrix E (ADR 0128), its rounded cells
-/// antialiased over one pixel.
+/// every side: the drawing whose side is nearest the room inside the
+/// margin, among those that fit, centred and never scaled, so its pixels
+/// stay whole. The macOS menu bar gets the two-line 32, a 16 px panel the
+/// solid e. Below 16 the 16 is sampled down.
 fn glyph(size: u32, margin: f64) -> Vec<u8> {
-    let full = f64::from(size);
-    let inner = full * (1. - 2. * margin);
-    let cells = e_cells();
+    let inner = f64::from(size) * (1. - 2. * margin);
+    let nearest = TIERS
+        .iter()
+        .filter(|(width, _)| *width <= size)
+        .min_by(|(a, _), (b, _)| {
+            (f64::from(*a) - inner)
+                .abs()
+                .total_cmp(&(f64::from(*b) - inner).abs())
+                .then(b.cmp(a))
+        });
+    let Some(&(width, alpha)) = nearest else {
+        return sampled(size);
+    };
+    let offset = (size - width) / 2;
+    let at = |x: u32, y: u32| -> u8 {
+        match (x.checked_sub(offset), y.checked_sub(offset)) {
+            (Some(x), Some(y)) if x < width && y < width => {
+                alpha.get((y * width + x) as usize).copied().unwrap_or(0)
+            }
+            _ => 0,
+        }
+    };
+    (0..size * size)
+        .map(|pixel| at(pixel % size, pixel / size))
+        .collect()
+}
+
+/// The smallest drawing sampled down to `size`, nearest pixel.
+fn sampled(size: u32) -> Vec<u8> {
+    let (width, alpha) = TIERS[0];
     (0..size * size)
         .map(|pixel| {
-            let x = (f64::from(pixel % size) + 0.5 - full * margin) / inner;
-            let y = (f64::from(pixel / size) + 0.5 - full * margin) / inner;
-            let distance = cells
-                .iter()
-                .map(|cell| cell_distance((x, y), *cell))
-                .fold(f64::INFINITY, f64::min);
-            coverage(distance * inner)
+            let (x, y) = (pixel % size * width / size, pixel / size * width / size);
+            alpha.get((y * width + x) as usize).copied().unwrap_or(0)
         })
         .collect()
-}
-
-/// The E's lit cells in the unit square, as (centre, half side): seven rows
-/// tall, five columns wide and centred across.
-fn e_cells() -> Vec<((f64, f64), f64)> {
-    #[expect(clippy::cast_precision_loss, reason = "the matrix is seven rows tall")]
-    let rows = wordmark::ROWS as f64;
-    let fill = f64::from(wordmark::FILL);
-    let pitch = 1. / (rows - 1. + fill);
-    let half = pitch * fill / 2.;
-    let left = (1. - (4. * pitch + pitch * fill)) / 2.;
-    (0..wordmark::ROWS)
-        .flat_map(|row| (0..5).map(move |column| (column, row)))
-        .filter(|&(column, row)| wordmark::lit(wordmark::E, column, row))
-        .map(|(column, row)| {
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "a cell's column and row are under eight"
-            )]
-            let (column, row) = (column as f64, row as f64);
-            ((left + column * pitch + half, row * pitch + half), half)
-        })
-        .collect()
-}
-
-/// How far `point` is outside the rounded square centred at `centre` with
-/// sides `2 × half`.
-fn cell_distance(point: (f64, f64), (centre, half): ((f64, f64), f64)) -> f64 {
-    let round = half * 2. * CELL_ROUND;
-    let qx = (point.0 - centre.0).abs() - (half - round);
-    let qy = (point.1 - centre.1).abs() - (half - round);
-    qx.max(0.).hypot(qy.max(0.)) + qx.max(qy).min(0.) - round
-}
-
-/// A pixel's alpha `pixels` outside the shape's edge (inside when
-/// negative).
-fn coverage(pixels: f64) -> u8 {
-    let alpha = (0.5 - pixels).clamp(0., 1.) * 255.;
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "alpha is clamped to 0..=255"
-    )]
-    let alpha = alpha.round() as u8;
-    alpha
 }
 
 #[cfg(test)]
@@ -235,33 +221,56 @@ mod tests {
     }
 
     #[test]
-    fn the_glyph_covers_its_nodes_and_leaves_its_corners_clear() {
-        let alpha = glyph(64, 0.);
-        let at = |x: f64, y: f64| {
-            // Pixel indices of a point in the unit square.
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "the test's points are inside the square"
-            )]
-            let (column, row) = ((x * 64.) as usize, (y * 64.) as usize);
-            alpha[row * 64 + column]
-        };
+    fn each_hand_drawn_glyph_is_a_square_of_whole_pixels() {
+        for (side, alpha) in TIERS {
+            assert_eq!(alpha.len(), (side * side) as usize, "{side} px");
+            assert!(alpha.iter().all(|&pixel| pixel == 0 || pixel == u8::MAX));
+            assert!(alpha.contains(&u8::MAX), "{side} px draws something");
+        }
+    }
 
-        assert_eq!(alpha.len(), 64 * 64);
-        // The E's top-left and bottom-right cells, and the gap right of
-        // its middle bar.
-        let cells = e_cells();
-        let first = cells.first().map(|cell| cell.0).unwrap();
-        let last = cells.last().map(|cell| cell.0).unwrap();
-        assert_eq!(at(first.0, first.1), u8::MAX);
-        assert_eq!(at(last.0, last.1), u8::MAX);
-        assert_eq!(at(last.0, 0.5), 0);
-        assert_eq!(at(0.02, 0.02), 0);
-        assert_eq!(at(0.97, 0.5), 0);
-        assert!(
-            alpha.iter().any(|&pixel| pixel > 0 && pixel < u8::MAX),
-            "antialiased"
-        );
+    #[test]
+    fn the_menu_bar_draws_the_two_line_32_unscaled() {
+        // macOS asks for 44 px with 3/22 clear: 32 inside.
+        let alpha = glyph(44, 3. / 22.);
+        let (_, drawn) = TIERS[2];
+        for y in 0..44_u32 {
+            for x in 0..44_u32 {
+                let inside = (6..38).contains(&x) && (6..38).contains(&y);
+                let want = if inside {
+                    drawn[((y - 6) * 32 + x - 6) as usize]
+                } else {
+                    0
+                };
+                assert_eq!(alpha[(y * 44 + x) as usize], want, "at {x}, {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_panel_size_draws_a_hand_drawn_glyph_whole_and_inside_its_margin() {
+        for size in [16_u32, 22, 24, 32, 48, 64] {
+            let alpha = glyph(size, 1. / 16.);
+            assert_eq!(alpha.len(), (size * size) as usize);
+            assert!(alpha.iter().all(|&pixel| pixel == 0 || pixel == u8::MAX));
+            let edge = |x: u32, y: u32| x == 0 || y == 0 || x == size - 1 || y == size - 1;
+            assert!(
+                (0..size * size)
+                    .filter(|&pixel| edge(pixel % size, pixel / size))
+                    .all(|pixel| alpha[pixel as usize] == 0),
+                "{size} px keeps its edge clear"
+            );
+            assert!(alpha.contains(&u8::MAX), "{size} px draws the e");
+        }
+        // The sizes the guide draws are used as drawn.
+        assert_eq!(glyph(16, 1. / 16.), TIERS[0].1);
+        assert_eq!(glyph(48, 1. / 16.), TIERS[3].1);
+    }
+
+    #[test]
+    fn below_the_smallest_drawing_the_glyph_is_sampled_down() {
+        let alpha = glyph(8, 0.);
+        assert_eq!(alpha.len(), 64);
+        assert!(alpha.contains(&u8::MAX));
     }
 }

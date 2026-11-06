@@ -2,8 +2,8 @@
 //! file and panel icons it leaves out (ISC licence,
 //! `assets/icons/LICENSE-LUCIDE`), the Claude and Codex marks from Lobe
 //! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`), Pi's mark
-//! from pi.dev, and Ensemblr's own mark, a trunk branching into three
-//! worktrees (the design language, §6 Q8).
+//! from pi.dev, and Ensemblr's symbolic mark, the 2026-11 brand's
+//! two-line e (ADR 0137), which only Ensemblr draws.
 //!
 //! gpui-kit can also embed the whole Lucide catalog, close to two thousand
 //! icons; the app needs some seventy more than the default bundle has,

@@ -124,8 +124,9 @@ rustPlatform.buildRustPackage {
       $out/share/applications/${appId}.desktop
     substituteInPlace $out/share/applications/${appId}.desktop \
       --replace-fail Exec=ensemblr-app Exec=$out/bin/ensemblr-app
-    # Raster sizes only: the SVG master clips and blurs, which Qt's SVG
-    # renderer drops, so KDE would draw a scalable icon wrong (ADR 0128).
+    # Raster sizes only: the brand draws the small sizes by hand (two
+    # lines up to 127 px, whole pixels at 32 and 16), which one scalable
+    # icon can't (ADR 0137).
     for size in 16 24 32 48 64 128 256 512; do
       install -Dm644 packaging/linux/ensemblr-icons/$size.png \
         $out/share/icons/hicolor/''${size}x''${size}/apps/${appId}.png

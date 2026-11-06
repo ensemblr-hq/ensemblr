@@ -18,9 +18,9 @@ use ensemblr_ui::chrome;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    div, px, svg,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -30,12 +30,10 @@ use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
 use crate::strings::onboarding as words;
+use crate::ui::lockup::Lockup;
 
 /// The column's width.
 const COLUMN: f32 = 560.;
-
-/// The mark's side on Welcome.
-const MARK: f32 = 28.;
 
 /// A progress dot's side.
 const DOT: f32 = 6.;
@@ -45,6 +43,8 @@ const DOT: f32 = 6.;
 pub(crate) struct OnboardingView {
     app: Entity<AppState>,
     onboarding: Option<Entity<Onboarding>>,
+    /// The brand's wordmark Welcome opens on (ADR 0137).
+    lockup: Entity<Lockup>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -71,20 +71,20 @@ impl OnboardingView {
         Self {
             app,
             onboarding,
+            lockup: cx.new(|_| Lockup::word()),
             _subscriptions: subscriptions,
         }
     }
 
-    /// The header: the mark on Welcome, the progress on the others, then
-    /// the step's title and its sentence.
-    fn header(onboarding: &Onboarding, cx: &App) -> AnyElement {
+    /// The header: the brand's wordmark on Welcome, the progress on the
+    /// others, then the step's title and its sentence.
+    fn header(&self, onboarding: &Onboarding, cx: &App) -> AnyElement {
         let wizard = onboarding.wizard();
         let step = wizard.step;
         let top = match step {
-            Step::Welcome => svg()
-                .path("icons/ensemblr.svg")
-                .size(px(MARK))
-                .text_color(cx.theme().foreground)
+            Step::Welcome => div()
+                .pb_2()
+                .child(AnyView::from(self.lockup.clone()))
                 .into_any_element(),
             _ => progress(onboarding, cx),
         };
@@ -178,7 +178,7 @@ impl Render for OnboardingView {
             return chrome::panel(true, div().into_any_element(), cx).into_any_element();
         };
         let onboarding = entity.read(cx);
-        let header = Self::header(onboarding, cx);
+        let header = self.header(onboarding, cx);
         let body = self.body(onboarding, cx);
         let footer = footer::footer(&self.app, &entity, onboarding);
         let column = v_flex()

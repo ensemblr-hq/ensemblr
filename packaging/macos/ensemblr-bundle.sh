@@ -18,7 +18,7 @@ fail() {
 check_host() {
     [ "$(uname -s)" = Darwin ] || fail "the app bundle builds on macOS only"
     local command
-    for command in cargo rustc resvg iconutil plutil otool lipo; do
+    for command in cargo rustc xcrun plutil otool lipo; do
         command -v "$command" >/dev/null || fail "no $command; run inside the Nix dev shell with Xcode installed"
     done
     local target_libdir
@@ -43,20 +43,20 @@ build_binaries() {
             --release --locked --target "$ENSEMBLR_RUST_TARGET" "${arguments[@]}"
 }
 
+# The app icon (ADR 0137): Icon Composer's file, compiled into Assets.car,
+# which macOS 26 draws in every appearance, and Ensemblr.icns, which
+# macOS 15 reads.
 make_icon() {
-    local icns=$1 iconset="$ENSEMBLR_PACKAGING_OUT/Ensemblr.iconset" size
-    rm -rf "$iconset"
-    mkdir -p "$iconset"
-    for size in 16 32 128 256 512; do
-        resvg --width "$size" --height "$size" \
-            "$ENSEMBLR_PACKAGING_ROOT/packaging/linux/dev.soldunov.ensemblr.svg" \
-            "$iconset/icon_${size}x${size}.png"
-        resvg --width $((size * 2)) --height $((size * 2)) \
-            "$ENSEMBLR_PACKAGING_ROOT/packaging/linux/dev.soldunov.ensemblr.svg" \
-            "$iconset/icon_${size}x${size}@2x.png"
-    done
-    iconutil --convert icns --output "$icns" "$iconset"
-    rm -rf "$iconset"
+    local resources=$1 partial="$ENSEMBLR_PACKAGING_OUT/Ensemblr-icon.plist"
+    xcrun actool "$here/ensemblr/Ensemblr.icon" \
+        --compile "$resources" \
+        --platform macosx \
+        --minimum-deployment-target 15.0 \
+        --app-icon Ensemblr \
+        --output-partial-info-plist "$partial" >/dev/null
+    [ -s "$resources/Assets.car" ] && [ -s "$resources/Ensemblr.icns" ] ||
+        fail "actool left no Assets.car or Ensemblr.icns"
+    rm -f "$partial"
 }
 
 make_agent() {
@@ -85,7 +85,7 @@ make_app() {
     for binary in "${binaries[@]}"; do
         cp "$ENSEMBLR_RELEASE_DIR/$binary" "$ENSEMBLR_APP/Contents/MacOS/$binary"
     done
-    make_icon "$ENSEMBLR_APP/Contents/Resources/Ensemblr.icns"
+    make_icon "$ENSEMBLR_APP/Contents/Resources"
     make_agent "$ENSEMBLR_APP/Contents/Library/LaunchAgents/$ENSEMBLR_AGENT_LABEL.plist"
 }
 
