@@ -238,7 +238,13 @@ fn header(
         .px_3()
         .text_sm()
         .text_color(cx.theme().foreground)
-        .when(collapsed, gpui::Styled::cursor_pointer)
+        // A header a click opens or closes says so under the pointer.
+        .when(chevron.is_some(), |head| {
+            head.rounded_md()
+                .cursor_pointer()
+                .hover(|style| style.bg(cx.theme().list_hover))
+                .active(|style| style.bg(cx.theme().list_active))
+        })
         .on_click(cx.listener(move |this, _, _, cx| {
             if collapsed || this.opened == Some(kind) {
                 this.toggle_opened(kind, cx);

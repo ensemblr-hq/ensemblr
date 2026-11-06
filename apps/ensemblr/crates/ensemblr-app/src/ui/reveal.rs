@@ -47,14 +47,15 @@ impl RenderOnce for Reveal {
             .read(cx)
             .clone();
         let group = self.group;
+        // Only the keyboard inside the slot shows it: GPUI's `in_focus`
+        // also holds while a region around it has the keyboard.
+        let shown = self.always || focus.contains_focused(window, cx);
         div()
             .id(self.id)
             .flex_none()
             .track_focus(&focus)
-            .when(!self.always, |slot| {
-                slot.opacity(0.)
-                    .group_hover(group, |slot| slot.opacity(1.))
-                    .in_focus(|slot| slot.opacity(1.))
+            .when(!shown, |slot| {
+                slot.opacity(0.).group_hover(group, |slot| slot.opacity(1.))
             })
             .child(self.control)
     }

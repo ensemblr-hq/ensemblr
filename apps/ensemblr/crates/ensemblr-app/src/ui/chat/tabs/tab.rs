@@ -96,11 +96,13 @@ pub(super) fn tab(
         .pr_1()
         .gap_2()
         .rounded_t_md()
+        .cursor_pointer()
         .when_some(
             crate::ui::agent::modes::tab_tint(facts.modes, cx),
             gpui::Styled::bg,
         )
         .hover(|style| style.bg(cx.theme().list_hover))
+        .active(|style| style.bg(cx.theme().list_active))
         .child(
             crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
                 .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
@@ -210,7 +212,9 @@ pub(super) fn preview_tab(
         .pr_1()
         .gap_2()
         .rounded_t_md()
+        .cursor_pointer()
         .hover(|style| style.bg(cx.theme().list_hover))
+        .active(|style| style.bg(cx.theme().list_active))
         .child(
             div()
                 .flex_1()

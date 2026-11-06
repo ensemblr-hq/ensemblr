@@ -10,6 +10,7 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::TuiHarness;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -147,6 +148,7 @@ fn tab_pill(
     };
     div()
         .id(group.clone())
+        .probe(group.clone())
         .relative()
         .h_full()
         .flex()
@@ -162,11 +164,13 @@ fn tab_pill(
         .reachable()
         .child(
             h_flex()
+                .id(SharedString::from(format!("dock-pill-{at}")))
                 .h(px(TAB))
                 .px(px(TAB_PAD))
                 .gap_1p5()
                 .rounded_md()
                 .group_hover(group.clone(), |pill| pill.bg(theme.list_hover))
+                .group_active(group.clone(), |pill| pill.bg(theme.list_active))
                 .child(tab_icon(identity(tab.icon), tab.mark, ink, cx))
                 .child(
                     div()

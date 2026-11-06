@@ -45,6 +45,12 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("focus-ring-confirmation", super::on("confirm-peer"), |d| {
             d.tab_to("confirmation");
         }),
+        surface("pressed-chat-tab", super::on("timeline-kinds"), |d| {
+            d.hold("chat-tab-1");
+        }),
+        surface("pressed-dock-tab", super::on("dock-terminal"), |d| {
+            d.hold("dock-tab-1");
+        }),
         surface("pressed-button", crowded, |d| d.hold("search-workspaces")),
         surface("focus-ring-button", board, |d| {
             // The first tab stop: the Board's filter, then its buttons.
