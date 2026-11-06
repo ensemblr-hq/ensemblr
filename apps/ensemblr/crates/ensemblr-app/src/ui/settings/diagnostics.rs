@@ -167,7 +167,14 @@ impl DiagnosticsPane {
             .small()
             .label(words::COPY_BUNDLE)
             .on_click(|_, window, cx| {
-                window.dispatch_action(CopyDiagnosticsBundle.boxed_clone(), cx);
+                // Only the daemon builds the bundle: with none, say so.
+                if window.is_action_available(&CopyDiagnosticsBundle, cx) {
+                    window.dispatch_action(CopyDiagnosticsBundle.boxed_clone(), cx);
+                } else {
+                    let why =
+                        crate::strings::failures::of(&ensemblr_client::ClientError::Disconnected);
+                    crate::state::toast::error(window.window_handle(), why, cx);
+                }
             });
         let compact = self.compact_button(cx);
         let actions = h_flex()

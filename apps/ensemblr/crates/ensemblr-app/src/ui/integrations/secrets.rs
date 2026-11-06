@@ -260,6 +260,22 @@ struct AddIdentity {
     site: Entity<InputState>,
     client_id: Entity<InputState>,
     secret: Entity<InputState>,
+    /// Why the last Add was refused, above the buttons.
+    refused: Option<&'static str>,
+}
+
+/// Why an identity with this `site`, `client_id` and `secret` can't be
+/// added, if it can't.
+fn identity_refusal(site: &str, client_id: &str, secret: &str) -> Option<&'static str> {
+    if !site.starts_with("https://") {
+        Some(words::SITE_NEEDS_HTTPS)
+    } else if client_id.is_empty() {
+        Some(words::NEEDS_CLIENT_ID)
+    } else if secret.trim().is_empty() {
+        Some(words::NEEDS_SECRET)
+    } else {
+        None
+    }
 }
 
 impl AddIdentity {
@@ -281,6 +297,7 @@ impl AddIdentity {
                     .placeholder(words::CLIENT_SECRET)
                     .masked(true)
             }),
+            refused: None,
         }
     }
 
@@ -290,6 +307,11 @@ impl AddIdentity {
         let site = self.site.read(cx).value().trim().to_owned();
         let client_id = self.client_id.read(cx).value().trim().to_owned();
         let secret = self.secret.read(cx).value().to_string();
+        self.refused = identity_refusal(&site, &client_id, &secret);
+        if self.refused.is_some() {
+            cx.notify();
+            return;
+        }
         self.accounts.update(cx, |accounts, cx| {
             accounts.add(label, site, client_id, secret, cx);
         });
@@ -339,6 +361,10 @@ impl Render for AddIdentity {
                 ],
                 cx,
             ))
+            .children(
+                self.refused
+                    .map(|why| div().text_sm().text_color(cx.theme().danger).child(why)),
+            )
             .child(
                 h_flex()
                     .justify_end()
@@ -382,6 +408,24 @@ mod tests {
     use crate::model::settings::{Pane, Route};
     use crate::model::workspaces::testing::project_id;
     use crate::state::app::AppState;
+
+    #[test]
+    fn an_identity_needs_an_https_site_a_client_id_and_a_secret() {
+        use super::{identity_refusal, words};
+        assert_eq!(
+            identity_refusal("http://x", "id", "s"),
+            Some(words::SITE_NEEDS_HTTPS)
+        );
+        assert_eq!(
+            identity_refusal("https://x", "", "s"),
+            Some(words::NEEDS_CLIENT_ID)
+        );
+        assert_eq!(
+            identity_refusal("https://x", "id", " "),
+            Some(words::NEEDS_SECRET)
+        );
+        assert_eq!(identity_refusal("https://x", "id", "s"), None);
+    }
 
     #[gpui::test]
     fn a_workspace_menu_opens_that_projects_secrets(cx: &mut TestAppContext) {

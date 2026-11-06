@@ -25,14 +25,10 @@ use crate::model::review::checks::tally;
 use crate::model::review::merge::{Confirm, confirm, methods};
 use crate::state::review::ReviewState;
 use crate::state::review::actions::toast;
+use ensemblr_ui::dialog::{self as dialog_kit, Size};
+
 use crate::strings::failures;
 use crate::strings::review::{checks as checks_words, dialogs as words, said, surface};
-
-/// A large dialog's width (DL §4).
-const WIDE: f32 = 560.;
-
-/// A small dialog's width.
-const NARROW: f32 = 440.;
 
 /// Where the merge dialog stands.
 #[derive(Debug)]
@@ -58,10 +54,11 @@ pub(crate) struct MergeDialog {
 /// Opens the merge dialog: its summary first, from a fresh refresh.
 pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| MergeDialog::new(review, cx));
-    let number = view.read(cx).number();
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        // Read each draw: the number arrives with the summary.
+        let number = view.read(cx).number();
         dialog
-            .width(px(WIDE))
+            .width(dialog_kit::width(Size::Medium, window))
             .title(number.map_or_else(|| words::MERGE.to_owned(), words::merge_title))
             .child(view.clone())
     });
@@ -416,9 +413,9 @@ pub(crate) fn discard(
 ) {
     let title = words::discard_title(file);
     let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         dialog
-            .width(px(NARROW))
+            .width(dialog_kit::width(Size::Small, window))
             .title(title.clone())
             .child(view.clone())
     });
@@ -568,10 +565,10 @@ pub(crate) fn reply(
             .submit_on_enter(false)
     });
     input.update(cx, |input, cx| input.focus(window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         let (review, input) = (review.clone(), input.clone());
         dialog
-            .width(px(NARROW))
+            .width(dialog_kit::width(Size::Small, window))
             .title(surface::REPLY)
             .child(div().h(px(96.)).child(Textarea::new(&input).h(px(96.))))
             .footer(
@@ -624,11 +621,11 @@ pub(crate) fn delete_comment(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let review = review.clone();
         alert
             .confirm()
-            .width(px(NARROW))
+            .width(dialog_kit::width(Size::Small, window))
             .title(words::DELETE_COMMENT_TITLE)
             .description(words::DELETE_COMMENT_BODY)
             .ok_text(surface::DELETE)

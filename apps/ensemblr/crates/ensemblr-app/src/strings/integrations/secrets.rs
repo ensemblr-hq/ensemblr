@@ -118,3 +118,7 @@ pub(crate) const COMMITTED: &str = "Saved in .ensemblr/settings.toml";
 pub(crate) const DISMISS: &str = "Dismiss";
 pub(crate) const CHOOSE_IDENTITY: &str = "Choose identity";
 pub(crate) const WORKSPACE: &str = "Write through workspace";
+
+pub(crate) const SITE_NEEDS_HTTPS: &str = "The address starts with https://.";
+pub(crate) const NEEDS_CLIENT_ID: &str = "Enter the identity's client ID.";
+pub(crate) const NEEDS_SECRET: &str = "Enter the identity's client secret.";

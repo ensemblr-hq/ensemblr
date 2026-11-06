@@ -347,6 +347,9 @@ pub(crate) fn remove_question(name: &str) -> String {
 }
 
 pub(crate) const REMOVE: &str = "Remove";
+pub(crate) const NEEDS_NAME: &str = "Give the script a name.";
+pub(crate) const NEEDS_COMMAND: &str = "Give the script a command to run.";
+pub(crate) const NAME_TAKEN: &str = "A run script already has that name.";
 pub(crate) const REMOVE_SCRIPT_LINE: &str =
     "It goes from this Project's settings.toml. Add it again to bring it back.";
 

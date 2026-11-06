@@ -106,6 +106,21 @@ impl SecretsPane {
         })
     }
 
+    /// Whether Save link has a project, an environment and its account to
+    /// save.
+    fn can_save(&self, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        self.project_index(state).is_some_and(|project| {
+            self.environment_index(state, project).is_some()
+                && state.projects.get(project).is_some_and(|chosen| {
+                    state
+                        .accounts
+                        .iter()
+                        .any(|account| account.id == chosen.account)
+                })
+        })
+    }
+
     fn save(&mut self, cx: &mut Context<'_, Self>) {
         let state = self.state.read(cx);
         let Some(project_index) = self.project_index(state) else {
@@ -354,7 +369,9 @@ impl SecretsPane {
             .primary()
             .small()
             .label(words::SAVE_LINK)
-            .disabled(busy || no_projects)
+            // Off until a project and an environment are chosen: then a
+            // click always saves something.
+            .disabled(busy || no_projects || !self.can_save(cx))
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
         let mut rows = vec![
             row(words::WORKSPACE, None, self.workspace_picker(cx), None, cx),
