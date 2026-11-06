@@ -171,21 +171,21 @@ fn glyph(size: u32, margin: f64) -> Vec<u8> {
     let inner = f64::from(size) * (1. - 2. * margin);
     let nearest = TIERS
         .iter()
-        .filter(|(side, _)| *side <= size)
+        .filter(|(width, _)| *width <= size)
         .min_by(|(a, _), (b, _)| {
             (f64::from(*a) - inner)
                 .abs()
                 .total_cmp(&(f64::from(*b) - inner).abs())
                 .then(b.cmp(a))
         });
-    let Some(&(side, alpha)) = nearest else {
+    let Some(&(width, alpha)) = nearest else {
         return sampled(size);
     };
-    let offset = (size - side) / 2;
+    let offset = (size - width) / 2;
     let at = |x: u32, y: u32| -> u8 {
         match (x.checked_sub(offset), y.checked_sub(offset)) {
-            (Some(x), Some(y)) if x < side && y < side => {
-                alpha.get((y * side + x) as usize).copied().unwrap_or(0)
+            (Some(x), Some(y)) if x < width && y < width => {
+                alpha.get((y * width + x) as usize).copied().unwrap_or(0)
             }
             _ => 0,
         }
@@ -197,11 +197,11 @@ fn glyph(size: u32, margin: f64) -> Vec<u8> {
 
 /// The smallest drawing sampled down to `size`, nearest pixel.
 fn sampled(size: u32) -> Vec<u8> {
-    let (side, alpha) = TIERS[0];
+    let (width, alpha) = TIERS[0];
     (0..size * size)
         .map(|pixel| {
-            let (x, y) = (pixel % size * side / size, pixel / size * side / size);
-            alpha.get((y * side + x) as usize).copied().unwrap_or(0)
+            let (x, y) = (pixel % size * width / size, pixel / size * width / size);
+            alpha.get((y * width + x) as usize).copied().unwrap_or(0)
         })
         .collect()
 }

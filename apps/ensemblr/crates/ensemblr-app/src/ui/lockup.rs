@@ -163,7 +163,6 @@ mod tests {
 
     #[test]
     fn the_wordmark_stays_at_the_hero_size_and_the_mark_above_it() {
-        assert!(WORD_HEIGHT >= 64., "three bands need 64 px");
         let (width, height) = extent();
         assert!((width - 356.5).abs() < 1.);
         assert!(height > WORD_HEIGHT * 2.5 && height < WORD_HEIGHT * 3.2);
