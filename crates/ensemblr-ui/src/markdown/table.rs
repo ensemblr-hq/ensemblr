@@ -13,19 +13,16 @@
 //! box's corner, copies it whole as Markdown. `docs/gpui.md` has the
 //! details.
 //!
-//! In the Task's history a table needing more width than the reading column
-//! grows into the room beside it, about its middle, out to the edges the
-//! history marks with `edges` (`model::table::grown_width`), before it
-//! wraps; prose keeps the column.
+//! A table is never wider than the column it sits in (ADR 0135): its
+//! columns wrap inside it, short ones last, and only a table whose floors
+//! don't fit scrolls.
 
 mod measure;
 mod parse;
 
-use std::collections::HashMap;
-
 use gpui::{
-    AnyElement, App, Div, Entity, Global, HitboxBehavior, MouseButton, MouseMoveEvent, Point,
-    WindowId, prelude::FluentBuilder as _,
+    AnyElement, App, Div, Entity, HitboxBehavior, MouseButton, MouseMoveEvent, Point,
+    prelude::FluentBuilder as _,
 };
 use gpui::{
     Axis, ClipboardItem, InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
@@ -39,8 +36,7 @@ use gpui_component::{ActiveTheme as _, IconName};
 
 use self::measure::{Measured, measure};
 use crate::model::table::{
-    Align, Cell, ColumnNeeds, ColumnWidths, Table, WORD_FLOOR_MAX, column_widths, grown_width,
-    room_beside,
+    Align, Cell, ColumnNeeds, ColumnWidths, Table, WORD_FLOOR_MAX, column_widths,
 };
 use crate::parts::Dense as _;
 
@@ -70,33 +66,6 @@ pub(super) enum Surface {
     /// The surface around it, as in a pane that is its own box: the
     /// Question preview's, which is the theme's muted.
     Pane,
-    /// A box of its own, as `Box`, that may grow past its column into the
-    /// room the history leaves beside it: the Task's history.
-    History,
-}
-
-/// The left and right edges of each window's Task history, in window
-/// pixels, as its last frame drew them: how far a `Surface::History` table
-/// may grow.
-// shortcut: a closed window's entry stays, a few bytes each; drop it on
-// close if windows ever come and go by the thousand.
-#[derive(Default)]
-struct HistoryEdges(HashMap<WindowId, (f32, f32)>);
-
-impl Global for HistoryEdges {}
-
-/// Marks its own bounds as the edges this window's history tables may grow
-/// out to. Laid over the history, every frame, before its rows.
-pub(super) fn edges() -> impl IntoElement {
-    canvas(
-        |bounds, window, cx| {
-            let id = window.window_handle().window_id();
-            let edges = (f32::from(bounds.left()), f32::from(bounds.right()));
-            cx.default_global::<HistoryEdges>().0.insert(id, edges);
-        },
-        |_, (), _, _| {},
-    )
-    .size_full()
 }
 
 /// The Markdown extensions that parse tables into `Table`s and draw them on
@@ -114,11 +83,8 @@ pub(super) fn extensions(surface: Surface) -> MarkdownExtensions {
 
 /// What a table keeps between frames.
 struct TableState {
-    /// Its column, as wide as the last frame drew it: the box's outside
-    /// before it grows.
+    /// Its column, as wide as the last frame drew it: the box's outside.
     width: Option<f32>,
-    /// The room beside its column on either side it may grow into.
-    room: f32,
     measured: Option<Measured>,
     scroll: ScrollHandle,
     /// Whether its cells take part in selections; see `armed`.
@@ -161,7 +127,6 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
     let key = node.source_range().map_or(0, |range| range.start);
     let state = window.use_keyed_state((NAME, key), cx, |_, _| TableState {
         width: None,
-        room: 0.,
         measured: None,
         scroll: ScrollHandle::default(),
         armed: false,
@@ -169,22 +134,12 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
         over_copy: false,
     });
     let needs = needs(&state, table, window, cx);
-    let (column, room) = {
-        let state = state.read(cx);
-        (state.width, state.room)
-    };
     // The first frame doesn't know the column's width yet: the columns take
     // what their cells need and the box squeezes them to fit, until the next.
-    let inside = column.map(|column| (column - 2. * BORDER).max(0.));
-    let width = match inside {
-        Some(inside) if surface == Surface::History => grown_width(&needs, inside, room),
-        Some(inside) => inside,
-        None => needs.iter().map(|column| column.cell).sum(),
-    };
-    let grown = column
-        .zip(inside)
-        .map(|(column, inside)| column + (width - inside).max(0.))
-        .filter(|grown| column.is_some_and(|column| *grown > column + 0.5));
+    let width = state.read(cx).width.map_or_else(
+        || needs.iter().map(|column| column.cell).sum(),
+        |column| (column - 2. * BORDER).max(0.),
+    );
     let layout = column_widths(&needs, width, WORD_FLOOR_MAX);
     let (scroll, copied, over_copy) = {
         let state = state.read(cx);
@@ -204,12 +159,7 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
         .id(("table", key))
         .group(GROUP)
         .relative()
-        .flex_none()
-        .map(|boxed| match (grown, column) {
-            // Grown about the column's middle, by as much on either side.
-            (Some(grown), Some(column)) => boxed.w(px(grown)).ml(px((column - grown) / 2.)),
-            _ => boxed.w_full(),
-        })
+        .w_full()
         .on_hover(move |hovered, _, cx| {
             if !hovered {
                 leaving.update(cx, |state, cx| {
@@ -227,39 +177,24 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
             (copied, copied || over_copy),
             key,
         ));
-    // The column, which never grows, so its width is the box's before it
-    // does, and the room beside it.
+    // The column, which the box fills.
     div()
         .relative()
         .w_full()
         .child(boxed)
-        .child(measure_column(&state, surface == Surface::History))
+        .child(measure_column(&state))
         .into_any_element()
 }
 
-/// What measures the table's column, and when it `grows`, the room beside it
-/// out to its window's history edges, for the next frame.
-fn measure_column(state: &Entity<TableState>, grows: bool) -> impl IntoElement {
+/// What measures the table's column for the next frame.
+fn measure_column(state: &Entity<TableState>) -> impl IntoElement {
     let measuring = state.clone();
     canvas(
-        move |bounds, window, cx| {
+        move |bounds, _, cx| {
             let width = f32::from(bounds.size.width);
-            let room = if grows {
-                let id = window.window_handle().window_id();
-                cx.try_global::<HistoryEdges>()
-                    .and_then(|edges| edges.0.get(&id).copied())
-                    .map_or(0., |edges| {
-                        room_beside(f32::from(bounds.left()), f32::from(bounds.right()), edges)
-                    })
-            } else {
-                0.
-            };
             measuring.update(cx, |state, cx| {
-                let moved = state.width.is_none_or(|known| (known - width).abs() > 0.5)
-                    || (state.room - room).abs() > 0.5;
-                if moved {
+                if state.width.is_none_or(|known| (known - width).abs() > 0.5) {
                     state.width = Some(width);
-                    state.room = room;
                     cx.notify();
                 }
             });

@@ -105,7 +105,7 @@ impl Column {
     /// pieces its preset turns on, pictures through its `media`.
     #[must_use]
     pub fn answers(&self) -> crate::markdown::Answers {
-        crate::markdown::Answers::history(self.preset.shown()).media(self.actions.media.clone())
+        crate::markdown::Answers::answer(self.preset.shown()).media(self.actions.media.clone())
     }
 
     /// `line`'s entry, drawn alone, without the column's spacing or width.
