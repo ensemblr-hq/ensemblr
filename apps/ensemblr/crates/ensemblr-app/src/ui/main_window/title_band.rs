@@ -239,8 +239,11 @@ fn branch_crumb(name: &str, branch: &str) -> Option<String> {
     }
     let head = (BRANCH_CHARS - 1) / 2;
     let tail = BRANCH_CHARS - 1 - head;
-    let start: String = chars[..head].iter().collect();
-    let end: String = chars[chars.len() - tail..].iter().collect();
+    let start: String = chars.iter().take(head).collect();
+    let end: String = chars
+        .iter()
+        .skip(chars.len().saturating_sub(tail))
+        .collect();
     Some(format!("{start}\u{2026}{end}"))
 }
 

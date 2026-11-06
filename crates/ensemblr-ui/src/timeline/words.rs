@@ -229,12 +229,11 @@ fn without_list_marker(line: &str) -> &str {
             return rest.trim_start();
         }
     }
-    let digits = line.chars().take_while(char::is_ascii_digit).count();
-    if digits > 0 {
-        let rest = &line[digits..];
-        if let Some(item) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) {
-            return item.trim_start();
-        }
+    let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    if rest.len() < line.len()
+        && let Some(item) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") "))
+    {
+        return item.trim_start();
     }
     line
 }

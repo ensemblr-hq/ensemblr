@@ -148,7 +148,11 @@ impl ChecksTab {
     /// closes it when it is the open one.
     pub(crate) fn toggle_thread(&mut self, thread: ThreadRef, cx: &mut Context<'_, Self>) {
         self.expanded.toggle(thread);
-        // Same rows, new heights: the relayout remeasures.
+        self.remeasure(cx);
+    }
+
+    /// Same rows, new heights: the next layout remeasures them.
+    fn remeasure(&mut self, cx: &mut Context<'_, Self>) {
         self.laid = None;
         cx.notify();
     }
