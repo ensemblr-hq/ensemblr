@@ -181,11 +181,13 @@ pub(crate) const NOT_AVAILABLE_HERE: &str = "Not available on this machine";
 
 /// A run script's item in the run menu: why it is greyed when this
 /// machine isn't offered it.
-pub(crate) fn run_item(script: &str, offered: bool) -> String {
-    if offered {
-        script_label(script)
-    } else {
-        format!("{} · not on this machine", script_label(script))
+pub(crate) fn run_item(script: &str, offered: bool, running: Option<&str>) -> String {
+    let label = script_label(script);
+    match running {
+        _ if !offered => format!("{label} · not on this machine"),
+        Some(running) if running == script => format!("{label} · running"),
+        Some(running) => format!("{label} · stop {} first", script_label(running)),
+        None => label,
     }
 }
 
@@ -280,7 +282,16 @@ mod tests {
 
     #[test]
     fn a_script_this_machine_isnt_offered_says_so_in_the_run_menu() {
-        assert_eq!(run_item("dev-server", true), "Dev server");
-        assert_eq!(run_item("e2e", false), "E2e · not on this machine");
+        assert_eq!(run_item("dev-server", true, None), "Dev server");
+        assert_eq!(run_item("e2e", false, None), "E2e · not on this machine");
+    }
+
+    #[test]
+    fn while_a_run_script_runs_the_menu_says_why_the_others_wait() {
+        assert_eq!(run_item("serve", true, Some("serve")), "Serve · running");
+        assert_eq!(
+            run_item("e2e", true, Some("serve")),
+            "E2e · stop Serve first"
+        );
     }
 }

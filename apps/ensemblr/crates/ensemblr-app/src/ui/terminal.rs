@@ -291,6 +291,7 @@ impl Render for TerminalView {
             face: self.face.clone(),
             palette,
             focused: self.focus.is_focused(window),
+            cursor: takes_input,
             marked: self.marked.clone(),
             link: self.link,
             selection: Some(cx.theme().selection),

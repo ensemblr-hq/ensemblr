@@ -65,6 +65,9 @@ pub(crate) const QUIET: Duration = Duration::from_millis(250);
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Hub {
     state: Arc<Mutex<State>>,
+    /// The runtime it was made on, so a change from a thread outside it (a
+    /// terminal's status) still plans its flush.
+    runtime: Option<Handle>,
 }
 
 #[derive(Debug, Default)]
@@ -230,7 +233,10 @@ impl State {
 impl Hub {
     /// No subscribers, nothing known.
     pub(crate) fn new() -> Self {
-        Self::default()
+        Self {
+            state: Arc::default(),
+            runtime: Handle::try_current().ok(),
+        }
     }
 
     /// The lifecycle's view of a Workspace, after any change to its record,
@@ -559,7 +565,7 @@ impl Hub {
     }
 
     /// Plans a flush for the earliest moment what waits may go, unless one
-    /// is planned by then. Outside a runtime there are no clients, and
+    /// is planned by then. A hub made outside a runtime has no clients, and
     /// tests flush by hand.
     fn schedule(&self, state: &mut State) {
         let Some(at) = state.next_flush() else {
@@ -568,7 +574,7 @@ impl Hub {
         if state.planned.is_some_and(|(planned, _)| planned <= at) {
             return;
         }
-        let Ok(runtime) = Handle::try_current() else {
+        let Some(runtime) = Handle::try_current().ok().or_else(|| self.runtime.clone()) else {
             return;
         };
         state.plans += 1;

@@ -248,6 +248,7 @@ impl CodeSurface {
                 },
             };
             let pressed = surface.clone();
+            let clicked = doc.clone();
             let ring = ring(cx);
             let code = has_line_menu(&row);
             div()
@@ -255,7 +256,11 @@ impl CodeSurface {
                 .when(cursor, |row| row.shadow(vec![ring]))
                 .child(element)
                 .when(code, |row| {
-                    row.on_mouse_down(
+                    // The keyboard goes to the row clicked, not where it was.
+                    row.on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        clicked.update(cx, |doc, cx| doc.set_cursor(index, cx));
+                    })
+                    .on_mouse_down(
                         MouseButton::Right,
                         move |event: &MouseDownEvent, window, cx| {
                             let at = event.position;
