@@ -24,7 +24,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
-use super::sidebar_row::{Depth, SidebarRow, hover_fill, rename_box};
+use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
 use super::task_rows::{MenuProjects, drag_preview};
 use super::{MainWindow, callout, placeholder, section};
 use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
@@ -311,7 +311,7 @@ impl MainWindow {
             .as_ref()
             .filter(|renaming| renaming.automation == id)
         {
-            return rename_box(Depth::Top, Input::new(&renaming.input), None)
+            return rename_box(Input::new(&renaming.input), None)
                 .on_action(
                     cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_automation(cx)),
                 )
