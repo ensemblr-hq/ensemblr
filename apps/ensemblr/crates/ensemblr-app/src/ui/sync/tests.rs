@@ -5,7 +5,7 @@ use gpui::{AppContext as _, TestAppContext, VisualTestContext};
 
 use super::account::show_account;
 use crate::state::app::AppState;
-use crate::state::sync::account::Step;
+use crate::state::sync::account::{AccountSheet, Step};
 
 fn window(cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx.update(gpui_component::init);
@@ -79,7 +79,7 @@ fn escape_while_asking_to_sign_out_goes_back_to_the_account(cx: &mut TestAppCont
     let window = window(cx);
     let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
     let sheet = window.update(|window, cx| show_account(&app, window, cx));
-    window.update(|_, cx| sheet.update(cx, |sheet, cx| sheet.ask_sign_out(cx)));
+    window.update(|_, cx| sheet.update(cx, AccountSheet::ask_sign_out));
     window.run_until_parked();
     assert!(window.update(|_, cx| sheet.read(cx).signing_out()));
     window.simulate_keystrokes("escape");

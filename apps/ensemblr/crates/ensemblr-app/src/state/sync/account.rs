@@ -183,12 +183,11 @@ impl AccountSheet {
             .is_some_and(|overview| overview.account.is_some());
         match self.step {
             Step::Start if !signed_in => self.send_code(cx),
-            Step::Start => {}
             Step::Code { .. } => self.sign_in(cx),
             Step::Key { .. } => self.kept_it(cx),
             // Enter signs out only when nothing is lost by it.
             Step::SignOut { anyway } if !anyway && !self.last_machine(cx) => self.sign_out(cx),
-            Step::SignOut { .. } => {}
+            Step::Start | Step::SignOut { .. } => {}
         }
     }
 

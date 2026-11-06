@@ -265,7 +265,7 @@ impl AccountSheet {
     }
 
     /// Signed in: the Account, its Machines, Sign out.
-    fn signed_in_step(&self, account: &AccountView, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+    fn signed_in_step(account: &AccountView, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let mono = |text: &str| {
             div()
                 .font_family(cx.theme().mono_font_family.clone())
@@ -408,12 +408,11 @@ impl Render for AccountSheet {
             .and_then(|overview| overview.account.clone());
         let body = match (&self.step, &account) {
             (Step::Key { recovery_key }, _) => Self::key_step(recovery_key, cx),
-            (Step::Start, Some(account)) => self.signed_in_step(account, cx),
-            (Step::Start, None) => self.start_step(cx),
+            (Step::Start, Some(account)) => Self::signed_in_step(account, cx),
+            // Signed out under the question too: back to signing in.
+            (Step::Start | Step::SignOut { .. }, None) => self.start_step(cx),
             (Step::Code { needs_key }, _) => self.code_step(*needs_key, cx),
             (Step::SignOut { anyway }, Some(_)) => self.sign_out_step(*anyway, cx),
-            // Signed out under the question: back to signing in.
-            (Step::SignOut { .. }, None) => self.start_step(cx),
         };
         let failure = self
             .failure

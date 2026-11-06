@@ -50,7 +50,7 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.click("scripts-icon-0");
         }),
         surface("surface-settings-writes-to", on("repo-scripts"), |d| {
-            d.click("scripts-writes-to")
+            d.click("scripts-writes-to");
         }),
         surface("surface-sync-status", on("sync-board"), |d| {
             d.click("sync-status");
