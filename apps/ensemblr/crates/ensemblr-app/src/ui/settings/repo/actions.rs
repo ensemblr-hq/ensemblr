@@ -129,8 +129,6 @@ impl ActionsPane {
         });
         let below = v_flex()
             .gap_2()
-            .px_4()
-            .pb_3()
             .child(shared(&shown, cx))
             .children(field)
             .children(
@@ -143,7 +141,7 @@ impl ActionsPane {
             description,
             div().into_any_element(),
             &row_state(&shown, pending),
-            below,
+            Some(below),
             cx,
         )
     }

@@ -247,7 +247,7 @@ impl LinearView {
                         h_flex()
                             .gap_2()
                             .text_small()
-                            .text_color(cx.theme().muted_foreground)
+                            .text_color(ensemblr_ui::ink::meta(cx))
                             .children(detail.issue.organization_name.clone())
                             .children(detail.issue.project_name.clone()),
                     ),
@@ -534,7 +534,7 @@ fn issue_row(
     let identifier = issue.identifier.clone();
     let account = issue.account;
     let app = app.clone();
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     // The title takes the row's width; the number, state, Project and
     // organisation share one quiet line under it.
     let facts = [

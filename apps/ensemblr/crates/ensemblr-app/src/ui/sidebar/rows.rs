@@ -344,7 +344,7 @@ fn project_header(
                 .flex_none()
                 .text_small()
                 .font_weight(FontWeight::NORMAL)
-                .text_color(cx.theme().muted_foreground)
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(count.to_string()),
         )
         .child(

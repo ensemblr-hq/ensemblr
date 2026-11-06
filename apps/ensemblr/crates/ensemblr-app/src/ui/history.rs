@@ -211,7 +211,7 @@ fn subtitle(app: &Entity<AppState>, count: usize, cx: &App) -> impl IntoElement 
 /// One archived Workspace: its name over its Project and branch, what it
 /// had changed, and its actions from the command table.
 fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
-    let muted = cx.theme().muted_foreground;
+    let muted = ensemblr_ui::ink::meta(cx);
     h_flex()
         .w_full()
         .h(px(ROW))

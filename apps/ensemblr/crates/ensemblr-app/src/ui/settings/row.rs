@@ -61,10 +61,33 @@ pub(crate) fn setting_row(
     state: &RowState,
     cx: &App,
 ) -> AnyElement {
-    let below = state
+    setting_row_over(label, description, control, state, None, cx)
+}
+
+/// [`setting_row`] with `extra` under its words, inside the row's own
+/// padding, so the row keeps one rhythm whatever it says below.
+pub(crate) fn setting_row_over(
+    label: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    state: &RowState,
+    extra: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let problem = state
         .problem
         .clone()
         .map(|problem| problem_line(problem, cx));
+    let below = match (problem, extra) {
+        (None, None) => None,
+        (problem, extra) => Some(
+            gpui_component::v_flex()
+                .gap_1()
+                .children(problem)
+                .children(extra)
+                .into_any_element(),
+        ),
+    };
     let control = side(control, state, cx);
     settings_parts::dimmable_row(label, description, control, below, state.off.is_none(), cx)
 }

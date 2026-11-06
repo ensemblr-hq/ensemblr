@@ -381,7 +381,7 @@ impl ChangesTab {
                             .min_w_0()
                             .truncate()
                             .text_small()
-                            .text_color(cx.theme().muted_foreground)
+                            .text_color(ensemblr_ui::ink::meta(cx))
                             .child(folder)
                     })),
             )
