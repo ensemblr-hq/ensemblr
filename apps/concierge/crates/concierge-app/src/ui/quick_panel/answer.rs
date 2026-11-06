@@ -2,9 +2,7 @@
 //! (ADR 0131): the question as a prompt, the working row while the agent
 //! thinks or works, its answer with Copy, how much work it took, a notice,
 //! a permission request as a card that sends the user to the Main window,
-//! what went wrong, and the agent's Questions in their own card. Its
-//! answers keep `markdown::Answer`: the panel has no room beside its text
-//! for a table to grow into (ADR 0130).
+//! what went wrong, and the agent's Questions in their own card.
 
 use std::rc::Rc;
 
