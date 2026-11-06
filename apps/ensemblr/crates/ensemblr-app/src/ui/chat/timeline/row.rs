@@ -42,7 +42,10 @@ pub(crate) fn draw(
 ) -> AnyElement {
     let (row, last) = {
         let read = timeline.read(cx);
-        (read.rows().get(index).cloned(), index + 1 == read.rows().len())
+        (
+            read.rows().get(index).cloned(),
+            index + 1 == read.rows().len(),
+        )
     };
     let body = match row {
         Some(Row::Live) => {
@@ -76,7 +79,12 @@ pub(crate) fn draw(
 
 /// `lines[range]`, each with the room above it the column gives; `None`
 /// when there are none.
-fn stack(column: &Column, lines: &[Line], range: std::ops::Range<usize>, cx: &mut App) -> Option<Div> {
+fn stack(
+    column: &Column,
+    lines: &[Line],
+    range: std::ops::Range<usize>,
+    cx: &mut App,
+) -> Option<Div> {
     if range.is_empty() {
         return None;
     }
@@ -91,7 +99,8 @@ fn stack(column: &Column, lines: &[Line], range: std::ops::Range<usize>, cx: &mu
 fn shows(built: &Built, range: &std::ops::Range<usize>, seq: TimelineSeq) -> bool {
     built.lines.get(range.clone()).is_some_and(|lines| {
         lines.iter().any(|line| {
-            matches!(line.entry, Entry::Answer(_)) && Source::of(&line.id) == Some(Source::Entry(seq))
+            matches!(line.entry, Entry::Answer(_))
+                && Source::of(&line.id) == Some(Source::Entry(seq))
         })
     })
 }
@@ -187,7 +196,10 @@ pub(super) fn agent(timeline: &SessionTimeline, cx: &App) -> Option<HarnessId> {
 }
 
 /// The Workspace of `timeline`'s Session.
-pub(super) fn workspace(timeline: &SessionTimeline, cx: &App) -> Option<ensemblr_core::WorkspaceId> {
+pub(super) fn workspace(
+    timeline: &SessionTimeline,
+    cx: &App,
+) -> Option<ensemblr_core::WorkspaceId> {
     timeline
         .summary()
         .map(|summary| summary.workspace)
@@ -249,7 +261,8 @@ pub(super) fn entry_of(timeline: &SessionTimeline, seq: TimelineSeq) -> Option<A
 pub(super) fn prompt_of(timeline: &SessionTimeline, turn: u32) -> Option<Arc<EntryRow>> {
     timeline.rows().iter().find_map(|row| match row {
         Row::Entry(entry)
-            if entry.entry.turn == turn && matches!(entry.entry.kind, EntryKind::UserPrompt { .. }) =>
+            if entry.entry.turn == turn
+                && matches!(entry.entry.kind, EntryKind::UserPrompt { .. }) =>
         {
             Some(entry.clone())
         }
@@ -259,10 +272,7 @@ pub(super) fn prompt_of(timeline: &SessionTimeline, turn: u32) -> Option<Arc<Ent
 
 /// `div` set in tabular figures.
 pub(crate) fn tabular(div: Div) -> Div {
-    div.font_features(gpui::FontFeatures(Arc::new(vec![(
-        "tnum".into(),
-        1,
-    )])))
+    div.font_features(gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
 }
 
 /// Where the rows reach the app's state from: a Branch from here and the

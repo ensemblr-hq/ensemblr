@@ -160,7 +160,9 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
                     .iter()
                     .enumerate()
                     .map_while(|(offset, row)| match row {
-                        Row::Entry(entry) if entry.entry.turn == turn => Some((at + offset, &**entry)),
+                        Row::Entry(entry) if entry.entry.turn == turn => {
+                            Some((at + offset, &**entry))
+                        }
                         _ => None,
                     })
                     .collect();

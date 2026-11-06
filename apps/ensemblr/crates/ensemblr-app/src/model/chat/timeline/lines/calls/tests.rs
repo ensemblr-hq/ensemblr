@@ -20,28 +20,49 @@ fn says(tool: &str, input: &serde_json::Value) -> (ToolKind, String, Option<Stri
 #[test]
 fn a_call_reads_as_its_verb_and_its_target_under_the_worktree() {
     assert_eq!(
-        says("Read", &json!({"file_path": "/work/tree/src/lib.rs", "offset": 10, "limit": 31})),
-        (ToolKind::Read, "Read".to_owned(), Some("src/lib.rs:10–40".to_owned()))
+        says(
+            "Read",
+            &json!({"file_path": "/work/tree/src/lib.rs", "offset": 10, "limit": 31})
+        ),
+        (
+            ToolKind::Read,
+            "Read".to_owned(),
+            Some("src/lib.rs:10–40".to_owned())
+        )
     );
     assert_eq!(
         says("Bash", &json!({"command": "cargo test\necho done"})),
-        (ToolKind::Shell, "Bash".to_owned(), Some("cargo test".to_owned()))
+        (
+            ToolKind::Shell,
+            "Bash".to_owned(),
+            Some("cargo test".to_owned())
+        )
     );
     assert_eq!(
         says("Grep", &json!({"pattern": "TRAFFIC", "path": "crates/"})),
-        (ToolKind::Search, "Grep".to_owned(), Some("TRAFFIC in crates/".to_owned()))
+        (
+            ToolKind::Search,
+            "Grep".to_owned(),
+            Some("TRAFFIC in crates/".to_owned())
+        )
     );
     assert_eq!(
         says("mcp__linear__create_issue", &json!({"title": "x"})),
         (
-            ToolKind::Mcp { server: "linear".into() },
+            ToolKind::Mcp {
+                server: "linear".into()
+            },
             "create_issue".to_owned(),
             Some("linear".to_owned())
         )
     );
     assert_eq!(
         says("Frobnicate", &json!({"level": 3, "what": "the thing"})),
-        (ToolKind::Other, "Frobnicate".to_owned(), Some("the thing".to_owned()))
+        (
+            ToolKind::Other,
+            "Frobnicate".to_owned(),
+            Some("the thing".to_owned())
+        )
     );
 }
 
@@ -61,7 +82,10 @@ fn every_harness_shell_reads_as_the_same_line() {
 #[test]
 fn an_edit_ends_in_its_counts_and_opens_to_its_diff() {
     let edit = call(
-        ("Edit", &json!({"file_path": "a.rs", "old_string": "a", "new_string": "b\nc"})),
+        (
+            "Edit",
+            &json!({"file_path": "a.rs", "old_string": "a", "new_string": "b\nc"}),
+        ),
         Status::Done(400),
         None,
         false,
@@ -93,7 +117,7 @@ fn a_test_run_reads_its_counts_and_a_failure_says_why() {
     assert_eq!(
         run.state,
         CallState::Failed {
-            reason: Some("test a ... FAILED".into())
+            reason: Some("1 test failed".into())
         }
     );
     assert!(run.output_head.is_some(), "an opened call shows its output");
@@ -129,8 +153,14 @@ fn a_call_is_done_failed_running_or_stopped_by_its_result_and_turn() {
             },
         )
     };
-    assert_eq!(Status::of(&call, &[result(false)], None), Status::Done(14_200));
-    assert_eq!(Status::of(&call, &[result(true)], Some(2)), Status::Failed(14_200));
+    assert_eq!(
+        Status::of(&call, &[result(false)], None),
+        Status::Done(14_200)
+    );
+    assert_eq!(
+        Status::of(&call, &[result(true)], Some(2)),
+        Status::Failed(14_200)
+    );
     assert_eq!(Status::of(&call, &[], Some(2)), Status::Running);
     assert_eq!(Status::of(&call, &[], Some(3)), Status::Stopped);
 }
@@ -150,8 +180,33 @@ fn a_streaming_input_shows_its_fields_as_far_as_they_got() {
 
 #[test]
 fn a_long_input_says_how_much_more_and_output_cuts_on_a_boundary() {
-    let long = (1..=15).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+    let long = (1..=15)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(input_text("Bash", &json!({"command": long})).ends_with("… 3 more lines"));
     assert_eq!(cut("abc", 8), ("abc", false));
     assert_eq!(cut("aé", 2), ("a", true));
+}
+
+#[test]
+fn a_failed_call_says_the_line_that_names_its_error() {
+    let output = Output {
+        text: "   Compiling app\nerror[E0425]: cannot find value `x`\n  --> src/a.rs:3",
+        is_error: true,
+        truncated: false,
+    };
+    let built = call(
+        ("Bash", &json!({"command": "cargo build"})),
+        Status::Failed(900),
+        Some(output),
+        false,
+        None,
+    );
+    assert_eq!(
+        built.state,
+        CallState::Failed {
+            reason: Some("error[E0425]: cannot find value `x`".into())
+        }
+    );
 }

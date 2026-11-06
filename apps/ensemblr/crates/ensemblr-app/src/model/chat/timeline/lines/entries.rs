@@ -89,11 +89,13 @@ enum Ended {
 }
 
 fn ended(row: &EntryRow) -> Option<Ended> {
-    row.followers.iter().find_map(|follower| match &follower.kind {
-        EntryKind::ApprovalAnswered { answer, .. } => Some(Ended::Answered(*answer)),
-        EntryKind::ApprovalWithdrawn { .. } => Some(Ended::Withdrawn),
-        _ => None,
-    })
+    row.followers
+        .iter()
+        .find_map(|follower| match &follower.kind {
+            EntryKind::ApprovalAnswered { answer, .. } => Some(Ended::Answered(*answer)),
+            EntryKind::ApprovalWithdrawn { .. } => Some(Ended::Withdrawn),
+            _ => None,
+        })
 }
 
 /// Whether the request `request` still waits for the user.
@@ -195,7 +197,10 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
     Entry::Prompt(Prompt {
         text: text.clone().into(),
         stored: tray.iter().map(stored).collect(),
-        attachments: tokens.iter().map(|token| attachment(&token.attachment)).collect(),
+        attachments: tokens
+            .iter()
+            .map(|token| attachment(&token.attachment))
+            .collect(),
         can_branch: facts.detail.is_some_and(|detail| detail.can_branch),
         expanded: facts.open(row.entry.seq, false),
         note: steered.then(|| words::STEERED.into()),
@@ -275,12 +280,15 @@ fn subagent(
     facts: &Facts<'_>,
 ) -> Vec<Line> {
     let entry = &row.entry;
-    let end = row.followers.iter().find_map(|follower| match &follower.kind {
-        EntryKind::SubagentEnded {
-            outcome, summary, ..
-        } => Some((follower.at, *outcome, summary.as_str())),
-        _ => None,
-    });
+    let end = row
+        .followers
+        .iter()
+        .find_map(|follower| match &follower.kind {
+            EntryKind::SubagentEnded {
+                outcome, summary, ..
+            } => Some((follower.at, *outcome, summary.as_str())),
+            _ => None,
+        });
     let state = match end.map(|(_, outcome, _)| outcome) {
         Some(SubagentOutcome::Completed) => CallState::Done,
         Some(SubagentOutcome::Failed) => CallState::Failed { reason: None },
@@ -317,8 +325,13 @@ fn subagent(
         return vec![card];
     }
     let running = at_work.then_some(entry.turn);
-    let steps = calls.iter().filter_map(|step| step_line(step, &row.steps, running, facts));
-    let result = match end.map(|(_, _, summary)| summary).filter(|summary| !summary.is_empty()) {
+    let steps = calls
+        .iter()
+        .filter_map(|step| step_line(step, &row.steps, running, facts));
+    let result = match end
+        .map(|(_, _, summary)| summary)
+        .filter(|summary| !summary.is_empty())
+    {
         Some(summary) => SubAgentResult::Reported {
             markdown: summary.to_owned().into(),
             state,
@@ -355,7 +368,13 @@ fn step_line(
     let output = calls::result(&results).map(|(_, output)| output);
     let open = facts.open(step.seq, false);
     let line = calls::call((tool, input), status, output, open, facts.root);
-    Some(Line::new(Source::Entry(step.seq).id(step.seq.0.to_string()), Entry::Tool(line)).as_step())
+    Some(
+        Line::new(
+            Source::Entry(step.seq).id(step.seq.0.to_string()),
+            Entry::Tool(line),
+        )
+        .as_step(),
+    )
 }
 
 /// The turn's task list as it last wrote it: open while the turn runs.
@@ -396,7 +415,11 @@ fn tasks(
 
 /// A permission request: resolved, one line; still waiting with no call
 /// to carry the diamond, the call's line with it.
-fn approval(row: &EntryRow, (request, tool, input): (&str, &str, &Value), facts: &Facts<'_>) -> Entry {
+fn approval(
+    row: &EntryRow,
+    (request, tool, input): (&str, &str, &Value),
+    facts: &Facts<'_>,
+) -> Entry {
     let call = calls::said(tool, input, facts.root).call;
     let (outcome, word) = match ended(row) {
         Some(Ended::Answered(answer)) => (
@@ -425,17 +448,25 @@ fn approval(row: &EntryRow, (request, tool, input): (&str, &str, &Value), facts:
 }
 
 /// Questions: waiting, answered one per line, declined, or withdrawn.
-fn asked(row: &EntryRow, request: &str, questions: &[QuestionItem], facts: &Facts<'_>) -> Questions {
+fn asked(
+    row: &EntryRow,
+    request: &str,
+    questions: &[QuestionItem],
+    facts: &Facts<'_>,
+) -> Questions {
     let first = questions
         .first()
         .map(|question| question.question.clone())
         .unwrap_or_default();
-    let answered = row.followers.iter().find_map(|follower| match &follower.kind {
-        EntryKind::QuestionAnswered {
-            answers, declined, ..
-        } => Some((answers.as_slice(), *declined)),
-        _ => None,
-    });
+    let answered = row
+        .followers
+        .iter()
+        .find_map(|follower| match &follower.kind {
+            EntryKind::QuestionAnswered {
+                answers, declined, ..
+            } => Some((answers.as_slice(), *declined)),
+            _ => None,
+        });
     let waiting = facts.detail.is_none_or(|detail| {
         detail
             .questions

@@ -88,10 +88,15 @@ fn settled(
     let prompt = matches!(first.entry.kind, EntryKind::UserPrompt { .. });
     let (head, body) = rows.split_at(usize::from(prompt).min(rows.len()));
     // Only the rows that draw something take part in the fold.
-    let body: Vec<&(usize, Vec<Line>)> = body.iter().filter(|(_, lines)| !lines.is_empty()).collect();
+    let body: Vec<&(usize, Vec<Line>)> =
+        body.iter().filter(|(_, lines)| !lines.is_empty()).collect();
     let parts: Vec<Part> = body
         .iter()
-        .map(|(_, lines)| lines.first().map_or(Part::Other, |line| Part::of(&line.entry)))
+        .map(|(_, lines)| {
+            lines
+                .first()
+                .map_or(Part::Other, |line| Part::of(&line.entry))
+        })
         .collect();
     let folded = fold(&parts);
     let mut out: Vec<(usize, Line)> = head
@@ -102,7 +107,9 @@ fn settled(
     if !folded.work.is_empty() {
         let open = facts.calls_open != facts.turns_flipped.contains(&turn);
         let at = body.first().map_or(first_at, |(at, _)| *at);
-        let last = group.last().map_or(first.entry.seq, |(_, row)| row.entry.seq);
+        let last = group
+            .last()
+            .map_or(first.entry.seq, |(_, row)| row.entry.seq);
         let worked = times
             .last_in(first.entry.seq, last)
             .map(|end| millis(end - first.entry.at));

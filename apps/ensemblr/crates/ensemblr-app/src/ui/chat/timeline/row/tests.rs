@@ -98,7 +98,10 @@ fn a_click_on_a_settled_turns_work_line_opens_its_ledger(cx: &mut TestAppContext
         .unwrap_or_else(|| panic!("no work line on screen"));
     cx.simulate_click(line.center(), Modifiers::none());
     draw(&mut cx);
-    assert_eq!(entries(&view, &cx), ["prompt", "work-open", "step", "other"]);
+    assert_eq!(
+        entries(&view, &cx),
+        ["prompt", "work-open", "step", "other"]
+    );
 }
 
 #[gpui::test]

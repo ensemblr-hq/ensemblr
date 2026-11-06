@@ -8,7 +8,7 @@ use ensemblr_core::message::Message;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_ui::timeline::{
-    ApprovalOutcome, CallState, Changes, Entry, Line, PromptState, Approval,
+    Approval, ApprovalOutcome, CallState, Changes, Entry, Line, PromptState,
 };
 use serde_json::json;
 
@@ -35,7 +35,9 @@ fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
                 tokens: Vec::new(),
                 tray: Vec::new(),
                 linked: Vec::new(),
-                checkpoint: checkpoint.then_some(ensemblr_core::checkpoint::TurnId::from_uuid(uuid::Uuid::from_u128(7))),
+                checkpoint: checkpoint.then_some(ensemblr_core::checkpoint::TurnId::from_uuid(
+                    uuid::Uuid::from_u128(7),
+                )),
             },
         ),
         Vec::new(),
@@ -50,7 +52,12 @@ fn call(seq: u64, turn: u32, tool: &str, input: serde_json::Value, failed: Optio
             turn,
             EntryKind::ToolResult {
                 call: call.clone(),
-                output: if is_error { "error: no such file" } else { "ok" }.to_owned(),
+                output: if is_error {
+                    "error: no such file"
+                } else {
+                    "ok"
+                }
+                .to_owned(),
                 is_error,
                 truncated: false,
             },
@@ -152,7 +159,10 @@ fn an_opened_work_line_shows_the_ledger_in_place() {
         said(4, 1, "Done."),
     ];
     let built = lines_of(&rows, None, &idle_detail(), &[1]);
-    assert_eq!(kinds(&built), ["prompt", "work:1/0", "  tool:Read", "answer!"]);
+    assert_eq!(
+        kinds(&built),
+        ["prompt", "work:1/0", "  tool:Read", "answer!"]
+    );
 }
 
 #[test]
@@ -233,7 +243,11 @@ fn a_call_that_waits_for_approval_takes_the_diamond_and_its_request_draws_nothin
         ),
         Vec::new(),
     );
-    let rows = [prompt(1, 1, false), call(2, 1, "Bash", input, None), request];
+    let rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Bash", input, None),
+        request,
+    ];
     let mut detail = idle_detail();
     detail.approvals.push(PendingApproval {
         request: "r1".to_owned(),
@@ -274,7 +288,11 @@ fn an_answered_request_is_one_line_and_a_denied_call_is_refused() {
         ),
         vec![answered],
     );
-    let rows = [prompt(1, 1, false), call(2, 1, "Bash", input, None), request];
+    let rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Bash", input, None),
+        request,
+    ];
     let built = lines_of(&rows, Some(1), &idle_detail(), &[]);
     let states: Vec<_> = built
         .lines
@@ -294,9 +312,7 @@ fn an_answered_request_is_one_line_and_a_denied_call_is_refused() {
 
 #[test]
 fn a_failure_offers_only_its_recoveries_and_a_stop_is_a_notice() {
-    let failed = |seq, failure| {
-        row(entry(seq, 1, EntryKind::Failure { failure }), Vec::new())
-    };
+    let failed = |seq, failure| row(entry(seq, 1, EntryKind::Failure { failure }), Vec::new());
     let rows = [
         prompt(1, 1, false),
         failed(2, TurnFailure::Crash { exit: Some(1) }),

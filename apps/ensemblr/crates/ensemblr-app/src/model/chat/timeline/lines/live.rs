@@ -121,7 +121,10 @@ mod tests {
         };
         let tail = SharedString::from(r#"{"command": "cargo te"#);
         let lines = live_lines(
-            &[LiveBlock { kind: &kind, tail: &tail }],
+            &[LiveBlock {
+                kind: &kind,
+                tail: &tail,
+            }],
             Some(UnderWay {
                 state: SessionState::Running,
                 call: None,
@@ -132,7 +135,10 @@ mod tests {
         let Entry::Tool(call) = &lines[0].entry else {
             panic!("not a call: {:?}", lines[0].entry);
         };
-        assert_eq!((call.verb.as_ref(), call.state.clone()), ("Bash", CallState::Running));
+        assert_eq!(
+            (call.verb.as_ref(), call.state.clone()),
+            ("Bash", CallState::Running)
+        );
         assert_eq!(call.target.as_deref(), Some("cargo te"));
         let Entry::Working(working) = &lines[1].entry else {
             panic!("no working row");
@@ -143,13 +149,27 @@ mod tests {
     #[test]
     fn the_working_row_names_the_call_that_runs_or_what_waits() {
         let row = |state, call| {
-            let lines = live_lines(&[], Some(UnderWay { state, call, elapsed: None }), None);
+            let lines = live_lines(
+                &[],
+                Some(UnderWay {
+                    state,
+                    call,
+                    elapsed: None,
+                }),
+                None,
+            );
             match &lines[0].entry {
                 Entry::Working(working) => (working.label.to_string(), working.needs_you),
                 other => panic!("not the working row: {other:?}"),
             }
         };
-        assert_eq!(row(SessionState::Running, Some(&ToolKind::Shell)), ("Running a command".to_owned(), false));
-        assert_eq!(row(SessionState::AwaitingApproval, None), ("Waiting for you".to_owned(), true));
+        assert_eq!(
+            row(SessionState::Running, Some(&ToolKind::Shell)),
+            ("Running a command".to_owned(), false)
+        );
+        assert_eq!(
+            row(SessionState::AwaitingApproval, None),
+            ("Waiting for you".to_owned(), true)
+        );
     }
 }

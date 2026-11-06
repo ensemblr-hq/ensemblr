@@ -31,12 +31,12 @@ const PENDING: u32 = 3;
 
 /// The text callback of `timeline`'s column.
 pub(super) fn drawing(timeline: WeakEntity<SessionTimeline>) -> DrawText {
-    Rc::new(move |id: &Id, part: TextPart, text: &SharedString, cx: &mut App| {
-        match timeline.upgrade() {
+    Rc::new(
+        move |id: &Id, part: TextPart, text: &SharedString, cx: &mut App| match timeline.upgrade() {
             Some(timeline) => draw(&timeline, id, part, text, cx),
             None => div().child(text.clone()).into_any_element(),
-        }
-    })
+        },
+    )
 }
 
 /// The Markdown plugin answers draw with: Ensemblr's rich pieces.
@@ -53,7 +53,11 @@ fn draw(
 ) -> AnyElement {
     let source = Source::of(id);
     if let (Some(Source::Live(index)), TextPart::Streaming) = (source, part) {
-        let view = timeline.read(cx).live().get(index).and_then(|live| live.view.clone());
+        let view = timeline
+            .read(cx)
+            .live()
+            .get(index)
+            .and_then(|live| live.view.clone());
         return match view {
             Some(view) => TextView::new(&view).plugin(answers()).into_any_element(),
             None => div().child(text.clone()).into_any_element(),

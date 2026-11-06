@@ -37,6 +37,15 @@ pub(crate) fn using(server: &str) -> String {
     format!("Using {server}")
 }
 
+/// Why a test run failed.
+pub(crate) fn tests_failed(failed: usize) -> String {
+    if failed == 1 {
+        "1 test failed".to_owned()
+    } else {
+        format!("{failed} tests failed")
+    }
+}
+
 /// A settled turn's Checkpoint, under what it changed.
 pub(crate) const CHECKPOINT: &str = "Checkpoint before this turn";
 
@@ -118,7 +127,6 @@ pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String 
         TurnFailure::Other => "The turn failed.".to_owned(),
     }
 }
-
 
 /// What the line under a failure's sentence says, in parts: the text
 /// before a command, the command (set in mono), and the text after it. A

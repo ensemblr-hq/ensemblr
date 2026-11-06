@@ -38,9 +38,14 @@ impl Recovery {
 
     /// The recovery whose button handed back `id`.
     pub(crate) fn of_id(id: &str) -> Option<Self> {
-        [Self::Continue, Self::Retry, Self::EditPrompt, Self::ChangePermissionMode]
-            .into_iter()
-            .find(|recovery| recovery.id() == id)
+        [
+            Self::Continue,
+            Self::Retry,
+            Self::EditPrompt,
+            Self::ChangePermissionMode,
+        ]
+        .into_iter()
+        .find(|recovery| recovery.id() == id)
     }
 }
 
@@ -55,7 +60,9 @@ pub(crate) const fn mode_id(mode: PermissionMode) -> &'static str {
 
 /// The mode whose menu item handed back `id`.
 pub(crate) fn mode_of_id(id: &str) -> Option<PermissionMode> {
-    PermissionMode::ALL.into_iter().find(|mode| mode_id(*mode) == id)
+    PermissionMode::ALL
+        .into_iter()
+        .find(|mode| mode_id(*mode) == id)
 }
 
 /// What a row for `failure` offers, in the order its buttons show.

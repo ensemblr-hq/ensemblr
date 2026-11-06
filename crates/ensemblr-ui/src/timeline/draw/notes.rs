@@ -16,8 +16,8 @@ use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use super::{Column, frame, text};
 use crate::parts::Dense as _;
 use crate::status_mark::{self as marks, Shape, Tone};
-use crate::timeline::actions::TextPart;
 use crate::timeline::actions::OnChoice;
+use crate::timeline::actions::TextPart;
 use crate::timeline::model::{
     Checkpoint, ChoiceStyle, Failure, Id, MenuChoice, Notice, Recovery, Thinking,
 };

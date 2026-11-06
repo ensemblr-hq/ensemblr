@@ -117,10 +117,7 @@ impl TimelineView {
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         let now = i64::try_from(clock::now_ms(cx)).unwrap_or(i64::MAX);
         let timeline = self.timeline.read(cx);
-        let from = (
-            timeline.revision(),
-            self.built.timed.then_some(now / 1_000),
-        );
+        let from = (timeline.revision(), self.built.timed.then_some(now / 1_000));
         if self.built_from == Some(from) {
             return;
         }

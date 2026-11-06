@@ -83,7 +83,8 @@ fn copy(
 ) -> OnLine {
     let (timeline, view) = (timeline.clone(), view.clone());
     Rc::new(move |id: &Id, _: &mut Window, cx: &mut App| {
-        let (Some(timeline), Some(Source::Entry(seq))) = (timeline.upgrade(), Source::of(id)) else {
+        let (Some(timeline), Some(Source::Entry(seq))) = (timeline.upgrade(), Source::of(id))
+        else {
             return;
         };
         let Some(text) = answer_of(&timeline, seq, cx) else {
@@ -100,7 +101,11 @@ fn copy(
 }
 
 /// The Markdown of the answer `seq`.
-fn answer_of(timeline: &gpui::Entity<SessionTimeline>, seq: TimelineSeq, cx: &App) -> Option<String> {
+fn answer_of(
+    timeline: &gpui::Entity<SessionTimeline>,
+    seq: TimelineSeq,
+    cx: &App,
+) -> Option<String> {
     let entry = row::entry_of(timeline.read(cx), seq)?;
     match &entry.entry.kind {
         EntryKind::Text { text, .. } => Some(text.clone()),
@@ -128,26 +133,29 @@ fn restore(timeline: &gpui::Entity<SessionTimeline>, id: &Id, window: &mut Windo
 /// through `AppState`.
 fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
     let timeline = timeline.clone();
-    Rc::new(move |id: &Id, choice: &SharedString, window: &mut Window, cx: &mut App| {
-        let (Some(timeline), Some(Source::Entry(seq))) = (timeline.upgrade(), Source::of(id)) else {
-            return;
-        };
-        if let Some(mode) = mode_of_id(choice) {
-            let workspace = row::workspace(timeline.read(cx), cx);
-            if let (Some(app), Some(workspace)) = (row::app(cx), workspace) {
-                let window = window.window_handle();
-                app.update(cx, |app, cx| {
-                    app.set_permission_mode(workspace, Some(mode), Some(window), cx)
-                        .detach();
-                });
+    Rc::new(
+        move |id: &Id, choice: &SharedString, window: &mut Window, cx: &mut App| {
+            let (Some(timeline), Some(Source::Entry(seq))) = (timeline.upgrade(), Source::of(id))
+            else {
+                return;
+            };
+            if let Some(mode) = mode_of_id(choice) {
+                let workspace = row::workspace(timeline.read(cx), cx);
+                if let (Some(app), Some(workspace)) = (row::app(cx), workspace) {
+                    let window = window.window_handle();
+                    app.update(cx, |app, cx| {
+                        app.set_permission_mode(workspace, Some(mode), Some(window), cx)
+                            .detach();
+                    });
+                }
+                return;
             }
-            return;
-        }
-        let turn = row::entry_of(timeline.read(cx), seq).map(|entry| entry.entry.turn);
-        if let (Some(recovery), Some(turn)) = (Recovery::of_id(choice), turn) {
-            window.dispatch_action(Box::new(Recover { recovery, turn }), cx);
-        }
-    })
+            let turn = row::entry_of(timeline.read(cx), seq).map(|entry| entry.entry.turn);
+            if let (Some(recovery), Some(turn)) = (Recovery::of_id(choice), turn) {
+                window.dispatch_action(Box::new(Recover { recovery, turn }), cx);
+            }
+        },
+    )
 }
 
 /// A file of a turn's diff summary: its diff opens in a preview tab.
@@ -168,8 +176,19 @@ fn file(timeline: &WeakEntity<SessionTimeline>) -> OnFile {
             // returns.
             cx.defer(move |cx| {
                 let review = window.update(cx, |root, _, cx| {
-                    let main = root.downcast::<gpui::base::Root>().ok()?.read(cx).view().clone();
-                    Some(main.downcast::<MainWindow>().ok()?.read(cx).review().clone())
+                    let main = root
+                        .downcast::<gpui::base::Root>()
+                        .ok()?
+                        .read(cx)
+                        .view()
+                        .clone();
+                    Some(
+                        main.downcast::<MainWindow>()
+                            .ok()?
+                            .read(cx)
+                            .review()
+                            .clone(),
+                    )
                 });
                 if let Ok(Some(review)) = review {
                     review.update(cx, |review, cx| {

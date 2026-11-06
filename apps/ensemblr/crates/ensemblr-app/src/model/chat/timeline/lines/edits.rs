@@ -37,7 +37,10 @@ pub(super) fn diff(tool: &str, input: &Value) -> Option<Vec<DiffLine>> {
             if looks_unified(content) {
                 unified(content)
             } else {
-                content.lines().map(|text| line(DiffSide::Added, text)).collect()
+                content
+                    .lines()
+                    .map(|text| line(DiffSide::Added, text))
+                    .collect()
             }
         }),
         "apply_patch" => field("input").or_else(|| field("patch")).map(unified),
@@ -47,11 +50,13 @@ pub(super) fn diff(tool: &str, input: &Value) -> Option<Vec<DiffLine>> {
 
 /// How many lines `lines` adds and removes.
 pub(super) fn counts(lines: &[DiffLine]) -> (usize, usize) {
-    lines.iter().fold((0, 0), |(added, removed), line| match line.side {
-        DiffSide::Added => (added + 1, removed),
-        DiffSide::Removed => (added, removed + 1),
-        DiffSide::Context => (added, removed),
-    })
+    lines
+        .iter()
+        .fold((0, 0), |(added, removed), line| match line.side {
+            DiffSide::Added => (added + 1, removed),
+            DiffSide::Removed => (added, removed + 1),
+            DiffSide::Context => (added, removed),
+        })
 }
 
 /// `old` replaced by `new`: the lines they share at either end dropped,
@@ -101,9 +106,17 @@ fn unified(text: &str) -> Vec<DiffLine> {
 
 /// Whether `text` is a diff's or a patch's header rather than a line.
 fn is_header(text: &str) -> bool {
-    ["@@", "--- ", "+++ ", "diff ", "index ", "***", "\\ No newline"]
-        .iter()
-        .any(|head| text.starts_with(head))
+    [
+        "@@",
+        "--- ",
+        "+++ ",
+        "diff ",
+        "index ",
+        "***",
+        "\\ No newline",
+    ]
+    .iter()
+    .any(|head| text.starts_with(head))
 }
 
 fn line(side: DiffSide, text: &str) -> DiffLine {
@@ -153,7 +166,10 @@ mod tests {
 
     #[test]
     fn a_write_adds_its_content_and_a_command_edits_nothing() {
-        assert_eq!(counts(&diff("Write", &json!({"content": "a\nb"})).unwrap()), (2, 0));
+        assert_eq!(
+            counts(&diff("Write", &json!({"content": "a\nb"})).unwrap()),
+            (2, 0)
+        );
         assert!(diff("Bash", &json!({"command": "ls"})).is_none());
     }
 }

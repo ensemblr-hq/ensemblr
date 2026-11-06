@@ -1,4 +1,4 @@
-//! The chat tabs' scenes of part B (phase 8): the timeline with every entry kind, streaming, failures, empty, 10,000 entries scrolled up, expanded, Subagents, a clamped prompt (T1–T8), and the approval and question cards (A1–A3).
+//! The chat tabs' scenes of part B (phase 8): the timeline with every entry kind, streaming, failures, empty, 10,000 entries scrolled up, expanded, Subagents, a clamped prompt (T1–T8), and the approval and question cards (A1–A3); and the shared timeline's (ADR 0131): the prompt expanded, a settled turn folded and its ledger open, a failed last call, a chart.
 //!
 //! Each is the Main window on the crowded fixtures, the selected
 //! Workspace's own Session open in its chat tabs with B's rows in part A's
@@ -41,6 +41,11 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-expanded-all", expanded_all),
         scene("timeline-subagents", subagents),
         scene("timeline-prompt-clamped", clamped),
+        scene("timeline-prompt-expanded", expanded),
+        scene("timeline-settled", settled),
+        scene("timeline-ledger-open", ledger_open),
+        scene("timeline-failed-call", failed_call),
+        scene("timeline-chart", chart),
         scene("approval-pending", approval),
         scene("question-single", question_single),
         scene("question-multi-other", question_multi),
@@ -264,6 +269,80 @@ fn clamped(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let make = |cx: &mut App| {
         timeline(
             fixtures::clamped(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// T8b: the long prompt of T8 shown whole after Show more.
+fn expanded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::clamped(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[TimelineSeq(1)],
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// A settled turn folded to its work line, its answer with Copy, its diff
+/// summary and its Checkpoint.
+fn settled(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::settled(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// The same turn with its ledger open, the failing test run opened to its
+/// failures.
+fn ledger_open(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        let timeline = timeline(
+            fixtures::settled(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[TimelineSeq(fixtures::TEST_RUN)],
+            cx,
+        );
+        timeline.update(cx, |timeline, cx| timeline.toggle_turn(fixtures::TURN, cx));
+        timeline
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// A settled turn whose last call failed: the work line says why.
+fn failed_call(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::failed_last(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// An answer with a chart (ADR 0132).
+fn chart(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::charted(),
             Vec::new(),
             fixtures::idle_detail(),
             &[],

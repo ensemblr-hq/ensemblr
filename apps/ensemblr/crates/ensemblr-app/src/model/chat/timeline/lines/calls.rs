@@ -110,7 +110,13 @@ pub(crate) fn call(
     let tests = output
         .filter(|_| said.call.kind == ToolKind::Shell)
         .and_then(|output| test_runs::read(output.text));
-    let (state, duration) = state(status, output);
+    let (mut state, duration) = state(status, output);
+    // A test run that failed says how many tests did.
+    if let (CallState::Failed { reason }, Some(run)) = (&mut state, &tests)
+        && run.failed > 0
+    {
+        *reason = Some(crate::strings::chat::timeline::tests_failed(run.failed).into());
+    }
     let shown = output.filter(|_| open).map(|output| {
         let (head, cut) = cut(output.text, OUTPUT_HEAD);
         (SharedString::from(head.to_owned()), cut || output.truncated)
@@ -145,9 +151,15 @@ fn state(status: Status, output: Option<Output<'_>>) -> (CallState, Option<Durat
     }
 }
 
-/// Why a call failed, in a line: the first its output says.
+/// Why a call failed, in a line: the first its output says that names an
+/// error, or else its first.
 fn reason(output: &str) -> Option<SharedString> {
-    let line = output.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let mut lines = output.lines().map(str::trim).filter(|line| !line.is_empty());
+    let error = output
+        .lines()
+        .map(str::trim)
+        .find(|line| line.to_lowercase().starts_with("error"));
+    let line = error.or_else(|| lines.next())?;
     let cut: String = line.chars().take(REASON_CHARS).collect();
     Some(cut.into())
 }
@@ -168,7 +180,11 @@ pub(crate) fn said(tool: &str, input: &Value, root: Option<&Path>) -> Said {
             let shown = shorten(&path, root);
             let file = Some(PathBuf::from(&path));
             let full = (shown != path || range.is_some()).then(|| path.clone().into());
-            (Some(format!("{shown}{range}", range = range.unwrap_or_default())), full, file)
+            (
+                Some(format!("{shown}{range}", range = range.unwrap_or_default())),
+                full,
+                file,
+            )
         }
         Target::Text(text) => (Some(text).filter(|text| !text.is_empty()), None, None),
     };
@@ -232,17 +248,33 @@ fn known(tool: &str, input: &Value) -> (Option<ToolKind>, &'static str, Target) 
                 range: None,
             },
         ),
-        tool if is_shell(tool) => (Some(ToolKind::Shell), "Bash", Target::Text(field(&["command", "cmd"]))),
+        tool if is_shell(tool) => (
+            Some(ToolKind::Shell),
+            "Bash",
+            Target::Text(field(&["command", "cmd"])),
+        ),
         "Grep" | "grep" => (
             Some(ToolKind::Search),
             "Grep",
             Target::Text(grep_target(&field(&["pattern"]), &field(&["path"]))),
         ),
-        "Glob" | "glob" | "find" => (Some(ToolKind::Search), "Glob", Target::Text(field(&["pattern"]))),
+        "Glob" | "glob" | "find" => (
+            Some(ToolKind::Search),
+            "Glob",
+            Target::Text(field(&["pattern"])),
+        ),
         "LS" | "ls" => (Some(ToolKind::Read), "List", path()),
         "WebFetch" => (Some(ToolKind::Web), "Fetch", Target::Text(field(&["url"]))),
-        "WebSearch" => (Some(ToolKind::Web), "Search", Target::Text(field(&["query"]))),
-        "Task" | "Agent" => (Some(ToolKind::SubAgent), "Subagent", Target::Text(field(&["description"]))),
+        "WebSearch" => (
+            Some(ToolKind::Web),
+            "Search",
+            Target::Text(field(&["query"])),
+        ),
+        "Task" | "Agent" => (
+            Some(ToolKind::SubAgent),
+            "Subagent",
+            Target::Text(field(&["description"])),
+        ),
         "TodoWrite" => (Some(ToolKind::Tasks), "Tasks", Target::Text(String::new())),
         _ => (None, "", Target::Text(String::new())),
     }
