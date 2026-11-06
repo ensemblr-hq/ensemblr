@@ -81,10 +81,10 @@ pub(crate) const LATER: &str = "Do this later";
 pub(crate) const CHECK_AGAIN: &str = "Check again";
 /// Goes on.
 pub(crate) const CONTINUE: &str = "Continue";
-/// Welcome without a pick.
-pub(crate) const DECIDE_LATER: &str = "Decide later";
-/// Finishes the wizard at once.
-pub(crate) const SKIP: &str = "Skip setup";
+/// Welcome without a pick: the setup steps go on.
+pub(crate) const DECIDE_LATER: &str = "Set up without choosing";
+/// Finishes the wizard at once, leaving every step.
+pub(crate) const SKIP: &str = "Skip to the app";
 
 /// Why Continue is off on a gated step.
 pub(crate) const fn blocked(step: Step) -> &'static str {

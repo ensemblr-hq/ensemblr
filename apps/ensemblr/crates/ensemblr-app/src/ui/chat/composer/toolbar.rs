@@ -6,12 +6,14 @@
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::followup::SendHow;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Context, DismissEvent, Div, Entity, Focusable as _, FontFeatures, FontWeight,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
+use gpui_component::Selectable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::popover::Popover;
@@ -77,25 +79,16 @@ impl ComposerView {
                     .flex_none()
                     .ml_auto()
                     .gap_1()
-                    .child(
-                        div()
-                            .px_1()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(words::send_hint(self.facts.send_with)),
-                    )
                     .when_some(self.facts.gauge.clone(), |row, gauge| {
                         row.child(self.gauge(gauge, cx))
                     })
                     .child(
                         Button::new("composer-preview-toggle")
                             .ghost()
-                            .small()
-                            .icon(if self.preview.is_some() {
-                                IconName::EyeOff
-                            } else {
-                                IconName::Eye
-                            })
+                            .dense()
+                            .icon(IconName::Eye)
+                            .label(words::PREVIEW_LABEL)
+                            .selected(self.preview.is_some())
                             .tooltip(if self.preview.is_some() {
                                 words::PREVIEW_OFF
                             } else {
@@ -123,7 +116,12 @@ impl ComposerView {
                             .primary()
                             .icon(IconName::ArrowUp)
                             .label(words::SEND)
-                            .tooltip(words::send_does(disposition))
+                            // The keys live here, not in the toolbar's own line.
+                            .tooltip(format!(
+                                "{} · {}",
+                                words::send_does(disposition),
+                                words::send_hint(self.facts.send_with)
+                            ))
                             .loading(state.is_sending())
                             .disabled(!can_send)
                             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {

@@ -542,6 +542,10 @@ fn trailing(
     div()
         .relative()
         .flex_none()
+        // Room for the pin and menu, so on hover they never cover the line.
+        .min_w(px(2. * ensemblr_ui::parts::DENSE_CONTROL + 2.))
+        .flex()
+        .justify_end()
         .when_some(stats, |slot, stats| {
             slot.child(stats.group_hover(group.clone(), gpui::Styled::invisible))
         })

@@ -78,7 +78,7 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
             AgentCommand::TogglePlanMode => "composer-plan-mode",
             _ => "composer-afk",
         })
-        .ghost()
+        .outline()
         .dense()
         .label(label)
         // On says so twice: the check, and the selected fill.

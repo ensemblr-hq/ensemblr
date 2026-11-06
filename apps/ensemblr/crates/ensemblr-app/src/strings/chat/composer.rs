@@ -24,6 +24,8 @@ pub(crate) const STOP_TOOLTIP: &str = "Stop the turn";
 pub(crate) const ATTACH: &str = "Attach files";
 /// The preview toggle's tooltip, off and on.
 pub(crate) const PREVIEW: &str = "Preview as Markdown";
+/// The preview toggle's label.
+pub(crate) const PREVIEW_LABEL: &str = "Preview";
 /// The preview toggle's tooltip while it shows the preview.
 pub(crate) const PREVIEW_OFF: &str = "Back to editing";
 /// The preview of an empty draft.
