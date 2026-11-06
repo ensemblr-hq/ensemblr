@@ -264,11 +264,14 @@ impl Render for FileSearch {
                 )
             })
             .children(note.map(|note| parts::quiet(note, cx).px_0()))
-            .child(
-                div()
-                    .text_small()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(words::search_hint()),
-            )
+            // The keys act on a match: with none, the hint promises nothing.
+            .when(shown > 0, |body| {
+                body.child(
+                    div()
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(words::search_hint()),
+                )
+            })
     }
 }

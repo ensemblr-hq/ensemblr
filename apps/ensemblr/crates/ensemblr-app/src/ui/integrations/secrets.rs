@@ -161,9 +161,10 @@ impl AccountsPanel {
                 )
             })
             .into_any_element();
+        // The section above says what the store is for.
         let row = row(
             words::KEYRING,
-            Some(words::KEYRING_LINE.into()),
+            None,
             control,
             weak.then(|| note(words::WEAK_WARNING, cx).into_any_element()),
             cx,
@@ -191,7 +192,14 @@ impl AccountsPanel {
                 account.label.clone(),
                 Some(format!("{} · {}", account.site_url, account.client_id).into()),
                 identity_controls(id, account.label.clone(), state.busy, check, remove),
-                Some(note(status, cx).into_any_element()),
+                Some(
+                    note(status, cx)
+                        // A refused or unreachable identity reads as a failure.
+                        .when(account.problem.is_some(), |note| {
+                            note.text_color(cx.theme().danger)
+                        })
+                        .into_any_element(),
+                ),
                 cx,
             )
         });

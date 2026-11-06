@@ -177,13 +177,30 @@ fn pull(
     let muted = cx.theme().muted_foreground;
     let head = match &checks.pr {
         None => {
-            let manual = review.clone();
+            let (manual, refresh) = (review.clone(), review.clone());
             v_flex()
                 .gap_1()
                 .child(
                     h_flex()
                         .gap_2()
                         .child(div().flex_1().text_heading().child(words::NO_PR))
+                        // A pull request opened elsewhere, or a failed read,
+                        // needs a way to look again.
+                        .child(
+                            Button::new("pr-refresh")
+                                .ghost()
+                                .dense()
+                                .icon(IconName::RefreshCw)
+                                .tip(words::REFRESH)
+                                .on_click(move |_, window, cx| {
+                                    commands::run(
+                                        ReviewCommand::RefreshChecks,
+                                        &refresh,
+                                        window,
+                                        cx,
+                                    );
+                                }),
+                        )
                         .child(
                             Button::new("pr-manual")
                                 .ghost()

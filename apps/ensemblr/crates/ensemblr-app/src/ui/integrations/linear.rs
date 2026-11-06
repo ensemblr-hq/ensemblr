@@ -17,7 +17,7 @@ use gpui::{
     Styled as _, Subscription, Window, div, img, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_component::input::{Escape, Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::{TextView, TextViewState};
 use gpui_component::{
@@ -53,6 +53,8 @@ struct EditorFields {
     identifier: String,
     title: Entity<InputState>,
     description: Entity<TextareaState>,
+    /// Enter in the title saves it.
+    _enter: Subscription,
 }
 
 impl std::fmt::Debug for LinearView {
@@ -347,9 +349,14 @@ impl LinearView {
             .account
             .and_then(|account| self.app.read(cx).linear().metadata.get(&account).cloned());
         let metadata = metadata.as_ref();
+        let closing = self.app.clone();
         v_flex()
             .w(px(EDITOR_WIDTH))
             .h_full()
+            // Esc in either field closes the editor, as its × does.
+            .capture_action(move |_: &Escape, _, cx| {
+                closing.update(cx, |app, cx| app.edit_linear(false, cx));
+            })
             .flex_none()
             .border_l_1()
             .border_color(cx.theme().border)
@@ -465,6 +472,7 @@ impl LinearView {
         if !current {
             self.fields = None;
         }
+        let app = self.app.clone();
         self.fields.get_or_insert_with(|| {
             let title =
                 cx.new(|cx| InputState::new(window, cx).default_value(detail.issue.title.clone()));
@@ -472,10 +480,25 @@ impl LinearView {
             description.update(cx, |input, cx| {
                 input.set_value(detail.description.clone().unwrap_or_default(), window, cx);
             });
+            let enter = cx.subscribe(&title, move |_, field, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let title = field.read(cx).value().to_string();
+                    app.update(cx, |app, cx| {
+                        app.update_linear_issue(
+                            IssuePatch {
+                                title: Some(title),
+                                ..IssuePatch::default()
+                            },
+                            cx,
+                        );
+                    });
+                }
+            });
             EditorFields {
                 identifier: detail.issue.identifier.clone(),
                 title,
                 description,
+                _enter: enter,
             }
         })
     }
