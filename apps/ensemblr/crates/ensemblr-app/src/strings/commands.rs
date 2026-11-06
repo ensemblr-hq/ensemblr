@@ -12,7 +12,7 @@ use crate::command::{CommandId, DisabledReason};
 /// items. A test holds that every command has its words here.
 const LABELS: [(CommandId, &str); 46] = [
     (CommandId::NewWorkspace, "New Workspace"),
-    (CommandId::CreateWorkspaceFrom, "Create Workspace From…"),
+    (CommandId::CreateWorkspaceFrom, "Create Workspace from…"),
     (CommandId::OpenProject, "Open Project…"),
     (CommandId::ShowBoard, "Board"),
     (CommandId::ShowHistory, "History"),

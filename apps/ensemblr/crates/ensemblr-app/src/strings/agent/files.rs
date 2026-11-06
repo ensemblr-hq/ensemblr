@@ -37,7 +37,7 @@ pub(crate) fn outside(path: &str) -> String {
 }
 
 /// A prompt's menu item.
-pub(crate) const RESTORE_ITEM: &str = "Restore files to before this turn…";
+pub(crate) const RESTORE_ITEM: &str = "Restore Files to Before This Turn…";
 
 /// Why a prompt's Restore item is off.
 pub(crate) const fn blocked(blocked: Blocked) -> &'static str {

@@ -61,16 +61,16 @@ pub(crate) const DRAFT: &str = "Draft";
 /// A branch only the remote has.
 pub(crate) const REMOTE: &str = "Remote";
 
-/// The Project header menu's items.
-pub(crate) const NEW_WORKSPACE: &str = "New workspace";
+/// The Project header menu's items, in Title Case as every menu is.
+pub(crate) const NEW_WORKSPACE: &str = "New Workspace";
 /// See [`NEW_WORKSPACE`].
-pub(crate) const CREATE_FROM: &str = "Create from…";
+pub(crate) const CREATE_FROM: &str = "Create Workspace from…";
 /// See [`NEW_WORKSPACE`].
-pub(crate) const WORKSPACE_ARCHIVE: &str = "Workspace archive";
+pub(crate) const WORKSPACE_ARCHIVE: &str = "Workspace Archive";
 /// See [`NEW_WORKSPACE`].
-pub(crate) const REPOSITORY_SETTINGS: &str = "Repository settings";
+pub(crate) const REPOSITORY_SETTINGS: &str = "Repository Settings";
 /// See [`NEW_WORKSPACE`].
-pub(crate) const DELETE_REPOSITORY: &str = "Delete repository…";
+pub(crate) const DELETE_REPOSITORY: &str = "Delete Repository…";
 
 /// The delete dialog's title.
 pub(crate) fn delete_title(project: &str) -> String {

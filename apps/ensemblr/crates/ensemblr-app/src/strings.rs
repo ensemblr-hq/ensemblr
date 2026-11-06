@@ -29,3 +29,6 @@ pub(crate) mod sidebar;
 pub(crate) mod sync;
 pub(crate) mod terminals;
 pub(crate) mod tray;
+
+#[cfg(test)]
+mod case;
