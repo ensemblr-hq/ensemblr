@@ -1,0 +1,37 @@
+//! Settings' surfaces: the nav's Repository picker and two panes'
+//! pickers, the Models pane's default model and General's send shortcut,
+//! each opened from its button; and the Sync status popover from the
+//! sidebar's footer.
+
+use super::super::surface::Surface;
+use super::{on, surface};
+
+/// Every Settings and Sync surface.
+pub(super) fn scenes() -> Vec<Surface> {
+    vec![
+        surface(
+            "surface-settings-project",
+            on("settings-environment"),
+            |d| {
+                d.click("settings-project");
+            },
+        ),
+        surface(
+            "surface-settings-default-model",
+            on("settings-models"),
+            |d| {
+                d.click("app.models.defaultModel");
+            },
+        ),
+        surface(
+            "surface-settings-send-shortcut",
+            on("settings-general"),
+            |d| {
+                d.click("app.general.sendShortcut");
+            },
+        ),
+        surface("surface-sync-status", on("sync-board"), |d| {
+            d.click("sync-status");
+        }),
+    ]
+}

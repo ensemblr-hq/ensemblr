@@ -11,7 +11,8 @@ use ensemblr_ui::probe;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{
     AnyView, AnyWindowHandle, App, Bounds, HeadlessAppContext, InputEvent, Keystroke, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, px,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
+    ScrollWheelEvent, TouchPhase, Window, px,
 };
 use gpui_component::WindowExt as _;
 
@@ -245,6 +246,20 @@ impl<'a> Driver<'a> {
             at,
             MouseButton::Right,
         );
+    }
+
+    /// Scrolls the list under the control probed as `name` down by `by`
+    /// px, as a wheel would, to bring what is below the fold on a small
+    /// window into view; it may change nothing where everything fits.
+    pub(super) fn scroll_down(&mut self, name: &str, by: f32) {
+        let at = self.centre(name);
+        self.move_to(at);
+        self.dispatch(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(Point::new(px(0.), px(-by))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
     }
 
     /// Moves the pointer onto the control probed as `name`.

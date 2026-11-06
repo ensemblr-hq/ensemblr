@@ -8,6 +8,7 @@ use ensemblr_ui::settings_parts::nav as shared;
 pub(super) use ensemblr_ui::settings_parts::nav::icons;
 
 use ensemblr_core::ProjectId;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice};
 use gpui::{
     Action as _, AnyElement, App, ElementId, Entity, IntoElement as _, ParentElement as _,
@@ -129,6 +130,7 @@ fn project_picker(
     };
     let app = app.clone();
     let button = ensemblr_ui::chrome::raised(Button::new("settings-project"), cx)
+        .probe("settings-project")
         .w_full()
         .h(px(PICKER_HEIGHT))
         .small()

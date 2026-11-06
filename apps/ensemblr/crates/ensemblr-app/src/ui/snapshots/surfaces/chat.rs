@@ -40,6 +40,9 @@ pub(super) fn scenes() -> Vec<Surface> {
             // The first provider's label, then its first model, with levels.
             d.hover_item("composer-picker-menu", 1, 0);
         }),
+        surface("surface-composer-attach", chat, |d| {
+            d.click("composer-attach-more-button");
+        }),
         still("composer-grow-one", one_line),
         still("composer-grow-capped", capped),
         Surface {

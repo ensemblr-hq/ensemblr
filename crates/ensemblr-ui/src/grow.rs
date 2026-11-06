@@ -101,4 +101,45 @@ mod tests {
     fn the_smallest_window_still_grows_past_ten_lines() {
         assert_eq!(grow_rows(600. * GROW_SHARE, 20.), 12);
     }
+
+    /// A window holding one field.
+    struct Host(Entity<TextareaState>);
+
+    impl gpui::Render for Host {
+        fn render(
+            &mut self,
+            _: &mut Window,
+            _: &mut gpui::Context<'_, Self>,
+        ) -> impl gpui::IntoElement {
+            gpui::div()
+        }
+    }
+
+    #[gpui::test]
+    fn the_field_hears_of_its_cap_only_when_it_changes(cx: &mut gpui::TestAppContext) {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use gpui::AppContext as _;
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| {
+            Host(cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 3)))
+        });
+        let input = cx.update(|_, cx| host.read(cx).0.clone());
+        let heard = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&heard);
+        cx.update(|_, cx| {
+            cx.observe(&input, move |_, _| counter.set(counter.get() + 1))
+                .detach();
+        });
+        let mut cap = GrowCap::new(3);
+        cx.update(|_, cx| cap.set(3, &input, cx));
+        cx.run_until_parked();
+        assert_eq!(heard.get(), 0);
+        cx.update(|_, cx| cap.set(7, &input, cx));
+        cx.run_until_parked();
+        assert_eq!(heard.get(), 1);
+        assert_eq!(cap.rows(), 7);
+    }
 }

@@ -1,6 +1,7 @@
 //! The sidebar's surfaces: the New project dropdown, a Workspace row's
 //! and a Project header's right-click menus with a submenu, and the
-//! Rename, Archive, Delete and Delete repository dialogs those menus open.
+//! Rename, Archive and Delete repository dialogs those menus open; the
+//! footer's health popover.
 
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
@@ -24,6 +25,7 @@ pub(super) fn scenes() -> Vec<Surface> {
             // Open, Open in primary, Open in… | Pin, Rename…, Copy ▸ | Move to ▸.
             d.hover_item("open-menu", 6, 2);
         }),
+        surface("surface-sidebar-health", crowded, |d| d.click("health")),
         surface("surface-sidebar-project-menu", crowded, |d| {
             d.right_click(&project());
         }),

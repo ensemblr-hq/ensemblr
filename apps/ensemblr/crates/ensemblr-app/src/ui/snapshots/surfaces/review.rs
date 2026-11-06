@@ -3,7 +3,7 @@
 //! Merge, Discard, Reply and Delete comment dialogs opened from their
 //! buttons and menus.
 
-use super::super::surface::Surface;
+use super::super::surface::{Driver, Surface};
 use super::{dialog, on, surface};
 
 /// Every review surface.
@@ -13,13 +13,13 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.right_click("change-README.md");
         }),
         surface("surface-review-file-menu", on("review-files"), |d| {
-            d.right_click("file-README.md");
+            d.right_click("file-changes.rs");
         }),
         surface(
             "surface-review-thread-menu",
             on("review-checks-ready"),
             |d| {
-                d.right_click("thread-You");
+                open_thread_menu(d);
             },
         ),
         surface("surface-review-source", on("review-changes"), |d| {
@@ -30,7 +30,7 @@ pub(super) fn scenes() -> Vec<Surface> {
         }),
         surface("surface-review-reply", on("review-checks-ready"), |d| {
             dialog(d, |d| {
-                d.right_click("thread-You");
+                open_thread_menu(d);
                 // Add to Chat, Reply, Resolve | Delete Comment.
                 d.click_item("open-menu", 1, 0);
             });
@@ -40,7 +40,7 @@ pub(super) fn scenes() -> Vec<Surface> {
             on("review-checks-ready"),
             |d| {
                 dialog(d, |d| {
-                    d.right_click("thread-You");
+                    open_thread_menu(d);
                     d.click_item("open-menu", 3, 1);
                 });
             },
@@ -54,4 +54,11 @@ pub(super) fn scenes() -> Vec<Surface> {
             });
         }),
     ]
+}
+
+/// Right-clicks a comment of the user's in the Checks tab, its list
+/// scrolled first so the comments show on the smallest window.
+fn open_thread_menu(d: &mut Driver<'_>) {
+    d.scroll_down("pr-merge", 360.);
+    d.right_click("thread-You");
 }

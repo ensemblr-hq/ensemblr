@@ -13,6 +13,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::parts::{Dense as _, SmallText as _};
+use crate::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _,
@@ -261,7 +262,9 @@ pub fn picker_marked(
     choose: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let choose: Choose = Rc::new(choose);
-    let button = Button::new(id).dense().outline();
+    let id = id.into();
+    let probe = id.to_string();
+    let button = Button::new(id).dense().outline().probe(probe);
     let button = if warning { button.warning() } else { button };
     button
         .max_w_full()

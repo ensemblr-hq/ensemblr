@@ -8,6 +8,7 @@
 mod board;
 mod chat;
 mod review;
+mod settings;
 mod shell;
 mod states;
 
@@ -25,6 +26,7 @@ pub(super) fn scenes() -> Vec<Surface> {
         chat::scenes(),
         board::scenes(),
         review::scenes(),
+        settings::scenes(),
         states::scenes(),
     ]
     .into_iter()
