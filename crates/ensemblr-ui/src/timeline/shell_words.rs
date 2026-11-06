@@ -3,6 +3,9 @@
 //! description of the call, "Checked the working tree". Secrets in a
 //! command never show: [`mask`] turns them to •••.
 
+/// The quotes around a shell word.
+const QUOTES: [char; 2] = ['\'', '"'];
+
 /// The longest a line's words run before they are cut with an ellipsis.
 const MOST: usize = 60;
 
@@ -97,9 +100,10 @@ pub fn summary(command: &str) -> Option<String> {
         .take(SUBCOMMANDS)
         .take_while(|token| is_word(token))
         .count();
-    words.extend(rest[..subcommands].iter().map(|word| (*word).to_owned()));
-    let target = rest[subcommands..]
+    words.extend(rest.iter().take(subcommands).map(|word| (*word).to_owned()));
+    let target = rest
         .iter()
+        .skip(subcommands)
         .find(|token| !token.starts_with('-') && is_path(token))
         .and_then(|path| path.trim_end_matches('/').rsplit('/').next())
         .filter(|name| !name.is_empty() && *name != "~");
@@ -115,10 +119,11 @@ pub fn mask(command: &str) -> String {
     let mut before = "";
     for piece in command.split_inclusive(char::is_whitespace) {
         let word = piece.trim_end();
-        let space = &piece[word.len()..];
-        let core = word.trim_matches(['\'', '"']);
-        let lead = &word[..word.find(core).unwrap_or(0)];
-        let trail = &word[lead.len() + core.len()..];
+        let space = piece.strip_prefix(word).unwrap_or_default();
+        let after_lead = word.trim_start_matches(QUOTES);
+        let lead = word.strip_suffix(after_lead).unwrap_or_default();
+        let core = after_lead.trim_end_matches(QUOTES);
+        let trail = after_lead.strip_prefix(core).unwrap_or_default();
         let hidden = if follows_secret_flag(before) {
             MASKED.to_owned()
         } else if let Some((name, _)) = core
@@ -163,23 +168,25 @@ fn split_outside_quotes(text: &str, separators: &[&str]) -> Vec<String> {
     let mut parts = vec![String::new()];
     let mut quote = None;
     let mut rest = text;
-    while let Some(c) = rest.chars().next() {
+    loop {
+        if quote.is_none()
+            && let Some(after) = separators.iter().find_map(|sep| rest.strip_prefix(*sep))
+        {
+            parts.push(String::new());
+            rest = after;
+            continue;
+        }
+        let mut chars = rest.chars();
+        let Some(c) = chars.next() else { break };
         match quote {
             Some(open) if c == open => quote = None,
-            None if c == '\'' || c == '"' => quote = Some(c),
-            None => {
-                if let Some(separator) = separators.iter().find(|sep| rest.starts_with(**sep)) {
-                    parts.push(String::new());
-                    rest = &rest[separator.len()..];
-                    continue;
-                }
-            }
-            Some(_) => {}
+            None if QUOTES.contains(&c) => quote = Some(c),
+            _ => {}
         }
         if let Some(part) = parts.last_mut() {
             part.push(c);
         }
-        rest = &rest[c.len_utf8()..];
+        rest = chars.as_str();
     }
     parts
 }
@@ -294,11 +301,7 @@ fn looks_secret(core: &str) -> bool {
 
 /// `text` cut to [`MOST`] characters, an ellipsis last.
 fn cut(text: &str) -> String {
-    if text.chars().count() <= MOST {
-        return text.to_owned();
-    }
-    let kept: String = text.chars().take(MOST - 1).collect();
-    format!("{}…", kept.trim_end())
+    crate::parts::ellipsized(text, MOST)
 }
 
 /// A description in the call's tense: "Check the tree" reads "Checking the
@@ -332,15 +335,16 @@ fn base_form(verb: &str) -> String {
     if verb == "does" {
         return "do".to_owned();
     }
-    for ending in ["ches", "shes", "sses", "xes"] {
-        if verb.ends_with(ending) {
-            return verb[..verb.len() - 2].to_owned();
-        }
-    }
-    if verb.len() > 3 && verb.ends_with('s') && !verb.ends_with("ss") {
-        return verb[..verb.len() - 1].to_owned();
-    }
-    verb.to_owned()
+    let third = ["ches", "shes", "sses", "xes"]
+        .iter()
+        .any(|ending| verb.ends_with(ending));
+    let stem = if third {
+        verb.strip_suffix("es")
+    } else {
+        verb.strip_suffix('s')
+            .filter(|stem| stem.len() > 2 && !stem.ends_with('s'))
+    };
+    stem.unwrap_or(verb).to_owned()
 }
 
 /// Verbs whose last letter doubles before -ing and -ed.
@@ -377,7 +381,7 @@ fn past(verb: &str) -> String {
         return (*past).to_owned();
     }
     if DOUBLED.contains(&verb) {
-        return format!("{verb}{}ed", &verb[verb.len() - 1..]);
+        return format!("{verb}{}ed", last(verb));
     }
     if verb.ends_with('e') {
         return format!("{verb}d");
@@ -392,7 +396,7 @@ fn past(verb: &str) -> String {
 
 fn present(verb: &str) -> String {
     if DOUBLED.contains(&verb) {
-        return format!("{verb}{}ing", &verb[verb.len() - 1..]);
+        return format!("{verb}{}ing", last(verb));
     }
     if verb.len() > 2
         && let Some(stem) = verb.strip_suffix('e')
@@ -401,6 +405,11 @@ fn present(verb: &str) -> String {
         return format!("{stem}ing");
     }
     format!("{verb}ing")
+}
+
+/// `verb`'s last letter, doubled before -ing and -ed.
+fn last(verb: &str) -> String {
+    verb.chars().last().map(String::from).unwrap_or_default()
 }
 
 fn capitalized(word: &str) -> String {

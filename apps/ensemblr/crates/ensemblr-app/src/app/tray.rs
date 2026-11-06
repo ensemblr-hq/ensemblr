@@ -68,12 +68,7 @@ pub(crate) fn state(tray: &Tray, store: &Store, live: impl Fn(CommandId) -> bool
 
 /// `name`, cut to [`NAME_CHARS`] with an ellipsis when it is longer.
 fn short(name: &str) -> String {
-    if name.chars().count() <= NAME_CHARS {
-        return name.to_owned();
-    }
-    let mut short: String = name.chars().take(NAME_CHARS - 1).collect();
-    short.push('\u{2026}');
-    short
+    ensemblr_ui::parts::ellipsized(name, NAME_CHARS)
 }
 
 /// Puts up the tray and follows what it reports.

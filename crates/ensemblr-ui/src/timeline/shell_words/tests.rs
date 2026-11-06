@@ -106,11 +106,11 @@ fn secrets_are_masked() {
         "curl -H 'Authorization: Bearer •••' https://x.dev"
     );
     assert_eq!(
-        mask("gh auth login --token ghp_1234 --hostname github.com"),
+        mask("gh auth login --token abc123 --hostname github.com"),
         "gh auth login --token ••• --hostname github.com"
     );
     assert_eq!(
-        mask("GITHUB_TOKEN=ghp_x deploy 0123456789abcdef0123456789abcdef"),
+        mask("GITHUB_TOKEN=x1 deploy 0123456789abcdef0123456789abcdef"),
         "GITHUB_TOKEN=••• deploy •••"
     );
     assert_eq!(
@@ -124,7 +124,7 @@ fn secrets_are_masked() {
     );
     // A secret never reaches the summary.
     assert_eq!(
-        summary("deploy-tool sk-abcdefghijklmnopqrstuvwxyz123456"),
+        summary("deploy-tool Zm9vYmFyMTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1u"),
         Some("deploy-tool".to_owned())
     );
 }

@@ -25,10 +25,11 @@ fn frames(method: &str) -> bool {
             .any(|frame| method.starts_with(frame))
 }
 
-/// The methods of the chain that starts at `at`: each `.name(` after the
-/// call closes, while the chain goes on. Calls inside its arguments, such
-/// as a child's own chain, aren't its.
-fn chain(code: &str, at: usize) -> Vec<&str> {
+/// The methods of the chain that starts at `at` in `code`: each `.name(`
+/// after the call closes, while the chain goes on. Calls inside its
+/// arguments, such as a child's own chain, aren't its.
+#[must_use]
+pub fn chain(code: &str, at: usize) -> Vec<&str> {
     let bytes = code.as_bytes();
     let mut depth = 0usize;
     let mut i = at;

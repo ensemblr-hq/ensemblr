@@ -387,7 +387,7 @@ mod tests {
     fn a_command_without_a_description_reads_as_what_it_ran_its_secrets_masked() {
         let bash = call(
             "Bash",
-            r#"{"command": "cd ~/work && GH_TOKEN=ghp_x gh pr list --token abc"}"#,
+            r#"{"command": "cd ~/work && GH_TOKEN=x1 gh pr list --token abc"}"#,
         );
         let done = words(&bash, false, &[]);
         assert_eq!(sentence(&done), "Ran gh pr list");

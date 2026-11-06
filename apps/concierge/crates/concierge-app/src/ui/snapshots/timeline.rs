@@ -158,6 +158,17 @@ fn with_work_files(mut entries: Vec<Entry>, directory: &Path) -> Vec<Entry> {
     entries
 }
 
+/// What Claude says when a chart can't be drawn.
+const MISSING: &str = "matplotlib isn't installed. Installing it, then drawing the charts again.";
+
+/// A command the Harness described.
+const DESCRIBED: &str =
+    r#"{"command": "git status --porcelain", "description": "Check the working tree"}"#;
+
+/// A command that carries a token, in a chain.
+const WITH_A_TOKEN: &str =
+    r#"{"command": "cd ~/Documents && GH_TOKEN=abc123 gh release upload v1 march-summary.md"}"#;
+
 /// The history: a short turn, then one that charts the quarter from a
 /// picture of a whiteboard, whose last tool call is still running when
 /// `working`. Entries are timed back from now so the clocks read sensibly.
@@ -257,14 +268,7 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
             ),
         ),
         entry(61, returns("b2", true)),
-        entry(
-            62,
-            says(
-                Author::Claude,
-                "matplotlib isn't installed. Installing it, then drawing the charts again.",
-                Vec::new(),
-            ),
-        ),
+        entry(62, says(Author::Claude, MISSING, Vec::new())),
         entry(
             63,
             calls(
@@ -281,25 +285,9 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
     history.extend([
         entry(80, returns("b3", false)),
         // A call the Harness described, and one whose token never shows.
-        entry(
-            80,
-            calls(
-                "b6",
-                "Bash",
-                r#"{"command": "git status --porcelain", "description": "Check the working tree"}"#
-                    .to_owned(),
-            ),
-        ),
+        entry(80, calls("b6", "Bash", DESCRIBED.to_owned())),
         entry(81, returns("b6", false)),
-        entry(
-            81,
-            calls(
-                "b7",
-                "Bash",
-                r#"{"command": "cd ~/Documents && GH_TOKEN=ghp_0123456789abcdefABCDEF0123456789abcd gh release upload v1 march-summary.md"}"#
-                    .to_owned(),
-            ),
-        ),
+        entry(81, calls("b7", "Bash", WITH_A_TOKEN.to_owned())),
         entry(82, returns("b7", false)),
         entry(82, calls("b4", "Write", format!(r#"{{"file_path": "{}"}}"#, path(4)))),
         entry(83, returns("b4", false)),
