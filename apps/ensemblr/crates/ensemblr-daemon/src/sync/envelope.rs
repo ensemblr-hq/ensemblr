@@ -165,6 +165,7 @@ impl<'a> Keyring<'a> {
             sealed,
             blobs: facts.blobs,
             tombstone: false,
+            moved_in: false,
             payload: String::new(),
         };
         let key = self.key(

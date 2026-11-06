@@ -173,7 +173,7 @@ async fn the_default_account_is_the_first_one_until_picked_and_this_machine_afte
     let unknown = set_default(&client, AccountChoice::Account(first))
         .await
         .unwrap_err();
-    assert!(refusal(unknown).contains("isn't signed in to the Account"));
+    assert!(refusal(unknown).contains("isn't signed in to that Account"));
     client.sign_out_account(second).await.unwrap();
     assert_eq!(
         default_account(&client).await,

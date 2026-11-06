@@ -254,9 +254,10 @@ pub(super) async fn pull_events(
             )
         })
         .await?;
-    let (removed, removed_through) = state
+    let (removals, removed_through) = state
         .store(move |store| store.removals_after(account, removed_after))
         .await?;
+    let removed = removals.iter().map(|removed| removed.scope).collect();
     tracing::debug!(
         %machine,
         events = pulled.events.len(),
@@ -270,6 +271,7 @@ pub(super) async fn pull_events(
         shared: pulled.shared,
         shared_through: pulled.shared_through,
         removed,
+        removals,
         removed_through,
     }))
 }

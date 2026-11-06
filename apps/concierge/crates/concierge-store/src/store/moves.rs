@@ -6,12 +6,13 @@ use concierge_core::{
     AccountChoice, AccountId, AutomationId, MachineId, ProjectId, SkillName, TaskId,
 };
 use concierge_event::codec::{StoredEvent, StoredProjectEvent, StoredTaskEvent};
+use concierge_event::{Recorded, TaskEvent};
 use rusqlite::{OptionalExtension as _, Transaction, params};
 use uuid::Uuid;
 
 use super::Store;
 use super::accounts::{record_removals, was_removed};
-use super::copy::{self, Original};
+use super::copy::{self, Copy, Original};
 use super::route::{self, not_signed_in};
 use crate::error::StoreError;
 use crate::homes;
@@ -132,9 +133,13 @@ impl Store {
     ///
     /// [`StoreError::Unwritable`] with a sentence for the user when the log
     /// holds no start of `thing`, it lives in `to` already, this Machine has
-    /// no stream of `to`, it is a Task or Automation in a Project, a Task it
-    /// carries is shared, or `to` removed one of the things it carries for
-    /// good. [`StoreError::Database`] when SQLite fails. Nothing changes then.
+    /// no stream of `to`, it is a Task or Automation in a Project, or a Task
+    /// it carries is shared. [`StoreError::Database`] when SQLite fails.
+    /// Nothing changes then.
+    ///
+    /// A thing may move back into an Account that removed it for good: the
+    /// copies go to its server marked as moved in, which takes the thing
+    /// back (ADR 0133).
     pub fn move_to(&mut self, thing: &Thing, to: AccountChoice) -> Result<Moved, StoreError> {
         self.move_to_noting(thing, to, |_| Vec::new())
     }
@@ -163,7 +168,7 @@ impl Store {
         }
         let stream = streams.of(to).ok_or_else(|| not_signed_in(to))?;
         let contents = contents(&transaction, thing)?;
-        refuse(&transaction, &contents, to)?;
+        refuse(&transaction, &contents)?;
         carry(&transaction, &mut streams, &contents, from, stream)?;
         if let AccountChoice::Account(account) = from {
             record_removals(&transaction, account, contents.things())?;
@@ -175,6 +180,75 @@ impl Store {
         transaction.commit()?;
         self.streams = streams;
         Ok(moved)
+    }
+
+    /// Moves `task` into `project`, or out of its Project with `None`, in
+    /// one transaction (ADR 0133). A Task moving into a Project that lives
+    /// in another Account, or on This Machine only, goes there with it, as
+    /// [`Store::move_to`] would take it, and then its `Moved` event is
+    /// written. A Task with no message yet on This Machine only stays and
+    /// follows its Project with its first message. Returns the `Moved`
+    /// event, and what moved when the Task changed where it lives.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::move_to`] for the move to where the Project lives, and
+    /// as [`Store::append`] for the event. Nothing changes then.
+    pub fn move_task_into(
+        &mut self,
+        task: TaskId,
+        project: Option<ProjectId>,
+    ) -> Result<(Recorded, Option<Moved>), StoreError> {
+        self.move_task_into_noting(task, project, |_| Vec::new())
+    }
+
+    /// [`Store::move_task_into`], and when the Task changes where it lives,
+    /// sets the meta pairs `note` makes of what moved in the same
+    /// transaction, as [`Store::move_to_noting`] does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::move_task_into`].
+    pub fn move_task_into_noting(
+        &mut self,
+        task: TaskId,
+        project: Option<ProjectId>,
+        note: impl FnOnce(&Moved) -> Vec<(String, String)>,
+    ) -> Result<(Recorded, Option<Moved>), StoreError> {
+        let now = self.clock.now_millis();
+        let mut streams = self.streams.clone();
+        let transaction = self.connection.transaction()?;
+        let from = homes::of(&transaction, Scope::Task(task.uuid()))?;
+        let to = match project {
+            Some(project) => homes::of(&transaction, Scope::Project(project.uuid()))?,
+            None => None,
+        };
+        let mut moved = None;
+        if let (Some(from), Some(to)) = (from, to)
+            && from != to
+            && route::settled(&transaction, task.uuid(), from)?
+        {
+            let stream = streams.of(to).ok_or_else(|| not_signed_in(to))?;
+            let mut contents = Contents::default();
+            contents.task(task.uuid());
+            refuse(&transaction, &contents)?;
+            carry(&transaction, &mut streams, &contents, from, stream)?;
+            if let AccountChoice::Account(account) = from {
+                record_removals(&transaction, account, contents.things())?;
+            }
+            let done = contents.moved(from, to);
+            for (key, value) in note(&done) {
+                set_meta(&transaction, &key, &value)?;
+            }
+            moved = Some(done);
+        }
+        let at = self.last.tick(now);
+        let event = TaskEvent::Moved { task, project }.into();
+        let recorded = super::write_event(&transaction, &mut streams, at, event, None, None)?;
+        transaction.commit()?;
+        self.last = at;
+        self.streams = streams;
+        Ok((recorded, moved))
     }
 }
 
@@ -205,7 +279,7 @@ fn carry(
             carried.push(original.clone());
         }
     }
-    copy::copy_into(transaction, streams, &carried, stream)?;
+    copy::copy_into(transaction, streams, &carried, stream, Copy::MovedIn)?;
     copy::tombstone_all(transaction, &originals)?;
     copy::rebuild_all(transaction, &contents.scopes)
 }
@@ -241,7 +315,7 @@ pub(super) fn follow_moves(
         if late.is_empty() {
             continue;
         }
-        copy::copy_into(transaction, streams, &late, stream)?;
+        copy::copy_into(transaction, streams, &late, stream, Copy::MovedIn)?;
         copy::tombstone_all(transaction, &late)?;
         copy::rebuild_all(transaction, &only)?;
     }
@@ -313,28 +387,15 @@ fn contents(transaction: &Transaction<'_>, thing: &Thing) -> Result<Contents, St
     Ok(contents)
 }
 
-/// Refuses a move that carries a shared Task, or a thing `to` removed for
-/// good, since its server would turn every copy into a tombstone.
-fn refuse(
-    transaction: &Transaction<'_>,
-    contents: &Contents,
-    to: AccountChoice,
-) -> Result<(), StoreError> {
+/// Refuses a move that carries a shared Task: its Collaborators reach it
+/// through the Account that started it (ADR 0086).
+fn refuse(transaction: &Transaction<'_>, contents: &Contents) -> Result<(), StoreError> {
     for task in &contents.tasks {
         if is_shared(transaction, *task)? {
             return Err(unwritable(format!(
                 "the Task {} is shared: remove its Collaborators first",
                 TaskId::from_uuid(*task)
             )));
-        }
-    }
-    if let AccountChoice::Account(account) = to {
-        for scope in contents.things() {
-            if was_removed(transaction, account, scope)? {
-                return Err(unwritable(format!(
-                    "{to} removed it for good before, so it can't move back there"
-                )));
-            }
         }
     }
     Ok(())

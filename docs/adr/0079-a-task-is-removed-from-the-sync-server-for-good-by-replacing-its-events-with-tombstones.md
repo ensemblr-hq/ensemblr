@@ -27,3 +27,5 @@ The log never deletes (ADR 0011), and since ADR 0065 a copy of it lives on a Syn
 Update (ADR 0095): the removal reaches the other Machines in the answer to their next pull, and the server's push only asks them to pull. Only the Account that started a Task removes it, every Account's events in a shared Task included. A Machine moves the Task's Scratch and Claude Code files to the trash as deleting does (ADR 0051), rather than unlinking them.
 
 Update (ADR 0097, 0098): moving a Project, Task, Automation or Skill to another Account removes it from the first server the same way, by the id of the thing that the envelope names. The server can't read payloads any more, so it tombstones by the envelope.
+
+Update (ADR 0133): a move can bring a removed thing back into its Account. The server then takes its events again, and the removal reaches only the events it held up to that moment, as each Machine's highest sequence number among them.

@@ -305,6 +305,7 @@ pub(super) fn wire_event(row: &rusqlite::Row<'_>, at: usize) -> Result<WireEvent
         sealed: sealed.unwrap_or_default(),
         blobs: Vec::new(),
         tombstone: row.get(at + 10)?,
+        moved_in: false,
         payload: row.get(at + 11)?,
     })
 }
@@ -409,6 +410,9 @@ fn insert_event(
     touched: &mut Touched,
 ) -> Result<(), StoreError> {
     let position = next_position(transaction)?;
+    if event.moved_in && !event.tombstone {
+        super::removal::take_back(transaction, account, event)?;
+    }
     let tombstoned = event.tombstone || is_removed_event(transaction, account, event)?;
     let sealed = (!tombstoned && !event.sealed.is_empty())
         .then(|| serde_json::to_string(&event.sealed))

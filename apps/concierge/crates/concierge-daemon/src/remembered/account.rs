@@ -84,8 +84,9 @@ pub(crate) fn require_signed_in(shared: &Shared, choice: AccountChoice) -> Resul
             Err(Failure::new(
                 FailureKind::InvalidRequest,
                 format!(
-                    "This Machine isn't signed in to the Account {account}. Sign in to it in \
-                     Settings first, or pick another."
+                    "This Machine isn't signed in to {}. Sign in to it in Settings first, or \
+                     pick another.",
+                    shared.accounts.name_of(choice)
                 ),
             ))
         }

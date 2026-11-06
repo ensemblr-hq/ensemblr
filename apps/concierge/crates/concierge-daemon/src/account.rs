@@ -264,6 +264,20 @@ impl Accounts {
             .cloned()
     }
 
+    /// What the user calls `choice` here: an Account by its Alias, else by
+    /// its email address, and This Machine only by that name.
+    pub(crate) fn name_of(&self, choice: AccountChoice) -> String {
+        match choice {
+            AccountChoice::ThisMachineOnly => "This Machine only".to_owned(),
+            AccountChoice::Account(account) => match self.get(account) {
+                Some(known) => known.alias().unwrap_or_else(|| known.email().to_string()),
+                None => self
+                    .away_email(account)
+                    .unwrap_or_else(|| "that Account".to_owned()),
+            },
+        }
+    }
+
     /// The Account of `choice`, if it names one this Machine is signed in
     /// to; `None` for This Machine only.
     pub(crate) fn of(&self, choice: AccountChoice) -> Option<Arc<Account>> {

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::insert_event;
 use crate::error::StoreError;
+use crate::moved_in;
 use crate::projection::{hlc, readable};
 use crate::scope::{self, Entry, Scope};
 use crate::seal;
@@ -70,15 +71,30 @@ pub(super) fn originals(
         .collect()
 }
 
+/// Whether a copy is part of a move into its stream, and goes to that
+/// Account's server marked so (ADR 0133).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Copy {
+    /// A move, or a Task settling with its first message.
+    MovedIn,
+    /// What this Machine wrote kept where the thing lives, before a removal
+    /// takes the originals.
+    Kept,
+}
+
 /// Writes a copy of each of `originals`, in their order, at the end of the
 /// stream `to`, with its clock reading, Task and payload, and files each
-/// under its scope. Returns the scopes the copies are about.
+/// under its scope. A copy a move writes into an Account's stream is noted
+/// as moved in. Returns the scopes the copies are about.
 pub(super) fn copy_into(
     transaction: &Transaction<'_>,
     streams: &mut Streams,
     originals: &[Original],
     to: MachineId,
+    copy: Copy,
 ) -> Result<BTreeSet<Scope>, StoreError> {
+    let marked = copy == Copy::MovedIn && to != streams.local;
+    let mut written: Option<(u64, u64)> = None;
     let mut touched = BTreeSet::new();
     for original in originals {
         let sequence = streams.take(to)?;
@@ -99,6 +115,7 @@ pub(super) fn copy_into(
             &original.payload,
             &seal,
         )?;
+        written = Some((written.map_or(sequence, |(first, _)| first), sequence));
         if let Some(scope) = readable.and_then(|(event, _)| scope::of(&event)) {
             scope::record(
                 transaction,
@@ -112,6 +129,9 @@ pub(super) fn copy_into(
             )?;
             touched.insert(scope);
         }
+    }
+    if let Some((first, last)) = written.filter(|_| marked) {
+        moved_in::note(transaction, to, first, last)?;
     }
     Ok(touched)
 }

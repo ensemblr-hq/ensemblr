@@ -226,6 +226,7 @@ fn an_invitation_a_server_forges_with_a_key_pair_of_its_own_is_refused() {
         }],
         blobs: Vec::new(),
         tombstone: false,
+        moved_in: false,
         payload: String::new(),
     };
     let event = Event::Task(TaskEvent::CollaboratorInvited {
@@ -293,6 +294,7 @@ fn blank(machine: u128, sequence: u64, name: &str) -> ensemblr_sync::wire::WireE
         sealed: Vec::new(),
         blobs: Vec::new(),
         tombstone: false,
+        moved_in: false,
         payload: String::new(),
     }
 }

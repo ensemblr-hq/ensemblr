@@ -15,8 +15,8 @@ pub const ENVELOPE_LABEL: &[u8] = b"concierge event envelope v1";
 
 impl WireEvent {
     /// The envelope's bytes the payload's encryption authenticates: every
-    /// field but [`WireEvent::payload`] and [`WireEvent::tombstone`], in
-    /// this order, with integers big-endian:
+    /// field but [`WireEvent::payload`], [`WireEvent::tombstone`] and
+    /// [`WireEvent::moved_in`], in this order, with integers big-endian:
     ///
     /// | Field | Bytes |
     /// | --- | --- |
@@ -114,6 +114,7 @@ mod tests {
             }],
             blobs: vec![BlobHash::of(b"b"), BlobHash::of(b"a")],
             tombstone: false,
+            moved_in: false,
             payload: "cGF5bG9hZA==".to_owned(),
         }
     }
@@ -142,11 +143,13 @@ mod tests {
     }
 
     #[test]
-    fn the_payload_the_tombstone_mark_and_the_order_of_blobs_dont() {
+    fn the_payload_the_tombstone_and_moved_in_marks_and_the_order_of_blobs_dont() {
         let base = envelope().associated_data();
         let mut changed = envelope();
         changed.payload = String::new();
         changed.tombstone = true;
+        // A Machine from before the mark reads the event it marks.
+        changed.moved_in = true;
         changed.blobs.reverse();
         changed.blobs.push(changed.blobs[0]);
         assert_eq!(changed.associated_data(), base);

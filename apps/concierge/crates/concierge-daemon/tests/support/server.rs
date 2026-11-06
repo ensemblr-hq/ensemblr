@@ -19,6 +19,9 @@ use tempfile::TempDir;
 /// A Sync server on loopback, with its database in a directory of its own.
 pub(crate) struct Server {
     running: Option<RunningServer>,
+    /// What it started with, to start it again where it was.
+    config: Config,
+    clock: Arc<dyn Clock>,
     mailer: Arc<RecordingMailer>,
     /// The Recovery key each Account was made with, by its address, as the
     /// daemon that made it showed it (ADR 0098).
@@ -44,14 +47,20 @@ impl Server {
         };
         let mailer = Arc::new(RecordingMailer::new());
         let running = ensemblr_server::start_with_clock(
-            config,
+            config.clone(),
             Arc::clone(&mailer) as Arc<dyn Mailer>,
-            clock,
+            Arc::clone(&clock),
         )
         .await
         .unwrap();
+        let config = Config {
+            listen: running.local_addr(),
+            ..config
+        };
         Self {
             running: Some(running),
+            config,
+            clock,
             mailer,
             recovery: Mutex::default(),
             directory,
@@ -77,6 +86,19 @@ impl Server {
     pub(crate) async fn stop(&mut self) {
         let running = self.running.take().expect("a server that still runs");
         running.shutdown().await.unwrap();
+    }
+
+    /// Starts the server again after [`Server::stop`], at the same address
+    /// and with the same database, as when it comes back up.
+    pub(crate) async fn restart(&mut self) {
+        let running = ensemblr_server::start_with_clock(
+            self.config.clone(),
+            Arc::clone(&self.mailer) as Arc<dyn Mailer>,
+            Arc::clone(&self.clock),
+        )
+        .await
+        .unwrap();
+        self.running = Some(running);
     }
 
     /// The last code mailed to `email`.

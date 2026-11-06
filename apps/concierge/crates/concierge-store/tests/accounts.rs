@@ -404,33 +404,123 @@ fn a_task_in_a_project_settles_where_the_project_lives() {
 }
 
 #[test]
-fn a_settled_task_cannot_move_into_a_project_of_another_account() {
+fn a_settled_task_moves_into_a_project_of_another_account_with_its_history() {
     let (_directory, mut store, _) = store();
     store.add_stream(account(1)).unwrap();
     store.add_stream(account(2)).unwrap();
     store
+        .append_in(in_account(1), [project_created(1)], &[])
+        .unwrap();
+    store
         .append_in(in_account(2), [project_created(2)], &[])
+        .unwrap();
+    store.append_in(HERE, [project_created(3)], &[]).unwrap();
+    store.append_in(in_account(1), [created(1)], &[]).unwrap();
+    store.append(said(1, Author::User, "Hi")).unwrap();
+
+    // Account 1 to a Project of Account 2, then to one on This Machine only,
+    // then back to one of Account 1, which removed it when it left.
+    for (project, home) in [(2, in_account(2)), (3, HERE), (1, in_account(1))] {
+        let before = store.home(&Thing::Task(task_id(1))).unwrap().unwrap();
+        let (recorded, moved) = store
+            .move_task_into(task_id(1), Some(project_id(project)))
+            .unwrap();
+
+        assert!(matches!(
+            recorded.event,
+            Event::Task(TaskEvent::Moved { project: Some(p), .. }) if p == project_id(project)
+        ));
+        let moved = moved.expect("the Task went where the Project lives");
+        assert_eq!((moved.from, moved.to), (before, home));
+        assert_eq!(moved.tasks, [task_id(1)]);
+        assert_eq!(store.home(&Thing::Task(task_id(1))).unwrap(), Some(home));
+        let reader = store.reader().unwrap();
+        let task = reader.task(task_id(1)).unwrap().unwrap().task;
+        assert_eq!(task.project(), Some(project_id(project)));
+        assert!(
+            history(&store, 1)
+                .iter()
+                .any(|(_, event)| *event == said(1, Author::User, "Hi")),
+            "the history moved with it"
+        );
+        assert!(
+            !live(&store, stream(&store, before))
+                .iter()
+                .any(|payload| payload.contains("\"Hi\"")),
+            "nothing of it is left where it was"
+        );
+    }
+}
+
+#[test]
+fn a_task_moves_into_a_project_where_it_lives_without_moving_its_events() {
+    let (_directory, mut store, _) = store();
+    store.add_stream(account(1)).unwrap();
+    store
+        .append_in(in_account(1), [project_created(1)], &[])
         .unwrap();
     store
         .append_in(in_account(1), [created(1), created(3)], &[])
         .unwrap();
     store.append(said(1, Author::User, "Hi")).unwrap();
-    let into_project = |task: u128| {
-        Event::Task(TaskEvent::Moved {
-            task: task_id(task),
-            project: Some(project_id(2)),
-        })
-    };
+    let copies = events_of(&store, stream(&store, in_account(1))).len();
 
-    let error = store.append(into_project(1)).unwrap_err();
-    assert!(unwritable(error).contains("move the Task"));
-
-    // A Task that hasn't started may: it follows its Project from then on.
-    store.append(into_project(3)).unwrap();
+    let (_, moved) = store
+        .move_task_into(task_id(1), Some(project_id(1)))
+        .unwrap();
+    // A Task that hasn't started stays on This Machine only for now, and
+    // follows its Project with its first message.
+    let (_, unstarted) = store
+        .move_task_into(task_id(3), Some(project_id(1)))
+        .unwrap();
     store.append(said(3, Author::User, "Hi")).unwrap();
+
+    assert_eq!(moved, None);
+    assert_eq!(unstarted, None);
+    assert_eq!(
+        events_of(&store, stream(&store, in_account(1))).len(),
+        copies + 1 + 4,
+        "the Moved event, then the second Task settling with its first message"
+    );
     assert_eq!(
         store.home(&Thing::Task(task_id(3))).unwrap(),
-        Some(in_account(2))
+        Some(in_account(1))
+    );
+}
+
+#[test]
+fn a_shared_task_that_cannot_move_stays_where_it_was() {
+    let (_directory, mut store, _) = store();
+    store.add_stream(account(1)).unwrap();
+    store.append_in(HERE, [project_created(2)], &[]).unwrap();
+    store
+        .append_in(
+            in_account(1),
+            [
+                created(1),
+                Event::Task(TaskEvent::CollaboratorInvited {
+                    task: task_id(1),
+                    account: account(9),
+                    email: EmailAddress::parse("bo@example.com").unwrap(),
+                    public_key: None,
+                }),
+            ],
+            &[],
+        )
+        .unwrap();
+    store.append(said(1, Author::User, "Hi")).unwrap();
+    let before = events_of(&store, stream(&store, in_account(1)));
+
+    let error = store
+        .move_task_into(task_id(1), Some(project_id(2)))
+        .unwrap_err();
+
+    assert!(unwritable(error).contains("Collaborators"));
+    assert_eq!(events_of(&store, stream(&store, in_account(1))), before);
+    let reader = store.reader().unwrap();
+    assert_eq!(
+        reader.task(task_id(1)).unwrap().unwrap().task.project(),
+        None
     );
 }
 
@@ -539,11 +629,21 @@ fn a_project_moves_with_its_tasks_automations_runs_and_files() {
             "{thing:?}"
         );
     }
-    // Account 1 removes what moved, so it can't come back there.
-    let error = store
+    // Account 1 removes what moved, and it can still come back there.
+    let back = store
         .move_to(&Thing::Project(project_id(1)), in_account(1))
-        .unwrap_err();
-    assert!(unwritable(error).contains("removed it for good"));
+        .unwrap();
+    assert_eq!((back.from, back.to), (in_account(2), in_account(1)));
+    assert_eq!(back.tasks, [task_id(1), task_id(7)]);
+    assert_eq!(
+        store.home(&Thing::Project(project_id(1))).unwrap(),
+        Some(in_account(1))
+    );
+    assert!(
+        live(&store, stream(&store, in_account(1)))
+            .iter()
+            .any(|payload| payload.contains("From the other Machine"))
+    );
 }
 
 #[test]
@@ -783,4 +883,57 @@ fn a_moves_note_lands_with_the_move_and_not_with_a_refused_one() {
     );
     assert!(unwritable(refused.unwrap_err()).contains("already"));
     assert_eq!(store.meta("pending-moves:refused").unwrap(), None);
+}
+
+/// Which of the events in `account`'s stream go to its server marked as
+/// moved in, by their payloads.
+fn moved_in(store: &Store, account: AccountChoice) -> Vec<(bool, String)> {
+    store
+        .reader()
+        .unwrap()
+        .outgoing_after(stream(store, account), 0, usize::MAX, usize::MAX)
+        .unwrap()
+        .into_iter()
+        .map(|outgoing| (outgoing.moved_in, outgoing.event.payload))
+        .collect()
+}
+
+#[test]
+fn the_copies_a_move_writes_into_an_account_go_to_its_server_marked_as_moved_in() {
+    let (_directory, mut store, _) = store();
+    store.add_stream(account(1)).unwrap();
+    store.add_stream(account(2)).unwrap();
+    store.append_in(in_account(1), [created(1)], &[]).unwrap();
+    store.append(said(1, Author::User, "Hi")).unwrap();
+    store.append_in(in_account(1), [created(2)], &[]).unwrap();
+    store.append(said(2, Author::User, "Stays")).unwrap();
+
+    store
+        .move_to(&Thing::Task(task_id(1)), in_account(2))
+        .unwrap();
+    store.append(said(1, Author::User, "Later")).unwrap();
+
+    let marks = |store: &Store, account: AccountChoice, text: &str| -> Vec<bool> {
+        moved_in(store, account)
+            .into_iter()
+            .filter(|(_, payload)| payload.contains(text))
+            .map(|(marked, _)| marked)
+            .collect()
+    };
+    assert_eq!(marks(&store, in_account(2), "\"Hi\""), [true], "a copy");
+    assert_eq!(
+        marks(&store, in_account(2), "\"Later\""),
+        [false],
+        "written in the Account itself"
+    );
+    assert_eq!(marks(&store, in_account(1), "\"Stays\""), [false]);
+
+    // Back into the Account it left, by way of This Machine only.
+    store.move_to(&Thing::Task(task_id(1)), HERE).unwrap();
+    store
+        .move_to(&Thing::Task(task_id(1)), in_account(1))
+        .unwrap();
+
+    assert_eq!(marks(&store, in_account(1), "\"Hi\""), [true]);
+    assert_eq!(marks(&store, in_account(1), "\"Later\""), [true]);
 }

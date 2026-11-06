@@ -62,6 +62,9 @@ pub struct Outgoing {
     /// The Task keys it carries sealed to other Accounts, if it is an
     /// invitation or a removal.
     pub sealed: Vec<SealedKey>,
+    /// Whether a move copied it into this stream (ADR 0133): the server
+    /// takes back a thing it removed for good when it gets one.
+    pub moved_in: bool,
 }
 
 /// An event a pull brought that this Machine can't decrypt yet, kept as
@@ -142,6 +145,7 @@ pub(crate) fn outgoing_after(
         crate::replication::own_events_after(connection, machine, after, max_events, max_bytes)?;
     let mut seal = connection
         .prepare_cached("SELECT seal FROM events WHERE machine = ?1 AND sequence = ?2")?;
+    let moved_in = crate::moved_in::runs(connection, machine)?;
     events
         .into_iter()
         .map(|event| {
@@ -149,10 +153,12 @@ pub(crate) fn outgoing_after(
             let seal: Option<String> =
                 seal.query_row(params![key(machine.uuid()), number], |row| row.get(0))?;
             let sealed = sealed_of(connection, machine, event.id.sequence)?;
+            let moved_in = crate::moved_in::holds(&moved_in, event.id.sequence);
             Ok(Outgoing {
                 event,
                 seal,
                 sealed,
+                moved_in,
             })
         })
         .collect()
@@ -289,8 +295,9 @@ pub(crate) fn pending_heads(
 }
 
 /// Forgets what `account` kept here, as signing out of it does: its Task
-/// keys and its waiting events. The keys sealed beside events go with the
-/// events, by the Machines being forgotten.
+/// keys and its waiting events. The keys sealed beside events, and which
+/// of them a move copied in, go with the events, by the Machines being
+/// forgotten.
 pub(crate) fn forget(transaction: &Transaction<'_>, account: AccountId) -> Result<(), StoreError> {
     let account = key(account.uuid());
     transaction.execute("DELETE FROM task_keys WHERE account = ?1", params![account])?;
@@ -302,19 +309,41 @@ pub(crate) fn forget(transaction: &Transaction<'_>, account: AccountId) -> Resul
         "DELETE FROM sealed_keys WHERE machine IN (SELECT machine FROM forgetting)",
         [],
     )?;
+    let forgotten = transaction
+        .prepare_cached("SELECT machine FROM forgetting")?
+        .query_map([], |row| row.get::<_, [u8; 16]>(0))?
+        .map(|machine| machine.map(|machine| MachineId::from_uuid(Uuid::from_bytes(machine))))
+        .collect::<Result<Vec<_>, _>>()?;
+    crate::moved_in::forget(transaction, forgotten)?;
     Ok(())
 }
 
 /// Forgets the events waiting in `account` that are about `scope`, which
-/// its server removed for good.
+/// its server removed for good, as far as `through` reaches.
 pub(crate) fn drop_pending_of(
     transaction: &Transaction<'_>,
     account: AccountId,
     scope: Uuid,
+    through: crate::removal::Through<'_>,
 ) -> Result<(), StoreError> {
-    transaction.execute(
-        "DELETE FROM pending_events WHERE account = ?1 AND scope = ?2",
-        params![key(account.uuid()), key(scope)],
+    let mut select = transaction.prepare_cached(
+        "SELECT id, machine, sequence FROM pending_events WHERE account = ?1 AND scope = ?2",
     )?;
+    let waiting = select
+        .query_map(params![key(account.uuid()), key(scope)], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, [u8; 16]>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut delete = transaction.prepare_cached("DELETE FROM pending_events WHERE id = ?1")?;
+    for (id, machine, sequence) in waiting {
+        let machine = MachineId::from_uuid(Uuid::from_bytes(machine));
+        if crate::removal::covers(through, machine, u64::try_from(sequence).unwrap_or(0)) {
+            delete.execute(params![id])?;
+        }
+    }
     Ok(())
 }

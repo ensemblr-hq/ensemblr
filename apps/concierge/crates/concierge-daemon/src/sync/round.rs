@@ -250,9 +250,15 @@ async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
         // whatever of it just arrived.
         let mut applied = true;
         if !pulled.removed.is_empty() {
-            applied = removal::take_in(registry, account, &pulled.removed, pulled.removed_through)
-                .await
-                .map_err(local_failure)?;
+            let removals = removal::listed(pulled.removals, &pulled.removed);
+            applied = removal::take_in(
+                registry,
+                account,
+                &removals,
+                (pulled.removed_through, pulled.yours),
+            )
+            .await
+            .map_err(local_failure)?;
         }
         // Removals that couldn't be applied are listed again by the next
         // pull, which this round would only repeat.

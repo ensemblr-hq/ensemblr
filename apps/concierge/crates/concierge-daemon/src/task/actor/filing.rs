@@ -19,6 +19,7 @@ use ensemblr_harness::{PendingTitle, Session, SessionError};
 use super::{Actor, Slot, describe};
 use crate::projects::unknown_project;
 use crate::registry::internal;
+use crate::sync;
 use crate::task::{Command, Filing, record};
 
 /// Where the Task stands with the title Claude Code makes for it.
@@ -189,6 +190,8 @@ impl Actor {
     }
 
     /// Moves the Task into `project`, or out of its Project with `None`.
+    /// A Task moving into a Project that lives in another Account, or on
+    /// This Machine only, goes there with it in the same step (ADR 0133).
     /// The next message starts `claude` again in its new place, resuming
     /// the session. Moving in from no Project widens what the Task reaches,
     /// so a turn at work finishes where it began; moving out, or to another
@@ -221,8 +224,8 @@ impl Actor {
             None => None,
         };
         let task = self.task.id();
-        self.record(vec![TaskEvent::Moved { task, project }.into()])
-            .await?;
+        let recorded = sync::move_task_into(&shared, task, project).await?;
+        self.take_recorded(Ok(recorded)).await?;
         self.task = self.task.clone().moved_to(project);
         match (project, name) {
             (Some(project), _) if widens => {

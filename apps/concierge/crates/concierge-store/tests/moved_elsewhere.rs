@@ -13,7 +13,7 @@
 )]
 mod common;
 
-use common::{project, store, store_at, task_id};
+use common::{project, project_id, store, store_at, task_id};
 use concierge_core::{AccountChoice, AccountId, MachineId, Skill, SkillName};
 use concierge_event::{
     Author, Event, ProjectEvent, Replicated, SkillEvent, TaskActivity, TaskEvent, is_tombstone,
@@ -351,9 +351,9 @@ fn a_new_stream_takes_over_what_a_left_over_one_never_sent() {
     assert_eq!(live(&store, old).len(), 1);
     let reader = store.reader().unwrap();
     for n in 1..=3 {
-        let thing = Thing::Project(common::project_id(n));
+        let thing = Thing::Project(project_id(n));
         assert_eq!(reader.home(&thing).unwrap(), Some(in_account(1)), "{n}");
-        assert!(reader.project(common::project_id(n)).unwrap().is_some());
+        assert!(reader.project(project_id(n)).unwrap().is_some());
     }
     assert_eq!(reader.projects().unwrap().len(), 3);
     // The old stream counts as one of the Account's Machines now.
@@ -370,4 +370,69 @@ fn a_new_stream_takes_over_what_a_left_over_one_never_sent() {
             .is_err()
     );
     assert!(store.take_over_stream(new, old, account(1), 0).is_err());
+}
+
+#[test]
+fn a_removal_the_thing_came_back_from_takes_only_the_events_before_it_came_back() {
+    // The other Machine is signed in to Accounts 1 and 2, ours to 1 alone.
+    let (_mover_directory, mut mover, _) = store_at(1_700_000_500_000);
+    let (_directory, mut store, _) = store();
+    mover.add_stream(account(1)).unwrap();
+    mover.add_stream(account(2)).unwrap();
+    store.add_stream(account(1)).unwrap();
+    mover
+        .append_in(
+            in_account(1),
+            [Event::Project(ProjectEvent::Created(project(1, "Nix")))],
+            &[],
+        )
+        .unwrap();
+    mover
+        .append_in(
+            in_account(1),
+            [Event::Task(TaskEvent::Created(
+                common::task(1).in_project(project_id(1)),
+            ))],
+            &[],
+        )
+        .unwrap();
+    mover.append(said(1, "Before")).unwrap();
+    deliver_via(&mover, &mut store, account(1));
+    assert_eq!(messages(&store, 1), ["Before"]);
+
+    // It moves the Project out of Account 1 and back, which Account 1's
+    // server removed it for meanwhile, up to here of each Machine's events.
+    mover
+        .move_to(&Thing::Project(project_id(1)), in_account(2))
+        .unwrap();
+    let through = [(
+        stream(&mover, in_account(1)),
+        mover.last_sequence(stream(&mover, in_account(1))),
+    )];
+    mover
+        .move_to(&Thing::Project(project_id(1)), in_account(1))
+        .unwrap();
+    mover.append(said(1, "After")).unwrap();
+    deliver_via(&mover, &mut store, account(1));
+
+    let no_skill = |_: &str| Uuid::nil();
+    store
+        .remove_scope_from_through(project_id(1).uuid(), account(1), &no_skill, &through)
+        .unwrap();
+    let still = store
+        .remove_task_from_through(task_id(1), account(1), &through)
+        .unwrap();
+
+    assert!(still);
+    assert_eq!(messages(&store, 1), ["After", "Before"], "once each");
+    let reader = store.reader().unwrap();
+    assert_eq!(reader.projects().unwrap().len(), 1);
+    assert_eq!(
+        reader.home(&Thing::Project(project_id(1))).unwrap(),
+        Some(in_account(1))
+    );
+    assert_eq!(
+        reader.home(&Thing::Task(task_id(1))).unwrap(),
+        Some(in_account(1))
+    );
 }

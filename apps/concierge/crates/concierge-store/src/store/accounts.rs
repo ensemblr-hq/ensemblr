@@ -13,7 +13,7 @@ use super::scope_removal::keep_own_writes;
 use crate::error::StoreError;
 use crate::homes;
 use crate::projection::{self, key};
-use crate::removal;
+use crate::removal::{self, Through};
 use crate::scope::{Scope, TASK_KIND};
 use crate::streams;
 
@@ -185,7 +185,7 @@ impl Store {
         let transaction = self.connection.transaction()?;
         let before = tasks_in(&transaction, Some(id))?;
         let arrived = arrived_through(&transaction, id)?;
-        keep_own_writes(&transaction, &mut streams, account, &arrived)?;
+        keep_own_writes(&transaction, &mut streams, account, &arrived, None)?;
         transaction.execute(
             &format!(
                 "INSERT OR IGNORE INTO forgetting (machine) {}",
@@ -232,13 +232,48 @@ impl Store {
         task: TaskId,
         account: AccountId,
     ) -> Result<bool, StoreError> {
+        self.remove_task_reaching(task, account, None)
+    }
+
+    /// [`Store::remove_task_from`], for a removal the Task came back from
+    /// (ADR 0133): the server took it back into `account` once each Machine
+    /// had written up to its number in `through`, so only the events up to
+    /// there become tombstones, and the Task stays in `account` with what
+    /// came after. It isn't recorded as removed.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::remove_task_from`].
+    pub fn remove_task_from_through(
+        &mut self,
+        task: TaskId,
+        account: AccountId,
+        through: &[(MachineId, u64)],
+    ) -> Result<bool, StoreError> {
+        self.remove_task_reaching(task, account, Some(through))
+    }
+
+    fn remove_task_reaching(
+        &mut self,
+        task: TaskId,
+        account: AccountId,
+        through: Through<'_>,
+    ) -> Result<bool, StoreError> {
         let mut streams = self.streams.clone();
         let transaction = self.connection.transaction()?;
         let scopes = BTreeSet::from([Scope::Task(task.uuid())]);
-        keep_own_writes(&transaction, &mut streams, account, &scopes)?;
-        removal::remove_written_by(&transaction, task, &machines_of(3), key(account.uuid()))?;
-        record_removals(&transaction, account, [Scope::Task(task.uuid())])?;
-        crate::keys::drop_pending_of(&transaction, account, task.uuid())?;
+        keep_own_writes(&transaction, &mut streams, account, &scopes, through)?;
+        removal::remove_written_by(
+            &transaction,
+            task,
+            &machines_of(3),
+            key(account.uuid()),
+            through,
+        )?;
+        if through.is_none() {
+            record_removals(&transaction, account, [Scope::Task(task.uuid())])?;
+        }
+        crate::keys::drop_pending_of(&transaction, account, task.uuid(), through)?;
         let still = homes::of(&transaction, Scope::Task(task.uuid()))?.is_some();
         transaction.commit()?;
         self.streams = streams;

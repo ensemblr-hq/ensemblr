@@ -10,10 +10,10 @@ use uuid::Uuid;
 use super::{
     App, AppSignIn, BlobList, CodeRequest, ErrorBody, ErrorKind, EventBatch, EventsStored,
     FindAccount, Held, MachineInfo, MachineRef, MachineToken, NewAccountKeys, PullRequest, Pulled,
-    Push, RunRequest, RunRequestId, RunRequestInfo, RunRequested, RunRequests, ScopeRemovals,
-    SealedKeyFor, ServerInfo, SharedEvent, SignInRequest, TurnClaim, TurnInfo, TurnRelease,
-    TurnRenewal, Turns, UnknownApp, WireEvent, blob_path, machine_path, run_request_path,
-    task_blob_path, turn_path, typing_path,
+    Push, Removed, RunRequest, RunRequestId, RunRequestInfo, RunRequested, RunRequests,
+    ScopeRemovals, SealedKeyFor, ServerInfo, SharedEvent, SignInRequest, TurnClaim, TurnInfo,
+    TurnRelease, TurnRenewal, Turns, UnknownApp, WireEvent, blob_path, machine_path,
+    run_request_path, task_blob_path, turn_path, typing_path,
 };
 
 const MACHINE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
@@ -207,6 +207,7 @@ fn envelope(sequence: u64) -> WireEvent {
         sealed: Vec::new(),
         blobs: Vec::new(),
         tombstone: false,
+        moved_in: false,
         payload: "e30=".to_owned(),
     }
 }
@@ -344,9 +345,60 @@ fn a_pull_says_what_the_machine_holds_and_the_answer_says_whether_to_ask_again()
             shared: Vec::new(),
             shared_through: None,
             removed: Vec::new(),
+            removals: Vec::new(),
             removed_through: None,
         },
         &json!({ "events": [], "more": true, "yours": 9 }),
+    );
+}
+
+#[test]
+fn a_removal_says_how_far_it_reaches_once_the_thing_came_back_and_a_copy_says_it_moved_in() {
+    let scope = task();
+    pins(
+        &Pulled {
+            events: vec![WireEvent {
+                moved_in: true,
+                ..envelope(41)
+            }],
+            more: false,
+            yours: 0,
+            shared: Vec::new(),
+            shared_through: None,
+            removed: vec![scope, scope],
+            removals: vec![
+                Removed {
+                    scope,
+                    through: Some(vec![Held {
+                        machine: machine(),
+                        sequence: 3,
+                    }]),
+                },
+                Removed {
+                    scope,
+                    through: None,
+                },
+            ],
+            removed_through: Some(5),
+        },
+        &json!({
+            "events": [{
+                "machine": MACHINE,
+                "sequence": 41,
+                "hlc": 7,
+                "key": "plain",
+                "moved_in": true,
+                "payload": "e30="
+            }],
+            "more": false,
+            "yours": 0,
+            "removed": [TASK, TASK],
+            "removals": [
+                { "scope": TASK, "through": [{ "machine": MACHINE, "sequence": 3 }] },
+                { "scope": TASK }
+            ],
+            "removed_through": 5,
+        }),
     );
 }
 
@@ -377,6 +429,7 @@ fn a_pull_carries_the_events_of_shared_tasks_with_their_account_and_a_cursor_to_
             }],
             shared_through: Some(900),
             removed: Vec::new(),
+            removals: Vec::new(),
             removed_through: None,
         },
         &json!({
@@ -623,6 +676,7 @@ fn a_concierge_machine_and_a_server_that_names_no_apps_write_what_they_did_befor
         version: "0.1.0".to_owned(),
         max_file: Some(1024),
         apps: Vec::new(),
+        takes_back: false,
     };
     assert_eq!(
         serde_json::to_string(&old).unwrap(),
@@ -631,11 +685,12 @@ fn a_concierge_machine_and_a_server_that_names_no_apps_write_what_they_did_befor
     pins(
         &ServerInfo {
             apps: App::ALL.to_vec(),
+            takes_back: true,
             ..old
         },
         &json!({
             "api": 1, "version": "0.1.0", "max_file": 1024,
-            "apps": ["concierge", "ensemblr"],
+            "apps": ["concierge", "ensemblr"], "takes_back": true,
         }),
     );
 }

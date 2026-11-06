@@ -5,9 +5,10 @@
 
 use std::time::Duration;
 
-use concierge_core::{AccountChoice, AccountId, TaskId};
+use concierge_core::{AccountChoice, AccountId, MachineId, TaskId};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_store::Thing;
+use ensemblr_sync::wire::Removed;
 use uuid::Uuid;
 
 use crate::account::explain;
@@ -135,19 +136,57 @@ pub(super) async fn forget_cursor(registry: &Registry, account: AccountId) {
     }
 }
 
+/// The removals a pull's answer lists, each with how far it reaches: as
+/// [`Pulled::removals`](ensemblr_sync::wire::Pulled::removals) says, or
+/// from a server that doesn't say, each reaching every event of its scope.
+pub(super) fn listed(removals: Vec<Removed>, removed: &[Uuid]) -> Vec<Removed> {
+    if removals.is_empty() {
+        removed
+            .iter()
+            .map(|&scope| Removed {
+                scope,
+                through: None,
+            })
+            .collect()
+    } else {
+        removals
+    }
+}
+
 /// Applies the scopes a pull's answer lists as removed from `account`'s
 /// server, then moves the cursor to `through`. Returns whether every one
 /// was applied: a scope that couldn't be is logged, the cursor stays, and
 /// the next round lists them all again.
+///
+/// While the server holds this Machine's stream of `account` only up to
+/// `yours`, and a move's copies come after, none is applied: one of these
+/// removals may be what the copies take back, and the server says how far
+/// it reaches once it holds them (ADR 0133).
 pub(super) async fn take_in(
     registry: &Registry,
     account: AccountId,
-    removed: &[Uuid],
-    through: Option<u64>,
+    removed: &[Removed],
+    (through, yours): (Option<u64>, u64),
 ) -> Result<bool, StoreFailure> {
+    let moving_in = registry
+        .shared
+        .store
+        .read(move |reader| reader.moving_in(account, yours))
+        .await?;
+    if moving_in {
+        tracing::debug!(%account, "removals wait until the server holds what moved in");
+        return Ok(false);
+    }
     let mut applied = true;
-    for &scope in removed {
-        if let Err(failure) = drop_scope(registry, account, scope).await {
+    for removal in removed {
+        let scope = removal.scope;
+        let reach = removal.through.as_ref().map(|through| {
+            through
+                .iter()
+                .map(|held| (held.machine, held.sequence))
+                .collect::<Vec<_>>()
+        });
+        if let Err(failure) = drop_scope(registry, account, scope, reach).await {
             tracing::warn!(%scope, error = %failure.message, "couldn't drop what the Sync server removed");
             applied = false;
         }
@@ -173,8 +212,14 @@ pub(super) async fn take_in(
 /// removed for good: a Task as [`drop_task`] does, any other thing (a
 /// Project, an Automation or a Skill) by turning the events about it that
 /// the Account's Machines wrote into tombstones. A scope the log holds no
-/// Task of is such a thing.
-async fn drop_scope(registry: &Registry, account: AccountId, scope: Uuid) -> Result<(), Failure> {
+/// Task of is such a thing. A removal the thing came back from reaches only
+/// the events up to `reach`, and leaves the thing and its files (ADR 0133).
+async fn drop_scope(
+    registry: &Registry,
+    account: AccountId,
+    scope: Uuid,
+    reach: Option<Vec<(MachineId, u64)>>,
+) -> Result<(), Failure> {
     let task = TaskId::from_uuid(scope);
     let is_task = registry
         .shared
@@ -182,6 +227,9 @@ async fn drop_scope(registry: &Registry, account: AccountId, scope: Uuid) -> Res
         .read(move |reader| Ok(reader.home(&Thing::Task(task))?.is_some()))
         .await
         .map_err(|error| internal(&error))?;
+    if let Some(reach) = reach {
+        return take_back(registry, account, scope, is_task, reach).await;
+    }
     if is_task {
         return drop_task(registry, account, task).await;
     }
@@ -197,6 +245,46 @@ async fn drop_scope(registry: &Registry, account: AccountId, scope: Uuid) -> Res
         .with(move |store| store.remove_scope_from(scope, account, &skill_scope))
         .await
         .map_err(|error| internal(&error))
+}
+
+/// Applies a removal of `scope` from `account` that a move took back
+/// (ADR 0133): the events of it up to `reach` become tombstones, so the
+/// copy that came back stands alone, and whoever shows the thing reads it
+/// again.
+async fn take_back(
+    registry: &Registry,
+    account: AccountId,
+    scope: Uuid,
+    is_task: bool,
+    reach: Vec<(MachineId, u64)>,
+) -> Result<(), Failure> {
+    let shared = &registry.shared;
+    let session = super::session(shared, account);
+    let skill_scope = move |name: &str| {
+        session
+            .as_ref()
+            .map_or_else(Uuid::nil, |session| session.skill_scope(name))
+    };
+    let task = TaskId::from_uuid(scope);
+    shared
+        .store
+        .with(move |store| {
+            if is_task {
+                store.remove_task_from_through(task, account, &reach)?;
+            } else {
+                store.remove_scope_from_through(scope, account, &skill_scope, &reach)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|error| internal(&error))?;
+    if is_task {
+        registry.remote_events(task, Vec::new(), true).await;
+    } else {
+        shared.publish_projects();
+        shared.publish_automations();
+    }
+    Ok(())
 }
 
 /// Drops this Machine's copy of `task`, which `account`'s Sync server

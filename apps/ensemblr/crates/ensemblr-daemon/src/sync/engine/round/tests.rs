@@ -28,6 +28,7 @@ fn shared_event(task: Uuid, blob: BlobHash) -> SharedEvent {
             sealed: Vec::new(),
             blobs: vec![blob],
             tombstone: false,
+            moved_in: false,
             payload: String::new(),
         },
         account: AccountId::from_uuid(Uuid::from_u128(8)),
@@ -50,6 +51,7 @@ async fn a_shared_blobs_workspace_is_known_after_a_restart() {
         shared: vec![shared_event(task, blob)],
         shared_through: Some(1),
         removed: Vec::new(),
+        removals: Vec::new(),
         removed_through: None,
     };
     let opened = Opened {

@@ -301,6 +301,13 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE turns ADD COLUMN app TEXT NOT NULL DEFAULT 'concierge';
     ALTER TABLE shared_tasks ADD COLUMN app TEXT NOT NULL DEFAULT 'concierge';
     ",
+    // ADR 0133: a thing comes back into an Account that removed it when a
+    // move brings it. `through` is NULL while the removal takes every event
+    // of its scope, now and later; once the thing came back, it is how far
+    // the removal reached then, one number per Machine, as JSON.
+    "
+    ALTER TABLE removals ADD COLUMN through TEXT;
+    ",
 ];
 
 /// The schema version this build writes.

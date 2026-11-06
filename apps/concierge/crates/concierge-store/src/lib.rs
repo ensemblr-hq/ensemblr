@@ -38,6 +38,7 @@ mod files;
 mod hashes;
 mod homes;
 mod keys;
+mod moved_in;
 mod places;
 mod projection;
 mod query;

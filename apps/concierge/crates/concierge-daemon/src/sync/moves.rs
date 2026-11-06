@@ -13,8 +13,15 @@
 //!    would send it.
 //! 2. Once the new Account's server holds the moved events, the first
 //!    server removes the thing for good (ADR 0079). Until then the first
-//!    server's copy is the only one off this Machine.
+//!    server's copy is the only one off this Machine. A thing a move
+//!    brought back to the first Account meanwhile, here or on another
+//!    Machine, isn't removed (ADR 0133).
+//!
+//! A thing may move back into an Account that removed it: the copies go
+//! up marked as moved in, and the server takes it back (ADR 0133). A Task
+//! moving into a Project that lives elsewhere moves there with it.
 
+mod checks;
 mod servers;
 
 use std::future::pending;
@@ -22,21 +29,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_core::{AccountChoice, AutomationId, ProjectId, RunMachines, SkillName, TaskId};
-use concierge_event::{AutomationEvent, Event};
+use concierge_event::{AutomationEvent, Event, Recorded};
 use concierge_protocol::{
     AccountMove, AccountThing, Failure, FailureKind, account_choice_word, parse_account_choice,
 };
 use concierge_store::{Moved, Store, StoreError, Thing};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Notify, OwnedMutexGuard};
+use tokio::sync::{Mutex, Notify, OwnedMutexGuard};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use crate::registry::{Registry, internal};
-use crate::remembered::account::require_signed_in;
+use crate::registry::{Registry, Shared, internal};
 use crate::store::StoreFailure;
 use crate::sync::ServerSession;
 
+use checks::{Names, check_lives_in, check_sides};
 use servers::remove_things;
 
 /// The meta key, one per Account a move left ([`pending_key`]), that holds
@@ -46,15 +53,15 @@ const PENDING_KEY: &str = "pending-moves";
 /// How long the worker waits before it tries a move's server work again.
 const RETRY_EVERY: Duration = Duration::from_secs(30);
 
-/// Why a move into a locked Account is refused: its server would get
-/// nothing, and the first server would keep the only copy (ADR 0098).
-const TARGET_LOCKED: &str = "That Account is locked on this Machine: enter its Recovery key in \
-    Settings first, then move things into it.";
-
-/// What wakes the worker when a move is noted.
+/// What wakes the worker when a move is noted, and what keeps a move and
+/// the worker's removals on a server from crossing.
 #[derive(Debug, Default)]
 pub(crate) struct Moves {
     wake: Notify,
+    /// Held while a move is written, and while the worker asks a server to
+    /// remove what moved: a move back that lands first keeps the thing from
+    /// being removed, and one that lands after brings it back (ADR 0133).
+    servers: Mutex<()>,
 }
 
 impl Moves {
@@ -147,9 +154,11 @@ fn pending_key(from: AccountChoice) -> String {
 /// # Errors
 ///
 /// A [`Failure`] with the store's sentence when the move is refused: the
-/// thing is in a Project, a Task in it is shared, it lives there already,
-/// or that Account removed it for good before. Also for an Account this
-/// Machine isn't signed in to.
+/// thing is in a Project, or a Task in it is shared. Also, naming the
+/// Account, for a thing that lives there already, an Account this Machine
+/// isn't signed in to, one that is locked or signed out here, or one whose
+/// server is too old to take back what it removed, or can't be reached to
+/// ask (ADR 0133).
 pub(crate) async fn move_thing(registry: &Registry, request: AccountMove) -> Result<(), Failure> {
     let shared = &registry.shared;
     let lives_in = match &request.thing {
@@ -158,31 +167,36 @@ pub(crate) async fn move_thing(registry: &Registry, request: AccountMove) -> Res
     };
     let thing = thing_of(request.thing)?;
     let to = request.account;
-    // Neither server could do its part: the move would be dropped.
-    refuse_parked(shared, shared.store.home_now(&thing))?;
-    refuse_parked(shared, to)?;
-    require_signed_in(shared, to)?;
-    if let Some(target) = shared.accounts.of(to)
-        && target.keys().is_none()
-    {
-        return Err(Failure::new(FailureKind::InvalidRequest, TARGET_LOCKED));
+    let from = shared.store.home_now(&thing);
+    if from == to && lives_in.is_none_or(|asked| asked == to) {
+        return Err(Failure::new(
+            FailureKind::InvalidRequest,
+            format!(
+                "This can't move: it lives in {} already.",
+                shared.accounts.name_of(to)
+            ),
+        ));
     }
+    check_sides(shared, &thing, from, to).await?;
+    let names = Names::of(shared);
     let (moved, mut noted) = {
+        // A Project's deletion can't slip in between. Taken first, as a
+        // Task's actor does when it moves the Task into a Project.
+        let _alive = shared.project_deletions.read().await;
         // A pass over the files that read the first Account finishes, and
         // records what it sent, before the move copies the events.
         let _files = hold_files(registry, &thing).await;
-        // A Project's deletion can't slip in between.
-        let _alive = shared.project_deletions.read().await;
+        let _servers = shared.moves.servers.lock().await;
         shared
             .store
-            .with(move |store| move_noting(store, &thing, lives_in, to))
+            .with(move |store| move_noting(store, &thing, lives_in, to, &names))
             .await
             .map_err(refusal)?
     };
     tracing::info!(from = %moved.from, to = %moved.to, tasks = moved.tasks.len(), "moved a thing to another Account");
     // Read after the move's transaction; later writes only make it wait
     // for a little more.
-    noted.through = target_last(registry, to).await;
+    noted.through = target_last(shared, to).await;
     // The files go first, so the new Account's other Machines find them
     // when the moved events reach them; what fails now, the worker does.
     let mut sent = noted.clone();
@@ -192,7 +206,7 @@ pub(crate) async fn move_thing(registry: &Registry, request: AccountMove) -> Res
         _ => Some(Some(sent)),
     };
     if let Some(kept) = kept
-        && let Err(error) = finish(registry, pending_key(moved.from), noted.id, kept).await
+        && let Err(error) = finish(shared, pending_key(moved.from), noted.id, kept).await
     {
         tracing::warn!(%error, "couldn't note how far a move got");
     }
@@ -203,19 +217,62 @@ pub(crate) async fn move_thing(registry: &Registry, request: AccountMove) -> Res
     Ok(())
 }
 
-/// Refuses a move out of or into `side` while another Machine or the
-/// server's operator has this Machine signed out of it (ADR 0097).
-fn refuse_parked(shared: &crate::registry::Shared, side: AccountChoice) -> Result<(), Failure> {
-    let AccountChoice::Account(account) = side else {
-        return Ok(());
-    };
-    match shared.accounts.away_email(account) {
-        Some(email) => Err(Failure::new(
-            FailureKind::InvalidRequest,
-            format!("Sign in to {email} again first, or remove it from this Machine."),
-        )),
-        None => Ok(()),
+/// Moves `task` into `project`, or out of its Project with `None`, as its
+/// actor asks (ADR 0133). A Task moving into a Project that lives in
+/// another Account, or on This Machine only, goes there with it in the same
+/// transaction, as [`move_thing`] would take it, and the servers' part
+/// follows in the background. Returns the Task's `Moved` event.
+///
+/// # Errors
+///
+/// As [`move_thing`], when the Task changes where it lives.
+pub(crate) async fn move_task_into(
+    shared: &Shared,
+    task: TaskId,
+    project: Option<ProjectId>,
+) -> Result<Vec<Recorded>, Failure> {
+    let thing = Thing::Task(task);
+    let from = shared.store.home_now(&thing);
+    let crossing = project
+        .map(|project| shared.store.home_now(&Thing::Project(project)))
+        .filter(|to| *to != from);
+    let mut held = None;
+    if let Some(to) = crossing {
+        check_sides(shared, &thing, from, to).await?;
+        // As in `move_thing`: the Task's files and the servers hold still.
+        held = Some((
+            shared.files.lock_task(task).await,
+            shared.moves.servers.lock().await,
+        ));
     }
+    let (recorded, noted) = shared
+        .store
+        .with(move |store| {
+            let key = pending_key(
+                store
+                    .home(&thing)?
+                    .unwrap_or(AccountChoice::ThisMachineOnly),
+            );
+            let before = store.meta(&key)?;
+            let mut noted = None;
+            let (recorded, moved) =
+                store.move_task_into_noting(task, project, noting(key, before, &mut noted))?;
+            Ok((recorded, moved.zip(noted)))
+        })
+        .await
+        .map_err(refusal)?;
+    drop(held);
+    if let Some((moved, mut noted)) = noted {
+        tracing::info!(from = %moved.from, to = %moved.to, "moved a Task into a Project of another Account");
+        noted.through = target_last(shared, moved.to).await;
+        let id = noted.id.clone();
+        if let Err(error) = finish(shared, pending_key(moved.from), id, Some(noted)).await {
+            tracing::warn!(%error, "couldn't note how far a move got");
+        }
+        shared.store.tell_engines();
+        shared.moves.wake();
+    }
+    Ok(vec![recorded])
 }
 
 /// Whether this Machine was signed out of `side` elsewhere, and keeps it.
@@ -277,15 +334,30 @@ fn move_noting(
     thing: &Thing,
     lives_in: Option<AccountChoice>,
     to: AccountChoice,
+    names: &Names,
 ) -> Result<(Moved, Pending), StoreError> {
     let from = store.home(thing)?.unwrap_or(AccountChoice::ThisMachineOnly);
-    check_lives_in(lives_in, from)?;
+    check_lives_in(lives_in, from, names)?;
     let key = pending_key(from);
     let before = store.meta(&key)?;
     let mut noted = None;
-    let moved = store.move_to_noting(thing, to, |moved| {
+    let moved = store.move_to_noting(thing, to, noting(key, before, &mut noted))?;
+    let noted = noted.ok_or_else(|| StoreError::Corrupt {
+        reason: "a move went without its note".to_owned(),
+    })?;
+    Ok((moved, noted))
+}
+
+/// What notes a move, under `key`, among the moves `before` lists, and
+/// keeps the note in `noted`.
+fn noting(
+    key: String,
+    before: Option<String>,
+    noted: &mut Option<Pending>,
+) -> impl FnOnce(&Moved) -> Vec<(String, String)> + '_ {
+    move |moved| {
         let pending = Pending::of(moved);
-        noted = Some(pending.clone());
+        *noted = Some(pending.clone());
         let mut list = read_list(before.as_deref());
         list.push(pending);
         match serde_json::to_string(&list) {
@@ -295,26 +367,6 @@ fn move_noting(
                 Vec::new()
             }
         }
-    })?;
-    let noted = noted.ok_or_else(|| StoreError::Corrupt {
-        reason: "a move went without its note".to_owned(),
-    })?;
-    Ok((moved, noted))
-}
-
-/// Refuses a Skill the request placed in another Account than the one the
-/// store holds it in. Skills of one name share a scope, and the one saved
-/// last is the one the store moves, so another Account's must not be moved
-/// in its place.
-fn check_lives_in(asked: Option<AccountChoice>, home: AccountChoice) -> Result<(), StoreError> {
-    match asked {
-        Some(asked) if asked != home => Err(StoreError::Unwritable {
-            reason: format!(
-                "the Skill in {asked} is not the one that loads: the one in {home} was changed \
-                 last, so it is the one that moves"
-            ),
-        }),
-        _ => Ok(()),
     }
 }
 
@@ -436,7 +488,7 @@ async fn settle(registry: &Registry) -> bool {
             left |= !done;
             if done || now != pending {
                 let kept = (!done).then_some(now);
-                if let Err(error) = finish(registry, key.clone(), id, kept).await {
+                if let Err(error) = finish(&registry.shared, key.clone(), id, kept).await {
                     tracing::warn!(%error, "couldn't note how far a move got");
                     left = true;
                 }
@@ -449,13 +501,12 @@ async fn settle(registry: &Registry) -> bool {
 /// Replaces the move `id` noted under `key` with `kept`, or drops it with
 /// `None`, leaving the moves noted since as they are.
 async fn finish(
-    registry: &Registry,
+    shared: &Shared,
     key: String,
     id: String,
     kept: Option<Pending>,
 ) -> Result<(), StoreFailure> {
-    registry
-        .shared
+    shared
         .store
         .with(move |store| {
             let mut list = read_list(store.meta(&key)?.as_deref());
@@ -513,7 +564,19 @@ async fn advance(
         tracing::debug!("the first server keeps what moved until the new one holds it");
         return (false, pending);
     }
-    match remove_things(&source, &pending.things()).await {
+    let _servers = registry.shared.moves.servers.lock().await;
+    let things = match still_gone(&registry.shared, source.account, pending.things()).await {
+        Ok(things) => things,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read whether what moved came back");
+            return (false, pending);
+        }
+    };
+    if things.is_empty() {
+        tracing::info!(account = %source.account, "what moved came back, so the first server keeps it");
+        return (true, pending);
+    }
+    match remove_things(&source, &things).await {
         Ok(()) => {
             tracing::info!(account = %source.account, "the first server removed what moved for good");
             (true, pending)
@@ -525,15 +588,36 @@ async fn advance(
     }
 }
 
+/// The things among `things` that haven't come back into `account`, which
+/// a move took them out of: one a move brought back, on this Machine or on
+/// another, stays on its server (ADR 0133).
+async fn still_gone(
+    shared: &Shared,
+    account: concierge_core::AccountId,
+    things: Vec<Thing>,
+) -> Result<Vec<Thing>, StoreFailure> {
+    shared
+        .store
+        .read(move |reader| {
+            let mut gone = Vec::new();
+            for thing in things {
+                if !reader.arrived_in(&thing, account)? {
+                    gone.push(thing);
+                }
+            }
+            Ok(gone)
+        })
+        .await
+}
+
 /// How far the stream of `to` goes now; `None` for This Machine only, or
 /// when it can't be read.
-async fn target_last(registry: &Registry, to: AccountChoice) -> Option<u64> {
-    let stream = registry.shared.store.stream_for(to)?;
+async fn target_last(shared: &Shared, to: AccountChoice) -> Option<u64> {
+    let stream = shared.store.stream_for(to)?;
     let AccountChoice::Account(_) = to else {
         return None;
     };
-    match registry
-        .shared
+    match shared
         .store
         .read(move |reader| reader.last_sequence(stream))
         .await
@@ -558,7 +642,7 @@ async fn target_holds(registry: &Registry, pending: &Pending) -> bool {
     };
     let through = match pending.through {
         Some(through) => Some(through),
-        None => target_last(registry, to).await,
+        None => target_last(&registry.shared, to).await,
     };
     let Some(through) = through else {
         return false;
@@ -625,28 +709,4 @@ async fn send_files(
     }
     pending.files_sent = true;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use concierge_core::{AccountChoice, AccountId};
-
-    use super::check_lives_in;
-
-    fn account(n: u8) -> AccountChoice {
-        let id: AccountId = format!("0190f0e2-6c1e-7b1a-9f00-0000000000a{n}")
-            .parse()
-            .unwrap();
-        AccountChoice::Account(id)
-    }
-
-    #[test]
-    fn a_skill_moves_only_from_the_account_the_store_holds_it_in() {
-        // Two Accounts have a Skill of one name; the store holds the one saved last.
-        assert!(check_lives_in(Some(account(1)), account(1)).is_ok());
-        let refused = check_lives_in(Some(account(2)), account(1)).unwrap_err();
-        assert!(refused.to_string().contains("not the one that loads"));
-        // Things other than Skills name no Account.
-        assert!(check_lives_in(None, account(1)).is_ok());
-    }
 }
