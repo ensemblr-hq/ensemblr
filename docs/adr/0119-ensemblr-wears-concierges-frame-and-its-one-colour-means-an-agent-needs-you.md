@@ -1,5 +1,7 @@
 # Ensemblr wears Concierge's frame, and its one colour means an agent needs you
 
+Status: its "State is a shape first" section is superseded by ADR 0138. The marks are icons from the shared set; the rest stands.
+
 Ensemblr and Concierge are sibling apps in one workspace (ADR 0102), and the user wants them to look like one family: Ensemblr should share Concierge's translucent, blurred chrome and the rest of its look. ADR 0116 makes Concierge the baseline, asks for colour-blind safe palettes, and leaves the minimum window open. Ensemblr's user also watches up to fifty agents at once (ADR 0108) and has to see which ones are waiting without reading every row. Phases 7 to 15 build every view on what is settled here.
 
 ## Decision
@@ -12,7 +14,7 @@ Ensemblr and Concierge are sibling apps in one workspace (ADR 0102), and the use
 
 **One hue, one meaning.** (Superseded by ADR 0129: both apps share one component set, and the accent, amber in Concierge and blue in Ensemblr, covers the primary action, selection, focus ring and links.) Ensemblr has no brand colour on its chrome. Blue appears only when an agent is waiting for the user: an approval, a question, a plan to review, a pull request ready to merge, a password prompt. Red marks a failed turn and green a finished one. Diffs keep green and red, and code keeps its syntax colours. Links, text selection and the focus ring are ink.
 
-**State is a shape first.** Idle is a hollow ring, working is a dot with a turning arc, needs you is a diamond, failed is a triangle, finished is a check. A row shows one mark, its Workspace's most urgent. Appearance offers palettes for protanopia, deuteranopia and tritanopia that move the hues and keep the shapes.
+**State is a shape first** (superseded by ADR 0138). Idle is a hollow ring, working is a dot with a turning arc, needs you is a diamond, failed is a triangle, finished is a check. A row shows one mark, its Workspace's most urgent. Appearance offers palettes for protanopia, deuteranopia and tritanopia that move the hues and keep the shapes.
 
 **Working marks move at 8 frames a second, in step**, so fifty of them cost one redraw.
 
