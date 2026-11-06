@@ -84,9 +84,12 @@ pub(crate) fn show_account(
             .p(px(ensemblr_ui::dialog::PADDING))
             .child(shown.clone())
     });
-    // The first field takes the keyboard, so Enter reaches the sheet. It goes after opening: the dialog takes the keyboard as it opens.
+    // The first field takes the keyboard, so Enter reaches the sheet. The dialog takes the keyboard as it opens, and the button that opened it
+    // may take it back as its click ends: the field takes it once both are done.
     let first = sheet.read(cx).server.clone();
-    first.update(cx, |field, cx| field.focus(window, cx));
+    window.defer(cx, move |window, cx| {
+        first.update(cx, |field, cx| field.focus(window, cx));
+    });
     sheet
 }
 

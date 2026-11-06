@@ -132,3 +132,15 @@ fn removing_a_collaborator_asks_in_the_sheet_and_escape_goes_back(cx: &mut TestA
     assert!(window.update(gpui_component::WindowExt::has_active_dialog));
     assert!(window.update(|_, cx| sheet.read(cx).removing.is_none()));
 }
+
+#[gpui::test]
+fn the_sign_in_sheet_opens_with_the_server_field_taking_the_keys(cx: &mut TestAppContext) {
+    let window = window(cx);
+    let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+    let sheet = window.update(|window, cx| show_account(&app, window, cx));
+    window.run_until_parked();
+    window.simulate_input("https://sync.test");
+    window.run_until_parked();
+    let typed = window.update(|_, cx| sheet.read(cx).server.read(cx).value().to_string());
+    assert_eq!(typed, "https://sync.test");
+}

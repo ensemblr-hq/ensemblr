@@ -75,9 +75,12 @@ pub(crate) fn show_collaborators(
             })
             .child(shown.clone())
     });
-    // The address takes the keyboard, so Enter invites. It goes after opening: the dialog takes the keyboard as it opens.
+    // The address takes the keyboard, so Enter invites. The dialog takes the keyboard as it opens, and the button that opened it
+    // may take it back as its click ends: the field takes it once both are done.
     let email = sheet.read(cx).email.clone();
-    email.update(cx, |field, cx| field.focus(window, cx));
+    window.defer(cx, move |window, cx| {
+        email.update(cx, |field, cx| field.focus(window, cx));
+    });
     sheet
 }
 
