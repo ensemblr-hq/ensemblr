@@ -844,7 +844,7 @@ pub(crate) mod harnesses {
             Readiness::Ready {
                 untested: false, ..
             } => "Ready",
-            Readiness::Ready { untested: true, .. } => "Ready, untested version",
+            Readiness::Ready { untested: true, .. } => crate::strings::setup::UNTESTED,
             Readiness::Unprobed => "Checking",
             Readiness::NotInstalled => "Not installed",
             Readiness::NotExecutable { .. } => "Can't run",

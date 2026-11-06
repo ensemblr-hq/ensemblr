@@ -121,7 +121,7 @@ const fn problem_word(problem: &CheckProblem) -> &'static str {
             HarnessProblem::NotSignedIn => "Not signed in",
             HarnessProblem::NoModels => "No models",
             HarnessProblem::ProbeTimedOut => "Didn't answer",
-            HarnessProblem::Untested { .. } => "Untested version",
+            HarnessProblem::Untested { .. } => crate::strings::setup::UNTESTED,
         },
         CheckProblem::GhMissing => "Not installed",
         CheckProblem::GhSignedOut => "Not signed in",

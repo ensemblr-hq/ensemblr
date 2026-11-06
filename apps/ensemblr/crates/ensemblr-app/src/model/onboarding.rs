@@ -67,8 +67,9 @@ pub(crate) enum Start {
 }
 
 impl Start {
-    /// Every start, in the order Welcome offers them.
-    pub(crate) const ALL: [Self; 3] = [Self::Github, Self::Folder, Self::New];
+    /// Every start, in the order Setup's Welcome and the main screen's
+    /// welcome both offer them: what is already here first.
+    pub(crate) const ALL: [Self; 3] = [Self::Folder, Self::Github, Self::New];
 }
 
 /// Where a gated step stands.

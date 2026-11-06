@@ -39,7 +39,9 @@ pub(crate) use ensemblr_ui::pill::{Tone as PillTone, pill};
 /// arc while it runs, the idle ring before.
 fn mark(state: &CheckState, cx: &App) -> AnyElement {
     let mark = match state {
-        CheckState::Passed | CheckState::Warning(_) => Mark::Finished,
+        CheckState::Passed => Mark::Finished,
+        // A warning works: the idle ring, as the footer's rollup shows it.
+        CheckState::Warning(_) => Mark::Idle,
         CheckState::Failed(_) => Mark::Failed {
             failure: TurnFailure::Other,
         },

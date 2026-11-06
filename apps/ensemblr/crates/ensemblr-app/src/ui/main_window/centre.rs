@@ -98,16 +98,13 @@ impl MainWindow {
                     .max_w(px(CARDS_MAX))
                     .items_stretch()
                     .gap_3()
-                    .children(STARTS.map(|start| start_card(start, ctx, cx))),
+                    .children(Start::ALL.map(|start| start_card(start, ctx, cx))),
             )
     }
 }
 
 /// The widest the start cards' row runs.
 const CARDS_MAX: f32 = 680.;
-
-/// The starts, in the order the welcome screen offers them.
-const STARTS: [Start; 3] = [Start::Folder, Start::Github, Start::New];
 
 /// The command a start runs: the same ones the menus and the palette do.
 const fn start_command(start: Start) -> CommandId {
