@@ -216,3 +216,19 @@ fn every_icon_is_set_at_a_size_for_its_context() {
         misses.join("\n")
     );
 }
+
+#[test]
+fn no_view_frames_a_scroller() {
+    let misses: Vec<String> = views()
+        .iter()
+        .flat_map(|(file, source)| {
+            ensemblr_ui::source_scan::framed_scrollers(&file.display().to_string(), source)
+        })
+        .collect();
+    assert!(
+        misses.is_empty(),
+        "a frame on a gpui-component scroller scrolls away with its content; \
+         put it on a box around the scroller:\n{}",
+        misses.join("\n")
+    );
+}

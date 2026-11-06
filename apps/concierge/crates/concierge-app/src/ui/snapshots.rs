@@ -191,6 +191,10 @@ enum Scene {
     NoDaemon,
     /// A schedule Automation open on its long prompt.
     AutomationPrompt,
+    /// The same prompt scrolled to about its middle: the frame stays put.
+    AutomationPromptMiddle,
+    /// The same prompt in its editor, scrolled to about its middle.
+    AutomationPromptEditMiddle,
     /// The same Automation on its Settings tab.
     AutomationSettings,
     /// The same Automation on its Run history.
@@ -205,7 +209,9 @@ impl Scene {
     /// The Automation the scene opens, by number, and the tab it shows.
     const fn automation(self) -> Option<(u8, AutomationTab)> {
         match self {
-            Self::AutomationPrompt => Some((1, AutomationTab::Prompt)),
+            Self::AutomationPrompt
+            | Self::AutomationPromptMiddle
+            | Self::AutomationPromptEditMiddle => Some((1, AutomationTab::Prompt)),
             Self::AutomationSettings => Some((1, AutomationTab::Settings)),
             Self::AutomationRuns => Some((1, AutomationTab::Runs)),
             Self::AutomationWebhook => Some((3, AutomationTab::Settings)),
@@ -450,6 +456,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             | Scene::Task
             | Scene::TaskCollapsed
             | Scene::AutomationPrompt
+            | Scene::AutomationPromptMiddle
+            | Scene::AutomationPromptEditMiddle
             | Scene::AutomationSettings
             | Scene::AutomationRuns
             | Scene::AutomationWebhook
@@ -466,6 +474,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         app.toggle_outputs(task_id(1), cx);
                     }
                     Scene::AutomationPrompt
+                    | Scene::AutomationPromptMiddle
+                    | Scene::AutomationPromptEditMiddle
                     | Scene::AutomationSettings
                     | Scene::AutomationRuns
                     | Scene::AutomationWebhook
@@ -516,9 +526,46 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         })
         .unwrap();
     }
+    if matches!(
+        scene,
+        Scene::AutomationPromptMiddle | Scene::AutomationPromptEditMiddle
+    ) {
+        let edit = matches!(scene, Scene::AutomationPromptEditMiddle);
+        scroll_the_prompt(&main, window.into(), edit, &mut cx);
+    }
     settle(&main, &mut cx);
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
+}
+
+/// Turns the open Automation's prompt to its editor when `edit`, then
+/// scrolls the prompt to about its middle.
+fn scroll_the_prompt(
+    main: &Entity<MainWindow>,
+    window: gpui::AnyWindowHandle,
+    edit: bool,
+    cx: &mut HeadlessAppContext,
+) {
+    if edit {
+        cx.update_window(window, |_, window, cx| {
+            let view = main.read(cx).automation_view().cloned().unwrap();
+            view.update(cx, |view, cx| view.edit_prompt(Some(0.), None, window, cx));
+        })
+        .unwrap();
+    }
+    settle(main, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                position: gpui::point(px(640.), px(420.)),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-600.))),
+                modifiers: gpui::Modifiers::default(),
+                touch_phase: gpui::TouchPhase::Moved,
+            }),
+            cx,
+        );
+    })
+    .unwrap();
 }
 
 /// Fills the open Task's view: its history, a waiting write and the answer
@@ -578,6 +625,11 @@ fn render_the_main_window() {
         (Scene::TaskCollapsed, "task-collapsed"),
         (Scene::NoDaemon, "no-daemon"),
         (Scene::AutomationPrompt, "automation-prompt"),
+        (Scene::AutomationPromptMiddle, "automation-prompt-middle"),
+        (
+            Scene::AutomationPromptEditMiddle,
+            "automation-prompt-edit-middle",
+        ),
         (Scene::AutomationSettings, "automation-settings"),
         (Scene::AutomationRuns, "automation-runs"),
         (Scene::AutomationWebhook, "automation-webhook"),
