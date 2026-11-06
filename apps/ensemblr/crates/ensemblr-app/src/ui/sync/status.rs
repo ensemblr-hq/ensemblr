@@ -21,11 +21,9 @@ use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use crate::command::sync::{SignInToSync, SyncNow};
-use crate::model::status::Tone as MarkTone;
 use crate::model::sync::{Tone, line, tone};
 use crate::state::app::AppState;
 use crate::strings::sync as words;
-use crate::ui::status_mark::{color, status_mark};
 
 /// The popover's width.
 const POPOVER_WIDTH: f32 = 300.;
@@ -94,34 +92,16 @@ fn now(cx: &App) -> i64 {
     i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX)
 }
 
-/// The status's mark: the finished dot when synced, the working mark while
-/// a round runs, the idle ring signed out or offline, the failed triangle
-/// for something to fix.
+/// The status's mark, from the shared set (ADR 0138): a check when
+/// synced, the spinner while a round runs, a crossed cloud signed out or
+/// offline, a crossed circle for something to fix.
 fn mark(tone: Tone, cx: &App) -> AnyElement {
-    use ensemblr_core::activity::Mark;
+    use ensemblr_ui::status_mark::{Shape, Tone as MarkTone, mark};
     match tone {
-        Tone::Fine => div()
-            .flex_none()
-            .size(px(12.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .size(px(6.))
-                    .rounded_full()
-                    .bg(color(MarkTone::Finished, cx)),
-            )
-            .into_any_element(),
-        Tone::Busy => status_mark(Mark::Working, cx).into_any_element(),
-        Tone::Quiet => status_mark(Mark::Idle, cx).into_any_element(),
-        Tone::Problem => status_mark(
-            Mark::Failed {
-                failure: ensemblr_core::timeline::TurnFailure::Other,
-            },
-            cx,
-        )
-        .into_any_element(),
+        Tone::Fine => mark(Shape::Finished, MarkTone::Idle, cx),
+        Tone::Busy => mark(Shape::Working, MarkTone::Ink, cx),
+        Tone::Quiet => mark(Shape::Offline, MarkTone::Idle, cx),
+        Tone::Problem => mark(Shape::Failed, MarkTone::Failed, cx),
     }
 }
 

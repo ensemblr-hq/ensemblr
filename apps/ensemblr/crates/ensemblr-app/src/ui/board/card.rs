@@ -20,8 +20,9 @@ use super::BoardView;
 use super::column::{HEADER, INSET};
 use crate::model::board::{CARD_HEIGHT, PITCH};
 use crate::model::status::{self, Tone, Weight};
+use crate::model::workspace_mark::WorkspaceMark;
 use crate::state::board::DraggedCard;
-use crate::ui::status_mark::{color, status_mark};
+use crate::ui::status_mark::{color, workspace_status_mark};
 
 /// The selected card's inset edge: the ink at this strength.
 const SELECTED_EDGE: f32 = 0.55;
@@ -46,8 +47,9 @@ pub(super) fn selected_edge(cx: &App) -> Vec<BoxShadow> {
 
 /// What a card shows, read from the store.
 struct Face {
+    id: WorkspaceId,
     name: SharedString,
-    mark: Mark,
+    mark: (WorkspaceMark, SharedString),
     unread: bool,
     second: gpui::Div,
     /// The second line is the agent's words, not the branch's name.
@@ -60,8 +62,9 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
     let store = view.app.read(cx).store();
     let summary = store.workspace(id)?;
     Some(Face {
+        id,
         name: summary.name.as_str().to_owned().into(),
-        mark: summary.activity.mark,
+        mark: crate::ui::status_mark::of_workspace(summary),
         unread: summary.activity.unread,
         second: crate::ui::sync::second_line(view.app.read(cx), summary, cx),
         said: summary.activity.last_line.is_some(),
@@ -79,7 +82,7 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
 /// at the same inset on every card and the Project's line sits at the
 /// foot, so names and feet line up across the columns.
 fn surface(face: Face, cx: &App) -> gpui::Div {
-    let needs = matches!(face.mark, Mark::NeedsYou { .. });
+    let needs = matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. }));
     let weight = match status::weight(face.unread) {
         Weight::Read => FontWeight::MEDIUM,
         Weight::Unread => FontWeight::SEMIBOLD,
@@ -113,7 +116,11 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 .items_start()
                 .gap_2()
                 // The mark sits on the first line's centre.
-                .child(div().pt(px(4.)).child(status_mark(face.mark, cx)))
+                .child(div().pt(px(4.)).child(workspace_status_mark(
+                    format!("card-mark-{}", face.id),
+                    face.mark.clone(),
+                    cx,
+                )))
                 .child(
                     div()
                         .flex_1()
@@ -271,7 +278,11 @@ pub(super) fn compact(
                 .when(selected, |row| {
                     row.bg(cx.theme().sidebar_accent).shadow(selected_edge(cx))
                 })
-                .child(status_mark(face.mark, cx))
+                .child(workspace_status_mark(
+                    format!("list-mark-{}", face.id),
+                    face.mark.clone(),
+                    cx,
+                ))
                 .child(
                     div()
                         .flex_1()

@@ -36,7 +36,7 @@ use crate::state::layout::Layout;
 use crate::state::palette::Palette;
 use crate::state::prefs::Prefs;
 use crate::strings::{commands, palette as words};
-use crate::ui::status_mark::status_mark;
+use crate::ui::status_mark::workspace_glyph;
 
 /// Its width, at most this share of the window's.
 const WIDTH: f32 = 640.;
@@ -493,7 +493,7 @@ fn icon(row: &Row, cx: &App) -> AnyElement {
             .into_any_element()
     };
     match (&row.item, &row.mark) {
-        (_, Some(mark)) => status_mark(*mark, cx).into_any_element(),
+        (_, Some(mark)) => workspace_glyph(*mark, cx),
         (Item::Command(_), None) => icon(IconName::ChevronRight),
         (Item::Workspace(_) | Item::Project(_), None) => icon(IconName::Folder),
         (Item::Chat { .. }, None) => icon(IconName::Bot),

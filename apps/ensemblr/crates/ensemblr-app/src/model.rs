@@ -34,6 +34,7 @@ pub(crate) mod sync;
 pub(crate) mod terminal;
 pub(crate) mod trackers;
 pub(crate) mod tray;
+pub(crate) mod workspace_mark;
 pub(crate) mod workspaces;
 
 /// The item one place from `from` in `order`, forward or back, wrapping

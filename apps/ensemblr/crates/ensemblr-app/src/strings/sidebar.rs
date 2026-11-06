@@ -5,7 +5,8 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::timeline::TurnFailure;
 
 use crate::model::health::{Line, Phrase, Problem};
-use crate::model::status::MarkName;
+use crate::model::status::{self, MarkName};
+use crate::model::workspace_mark::{Git, WorkspaceMark};
 
 /// The raised button at the top, and its menu's other two ways to add a
 /// Project (Open project… is [`OPEN_PROJECT`]).
@@ -107,13 +108,31 @@ const fn failed(failure: TurnFailure) -> &'static str {
     }
 }
 
-/// A row's accessible name, unread said aloud.
-pub(crate) fn row_name(name: &str, mark: MarkName, unread: bool) -> String {
-    let mark = mark_name(mark);
-    if unread {
-        format!("{name}, {mark}, unread")
-    } else {
-        format!("{name}, {mark}")
+/// What a Workspace's mark says in its tooltip and to a screen reader:
+/// its agents' state, or where its pull request stands.
+pub(crate) fn workspace_mark_name(mark: WorkspaceMark, number: Option<u64>) -> String {
+    match mark {
+        WorkspaceMark::Agent(mark) => mark_name(status::name(&mark)).to_owned(),
+        WorkspaceMark::Git(git) => git_name(git, number),
+    }
+}
+
+/// Where a Workspace's branch and pull request stand, in words.
+fn git_name(git: Git, number: Option<u64>) -> String {
+    let pr = number.map_or_else(
+        || "Pull request".to_owned(),
+        |number| format!("Pull request #{number}"),
+    );
+    match git {
+        Git::Branch => "No pull request yet".to_owned(),
+        Git::Draft => format!("{pr} · draft"),
+        Git::Open => format!("{pr} open"),
+        Git::Checking => format!("{pr} open · checks running"),
+        Git::Failing => format!("{pr} open · checks failing"),
+        Git::Ready => format!("{pr} open · ready to merge"),
+        Git::Merged => format!("{pr} merged"),
+        Git::Closed => format!("{pr} closed"),
+        Git::Done => "Archived".to_owned(),
     }
 }
 

@@ -255,6 +255,7 @@ mod tests {
             permission_mode: PermissionMode::WorkspaceTrusted,
             activity,
             pr: None,
+            pr_number: None,
         }
     }
 
