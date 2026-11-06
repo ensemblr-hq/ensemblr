@@ -11,7 +11,9 @@
 //! here draws nothing.
 
 mod close;
-pub(crate) use close::{close_front, question as close_question};
+pub(crate) use close::close_front;
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) use close::question as close_question;
 mod tab;
 
 use ensemblr_core::SessionId;

@@ -104,21 +104,6 @@ impl SecretsPane {
         })
     }
 
-    /// Whether Save link has a project, an environment and its account to
-    /// save.
-    fn can_save(&self, cx: &App) -> bool {
-        let state = self.state.read(cx);
-        self.project_index(state).is_some_and(|project| {
-            self.environment_index(state, project).is_some()
-                && state.projects.get(project).is_some_and(|chosen| {
-                    state
-                        .accounts
-                        .iter()
-                        .any(|account| account.id == chosen.account)
-                })
-        })
-    }
-
     fn save(&mut self, cx: &mut Context<'_, Self>) {
         let state = self.state.read(cx);
         let Some(project_index) = self.project_index(state) else {
@@ -615,5 +600,22 @@ const fn scope_line(scope: RowScope) -> &'static str {
         RowScope::App => "Every Project and Workspace on this computer.",
         RowScope::Repository => "Every Workspace in this Project.",
         RowScope::Workspace => "Only the selected Workspace.",
+    }
+}
+
+impl SecretsPane {
+    /// Whether Save link has a project, an environment and its account to
+    /// save.
+    fn can_save(&self, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        self.project_index(state).is_some_and(|project| {
+            self.environment_index(state, project).is_some()
+                && state.projects.get(project).is_some_and(|chosen| {
+                    state
+                        .accounts
+                        .iter()
+                        .any(|account| account.id == chosen.account)
+                })
+        })
     }
 }
