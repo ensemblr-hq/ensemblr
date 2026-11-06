@@ -578,6 +578,7 @@ impl Render for ComposerView {
                     .capture_action(cx.listener(Self::on_down))
                     .capture_action(cx.listener(Self::on_enter))
                     .capture_action(cx.listener(Self::on_tab))
+                    .capture_action(cx.listener(Self::on_shift_tab))
                     .capture_action(cx.listener(Self::on_escape))
                     .children(popup)
                     .child(stack),

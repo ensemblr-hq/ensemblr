@@ -1,5 +1,6 @@
 //! The keys the composer takes before its field does (`docs/gpui.md` §Text
-//! fields): ↑ ↓ ↵ ⇥ ⎋ while a popup is open, ↵ or ⌘↵ as config.json's
+//! fields): ↑ ↓ ↵ ⇥ ⎋ while a popup is open, ⇥ and ⇧⇥ to move the
+//! keyboard on to the toolbar and back otherwise, ↵ or ⌘↵ as config.json's
 //! send key says (the other Enter, and ⇧↵ always, break the line), ⎋ for
 //! the model picker, and a paste: files and a picture become attachments,
 //! text longer than [`ensemblr_core::attachment::AUTO_CONVERT_CHARS`] goes
@@ -10,7 +11,7 @@ use std::path::PathBuf;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::followup::SendHow;
 use gpui::{ClipboardEntry, Context, Focusable as _, Window};
-use gpui_component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, Paste};
+use gpui_component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, OutdentInline, Paste};
 
 use super::ComposerView;
 use crate::model::chat::SendKey;
@@ -70,11 +71,30 @@ impl ComposerView {
         }
     }
 
-    pub(super) fn on_tab(&mut self, _: &IndentInline, _: &mut Window, cx: &mut Context<'_, Self>) {
-        if !self.popup_open(cx) {
-            return;
+    /// Tab picks from an open popup; otherwise it moves the keyboard on to
+    /// the toolbar, as Tab does everywhere else, rather than indenting.
+    pub(super) fn on_tab(
+        &mut self,
+        _: &IndentInline,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.popup_open(cx) {
+            self.state.update(cx, ComposerState::pick_selected);
+        } else {
+            window.focus_next(cx);
         }
-        self.state.update(cx, ComposerState::pick_selected);
+        cx.stop_propagation();
+    }
+
+    /// Shift+Tab moves the keyboard back, as Tab moves it on.
+    pub(super) fn on_shift_tab(
+        &mut self,
+        _: &OutdentInline,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        window.focus_prev(cx);
         cx.stop_propagation();
     }
 
