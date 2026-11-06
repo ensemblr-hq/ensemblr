@@ -144,50 +144,56 @@ pub(crate) fn run() {
     let only = std::env::var("ENSEMBLR_SCENES").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|p| name.starts_with(p));
     let pack = std::env::var("ENSEMBLR_PACK").unwrap_or_default();
-    let (mut taken, mut changed) = (0_usize, 0_usize);
-    for scene in scenes().into_iter().filter(|scene| wanted(scene.name)) {
-        for &(size_name, width, height) in scene.sizes {
-            for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
-                for (chrome_name, chrome) in scene.chromes.each() {
-                    if !in_pack(&pack, size_name, mode_name, chrome_name) {
-                        continue;
-                    }
-                    let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
-                    let shot = Shot {
-                        name: &name,
-                        size: size(px(width), px(height)),
-                        mode,
-                        chrome,
-                    };
-                    let hash = shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
-                        // Keycaps follow the chrome, as they follow the
-                        // platform in a real window.
-                        let mac = matches!(chrome, Chrome::Mac { .. });
-                        cx.set_global(crate::ui::shortcuts::KeyStyle { mac });
-                        crate::strings::commands::name_keys_for_mac(mac);
-                        let view = (scene.build)(chrome, window, cx);
-                        cx.new(|_| Shown(view))
-                    });
-                    taken += 1;
-                    if before.get(&format!("{name}.png")) != Some(&hash) {
-                        changed += 1;
-                    }
-                }
-            }
-        }
-    }
+    let mut files: Vec<(String, String)> = scenes()
+        .into_iter()
+        .filter(|scene| wanted(scene.name))
+        .flat_map(|scene| render_scene(&dir, &scene, &pack))
+        .collect();
     if wanted(chat::code::NAME) {
-        for (file, hash) in chat::code::render(&dir) {
-            taken += 1;
-            if before.get(&file) != Some(&hash) {
-                changed += 1;
-            }
-        }
+        files.extend(chat::code::render(&dir));
     }
+    let changed = files
+        .iter()
+        .filter(|(file, hash)| before.get(file) != Some(hash))
+        .count();
     println!(
-        "{taken} snapshots in {}; {changed} changed since the last run",
+        "{} snapshots in {}; {changed} changed since the last run",
+        files.len(),
         dir.display()
     );
+}
+
+/// `scene`'s shots in `pack`, into `dir`: each file's name and hash.
+fn render_scene(dir: &Path, scene: &Scene, pack: &str) -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    for &(size_name, width, height) in scene.sizes {
+        for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
+            for (chrome_name, chrome) in scene.chromes.each() {
+                if !in_pack(pack, size_name, mode_name, chrome_name) {
+                    continue;
+                }
+                let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
+                let shot = Shot {
+                    name: &name,
+                    size: size(px(width), px(height)),
+                    mode,
+                    chrome,
+                };
+                let build = scene.build;
+                let hash = shoot(dir, &shot, Look::Ensemblr, |window, cx| {
+                    // Keycaps follow the chrome, as they follow the
+                    // platform in a real window.
+                    let mac = matches!(chrome, Chrome::Mac { .. });
+                    cx.set_global(crate::ui::shortcuts::KeyStyle { mac });
+                    crate::strings::commands::name_keys_for_mac(mac);
+                    let view = build(chrome, window, cx);
+                    cx.new(|_| Shown(view))
+                });
+                files.push((format!("{name}.png"), hash));
+            }
+        }
+    }
+    files
 }
 
 /// Whether a shot belongs to `pack`: everything when it is empty, else the

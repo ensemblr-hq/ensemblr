@@ -1,0 +1,212 @@
+//! A call's words, whichever Harness made it.
+
+use std::path::Path;
+
+use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
+use ensemblr_ui::timeline::{CallState, RichResult, ToolKind};
+use serde_json::json;
+
+use super::{Output, Status, call, cut, input_text, partial_input, said};
+
+fn says(tool: &str, input: &serde_json::Value) -> (ToolKind, String, Option<String>) {
+    let said = said(tool, input, Some(Path::new("/work/tree")));
+    (
+        said.call.kind,
+        said.call.verb.to_string(),
+        said.call.target.map(|target| target.to_string()),
+    )
+}
+
+#[test]
+fn a_call_reads_as_its_verb_and_its_target_under_the_worktree() {
+    assert_eq!(
+        says(
+            "Read",
+            &json!({"file_path": "/work/tree/src/lib.rs", "offset": 10, "limit": 31})
+        ),
+        (
+            ToolKind::Read,
+            "Read".to_owned(),
+            Some("src/lib.rs:10–40".to_owned())
+        )
+    );
+    assert_eq!(
+        says("Bash", &json!({"command": "cargo test\necho done"})),
+        (
+            ToolKind::Shell,
+            "Bash".to_owned(),
+            Some("cargo test".to_owned())
+        )
+    );
+    assert_eq!(
+        says("Grep", &json!({"pattern": "TRAFFIC", "path": "crates/"})),
+        (
+            ToolKind::Search,
+            "Grep".to_owned(),
+            Some("TRAFFIC in crates/".to_owned())
+        )
+    );
+    assert_eq!(
+        says("mcp__linear__create_issue", &json!({"title": "x"})),
+        (
+            ToolKind::Mcp {
+                server: "linear".into()
+            },
+            "create_issue".to_owned(),
+            Some("linear".to_owned())
+        )
+    );
+    assert_eq!(
+        says("Frobnicate", &json!({"level": 3, "what": "the thing"})),
+        (
+            ToolKind::Other,
+            "Frobnicate".to_owned(),
+            Some("the thing".to_owned())
+        )
+    );
+}
+
+#[test]
+fn every_harness_shell_reads_as_the_same_line() {
+    let lines: Vec<_> = [
+        ("Bash", json!({"command": "git status"})),
+        ("shell", json!({"command": ["git", "status"]})),
+        ("exec_command", json!({"cmd": "git status"})),
+    ]
+    .iter()
+    .map(|(tool, input)| says(tool, input))
+    .collect();
+    assert!(lines.windows(2).all(|pair| pair[0] == pair[1]), "{lines:?}");
+}
+
+#[test]
+fn an_edit_ends_in_its_counts_and_opens_to_its_diff() {
+    let edit = call(
+        (
+            "Edit",
+            &json!({"file_path": "a.rs", "old_string": "a", "new_string": "b\nc"}),
+        ),
+        Status::Done(400),
+        None,
+        false,
+        None,
+    );
+    assert_eq!(edit.counts, Some((2, 1)));
+    assert!(matches!(edit.rich, Some(RichResult::Diff(_))));
+    assert_eq!(edit.file.as_deref(), Some(Path::new("a.rs")));
+}
+
+#[test]
+fn a_test_run_reads_its_counts_and_a_failure_says_why() {
+    let output = Output {
+        text: "test a ... FAILED\ntest result: FAILED. 4 passed; 1 failed;",
+        is_error: true,
+        truncated: false,
+    };
+    let run = call(
+        ("Bash", &json!({"command": "cargo test"})),
+        Status::Failed(1_200),
+        Some(output),
+        true,
+        None,
+    );
+    let Some(RichResult::Tests(tests)) = &run.rich else {
+        panic!("no test run: {:?}", run.rich);
+    };
+    assert_eq!((tests.passed, tests.failed), (4, 1));
+    assert_eq!(
+        run.state,
+        CallState::Failed {
+            reason: Some("1 test failed".into())
+        }
+    );
+    assert!(run.output_head.is_some(), "an opened call shows its output");
+}
+
+#[test]
+fn a_call_is_done_failed_running_or_stopped_by_its_result_and_turn() {
+    let entry = |seq, at, kind| TimelineEntry {
+        seq: TimelineSeq(seq),
+        turn: 2,
+        at,
+        parent_call: None,
+        kind,
+    };
+    let call = entry(
+        5,
+        1_000,
+        EntryKind::ToolCall {
+            call: "c".to_owned(),
+            tool: "Bash".to_owned(),
+            input: json!({}),
+        },
+    );
+    let result = |is_error| {
+        entry(
+            6,
+            15_200,
+            EntryKind::ToolResult {
+                call: "c".to_owned(),
+                output: String::new(),
+                is_error,
+                truncated: false,
+            },
+        )
+    };
+    assert_eq!(
+        Status::of(&call, &[result(false)], None),
+        Status::Done(14_200)
+    );
+    assert_eq!(
+        Status::of(&call, &[result(true)], Some(2)),
+        Status::Failed(14_200)
+    );
+    assert_eq!(Status::of(&call, &[], Some(2)), Status::Running);
+    assert_eq!(Status::of(&call, &[], Some(3)), Status::Stopped);
+}
+
+#[test]
+fn a_streaming_input_shows_its_fields_as_far_as_they_got() {
+    assert_eq!(
+        partial_input(r#"{"command": "cargo nextest run -p ensemblr-app"#),
+        json!({"command": "cargo nextest run -p ensemblr-app"})
+    );
+    assert_eq!(
+        partial_input(r#"{"file_path": "src/a \"b\".rs", "old_"#),
+        json!({"file_path": "src/a \"b\".rs"})
+    );
+    assert_eq!(partial_input("{"), json!({}));
+}
+
+#[test]
+fn a_long_input_says_how_much_more_and_output_cuts_on_a_boundary() {
+    let long = (1..=15)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(input_text("Bash", &json!({"command": long})).ends_with("… 3 more lines"));
+    assert_eq!(cut("abc", 8), ("abc", false));
+    assert_eq!(cut("aé", 2), ("a", true));
+}
+
+#[test]
+fn a_failed_call_says_the_line_that_names_its_error() {
+    let output = Output {
+        text: "   Compiling app\nerror[E0425]: cannot find value `x`\n  --> src/a.rs:3",
+        is_error: true,
+        truncated: false,
+    };
+    let built = call(
+        ("Bash", &json!({"command": "cargo build"})),
+        Status::Failed(900),
+        Some(output),
+        false,
+        None,
+    );
+    assert_eq!(
+        built.state,
+        CallState::Failed {
+            reason: Some("error[E0425]: cannot find value `x`".into())
+        }
+    );
+}

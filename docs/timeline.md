@@ -161,6 +161,30 @@ Drawing Concierge's history through it settled these points:
   Subagent card's steps go, and each turn's Outputs at its end. The rule's
   tests are in `ensemblr-ui`, and Concierge's tests still pin its rows.
 
+### Ensemblr on the timeline
+
+Ensemblr's list keeps one row per entry, so it still splices only what
+changed. `model::chat::timeline::lines` gives each row the lines it draws,
+and a row a settled turn folded draws none. The lines are laid out again
+only when the rows, a toggle or the Session's detail change; streamed text
+changes only the live row. A turn folds by `Part::of` and `fold`, the same
+rule as Concierge's. A line that has to move to keep the fold's order goes
+down to a later row, never up.
+
+- A call waiting for approval carries the diamond on its own line, and its
+  request draws nothing. A denied call is `Refused`.
+- A settled turn that edited files ends with its diff summary, then its
+  Checkpoint with Restore, after the answer.
+- A test run's line reads its counts from what cargo, nextest, pytest, jest
+  or vitest printed. When it failed, the work line says how many tests did.
+- Codex and Pi name their tools as Claude Code does. An edit's diff comes
+  from Claude's `old_string` and `new_string`, from Pi's `MultiEdit`
+  `edits`, or from Codex's unified `diff`, so all three read the same.
+- Two fields joined the shared model: `Prompt::note`, the small line under
+  a Steer ("Sent while the agent worked"), and `Recovery::menu`, the choices
+  a recovery opens, such as the Permission mode menu of a tool refused in
+  Read only.
+
 Words that differ per Harness come from the app ("Claude", "Codex", "Pi"), and
 the components take them as text. The Markdown plugin is renamed from
 `markdown::Claude` to `markdown::Answer`.

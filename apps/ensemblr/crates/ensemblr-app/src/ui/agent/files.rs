@@ -50,7 +50,7 @@ pub(crate) fn restore_item(menu: PopupMenu, point: RestorePoint) -> PopupMenu {
     menu.separator().item(
         PopupMenuItem::element(move |window, cx| item(point, window, cx))
             .icon(Icon::new(IconName::Undo2))
-            .on_click(move |_, window, cx| pick(point, window, cx)),
+            .on_click(move |_, window, cx| restore_to(point, window, cx)),
     )
 }
 
@@ -85,8 +85,9 @@ fn item(point: RestorePoint, window: &Window, cx: &App) -> impl IntoElement + us
         })
 }
 
-/// The Restore item was picked: Restore Checkpoint… runs with `point`.
-fn pick(point: RestorePoint, window: &mut Window, cx: &mut App) {
+/// Restore files to before `point`'s turn was picked: Restore
+/// Checkpoint… runs with it, unless it can't be restored now.
+pub(crate) fn restore_to(point: RestorePoint, window: &mut Window, cx: &mut App) {
     if why_not(point, window, cx).is_some() {
         return;
     }

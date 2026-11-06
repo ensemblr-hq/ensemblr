@@ -1,114 +1,295 @@
-//! Every timeline row's look (phase 8, Builder B; the plan's §1.1 and
-//! §1.4, `docs/plan/ensemblr/design/timeline.md`): one exhaustive match on
-//! [`Row`] and the entry's kind, so a new kind doesn't compile until it has
-//! a look; phase 11's plan submission adds one arm. A user prompt is shown
-//! verbatim, clamped with Show more; assistant text is Markdown; thinking,
-//! tool calls, task lists of finished turns and Subagent cards collapse;
-//! resolved approvals and answered Questions are one line; a failure says
-//! what happened in the app's words, with only the recoveries it earns
-//! (`model::chat::failure`). Builder B's private views go in `row/`.
+//! One row of the list, drawn as its lines of the shared timeline (ADR
+//! 0131): `ensemblr_ui::timeline::Column` with `Preset::ensemblr()` draws
+//! each, from `model::chat::timeline::lines`. A row a settled turn folded
+//! away draws nothing; the live row draws what the Harness is still
+//! writing and the working row. Also what the rows read off their
+//! timeline and the app: the turn that runs, the Harness, the worktree.
 
-mod failure;
-mod frame;
-mod live;
-mod menu;
-mod prompt;
-mod resolved;
-mod subagent;
-mod tasks;
-mod text;
-mod tool;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
-use gpui::{AnyElement, App, Entity, IntoElement as _, Window};
-
-use ensemblr_core::timeline::EntryKind;
+use ensemblr_client::SessionState;
+use ensemblr_core::HarnessId;
+use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_ui::timeline::{Column, Entry, Line, ToolKind};
+use gpui::{
+    AnyElement, App, Div, Entity, Global, IntoElement as _, ParentElement as _, Styled as _,
+    WeakEntity, px,
+};
+use gpui_component::v_flex;
 
 use crate::model::chat::timeline::Row;
+use crate::model::chat::timeline::lines::{Built, LiveBlock, Source, UnderWay, live_lines};
 use crate::model::chat::timeline::rows::EntryRow;
+use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 
-pub(crate) use frame::{reach, tabular};
-pub(crate) use tool::input_text;
+pub(crate) use crate::model::chat::timeline::lines::input_text;
 
-/// The row `row` of `timeline`, as the list draws it.
-pub(crate) fn row(
-    row: &Row,
+/// Under the last row.
+const END: f32 = ensemblr_ui::space::PAGE;
+
+/// The row at `index` of `timeline`, `copied` the answer copied a moment
+/// ago.
+pub(crate) fn draw(
+    column: &Column,
+    built: &Built,
+    index: usize,
     timeline: &Entity<SessionTimeline>,
-    window: &mut Window,
+    copied: Option<TimelineSeq>,
     cx: &mut App,
 ) -> AnyElement {
-    let place = frame::Place::of(row, timeline.read(cx));
+    let (row, last) = {
+        let read = timeline.read(cx);
+        (
+            read.rows().get(index).cloned(),
+            index + 1 == read.rows().len(),
+        )
+    };
     let body = match row {
-        Row::LoadingOlder => Some(live::loading_older(cx)),
-        Row::Entry(entry) => entry_row(entry, timeline, window, cx),
-        Row::Pending { id, message } => Some(prompt::pending(*id, message, timeline, cx)),
-        Row::Live => live::live(timeline, cx),
+        Some(Row::Live) => {
+            let lines: Vec<Line> = built
+                .before(index)
+                .cloned()
+                .into_iter()
+                .chain(live(built, timeline, cx))
+                .collect();
+            let skip = usize::from(built.before(index).is_some());
+            stack(column, &lines, skip..lines.len(), cx)
+        }
+        Some(_) => {
+            let range = built.of_row(index);
+            match copied.filter(|seq| shows(built, &range, *seq)) {
+                Some(seq) => {
+                    let lines = with_copied(built, seq);
+                    stack(column, &lines, range, cx)
+                }
+                None => stack(column, &built.lines, range, cx),
+            }
+        }
+        None => None,
     };
     match body {
-        Some(body) => place.wrap(body),
+        Some(body) if last => body.pb(px(END)).into_any_element(),
+        Some(body) => body.into_any_element(),
         None => gpui::Empty.into_any_element(),
     }
 }
 
-/// The row of one top-level entry; `None` for an entry that only
-/// completes another, whose start the window doesn't hold.
-fn entry_row(
-    entry: &EntryRow,
-    timeline: &Entity<SessionTimeline>,
-    window: &mut Window,
+/// `lines[range]`, each with the room above it the column gives; `None`
+/// when there are none.
+fn stack(
+    column: &Column,
+    lines: &[Line],
+    range: std::ops::Range<usize>,
     cx: &mut App,
-) -> Option<AnyElement> {
-    match &entry.entry.kind {
-        EntryKind::UserPrompt { .. } => prompt::prompt(entry, timeline, cx),
-        EntryKind::Text { text, incomplete } => Some(text::answer(
-            entry.entry.seq,
-            text,
-            *incomplete,
-            timeline,
-            cx,
-        )),
-        EntryKind::Thinking { text, .. } => Some(text::thinking(entry, text, timeline, cx)),
-        EntryKind::ToolCall { tool, .. } if tool::is_shown_elsewhere(tool) => None,
-        EntryKind::ToolCall { tool, input, .. } => {
-            Some(tool::call(entry, (tool, input), timeline, cx))
-        }
-        EntryKind::SubagentStarted { call, description } => {
-            Some(subagent::card(entry, call, description, timeline, cx))
-        }
-        EntryKind::TaskList { items } => Some(tasks::list(entry, items, timeline, cx)),
-        EntryKind::ApprovalRequested {
-            request,
-            tool,
-            input,
-            ..
-        } => Some(resolved::approval(
-            entry,
-            (request, tool, input),
-            timeline,
-            cx,
-        )),
-        EntryKind::ToolRefused { tool, .. } => Some(failure::refused(entry, tool, timeline, cx)),
-        EntryKind::QuestionAsked { request, questions } => Some(resolved::questions(
-            entry,
-            (request, questions),
-            timeline,
-            cx,
-        )),
-        EntryKind::Notice { notice } => Some(resolved::notice(*notice, cx)),
-        // Phase 11's, Builder A's.
-        EntryKind::Plan { .. } => crate::ui::agent::modes::plan_card(entry, timeline, cx),
-        EntryKind::PlanDecided { decision } => crate::ui::agent::modes::plan_decided(*decision, cx),
-        EntryKind::Failure { failure } => {
-            Some(failure::failure(entry, *failure, timeline, window, cx))
-        }
-        // These complete another entry's row (`model::chat::timeline::rows`);
-        // alone, their start is outside the window.
-        EntryKind::ToolResult { .. }
-        | EntryKind::SubagentEnded { .. }
-        | EntryKind::ApprovalWithdrawn { .. }
-        | EntryKind::ApprovalAnswered { .. }
-        | EntryKind::QuestionAnswered { .. } => None,
+) -> Option<Div> {
+    if range.is_empty() {
+        return None;
     }
+    Some(
+        v_flex()
+            .w_full()
+            .children(range.map(|at| column.row(lines, at, cx))),
+    )
+}
+
+/// Whether the answer of `seq` is among the lines in `range`.
+fn shows(built: &Built, range: &std::ops::Range<usize>, seq: TimelineSeq) -> bool {
+    built.lines.get(range.clone()).is_some_and(|lines| {
+        lines.iter().any(|line| {
+            matches!(line.entry, Entry::Answer(_))
+                && Source::of(&line.id) == Some(Source::Entry(seq))
+        })
+    })
+}
+
+/// The lines with the answer of `seq` marked copied.
+fn with_copied(built: &Built, seq: TimelineSeq) -> Vec<Line> {
+    built
+        .lines
+        .iter()
+        .cloned()
+        .map(|mut line| {
+            if let (Entry::Answer(answer), Some(Source::Entry(of))) =
+                (&mut line.entry, Source::of(&line.id))
+                && of == seq
+            {
+                answer.copied = true;
+            }
+            line
+        })
+        .collect()
+}
+
+/// The live row's lines: the blocks still being written, then the working
+/// row while the turn runs.
+fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) -> Vec<Line> {
+    let read = timeline.read(cx);
+    let blocks: Vec<LiveBlock<'_>> = read
+        .live()
+        .iter()
+        .map(|block| LiveBlock {
+            kind: &block.kind,
+            tail: &block.text,
+        })
+        .collect();
+    let state = state(read, cx);
+    let under_way = state.filter(|state| at_work(*state)).map(|state| UnderWay {
+        state,
+        call: running_call(built),
+        elapsed: started(read).map(|at| {
+            let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+            Duration::from_millis(u64::try_from(now - at).unwrap_or(0))
+        }),
+    });
+    let root = root(read, cx);
+    live_lines(&blocks, under_way, root.as_deref())
+}
+
+/// The kind of the call that runs, the newest one.
+fn running_call(built: &Built) -> Option<&ToolKind> {
+    built.lines.iter().rev().find_map(|line| match &line.entry {
+        Entry::Tool(call) if call.state == ensemblr_ui::timeline::CallState::Running => {
+            Some(&call.kind)
+        }
+        _ => None,
+    })
+}
+
+/// When the turn that runs started: its prompt's time.
+fn started(timeline: &SessionTimeline) -> Option<i64> {
+    let turn = running_turn(timeline, Some(SessionState::Running))?;
+    timeline.rows().iter().find_map(|row| match row {
+        Row::Entry(entry) if entry.entry.turn == turn => Some(entry.entry.at),
+        _ => None,
+    })
+}
+
+/// Whether a Session in `state` works or waits for the user.
+pub(super) const fn at_work(state: SessionState) -> bool {
+    matches!(
+        state,
+        SessionState::Starting
+            | SessionState::Running
+            | SessionState::AwaitingApproval
+            | SessionState::AwaitingAnswer
+    )
+}
+
+/// Where `timeline`'s Session is: from its summary, or the summaries the
+/// app keeps.
+pub(super) fn state(timeline: &SessionTimeline, cx: &App) -> Option<SessionState> {
+    timeline
+        .summary()
+        .map(|summary| summary.state)
+        .or_else(|| summary_of(timeline, cx, |summary| summary.state))
+}
+
+/// The Harness of `timeline`'s Session.
+pub(super) fn agent(timeline: &SessionTimeline, cx: &App) -> Option<HarnessId> {
+    timeline
+        .summary()
+        .map(|summary| summary.harness)
+        .or_else(|| summary_of(timeline, cx, |summary| summary.harness))
+}
+
+/// The Workspace of `timeline`'s Session.
+pub(super) fn workspace(
+    timeline: &SessionTimeline,
+    cx: &App,
+) -> Option<ensemblr_core::WorkspaceId> {
+    timeline
+        .summary()
+        .map(|summary| summary.workspace)
+        .or_else(|| summary_of(timeline, cx, |summary| summary.workspace))
+}
+
+/// The worktree of `timeline`'s Workspace, once its detail came.
+pub(super) fn root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
+    let workspace = workspace(timeline, cx)?;
+    let app = app(cx)?;
+    let model = app.read(cx).model(workspace)?.clone();
+    model.read(cx).detail().map(|detail| detail.path.clone())
+}
+
+fn summary_of<T>(
+    timeline: &SessionTimeline,
+    cx: &App,
+    read: impl FnOnce(&ensemblr_client::SessionSummary) -> T,
+) -> Option<T> {
+    app(cx).and_then(|app| {
+        app.read(cx)
+            .store()
+            .sessions
+            .get(&timeline.session())
+            .map(read)
+    })
+}
+
+/// The turn that runs now, if one does: the last one, while the Session
+/// in `state` works or waits for the user.
+pub(super) fn running_turn(timeline: &SessionTimeline, state: Option<SessionState>) -> Option<u32> {
+    let running = state.map_or_else(|| !timeline.live().is_empty(), at_work);
+    running
+        .then(|| {
+            timeline.rows().iter().rev().find_map(|row| match row {
+                Row::Entry(entry) => Some(entry.entry.turn),
+                _ => None,
+            })
+        })
+        .flatten()
+}
+
+/// The row of the entry `seq`, if the window holds it.
+pub(super) fn entry_of(timeline: &SessionTimeline, seq: TimelineSeq) -> Option<Arc<EntryRow>> {
+    let rows = timeline.rows();
+    let key = |row: &Row| match row {
+        Row::LoadingOlder => 0,
+        Row::Entry(entry) => entry.entry.seq.0,
+        Row::Pending { .. } | Row::Live => u64::MAX,
+    };
+    let at = rows.partition_point(|row| key(row) < seq.0);
+    match rows.get(at) {
+        Some(Row::Entry(entry)) if entry.entry.seq == seq => Some(entry.clone()),
+        _ => None,
+    }
+}
+
+/// The prompt that started `turn`, if the window holds it.
+pub(super) fn prompt_of(timeline: &SessionTimeline, turn: u32) -> Option<Arc<EntryRow>> {
+    timeline.rows().iter().find_map(|row| match row {
+        Row::Entry(entry)
+            if entry.entry.turn == turn
+                && matches!(entry.entry.kind, EntryKind::UserPrompt { .. }) =>
+        {
+            Some(entry.clone())
+        }
+        _ => None,
+    })
+}
+
+/// `div` set in tabular figures.
+pub(crate) fn tabular(div: Div) -> Div {
+    div.font_features(gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+}
+
+/// Where the rows reach the app's state from: a Branch from here and the
+/// Permission mode menu act through `AppState`, which a row isn't handed.
+struct Reach(WeakEntity<AppState>);
+
+impl Global for Reach {}
+
+/// Lets the rows act through `app`: the attention card and the chat tabs'
+/// view call it when they are made.
+pub(crate) fn reach(app: &Entity<AppState>, cx: &mut App) {
+    cx.set_global(Reach(app.downgrade()));
+}
+
+/// The app's state, once something let the rows reach it.
+pub(super) fn app(cx: &App) -> Option<Entity<AppState>> {
+    cx.try_global::<Reach>().and_then(|reach| reach.0.upgrade())
 }
 
 #[cfg(test)]

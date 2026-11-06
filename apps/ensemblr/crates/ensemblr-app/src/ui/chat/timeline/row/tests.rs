@@ -1,38 +1,21 @@
-//! The rows drawn in a window: a long prompt is cut with Show more and a
-//! short one isn't; every kind draws.
+//! The rows drawn through the shared timeline in a window: every kind
+//! draws, a settled turn's work line opens its ledger on a click, and a
+//! long prompt is cut with Show more.
 
 use std::fmt::Write as _;
 
-use ensemblr_ui::markdown::verbatim;
-use gpui::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    TestAppContext, Window, px,
-};
-use gpui_component::v_flex;
+use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_ui::timeline::{Entry, PROMPT_LINES};
+use gpui::base::Root;
+use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 
-use super::prompt::CLAMP_LINES;
-use super::row;
+use super::super::TimelineView;
+use crate::model::chat::timeline::Row;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::ui::snapshots::chat::fixtures;
 
-/// Every row of a timeline, stacked in the column's width.
-struct Rows(Entity<SessionTimeline>);
-
-impl Render for Rows {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let rows = self.0.read(cx).rows().to_vec();
-        let timeline = self.0.clone();
-        v_flex()
-            .w(px(700.))
-            .children(rows.iter().map(|shown| row(shown, &timeline, window, cx)))
-    }
-}
-
-/// `rows` drawn in a window, settled; their timeline.
-fn drawn(
-    rows: Vec<crate::model::chat::timeline::Row>,
-    cx: &mut TestAppContext,
-) -> Entity<SessionTimeline> {
+/// `rows` in a window, drawn; the view and the window.
+fn shown(rows: Vec<Row>, cx: &mut TestAppContext) -> (Entity<TimelineView>, VisualTestContext) {
     cx.update(gpui_component::init);
     let timeline = cx.new(|_| {
         SessionTimeline::with_rows(
@@ -42,45 +25,43 @@ fn drawn(
             Some(fixtures::idle_detail()),
         )
     });
-    let shown = timeline.clone();
-    let (_, window) = cx.add_window_view(|_, _| Rows(shown));
-    // The clamp is known once a frame painted; the view draws again then.
-    for _ in 0..3 {
-        window.run_until_parked();
-        window.update(|window, cx| {
+    let mut made = None;
+    let window = cx.add_window(|window, cx| {
+        let view = cx.new(|cx| TimelineView::new(timeline, cx));
+        made = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.simulate_resize(size(px(1200.), px(4000.)));
+    draw(&mut cx);
+    let view = made.unwrap_or_else(|| panic!("the window made no view"));
+    (view, cx)
+}
+
+fn draw(cx: &mut VisualTestContext) {
+    for _ in 0..2 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
             let _drawn = window.draw(cx);
         });
     }
-    timeline
 }
 
-#[gpui::test]
-fn a_long_prompt_is_clamped_and_a_short_one_isnt(cx: &mut TestAppContext) {
-    let long = (1..=40).fold(String::new(), |mut log, n| {
-        let _ = writeln!(log, "line {n} of the log");
-        log
-    });
-    let short = "Run the Mac check again.";
-    let timeline = drawn(
-        vec![fixtures::prompt(1, 1, &long), fixtures::prompt(2, 2, short)],
-        cx,
-    );
-    let clamped = |seq: u64, text: &str, cx: &mut TestAppContext| {
-        cx.update(|cx| {
-            let state = timeline.update(cx, |timeline, cx| {
-                timeline.text(
-                    ensemblr_core::timeline::TimelineSeq(seq),
-                    0,
-                    &verbatim(text),
-                    cx,
-                )
-            });
-            state.read(cx).is_clamped()
-        })
-    };
-    assert!(long.lines().count() > CLAMP_LINES);
-    assert!(clamped(1, &long, cx), "the long prompt isn't cut");
-    assert!(!clamped(2, short, cx), "the short prompt is cut");
+/// The entries the view laid out, in a word each.
+fn entries(view: &Entity<TimelineView>, cx: &VisualTestContext) -> Vec<&'static str> {
+    view.read_with(cx, |view, _| {
+        view.built
+            .lines
+            .iter()
+            .map(|line| match &line.entry {
+                Entry::Prompt(_) => "prompt",
+                Entry::Work(work) if work.open => "work-open",
+                Entry::Work(_) => "work",
+                _ if line.step => "step",
+                _ => "other",
+            })
+            .collect()
+    })
 }
 
 #[gpui::test]
@@ -90,8 +71,57 @@ fn every_kind_of_row_draws(cx: &mut TestAppContext) {
     rows.extend(fixtures::subagents());
     rows.extend(fixtures::clamped());
     let count = rows.len();
-    let timeline = drawn(rows, cx);
-    cx.update(|cx| {
-        assert_eq!(timeline.read(cx).rows().len(), count);
+    let (view, cx) = shown(rows, cx);
+    view.read_with(&cx, |view, _| {
+        assert_eq!(view.built.rows.len(), count, "a range for every row");
+        assert!(view.built.lines.len() > count / 2, "most rows draw a line");
     });
+}
+
+#[gpui::test]
+fn a_click_on_a_settled_turns_work_line_opens_its_ledger(cx: &mut TestAppContext) {
+    let rows = vec![
+        fixtures::prompt(1, 1, "Fix the band"),
+        fixtures::tool_call(
+            2,
+            1,
+            "Read",
+            serde_json::json!({"file_path": "a.rs"}),
+            &[fixtures::result(3, "ok")],
+        ),
+        fixtures::text(4, 1, "Done."),
+    ];
+    let (view, mut cx) = shown(rows, cx);
+    assert_eq!(entries(&view, &cx), ["prompt", "work", "other"]);
+    let line = cx
+        .debug_bounds("work-t1")
+        .unwrap_or_else(|| panic!("no work line on screen"));
+    cx.simulate_click(line.center(), Modifiers::none());
+    draw(&mut cx);
+    assert_eq!(
+        entries(&view, &cx),
+        ["prompt", "work-open", "step", "other"]
+    );
+}
+
+#[gpui::test]
+fn a_long_prompt_is_cut_until_show_more(cx: &mut TestAppContext) {
+    let long = (1..=40).fold(String::new(), |mut log, n| {
+        let _ = writeln!(log, "line {n} of the log");
+        log
+    });
+    let (view, mut cx) = shown(vec![fixtures::prompt(1, 1, &long)], cx);
+    let expanded = |view: &Entity<TimelineView>, cx: &VisualTestContext| {
+        view.read_with(cx, |view, _| match &view.built.lines[0].entry {
+            Entry::Prompt(prompt) => prompt.expanded,
+            other => panic!("not a prompt: {other:?}"),
+        })
+    };
+    assert!(long.lines().count() > PROMPT_LINES);
+    assert!(!expanded(&view, &cx), "the long prompt shows whole");
+    // Show more toggles the prompt, as its button does.
+    let timeline = view.read_with(&cx, |view, _| view.timeline.clone());
+    timeline.update(&mut cx, |timeline, cx| timeline.toggle(TimelineSeq(1), cx));
+    draw(&mut cx);
+    assert!(expanded(&view, &cx), "Show more didn't show the rest");
 }

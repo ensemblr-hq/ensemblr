@@ -229,6 +229,7 @@ fn recovery(id: &str, label: &str, style: ChoiceStyle) -> Recovery {
         tooltip: None,
         style,
         disabled: false,
+        menu: Vec::new(),
     }
 }
 

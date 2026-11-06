@@ -1,51 +1,74 @@
-//! The virtualized timeline (phase 8, Builder A; the plan's §3.3): a GPUI
-//! `list` over [`SessionTimeline`]'s rows, bottom aligned, ≤ 720 wide and
-//! centred (`model::layout::TIMELINE_MAX`), each row drawn by Builder B's
-//! [`row::row`]; scrolling near the top asks for the next older page;
-//! Jump to latest, with the count of new entries, shows while the user is
-//! scrolled up. Keys in the `Timeline` context: `PgUp`, `PgDn`, Home, End. The
-//! list's root is an accessibility `Log`.
+//! The virtualized timeline (phase 8; the plan's §3.3): a GPUI `list`
+//! over [`SessionTimeline`]'s rows, bottom aligned, each row drawn as its
+//! lines of the shared timeline (ADR 0131, `docs/timeline.md`) in the
+//! reading column, ≤ 720 wide and centred; scrolling near the top asks for
+//! the next older page; Jump to latest, with the count of new entries,
+//! shows while the user is scrolled up. Keys in the `Timeline` context:
+//! `PgUp`, `PgDn`, Home, End. The list's root is an accessibility `Log`.
 //!
-//! `row` and `empty` are Builder B's; the rest of this directory is
-//! Builder A's.
+//! The rows' lines are laid out once per change to what they show
+//! (`model::chat::timeline::lines`), never once a frame; streamed text
+//! alone changes only the live row.
 //!
 //! The view takes no keyboard of its own (`docs/gpui.md` §Text selection):
 //! a click into a message gives that message the keyboard, and the keys
 //! here work from there. End is the Jump to latest command's chord; `PgUp`,
 //! `PgDn` and Home scroll, as a text view's keys do, and aren't commands.
 
+mod column;
 pub(crate) mod empty;
+mod menu;
 pub(crate) mod row;
+mod text;
 
+use std::rc::Rc;
+use std::time::Duration;
+
+use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_ui::clock::{self, Clock};
+use ensemblr_ui::timeline::{Column, Entry};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Window, div, list, px,
+    Task, Window, div, list, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName};
 
 use crate::command::chat::{ChatTabCommand, TIMELINE_CONTEXT};
 use crate::command::{self, CommandId};
+#[cfg(test)]
 use crate::model::chat::timeline::Row;
-use crate::model::layout::TIMELINE_MAX;
+use crate::model::chat::timeline::lines::{self, Built, Facts};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings;
-
-/// The timeline column's padding each side (DL §3.1).
-const PADDING: f32 = 24.;
 
 /// How far above the timeline's bottom Jump to latest sits.
 const JUMP_INSET: f32 = 12.;
 
-/// What draws a row: Builder B's [`row::row`], or a test's.
+/// How often what shows the time draws again: a Subagent at work, the
+/// working row, a rate limit's countdown.
+const TICK: Duration = Duration::from_secs(1);
+
+/// What draws a row in a test that needs rows of a known height.
+#[cfg(test)]
 type RowFn = fn(&Row, &Entity<SessionTimeline>, &mut Window, &mut App) -> AnyElement;
 
 /// One on-screen tab's timeline.
 pub(crate) struct TimelineView {
     timeline: Entity<SessionTimeline>,
-    render_row: RowFn,
+    column: Column,
+    /// The rows' lines, and what they were laid out from: the timeline's
+    /// revision, and the second when a line reads the clock.
+    built: Rc<Built>,
+    built_from: Option<(u64, Option<i64>)>,
+    /// The answer copied a moment ago, which shows its check.
+    copied: Option<TimelineSeq>,
+    uncopy: Option<Task<()>>,
+    tick: Option<Task<()>>,
+    #[cfg(test)]
+    render_row: Option<RowFn>,
     _changed: Subscription,
 }
 
@@ -53,9 +76,17 @@ impl TimelineView {
     /// The view of `timeline`.
     pub(crate) fn new(timeline: Entity<SessionTimeline>, cx: &mut Context<'_, Self>) -> Self {
         let changed = cx.observe(&timeline, |_, _, cx| cx.notify());
+        let column = column::column(&timeline.downgrade(), &cx.weak_entity());
         Self {
             timeline,
-            render_row: row::row,
+            column,
+            built: Rc::default(),
+            built_from: None,
+            copied: None,
+            uncopy: None,
+            tick: None,
+            #[cfg(test)]
+            render_row: None,
             _changed: changed,
         }
     }
@@ -64,8 +95,78 @@ impl TimelineView {
     /// need rows of a known height.
     #[cfg(test)]
     pub(crate) fn drawing_rows_with(mut self, render_row: RowFn) -> Self {
-        self.render_row = render_row;
+        self.render_row = Some(render_row);
         self
+    }
+
+    /// The answer `seq` was copied: its Copy shows the check for `shown`.
+    fn copied(&mut self, seq: TimelineSeq, shown: Duration, cx: &mut Context<'_, Self>) {
+        self.copied = Some(seq);
+        self.uncopy = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(shown).await;
+            let _gone = this.update(cx, |this, cx| {
+                this.copied = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Lays the rows' lines out again when what they show changed, and
+    /// measures again each row whose lines changed.
+    fn refresh(&mut self, cx: &mut Context<'_, Self>) {
+        let now = i64::try_from(clock::now_ms(cx)).unwrap_or(i64::MAX);
+        let timeline = self.timeline.read(cx);
+        let from = (timeline.revision(), self.built.timed.then_some(now / 1_000));
+        if self.built_from == Some(from) {
+            return;
+        }
+        let state = row::state(timeline, cx);
+        let root = row::root(timeline, cx);
+        let facts = Facts {
+            running: row::running_turn(timeline, state),
+            detail: timeline.detail(),
+            agent: row::agent(timeline, cx),
+            root: root.as_deref(),
+            now,
+            calls_open: timeline.calls_open(),
+            flipped: timeline.toggled(),
+            turns_flipped: timeline.toggled_turns(),
+        };
+        let built = lines::build(timeline.rows(), &facts);
+        let list = timeline.list().clone();
+        for (index, range) in built.rows.iter().enumerate() {
+            let old = self.built.lines.get(self.built.of_row(index));
+            if old != built.lines.get(range.clone()) {
+                list.remeasure_items(index..index + 1);
+            }
+        }
+        self.built_from = Some((from.0, built.timed.then_some(now / 1_000)));
+        self.built = Rc::new(built);
+    }
+
+    /// Draws again in a second while something on screen shows the time
+    /// and the clock runs.
+    fn keep_time(&mut self, cx: &mut Context<'_, Self>) {
+        let frozen = matches!(cx.try_global::<Clock>(), Some(Clock::Frozen(_)));
+        let now = clock::now_ms(cx);
+        let timeline = self.timeline.read(cx);
+        let working = row::state(timeline, cx).is_some_and(row::at_work);
+        let counting = self.built.lines.iter().any(|line| {
+            matches!(&line.entry, Entry::Failure(failure) if failure.resets_at.is_some_and(|at| at > now))
+        });
+        let ticks = !frozen && (self.built.timed || working || counting);
+        if !ticks {
+            self.tick = None;
+        } else if self.tick.is_none() {
+            self.tick = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(TICK).await;
+                let _gone = this.update(cx, |this, cx| {
+                    this.tick = None;
+                    cx.notify();
+                });
+            }));
+        }
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
@@ -82,37 +183,42 @@ impl TimelineView {
         }
         cx.stop_propagation();
     }
+
+    /// What draws each row.
+    fn rows(&self) -> impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static {
+        let (timeline, column, built, copied) = (
+            self.timeline.clone(),
+            self.column.clone(),
+            self.built.clone(),
+            self.copied,
+        );
+        #[cfg(test)]
+        let render_row = self.render_row;
+        move |index, window, cx| {
+            #[cfg(test)]
+            if let Some(render_row) = render_row {
+                let row = timeline.read(cx).rows().get(index).cloned();
+                return row.map_or_else(
+                    || gpui::Empty.into_any_element(),
+                    |row| render_row(&row, &timeline, window, cx),
+                );
+            }
+            #[cfg(not(test))]
+            let _ = window;
+            row::draw(&column, &built, index, &timeline, copied, cx)
+        }
+    }
 }
 
 impl Render for TimelineView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let timeline = self.timeline.clone();
-        let render_row = self.render_row;
+        self.refresh(cx);
+        self.keep_time(cx);
         let (state, following, unseen) = {
             let shown = self.timeline.read(cx);
             (shown.list().clone(), shown.following(), shown.unseen())
         };
-        let rows = list(state, move |index, window, cx| {
-            let row = timeline.read(cx).rows().get(index).cloned();
-            let content = row.map_or_else(
-                || gpui::Empty.into_any_element(),
-                |row| render_row(&row, &timeline, window, cx),
-            );
-            div()
-                .w_full()
-                .flex()
-                .justify_center()
-                .px(px(PADDING))
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .max_w(px(TIMELINE_MAX))
-                        .child(content),
-                )
-                .into_any_element()
-        })
-        .size_full();
+        let rows = list(state, self.rows()).size_full();
         div()
             .id("timeline")
             .key_context(TIMELINE_CONTEXT)
