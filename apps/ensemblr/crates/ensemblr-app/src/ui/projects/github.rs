@@ -95,7 +95,7 @@ impl GithubDialog {
                 this.refilter(cx);
             }
         });
-        let dialog = Self {
+        let mut dialog = Self {
             app,
             filter,
             text: String::new(),
@@ -115,9 +115,11 @@ impl GithubDialog {
     }
 
     /// Asks `gh` for the repositories, through the daemon.
-    fn load(&self, cx: &mut Context<'_, Self>) {
+    fn load(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            // Nothing to ask: say so instead of loading for ever.
+            self.repositories = Loaded::Failed(failures::of(&ClientError::Disconnected));
             return;
         };
         let asked = io.run(async move { client.list_gh_repositories(None).await });
@@ -280,6 +282,23 @@ impl GithubDialog {
         cx.notify();
     }
 
+    /// A click on row `at`: one selects it, a double click clones it, as
+    /// Enter and the Clone button do.
+    pub(super) fn pick(
+        &mut self,
+        at: usize,
+        clicks: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.selected = at;
+        if clicks >= 2 {
+            self.clone_selected(window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
     /// Clones the selected repository, its log shown as it runs, then
     /// opens the Project's first Workspace and closes.
     pub(super) fn clone_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -291,6 +310,8 @@ impl GithubDialog {
         };
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            let why = failures::of(&ClientError::Disconnected);
+            crate::state::toast::error(window.window_handle(), why, cx);
             return;
         };
         self.cloning = true;
@@ -409,10 +430,10 @@ impl GithubDialog {
                                 row.hover(|row| row.bg(cx.theme().list_hover))
                             })
                             .when(!cloning, |row| {
-                                row.on_click(move |_, window, cx| {
+                                row.cursor_pointer().on_click(move |click, window, cx| {
+                                    let clicks = click.click_count();
                                     let _gone = this.update(cx, |this, cx| {
-                                        this.selected = at;
-                                        this.clone_selected(window, cx);
+                                        this.pick(at, clicks, window, cx);
                                     });
                                 })
                             })
@@ -655,7 +676,54 @@ fn repository_row(app: &Entity<AppState>, repository: &GhRepo, cx: &mut App) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::typed_repository;
+    use gpui::{AppContext as _, TestAppContext};
+    use gpui_component::WindowExt as _;
+
+    use super::{GhRepo, typed_repository};
+    use crate::state::app::AppState;
+
+    fn repository(name: &str) -> GhRepo {
+        GhRepo {
+            name_with_owner: name.to_owned(),
+            description: None,
+            private: false,
+            updated_at: None,
+        }
+    }
+
+    #[gpui::test]
+    fn one_click_selects_a_repository_and_a_double_click_clones_it(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let body = cx.new(|_| gpui::Empty);
+            gpui::base::Root::new(body, window, cx)
+        });
+        let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+        let dialog = window.update(|window, cx| {
+            let dialog = super::super::show_github(&app, window, cx);
+            dialog.update(cx, |dialog, cx| {
+                dialog.receive(vec![repository("a/one"), repository("a/two")], cx);
+                dialog.pick(1, 1, window, cx);
+            });
+            dialog
+        });
+        window.run_until_parked();
+        window.update(|window, cx| {
+            let dialog = dialog.read(cx);
+            assert_eq!(dialog.selected, 1);
+            assert!(!dialog.cloning);
+            assert!(window.notifications(cx).is_empty(), "nothing was tried");
+        });
+
+        // Offline, the double click tries and says why it can't.
+        window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.pick(1, 2, window, cx)));
+        window.run_until_parked();
+        assert_eq!(
+            window.update(|window, cx| window.notifications(cx).len()),
+            1
+        );
+    }
 
     #[test]
     fn owner_and_name_or_a_url_is_a_repository_to_clone() {

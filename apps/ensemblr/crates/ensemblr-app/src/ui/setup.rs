@@ -199,7 +199,7 @@ fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId) -> Button {
 }
 
 /// Does what `fix` offers: the clipboard, a page, a pane, a file, a picker.
-fn apply(fix: &Fix, check: CheckId, window: &mut Window, cx: &mut App) {
+pub(crate) fn apply(fix: &Fix, check: CheckId, window: &mut Window, cx: &mut App) {
     match fix {
         Fix::Copy { command } => {
             cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
