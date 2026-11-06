@@ -1,6 +1,6 @@
 //! The look Concierge has and Ensemblr can share (ADR 0102, 0104): the
 //! theme and fonts, the icons, the window frame and the blur behind its
-//! translucent chrome, Claude's Markdown, and small parts the views share.
+//! translucent chrome, an agent's Markdown, and small parts the views share.
 //!
 //! Nothing here knows a Task, a Project or any other app's model. An app
 //! calls [`theme::init`] (or [`theme::init_with`] for Ensemblr's
@@ -23,6 +23,7 @@ pub mod icon_size;
 pub mod markdown;
 mod model;
 pub mod parts;
+pub mod pill;
 pub mod question;
 pub mod settings_parts;
 #[cfg(feature = "test-support")]

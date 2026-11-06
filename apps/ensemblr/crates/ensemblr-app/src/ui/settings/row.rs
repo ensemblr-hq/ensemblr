@@ -22,9 +22,6 @@ use crate::model::settings::rows::RowModel;
 pub(crate) use crate::model::settings::rows::{Badge, Off};
 use crate::strings::settings_rows as words;
 
-/// A badge's height (the design language, §2.3's pills).
-const PILL_HEIGHT: f32 = 20.;
-
 /// A row's state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RowState {
@@ -174,25 +171,11 @@ pub(crate) fn badge_pill(badge: Badge, cx: &App) -> AnyElement {
 
 /// A neutral pill: `icon` then `text`.
 fn pill(icon: Option<Icon>, text: &'static str, cx: &App) -> AnyElement {
-    h_flex()
-        .flex_none()
-        .h(px(PILL_HEIGHT))
-        .px_2()
-        .gap_1()
-        .rounded_full()
-        .bg(neutral_fill(cx))
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(cx.theme().muted_foreground)
-        .children(icon.map(|icon| icon.size(px(12.)).text_color(cx.theme().muted_foreground)))
+    let ink = cx.theme().muted_foreground;
+    ensemblr_ui::pill::frame(ensemblr_ui::pill::Tone::Neutral, cx)
+        .children(icon.map(|icon| icon.size(px(12.)).text_color(ink)))
         .child(text)
         .into_any_element()
-}
-
-/// The neutral pill's fill (the design language, §2.3): ink at 6% on the
-/// surface.
-pub(crate) fn neutral_fill(cx: &App) -> gpui::Hsla {
-    cx.theme().foreground.opacity(0.06)
 }
 
 /// What the scenes reach inside Settings: a pane's starting state and the

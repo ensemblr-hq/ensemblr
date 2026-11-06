@@ -19,7 +19,7 @@ use serde_json::Value;
 use super::diagnostics::setup_report;
 use super::pane::{Blank, PaneContext};
 use super::row::form::{Form, config_of, stack};
-use super::row::{neutral_fill, setting_row};
+use super::row::setting_row;
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
 use crate::state::app::AppState;
@@ -253,32 +253,15 @@ fn choose(config: Entity<crate::state::config::ConfigModel>, id: SettingId, cx: 
     .detach();
 }
 
-/// A Harness's readiness as a 20 px pill: ready in the finished colour,
-/// a problem neutral with its words (the design language, §2.3).
+/// A Harness's readiness as a pill: ready in the finished colour, a
+/// problem neutral with its words (the design language, §2.3).
 fn pill(readiness: &Readiness, cx: &App) -> AnyElement {
-    let ready = readiness.is_ready();
-    let color = if ready {
-        ensemblr_ui::theme::hues(cx).finished_text
+    let tone = if readiness.is_ready() {
+        ensemblr_ui::pill::Tone::Finished
     } else {
-        cx.theme().muted_foreground
+        ensemblr_ui::pill::Tone::Neutral
     };
-    div()
-        .flex_none()
-        .h(px(20.))
-        .px_2()
-        .flex()
-        .items_center()
-        .rounded_full()
-        .bg(if ready {
-            color.opacity(0.12)
-        } else {
-            neutral_fill(cx)
-        })
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .child(words::readiness(readiness))
-        .into_any_element()
+    ensemblr_ui::pill::pill(tone, words::readiness(readiness), cx).into_any_element()
 }
 
 impl Render for HarnessesPane {

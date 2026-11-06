@@ -10,7 +10,7 @@ use ensemblr_core::timeline::TurnFailure;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, ParentElement as _, SharedString,
-    Styled as _, Subscription, div, px, rgb,
+    Styled as _, Subscription, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex};
 
@@ -21,58 +21,7 @@ use crate::strings::review::{checks as checks_words, panel as words};
 /// A file row's, a check's and a heading's height (DL §2.8).
 pub(crate) const ROW: f32 = 28.;
 
-/// A pill's tone (DL §2.3): what it says, by colour as well as words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tone {
-    /// Grey.
-    Neutral,
-    /// The one blue: the user's move.
-    Needs,
-    /// Failed.
-    Failed,
-    /// Finished.
-    Finished,
-}
-
-/// A pill's tint and text in the theme's mode.
-fn tone_colors(tone: Tone, cx: &App) -> (Hsla, Hsla) {
-    let dark = cx.theme().is_dark();
-    let pair = |light: (u32, u32), dark_pair: (u32, u32)| {
-        let (bg, fg) = if dark { dark_pair } else { light };
-        (rgb(bg).into(), rgb(fg).into())
-    };
-    match tone {
-        Tone::Neutral => (
-            if dark {
-                rgb(0x2b_2a29).into()
-            } else {
-                rgb(0xef_eeed).into()
-            },
-            cx.theme().muted_foreground,
-        ),
-        Tone::Needs => pair((0xe6_ecf5, 0x1d_5fbf), (0x25_2f3c, 0x5c_9cf5)),
-        Tone::Failed => pair((0xf6_e6e6, 0xb3_202a), (0x3d_2626, 0xff_7a83)),
-        Tone::Finished => pair((0xe7_efe8, 0x25_6b33), (0x24_3427, 0x52_bd72)),
-    }
-}
-
-/// A 20 px pill: `text` on its tone's tint.
-pub(crate) fn pill(tone: Tone, text: impl Into<SharedString>, cx: &App) -> Div {
-    let (bg, fg) = tone_colors(tone, cx);
-    div()
-        .flex_none()
-        .h(px(20.))
-        .px_2()
-        .flex()
-        .items_center()
-        .rounded_full()
-        .bg(bg)
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(fg)
-        .whitespace_nowrap()
-        .child(text.into())
-}
+pub(crate) use ensemblr_ui::pill::{Tone, pill};
 
 /// The tone a pull request's pill wears.
 pub(crate) const fn pr_tone(pill: PrPill) -> Tone {

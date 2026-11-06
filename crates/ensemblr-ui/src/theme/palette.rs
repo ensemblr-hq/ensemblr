@@ -147,15 +147,16 @@ impl Palette {
     }
 }
 
-/// `a` mixed toward `b` by `t`, channel by channel, as `0xrrggbb`.
-fn mix(a: u32, b: u32, t: u32) -> u32 {
+/// `from` mixed toward `to` by `percent` hundredths, channel by channel, as
+/// `0xrrggbb`.
+fn mix(from: u32, to: u32, percent: u32) -> u32 {
     let channel = |shift: u32| {
-        let (x, y) = ((a >> shift) & 0xff, (b >> shift) & 0xff);
-        // Rounded to the nearest; `t` is in hundredths.
-        let mixed = if y >= x {
-            x + ((y - x) * t + 50) / 100
+        let (start, end) = ((from >> shift) & 0xff, (to >> shift) & 0xff);
+        // Rounded to the nearest.
+        let mixed = if end >= start {
+            start + ((end - start) * percent + 50) / 100
         } else {
-            x - ((x - y) * t + 50) / 100
+            start - ((start - end) * percent + 50) / 100
         };
         mixed << shift
     };
@@ -174,7 +175,12 @@ pub(super) fn accent_keys(needs: u32, dark: bool) -> [(&'static str, u32, u32); 
             mix(needs, white, 35),
         )
     } else {
-        (mix(needs, black, 10), mix(needs, black, 20), needs, mix(needs, black, 20))
+        (
+            mix(needs, black, 10),
+            mix(needs, black, 20),
+            needs,
+            mix(needs, black, 20),
+        )
     };
     let (selection, tint) = if dark { (0x45, 0x1f) } else { (0x3d, 0x1a) };
     [

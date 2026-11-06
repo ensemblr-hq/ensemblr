@@ -16,7 +16,7 @@ use ensemblr_core::timeline::TurnFailure;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, FontWeight, IntoElement, ParentElement as _, PathPromptOptions,
-    SharedString, Styled as _, Window, div, px, rgb,
+    SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
@@ -30,42 +30,7 @@ use crate::ui::status_mark::status_mark;
 /// The opacity of a dimmed check.
 const DIMMED: f32 = 0.6;
 
-/// How a pill is tinted (the design language, §2.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PillTone {
-    /// Passed.
-    Finished,
-    /// Failed.
-    Failed,
-    /// Anything else: running, pending, a warning, optional.
-    Neutral,
-}
-
-/// A status pill: 20 tall, 12/500, tinted.
-pub(crate) fn pill(tone: PillTone, text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
-    let dark = cx.theme().is_dark();
-    let (fill, ink) = match (tone, dark) {
-        (PillTone::Finished, false) => (rgb(0x00e7_efe8).into(), rgb(0x0025_6b33).into()),
-        (PillTone::Finished, true) => (rgb(0x0024_3427).into(), rgb(0x0052_bd72).into()),
-        (PillTone::Failed, false) => (rgb(0x00f6_e6e6).into(), rgb(0x00b3_202a).into()),
-        (PillTone::Failed, true) => (rgb(0x003d_2626).into(), rgb(0x00ff_7a83).into()),
-        (PillTone::Neutral, false) => (rgb(0x00ef_eeed).into(), cx.theme().muted_foreground),
-        (PillTone::Neutral, true) => (rgb(0x002b_2a29).into(), cx.theme().muted_foreground),
-    };
-    let fill: gpui::Hsla = fill;
-    div()
-        .flex_none()
-        .h(px(20.))
-        .px_2()
-        .flex()
-        .items_center()
-        .rounded_full()
-        .bg(fill)
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(ink)
-        .child(text.into())
-}
+pub(crate) use ensemblr_ui::pill::{Tone as PillTone, pill};
 
 /// A check's mark: the finished check, the failed triangle, the working
 /// arc while it runs, the idle ring before.
