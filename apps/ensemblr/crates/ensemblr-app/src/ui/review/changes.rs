@@ -187,7 +187,7 @@ impl ChangesTab {
                 let live = crate::command::availability(id, &menus::ctx(&discard, cx)).is_live();
                 menu.separator()
                     .item(
-                        PopupMenuItem::new(crate::strings::commands::label(id))
+                        crate::ui::destructive::menu_item(crate::strings::commands::label(id), cx)
                             .disabled(!live)
                             .on_click(move |_, window, cx| {
                                 super::dialogs::discard(

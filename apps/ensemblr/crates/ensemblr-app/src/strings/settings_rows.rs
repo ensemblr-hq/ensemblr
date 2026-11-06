@@ -502,18 +502,18 @@ pub(crate) fn ignored(found: &str, problem: &str, using: &str) -> String {
 }
 
 /// What a row says of the value the file has that was ignored: "Ignored
-/// `"blue"`: expected Match system, Light or Dark. Using Match system."
+/// "blue": expected Match system, Light or Dark. Using Match system."
 pub(crate) fn diagnostic(row: &RowModel) -> Option<String> {
     let diagnostic = row.diagnostic.as_ref()?;
     let found = diagnostic
         .found
         .as_ref()
-        .map_or_else(|| "the value".to_owned(), |found| format!("`{found}`"));
+        .map_or_else(|| "the value".to_owned(), ToString::to_string);
     let problem = problem(row.id, &diagnostic.diagnostic.code);
     let using = row.text().map_or_else(
         || row.value.to_string(),
         |text| match option(row.id, text) {
-            "" => format!("`{text}`"),
+            "" => format!("\"{text}\""),
             name => name.to_owned(),
         },
     );
