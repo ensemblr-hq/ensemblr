@@ -274,10 +274,17 @@ fn choose(config: Entity<crate::state::config::ConfigModel>, id: SettingId, cx: 
     .detach();
 }
 
-/// A Harness's readiness as a pill: ready in the finished colour, a
-/// problem neutral with its words (the design language, §2.3).
+/// A Harness's readiness as a pill: ready in the finished colour; an
+/// untested version or a problem neutral with its words (the design
+/// language, §2.3).
 fn pill(readiness: &Readiness, cx: &App) -> AnyElement {
-    let tone = if readiness.is_ready() {
+    let tone = if matches!(
+        readiness,
+        Readiness::Ready {
+            untested: false,
+            ..
+        }
+    ) {
         ensemblr_ui::pill::Tone::Finished
     } else {
         ensemblr_ui::pill::Tone::Neutral

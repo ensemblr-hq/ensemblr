@@ -42,10 +42,17 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
         CheckState::Pending => "Not checked",
         CheckState::Running => "Checking",
         CheckState::Passed => "Ready",
+        CheckState::Warning(CheckProblem::Harness {
+            problem: HarnessProblem::Untested { .. },
+        }) => UNTESTED,
         CheckState::Warning(_) => "Works",
         CheckState::Failed(_) => "Needs fixing",
     }
 }
+
+/// A Harness that runs on a version Ensemblr wasn't tested with: muted,
+/// the same words in Setup, Diagnostics and Settings › Harnesses.
+pub(crate) const UNTESTED: &str = "Works · untested version";
 
 /// The pill of a Harness that is optional because another is ready.
 pub(crate) const OPTIONAL: &str = "Optional";
@@ -336,6 +343,32 @@ pub(crate) const YOU: &str = "you";
 #[cfg(test)]
 mod tests {
     use super::bytes;
+
+    #[test]
+    fn an_untested_harness_reads_the_same_in_setup_diagnostics_and_settings() {
+        use ensemblr_client::Readiness;
+        use ensemblr_core::setup::{CheckProblem, CheckState, HarnessProblem};
+
+        let untested = CheckState::Warning(CheckProblem::Harness {
+            problem: HarnessProblem::Untested {
+                version: "9.0.0".to_owned(),
+            },
+        });
+        let ready = Readiness::Ready {
+            version: "9.0.0".to_owned(),
+            untested: true,
+        };
+
+        assert_eq!(super::state(&untested), "Works · untested version");
+        assert_eq!(
+            crate::strings::onboarding::state(&untested),
+            super::UNTESTED
+        );
+        assert_eq!(
+            crate::strings::settings_rows::harnesses::readiness(&ready),
+            super::UNTESTED
+        );
+    }
 
     #[test]
     fn sizes_read_in_their_best_unit() {

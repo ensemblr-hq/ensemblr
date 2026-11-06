@@ -46,7 +46,7 @@ pub(super) fn footer(
 ) -> impl IntoElement {
     let harnesses = app.store().harnesses();
     let phrase = health::worst(app.connection(), harnesses);
-    let lines: Rc<Vec<(Line, Phrase)>> = Rc::new(health::lines(app.connection(), harnesses));
+    let lines: Rc<Vec<(Line, Phrase, Tone)>> = Rc::new(health::lines(app.connection(), harnesses));
     let trigger = Button::new("health").ghost().dense().probe("health").child(
         h_flex()
             .gap_2()
@@ -107,16 +107,16 @@ fn mark(tone: Tone, cx: &App) -> AnyElement {
 
 /// The popover: the daemon, then each Harness, each with its state, then
 /// the setup rollup.
-fn panel(lines: &[(Line, Phrase)], cx: &App) -> AnyElement {
+fn panel(lines: &[(Line, Phrase, Tone)], cx: &App) -> AnyElement {
     v_flex()
         .w(px(POPOVER_WIDTH))
         .gap_1()
-        .children(lines.iter().map(|(line, phrase)| {
+        .children(lines.iter().map(|(line, phrase, tone)| {
             h_flex()
                 .h(px(26.))
                 .gap_2()
                 .text_body()
-                .child(mark(health::tone(*phrase), cx))
+                .child(mark(*tone, cx))
                 .child(
                     div()
                         .flex_1()

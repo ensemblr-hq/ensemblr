@@ -48,9 +48,11 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
         (words::OPTIONAL, Tone::Neutral)
     } else {
         let tone = match &check.state {
-            CheckState::Passed | CheckState::Warning(_) => Tone::Good,
-            // Not installed or signed out is a step still to take, not a fault.
-            CheckState::Failed(CheckProblem::Harness {
+            CheckState::Passed => Tone::Good,
+            // An untested version works; not installed or signed out is a
+            // step still to take. Neither is a fault.
+            CheckState::Warning(_)
+            | CheckState::Failed(CheckProblem::Harness {
                 problem: HarnessProblem::NotInstalled | HarnessProblem::NotSignedIn,
             })
             | CheckState::Pending

@@ -57,6 +57,17 @@ esac"#,
 /// A daemon under `directory` whose config.json names `claude`, `codex` and
 /// `pi`, running `gh`; it looks for the Harnesses when `harnesses`.
 async fn daemon(directory: &Path, programs: [&Path; 3], gh: PathBuf, harnesses: bool) -> Daemon {
+    daemon_with_git(directory, programs, gh, harnesses, PathBuf::from("git")).await
+}
+
+/// [`daemon`], running `git`.
+async fn daemon_with_git(
+    directory: &Path,
+    programs: [&Path; 3],
+    gh: PathBuf,
+    harnesses: bool,
+    git: PathBuf,
+) -> Daemon {
     let places = Places::under(&directory.join("dirs"));
     fs::create_dir_all(&places.config_dir).unwrap();
     let [claude, codex, pi] = programs;
@@ -71,6 +82,7 @@ async fn daemon(directory: &Path, programs: [&Path; 3], gh: PathBuf, harnesses: 
     fs::write(places.config_file(), config.to_string()).unwrap();
     Daemon::start(Config {
         gh,
+        git,
         harnesses,
         ..Config::new(places)
     })
@@ -102,6 +114,35 @@ async fn until(subscription: &mut SetupSubscription, settled: &[CheckId]) -> Set
 
 fn check(report: &SetupReport, id: CheckId) -> &ensemblr_core::setup::Check {
     report.checks.iter().find(|check| check.id == id).unwrap()
+}
+
+/// Whether nothing in `report` warns: every check that failed is optional.
+fn quiet(report: &SetupReport) -> bool {
+    report
+        .checks
+        .iter()
+        .all(|check| !matches!(check.state, CheckState::Failed(_)) || check.role == Role::Optional)
+}
+
+/// A `codex` that reads its version and is signed in when `signed_in`.
+fn fake_codex(bin: &Path, signed_in: bool) -> PathBuf {
+    let login = if signed_in { 0 } else { 1 };
+    program(
+        bin,
+        "codex",
+        &format!(
+            "case \"$1\" in --version) echo 'codex-cli 0.163.0' ;; login) exit {login} ;; esac"
+        ),
+    )
+}
+
+/// A `claude` that reads its version and isn't signed in.
+fn signed_out_claude(bin: &Path) -> PathBuf {
+    program(
+        bin,
+        "claude",
+        r#"case "$1" in --version) echo '2.1.296 (Claude Code)' ;; auth) echo '{"loggedIn": false}'; exit 1 ;; esac"#,
+    )
 }
 
 const HARNESSES: [CheckId; 3] = [
@@ -206,5 +247,89 @@ async fn gh_signed_out_offers_the_copy_fix_and_runs_nothing() {
         };
     }
     assert_eq!(check(&rechecked, CheckId::GhSignedIn).fixes, []);
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_usable_harness_with_the_others_missing_or_signed_out_is_healthy() {
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    let claude = signed_out_claude(&bin);
+    let codex = fake_codex(&bin, true);
+    let nothing = bin.join("nothing");
+    let gh = fake_gh(&bin);
+    fs::write(bin.join("signed-in"), "").unwrap();
+    let daemon = daemon(directory.path(), [&claude, &codex, &nothing], gh, true).await;
+    let client = Client::connect(daemon.socket(), "setup test")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+
+    let report = until(&mut subscription, &HARNESSES).await;
+
+    assert!(report.ready, "{report:#?}");
+    assert_eq!(
+        check(&report, HARNESSES[0]).state,
+        CheckState::Failed(CheckProblem::Harness {
+            problem: HarnessProblem::NotSignedIn
+        })
+    );
+    assert!(quiet(&report), "{report:#?}");
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_usable_harness_warns() {
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    let claude = signed_out_claude(&bin);
+    let codex = fake_codex(&bin, false);
+    let nothing = bin.join("nothing");
+    let gh = fake_gh(&bin);
+    let daemon = daemon(directory.path(), [&claude, &codex, &nothing], gh, true).await;
+    let client = Client::connect(daemon.socket(), "setup test")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+
+    let report = until(&mut subscription, &HARNESSES).await;
+
+    assert!(!report.ready, "{report:#?}");
+    assert!(!quiet(&report));
+    for harness in HARNESSES {
+        assert_eq!(check(&report, harness).role, Role::OneOf);
+    }
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn git_missing_warns_even_with_a_usable_harness() {
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    let codex = fake_codex(&bin, true);
+    let nothing = bin.join("nothing");
+    let gh = fake_gh(&bin);
+    let daemon = daemon_with_git(
+        directory.path(),
+        [&nothing, &codex, &nothing],
+        gh,
+        true,
+        nothing.clone(),
+    )
+    .await;
+    let client = Client::connect(daemon.socket(), "setup test")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+
+    let mut settled = HARNESSES.to_vec();
+    settled.push(CheckId::Git);
+    let report = until(&mut subscription, &settled).await;
+
+    assert!(report.ready, "{report:#?}");
+    let git = check(&report, CheckId::Git);
+    assert_eq!(git.state, CheckState::Failed(CheckProblem::GitMissing));
+    assert_eq!(git.role, Role::Needed);
+    assert!(!quiet(&report));
     daemon.shutdown().await;
 }
