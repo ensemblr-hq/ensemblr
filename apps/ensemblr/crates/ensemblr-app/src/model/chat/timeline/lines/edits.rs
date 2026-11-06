@@ -69,14 +69,18 @@ fn replaced(old: &str, new: &str) -> Vec<DiffLine> {
         .zip(&new)
         .take_while(|(old, new)| old == new)
         .count();
-    let tail = old[head..]
+    let (old, new) = (
+        old.get(head..).unwrap_or_default(),
+        new.get(head..).unwrap_or_default(),
+    );
+    let tail = old
         .iter()
         .rev()
-        .zip(new[head..].iter().rev())
+        .zip(new.iter().rev())
         .take_while(|(old, new)| old == new)
         .count();
-    let removed = &old[head..old.len() - tail];
-    let added = &new[head..new.len() - tail];
+    let removed = old.get(..old.len() - tail).unwrap_or_default();
+    let added = new.get(..new.len() - tail).unwrap_or_default();
     removed
         .iter()
         .map(|text| line(DiffSide::Removed, text))

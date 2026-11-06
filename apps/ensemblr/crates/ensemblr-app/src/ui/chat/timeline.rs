@@ -194,15 +194,17 @@ impl TimelineView {
         );
         #[cfg(test)]
         let render_row = self.render_row;
-        move |index, _window, cx| {
+        move |index, window, cx| {
             #[cfg(test)]
             if let Some(render_row) = render_row {
                 let row = timeline.read(cx).rows().get(index).cloned();
                 return row.map_or_else(
                     || gpui::Empty.into_any_element(),
-                    |row| render_row(&row, &timeline, _window, cx),
+                    |row| render_row(&row, &timeline, window, cx),
                 );
             }
+            #[cfg(not(test))]
+            let _ = window;
             row::draw(&column, &built, index, &timeline, copied, cx)
         }
     }

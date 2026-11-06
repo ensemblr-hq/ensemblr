@@ -53,8 +53,12 @@ fn tally(line: &str) -> (usize, usize) {
     let before = |word: &str| {
         words
             .windows(2)
-            .filter(|pair| pair[1].trim_end_matches('.') == word)
-            .filter_map(|pair| pair[0].parse::<usize>().ok())
+            .filter_map(|pair| match pair {
+                [number, said] if said.trim_end_matches('.') == word => {
+                    number.parse::<usize>().ok()
+                }
+                _ => None,
+            })
             .sum()
     };
     (before("passed"), before("failed"))

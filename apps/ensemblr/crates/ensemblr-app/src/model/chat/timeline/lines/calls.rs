@@ -154,7 +154,10 @@ fn state(status: Status, output: Option<Output<'_>>) -> (CallState, Option<Durat
 /// Why a call failed, in a line: the first its output says that names an
 /// error, or else its first.
 fn reason(output: &str) -> Option<SharedString> {
-    let mut lines = output.lines().map(str::trim).filter(|line| !line.is_empty());
+    let mut lines = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
     let error = output
         .lines()
         .map(str::trim)

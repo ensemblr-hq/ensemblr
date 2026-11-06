@@ -156,7 +156,9 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
             Row::Live => at += 1,
             Row::Entry(first) => {
                 let turn = first.entry.turn;
-                let group: Vec<(usize, &EntryRow)> = rows[at..]
+                let group: Vec<(usize, &EntryRow)> = rows
+                    .get(at..)
+                    .unwrap_or_default()
                     .iter()
                     .enumerate()
                     .map_while(|(offset, row)| match row {
@@ -216,8 +218,14 @@ fn mark_latest(lines: &mut [Line]) {
 /// another is stacked on it.
 fn stack_subagents(lines: &mut [Line]) {
     for at in 1..lines.len() {
-        let next_is_card = matches!(lines[at].entry, Entry::SubAgent(_)) && !lines[at].step;
-        if let Entry::SubAgent(card) = &mut lines[at - 1].entry {
+        let next_is_card = lines
+            .get(at)
+            .is_some_and(|line| matches!(line.entry, Entry::SubAgent(_)) && !line.step);
+        if let Some(Line {
+            entry: Entry::SubAgent(card),
+            ..
+        }) = lines.get_mut(at - 1)
+        {
             card.stacked = next_is_card;
         }
     }

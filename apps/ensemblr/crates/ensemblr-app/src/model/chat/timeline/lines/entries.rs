@@ -61,9 +61,8 @@ impl Asks {
             };
             let state = match ended(row) {
                 Some(Ended::Answered(ApprovalAnswer::Deny)) => CallState::Refused,
-                Some(_) => continue,
                 None if waits(facts, request) => CallState::AwaitingApproval,
-                None => continue,
+                _ => continue,
             };
             let call = group.iter().find(|(_, call)| {
                 matches!(&call.entry.kind, EntryKind::ToolCall { tool: of, input: with, .. }
@@ -292,9 +291,8 @@ fn subagent(
     let state = match end.map(|(_, outcome, _)| outcome) {
         Some(SubagentOutcome::Completed) => CallState::Done,
         Some(SubagentOutcome::Failed) => CallState::Failed { reason: None },
-        Some(SubagentOutcome::Stopped) => CallState::Stopped,
         None if facts.running == Some(entry.turn) => CallState::Running,
-        None => CallState::Stopped,
+        Some(SubagentOutcome::Stopped) | None => CallState::Stopped,
     };
     let at_work = state == CallState::Running;
     // There is no honest duration for one its turn's end stopped.
@@ -429,14 +427,13 @@ fn approval(
             },
             words::answered(answer),
         ),
-        Some(Ended::Withdrawn) => (ApprovalOutcome::Withdrawn, words::WITHDRAWN),
         None if waits(facts, request) => {
             return Entry::Tool(ensemblr_ui::timeline::ToolCall {
                 state: CallState::AwaitingApproval,
                 ..call
             });
         }
-        None => (ApprovalOutcome::Withdrawn, words::WITHDRAWN),
+        Some(Ended::Withdrawn) | None => (ApprovalOutcome::Withdrawn, words::WITHDRAWN),
     };
     Entry::Approval(Approval::Resolved {
         outcome,
