@@ -535,7 +535,7 @@ fn workspace_row(
 
 /// The selected row's fill: the sidebar's accent at about twice its
 /// strength, well past hover's 60%.
-fn selected_fill(cx: &App) -> gpui::Hsla {
+pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
     let accent = cx.theme().sidebar_accent;
     gpui::Hsla {
         a: (accent.a * 1.8).min(1.),
