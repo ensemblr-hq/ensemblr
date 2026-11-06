@@ -1,7 +1,8 @@
 //! A prompt: the user's words verbatim in a bubble on the sunken step,
 //! right-aligned, at most 80% of the column. Stored text sits as small
 //! cards above it, pictures as thumbnails and other files as chips under
-//! it. Past [`PROMPT_LINES`] lines it is cut at a line with Show more.
+//! it. Past [`PROMPT_LINES`](crate::timeline::model::PROMPT_LINES) lines or [`PROMPT_CHARS`](crate::timeline::model::PROMPT_CHARS) characters it is cut
+//! with Show more.
 //! Branch from here is a ghost icon at the bubble's top left. A prompt on
 //! its way says "Sending…" under it; a held one is faded with what it waits
 //! for; a refused one says why, with its recoveries.
@@ -17,7 +18,7 @@ use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use super::{Column, READING_WIDTH, frame, notes, text, tiles};
 use crate::parts::Dense as _;
 use crate::timeline::actions::{FilePlace, TextPart};
-use crate::timeline::model::{Attachment, Id, PROMPT_LINES, Prompt, PromptState, Stored};
+use crate::timeline::model::{Attachment, Id, Prompt, PromptState, Stored, cut_prompt};
 use crate::timeline::preset::Sending;
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
@@ -100,28 +101,21 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
     }
 }
 
-/// The bubble with the prompt's words, cut at [`PROMPT_LINES`] unless
+/// The bubble with the prompt's words, cut at [`PROMPT_LINES`](crate::timeline::model::PROMPT_LINES) unless
 /// expanded, and the branch button at its top left; `None` for a prompt
 /// with no words.
 fn bubble(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> Option<AnyElement> {
     if prompt.text.is_empty() {
         return None;
     }
-    let lines = prompt.text.lines().count();
-    let cut = lines > PROMPT_LINES && !prompt.expanded;
-    let shown: SharedString = if cut {
-        prompt
-            .text
-            .lines()
-            .take(PROMPT_LINES)
-            .collect::<Vec<_>>()
-            .join("\n")
-            .into()
-    } else {
-        prompt.text.clone()
+    let cut = cut_prompt(&prompt.text);
+    let long = cut.is_some();
+    let shown: SharedString = match cut {
+        Some(cut) if !prompt.expanded => cut.into(),
+        _ => prompt.text.clone(),
     };
     let words = text::text(column, id, TextPart::Prompt, &shown, cx);
-    let more = (lines > PROMPT_LINES).then(|| show_more(column, id, prompt.expanded, cx));
+    let more = long.then(|| show_more(column, id, prompt.expanded, cx));
     let branch = column
         .actions
         .branch

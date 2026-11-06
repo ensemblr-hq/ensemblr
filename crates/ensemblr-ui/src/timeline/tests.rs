@@ -412,3 +412,19 @@ fn the_working_words_breathe_between_half_and_full() {
     assert!((breath(0.5) - 0.55).abs() < 1e-6);
     assert!((breath(1.) - 1.).abs() < 1e-6);
 }
+
+#[test]
+fn a_long_prompt_is_cut_at_eight_lines_or_six_hundred_characters() {
+    use super::model::{PROMPT_CHARS, PROMPT_LINES, cut_prompt};
+    assert_eq!(cut_prompt("short"), None);
+    let many = (1..=20)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let cut = cut_prompt(&many).unwrap();
+    assert_eq!(cut.lines().count(), PROMPT_LINES);
+    let long = "word ".repeat(400);
+    let cut = cut_prompt(&long).unwrap();
+    assert!(cut.chars().count() <= PROMPT_CHARS + 1);
+    assert!(cut.ends_with("word…"), "{cut}");
+}
