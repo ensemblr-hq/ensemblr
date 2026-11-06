@@ -15,6 +15,7 @@ pub(crate) mod control;
 pub(crate) mod create_from;
 pub(crate) mod cutover;
 pub(crate) mod dock;
+mod focus_set;
 pub(crate) mod history;
 pub(crate) mod integrations;
 mod keyboard;

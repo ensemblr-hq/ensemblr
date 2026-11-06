@@ -6,4 +6,6 @@
 #[cfg(test)]
 mod hit_targets;
 #[cfg(test)]
+mod rows;
+#[cfg(test)]
 mod tab_order;

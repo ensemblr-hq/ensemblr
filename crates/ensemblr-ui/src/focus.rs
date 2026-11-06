@@ -13,6 +13,8 @@ use gpui::{
 use gpui_component::ActiveTheme as _;
 use gpui_component::input::{IndentInline, OutdentInline};
 
+use crate::probe::Probe as _;
+
 actions!(
     ensemblr_focus,
     [
@@ -223,7 +225,8 @@ fn ring(corners: gpui::CornersRefinement<gpui::AbsoluteLength>, cx: &App) -> Div
         .inset_0()
         .border_2()
         .border_color(cx.theme().ring)
-        .debug_selector(|| RING.to_owned());
+        .debug_selector(|| RING.to_owned())
+        .probe(RING);
     ring.style().corner_radii = corners;
     ring
 }
@@ -327,5 +330,115 @@ mod tests {
         cx.simulate_keystrokes("up");
         cx.run_until_parked();
         assert_eq!(cx.update(|window, cx| window.focused(cx)), first);
+    }
+
+    /// A reachable row that counts its clicks, through a handle the view
+    /// keeps, taking the keyboard on a press when `taking`, with a button
+    /// inside.
+    struct Kept {
+        focus: gpui::FocusHandle,
+        inner: gpui::FocusHandle,
+        taking: bool,
+        clicks: std::rc::Rc<std::cell::Cell<u32>>,
+    }
+
+    impl Render for Kept {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            use gpui::StatefulInteractiveElement as _;
+            let clicks = self.clicks.clone();
+            let inner = self.inner.clone().tab_stop(true);
+            let row = div()
+                .id("kept")
+                .size(px(80.))
+                .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+                .child(div().id("inner").size(px(20.)).track_focus(&inner))
+                .reachable_by(&self.focus);
+            let row = if self.taking { row.taking_focus() } else { row };
+            div().size_full().child(row)
+        }
+    }
+
+    fn kept(
+        taking: bool,
+        cx: &mut TestAppContext,
+    ) -> (
+        gpui::FocusHandle,
+        std::rc::Rc<std::cell::Cell<u32>>,
+        &mut gpui::VisualTestContext,
+    ) {
+        cx.update(gpui_component::init);
+        let (focus, inner) = cx.update(|cx| (cx.focus_handle(), cx.focus_handle()));
+        let clicks = std::rc::Rc::default();
+        let view = Kept {
+            focus: focus.clone(),
+            inner,
+            taking,
+            clicks: std::rc::Rc::clone(&clicks),
+        };
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| view);
+            gpui::base::Root::new(view, window, cx)
+        });
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        (focus, clicks, cx)
+    }
+
+    fn drawn(cx: &mut gpui::VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+    }
+
+    /// Presses and lets go of `key`, as a keyboard does: GPUI clicks on the
+    /// release, which `simulate_keystrokes` doesn't send.
+    fn press(key: &str, cx: &mut gpui::VisualTestContext) {
+        cx.simulate_keystrokes(key);
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+        });
+        drawn(cx);
+    }
+
+    #[gpui::test]
+    fn enter_and_space_click_the_row_the_keyboard_is_on(cx: &mut TestAppContext) {
+        let (focus, clicks, cx) = kept(false, cx);
+        cx.update(|window, cx| window.focus(&focus, cx));
+        drawn(cx);
+        press("enter", cx);
+        press("space", cx);
+        assert_eq!(clicks.get(), 2);
+    }
+
+    #[gpui::test]
+    fn a_press_leaves_the_keyboard_where_it_was_unless_the_row_takes_it(cx: &mut TestAppContext) {
+        for taking in [false, true] {
+            let mut app = cx.clone();
+            let (focus, _, cx) = kept(taking, &mut app);
+            let at = point(px(70.), px(70.));
+            cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+            cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+            cx.run_until_parked();
+            let has = cx.update(|window, _| focus.is_focused(window));
+            assert_eq!(has, taking, "taking_focus is {taking}");
+        }
+    }
+
+    #[gpui::test]
+    fn the_keyboard_is_within_a_row_on_a_control_inside_it(cx: &mut TestAppContext) {
+        let (focus, _, cx) = kept(false, cx);
+        cx.update(|window, cx| window.focus(&focus, cx));
+        drawn(cx);
+        cx.simulate_keystrokes("tab");
+        drawn(cx);
+        let (on_row, within) = cx.update(|window, cx| {
+            (
+                focus.is_focused(window),
+                super::keyboard_within(&focus, window, cx),
+            )
+        });
+        assert!(!on_row, "Tab moved on to the button inside");
+        assert!(within, "the keyboard is still within the row");
     }
 }

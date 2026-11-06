@@ -4,13 +4,12 @@
 //! between rows, scrolling the next into view (the list draws only what is
 //! on screen, so the window's own next stop may not be drawn yet).
 
-use std::collections::HashMap;
-
 use ensemblr_core::{ProjectId, WorkspaceId};
-use gpui::{Context, FocusHandle, KeyDownEvent, Window};
+use gpui::{Context, KeyDownEvent, Window};
 
 use super::Sidebar;
 use crate::model::sidebar::{Row, next_stop};
+use crate::ui::focus_set::FocusSet;
 
 /// A row the keyboard stops on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,23 +32,12 @@ impl Stop {
 }
 
 /// The handles of the rows the keyboard has been near.
-#[derive(Default)]
-pub(super) struct RowFocus(HashMap<Stop, FocusHandle>);
+pub(super) type RowFocus = FocusSet<Stop>;
 
-impl RowFocus {
-    /// `stop`'s handle, made the first time it is asked for.
-    pub(super) fn of(&mut self, stop: Stop, cx: &mut gpui::App) -> FocusHandle {
-        self.0
-            .entry(stop)
-            .or_insert_with(|| cx.focus_handle())
-            .clone()
-    }
-
-    /// Forgets the handles of rows no longer listed.
-    pub(super) fn keep(&mut self, rows: &[Row]) {
-        let listed: Vec<Stop> = rows.iter().copied().filter_map(Stop::of).collect();
-        self.0.retain(|stop, _| listed.contains(stop));
-    }
+/// Forgets the handles of rows no longer in `rows`.
+pub(super) fn keep(focus: &mut RowFocus, rows: &[Row]) {
+    let listed: Vec<Stop> = rows.iter().copied().filter_map(Stop::of).collect();
+    focus.keep(|stop| listed.contains(stop));
 }
 
 impl Sidebar {
@@ -80,16 +68,23 @@ impl Sidebar {
             return;
         };
         self.list.scroll_to_reveal_item(to);
-        let handle = self.row_focus.of(stop, cx);
+        let handle = self.row_focus.of(stop, window, cx);
         window.focus(&handle, cx);
         cx.notify();
+    }
+
+    /// The row the keyboard is on, for the keyboard tests.
+    #[cfg(test)]
+    pub(crate) fn keyboard_row(&self, window: &Window, cx: &gpui::App) -> Option<Row> {
+        self.focused_row(window, cx)
+            .and_then(|at| self.rows.get(at).copied())
     }
 
     /// The index of the row the keyboard is on, or on a control inside.
     fn focused_row(&self, window: &Window, cx: &gpui::App) -> Option<usize> {
         self.rows.iter().position(|row| {
             Stop::of(*row)
-                .and_then(|stop| self.row_focus.0.get(&stop))
+                .and_then(|stop| self.row_focus.get(&stop))
                 .is_some_and(|handle| handle.contains_focused(window, cx))
         })
     }

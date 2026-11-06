@@ -13,7 +13,7 @@ use super::super::fixtures;
 use super::super::sidebar::main_window;
 use super::super::surface::{Driver, Surface};
 use super::surface;
-use crate::model::workspaces::testing::workspace_id;
+use crate::model::workspaces::testing::{project_id, workspace_id};
 use crate::strings::review::dialogs::merged;
 use ensemblr_core::review::merge::MergeOutcome;
 
@@ -28,8 +28,15 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.click("search-workspaces");
         }),
         surface("focus-ring-sidebar-row", crowded, |d| {
-            // A click selects the row and gives the list the keyboard.
+            // A click selects the row and gives it the keyboard; ↓ moves the
+            // keyboard to the next row, which wears the ring and shows its
+            // pin and menu.
             d.click(&row(6));
+            d.keys("down");
+        }),
+        surface("focus-ring-sidebar-header", crowded, |d| {
+            // A Project header on the keyboard shows its fold chevron.
+            d.tab_to(&format!("project-{}", project_id(1)));
         }),
         surface("hover-sidebar-row", crowded, |d| d.hover(&row(6))),
         surface("pressed-button", crowded, |d| d.hold("search-workspaces")),

@@ -289,6 +289,36 @@ impl<'a> Driver<'a> {
         });
     }
 
+    /// Presses Tab until the keyboard ring is on the control probed as
+    /// `name`; panics when a round of Tab never reaches it.
+    pub(super) fn tab_to(&mut self, name: &str) {
+        let name_of_scene = self.name;
+        for _ in 0..200 {
+            probe::clear();
+            self.press("tab");
+            let target = self.find(name);
+            if probe::bounds(ensemblr_ui::focus::RING)
+                .is_some_and(|ring| target.contains(&ring.center()))
+            {
+                return;
+            }
+        }
+        panic!("{name_of_scene}: Tab never put the ring on {name:?}");
+    }
+
+    /// Types one keystroke, `key`, as GPUI writes it.
+    fn press(&mut self, key: &str) {
+        let name = self.name;
+        let keystroke = Keystroke::parse(key)
+            .unwrap_or_else(|error| panic!("{name}: {key:?} isn't a keystroke: {error}"));
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.dispatch_keystroke(keystroke, cx);
+            })
+            .unwrap_or_else(|error| panic!("{name}: the window is gone: {error}"));
+        self.settle();
+    }
+
     /// Runs `step` in the window, for what the app raises from code (a
     /// toast); the window must change.
     pub(super) fn in_window(&mut self, what: &str, step: impl FnOnce(&mut Window, &mut App)) {

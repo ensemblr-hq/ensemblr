@@ -16,15 +16,13 @@ pub(crate) use close::close_front;
 pub(crate) use close::question as close_question;
 mod tab;
 
-use std::collections::HashMap;
-
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AppContext as _, Bounds, Context, DismissEvent, Entity, FocusHandle, Focusable as _,
+    Anchor, AppContext as _, Bounds, Context, DismissEvent, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas,
 };
@@ -40,6 +38,7 @@ use crate::model::chat::tabs::{self, Fit, fit, tab_width};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
+use crate::ui::focus_set::FocusSet;
 use crate::ui::sidebar::menu::OpenMenu;
 
 /// The strip's height.
@@ -97,8 +96,8 @@ pub(crate) struct TabStrip {
     renaming: Option<Renaming>,
     /// Each chat tab's focus, so its close button shows while the keyboard
     /// is on it; the preview tabs', by place.
-    focus: HashMap<TabKey, FocusHandle>,
-    preview_focus: Vec<FocusHandle>,
+    focus: FocusSet<TabKey>,
+    preview_focus: FocusSet<usize>,
     #[cfg(test)]
     renders: u32,
     _subscriptions: Vec<Subscription>,
@@ -134,8 +133,8 @@ impl TabStrip {
             menu: None,
             more: None,
             renaming: None,
-            focus: HashMap::new(),
-            preview_focus: Vec::new(),
+            focus: FocusSet::default(),
+            preview_focus: FocusSet::default(),
             #[cfg(test)]
             renders: 0,
             _subscriptions: subscriptions,
@@ -144,18 +143,12 @@ impl TabStrip {
         this
     }
 
-    /// A focus handle for each tab it shows, and none for a tab gone.
-    fn keep_focus(&mut self, cx: &mut Context<'_, Self>) {
+    /// Forgets the focus of tabs gone.
+    fn keep_focus(&mut self) {
         let keys: Vec<TabKey> = self.facts.iter().map(|facts| facts.key).collect();
-        self.focus.retain(|key, _| keys.contains(key));
-        for key in keys {
-            self.focus.entry(key).or_insert_with(|| cx.focus_handle());
-        }
+        self.focus.keep(|key| keys.contains(key));
         let previews = self.previews.len();
-        self.preview_focus.truncate(previews);
-        while self.preview_focus.len() < previews {
-            self.preview_focus.push(cx.focus_handle());
-        }
+        self.preview_focus.keep(|at| *at < previews);
     }
 
     /// What each tab shows, worked out again; a notify only if it changed.
@@ -395,7 +388,7 @@ impl Render for TabStrip {
         }
         let Fit { shown, more } = self.fit();
         let strip = cx.entity().downgrade();
-        self.keep_focus(cx);
+        self.keep_focus();
         let tabs: Vec<_> = shown
             .into_iter()
             .filter_map(|index| self.facts.get(index).map(|facts| (index, facts)))
@@ -406,7 +399,8 @@ impl Render for TabStrip {
                     .as_ref()
                     .filter(|renaming| facts.key == TabKey::Session(renaming.session))
                     .map(|renaming| renaming.input.clone());
-                let focus = tab::Focus::of(&self.focus[&facts.key], window, cx);
+                let handle = self.focus.of(facts.key, window, cx);
+                let focus = tab::Focus::of(&handle, window, cx);
                 tab::tab(
                     index,
                     facts,
@@ -418,15 +412,12 @@ impl Render for TabStrip {
                 )
             })
             .collect();
-        let previews: Vec<_> = self
-            .previews
-            .iter()
-            .zip(&self.preview_focus)
-            .enumerate()
-            .map(|(at, (facts, focus))| {
-                let focus = tab::Focus::of(focus, window, cx);
+        let previews: Vec<_> = (0..self.previews.len())
+            .map(|at| {
+                let handle = self.preview_focus.of(at, window, cx);
+                let focus = tab::Focus::of(&handle, window, cx);
                 let active = self.preview == Some(at);
-                tab::preview_tab(at, facts, (active, focus), &self.tabs, cx)
+                tab::preview_tab(at, &self.previews[at], (active, focus), &self.tabs, cx)
             })
             .collect();
         let measured = cx.entity().downgrade();

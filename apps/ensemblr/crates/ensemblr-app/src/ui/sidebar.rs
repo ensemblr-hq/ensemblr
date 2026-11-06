@@ -140,7 +140,7 @@ impl Sidebar {
         } else if let Some((range, count)) = sidebar::splice(&self.rows, &rows, changed) {
             self.list.splice(range, count);
         }
-        self.row_focus.keep(&rows);
+        keys::keep(&mut self.row_focus, &rows);
         self.rows = rows;
         self.revision = Some(revision);
     }

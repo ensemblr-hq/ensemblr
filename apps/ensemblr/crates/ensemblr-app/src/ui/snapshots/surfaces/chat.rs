@@ -28,6 +28,11 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-chat-tab-menu", chat, |d| {
             d.right_click("chat-tab-1");
         }),
+        surface("focus-ring-chat-tab", chat, |d| {
+            // A tab behind the open one, on the keyboard, shows its close
+            // button.
+            d.tab_to("chat-tab-1");
+        }),
         surface("surface-chat-text-menu", chat, |d| {
             // The last answer's text, just above the composer.
             d.right_click_above_bottom("chat-timeline", 144.);
