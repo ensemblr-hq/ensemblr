@@ -4,16 +4,16 @@
 //! - `timeline` (A): [`timeline::SessionTimeline`], one per tab on screen:
 //!   the Session's subscription, its window of entries, the list's state,
 //!   the live tail parsed as it grows, which rows are expanded;
+//! - `pictures`: the resolver of a Session's pictures, through the daemon;
 //! - `render_cache` (A): each sealed entry's parsed text, by content, so
 //!   nothing is parsed twice and a tab that isn't on screen holds none;
-//! - `highlight` (A): code highlighted off the UI thread, by content;
 //! - `tabs` (C): [`tabs::TabsModel`], one per Workspace shown lately: its
 //!   tabs, the open one's timeline and composer;
 //! - `composer` (C): one tab's composer: the field and its tokens, the
 //!   popups, attachments on their way, sending.
 
 pub(crate) mod composer;
-pub(crate) mod highlight;
+pub(crate) mod pictures;
 pub(crate) mod render_cache;
 pub(crate) mod tabs;
 pub(crate) mod timeline;

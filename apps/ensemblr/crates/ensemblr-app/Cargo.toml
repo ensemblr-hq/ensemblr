@@ -17,6 +17,7 @@ bench = ["gpui/profiler", "dep:rustix"]
 # test worker cannot do. Normal builds leave all fixtures and test support out.
 ui-snapshots = [
     "dep:chrono",
+    "dep:image",
     "dep:uuid",
     "ensemblr-ui/test-support",
     "gpui/test-support",
@@ -30,9 +31,11 @@ ui-snapshots = [
 ensemblr-client.workspace = true
 ensemblr-core.workspace = true
 ensemblr-runtime.workspace = true
-# Its mono font is the Nerd Font build (ADR 0116), and its code grammars
-# (phase 8's timeline, phase 10's code surface): Concierge leaves both out.
+# Its mono font is the Nerd Font build (ADR 0116), which Concierge leaves
+# out, and its code grammars (phase 8's timeline, phase 10's code surface).
 ensemblr-ui = { workspace = true, features = ["nerd-font", "code-grammars"] }
+# The picture the rich answers' scenes show (ADR 0132).
+image = { workspace = true, optional = true }
 gpui.workspace = true
 gpui-component.workspace = true
 chrono = { workspace = true, optional = true }
@@ -70,6 +73,7 @@ objc2-user-notifications.workspace = true
 [dev-dependencies]
 # `snapshots`, the deterministic headless runner `just ui-snapshots` uses.
 chrono.workspace = true
+image.workspace = true
 ensemblr-ui = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 # B: fixed ids for the fixtures.

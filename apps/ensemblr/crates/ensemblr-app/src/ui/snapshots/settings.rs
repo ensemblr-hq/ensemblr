@@ -45,6 +45,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("settings-shortcuts", shortcuts),
         scene("settings-experimental", experimental),
         scene("settings-harnesses-codex-signed-out", codex_signed_out),
+        scene("settings-harnesses-test-agent", test_agent),
         scene("settings-field-diagnostic", field_diagnostic),
         scene("settings-unparseable", unparseable),
         scene("settings-root-confirm", root_confirm),
@@ -291,7 +292,7 @@ fn git(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual_pane(Pane::Git, chrome, window, cx)
 }
 
-fn appearance(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn appearance(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual_pane(Pane::Appearance, chrome, window, cx)
 }
 
@@ -309,6 +310,12 @@ fn shortcuts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 fn experimental(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual_pane(Pane::Experimental, chrome, window, cx)
+}
+
+/// Harnesses on the test agent: its own mark, and no program row.
+fn test_agent(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    cx.set_global(scenes::StartTab(HarnessId::Fake));
+    usual_pane(Pane::Harnesses, chrome, window, cx)
 }
 
 /// Harnesses on Codex's tab: it isn't signed in.

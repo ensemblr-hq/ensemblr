@@ -21,6 +21,7 @@ mod questions;
 mod repo_settings;
 mod review;
 mod settings;
+mod settings_scrolled;
 mod shell;
 mod shortcuts;
 mod sidebar;
@@ -160,8 +161,13 @@ pub(crate) fn run() {
         .filter(|scene| wanted(scene.name))
         .flat_map(|scene| render_scene(&dir, &scene, &pack))
         .collect();
-    if wanted(chat::code::NAME) {
-        files.extend(chat::code::render(&dir));
+    // The scenes that act on the window after it opens render themselves.
+    let acted: [(&str, RenderSelf); 2] = [
+        (settings_scrolled::NAME, settings_scrolled::render),
+        (chat::code::NAME, chat::code::render),
+    ];
+    for (_, render) in acted.into_iter().filter(|(name, _)| wanted(name)) {
+        files.extend(render(&dir));
     }
     let changed = files
         .iter()
@@ -217,6 +223,9 @@ fn render_scene(dir: &Path, scene: &surface::Surface, pack: &str) -> Vec<(String
     }
     files
 }
+
+/// A scene that renders itself into a directory: each file's name and hash.
+type RenderSelf = fn(&Path) -> Vec<(String, String)>;
 
 /// Whether a shot belongs to `pack`: everything when it is empty, else the
 /// design council's core or full pack.

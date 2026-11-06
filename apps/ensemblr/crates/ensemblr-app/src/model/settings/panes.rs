@@ -154,7 +154,7 @@ const APPEARANCE: &[Group] = &[
         GroupId::Code,
         &[S::CodeTheme, S::MonoFont, S::CodeLigatures],
     ),
-    group(GroupId::Timeline, &[S::MarkdownStyle]),
+    group(GroupId::Timeline, &[S::MarkdownStyle, S::LoadImagesFromWeb]),
     group(
         GroupId::Terminal,
         &[

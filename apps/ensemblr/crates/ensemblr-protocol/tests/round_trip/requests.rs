@@ -58,6 +58,8 @@ tag_fn! {
         Request::Control(_) => "control",
         Request::Sync(_) => "sync",
         Request::Integrations(_) => "integrations",
+        // Round-tripped in `src/media.rs`.
+        Request::Media(_) => "media",
     }
 }
 #[test]

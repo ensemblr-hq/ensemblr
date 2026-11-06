@@ -37,6 +37,7 @@ ensemblr-harness = { path = "crates/ensemblr-harness" }
 ensemblr-infisical = { path = "apps/ensemblr/crates/ensemblr-infisical" }
 ensemblr-linear = { path = "apps/ensemblr/crates/ensemblr-linear" }
 ensemblr-log = { path = "crates/ensemblr-log" }
+ensemblr-media = { path = "crates/ensemblr-media" }
 ensemblr-pi = { path = "crates/ensemblr-pi" }
 ensemblr-policy = { path = "apps/ensemblr/crates/ensemblr-policy" }
 ensemblr-protocol = { path = "apps/ensemblr/crates/ensemblr-protocol" }

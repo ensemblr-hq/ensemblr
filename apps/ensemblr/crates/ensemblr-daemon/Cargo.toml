@@ -23,6 +23,9 @@ ensemblr-policy.workspace = true
 ensemblr-control.workspace = true
 # The line that tells a Session how a `chart` block draws a chart (ADR 0132).
 ensemblr-chart.workspace = true
+# How the pictures an answer names are read and fetched, shared with
+# Concierge's daemon (ADR 0132).
+ensemblr-media.workspace = true
 # `system` (phase 16, A): the host name a Machine signs in to its Account with.
 rustix = { workspace = true, features = ["fs", "process", "stdio", "system"] }
 thiserror.workspace = true
@@ -122,6 +125,8 @@ objc2-foundation = { workspace = true, features = ["NSData", "NSString", "NSURL"
 
 [dev-dependencies]
 tempfile.workspace = true
+# The media tests' server is on loopback (ADR 0132).
+ensemblr-media = { workspace = true, features = ["test-support"] }
 # B: paused time in the Session feeds' tests (phase 5).
 tokio = { workspace = true, features = ["test-util"] }
 

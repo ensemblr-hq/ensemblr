@@ -142,6 +142,7 @@ const LABELS: &[(S, &str)] = &[
     (S::MonoFont, "Code font"),
     (S::CodeLigatures, "Ligatures"),
     (S::MarkdownStyle, "Markdown"),
+    (S::LoadImagesFromWeb, "Load images from the web"),
     (S::TitleBar, "Title bar"),
     (S::TerminalFont, "Font"),
     (S::TerminalFontSize, "Size"),
@@ -208,6 +209,10 @@ const DESCRIPTIONS: &[(S, &str)] = &[
         "Stronger borders and text, and opaque chrome without blur.",
     ),
     (S::ReduceMotion, "Stops the working marks and fades."),
+    (
+        S::LoadImagesFromWeb,
+        "Shows the pictures an answer links to over https. Off, each waits for Load image.",
+    ),
     (
         S::CodeLigatures,
         "Joins characters such as -> and != in code.",

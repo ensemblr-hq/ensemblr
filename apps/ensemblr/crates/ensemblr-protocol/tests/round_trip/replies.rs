@@ -32,6 +32,8 @@ tag_fn! {
         Response::Control(_) => "control",
         Response::Sync(_) => "sync",
         Response::Integrations(_) => "integrations",
+        // Round-tripped in `src/media.rs`.
+        Response::Media { .. } => "media",
     }
 }
 #[test]

@@ -111,7 +111,7 @@ pub trait Resolver: Send + Sync + 'static {
     }
 }
 
-/// The resolver of an app that has none yet, such as Ensemblr: every
+/// The resolver of a view that has none, such as a preview: every
 /// picture shows its placeholder.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoMedia;

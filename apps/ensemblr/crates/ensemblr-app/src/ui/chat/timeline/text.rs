@@ -6,9 +6,9 @@
 //! app draws in a line's place: phase 11's plan card and its decision.
 
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
-use ensemblr_ui::markdown::{Answers, verbatim};
+use ensemblr_ui::markdown::verbatim;
 use ensemblr_ui::timeline::actions::{DrawSlot, DrawText};
-use ensemblr_ui::timeline::{Id, Preset, TextPart, verbatim_style};
+use ensemblr_ui::timeline::{Id, TextPart, verbatim_style};
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, WeakEntity, div, px, relative,
@@ -39,11 +39,6 @@ pub(super) fn drawing(timeline: WeakEntity<SessionTimeline>) -> DrawText {
     )
 }
 
-/// The Markdown plugin answers draw with: Ensemblr's rich pieces.
-fn answers() -> Answers {
-    Answers::history(Preset::ensemblr().shown())
-}
-
 fn draw(
     timeline: &Entity<SessionTimeline>,
     id: &Id,
@@ -59,7 +54,9 @@ fn draw(
             .get(index)
             .and_then(|live| live.view.clone());
         return match view {
-            Some(view) => TextView::new(&view).plugin(answers()).into_any_element(),
+            Some(view) => TextView::new(&view)
+                .plugin(timeline.read(cx).answers())
+                .into_any_element(),
             None => div().child(text.clone()).into_any_element(),
         };
     }
@@ -81,7 +78,9 @@ fn draw(
     let view = TextView::new(&state).selectable(true);
     let view = match part {
         TextPart::Prompt => view.style(verbatim_style(cx)),
-        TextPart::Answer | TextPart::Report | TextPart::Streaming => view.plugin(answers()),
+        TextPart::Answer | TextPart::Report | TextPart::Streaming => {
+            view.plugin(timeline.read(cx).answers())
+        }
         TextPart::Printed | TextPart::Thinking => view,
     };
     let element = div()

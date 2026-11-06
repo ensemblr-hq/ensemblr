@@ -23,6 +23,7 @@ pub mod clock;
 pub mod dialog;
 pub mod focus;
 pub mod grow;
+pub mod highlight;
 pub mod icon_size;
 pub mod markdown;
 mod model;

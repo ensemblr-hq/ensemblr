@@ -74,6 +74,25 @@ pub struct UserConfig {
     pub control: control::ControlConfig,
     /// `app.linear` (phase 14), from the raw file.
     pub linear: linear::LinearConfig,
+    /// How the daemon treats the pictures answers link to (ADR 0132).
+    pub media: MediaConfig,
+}
+
+/// How the daemon treats the pictures answers link to (ADR 0132).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MediaConfig {
+    /// `app.appearance.loadImagesFromWeb`: a picture an answer links to
+    /// over `https` is fetched without asking. On unless the user turned
+    /// it off.
+    pub load_images_from_web: bool,
+}
+
+impl Default for MediaConfig {
+    fn default() -> Self {
+        Self {
+            load_images_from_web: true,
+        }
+    }
 }
 
 /// `app.git`.

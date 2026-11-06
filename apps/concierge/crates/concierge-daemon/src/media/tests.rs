@@ -1,98 +1,18 @@
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use concierge_core::TaskId;
 use concierge_protocol::{BlockReason, Media, MediaProblem};
+use ensemblr_media::address::is_local;
+use ensemblr_media::fetch::MAX_PICTURE;
+use ensemblr_media::testing::{Server, route};
 use url::Url;
 
 use super::Fetches;
 use super::cards::{KnownHost, open_graph};
 use super::local::{self, Places};
-use super::remote::{self, Asked, Fetcher, MAX_PICTURE, Web};
+use super::remote::{self, Asked, Web};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n not really";
-
-/// One answer the test server gives.
-#[derive(Clone)]
-struct Route {
-    path: &'static str,
-    content_type: &'static str,
-    body: Vec<u8>,
-    /// Whether to leave out `Content-Length` and end the body by closing.
-    unsized_body: bool,
-}
-
-fn route(path: &'static str, content_type: &'static str, body: &[u8]) -> Route {
-    Route {
-        path,
-        content_type,
-        body: body.to_vec(),
-        unsized_body: false,
-    }
-}
-
-/// A loopback HTTP server that answers each request from its routes, and
-/// keeps each request's head.
-struct Server {
-    base: String,
-    requests: Arc<Mutex<Vec<String>>>,
-}
-
-impl Server {
-    fn start(routes: Vec<Route>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let kept = Arc::clone(&requests);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut head = String::new();
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                        break;
-                    }
-                    head.push_str(&line);
-                }
-                let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
-                kept.lock().unwrap().push(head);
-                let found = routes
-                    .iter()
-                    .find(|route| path.split('?').next() == Some(route.path));
-                let Some(found) = found else {
-                    let _ = stream.write_all(
-                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                    );
-                    continue;
-                };
-                let length = if found.unsized_body {
-                    String::new()
-                } else {
-                    format!("Content-Length: {}\r\n", found.body.len())
-                };
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {}\r\n{length}Connection: close\r\n\r\n",
-                    found.content_type
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(&found.body);
-            }
-        });
-        Self { base, requests }
-    }
-
-    fn url(&self, path: &str) -> Url {
-        Url::parse(&format!("{}{path}", self.base)).unwrap()
-    }
-
-    fn hits(&self) -> usize {
-        self.requests.lock().unwrap().len()
-    }
-}
 
 fn task() -> TaskId {
     "00000000-0000-7000-8000-000000000001".parse().unwrap()
@@ -102,7 +22,7 @@ fn web<'a>(cache: &Path, fetches: &'a Fetches, hosts: Vec<KnownHost>) -> Web<'a>
     Web {
         task: task(),
         cache: cache.to_owned(),
-        fetcher: Fetcher { local: true },
+        fetcher: remote::FETCHER.reaching_local(),
         hosts,
         fetches,
     }
@@ -142,7 +62,7 @@ async fn a_file_shows_inside_the_tasks_folders_and_not_outside_them() {
     let (_top, folder, outside, scratch) = places();
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
-        outputs: Vec::new(),
+        files: Vec::new(),
     };
     assert_eq!(
         local::resolve(&reach, &scratch, &folder.join("in.png")).await,
@@ -173,7 +93,7 @@ async fn a_script_named_as_a_video_shows_nothing_and_opens_nothing() {
     std::fs::write(folder.join("notes.txt"), "plain text").unwrap();
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
-        outputs: Vec::new(),
+        files: Vec::new(),
     };
     assert_eq!(
         local::resolve(&reach, &scratch, &folder.join("clip.mp4")).await,
@@ -190,7 +110,7 @@ async fn a_relative_path_starts_from_the_working_directory_and_dot_dot_cant_leav
     let (_top, folder, _outside, scratch) = places();
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
-        outputs: Vec::new(),
+        files: Vec::new(),
     };
     assert_eq!(
         local::resolve(&reach, &folder, Path::new("in.png")).await,
@@ -215,7 +135,7 @@ async fn a_link_in_a_folder_to_a_file_outside_it_doesnt_show() {
     std::os::unix::fs::symlink(&outside, folder.join("door")).unwrap();
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
-        outputs: vec![scratch.join("output-link.png")],
+        files: vec![scratch.join("output-link.png")],
     };
     std::os::unix::fs::symlink(outside.join("out.png"), scratch.join("output-link.png")).unwrap();
     for path in [
@@ -240,7 +160,7 @@ async fn an_output_shows_wherever_it_is() {
     let (_top, folder, outside, scratch) = places();
     let reach = Places {
         directories: vec![folder, scratch.clone()],
-        outputs: vec![outside.join("out.png")],
+        files: vec![outside.join("out.png")],
     };
     assert_eq!(
         local::resolve(&reach, &scratch, &outside.join("out.png")).await,
@@ -303,7 +223,7 @@ async fn load_image_fetches_once_into_the_cache_without_cookies_or_a_referrer() 
     let again = remote::resolve(&web, &url, false, Asked::Once).await;
     assert_eq!(again, Media::File { path });
     assert_eq!(server.hits(), 1, "the second resolve is a cache hit");
-    let head = server.requests.lock().unwrap()[0].to_ascii_lowercase();
+    let head = server.heads()[0].to_ascii_lowercase();
     assert!(
         !head.contains("\ncookie:") && !head.contains("\nreferer:"),
         "{head}"
@@ -314,8 +234,7 @@ async fn load_image_fetches_once_into_the_cache_without_cookies_or_a_referrer() 
 #[tokio::test]
 async fn a_picture_over_ten_megabytes_is_refused() {
     let big = vec![0u8; usize::try_from(MAX_PICTURE).unwrap() + 1];
-    let mut unsized_route = route("/unsized.png", "image/png", &big);
-    unsized_route.unsized_body = true;
+    let unsized_route = route("/unsized.png", "image/png", &big).unsized_body();
     let server = Server::start(vec![route("/big.png", "image/png", &big), unsized_route]);
     let cache = tempfile::tempdir().unwrap();
     let fetches = Fetches::default();
@@ -367,7 +286,7 @@ async fn this_computer_and_its_network_are_never_reached() {
     let cache = tempfile::tempdir().unwrap();
     let fetches = Fetches::default();
     let web = Web {
-        fetcher: Fetcher::default(),
+        fetcher: remote::FETCHER,
         ..web(cache.path(), &fetches, Vec::new())
     };
     let url = Url::parse("http://127.0.0.1:9/a.png").unwrap();
@@ -386,14 +305,14 @@ async fn this_computer_and_its_network_are_never_reached() {
         "https://[fd00::1]/a",
         "https://[::ffff:127.0.0.1]/a",
     ] {
-        assert!(remote::is_local(&Url::parse(local).unwrap()), "{local}");
+        assert!(is_local(&Url::parse(local).unwrap()), "{local}");
     }
     for public in [
         "https://example.com/a",
         "https://93.184.216.34/a",
         "https://[2606:2800::1]/a",
     ] {
-        assert!(!remote::is_local(&Url::parse(public).unwrap()), "{public}");
+        assert!(!is_local(&Url::parse(public).unwrap()), "{public}");
     }
 }
 
@@ -458,7 +377,7 @@ async fn a_video_host_names_its_card_through_oembed() {
             url: url.to_string(),
         }
     );
-    let head = server.requests.lock().unwrap()[0].clone();
+    let head = server.heads()[0].clone();
     assert!(
         head.contains("url=https%3A%2F%2Fwww.videos.example"),
         "{head}"
