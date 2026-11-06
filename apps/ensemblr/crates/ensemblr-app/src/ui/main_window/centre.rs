@@ -6,6 +6,7 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -123,7 +124,8 @@ const fn start_command(start: Start) -> CommandId {
 /// One way to add a Project, as a card that runs its command.
 fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
     let command = start_command(start);
-    let live = command::availability(command, ctx).is_live();
+    let availability = command::availability(command, ctx);
+    let live = availability.is_live();
     let icon = match start {
         Start::Folder => IconName::FolderOpen,
         Start::Github => IconName::Github,
@@ -152,7 +154,16 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
                     window.dispatch_action(command::action(command), cx);
                 })
         })
-        .when(!live, |card| card.opacity(0.5))
+        // A card that can't run says why where the pointer rests.
+        .when_some(
+            match availability {
+                command::Availability::Disabled(why) => {
+                    Some(crate::strings::commands::reason(why))
+                }
+                command::Availability::Live => None,
+            },
+            |card, why| card.opacity(0.5).tip(why),
+        )
         // The icon sits before the title, not over it: three cards topped
         // by icons read as a template's feature row.
         .child(

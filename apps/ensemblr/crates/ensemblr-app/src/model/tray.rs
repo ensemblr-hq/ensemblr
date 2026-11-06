@@ -77,6 +77,11 @@ impl Shown {
     }
 }
 
+/// The most busy Workspaces the menu lists: waiting ones come first, so
+/// those dropped only run, and the Main window shows them all; fifty would
+/// run the native menu off the screen.
+const MOST_WORKSPACES: usize = 12;
+
 /// The tray `commands` and `store` make.
 pub(crate) fn tray(commands: &[Command], store: &Store) -> Tray {
     let mut placed: Vec<(u8, CommandId)> = commands
@@ -106,6 +111,7 @@ pub(crate) fn tray(commands: &[Command], store: &Store) -> Tray {
     }
     entries.extend(
         busy.iter()
+            .take(MOST_WORKSPACES)
             .map(|workspace| Entry::Command(CommandId::OpenWorkspaceById(workspace.id))),
     );
     for group in groups {
@@ -314,6 +320,25 @@ mod tests {
                 Entry::Command(CommandId::StopAllAndQuit),
             ]
         );
+        assert_eq!(tray.waiting, 1);
+    }
+
+    #[test]
+    fn the_menu_lists_at_most_twelve_busy_workspaces_keeping_the_waiting_ones() {
+        let mut workspaces: Vec<WorkspaceSummary> =
+            (1..=20).map(|n| workspace(n, running(1))).collect();
+        let asking = workspace(21, needs(NeedsYou::Question));
+        workspaces.push(asking.clone());
+
+        let tray = tray(TABLE, &store(workspaces));
+
+        let listed: Vec<&Entry> = tray
+            .entries
+            .iter()
+            .filter(|entry| matches!(entry, Entry::Command(CommandId::OpenWorkspaceById(_))))
+            .collect();
+        assert_eq!(listed.len(), MOST_WORKSPACES);
+        assert_eq!(listed[0], &opens(&asking));
         assert_eq!(tray.waiting, 1);
     }
 

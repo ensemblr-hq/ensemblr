@@ -44,14 +44,6 @@ impl ComposerView {
     /// The row of buttons.
     pub(super) fn toolbar(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let _ = window;
-        let state = self.state.read(cx);
-        let empty = self.input.read(cx).value().trim().is_empty() && state.tray().is_empty();
-        let locked = state.plan_waits(cx);
-        let can_send = !empty && !locked && !state.is_sending() && !state.any_storing();
-        let disposition = self
-            .facts
-            .disposition
-            .unwrap_or(ensemblr_core::followup::Disposition::Start);
         h_flex()
             .w_full()
             .flex_wrap()
@@ -122,37 +114,49 @@ impl ComposerView {
                                 .on_click(move |_, _, cx| stopping.update(cx, ComposerState::stop)),
                         )
                     })
-                    .child(
-                        Button::new("composer-send")
-                            // Sending sits apart from the utilities.
-                            .when(!self.facts.running, gpui::Styled::ml_2)
-                            .dense()
-                            .primary()
-                            .icon(IconName::ArrowUp)
-                            .label(words::SEND)
-                            // The keys live here, not in the toolbar's own line.
-                            .tip(if locked {
-                                crate::strings::agent::modes::LOCKED.to_owned()
-                            } else {
-                                format!(
-                                    "{} · {}",
-                                    words::send_does(disposition),
-                                    words::send_hint(self.facts.send_with)
-                                )
-                            })
-                            .loading(state.is_sending())
-                            .disabled(!can_send)
-                            .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
-                                // Shift-click is Send now (the plan's §1.5).
-                                let how = if event.modifiers().shift {
-                                    SendHow::Steer
-                                } else {
-                                    SendHow::Auto
-                                };
-                                this.send(how, window, cx);
-                            })),
-                    ),
+                    .child(self.send_button(cx)),
             )
+    }
+
+    /// Send: what a plain click does now in its tooltip; held while the
+    /// field is empty, a send is on its way or a plan waits.
+    fn send_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let empty = self.input.read(cx).value().trim().is_empty() && state.tray().is_empty();
+        let locked = state.plan_waits(cx);
+        let can_send = !empty && !locked && !state.is_sending() && !state.any_storing();
+        let disposition = self
+            .facts
+            .disposition
+            .unwrap_or(ensemblr_core::followup::Disposition::Start);
+        Button::new("composer-send")
+            // Sending sits apart from the utilities.
+            .when(!self.facts.running, gpui::Styled::ml_2)
+            .dense()
+            .primary()
+            .icon(IconName::ArrowUp)
+            .label(words::SEND)
+            // The keys live here, not in the toolbar's own line.
+            .tip(if locked {
+                crate::strings::agent::modes::LOCKED.to_owned()
+            } else {
+                format!(
+                    "{} · {}",
+                    words::send_does(disposition),
+                    words::send_hint(self.facts.send_with)
+                )
+            })
+            .loading(state.is_sending())
+            .disabled(!can_send)
+            .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+                // Shift-click is Send now (the plan's §1.5).
+                let how = if event.modifiers().shift {
+                    SendHow::Steer
+                } else {
+                    SendHow::Auto
+                };
+                this.send(how, window, cx);
+            }))
     }
 
     /// The model and level the tab runs on, which opens the picker.
