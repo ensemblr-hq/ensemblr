@@ -7,6 +7,7 @@ use concierge_event::Replicated;
 use super::Reader;
 use crate::error::StoreError;
 use crate::homes;
+use crate::projection::key;
 use crate::replication;
 use crate::store::Thing;
 use crate::streams;
@@ -61,6 +62,63 @@ impl Reader {
     /// [`StoreError::Database`] when SQLite fails.
     pub fn held_beyond(&self, thing: &Thing, account: AccountId) -> Result<bool, StoreError> {
         Ok(homes::elsewhere(&self.connection, thing.scope(), account)?.is_some())
+    }
+
+    /// Whether `account`'s Sync server removed `thing` for good, or this
+    /// Machine moved it out of `account`, as far as this Machine knows: a
+    /// move back brings it back there (ADR 0133).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn removed_from(&self, thing: &Thing, account: AccountId) -> Result<bool, StoreError> {
+        let (kind, id) = thing.scope().indexed();
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM removals WHERE account = ?1 AND kind = ?2 AND id = ?3)",
+            )?
+            .query_row(
+                rusqlite::params![key(account.uuid()), kind, key(id)],
+                |row| row.get(0),
+            )?)
+    }
+
+    /// Whether the log holds a live start of `thing` that came through
+    /// `account`, or `thing` is a Skill that lives there: after a move out
+    /// of `account`, that means a move brought it back (ADR 0133).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn arrived_in(&self, thing: &Thing, account: AccountId) -> Result<bool, StoreError> {
+        let (kind, id) = thing.scope().indexed();
+        let arrived: bool = self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM home_arrivals
+                                WHERE kind = ?1 AND id = ?2 AND account = ?3)",
+            )?
+            .query_row(
+                rusqlite::params![kind, key(id), key(account.uuid())],
+                |row| row.get(0),
+            )?;
+        Ok(arrived || self.home(thing)? == Some(AccountChoice::Account(account)))
+    }
+
+    /// Whether `account`'s live stream holds copies a move wrote that its
+    /// Sync server doesn't hold yet, when it holds the stream up to `held`
+    /// (ADR 0133). A removal the server lists may be one they take back.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn moving_in(&self, account: AccountId, held: u64) -> Result<bool, StoreError> {
+        let Some(stream) = self.stream_for(AccountChoice::Account(account))? else {
+            return Ok(false);
+        };
+        let runs = crate::moved_in::runs(&self.connection, stream)?;
+        Ok(runs.iter().any(|(_, last)| *last > held))
     }
 
     /// The Account `task`'s first message moves it to, when one was picked

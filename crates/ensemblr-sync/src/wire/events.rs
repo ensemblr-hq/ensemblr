@@ -113,6 +113,13 @@ pub struct WireEvent {
     /// for an event it replaced with a tombstone too.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tombstone: bool,
+    /// Whether a move copied the event into the Account (ADR 0097, 0133).
+    /// A Task or other thing the Account removed for good comes back with
+    /// the first such event about it: the server takes it and those after
+    /// it, and from then on its removal reaches only the events it held
+    /// before ([`Removed::through`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub moved_in: bool,
     /// The event's bytes, in standard base64, encrypted under
     /// [`WireEvent::key`]. Empty for a tombstone. The server counts the
     /// decoded bytes against its limits.
@@ -215,14 +222,36 @@ pub struct Pulled {
     /// [`PullRequest::removed_after`], in the order they were removed
     /// (ADR 0079, 0095, 0097). A Task's scope is its id. Apply them after
     /// [`Pulled::events`] and [`Pulled::shared`]: tombstone each one's
-    /// events here and delete its files.
+    /// events here and delete its files. A Machine that reads
+    /// [`Pulled::removals`] applies those instead.
     #[serde(default, with = "super::texts", skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<Uuid>,
+    /// The same removals as [`Pulled::removed`], in the same order, each
+    /// with how far it reaches (ADR 0133). Empty from a server that
+    /// doesn't send them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removals: Vec<Removed>,
     /// The number of the last removal in [`Pulled::removed`], to send back
     /// as [`PullRequest::removed_after`] once they are applied. `None` when
     /// the answer lists none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed_through: Option<u64>,
+}
+
+/// A scope removed from the server for good, and how far the removal
+/// reaches (ADR 0133).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Removed {
+    /// The scope ([`WireEvent::scope`]); a Task's is its id.
+    #[serde(with = "super::id")]
+    pub scope: Uuid,
+    /// `None` while the thing stays removed: the removal takes every event
+    /// about it, and the ones that come later. Once a move brought it back
+    /// ([`WireEvent::moved_in`]), each Machine's highest sequence number
+    /// among the events about it the server held then: the removal takes
+    /// only those, and a Machine it doesn't name wrote none of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<Vec<Held>>,
 }
 
 /// An event another Account's Machine wrote in a Task this Account shares,

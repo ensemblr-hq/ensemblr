@@ -288,7 +288,7 @@ impl SessionTimeline {
     /// The Markdown plugin its answers draw with: the rich pieces
     /// Ensemblr's preset turns on, pictures through the daemon.
     pub(crate) fn answers(&self) -> Answers {
-        Answers::history(Preset::ensemblr().shown()).media(self.media.clone())
+        Answers::answer(Preset::ensemblr().shown()).media(self.media.clone())
     }
 
     /// The same timeline, its pictures through `media`: the snapshots'

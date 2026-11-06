@@ -717,6 +717,7 @@ pub fn opaque(machine: MachineId, sequence: u64, hlc: Hlc, payload: &[u8]) -> Wi
         sealed: Vec::new(),
         blobs: Vec::new(),
         tombstone: false,
+        moved_in: false,
         payload: STANDARD.encode(payload),
     }
 }

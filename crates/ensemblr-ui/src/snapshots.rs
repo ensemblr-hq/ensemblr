@@ -9,6 +9,8 @@
 //! scene rendered twice, the two PNGs byte for byte the same, before it is
 //! written and its sha256 recorded in the directory's `manifest.json`.
 
+pub mod tables;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;

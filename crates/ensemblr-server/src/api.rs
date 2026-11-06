@@ -208,6 +208,7 @@ async fn server_info(State(state): State<AppState>) -> Json<ServerInfo> {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         max_file: Some(state.0.config.limits.file.as_u64()),
         apps: App::ALL.to_vec(),
+        takes_back: true,
     })
 }
 

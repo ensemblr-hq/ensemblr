@@ -1,4 +1,4 @@
-//! The chat tabs' scenes of part B (phase 8): the timeline with every entry kind, streaming, failures, empty, 10,000 entries scrolled up, expanded, Subagents, a clamped prompt (T1–T8), and the approval and question cards (A1–A3); and the shared timeline's (ADR 0131): the prompt expanded, a settled turn folded and its ledger open, a failed last call, a chart.
+//! The chat tabs' scenes of part B (phase 8): the timeline with every entry kind, streaming, failures, empty, 10,000 entries scrolled up, expanded, Subagents, a clamped prompt (T1–T8), answers with tables, and the approval and question cards (A1–A3); and the shared timeline's (ADR 0131): the prompt expanded, a settled turn folded and its ledger open, a failed last call, a chart.
 //!
 //! Each is the Main window on the crowded fixtures, the selected
 //! Workspace's own Session open in its chat tabs with B's rows in part A's
@@ -46,6 +46,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-ledger-open", ledger_open),
         scene("timeline-failed-call", failed_call),
         scene("timeline-chart", chart),
+        scene("timeline-tables", tables),
         scene("approval-pending", approval),
         scene("question-single", question_single),
         scene("question-multi-other", question_multi),
@@ -339,6 +340,28 @@ fn chart(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let make = |cx: &mut App| {
         timeline(
             fixtures::charted(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// The answers with tables (ADR 0135): the owner's table with a sentence
+/// in its middle column, a table of figures and a year of prices that
+/// scrolls, every one inside the reading column.
+fn tables(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    use ensemblr_ui::snapshots::tables::{BOARDS, FIGURES, MONTHS, QUESTION};
+    let make = |cx: &mut App| {
+        timeline(
+            vec![
+                fixtures::prompt(1, 1, QUESTION),
+                fixtures::text(2, 1, BOARDS),
+                fixtures::text(3, 1, FIGURES),
+                fixtures::text(4, 1, MONTHS),
+            ],
             Vec::new(),
             fixtures::idle_detail(),
             &[],

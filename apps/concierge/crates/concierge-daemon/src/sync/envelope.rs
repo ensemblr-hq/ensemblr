@@ -318,6 +318,7 @@ impl<'a> Keyring<'a> {
                 .collect(),
             blobs,
             tombstone,
+            moved_in: outgoing.moved_in,
             payload: String::new(),
         };
         if tombstone {

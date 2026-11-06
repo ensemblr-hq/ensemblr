@@ -41,7 +41,7 @@ impl Actor {
     }
 
     /// Folds what an append recorded into the actor and tells subscribers.
-    async fn take_recorded(
+    pub(super) async fn take_recorded(
         &mut self,
         recorded: Result<Vec<Recorded>, crate::store::StoreFailure>,
     ) -> Result<(), Failure> {

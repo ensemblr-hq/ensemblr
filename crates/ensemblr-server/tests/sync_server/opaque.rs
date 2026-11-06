@@ -13,7 +13,7 @@ use ensemblr_base::MachineId;
 use ensemblr_event::{BlobHash, Hlc};
 use ensemblr_server::Clock as _;
 use ensemblr_sync::wire::{
-    ErrorKind, EventBatch, Held, MachineToken, PullRequest, Pulled, WireEvent,
+    ErrorKind, EventBatch, Held, MachineToken, PullRequest, Pulled, Removed, WireEvent,
 };
 use rusqlite::Connection;
 use serde_json::json;
@@ -255,6 +255,123 @@ fn removing_a_scope_tombstones_its_events_and_the_ones_that_come_later() {
     assert_none(&pull(&server, &ada_b, pulled.removed_through).removed);
     let bobs = server.machine_token(BOB, machine(4));
     assert!(!pull(&server, &bobs, None).events[0].tombstone);
+}
+
+/// `event`, as a move copies it into the Account (ADR 0133).
+fn moved_in(event: WireEvent) -> WireEvent {
+    WireEvent {
+        moved_in: true,
+        ..event
+    }
+}
+
+#[test]
+fn a_scope_moved_back_in_comes_back_and_its_removal_reaches_only_what_came_before() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let ada_b = server.machine_token(ADA, machine(2));
+    let (project, kept) = (scope(70), task(5));
+    push(
+        &server,
+        &ada,
+        vec![
+            event(&server, machine(1), 1, (None, Some(project))),
+            WireEvent {
+                starts_task: true,
+                ..event(&server, machine(1), 2, (Some(kept), Some(kept)))
+            },
+        ],
+    );
+    push(
+        &server,
+        &ada_b,
+        vec![event(&server, machine(2), 1, (None, Some(project)))],
+    );
+    remove_scopes(&server, &ada, vec![project, kept]);
+    let before = pull(&server, &ada_b, None);
+
+    // The move back: its copies come marked, and what follows them isn't.
+    push(
+        &server,
+        &ada,
+        vec![
+            moved_in(event(&server, machine(1), 3, (None, Some(project)))),
+            moved_in(event(&server, machine(1), 4, (Some(kept), Some(kept)))),
+            event(&server, machine(1), 5, (None, Some(project))),
+        ],
+    );
+    push(
+        &server,
+        &ada_b,
+        vec![event(&server, machine(2), 2, (None, Some(project)))],
+    );
+
+    let fresh = server.machine_token(ADA, machine(4));
+    let pulled = pull(&server, &fresh, None);
+    let tombstoned: Vec<(MachineId, u64, bool)> = pulled
+        .events
+        .iter()
+        .map(|event| (event.machine, event.sequence, event.tombstone))
+        .collect();
+    assert_eq!(
+        tombstoned,
+        [
+            (machine(1), 1, true),
+            (machine(1), 2, true),
+            (machine(2), 1, true),
+            (machine(1), 3, false),
+            (machine(1), 4, false),
+            (machine(1), 5, false),
+            (machine(2), 2, false),
+        ]
+    );
+    // Both removals now say how far they reach, for a Machine that applies
+    // them only now, and the older answer listed them as reaching it all.
+    let held = |machine, sequence| Held { machine, sequence };
+    assert_eq!(pulled.removed, [project, kept]);
+    assert_eq!(
+        pulled.removals,
+        [
+            Removed {
+                scope: project,
+                through: Some(vec![held(machine(1), 1), held(machine(2), 1)]),
+            },
+            Removed {
+                scope: kept,
+                through: Some(vec![held(machine(1), 2)]),
+            },
+        ]
+    );
+    assert!(
+        before
+            .removals
+            .iter()
+            .all(|removed| removed.through.is_none())
+    );
+    assert_eq!(before.removals.len(), 2);
+
+    // Moving it away again removes it again, all of it.
+    remove_scopes(&server, &ada, vec![project]);
+    let again = pull(&server, &ada_b, pulled.removed_through);
+    assert_eq!(
+        again.removals,
+        [Removed {
+            scope: project,
+            through: None,
+        }]
+    );
+    push(
+        &server,
+        &ada,
+        vec![event(&server, machine(1), 6, (None, Some(project)))],
+    );
+    let late = pull(&server, &fresh, None);
+    assert!(
+        late.events
+            .iter()
+            .filter(|event| event.scope == Some(project))
+            .all(|event| event.tombstone)
+    );
 }
 
 #[test]

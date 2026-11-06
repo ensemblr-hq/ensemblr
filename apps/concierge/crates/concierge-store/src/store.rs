@@ -241,44 +241,15 @@ impl Store {
         let transaction = self.connection.transaction()?;
         for event in events {
             let at = last.tick(now);
-            let stored = StoredEvent::from_event(&event);
-            let payload = to_json(&stored).map_err(|error| StoreError::Unwritable {
-                reason: error.to_string(),
-            })?;
-            route::settle_if_starting(&transaction, &mut streams, &stored)?;
-            let stream = route::stream(&transaction, &streams, &stored, account)?;
-            let sequence = streams.take(stream)?;
-            let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
-            let task = event.task().map(TaskId::uuid);
-            let position = insert_event(
+            let sealed = sealed.filter(|_| recorded.len() + 1 == count);
+            recorded.push(write_event(
                 &transaction,
-                stream,
-                number,
-                at,
-                task.map(key),
-                &payload,
-                &seal::of(&transaction, &stored, task)?,
-            )?;
-            if let Some(sealed) = sealed.filter(|_| recorded.len() + 1 == count) {
-                keys::keep_sealed(&transaction, stream, number, sealed)?;
-            }
-            // A local event sorts after everything in the log, because
-            // the clock has seen all of it, so it never needs a rebuild.
-            let entry = Entry {
-                position,
-                at,
-                machine: stream.uuid(),
-                sequence: number,
-            };
-            projection::fold(&transaction, entry, &stored)?;
-            recorded.push(Recorded {
-                id: EventId {
-                    machine: stream,
-                    sequence,
-                },
+                &mut streams,
                 at,
                 event,
-            });
+                account,
+                sealed,
+            )?);
             last = at;
         }
         for (key, value) in meta {
@@ -514,6 +485,56 @@ impl Store {
 /// Inserts one of this Machine's own event rows, with the key it is
 /// encrypted with on its way to a server ([`seal`]), and returns its
 /// position.
+/// Writes `event`, read at `at`, into the stream where its thing lives, or
+/// for one that creates a thing where `account` says, keeps `sealed` beside
+/// it, and folds it. A local event sorts after everything in the log,
+/// because the clock has seen all of it, so it never needs a rebuild.
+fn write_event(
+    transaction: &Transaction<'_>,
+    streams: &mut Streams,
+    at: Hlc,
+    event: Event,
+    account: Option<AccountChoice>,
+    sealed: Option<&[SealedKey]>,
+) -> Result<Recorded, StoreError> {
+    let stored = StoredEvent::from_event(&event);
+    let payload = to_json(&stored).map_err(|error| StoreError::Unwritable {
+        reason: error.to_string(),
+    })?;
+    route::settle_if_starting(transaction, streams, &stored)?;
+    let stream = route::stream(transaction, streams, &stored, account)?;
+    let sequence = streams.take(stream)?;
+    let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
+    let task = event.task().map(TaskId::uuid);
+    let position = insert_event(
+        transaction,
+        stream,
+        number,
+        at,
+        task.map(key),
+        &payload,
+        &seal::of(transaction, &stored, task)?,
+    )?;
+    if let Some(sealed) = sealed {
+        keys::keep_sealed(transaction, stream, number, sealed)?;
+    }
+    let entry = Entry {
+        position,
+        at,
+        machine: stream.uuid(),
+        sequence: number,
+    };
+    projection::fold(transaction, entry, &stored)?;
+    Ok(Recorded {
+        id: EventId {
+            machine: stream,
+            sequence,
+        },
+        at,
+        event,
+    })
+}
+
 pub(crate) fn insert_event(
     transaction: &Transaction<'_>,
     machine: MachineId,

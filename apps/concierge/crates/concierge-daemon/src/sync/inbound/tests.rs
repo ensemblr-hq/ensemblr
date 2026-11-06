@@ -219,6 +219,7 @@ fn bos_own(
         sealed: Vec::new(),
         blobs: Vec::new(),
         tombstone: false,
+        moved_in: false,
         payload: String::new(),
     };
     let sealed = key

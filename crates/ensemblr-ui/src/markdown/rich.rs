@@ -103,17 +103,6 @@ impl Answers {
         }
     }
 
-    /// An answer in the Task's history, as [`super::History`] draws it: its
-    /// wide tables grow into the room beside the column.
-    #[must_use]
-    pub const fn history(shown: Shown) -> Self {
-        Self {
-            surface: Surface::History,
-            shown,
-            media: None,
-        }
-    }
-
     /// The same, its pictures resolved by `media`; without one each shows
     /// its placeholder ([`NoMedia`]).
     #[must_use]
@@ -136,17 +125,12 @@ impl TextViewPlugin for Answers {
     }
 }
 
-/// The extensions of [`super::Answer`] and [`super::History`]: every
-/// default piece, every picture a placeholder.
-pub(super) fn defaults(surface: Surface) -> MarkdownExtensions {
+/// The extensions of [`super::Answer`]: every default piece, every
+/// picture a placeholder.
+pub(super) fn defaults() -> MarkdownExtensions {
     static BOX: LazyLock<MarkdownExtensions> =
         LazyLock::new(|| Answers::answer(Shown::DEFAULT).extensions());
-    static HISTORY: LazyLock<MarkdownExtensions> =
-        LazyLock::new(|| Answers::history(Shown::DEFAULT).extensions());
-    match surface {
-        Surface::History => HISTORY.clone(),
-        Surface::Box | Surface::Pane => BOX.clone(),
-    }
+    BOX.clone()
 }
 
 /// `base` with the parsers and renderers of the pieces `shown` turns on,

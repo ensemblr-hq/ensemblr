@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_base::AccountId;
+use ensemblr_sync::wire::{Held, Removed, WireEvent};
 use rusqlite::{
     OptionalExtension as _, Transaction, TransactionBehavior, params, params_from_iter,
 };
@@ -103,16 +104,16 @@ impl Store {
     }
 
     /// The scopes removed for `account` after the removal numbered `after`,
-    /// at most a thousand, in the order they were removed, with the number
-    /// of the last.
+    /// at most a thousand, in the order they were removed, each with how
+    /// far it reaches (ADR 0133), and the number of the last.
     pub(crate) fn removals_after(
         &self,
         account: AccountId,
         after: u64,
-    ) -> Result<(Vec<Uuid>, Option<u64>), StoreError> {
+    ) -> Result<(Vec<Removed>, Option<u64>), StoreError> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT id, scope FROM removals WHERE account = ?1 AND id > ?2
+            "SELECT id, scope, through FROM removals WHERE account = ?1 AND id > ?2
              ORDER BY id LIMIT ?3",
         )?;
         let rows = statement
@@ -122,15 +123,34 @@ impl Store {
                     i64::try_from(after).unwrap_or(i64::MAX),
                     MAX_REMOVALS
                 ],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                },
             )?
             .collect::<Result<Vec<_>, _>>()?;
-        let through = rows.last().map(|(id, _)| u64::try_from(*id).unwrap_or(0));
-        let scopes = rows
+        let last = rows
+            .last()
+            .map(|(id, _, _)| u64::try_from(*id).unwrap_or(0));
+        let removals = rows
             .iter()
-            .map(|(_, scope)| parse_id(scope))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok((scopes, through))
+            .map(|(_, scope, through)| {
+                Ok(Removed {
+                    scope: parse_id(scope)?,
+                    through: through
+                        .as_deref()
+                        .map(serde_json::from_str)
+                        .transpose()
+                        .map_err(|error| {
+                            StoreError::Corrupt(format!("a removal's reach: {error}"))
+                        })?,
+                })
+            })
+            .collect::<Result<Vec<_>, StoreError>>()?;
+        Ok((removals, last))
     }
 }
 
@@ -199,7 +219,8 @@ fn tombstone_events(
     Ok(())
 }
 
-/// Lists `scope` among the removals `account` is told of, once.
+/// Lists `scope` among the removals `account` is told of, once while it
+/// stays removed.
 fn record_removal(
     transaction: &Transaction<'_>,
     account: &str,
@@ -208,9 +229,65 @@ fn record_removal(
     transaction.execute(
         "INSERT INTO removals (account, scope)
          SELECT ?1, ?2 WHERE NOT EXISTS
-             (SELECT 1 FROM removals WHERE account = ?1 AND scope = ?2)",
+             (SELECT 1 FROM removals WHERE account = ?1 AND scope = ?2 AND through IS NULL)",
         params![account, scope],
     )?;
+    Ok(())
+}
+
+/// Takes back into `account` what `event`, a copy a move brought in, is
+/// about, if the Account removed it for good (ADR 0133): from now on its
+/// events come in as they are, and its removal reaches only the events of
+/// it the server holds, up to each Machine's highest number among them.
+/// The Machines of the Account read that with the removal, so the copy
+/// isn't taken with what it replaces.
+pub(super) fn take_back(
+    transaction: &Transaction<'_>,
+    account: &str,
+    event: &WireEvent,
+) -> Result<(), StoreError> {
+    let mut ids: Vec<String> = [event.task, event.scope]
+        .into_iter()
+        .flatten()
+        .map(|id| id.to_string())
+        .collect();
+    ids.dedup();
+    for id in ids {
+        let removed = transaction.execute(
+            "DELETE FROM removed_tasks WHERE task = ?1 AND account = ?2",
+            params![id, account],
+        )? + transaction.execute(
+            "DELETE FROM removed_scopes WHERE account = ?1 AND scope = ?2",
+            params![account, id],
+        )?;
+        if removed == 0 {
+            continue;
+        }
+        let mut statement = transaction.prepare(
+            "SELECT machine, max(sequence) FROM events
+             WHERE account = ?1 AND (task = ?2 OR scope = ?2)
+             GROUP BY machine ORDER BY machine",
+        )?;
+        let through = statement
+            .query_map(params![account, id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?
+            .map(|row| {
+                let (machine, sequence) = row?;
+                Ok(Held {
+                    machine: parse_id(&machine)?,
+                    sequence: u64::try_from(sequence).unwrap_or(0),
+                })
+            })
+            .collect::<Result<Vec<_>, StoreError>>()?;
+        let through = serde_json::to_string(&through)
+            .map_err(|error| StoreError::Corrupt(format!("a removal's reach: {error}")))?;
+        transaction.execute(
+            "UPDATE removals SET through = ?3
+             WHERE account = ?1 AND scope = ?2 AND through IS NULL",
+            params![account, id, through],
+        )?;
+    }
     Ok(())
 }
 

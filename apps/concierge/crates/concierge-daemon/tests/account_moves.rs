@@ -1,7 +1,9 @@
 //! Moving a thing to another Account (ADR 0097): what moves reaches the
 //! new Account's other Machines with its files, the first server keeps only
 //! tombstones of a moved Task, what lived on This Machine only goes up from
-//! disk, and a shared Task stays where it is.
+//! disk, and a shared Task stays where it is. A Task moving into a Project
+//! goes where the Project lives, and a thing moves back into an Account
+//! that removed it (ADR 0133).
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
@@ -19,7 +21,9 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use concierge_client::{AccountThing, AutomationSpec, Client, ClientError, NewTask, TriggerSpec};
+use concierge_client::{
+    AccountThing, AutomationSpec, Client, ClientError, EntryKind, NewTask, TriggerSpec,
+};
 use concierge_core::{
     AccessLevel, AccountChoice, ApprovalMode, EmailAddress, MachineId, ProjectId, SignInCode,
     TaskId,
@@ -438,4 +442,285 @@ async fn nothing_moves_into_an_account_that_is_locked_here() {
     assert!(message.contains("locked on this Machine"), "{message}");
     let projects = bc.list_projects().await.unwrap();
     assert_ne!(projects[0].account, AccountChoice::Account(b));
+}
+
+/// Where `client`'s daemon says `task` lives and which Project it is in,
+/// or `None` when it doesn't list the Task.
+async fn filed(client: &Client, task: TaskId) -> Option<(AccountChoice, Option<ProjectId>)> {
+    let tasks = client.list_tasks(true).await.unwrap();
+    tasks
+        .iter()
+        .find(|info| info.id == task)
+        .map(|info| (info.account, info.project))
+}
+
+/// The messages the user sent in `task`, as `client`'s daemon has them,
+/// the first first.
+async fn sent(client: &Client, task: TaskId) -> Vec<String> {
+    let entries = client.history(task, None, 100).await.unwrap().entries;
+    entries
+        .iter()
+        .rev()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::Message {
+                author: concierge_client::Author::User,
+                text,
+                ..
+            } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Waits until `client` files `task` in `project`, living in `account`.
+async fn filed_in(client: &Client, task: TaskId, account: AccountChoice, project: ProjectId) {
+    until("the Task filed in its new Project", || async {
+        (filed(client, task).await == Some((account, Some(project)))).then_some(())
+    })
+    .await;
+}
+
+/// Waits until `client` doesn't list `task`.
+async fn gone(what: &str, client: &Client, task: TaskId) {
+    until(what, || async { (!has(client, task).await).then_some(()) }).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_moves_into_a_project_wherever_the_project_lives_and_other_machines_follow() {
+    let (a_server, b_server) = (Server::start(open()).await, Server::start(open()).await);
+    let (both, on_a, on_b) = (
+        Harness::start(&quick()),
+        Harness::start(&quick()),
+        Harness::start(&quick()),
+    );
+    let (bc, at_a, at_b) = (
+        both.client().await,
+        on_a.client().await,
+        on_b.client().await,
+    );
+    let a = AccountChoice::Account(a_server.sign_in(&bc, ADA).await.account);
+    let b = AccountChoice::Account(b_server.sign_in(&bc, ADA).await.account);
+    a_server.sign_in(&at_a, ADA).await;
+    b_server.sign_in(&at_b, ADA).await;
+    let project_in = |name: &'static str, account: AccountChoice| {
+        let bc = bc.clone();
+        async move {
+            bc.create_project_in(name, Vec::new(), Vec::new(), Some(account))
+                .await
+                .unwrap()
+                .id
+        }
+    };
+    let (in_a, in_b) = (project_in("Home", a).await, project_in("Work", b).await);
+    let here = project_in("Notes", AccountChoice::ThisMachineOnly).await;
+    let task = bc
+        .create_task_from(NewTask {
+            approval_mode: Some(ApprovalMode::Auto),
+            account: Some(a),
+            ..NewTask::default()
+        })
+        .await
+        .unwrap()
+        .id;
+    say(&bc, task, "first").await;
+    until("the Task on A's other Machine", || async {
+        has(&at_a, task).await.then_some(())
+    })
+    .await;
+
+    // From Account A into a Project of Account B.
+    bc.move_task(task, Some(in_b)).await.unwrap();
+    assert_eq!(filed(&bc, task).await, Some((b, Some(in_b))));
+    filed_in(&at_b, task, b, in_b).await;
+    assert_eq!(sent(&at_b, task).await, ["first"]);
+    gone("the Task gone from A's other Machine", &at_a, task).await;
+
+    // From Account B into a Project on This Machine only.
+    bc.move_task(task, Some(here)).await.unwrap();
+    assert_eq!(
+        filed(&bc, task).await,
+        Some((AccountChoice::ThisMachineOnly, Some(here)))
+    );
+    gone("the Task gone from B's other Machine", &at_b, task).await;
+
+    // From This Machine only into a Project of Account A, which removed it
+    // when it left.
+    bc.move_task(task, Some(in_a)).await.unwrap();
+    filed_in(&at_a, task, a, in_a).await;
+    assert_eq!(sent(&at_a, task).await, ["first"], "once, as it was");
+    assert_eq!(sent(&bc, task).await, ["first"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_moves_back_into_the_account_it_left_and_its_other_machines_get_it_once() {
+    let mut server = Server::start(open()).await;
+    let (mover, other) = (Harness::start(&quick()), Harness::start(&quick()));
+    let (mc, oc) = (mover.client().await, other.client().await);
+    let a = AccountChoice::Account(server.sign_in(&mc, ADA).await.account);
+    server.sign_in(&oc, ADA).await;
+    let project = mc.create_project("Nix", Vec::new()).await.unwrap().id;
+    fs::create_dir_all(memory(&mover, project)).unwrap();
+    fs::write(memory(&mover, project).join("note.md"), "flakes").unwrap();
+    fs::create_dir_all(mover.project_directory(project)).unwrap();
+    fs::write(
+        mover.project_directory(project).join("CLAUDE.md"),
+        "Use flakes.",
+    )
+    .unwrap();
+    let task = mc
+        .create_task_with(ApprovalMode::Auto, Some(project), Vec::new())
+        .await
+        .unwrap()
+        .id;
+    say(&mc, task, "first").await;
+    let automation = mc.create_automation(spec(project)).await.unwrap().id;
+    let automations = |client: Client| async move {
+        client
+            .list_automations()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|info| info.id == automation)
+            .count()
+    };
+    file_with(
+        "the Memory on the other Machine",
+        memory(&other, project).join("note.md"),
+        "flakes",
+    )
+    .await;
+    until("the Automation on the other Machine", || async {
+        (automations(oc.clone()).await == 1).then_some(())
+    })
+    .await;
+
+    mc.move_to_account(
+        AccountThing::Project { id: project },
+        AccountChoice::ThisMachineOnly,
+    )
+    .await
+    .unwrap();
+    gone("the Task gone from the other Machine", &oc, task).await;
+
+    // Back to the Account it left, which removed it for good. The server
+    // is down at first: the move waits for it, and nothing moves.
+    server.stop().await;
+    let refused = mc
+        .move_to_account(AccountThing::Project { id: project }, a)
+        .await
+        .unwrap_err();
+    let message = refusal(refused);
+    assert!(message.contains("Couldn't reach"), "{message}");
+    assert!(message.contains("try again"), "{message}");
+    assert!(
+        !message.contains(&a.to_string()),
+        "names the Account: {message}"
+    );
+    assert_eq!(
+        filed(&mc, task).await,
+        Some((AccountChoice::ThisMachineOnly, Some(project)))
+    );
+    server.restart().await;
+    mc.move_to_account(AccountThing::Project { id: project }, a)
+        .await
+        .unwrap();
+
+    filed_in(&oc, task, a, project).await;
+    assert_eq!(sent(&oc, task).await, ["first"], "once, as it was");
+    until("the Automation back on the other Machine", || async {
+        (automations(oc.clone()).await == 1).then_some(())
+    })
+    .await;
+    file_with(
+        "the Instructions back on the other Machine",
+        other.project_directory(project).join("CLAUDE.md"),
+        "Use flakes.",
+    )
+    .await;
+    file_with(
+        "the Memory back on the other Machine",
+        memory(&other, project).join("note.md"),
+        "flakes",
+    )
+    .await;
+    // A Machine that signs in now gets it once too, and the mover still
+    // has it after a few rounds.
+    let late = Harness::start("");
+    let lc = late.client().await;
+    server.sign_in(&lc, ADA).await;
+    filed_in(&lc, task, a, project).await;
+    assert_eq!(sent(&lc, task).await, ["first"]);
+    sleep(ROUNDS).await;
+    assert_eq!(filed(&mc, task).await, Some((a, Some(project))));
+    assert_eq!(filed(&oc, task).await, Some((a, Some(project))));
+    let listed = oc.list_projects().await.unwrap();
+    assert_eq!(listed.iter().filter(|known| known.id == project).count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_moves_back_into_the_account_it_left_and_keeps_going_there() {
+    let server = Server::start(open()).await;
+    let (mover, other) = (Harness::start(&quick()), Harness::start(&quick()));
+    let (mc, oc) = (mover.client().await, other.client().await);
+    let a = AccountChoice::Account(server.sign_in(&mc, ADA).await.account);
+    server.sign_in(&oc, ADA).await;
+    let task = mc.create_task(ApprovalMode::Auto).await.unwrap().id;
+    say(&mc, task, "first").await;
+    until("the Task on the other Machine", || async {
+        has(&oc, task).await.then_some(())
+    })
+    .await;
+
+    mc.move_to_account(
+        AccountThing::Task { id: task },
+        AccountChoice::ThisMachineOnly,
+    )
+    .await
+    .unwrap();
+    gone("the Task gone from the other Machine", &oc, task).await;
+    mc.move_to_account(AccountThing::Task { id: task }, a)
+        .await
+        .unwrap();
+
+    until("the Task back on the other Machine", || async {
+        (filed(&oc, task).await == Some((a, None))).then_some(())
+    })
+    .await;
+    assert_eq!(sent(&oc, task).await, ["first"], "once, as it was");
+    // What is written there after the move reaches the other Machine too:
+    // the server takes the Task's events again.
+    mc.rename_task(task, "Back home".to_owned()).await.unwrap();
+    until("the new title on the other Machine", || async {
+        let tasks = oc.list_tasks(true).await.unwrap();
+        let info = tasks.iter().find(|info| info.id == task)?;
+        (info.title.as_deref() == Some("Back home")).then_some(())
+    })
+    .await;
+    // Moving it to where it lives says so, by the Account's name.
+    let already = mc
+        .move_to_account(AccountThing::Task { id: task }, a)
+        .await
+        .unwrap_err();
+    let message = refusal(already);
+    assert!(
+        message.contains(&format!("lives in {ADA} already")),
+        "{message}"
+    );
+
+    // Out and straight back, before the first server has removed it or
+    // this Machine has heard it did: it stays, once, on both Machines.
+    mc.move_to_account(
+        AccountThing::Task { id: task },
+        AccountChoice::ThisMachineOnly,
+    )
+    .await
+    .unwrap();
+    mc.move_to_account(AccountThing::Task { id: task }, a)
+        .await
+        .unwrap();
+    sleep(ROUNDS).await;
+    for client in [&mc, &oc] {
+        assert_eq!(filed(client, task).await, Some((a, None)));
+        assert_eq!(sent(client, task).await, ["first"]);
+    }
 }
