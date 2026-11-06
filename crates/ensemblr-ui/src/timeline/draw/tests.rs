@@ -287,3 +287,115 @@ fn a_picture_of_any_shape_fills_its_tile_and_no_more(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// A turn's file grid alone, `width` wide.
+struct FileGrid {
+    column: Column,
+    line: Line,
+    width: f32,
+}
+
+impl Render for FileGrid {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        use gpui::{Styled as _, div, px};
+        div()
+            .w(px(self.width))
+            .child(self.column.entry(&self.line, cx))
+    }
+}
+
+/// `name` as the debug selector lookup wants it, for good.
+fn selector(name: String) -> &'static str {
+    name.leak()
+}
+
+#[gpui::test]
+fn a_folded_grids_peek_keeps_to_its_first_rows_columns_at_every_width(cx: &mut TestAppContext) {
+    use gpui::px;
+
+    cx.update(gpui_component::init);
+    let tiles: Vec<FileTile> = (0..12)
+        .map(|n| FileTile {
+            path: format!("/s/icon-{n}.png").into(),
+            name: format!("icon-{n}.png").into(),
+            detail: "Created".into(),
+            kind: TileKind::Picture(None),
+            openable: true,
+            faded: false,
+            tooltip: "".into(),
+            marker: None,
+            change: TileChange::Created,
+            missing: false,
+        })
+        .collect();
+    let line = line(
+        "t",
+        Entry::Changes(Changes::Files {
+            tally: "12 files created".into(),
+            tiles,
+            all: false,
+        }),
+    );
+    // Picture tiles are 232 wide with 8 between: three need 712, two 472.
+    for (width, columns) in [
+        (300., 1),
+        (471., 1),
+        (472., 2),
+        (600., 2),
+        (711., 2),
+        (712., 3),
+        (720., 3),
+    ] {
+        let actions = Actions {
+            files: Some(Rc::new(|_, _, _, _| {})),
+            ..Actions::default()
+        };
+        let column = Column::new(Preset::concierge(), actions);
+        let line = line.clone();
+        let (_, cx) = cx.add_window_view(|_, _| FileGrid {
+            column,
+            line,
+            width,
+        });
+        // The first frame measures the column, the second fits the row to it.
+        for _ in 0..2 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                let _drawn = window.draw(cx);
+            });
+        }
+        let grid = cx.debug_bounds("outputs-t").expect("the grid");
+        for n in 0..columns {
+            let first = cx
+                .debug_bounds(selector(format!("outputs-first-{n}")))
+                .unwrap_or_else(|| panic!("{width}: first row tile {n}"));
+            let peek = cx
+                .debug_bounds(selector(format!("outputs-peek-{n}")))
+                .unwrap_or_else(|| panic!("{width}: peek tile {n}"));
+            assert!(
+                (peek.left() - first.left()).abs() < px(0.5),
+                "{width}: column {n}"
+            );
+            assert!(
+                (peek.size.width - first.size.width).abs() < px(0.5),
+                "{width}: column {n}"
+            );
+            for bounds in [first, peek] {
+                assert!(
+                    bounds.right() <= grid.right() + px(0.5),
+                    "{width}: {bounds:?}"
+                );
+            }
+        }
+        assert_eq!(
+            cx.debug_bounds(selector(format!("outputs-first-{columns}"))),
+            None,
+            "{width}: the first row holds {columns}"
+        );
+        assert_eq!(
+            cx.debug_bounds(selector(format!("outputs-peek-{columns}"))),
+            None,
+            "{width}: the peek holds {columns}"
+        );
+    }
+}

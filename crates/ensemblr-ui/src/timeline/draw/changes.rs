@@ -33,9 +33,6 @@ pub(super) fn changes(column: &Column, id: &Id, changes: &Changes, cx: &mut App)
 /// out: enough to say there is more.
 const PEEK: f32 = 24.;
 
-/// How many of the next row's tiles the peek draws at most.
-const PEEK_TILES: usize = 4;
-
 /// The files as tiles: the pictures, then the other files, then those
 /// found missing (`grid`). More than fit the first row fold to it, with a
 /// sliver of the next row fading out under it and a control to show them
@@ -52,7 +49,9 @@ fn files(
     let width = column.width();
     let foldable = column.actions.files.is_some() && grid.folds(width);
     let folded = foldable && !all;
+    let key = id.key.clone();
     let block = no_text_selection(v_flex().id(frame::element_id("outputs", id)))
+        .debug_selector(move || format!("outputs-{key}"))
         .relative()
         .gap(px(GAP))
         .pt_1()
@@ -66,11 +65,19 @@ fn files(
             cx,
         ));
     let block = if folded {
+        // One count drives the first row and the peek under it.
         let first = grid.first_row(width);
         let row: Vec<AnyElement> = grid
             .first(first)
             .enumerate()
-            .map(|(n, file)| tile(column, id, (n, file), &grid, cx))
+            .map(|(n, file)| {
+                div()
+                    .flex_none()
+                    .max_w_full()
+                    .debug_selector(move || format!("outputs-first-{n}"))
+                    .child(tile(column, id, (n, file), &grid, cx))
+                    .into_any_element()
+            })
             .collect();
         block
             .child(h_flex().items_start().gap(px(GAP)).children(row))
@@ -216,13 +223,16 @@ fn presses(
 }
 
 /// The sliver of the row after the first that a folded grid shows,
-/// fading out into the history.
+/// fading out into the history: the next tiles in the first row's slots,
+/// as many and as wide, so the two rows share their columns.
 fn peek(grid: &Grid<'_>, first: usize, cx: &App) -> AnyElement {
     let ground = cx.theme().background;
+    let slots = grid.first(first).map(|file| grid.width_of(file));
     let tiles: Vec<AnyElement> = grid
         .after(first)
-        .take(PEEK_TILES)
-        .map(|file| tiles::ghost(file, grid.width_of(file), cx))
+        .zip(slots)
+        .enumerate()
+        .map(|(n, (file, width))| tiles::ghost(file, width, n, cx))
         .collect();
     div()
         .debug_selector(|| "outputs-peek".to_owned())

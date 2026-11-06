@@ -272,13 +272,15 @@ pub(super) fn file_card(
 }
 
 /// The top of `file`'s tile, `width` wide, as the sliver of the next row a
-/// folded grid shows under its first: no press, no keyboard, no caption.
-pub(super) fn ghost(file: &FileTile, width: f32, cx: &App) -> AnyElement {
+/// folded grid shows under its first, in its `n`th column: no press, no
+/// keyboard, no caption.
+pub(super) fn ghost(file: &FileTile, width: f32, n: usize, cx: &App) -> AnyElement {
     let height = match &file.kind {
         TileKind::Picture(_) => TILE.1,
         TileKind::File { .. } => CAPTION_HEIGHT,
     };
     div()
+        .debug_selector(move || format!("outputs-peek-{n}"))
         .flex_none()
         .w(px(width))
         .max_w_full()

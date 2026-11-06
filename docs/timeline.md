@@ -108,7 +108,8 @@ its first row (`draw::grid`).
   it while any other file is there.
 - **Folded.** A grid with more files than its first row starts folded, every
   turn. Under the first row, 24 px of the next row's tiles show, fading into
-  the history, then a line in the timeline's quiet ink: a chevron and "Show
+  the history: as many as the first row has, in its columns and at its
+  widths, so the sliver never holds a column the row above doesn't, then a line in the timeline's quiet ink: a chevron and "Show
   all 106 files". A grid whose files fit its first row shows them all, with
   no control.
 - **Whole.** Shown whole, the grid ends in "Show fewer". The tally above it

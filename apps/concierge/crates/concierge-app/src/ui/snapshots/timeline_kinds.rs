@@ -48,6 +48,10 @@ impl Render for Gallery {
 /// The sizes each scene renders at: the Main window's usual and its least.
 const SIZES: [(&str, f32, f32); 2] = [("main", 1280., 820.), ("min", 760., 520.)];
 
+/// The size a `-narrow` scene renders at: its column, 572 wide past the
+/// gutters, holds two picture tiles where 712 would hold three.
+const NARROW: (&str, f32, f32) = ("narrow", 620., 520.);
+
 /// Each scene, by its name, with the preset it draws in and its lines.
 fn scenes() -> Vec<(&'static str, Preset, Vec<Line>)> {
     let concierge = Preset::concierge();
@@ -98,6 +102,7 @@ fn scenes() -> Vec<(&'static str, Preset, Vec<Line>)> {
         ),
         ("files-three", concierge, files::three()),
         ("files-twelve", concierge, files::twelve(false)),
+        ("files-twelve-narrow", concierge, files::twelve(false)),
         ("files-twelve-all", concierge, files::twelve(true)),
         ("files-many", concierge, files::many()),
         ("prompt-links", concierge, files::linked_prompts()),
@@ -248,7 +253,14 @@ pub(super) fn render_the_timeline_kinds() {
     let only = std::env::var("CONCIERGE_TIMELINE").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|pick| name.starts_with(pick));
     for (name, preset, lines) in scenes().into_iter().filter(|(name, ..)| wanted(name)) {
-        for (size_name, width, height) in SIZES {
+        // A narrow scene renders only at a width whose column holds two
+        // picture tiles; the others at the Main window's sizes.
+        let sizes: &[(&str, f32, f32)] = if name.ends_with("-narrow") {
+            &[NARROW]
+        } else {
+            &SIZES
+        };
+        for &(size_name, width, height) in sizes {
             // A grid shown whole runs on past the window: room for its end.
             let height = if name == "files-twelve-all" {
                 height + TALL
