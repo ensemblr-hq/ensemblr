@@ -98,8 +98,8 @@ pub(super) fn card(
         .children(card.failed.then(|| {
             div()
                 .text_body()
-                .text_color(theme.foreground)
-                .child(words::NOT_SENT)
+                .text_color(theme.danger)
+                .child(words::APPROVAL_NOT_SENT)
         }))
         .child(
             h_flex()
@@ -133,7 +133,7 @@ fn button(
         ApprovalAnswer::Deny => words::DENY,
     };
     let id = SharedString::from(format!("approval-{label}-{}", request.request));
-    let button = Button::new(id).dense().label(label);
+    let button = Button::new(id.clone()).dense().label(label).probe(id);
     let button = if answer == ApprovalAnswer::Allow {
         button
             .primary()

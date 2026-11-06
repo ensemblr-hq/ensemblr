@@ -243,6 +243,8 @@ pub(crate) const REVIEW: &str = "Review";
 pub(crate) const ESC_AGAIN: &str = "Press Esc again to decline";
 /// The answers didn't reach the agent.
 pub(crate) const NOT_SENT: &str = "Couldn't send your answers. Try again.";
+/// An approval's answer didn't reach the agent.
+pub(crate) const APPROVAL_NOT_SENT: &str = "Couldn't send your answer. Try again.";
 
 /// What the button that goes on says.
 pub(crate) const fn next(step: Next) -> &'static str {

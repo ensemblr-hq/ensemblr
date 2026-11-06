@@ -118,10 +118,13 @@ pub(super) fn card(
                 .scrollbar(&scroll, ScrollbarAxis::Vertical)
                 .children(more_below(&scroll, cx)),
         )
-        .children(
-            card.failed
-                .then(|| div().flex_none().text_body().child(words::NOT_SENT)),
-        )
+        .children(card.failed.then(|| {
+            div()
+                .flex_none()
+                .text_body()
+                .text_color(cx.theme().danger)
+                .child(words::NOT_SENT)
+        }))
         .child(div().flex_none().child(footer(card, &form, engaged, cx)))
         .into_any_element()
 }
