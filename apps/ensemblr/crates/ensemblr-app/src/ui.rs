@@ -22,6 +22,7 @@ pub(crate) mod integrations;
 mod keyboard;
 pub(crate) mod lockup;
 pub(crate) mod main_window;
+pub(crate) mod model_picks;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;

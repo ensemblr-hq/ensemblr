@@ -54,7 +54,11 @@ pub(crate) fn rename(
             .cancel_text(words::CANCEL)
             .on_ok(move |_, window, cx| {
                 let name = input.read(cx).value().trim().to_owned();
-                if !name.is_empty() && name != was {
+                // A Workspace needs a name: an empty one keeps the dialog up.
+                if name.is_empty() {
+                    return false;
+                }
+                if name != was {
                     let handle = Some(window.window_handle());
                     app.update(cx, |app, cx| app.rename(id, name, handle, cx).detach());
                 }

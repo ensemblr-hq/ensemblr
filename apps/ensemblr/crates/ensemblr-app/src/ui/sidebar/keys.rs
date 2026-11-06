@@ -73,6 +73,27 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// Selects the first Workspace the filter left, and puts the keyboard
+    /// on its row, where ↑ and ↓ go on.
+    pub(super) fn open_first_match(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let first = self
+            .rows
+            .iter()
+            .enumerate()
+            .find_map(|(at, row)| match *row {
+                Row::Workspace { id, pinned } => Some((at, id, pinned)),
+                _ => None,
+            });
+        let Some((at, id, pinned)) = first else {
+            return;
+        };
+        self.app.update(cx, |app, cx| app.select(id, cx));
+        self.list.scroll_to_reveal_item(at);
+        let handle = self.row_focus.of(Stop::Workspace(id, pinned), cx);
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
     /// The row the keyboard is on, for the keyboard tests.
     #[cfg(test)]
     pub(crate) fn keyboard_row(&self, window: &Window, cx: &gpui::App) -> Option<Row> {

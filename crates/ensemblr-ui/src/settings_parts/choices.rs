@@ -21,7 +21,7 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::radio::Radio;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, ThemeStyled as _, h_flex,
@@ -42,7 +42,8 @@ pub struct Choice {
 }
 
 /// What a choice does when picked: it gets the choice's index.
-type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+/// What a picker runs with the index of the item picked.
+pub type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// The keyboard focus of a list of radios: its one Tab stop, and the radio
 /// the focus ring is on while the list has the keyboard.
@@ -284,6 +285,10 @@ pub fn picker_marked(
     choose: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let choose: Choose = Rc::new(choose);
+    let group = PickGroup {
+        picks,
+        ..PickGroup::default()
+    };
     let id = id.into();
     let probe = id.to_string();
     let button = Button::new(id).dense().outline().probe(probe);
@@ -296,26 +301,92 @@ pub fn picker_marked(
         // Pickers sit at a row's right end: the menu opens leftwards from
         // there, so it stays over its card and off the window's edge.
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            // A list of models or Projects can outgrow the window.
-            picks.iter().enumerate().fold(
-                menu.min_w(px(MENU_WIDTH))
-                    .max_w(px(MENU_WIDTH))
-                    .scrollable(true),
-                |menu, (index, pick)| {
-                    let choose = choose.clone();
-                    menu.item(
-                        choice(
-                            MENU_WIDTH,
-                            pick.label.clone(),
-                            pick.detail.clone(),
-                            pick.checked,
-                            false,
-                        )
-                        .on_click(move |_, window, cx| choose(index, window, cx)),
-                    )
-                },
-            )
+            pick_menu(menu, MENU_WIDTH, std::slice::from_ref(&group), &choose)
         })
+}
+
+/// A run of a picker's items under a heading, such as one provider's
+/// models.
+#[derive(Debug, Clone, Default)]
+pub struct PickGroup {
+    /// The heading over it, if any.
+    pub heading: Option<SharedString>,
+    /// Its items.
+    pub picks: Vec<Pick>,
+    /// Why none of its items can be chosen now, said under them.
+    pub held: Option<SharedString>,
+}
+
+/// [`picker`] with its items in `groups`, each after a separator and its
+/// heading: a model picker by provider. `choose` counts items across the
+/// groups.
+pub fn grouped_picker(
+    id: impl Into<ElementId>,
+    shown: impl Into<SharedString>,
+    disabled: bool,
+    groups: Vec<PickGroup>,
+    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let choose: Choose = Rc::new(choose);
+    let id = id.into();
+    let probe = id.to_string();
+    Button::new(id)
+        .dense()
+        .outline()
+        .probe(probe)
+        .max_w_full()
+        .label(shown)
+        .dropdown_caret(true)
+        .disabled(disabled)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            pick_menu(menu, MENU_WIDTH, &groups, &choose)
+        })
+}
+
+/// `groups` as `menu`'s items, `width` wide and scrolling when they outgrow
+/// the window: each group with a heading after a separator (none before the
+/// first), every item a [`choice`], a held group's items disabled with why
+/// under them. `choose` runs with an item's index across the groups.
+pub fn pick_menu(menu: PopupMenu, width: f32, groups: &[PickGroup], choose: &Choose) -> PopupMenu {
+    let mut menu = menu.min_w(px(width)).max_w(px(width)).scrollable(true);
+    let mut index = 0;
+    for (at, group) in groups.iter().enumerate() {
+        if let Some(heading) = &group.heading {
+            if at > 0 {
+                menu = menu.separator();
+            }
+            menu = menu.label(heading.clone());
+        }
+        for pick in &group.picks {
+            let (choose, picked) = (choose.clone(), index);
+            index += 1;
+            menu = menu.item(
+                choice(
+                    width,
+                    pick.label.clone(),
+                    pick.detail.clone(),
+                    pick.checked,
+                    group.held.is_some(),
+                )
+                .on_click(move |_, window, cx| choose(picked, window, cx)),
+            );
+        }
+        if let Some(why) = group.held.clone() {
+            let text = text_width(width);
+            menu = menu.item(
+                PopupMenuItem::element(move |_, cx| {
+                    div()
+                        .ml(px(CHECK_WIDTH + CHECK_GAP))
+                        .w(px(text))
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(why.clone())
+                })
+                .disabled(true),
+            );
+        }
+    }
+    menu
 }
 
 /// How wide the menus are, so a reason wraps instead of stretching them.

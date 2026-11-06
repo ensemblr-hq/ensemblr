@@ -10,6 +10,7 @@ use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::plan::PlanDecision;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -193,9 +194,12 @@ where
         .dense()
         .label(words::HAND_OFF)
         .tip(words::HAND_OFF_DOES)
+        .probe("plan-hand-off")
         .disabled(deciding)
         .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, cx| {
+        // The bar sits just above the composer at the window's foot: the
+        // menu opens upward, never slid back over its own button.
+        .dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |menu, _, cx| {
             let same = std::rc::Rc::clone(&same);
             let mut menu = menu
                 .min_w(px(MENU_WIDTH))

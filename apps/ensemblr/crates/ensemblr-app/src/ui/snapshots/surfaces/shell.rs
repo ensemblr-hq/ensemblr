@@ -31,6 +31,26 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.hover_item("open-menu", 6, 2);
         }),
         surface("surface-sidebar-health", crowded, |d| d.click("health")),
+        Surface {
+            chromes: super::super::Chromes::Linux,
+            ..surface(
+                "surface-linux-main-menu-file",
+                super::on("linux-main-menu"),
+                |d| {
+                    // Ensemblr ▸, File ▸: the File submenu.
+                    d.hover_item("main-menu", 1, 0);
+                },
+            )
+        },
+        surface(
+            "surface-open-in-none",
+            super::super::open_in::no_targets,
+            |d| {
+                // Nothing found: the primary opens the menu, which says so
+                // and offers to look again, instead of failing a launch.
+                d.click("open-in-primary");
+            },
+        ),
         surface("surface-sidebar-project-menu", crowded, |d| {
             d.right_click(&project());
         }),

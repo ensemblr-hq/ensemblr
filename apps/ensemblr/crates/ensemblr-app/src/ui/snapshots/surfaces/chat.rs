@@ -49,12 +49,25 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.click("composer-picker-button");
         }),
         surface("surface-composer-thinking", chat, |d| {
-            d.click("composer-picker-button");
-            // The first provider's label, then its first model, with levels.
-            d.hover_item("composer-picker-menu", 1, 0);
+            // The level beside the model opens the levels directly (r6 XB3).
+            d.click("composer-thinking-button");
         }),
         surface("surface-composer-attach", chat, |d| {
             d.click("composer-attach-more-button");
+        }),
+        surface(
+            "surface-plan-hand-off",
+            super::on("plan-review-pending"),
+            |d| {
+                // Same model, then each provider's models.
+                d.click("plan-hand-off");
+            },
+        ),
+        still("composer-problem", problem),
+        surface("surface-composer-plan-tip", chat, |d| {
+            // The icon toggle names itself, its state and its keys.
+            d.hover("composer-plan-mode");
+            d.wait(1_000);
         }),
         still("composer-grow-one", one_line),
         still("composer-grow-capped", capped),
@@ -125,6 +138,18 @@ fn one_line(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 fn capped(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     filled(chrome, window, cx, |composer, window, cx| {
         composer.update(cx, |composer, cx| composer.fill(&lines(80), window, cx));
+    })
+}
+
+/// A draft the composer couldn't send yet, its strip saying why.
+fn problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    filled(chrome, window, cx, |composer, window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.fill("Ship it once the checks pass", window, cx);
+            composer.state().update(cx, |state, cx| {
+                state.show_problem(crate::strings::chat::composer::STILL_STORING, cx);
+            });
+        });
     })
 }
 

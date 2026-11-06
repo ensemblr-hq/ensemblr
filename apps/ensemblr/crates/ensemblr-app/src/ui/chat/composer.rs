@@ -14,6 +14,7 @@
 
 mod keys;
 mod parts;
+mod picker;
 mod toolbar;
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -96,6 +97,8 @@ pub(crate) struct ComposerView {
     preview: Option<Entity<TextViewState>>,
     /// The model picker, while open.
     picker: Option<Entity<PopupMenu>>,
+    /// The Thinking picker, while open.
+    thinking: Option<Entity<PopupMenu>>,
     /// The gauge's popover is open.
     gauge_open: bool,
     /// Where the caret was when the field last told the state.
@@ -161,6 +164,7 @@ impl ComposerView {
             facts: Facts::default(),
             preview: None,
             picker: None,
+            thinking: None,
             gauge_open: false,
             caret: 0,
             height: 0.,
@@ -330,6 +334,7 @@ impl ComposerView {
                 self.caret = 0;
             }
             ComposerEvent::Stored => self.sync(true, cx),
+            ComposerEvent::Refocus => self.focus(window, cx),
         }
     }
 

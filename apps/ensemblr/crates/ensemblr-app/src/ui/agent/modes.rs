@@ -1,6 +1,7 @@
 //! Plan Mode, AFK, the plan's review and the compute queue's panel (phase
-//! 11, Builder A; DL §2.3, §4.1). AFK's look is a neutral tint, never blue:
-//! blue means Needs you (ADR 0119; Q20). Every word through
+//! 11, Builder A; DL §2.3, §4.1). AFK's tab and border are a neutral tint,
+//! never blue: blue means Needs you (ADR 0119; Q20); the toggles alone wear
+//! the accent while on (the owner's call, 2026-11-06). Every word through
 //! `strings::agent::modes`.
 //!
 //! - here: the two toggles, AFK's composer border, tab tint and mark, and
@@ -17,15 +18,15 @@ use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::base::Root;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyWindowHandle, App, Entity, Hsla, IntoElement, ParentElement as _, Styled as _,
     Window, canvas, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, h_flex};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Icon, h_flex};
 
 use crate::command::agent::AgentCommand;
 use crate::command::{CommandId, Keys, find};
@@ -57,10 +58,11 @@ fn chord(id: AgentCommand) -> Option<String> {
     }
 }
 
-/// The composer's Plan and AFK toggles, after the model picker: ghost
-/// buttons, on with a check and the secondary fill, their state from the open
-/// tab's `SessionSummary.modes` (a draft tab's from its draft), the
-/// daemon deciding which may be on.
+/// The composer's Plan and AFK toggles, in the attachments' group: icon
+/// buttons like theirs, on in the accent on its soft fill (the owner's
+/// call, 2026-11-06), their state from the open tab's
+/// `SessionSummary.modes` (a draft tab's from its draft), the daemon
+/// deciding which may be on.
 #[expect(
     clippy::unnecessary_wraps,
     reason = "phase 11's seam answers an Option, which step 0's answered None"
@@ -68,33 +70,38 @@ fn chord(id: AgentCommand) -> Option<String> {
 pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
     let modes = state::facts(composer, cx).modes;
     let toggle = |command: AgentCommand, on: bool| {
-        let (label, does) = match command {
-            AgentCommand::TogglePlanMode => (words::PLAN, words::PLAN_DOES),
-            _ => (words::AFK, words::AFK_DOES),
+        let plan = command == AgentCommand::TogglePlanMode;
+        let (name, does, id) = if plan {
+            (words::PLAN, words::PLAN_DOES, "composer-plan-mode")
+        } else {
+            (words::AFK, words::AFK_DOES, "composer-afk")
         };
-        let tooltip =
-            chord(command).map_or_else(|| Tip::new(does), |keys| Tip::new(does).shortcut(keys));
+        let text = words::toggle_tip(name, on, does);
+        let tooltip = chord(command).map_or_else(
+            || Tip::new(text.clone()),
+            |keys| Tip::new(text.clone()).shortcut(keys),
+        );
+        let icon = if plan {
+            Icon::default().path("icons/list-checks.svg")
+        } else {
+            Icon::default().data(KEYBOARD_OFF)
+        };
         let composer = composer.clone();
-        Button::new(match command {
-            AgentCommand::TogglePlanMode => "composer-plan-mode",
-            _ => "composer-afk",
-        })
-        .outline()
-        .dense()
-        .label(label)
-        // On says so twice: the check, and the selected fill.
-        .when(on, |button| button.icon(IconName::Check))
-        .selected(on)
-        .toggled(on)
-        .tip(tooltip)
-        .on_click(move |_, window, cx| {
-            let (app, tab) = {
-                let state = composer.read(cx);
-                (state.app().clone(), state.tab())
-            };
-            let plan = command == AgentCommand::TogglePlanMode;
-            state::toggle(&app, tab, plan, window.window_handle(), cx);
-        })
+        let button = Button::new(id)
+            .ghost()
+            .dense()
+            .icon(icon)
+            .toggled(on)
+            .tip(tooltip)
+            .probe(id)
+            .on_click(move |_, window, cx| {
+                let (app, tab) = {
+                    let state = composer.read(cx);
+                    (state.app().clone(), state.tab())
+                };
+                state::toggle(&app, tab, plan, window.window_handle(), cx);
+            });
+        if on { lit(button, cx) } else { button }
     };
     // The watch tells the composer when the modes or the plan change.
     let watch = {
@@ -120,6 +127,22 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
             .into_any_element(),
     )
 }
+
+/// A toggle that is on: its icon in the accent on a soft accent fill,
+/// deeper under the pointer and pressed.
+fn lit(button: Button, cx: &App) -> Button {
+    let accent = ensemblr_ui::theme::accent(cx);
+    let fill = accent.opacity(LIT);
+    let variant = ButtonCustomVariant::new(cx)
+        .color(fill)
+        .hover(accent.opacity(LIT + 0.06))
+        .active(accent.opacity(LIT + 0.12))
+        .foreground(ensemblr_ui::theme::accent_text(cx));
+    button.custom(variant).bg(fill)
+}
+
+/// How much accent an on toggle's fill takes.
+const LIT: f32 = 0.14;
 
 /// The composer's border while AFK is on: the secondary grey, a step
 /// stronger than the input's own, never the needs blue (Q20).

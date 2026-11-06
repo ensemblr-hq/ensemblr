@@ -85,8 +85,14 @@ pub(super) fn open_restore(
 
 /// Opens `restore` as a dialog.
 pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, window, _| {
-        frame(dialog, window).child(restore.clone())
+    window.open_dialog(cx, move |dialog, window, cx| {
+        // Mid-restore it stays up: its answer closes the dialog on top,
+        // which must still be this one.
+        let restoring = restore.read(cx).restoring;
+        frame(dialog, window)
+            .keyboard(!restoring)
+            .overlay_closable(!restoring)
+            .child(restore.clone())
     });
 }
 

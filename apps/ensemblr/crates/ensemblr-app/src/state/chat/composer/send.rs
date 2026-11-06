@@ -37,6 +37,10 @@ impl ComposerState {
         if self.sending {
             return;
         }
+        if self.plan_waits(cx) {
+            self.say(crate::strings::agent::modes::LOCKED, cx);
+            return;
+        }
         if self.any_storing() {
             self.say(words::STILL_STORING, cx);
             return;

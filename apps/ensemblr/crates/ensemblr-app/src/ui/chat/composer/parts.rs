@@ -464,6 +464,10 @@ impl ComposerView {
             IndexState::Capped { .. } => Some(words::CAPPED),
             IndexState::Ready => None,
         });
+        // The first `@` waits for its answer with nothing to show: no frame.
+        if popup.items.is_empty() && footer.is_none() {
+            return None;
+        }
         let rows = popup.items.iter().enumerate().map(|(index, item)| {
             let state = state.clone();
             popup_row(&popup, index, item, cx).on_click(move |_, _, cx| {

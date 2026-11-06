@@ -185,49 +185,48 @@ impl ModelsPane {
         };
         let config = self.config().read(cx);
         let hidden = self.hidden(cx);
-        let models: Vec<ModelEntry> = config
-            .catalogue()
-            .map(|catalogue| {
+        let current = row.text().map(str::to_owned);
+        let catalogue = config.catalogue().cloned().unwrap_or_default();
+        let shown = current.as_ref().map_or_else(
+            || none.to_owned(),
+            |current| {
                 catalogue
                     .groups
                     .iter()
                     .flat_map(|group| group.models.iter())
-                    .filter(|model| {
-                        !hidden.contains(&model.id) || row.text() == Some(model.id.as_str())
-                    })
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        let current = row.text().map(str::to_owned);
-        let shown = current.as_ref().map_or_else(
-            || none.to_owned(),
-            |current| {
-                models
-                    .iter()
                     .find(|model| &model.id == current)
                     .map_or_else(|| current.clone(), |model| model.display_name.clone())
             },
         );
-        let mut picks = vec![Pick {
-            label: none.into(),
-            detail: words::NONE_LINE.into(),
-            checked: current.is_none(),
-        }];
-        picks.extend(models.iter().map(|model| Pick {
-            label: model.display_name.clone().into(),
-            detail: format!("{} · {}", words::provider(&model.provider), model.id).into(),
-            checked: current.as_deref() == Some(model.id.as_str()),
-        }));
-        let ids: Vec<Option<String>> = std::iter::once(None)
-            .chain(models.iter().map(|model| Some(model.id.clone())))
+        // The composer's picker's groups, names and checks (r6), with
+        // `none` first and hidden models left out.
+        let listed = |model: &ModelEntry| {
+            !hidden.contains(&model.id) || current.as_deref() == Some(model.id.as_str())
+        };
+        let picks = crate::ui::model_picks::model_picks(
+            &catalogue,
+            &crate::ui::model_picks::Offer {
+                current: current.as_deref(),
+                none: Some(Pick {
+                    label: none.into(),
+                    detail: words::NONE_LINE.into(),
+                    checked: current.is_none(),
+                }),
+                listed: &listed,
+                held: &|_| None,
+            },
+        );
+        let ids: Vec<Option<String>> = picks
+            .models
+            .iter()
+            .map(|model| model.as_ref().map(|model| model.id.clone()))
             .collect();
         let config = self.config().clone();
-        let control = picker(
+        let control = ensemblr_ui::settings_parts::choices::grouped_picker(
             id.key(),
             shown,
             row.off.is_some(),
-            picks,
+            picks.groups,
             move |index, _, cx| {
                 if let Some(choice) = ids.get(index) {
                     let value = choice.clone().map(Value::String);

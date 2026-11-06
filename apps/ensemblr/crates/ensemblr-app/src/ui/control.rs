@@ -178,7 +178,7 @@ fn draw(
         .children(failed.then(|| {
             div()
                 .text_body()
-                .text_color(theme.foreground)
+                .text_color(theme.danger)
                 .child(words::NOT_SENT)
         }))
         .child(

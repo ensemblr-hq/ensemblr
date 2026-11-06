@@ -42,6 +42,19 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("focus-ring-approval", super::on("approval-pending"), |d| {
             d.tab_to("approval");
         }),
+        surface("approval-not-sent", super::on("approval-pending"), |d| {
+            // No daemon in a scene: the answer fails, and the card says so
+            // with its buttons live again.
+            d.click("approval-Allow-perm-5");
+        }),
+        surface(
+            "question-armed-decline",
+            super::on("question-single"),
+            |d| {
+                // One Esc arms a decline; a second would send it.
+                d.keys("escape");
+            },
+        ),
         surface("focus-ring-confirmation", super::on("confirm-peer"), |d| {
             d.tab_to("confirmation");
         }),

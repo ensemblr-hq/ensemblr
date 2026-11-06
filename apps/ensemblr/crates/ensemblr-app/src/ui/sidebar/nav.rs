@@ -4,7 +4,7 @@
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -35,6 +35,16 @@ const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox
 /// `id`'s global chord, as the keyboard names it.
 pub(crate) fn chord_of(id: CommandId) -> Option<String> {
     find(id)?.keys.global().map(chord)
+}
+
+/// `label` as a tooltip, with the chord of `id` where it has one, in its
+/// key context or none.
+pub(crate) fn tip_with_keys(label: impl Into<gpui::SharedString>, id: CommandId) -> Tip {
+    let tip = Tip::new(label);
+    match find(id).and_then(|command| command.keys.any()) {
+        Some(keys) => tip.shortcut(chord(keys)),
+        None => tip,
+    }
 }
 
 /// New project and search, and the filter while searching. A new

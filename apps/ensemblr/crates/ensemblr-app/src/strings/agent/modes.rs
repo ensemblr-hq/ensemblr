@@ -5,16 +5,20 @@
 use ensemblr_core::plan::PlanDecision;
 
 /// The Plan Mode toggle.
-pub(crate) const PLAN: &str = "Plan";
+pub(crate) const PLAN: &str = "Plan Mode";
 /// The AFK toggle.
 pub(crate) const AFK: &str = "AFK";
-/// What Plan Mode does, the toggle's tooltip (Ensemblr 0.2 ADR 0060: name
-/// the behaviour).
-pub(crate) const PLAN_DOES: &str =
-    "Plan Mode: reads and plans. Nothing is written until you approve.";
+/// What Plan Mode does, in the toggle's tooltip (Ensemblr 0.2 ADR 0060:
+/// name the behaviour).
+pub(crate) const PLAN_DOES: &str = "Reads and plans. Nothing is written until you approve.";
 /// What AFK does.
-pub(crate) const AFK_DOES: &str =
-    "AFK: works without asking you. Opens a pull request, never merges.";
+pub(crate) const AFK_DOES: &str = "Works without asking you. Opens a pull request, never merges.";
+
+/// A mode toggle's tooltip: its name and state, then what it does.
+pub(crate) fn toggle_tip(name: &str, on: bool, does: &str) -> String {
+    let state = if on { "on" } else { "off" };
+    format!("{name}: {state}. {does}")
+}
 
 /// The review bar while a plan waits.
 pub(crate) fn plan_ready(title: &str) -> String {
@@ -124,5 +128,17 @@ mod tests {
     fn the_bar_names_the_plan_once_it_has_a_title() {
         assert_eq!(plan_ready(""), "Plan ready for review");
         assert_eq!(plan_ready("Parser"), "Plan ready for review \u{b7} Parser");
+    }
+}
+
+#[cfg(test)]
+mod toggle_tests {
+    #[test]
+    fn a_mode_toggles_tooltip_names_it_and_its_state() {
+        assert_eq!(
+            super::toggle_tip(super::PLAN, true, super::PLAN_DOES),
+            "Plan Mode: on. Reads and plans. Nothing is written until you approve."
+        );
+        assert!(super::toggle_tip(super::AFK, false, super::AFK_DOES).starts_with("AFK: off."));
     }
 }

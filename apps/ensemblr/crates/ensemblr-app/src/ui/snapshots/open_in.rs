@@ -111,6 +111,16 @@ fn window_with_targets(
     (app, main)
 }
 
+/// The crowded window with phase 15's state and no app found to open a
+/// Workspace in: the split button's surface clicks it.
+pub(super) fn no_targets(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    Prefs::offline(&app, cx);
+    cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))
+        .into()
+}
+
 /// The split button's menu open: five targets with their icons and keys 1
 /// to 5, then Copy path and Refresh.
 fn open_in_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

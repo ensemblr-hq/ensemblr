@@ -412,3 +412,22 @@ pub(super) fn tab_menu(
         .on_click(move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)),
     )
 }
+
+/// The strip's room after its last control: a Session tab dropped there
+/// goes last, the place no tab's own drop reaches.
+pub(super) fn end_drop(tabs: &Entity<TabsModel>, cx: &App) -> impl IntoElement {
+    let ink = cx.theme().foreground;
+    let tabs = tabs.clone();
+    div()
+        .id("chat-tab-end")
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .drag_over::<DraggedTab>(move |style, _, _, _| {
+            style.border_l(px(UNDERLINE)).border_color(ink)
+        })
+        .on_drop(move |dragged: &DraggedTab, _, cx| {
+            let moved = dragged.session;
+            tabs.update(cx, |tabs, cx| tabs.move_tab(moved, None, cx));
+        })
+}
