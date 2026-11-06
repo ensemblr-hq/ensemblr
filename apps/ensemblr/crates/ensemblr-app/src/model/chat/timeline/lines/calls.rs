@@ -180,8 +180,13 @@ fn reason(output: &str) -> Option<SharedString> {
         .map(str::trim)
         .find(|line| line.to_lowercase().starts_with("error"));
     let line = error.or_else(|| lines.next())?;
-    let cut: String = line.chars().take(REASON_CHARS).collect();
-    Some(cut.into())
+    if line.chars().count() <= REASON_CHARS {
+        return Some(line.to_owned().into());
+    }
+    // Cut on a whole word, so the line never ends mid-word ("…usable: ca").
+    let head: String = line.chars().take(REASON_CHARS).collect();
+    let whole = head.rsplit_once(' ').map_or(head.as_str(), |(words, _)| words);
+    Some(format!("{}…", whole.trim_end()).into())
 }
 
 /// A call's words before its state is known.
