@@ -377,6 +377,8 @@ fn chip(name: SharedString, cx: &App) -> gpui::Div {
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().background)
+        // Drawn at the window's root, so it inherits no ink.
+        .text_color(cx.theme().foreground)
         .shadow_lg()
         .truncate()
         .text_body()

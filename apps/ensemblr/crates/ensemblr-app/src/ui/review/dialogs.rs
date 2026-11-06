@@ -659,7 +659,6 @@ pub(crate) fn reply(
             .submit_on_enter(false)
             .auto_grow(REPLY_ROWS, cap.get().rows().max(REPLY_ROWS))
     });
-    input.update(cx, |input, cx| input.focus(window, cx));
     let quoted = quote(&review, comment, cx);
     // ⌘↵ sends from the field; Enter alone starts a new line.
     {
@@ -678,6 +677,7 @@ pub(crate) fn reply(
             })
             .detach();
     }
+    let field = input.clone();
     window.open_dialog(cx, move |dialog, window, cx| {
         let (review, input) = (review.clone(), input.clone());
         // It grows with the reply to two fifths of the window, then scrolls.
@@ -714,6 +714,11 @@ pub(crate) fn reply(
                             }),
                     ),
             )
+    });
+    // The dialog takes the keyboard as it opens, and a menu it came from
+    // gives it back as it closes: the field takes it once both are done.
+    window.defer(cx, move |window, cx| {
+        field.update(cx, |field, cx| field.focus(window, cx));
     });
 }
 

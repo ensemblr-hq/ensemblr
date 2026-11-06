@@ -121,9 +121,9 @@ fn removing_a_collaborator_asks_in_the_sheet_and_escape_goes_back(cx: &mut TestA
     let sheet = window
         .update(|window, cx| super::collaborators::show_collaborators(&app, workspace, window, cx));
     let account = ensemblr_core::AccountId::from_uuid(uuid::Uuid::from_u128(81));
-    window.update(|_, cx| {
+    window.update(|window, cx| {
         sheet.update(cx, |sheet, cx| {
-            sheet.ask_remove(account, "grace@example.com".to_owned(), cx);
+            sheet.ask_remove(account, "grace@example.com".to_owned(), window, cx);
         });
     });
     window.run_until_parked();

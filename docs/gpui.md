@@ -191,6 +191,16 @@ around them.
 A headless scene can show a real tooltip: dispatch a `MouseMoveEvent`,
 `advance_clock` past the 500 ms delay, and run until parked.
 
+A press hides a tooltip that shows, but not one still waiting out its
+500 ms delay (`gpui-pre` 0.3.8, `div.rs`, the `MouseDownEvent` listener of
+`register_tooltip_mouse_handlers`). Click within the delay and the tooltip
+opens after the click: over the menu or dialog the click opened, with its
+words from before it ("Hide the dock" once the dock is hidden), where the
+element was. GPUI also re-arms the delay on its own after a redraw, so a
+time limit isn't enough: `Tipped::tip` notes where each press on its
+element was, in the capture phase, and draws nothing while the pointer is
+still there.
+
 ## Text selection
 
 gpui-component selects text across the whole window, the way a web page
@@ -1033,6 +1043,15 @@ anything without a focus handle: the keyboard stays where it was. To notice
 a click elsewhere, as the shortcut recorder does to give up, use
 `on_mouse_down_out` on the element. `cx.on_blur` notices the keyboard
 moving away.
+
+gpui-component's `open_dialog` focuses the dialog's own handle as it opens
+(0.7.1, `root.rs`), and remembers what had the keyboard to give it back on
+close. A field focused before the call loses the keyboard at once, and
+typing goes nowhere until it is clicked; the dialog also remembers that
+field, which is gone when it closes. Open first, then focus the field in a
+`window.defer`, as `ui/create_from.rs` does: a menu the dialog came from
+gives the keyboard back to what it interrupted as it closes, after the item
+ran, and the deferred focus lands after that too.
 
 Focus listeners such as `on_blur` fire only in the active window: GPUI
 compares focus paths only while the window is active. A test window isn't

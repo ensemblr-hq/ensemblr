@@ -76,7 +76,6 @@ impl PaletteView {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::PLACEHOLDER));
-        input.update(cx, |input, cx| input.focus(window, cx));
         let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
         let recent = layout.read(cx).saved().palette_recent.clone();
         palette.update(cx, |palette, cx| palette.begin(recent, &ctx, cx));
@@ -551,5 +550,42 @@ pub(crate) fn show(
             .p_0()
             .child(shown.clone())
     });
+    // The dialog takes the keyboard as it opens, and a menu it came from
+    // gives it back as it closes: the field takes it once both are done.
+    let input = view.read(cx).input.clone();
+    window.defer(cx, move |window, cx| {
+        input.update(cx, |input, cx| input.focus(window, cx));
+    });
     view
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::state::app::AppState;
+    use crate::state::layout::Layout;
+    use crate::state::palette::Palette;
+
+    #[gpui::test]
+    fn the_palette_opens_with_its_field_taking_the_keys(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let body = cx.new(|_| gpui::Empty);
+            gpui::base::Root::new(body, window, cx)
+        });
+        window.run_until_parked();
+        let view = window.update(|window, cx| {
+            let app = cx.new(|_| AppState::offline());
+            let layout = cx.new(|_| Layout::in_memory());
+            let palette = cx.new(|cx| Palette::new(app.clone(), None, cx));
+            super::show(&app, &layout, &palette, window, cx)
+        });
+        window.run_until_parked();
+        window.simulate_input("rename");
+        window.run_until_parked();
+        let typed = window.update(|_, cx| view.read(cx).input.read(cx).value().to_string());
+        assert_eq!(typed, "rename");
+    }
 }

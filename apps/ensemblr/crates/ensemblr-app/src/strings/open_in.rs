@@ -7,10 +7,10 @@ pub(crate) const OPEN_IN: &str = "Open in";
 pub(crate) const MORE: &str = "Open in another app";
 
 /// Copies the Workspace's folder.
-pub(crate) const COPY_PATH: &str = "Copy path";
+pub(crate) const COPY_PATH: &str = "Copy Path";
 
 /// Looks for the apps again.
-pub(crate) const REFRESH: &str = "Look for apps again";
+pub(crate) const REFRESH: &str = "Look for Apps Again";
 
 /// When no editor, terminal or file manager was found.
 pub(crate) const NONE_FOUND: &str = "No editor, terminal or file manager found";

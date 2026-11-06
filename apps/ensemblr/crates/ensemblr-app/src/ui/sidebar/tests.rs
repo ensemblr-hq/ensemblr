@@ -69,3 +69,37 @@ fn a_new_last_line_keeps_the_rows(cx: &mut TestAppContext) {
         assert_eq!(sidebar.list.item_count(), before.len());
     });
 }
+
+/// A window with gpui-component's root, so dialogs open in it.
+fn dialog_window(cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    window.run_until_parked();
+    window
+}
+
+#[gpui::test]
+fn rename_opens_with_the_name_ready_to_type_over(cx: &mut TestAppContext) {
+    let window = dialog_window(cx);
+    let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+    let input = window
+        .update(|window, cx| super::dialogs::rename(app, &workspace(1, 1, "One"), window, cx));
+    window.run_until_parked();
+    window.simulate_input("Two");
+    window.run_until_parked();
+    assert_eq!(
+        window.update(|_, cx| input.read(cx).value().to_string()),
+        "Two"
+    );
+
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert!(
+        !window.update(gpui_component::WindowExt::has_active_dialog),
+        "Escape in the field cancels"
+    );
+}

@@ -56,13 +56,17 @@ pub(crate) struct QuickStartDialog {
 }
 
 impl QuickStartDialog {
+    /// The field that takes the keyboard once the dialog opens.
+    pub(super) fn field(view: &Entity<Self>, cx: &App) -> Entity<InputState> {
+        view.read(cx).name.clone()
+    }
+
     pub(super) fn new(
         app: Entity<AppState>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME_PLACEHOLDER));
-        name.update(cx, |name, cx| name.focus(window, cx));
         let changed = cx.subscribe(&name, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();

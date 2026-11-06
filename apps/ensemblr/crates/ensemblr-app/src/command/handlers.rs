@@ -323,7 +323,9 @@ pub(crate) fn run(
                     .detach();
             });
         }
-        CommandId::RenameWorkspace => dialogs::rename(app.clone(), &summary, window, cx),
+        CommandId::RenameWorkspace => {
+            dialogs::rename(app.clone(), &summary, window, cx);
+        }
         CommandId::ArchiveWorkspace => dialogs::archive(app.clone(), &summary, window, cx),
         CommandId::RestoreWorkspace => {
             app.update(cx, |app, cx| app.restore(workspace, handle, cx).detach());

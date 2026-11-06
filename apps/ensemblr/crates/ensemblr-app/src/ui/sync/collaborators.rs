@@ -11,8 +11,8 @@ use ensemblr_ui::settings_parts::{alert, group, note};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
@@ -43,9 +43,6 @@ pub(crate) fn show_collaborators(
     cx: &mut App,
 ) -> Entity<CollaboratorsSheet> {
     let sheet = cx.new(|cx| CollaboratorsSheet::new(app.clone(), workspace, window, cx));
-    // The address takes the keyboard, so Enter invites.
-    let email = sheet.read(cx).email.clone();
-    email.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
     let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, cx| {
@@ -60,9 +57,9 @@ pub(crate) fn show_collaborators(
             .title(title)
             .w(width)
             .p(px(ensemblr_ui::dialog::PADDING))
-            .on_cancel(move |_, _, cx| {
+            .on_cancel(move |_, window, cx| {
                 if backing.read(cx).removing.is_some() {
-                    backing.update(cx, CollaboratorsSheet::keep);
+                    backing.update(cx, |sheet, cx| sheet.keep(window, cx));
                     return false;
                 }
                 true
@@ -78,6 +75,9 @@ pub(crate) fn show_collaborators(
             })
             .child(shown.clone())
     });
+    // The address takes the keyboard, so Enter invites. It goes after opening: the dialog takes the keyboard as it opens.
+    let email = sheet.read(cx).email.clone();
+    email.update(cx, |field, cx| field.focus(window, cx));
     sheet
 }
 
@@ -117,8 +117,8 @@ impl CollaboratorsSheet {
                 .disabled(self.busy)
                 .on_click({
                     let email = collaborator.email.as_str().to_owned();
-                    cx.listener(move |sheet, _, _, cx| {
-                        sheet.ask_remove(account, email.clone(), cx);
+                    cx.listener(move |sheet, _, window, cx| {
+                        sheet.ask_remove(account, email.clone(), window, cx);
                     })
                 })
                 .into_any_element()
@@ -145,8 +145,9 @@ impl CollaboratorsSheet {
 
 impl CollaboratorsSheet {
     /// Asking to remove someone: what it does, then Cancel and Remove.
-    fn removing_view(cx: &Context<'_, Self>) -> AnyElement {
+    fn removing_view(&self, cx: &Context<'_, Self>) -> AnyElement {
         v_flex()
+            .track_focus(&self.asking)
             .w_full()
             .gap_4()
             .child(div().text_body().child(words::REMOVE_COLLABORATOR_LINE))
@@ -161,7 +162,7 @@ impl CollaboratorsSheet {
                             .outline()
                             .dense()
                             .label(words::CANCEL)
-                            .on_click(cx.listener(|sheet, _, _, cx| sheet.keep(cx))),
+                            .on_click(cx.listener(|sheet, _, window, cx| sheet.keep(window, cx))),
                     )
                     .child(
                         Button::new("sync-remove-confirm")
@@ -178,7 +179,7 @@ impl CollaboratorsSheet {
 impl Render for CollaboratorsSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         if self.removing.is_some() {
-            return Self::removing_view(cx);
+            return self.removing_view(cx);
         }
         let collaborators: Vec<CollaboratorView> = self
             .app

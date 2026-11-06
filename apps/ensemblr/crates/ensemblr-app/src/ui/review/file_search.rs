@@ -52,12 +52,18 @@ pub(crate) struct FileSearch {
 pub(crate) fn open(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| FileSearch::new(review, window, cx));
     let top = window.viewport_size().height * 0.15;
+    let input = view.read(cx).input.clone();
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .width(px(WIDTH))
             .margin_top(top)
             .close_button(false)
             .child(view.clone())
+    });
+    // The dialog takes the keyboard as it opens, and a menu it came from
+    // gives it back as it closes: the field takes it once both are done.
+    window.defer(cx, move |window, cx| {
+        input.update(cx, |input, cx| input.focus(window, cx));
     });
 }
 
@@ -68,7 +74,6 @@ impl FileSearch {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::SEARCH_PLACEHOLDER));
-        input.update(cx, |input, cx| input.focus(window, cx));
         let subscriptions = vec![cx.subscribe_in(
             &input,
             window,
