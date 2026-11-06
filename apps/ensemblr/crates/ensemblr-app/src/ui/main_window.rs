@@ -206,6 +206,12 @@ impl MainWindow {
         }
     }
 
+    /// The app's state, for the scenes to set a fixture up further.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
     /// The sidebar, for the bench to type into its filter and the scenes
     /// to open its menus.
     #[cfg(any(test, feature = "bench", feature = "ui-snapshots"))]
@@ -276,6 +282,20 @@ impl MainWindow {
                 Area::Dock => workspace,
             })
             .collect()
+    }
+
+    /// The region that holds the keyboard, by name, for the keyboard tests.
+    #[cfg(test)]
+    pub(crate) fn focused_area(&self, window: &Window, cx: &gpui::App) -> Option<&'static str> {
+        Area::ALL
+            .into_iter()
+            .find(|area| self.areas.of(*area).contains_focused(window, cx))
+            .map(|area| match area {
+                Area::Sidebar => "sidebar",
+                Area::Centre => "centre",
+                Area::RightPanel => "right panel",
+                Area::Dock => "dock",
+            })
     }
 
     /// Moves the keyboard `step` regions on, round the shown ones, back to

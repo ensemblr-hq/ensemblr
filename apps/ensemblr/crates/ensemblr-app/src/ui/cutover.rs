@@ -6,6 +6,7 @@ mod tests;
 use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -68,7 +69,7 @@ impl CutoverView {
             .child(
                 Button::new("cutover-close")
                     .ghost()
-                    .small()
+                    .dense()
                     .label(words::CLOSE)
                     .on_click(move |_, _, cx| {
                         app.update(cx, AppState::back);
@@ -277,7 +278,7 @@ impl CutoverView {
         let skipped = plan.facts.skips.iter().enumerate().map(|(index, item)| {
             path_row(
                 format!("cutover-skip-{index}"),
-                item.item.as_deref().unwrap_or("Unreadable item"),
+                item.item.as_deref().unwrap_or(words::UNREADABLE_ITEM),
                 words::skip(&item.reason),
                 None,
                 words::SKIPPED,
@@ -356,7 +357,7 @@ impl CutoverView {
             .child(
                 Button::new("cutover-copy")
                     .outline()
-                    .small()
+                    .dense()
                     .icon(IconName::Copy)
                     .label(words::COPY_REPORT)
                     .disabled(report.is_none())

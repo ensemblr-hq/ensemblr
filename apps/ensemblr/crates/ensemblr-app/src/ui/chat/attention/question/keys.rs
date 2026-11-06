@@ -92,6 +92,17 @@ impl AttentionCard {
         if key != CardKey::Submit && (typing(self, window, cx) || modifiers.alt) {
             return;
         }
+        // ⇥ past the first or last step leaves the card, as Tab does
+        // anywhere else: with one Question it always does.
+        if let CardKey::Step(delta) = key
+            && keystroke.key == "tab"
+            && !self
+                .form
+                .as_ref()
+                .is_some_and(|form| super::form::steps(form, delta))
+        {
+            return;
+        }
         let taken = if key == CardKey::Escape {
             self.escape(cx)
         } else {

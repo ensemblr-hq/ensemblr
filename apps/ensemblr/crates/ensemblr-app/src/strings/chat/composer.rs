@@ -32,6 +32,8 @@ pub(crate) const PREVIEW_OFF: &str = "Back to editing";
 pub(crate) const PREVIEW_EMPTY: &str = "Nothing to preview yet.";
 /// A tray item's remove button.
 pub(crate) const REMOVE: &str = "Remove";
+/// The tooltip on the problem strip's close button.
+pub(crate) const DISMISS: &str = "Dismiss";
 /// A token's mark while the daemon stores it.
 pub(crate) const STORING: &str = "Attaching…";
 /// The name a pasted picture is attached under, before its extension.

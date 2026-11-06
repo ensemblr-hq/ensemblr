@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use ensemblr_core::config::spec::SettingId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
@@ -16,7 +17,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 use serde_json::{Map, Value};
 
 use super::pane::PaneContext;
@@ -206,18 +207,18 @@ impl EnvironmentPane {
                 div()
                     .w(px(NAME_WIDTH))
                     .flex_none()
-                    .child(Input::new(&self.name).small().disabled(off)),
+                    .child(Input::new(&self.name).dense().disabled(off)),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(Input::new(&self.value).small().disabled(off)),
+                    .child(Input::new(&self.value).dense().disabled(off)),
             )
             .child(
                 Button::new("env-add")
                     .outline()
-                    .small()
+                    .dense()
                     .label(words::ADD)
                     .disabled(off)
                     .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
@@ -255,12 +256,12 @@ impl EnvironmentPane {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(Input::new(field).small().disabled(off)),
+                            .child(Input::new(field).dense().disabled(off)),
                     )
                     .child(
                         Button::new(ElementId::from(("env-remove", index)))
                             .ghost()
-                            .xsmall()
+                            .dense()
                             .icon(IconName::Close)
                             .tooltip(words::REMOVE)
                             .disabled(off)
@@ -329,7 +330,7 @@ impl EnvironmentPane {
     fn documented(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let toggle = Button::new("env-documented")
             .ghost()
-            .small()
+            .dense()
             .icon(if self.documented {
                 IconName::ChevronDown
             } else {

@@ -6,6 +6,7 @@ pub(crate) mod settings;
 use ensemblr_client::integrations::{IssuePatch, LinearFilter, LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{IssueState, TrackerIssue};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -98,7 +99,7 @@ impl LinearView {
             .child(
                 Button::new("linear-reset")
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .label(words::RESET_FILTERS)
                     .disabled(
                         model.filter == LinearFilter::default()
@@ -208,7 +209,7 @@ impl LinearView {
         let Some(detail) = &model.detail else {
             return quiet(words::PICK, cx);
         };
-        let description = detail.description.as_deref().unwrap_or("No description.");
+        let description = description_of(detail);
         let markdown = cx.new(|cx| TextViewState::markdown(description, cx));
         let app = self.app.clone();
         v_flex()
@@ -296,7 +297,7 @@ impl LinearView {
                 h_flex().child(
                     Button::new("linear-edit")
                         .secondary()
-                        .small()
+                        .dense()
                         .label(words::EDIT)
                         .on_click(move |_, _, cx| {
                             app.update(cx, |app, cx| app.edit_linear(true, cx));
@@ -363,7 +364,7 @@ impl LinearView {
             .child(
                 Button::new("linear-editor-close")
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Close)
                     .tooltip(words::CLOSE_EDITOR)
                     .on_click(move |_, _, cx| {
@@ -379,11 +380,11 @@ impl LinearView {
         v_flex()
             .gap_1()
             .child(note(words::TITLE, cx))
-            .child(Input::new(field).small())
+            .child(Input::new(field).dense())
             .child(
                 Button::new("linear-save-title")
                     .secondary()
-                    .xsmall()
+                    .dense()
                     .label(words::SAVE_TITLE)
                     .on_click(move |_, _, cx| {
                         let title = value.read(cx).value().to_string();
@@ -411,7 +412,7 @@ impl LinearView {
             .child(
                 Button::new("linear-save-description")
                     .secondary()
-                    .xsmall()
+                    .dense()
                     .label(words::SAVE_DESCRIPTION)
                     .on_click(move |_, _, cx| {
                         let description = value.read(cx).value().to_string();
@@ -561,7 +562,7 @@ fn issue_row(
                             issue
                                 .project_name
                                 .clone()
-                                .unwrap_or_else(|| "No project".to_owned()),
+                                .unwrap_or_else(|| words::NO_PROJECT.to_owned()),
                         ),
                 ),
         )
@@ -684,7 +685,7 @@ pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElemen
     let tooltip = format!("{} · {}", linked.label(), linked.title());
     let button = Button::new("linked-issue")
         .ghost()
-        .xsmall()
+        .dense()
         .icon(IconName::ExternalLink)
         .label(linked.label().to_owned())
         .tooltip(tooltip);
@@ -735,4 +736,12 @@ pub(crate) fn run(
         }
         _ => {}
     }
+}
+
+/// An issue's description, or the line saying it has none.
+fn description_of(detail: &LinearIssueDetail) -> &str {
+    detail
+        .description
+        .as_deref()
+        .unwrap_or(words::NO_DESCRIPTION)
 }

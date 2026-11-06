@@ -96,8 +96,12 @@ pub(super) fn ask_to_stop_all(cx: &mut App) {
 /// Opens the question before stopping `running` Sessions and the daemon
 /// in `window`; confirmed, it stops them and quits.
 pub(crate) fn confirm_stop_all(running: u32, window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         alert
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .confirm()
             .title(stop_all_title(running))
             .description(STOP_ALL_BODY)

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use ensemblr_client::settings::FileState;
 use ensemblr_core::ProjectId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::{chrome, settings_parts};
 use gpui::{
     Action as _, AnyElement, AnyView, App, Context, Entity, FocusHandle, InteractiveElement as _,
@@ -203,7 +204,7 @@ impl SettingsView {
                                 .child(
                                     Button::new("unparseable-open")
                                         .outline()
-                                        .small()
+                                        .dense()
                                         .label(words::OPEN_CONFIG)
                                         .on_click(|_, window, cx| {
                                             window
@@ -213,7 +214,7 @@ impl SettingsView {
                                 .child(
                                     Button::new("unparseable-check")
                                         .ghost()
-                                        .small()
+                                        .dense()
                                         .label(words::CHECK_AGAIN)
                                         .on_click(|_, window, cx| {
                                             window.dispatch_action(RecheckSetup.boxed_clone(), cx);

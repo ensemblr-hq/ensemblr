@@ -9,6 +9,7 @@
 
 pub(crate) mod dialogs;
 mod footer;
+mod keys;
 pub(crate) mod menu;
 mod nav;
 mod project_menu;
@@ -49,6 +50,9 @@ pub(crate) struct Sidebar {
     focus_asked: bool,
     /// The list's own focus, for its keys (`MoveWorkspaceUp`, `Down`).
     focus: FocusHandle,
+    /// Each reachable row's focus, for ↑ and ↓ and the controls a row
+    /// shows while the keyboard is on it.
+    row_focus: keys::RowFocus,
     health_open: bool,
     menu: Option<OpenMenu>,
     /// The Workspace the open menu is for.
@@ -98,6 +102,7 @@ impl Sidebar {
             searching: false,
             focus_asked: false,
             focus: cx.focus_handle(),
+            row_focus: keys::RowFocus::default(),
             health_open: false,
             menu: None,
             menu_for: None,
@@ -135,6 +140,7 @@ impl Sidebar {
         } else if let Some((range, count)) = sidebar::splice(&self.rows, &rows, changed) {
             self.list.splice(range, count);
         }
+        keys::keep(&mut self.row_focus, &rows);
         self.rows = rows;
         self.revision = Some(revision);
     }
@@ -280,9 +286,10 @@ impl Render for Sidebar {
                     .flex_1()
                     .min_h_0()
                     .px_1p5()
+                    .on_key_down(cx.listener(Self::arrow))
                     .child(body.unwrap_or_else(|| {
-                        let view = cx.processor(move |this: &mut Self, ix: usize, _, cx| {
-                            rows::row(this, ix, width, cx)
+                        let view = cx.processor(move |this: &mut Self, ix: usize, window, cx| {
+                            rows::row(this, ix, width, window, cx)
                         });
                         list(self.list.clone(), view).size_full().into_any_element()
                     })),

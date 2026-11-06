@@ -50,7 +50,7 @@ pub(crate) fn tests_failed(failed: usize) -> String {
 pub(crate) const CHECKPOINT: &str = "Checkpoint before this turn";
 
 /// A prompt's menu item and button.
-pub(crate) const BRANCH: &str = "Branch from here";
+pub(crate) const BRANCH: &str = "Branch from Here";
 /// The right click menu's items.
 pub(crate) const COPY: &str = "Copy";
 pub(crate) const SELECT_ALL: &str = "Select All";

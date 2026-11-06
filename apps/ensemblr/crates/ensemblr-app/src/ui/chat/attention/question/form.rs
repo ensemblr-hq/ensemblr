@@ -28,6 +28,17 @@ pub(crate) fn form(pending: &PendingQuestion) -> QuestionForm {
     )
 }
 
+/// Whether the form has a step `delta` away from the one it is on: ⇥
+/// steps there, else it leaves the card.
+pub(crate) fn steps(form: &QuestionForm, delta: isize) -> bool {
+    let count = form.questions().len() + usize::from(form.has_review());
+    let at = form
+        .current()
+        .map_or(count.saturating_sub(1), |(index, _, _)| index);
+    at.checked_add_signed(delta)
+        .is_some_and(|next| next < count)
+}
+
 /// What a [`QuestionForm`] shows on its review and sends back.
 pub(crate) trait Answers {
     /// What Question `index` is answered with, as the review shows it: the
@@ -116,6 +127,16 @@ mod tests {
             QuestionAnswer::Replies { replies } => replies,
             QuestionAnswer::Decline => Vec::new(),
         }
+    }
+
+    #[test]
+    fn tab_steps_only_while_there_is_a_step_to_go_to() {
+        let lone = form(vec![layout()]);
+        assert!(!super::steps(&lone, 1), "one Question: Tab leaves the card");
+        assert!(!super::steps(&lone, -1));
+        let two = form(vec![layout(), collapse()]);
+        assert!(super::steps(&two, 1), "on to the second Question");
+        assert!(!super::steps(&two, -1), "Shift+Tab on the first leaves");
     }
 
     #[test]

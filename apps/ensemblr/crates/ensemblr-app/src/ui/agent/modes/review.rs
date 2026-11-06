@@ -9,6 +9,7 @@ use ensemblr_client::PlanAnswer;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::plan::PlanDecision;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -17,7 +18,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::text::{TextView, TextViewStyle};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use crate::model::agent::modes::{Review, body, clamped};
 use crate::model::chat::TabKey;
@@ -75,7 +76,7 @@ fn pending(
         let composer = composer.downgrade();
         Button::new("plan-open")
             .ghost()
-            .small()
+            .dense()
             .icon(Icon::new(gpui::assets::IconName::FileText))
             .label(words::OPEN_PLAN)
             .tooltip(words::OPEN_PLAN_DOES)
@@ -142,7 +143,7 @@ fn pending(
                         .child(
                             Button::new("plan-refine")
                                 .outline()
-                                .small()
+                                .dense()
                                 .label(words::REFINE)
                                 .tooltip(words::REFINE_DOES)
                                 .disabled(deciding)
@@ -151,7 +152,7 @@ fn pending(
                         .child(
                             Button::new("plan-approve")
                                 .primary()
-                                .small()
+                                .dense()
                                 .label(words::APPROVE)
                                 .tooltip(words::APPROVE_DOES)
                                 .loading(deciding)
@@ -192,7 +193,7 @@ where
     let composer = composer.downgrade();
     Button::new("plan-hand-off")
         .outline()
-        .small()
+        .dense()
         .label(words::HAND_OFF)
         .tooltip(words::HAND_OFF_DOES)
         .disabled(deciding)
@@ -296,7 +297,7 @@ pub(crate) fn plan_card(
         let timeline = timeline.downgrade();
         Button::new(("plan-more", seq.0))
             .text()
-            .xsmall()
+            .dense()
             .label(if opened {
                 words::SHOW_LESS
             } else {

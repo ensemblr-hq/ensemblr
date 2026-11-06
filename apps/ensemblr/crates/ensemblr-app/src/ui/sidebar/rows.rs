@@ -4,6 +4,8 @@
 //! daemon, with no Project or when the filter matches nothing.
 
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_ui::focus::{Reach as _, keyboard_within};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -12,9 +14,10 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::Sidebar;
+use super::keys::Stop;
 use crate::command::{self, CommandId, OpenProject};
 use crate::model::sidebar::{HEADER_HEIGHT, ROW_HEIGHT, Row, workspaces_of};
 use crate::model::status::{self, Weight};
@@ -107,7 +110,7 @@ fn empty(cx: &Context<'_, Sidebar>) -> AnyElement {
         .child(
             h_flex().child(
                 Button::new("open-project")
-                    .small()
+                    .dense()
                     .text()
                     .label(words::OPEN_PROJECT)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenProject), cx)),
@@ -132,6 +135,7 @@ pub(super) fn row(
     sidebar: &mut Sidebar,
     ix: usize,
     width: f32,
+    window: &mut Window,
     cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
     match sidebar.rows.get(ix).copied() {
@@ -140,10 +144,39 @@ pub(super) fn row(
             id,
             count,
             collapsed,
-        }) => project_header(sidebar, id, count, collapsed, cx),
-        Some(Row::Workspace { id, pinned }) => workspace_row(sidebar, id, pinned, width, cx),
+        }) => {
+            let focus = sidebar.row_focus.of(Stop::Project(id), cx);
+            let header = Header {
+                id,
+                count,
+                collapsed,
+                keyboard: keyboard_within(&focus, window, cx),
+            };
+            project_header(sidebar, header, cx)
+                .reachable_by(&focus)
+                .taking_focus()
+                .into_any_element()
+        }
+        Some(Row::Workspace { id, pinned }) => {
+            let focus = sidebar.row_focus.of(Stop::Workspace(id, pinned), cx);
+            let keyboard = keyboard_within(&focus, window, cx);
+            match workspace_row(sidebar, id, pinned, width, keyboard, cx) {
+                Some(row) => row.reachable_by(&focus).taking_focus().into_any_element(),
+                None => div().h(px(ROW_HEIGHT)).into_any_element(),
+            }
+        }
         None => div().into_any_element(),
     }
+}
+
+/// A Project header's facts, as its row in the list holds them.
+#[derive(Clone, Copy)]
+struct Header {
+    id: ProjectId,
+    count: u32,
+    collapsed: bool,
+    /// The keyboard is on the header: it shows its fold chevron.
+    keyboard: bool,
 }
 
 /// A header's frame.
@@ -223,11 +256,11 @@ fn preview(name: SharedString, cx: &App) -> impl IntoElement {
 /// the header (`group`) is hovered.
 fn project_mark(
     sidebar: &Sidebar,
-    id: ProjectId,
-    collapsed: bool,
+    header: &Header,
     group: SharedString,
     cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
+    let (id, collapsed) = (header.id, header.collapsed);
     let remote = sidebar
         .app
         .read(cx)
@@ -247,14 +280,18 @@ fn project_mark(
         .child(
             div()
                 .group_hover(group.clone(), gpui::Styled::invisible)
+                .when(header.keyboard, gpui::Styled::invisible)
                 .child(avatar),
         )
         .child(
             div()
                 .absolute()
                 .inset_0()
-                .invisible()
-                .group_hover(group, gpui::Styled::visible)
+                .when(!header.keyboard, |chevron| {
+                    chevron
+                        .invisible()
+                        .group_hover(group, gpui::Styled::visible)
+                })
                 .child(
                     Icon::new(chevron)
                         .size(px(14.))
@@ -270,13 +307,12 @@ fn project_mark(
 /// Projects.
 fn project_header(
     sidebar: &Sidebar,
-    id: ProjectId,
-    count: u32,
-    collapsed: bool,
+    facts: Header,
     cx: &mut Context<'_, Sidebar>,
-) -> AnyElement {
+) -> gpui::Stateful<gpui::Div> {
+    let (id, count) = (facts.id, facts.count);
     let group = SharedString::from(format!("project-{id}"));
-    let mark = project_mark(sidebar, id, collapsed, group.clone(), cx);
+    let mark = project_mark(sidebar, &facts, group.clone(), cx);
     let app = sidebar.app.read(cx);
     let name: SharedString = app
         .store()
@@ -320,7 +356,7 @@ fn project_header(
                         "project-add-{id}"
                     ))))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Plus)
                     .loading(creating)
                     .tooltip(words::new_in(&name))
@@ -355,7 +391,6 @@ fn project_header(
         .on_drop(move |dragged: &DraggedProject, _, cx| {
             reorder_projects(&reorder, dragged.id, id, cx);
         })
-        .into_any_element()
 }
 
 /// Puts Project `moved` where `onto` is in the user's order.
@@ -398,12 +433,11 @@ fn workspace_row(
     id: WorkspaceId,
     pinned: bool,
     width: f32,
+    keyboard: bool,
     cx: &Context<'_, Sidebar>,
-) -> AnyElement {
+) -> Option<gpui::Stateful<gpui::Div>> {
     let app = sidebar.app.read(cx);
-    let Some(summary) = app.store().workspace(id) else {
-        return div().h(px(ROW_HEIGHT)).into_any_element();
-    };
+    let summary = app.store().workspace(id)?;
     let selected = app.view() == View::Workspace && app.selected() == Some(id);
     // The row a menu is open for keeps the pointer's fill meanwhile.
     let targeted = sidebar.menu_for == Some(id);
@@ -425,10 +459,13 @@ fn workspace_row(
         sidebar.app.clone(),
         (sidebar.app.clone(), sidebar.layout.clone()),
     );
-    let trailing = trailing(sidebar, summary, pinned, width >= STATS_FROM, &group, cx);
+    let shown = Shown {
+        stats: width >= STATS_FROM,
+        keyboard,
+    };
+    let trailing = trailing(sidebar, summary, pinned, shown, &group, cx);
     let hover = cx.theme().sidebar_accent.opacity(0.6);
-    let focus = sidebar.focus.clone();
-    v_flex()
+    let row = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "workspace-{id}"
         ))))
@@ -476,11 +513,9 @@ fn workspace_row(
             crate::ui::sync::second_line(app, summary, cx),
             trailing,
         ))
-        .on_click(move |_, window, cx| {
-            // The list takes the keyboard, for its own keys (⌥↑, ⌥↓).
-            window.focus(&focus, cx);
-            select.update(cx, |app, cx| app.select(id, cx));
-        })
+        // The press gives the row the keyboard (`taking_focus`), inside the
+        // list's own keys (⌥↑, ⌥↓).
+        .on_click(move |_, _, cx| select.update(cx, |app, cx| app.select(id, cx)))
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -494,8 +529,17 @@ fn workspace_row(
                     let (app, layout) = &reorder;
                     reorder_row(app, layout, dragged, id, cx);
                 })
-        })
-        .into_any_element()
+        });
+    Some(row)
+}
+
+/// What a row's end shows besides the pointer's glyphs.
+#[derive(Clone, Copy)]
+struct Shown {
+    /// The change stats: the sidebar is wide enough.
+    stats: bool,
+    /// The pin and menu glyphs: the keyboard is on the row.
+    keyboard: bool,
 }
 
 /// A row's second line under its name: `line`, then `trailing`, the change
@@ -532,11 +576,12 @@ fn trailing(
     sidebar: &Sidebar,
     summary: &ensemblr_client::WorkspaceSummary,
     pinned: bool,
-    stats: bool,
+    shown: Shown,
     group: &SharedString,
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
-    let stats = stats
+    let stats = shown
+        .stats
         .then(|| crate::ui::review::parts::change_stats(summary.changes.as_ref(), cx))
         .flatten();
     div()
@@ -547,13 +592,17 @@ fn trailing(
         .flex()
         .justify_end()
         .when_some(stats, |slot, stats| {
-            slot.child(stats.group_hover(group.clone(), gpui::Styled::invisible))
+            slot.child(
+                stats
+                    .group_hover(group.clone(), gpui::Styled::invisible)
+                    .when(shown.keyboard, gpui::Styled::invisible),
+            )
         })
         .child(glyphs(
             sidebar,
             summary.id,
             pinned || summary.pinned,
-            group,
+            (group, shown.keyboard),
             cx,
         ))
 }
@@ -566,7 +615,7 @@ fn glyphs(
     sidebar: &Sidebar,
     id: WorkspaceId,
     pinned: bool,
-    group: &SharedString,
+    (group, keyboard): (&SharedString, bool),
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     let pin_app = sidebar.app.clone();
@@ -578,13 +627,18 @@ fn glyphs(
         .right_0()
         .items_center()
         .gap_0p5()
-        .invisible()
-        .group_hover(group.clone(), gpui::Styled::visible)
+        // Clear, not hidden, while they wait for the pointer: a hidden
+        // control is no tab stop, so Shift+Tab would pass them by.
+        .when(!keyboard, |glyphs| {
+            glyphs
+                .opacity(0.)
+                .group_hover(group.clone(), |glyphs| glyphs.opacity(1.))
+        })
         .on_click(|_, _, cx| cx.stop_propagation())
         .child(
             Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(if pinned {
                     gpui::assets::IconName::PinOff
                 } else {
@@ -598,7 +652,7 @@ fn glyphs(
         .child(
             Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(IconName::Ellipsis)
                 .tooltip(words::ROW_MENU)
                 .on_click(cx.listener(move |this, _, window, cx| {

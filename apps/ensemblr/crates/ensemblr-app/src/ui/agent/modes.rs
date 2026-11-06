@@ -24,7 +24,7 @@ use gpui::{
     Window, canvas, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, h_flex};
 
 use crate::command::agent::AgentCommand;
 use crate::command::{CommandId, Keys, find};
@@ -298,7 +298,7 @@ fn icon_button(
     tooltip: &'static str,
 ) -> Button {
     let icon: Icon = icon.into();
-    Button::new(id).ghost().xsmall().icon(icon).tooltip(tooltip)
+    Button::new(id).ghost().dense().icon(icon).tooltip(tooltip)
 }
 
 #[cfg(test)]

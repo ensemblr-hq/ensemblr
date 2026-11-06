@@ -8,17 +8,19 @@
 //! is its file's name, italic until kept; a double click keeps it.
 
 use ensemblr_core::SessionId;
+use ensemblr_ui::focus::{Reach as _, keyboard_within};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::{PreviewFacts, STRIP_HEIGHT, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
@@ -62,7 +64,7 @@ impl Render for DraggedTab {
 pub(super) fn tab(
     index: usize,
     facts: &TabFacts,
-    active: bool,
+    (active, focus): (bool, Focus<'_>),
     renaming: Option<Entity<InputState>>,
     tabs: &Entity<TabsModel>,
     strip: &WeakEntity<TabStrip>,
@@ -94,20 +96,27 @@ pub(super) fn tab(
         .pr_1()
         .gap_2()
         .rounded_t_md()
+        .cursor_pointer()
         .when_some(
             crate::ui::agent::modes::tab_tint(facts.modes, cx),
             gpui::Styled::bg,
         )
         .hover(|style| style.bg(cx.theme().list_hover))
+        .active(|style| style.bg(cx.theme().list_active))
         .child(
             crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
                 .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
         )
         .child(label)
-        .child(close_button(("chat-tab-close", index), active, &group, {
-            let tabs = tabs.clone();
-            move |window, cx| super::close::ask_to_close(&tabs, key, window, cx)
-        }))
+        .child(close_button(
+            ("chat-tab-close", index),
+            active || focus.keyboard,
+            &group,
+            {
+                let tabs = tabs.clone();
+                move |window, cx| super::close::ask_to_close(&tabs, key, window, cx)
+            },
+        ))
         .when(active, |tab| tab.child(underline(cx)))
         .when_some(facts.tooltip.clone(), |tab, tooltip| {
             tab.tooltip(move |window, cx| {
@@ -135,7 +144,7 @@ pub(super) fn tab(
             }
         });
     let TabKey::Session(session) = key else {
-        return element.into_any_element();
+        return element.reachable_by(focus.handle).into_any_element();
     };
     let dragged = DraggedTab {
         session,
@@ -152,7 +161,26 @@ pub(super) fn tab(
             let moved = dragged.session;
             tabs.update(cx, |tabs, cx| tabs.move_tab(moved, Some(session), cx));
         })
+        .reachable_by(focus.handle)
         .into_any_element()
+}
+
+/// A tab's keyboard focus: its handle, and whether the keyboard is on it
+/// (its close button shows then, as under the pointer).
+#[derive(Clone, Copy)]
+pub(super) struct Focus<'a> {
+    handle: &'a FocusHandle,
+    keyboard: bool,
+}
+
+impl<'a> Focus<'a> {
+    /// `handle`'s, in `window` now.
+    pub(super) fn of(handle: &'a FocusHandle, window: &Window, cx: &App) -> Self {
+        Self {
+            handle,
+            keyboard: keyboard_within(handle, window, cx),
+        }
+    }
 }
 
 /// The `at`th preview tab, of `facts`, in front when `active`: a click
@@ -160,7 +188,7 @@ pub(super) fn tab(
 pub(super) fn preview_tab(
     at: usize,
     facts: &PreviewFacts,
-    active: bool,
+    (active, focus): (bool, Focus<'_>),
     tabs: &Entity<TabsModel>,
     cx: &App,
 ) -> AnyElement {
@@ -184,7 +212,9 @@ pub(super) fn preview_tab(
         .pr_1()
         .gap_2()
         .rounded_t_md()
+        .cursor_pointer()
         .hover(|style| style.bg(cx.theme().list_hover))
+        .active(|style| style.bg(cx.theme().list_active))
         .child(
             div()
                 .flex_1()
@@ -196,10 +226,15 @@ pub(super) fn preview_tab(
                 .text_color(color)
                 .child(facts.label.clone()),
         )
-        .child(close_button(("preview-tab-close", at), active, &group, {
-            let tabs = tabs.clone();
-            move |_, cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
-        }))
+        .child(close_button(
+            ("preview-tab-close", at),
+            active || focus.keyboard,
+            &group,
+            {
+                let tabs = tabs.clone();
+                move |_, cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
+            },
+        ))
         .when(active, |tab| tab.child(underline(cx)))
         .tooltip(move |window, cx| {
             gpui_component::tooltip::Tooltip::new(path.clone()).build(window, cx)
@@ -215,6 +250,7 @@ pub(super) fn preview_tab(
                 });
             }
         })
+        .reachable_by(focus.handle)
         .into_any_element()
 }
 
@@ -272,7 +308,7 @@ fn rename_field(input: &Entity<InputState>, strip: &WeakEntity<TabStrip>) -> Any
             let _gone = strip.update(cx, |strip, cx| strip.finish_rename(None, cx));
             cx.stop_propagation();
         })
-        .child(Input::new(input).small())
+        .child(Input::new(input).dense())
         .into_any_element()
 }
 
@@ -286,15 +322,17 @@ fn close_button(
 ) -> impl IntoElement {
     div()
         .flex_none()
+        // Clear, not hidden, while it waits for the pointer: a hidden control
+        // is no tab stop, so Shift+Tab would pass it by.
         .when(!active, |close| {
             close
-                .invisible()
-                .group_hover(group.clone(), gpui::Styled::visible)
+                .opacity(0.)
+                .group_hover(group.clone(), |close| close.opacity(1.))
         })
         .child(
             Button::new(id)
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(IconName::Close)
                 .tooltip(words::CLOSE)
                 .on_click(move |_, window, cx| {

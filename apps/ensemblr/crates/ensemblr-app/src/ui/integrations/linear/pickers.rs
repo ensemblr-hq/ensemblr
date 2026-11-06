@@ -5,10 +5,11 @@
 use std::rc::Rc;
 
 use ensemblr_client::integrations::{Assignee, IssuePatch, LinearIssueDetail, LinearMetadata};
+use ensemblr_ui::parts::Dense as _;
 use gpui::{App, Entity, IntoElement, SharedString};
+use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_component::{Disableable as _, Sizable as _};
 
 use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
@@ -29,7 +30,7 @@ pub(super) fn picker<T: Clone + PartialEq + 'static>(
     let choices = Rc::new(choices);
     Button::new(id)
         .ghost()
-        .xsmall()
+        .dense()
         .label(label.into())
         .dropdown_caret(true)
         .disabled(choices.is_empty())

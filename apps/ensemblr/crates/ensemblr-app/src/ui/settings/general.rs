@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use ensemblr_desktop::login::DecidedBy;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{fact, group, note, section};
 use gpui::{
     Action as _, AnyElement, AnyView, App, Context, Entity, FontWeight, IntoElement,
@@ -13,7 +14,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 
 use super::confirm_root;
 use super::pane::PaneContext;
@@ -66,7 +67,7 @@ fn storage(config: &Entity<ConfigModel>, cx: &App) -> AnyElement {
     let config = config.clone();
     let change = Button::new("root-change")
         .outline()
-        .small()
+        .dense()
         .label(words::CHANGE)
         .disabled(row.off.is_some())
         .on_click(move |_, window, cx| confirm_root::change(config.clone(), window, cx));
@@ -158,7 +159,7 @@ fn version(cx: &App) -> AnyElement {
     let line = words::version_line(version, debug, kind);
     let copy = Button::new("version-copy")
         .ghost()
-        .xsmall()
+        .dense()
         .label(words::COPY)
         .on_click(move |_, window, cx| {
             crate::state::toast::copy(window.window_handle(), line.clone(), cx);

@@ -5,13 +5,14 @@
 //! of these, old on the left. A gap row opens its lines 20 at a time.
 
 use ensemblr_core::review::anchor::Side;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, Entity, HighlightStyle, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, SharedString, Styled as _, StyledText, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::{CodeSurface, runs};
 use crate::model::review::diff_rows::{Kind, Piece};
@@ -284,7 +285,7 @@ pub(super) fn gap(
         let doc = doc.clone();
         Button::new(SharedString::from(format!("{id}-{key}")))
             .ghost()
-            .xsmall()
+            .dense()
             .label(label)
             .on_click(move |_, _, cx| doc.update(cx, |doc, cx| doc.open_gap(key, how, cx)))
     };

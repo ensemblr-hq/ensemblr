@@ -5,6 +5,7 @@
 
 use ensemblr_client::CollaboratorView;
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, group, note};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -14,19 +15,13 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::state::app::AppState;
 use crate::state::sync::collaborators::CollaboratorsSheet;
 use crate::strings::sync as words;
 use crate::ui::setup::{PillTone, pill};
-
-/// The sheet's width.
-const WIDTH: f32 = 520.;
-
-/// The least room the dialog leaves at the window's sides.
-const SIDES: f32 = 48.;
 
 /// Opens `workspace`'s Collaborators sheet.
 pub(crate) fn open_collaborators(
@@ -50,13 +45,13 @@ pub(crate) fn show_collaborators(
     let email = sheet.read(cx).email.clone();
     email.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, _| {
         let inviting = shown.clone();
         dialog
             .title(words::COLLABORATORS_TITLE)
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .on_ok(move |_, window, cx| {
                 inviting.update(cx, |sheet, cx| {
                     if !sheet.busy {
@@ -100,7 +95,7 @@ impl CollaboratorsSheet {
         } else {
             Button::new(SharedString::from(format!("sync-remove-{account}")))
                 .ghost()
-                .small()
+                .dense()
                 .label(words::REMOVE)
                 .disabled(self.busy)
                 .on_click({
@@ -158,12 +153,12 @@ impl Render for CollaboratorsSheet {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(Input::new(&self.email).small().disabled(self.busy)),
+                    .child(Input::new(&self.email).dense().disabled(self.busy)),
             )
             .child(
                 Button::new("sync-invite")
                     .primary()
-                    .small()
+                    .dense()
                     .label(words::INVITE)
                     .loading(self.busy)
                     .disabled(self.busy)
@@ -198,7 +193,7 @@ impl Render for CollaboratorsSheet {
                 h_flex().w_full().pt_1().justify_end().child(
                     Button::new("sync-collaborators-done")
                         .ghost()
-                        .small()
+                        .dense()
                         .label(words::DONE)
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 ),

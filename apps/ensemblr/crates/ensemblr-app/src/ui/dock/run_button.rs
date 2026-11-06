@@ -7,6 +7,7 @@
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{offered_locally, script_label};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, Context, DismissEvent, Entity, Focusable as _,
@@ -49,7 +50,7 @@ pub(super) fn run_button(
             let app = view.app.clone();
             return Button::new("dock-set-up-scripts")
                 .ghost()
-                .small()
+                .dense()
                 .icon(IconName::Settings)
                 .label(words::SET_UP_SCRIPTS)
                 .on_click(move |_, window, cx| configure(&app, workspace, window, cx))
@@ -79,7 +80,7 @@ pub(super) fn run_button(
         .on_click(|_, window, cx| window.dispatch_action(Box::new(RunOrStopDefaultScript), cx));
     let more = Button::new("dock-run-more")
         .outline()
-        .small()
+        .dense()
         .rounded_l_none()
         .border_l_0()
         .icon(IconName::ChevronDown)

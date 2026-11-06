@@ -8,7 +8,7 @@ pub(super) mod composer;
 pub(crate) mod fixtures;
 mod rich;
 mod tabs;
-pub(super) mod timeline;
+pub(crate) mod timeline;
 
 use super::Scene;
 

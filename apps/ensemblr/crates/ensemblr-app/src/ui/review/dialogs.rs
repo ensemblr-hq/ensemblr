@@ -7,6 +7,7 @@ use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, Review
 use ensemblr_core::review::CommentId;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
 use ensemblr_ui::grow::GrowCap;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -17,8 +18,7 @@ use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::notification::Notification;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Selectable as _, WindowExt as _, h_flex, v_flex,
 };
 
 use super::parts;
@@ -299,7 +299,7 @@ impl MergeDialog {
             let chosen = method == self.method;
             row = row.child(
                 Button::new(words::method(method))
-                    .small()
+                    .dense()
                     .when(chosen, |button| button.outline().selected(true))
                     .when(!chosen, Button::ghost)
                     .label(words::method(method))
@@ -321,7 +321,7 @@ impl MergeDialog {
     ) -> AnyElement {
         let check = confirm(preview, self.ticked);
         let ok = Button::new("merge-confirm")
-            .small()
+            .dense()
             .label(if merging {
                 words::MERGING
             } else {
@@ -356,7 +356,7 @@ impl MergeDialog {
             .child(div().flex_1())
             .child(
                 Button::new("merge-cancel")
-                    .small()
+                    .dense()
                     .outline()
                     .label(words::CANCEL)
                     .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -549,14 +549,14 @@ impl Render for DiscardDialog {
                     .justify_end()
                     .child(
                         Button::new("discard-cancel")
-                            .small()
+                            .dense()
                             .outline()
                             .label(words::CANCEL)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("discard-confirm")
-                            .small()
+                            .dense()
                             .with_variant(ButtonVariant::Danger)
                             .label(words::discard(preview.tracked, preview.untracked))
                             .disabled(nothing || self.busy)
@@ -628,14 +628,14 @@ pub(crate) fn reply(
                     .justify_end()
                     .child(
                         Button::new("reply-cancel")
-                            .small()
+                            .dense()
                             .outline()
                             .label(surface::CANCEL)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("reply-send")
-                            .small()
+                            .dense()
                             .primary()
                             .label(surface::REPLY)
                             .on_click(move |_, window, cx| {

@@ -18,9 +18,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::popover::Popover;
 use gpui_component::progress::ProgressCircle;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::{ComposerView, Gauge};
 use crate::command::chat::AttachFile;
@@ -68,7 +66,7 @@ impl ComposerView {
                             .child(
                         Button::new("composer-attach")
                             .ghost()
-                            .small()
+                            .dense()
                             .icon(Icon::new(gpui::assets::IconName::Paperclip))
                             .tooltip(words::ATTACH)
                             .on_click(|_, window, cx| {
@@ -113,7 +111,7 @@ impl ComposerView {
                         row.child(
                             Button::new("composer-stop")
                                 .ml_2()
-                                .small()
+                                .dense()
                                 .outline()
                                 .icon(IconName::Square)
                                 .label(words::STOP)
@@ -125,7 +123,7 @@ impl ComposerView {
                         Button::new("composer-send")
                             // Sending sits apart from the utilities.
                             .when(!self.facts.running, gpui::Styled::ml_2)
-                            .small()
+                            .dense()
                             .primary()
                             .icon(IconName::ArrowUp)
                             .label(words::SEND)
@@ -163,7 +161,7 @@ impl ComposerView {
             .trigger(
                 Button::new("composer-picker-button")
                     .ghost()
-                    .small()
+                    .dense()
                     .label(label)
                     .dropdown_caret(true)
                     .tooltip(words::PICK_MODEL)
@@ -250,7 +248,7 @@ impl ComposerView {
             .trigger(
                 Button::new("composer-gauge-button")
                     .ghost()
-                    .small()
+                    .dense()
                     .compact()
                     .tooltip(words::gauge(percent))
                     .child(ring),

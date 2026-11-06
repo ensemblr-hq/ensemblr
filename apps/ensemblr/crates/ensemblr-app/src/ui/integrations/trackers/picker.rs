@@ -4,6 +4,7 @@
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -23,7 +24,6 @@ use crate::model::trackers::{self, AssigneeFilter};
 use crate::state::app::AppState;
 use crate::strings::integrations::trackers as words;
 
-const WIDTH: f32 = 640.;
 const ROW: f32 = 52.;
 const LIST_MAX_HEIGHT: f32 = ROW * 8.;
 
@@ -155,7 +155,7 @@ impl IssuePicker {
         let picker = cx.entity().downgrade();
         Button::new("issue-project")
             .outline()
-            .small()
+            .dense()
             .label(label)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
@@ -191,7 +191,7 @@ impl IssuePicker {
         let picker = cx.entity().downgrade();
         Button::new("issue-assignee")
             .outline()
-            .small()
+            .dense()
             .label(label)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
@@ -240,7 +240,7 @@ pub(super) fn show(
         .is_some_and(|issue| issue.takers.len() > 1);
     let view = cx.new(|cx| IssuePicker::new(app.clone(), selected, window, cx));
     let shown = view.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(48.));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Large, window);
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(if choosing_repository {
@@ -249,7 +249,7 @@ pub(super) fn show(
                 words::PICKER_TITLE
             })
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .child(shown.clone())
     });
     view
@@ -338,14 +338,14 @@ impl Render for IssuePicker {
                     .child(
                         Button::new("issue-cancel")
                             .ghost()
-                            .small()
+                            .dense()
                             .label(words::PICKER_CANCEL)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("issue-create")
                             .primary()
-                            .small()
+                            .dense()
                             .label(words::PICKER_CREATE)
                             .disabled(!can_create)
                             .on_click(cx.listener(|this, _, window, cx| {

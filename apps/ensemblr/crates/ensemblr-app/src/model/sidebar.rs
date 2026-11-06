@@ -223,11 +223,23 @@ pub(crate) fn splice(
     Some((prefix..old.len() - suffix, new.len() - prefix - suffix))
 }
 
+/// The row ↑ or ↓ moves the keyboard to from row `from`: the next one,
+/// or the one before, that takes it (a Project's header or a Workspace;
+/// the pinned group's header doesn't). `None` at either end.
+pub(crate) fn next_stop(rows: &[Row], from: usize, forward: bool) -> Option<usize> {
+    let reachable = |at: &usize| !matches!(rows.get(*at), Some(Row::PinnedHeader) | None);
+    if forward {
+        (from + 1..rows.len()).find(reachable)
+    } else {
+        (0..from.min(rows.len())).rev().find(reachable)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_client::WorkspacesEvent;
 
-    use super::{Row, moved, order, rows, splice, step};
+    use super::{Row, moved, next_stop, order, rows, splice, step};
     use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
     use crate::model::workspaces::{Everything, Store};
     use crate::state::layout::SavedLayout;
@@ -390,5 +402,28 @@ mod tests {
         );
         assert_eq!(moved(&store(), &layout, workspace_id(1), false), None);
         assert_eq!(moved(&store(), &layout, workspace_id(3), true), None);
+    }
+
+    #[test]
+    fn up_and_down_skip_the_pinned_header_and_stop_at_the_ends() {
+        let rows = [
+            Row::PinnedHeader,
+            ws(4),
+            Row::ProjectHeader {
+                id: project_id(1),
+                count: 1,
+                collapsed: false,
+            },
+            ws(1),
+        ];
+        assert_eq!(next_stop(&rows, 1, true), Some(2));
+        assert_eq!(next_stop(&rows, 2, true), Some(3));
+        assert_eq!(next_stop(&rows, 3, true), None);
+        assert_eq!(
+            next_stop(&rows, 1, false),
+            None,
+            "the pinned header takes no stop"
+        );
+        assert_eq!(next_stop(&rows, 3, false), Some(2));
     }
 }

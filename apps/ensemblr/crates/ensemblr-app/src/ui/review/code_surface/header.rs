@@ -6,6 +6,7 @@
 
 use ensemblr_client::ConflictKind;
 use ensemblr_core::review::ChangeStatus;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, Window, div,
@@ -13,7 +14,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex};
 
 use crate::command::review::ReviewCommand;
 use crate::model::review::language;
@@ -36,7 +37,7 @@ fn toggle(
     let review = review.clone();
     Button::new(id)
         .ghost()
-        .xsmall()
+        .dense()
         .label(label)
         .selected(on)
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
@@ -54,7 +55,7 @@ fn choice(
     let review = review.clone();
     Button::new(id)
         .ghost()
-        .xsmall()
+        .dense()
         .label(label)
         .selected(chosen)
         .on_click(move |_, window, cx| {
@@ -176,7 +177,6 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
             let review = review.clone();
             div().pl_2().child(
                 Checkbox::new("surface-viewed")
-                    .small()
                     .checked(viewed)
                     .label(words::VIEWED)
                     .on_click(move |_, window, cx| {
@@ -256,7 +256,7 @@ fn conflict_bar(
         .child(div().flex_1().min_w_0().child(words::conflict(kind, split)))
         .child(
             Button::new("conflict-ask")
-                .small()
+                .dense()
                 .outline()
                 .label(words::ASK_AGENT)
                 .on_click(move |_, window, cx| {

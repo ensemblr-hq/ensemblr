@@ -49,6 +49,11 @@ pub(crate) const ISSUES: &str = "Issues";
 pub(crate) const RESET_FILTERS: &str = "Reset filters";
 pub(crate) const CONNECT: &str = "Connect Linear…";
 pub(crate) const DISCONNECT: &str = "Disconnect";
+/// The question before a Linear organization is disconnected.
+pub(crate) const DISCONNECT_TITLE: &str = "Disconnect this Linear organization?";
+/// What disconnecting removes.
+pub(crate) const DISCONNECT_BODY: &str =
+    "Its token and cached issues are removed from this machine.";
 pub(crate) const CONFIRM_DISCONNECT: &str = "Confirm disconnect";
 pub(crate) const RECONNECT: &str = "Reconnect";
 pub(crate) const EDIT: &str = "Edit";
@@ -97,4 +102,31 @@ pub(crate) const fn priority(level: u8) -> &'static str {
         4 => "Low",
         _ => "No priority",
     }
+}
+
+/// An issue with no description.
+pub(crate) const NO_DESCRIPTION: &str = "No description.";
+
+/// An issue in no Linear project.
+pub(crate) const NO_PROJECT: &str = "No project";
+
+/// Why Connect Linear is off with no OAuth app.
+pub(crate) const NO_CLIENT_ID: &str =
+    "Set app.linear.clientId in config.json when this build has no shared Linear app.";
+
+/// Why Connect Linear is off with no secret store.
+pub(crate) const STORE_FIRST: &str = "Choose a secret store above before connecting Linear.";
+
+/// An organization whose token lapsed.
+pub(crate) const RECONNECT_REQUIRED: &str = "Reconnect required";
+
+/// The sign-in row's name.
+pub(crate) const SIGN_IN: &str = "Linear sign-in";
+
+/// Stops a sign-in under way.
+pub(crate) const CANCEL_SIGN_IN: &str = "Cancel sign-in";
+
+/// An organization's line: who is signed in, and its state.
+pub(crate) fn signed_in_as(viewer: &str, state: &str) -> String {
+    format!("Signed in as {viewer} · {state}")
 }

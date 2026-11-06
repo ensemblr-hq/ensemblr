@@ -191,6 +191,10 @@ pub(crate) const fn consequence(consequence: Consequence) -> &'static str {
 /// The folder prompt's button for Open a folder….
 pub(crate) const OPEN_FOLDER_PROMPT: &str = "Open";
 
+/// Why onboarding can't connect Linear yet.
+pub(crate) const LINEAR_STORE_FIRST: &str =
+    "Choose a secret store in Settings before connecting Linear.";
+
 #[cfg(test)]
 mod tests {
     use super::progress;

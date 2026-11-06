@@ -6,6 +6,7 @@ use ensemblr_core::review::anchor::Placement;
 use ensemblr_core::review::pr::PrState;
 use ensemblr_core::review::pr::{CheckState, PrSnapshot};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
@@ -67,7 +68,7 @@ pub(super) fn row(
         ChecksRow::NewTodo => div()
             .px_3()
             .py_1()
-            .child(Input::new(inputs.todo).small().w_full())
+            .child(Input::new(inputs.todo).dense().w_full())
             .into_any_element(),
         ChecksRow::Branch => branch(&review, checks.as_deref(), window, cx),
         ChecksRow::Conflict(index) => conflict(&review, checks.as_deref(), *index, cx),
@@ -89,7 +90,7 @@ fn button(
     let busy = review.read(cx).busy();
     let review = review.clone();
     Button::new(id)
-        .small()
+        .dense()
         .label(label)
         .probe(id)
         .disabled(busy)
@@ -162,7 +163,7 @@ fn pull(
                         .child(
                             Button::new("pr-manual")
                                 .ghost()
-                                .xsmall()
+                                .dense()
                                 .icon(IconName::ExternalLink)
                                 .tooltip(words::CREATE_MANUALLY)
                                 .on_click(move |_, window, cx| {
@@ -264,7 +265,7 @@ fn pr_head(
                 .child(
                     Button::new("pr-open")
                         .ghost()
-                        .xsmall()
+                        .dense()
                         .icon(IconName::ExternalLink)
                         .tooltip(words::OPEN_ON_GITHUB)
                         .on_click(move |_, _, cx| cx.open_url(&url)),
@@ -385,7 +386,7 @@ fn editor(inputs: &Inputs<'_>) -> AnyElement {
         .px_3()
         .pb_2()
         .gap_1p5()
-        .child(Input::new(inputs.title).small().w_full())
+        .child(Input::new(inputs.title).dense().w_full())
         .child(Textarea::new(inputs.body).small().w_full().h(px(92.)))
         .into_any_element()
 }
@@ -490,7 +491,7 @@ fn check_row(check: &ensemblr_core::review::pr::Check, cx: &App) -> AnyElement {
         .children(link.map(|link| {
             Button::new(SharedString::from(format!("check-{}", check.name)))
                 .ghost()
-                .xsmall()
+                .dense()
                 .label(words::DETAILS)
                 .on_click(move |_, _, cx| cx.open_url(&link))
         }))
@@ -591,7 +592,8 @@ fn note_row(
     let (open, menu, hover) = (review.clone(), tab.clone(), review.clone());
     let (thread, hovered) = (note.thread.clone(), note.thread.clone());
     let path = note.path.clone();
-    v_flex()
+    let opens = note.path.is_some();
+    let row = v_flex()
         .id(ElementId::from(SharedString::from(note.id)))
         .probe(format!("thread-{}", note.author))
         .mx_1()
@@ -653,8 +655,13 @@ fn note_row(
             menu.update(cx, |tab, cx| {
                 tab.open_menu(thread, event.position, window, cx);
             });
-        })
-        .into_any_element()
+        });
+    // A thread with a file opens it: the keyboard reaches it too.
+    if opens {
+        row.reachable().into_any_element()
+    } else {
+        row.into_any_element()
+    }
 }
 
 /// A todo: its box, its words, its remove button.
@@ -674,7 +681,6 @@ fn todo(review: &Entity<ReviewState>, view: &ReviewView, index: usize, cx: &App)
         .text_size(px(13.))
         .child(
             Checkbox::new(SharedString::from(format!("todo-box-{id}")))
-                .small()
                 .checked(todo.done)
                 .on_click(move |done: &bool, window, cx| {
                     let handle = Some(window.window_handle());
@@ -691,22 +697,19 @@ fn todo(review: &Entity<ReviewState>, view: &ReviewView, index: usize, cx: &App)
                 })
                 .child(todo.text.clone()),
         )
-        .child(
-            div()
-                .invisible()
-                .group_hover(group, gpui::StyleRefinement::visible)
-                .child(
-                    Button::new(SharedString::from(format!("todo-remove-{id}")))
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Close)
-                        .tooltip(words::REMOVE_TODO)
-                        .on_click(move |_, window, cx| {
-                            let handle = Some(window.window_handle());
-                            remove.update(cx, |review, cx| review.remove_todo(id, handle, cx));
-                        }),
-                ),
-        )
+        .child(crate::ui::reveal::Reveal::new(
+            SharedString::from(format!("todo-remove-slot-{id}")),
+            group,
+            Button::new(SharedString::from(format!("todo-remove-{id}")))
+                .ghost()
+                .dense()
+                .icon(IconName::Close)
+                .tooltip(words::REMOVE_TODO)
+                .on_click(move |_, window, cx| {
+                    let handle = Some(window.window_handle());
+                    remove.update(cx, |review, cx| review.remove_todo(id, handle, cx));
+                }),
+        ))
         .into_any_element()
 }
 
@@ -877,7 +880,7 @@ fn preview(checks: Option<&ChecksView>, cx: &App) -> AnyElement {
         .child(
             Button::new("preview-open")
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(Icon::new(IconName::ExternalLink))
                 .label(words::OPEN_PREVIEW)
                 .on_click(move |_, _, cx| cx.open_url(&url)),

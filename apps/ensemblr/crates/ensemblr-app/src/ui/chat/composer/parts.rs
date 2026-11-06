@@ -5,6 +5,7 @@
 
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -14,9 +15,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InlineTokenContext, TextareaState};
 use gpui_component::text::{TextView, TextViewState, TextViewStyle};
-use gpui_component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, ThemeStyled as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, ThemeStyled as _, h_flex, v_flex};
 
 use super::ComposerView;
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, TrayItem, popup_label};
@@ -119,7 +118,7 @@ pub(super) fn token_renderer(
             .child(
                 Button::new(SharedString::from(format!("remove-{id}")))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Close)
                     .tooltip(words::REMOVE)
                     .on_click(move |_, window, cx| {
@@ -191,7 +190,7 @@ pub(super) fn tray(
                     .child(
                         Button::new(SharedString::from(format!("tray-remove-{}", item.id)))
                             .ghost()
-                            .xsmall()
+                            .dense()
                             .icon(IconName::Close)
                             .tooltip(words::REMOVE)
                             .on_click(move |_, _, cx| {
@@ -274,7 +273,7 @@ pub(super) fn queue_strip(
                     .when(parked, |header| {
                         header.child(
                             Button::new("queue-resume")
-                                .small()
+                                .dense()
                                 .outline()
                                 .label(words::RESUME)
                                 .on_click(move |_, _, cx| {
@@ -300,7 +299,7 @@ fn queue_row(
     let button = |id: &'static str, icon: Icon, tooltip: &'static str, disabled: bool| {
         Button::new((id, index))
             .ghost()
-            .xsmall()
+            .dense()
             .icon(icon)
             .tooltip(tooltip)
             .when(disabled, |button| {
@@ -418,8 +417,9 @@ pub(super) fn problem(
         .child(
             Button::new("composer-problem-dismiss")
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(IconName::Close)
+                .tooltip(words::DISMISS)
                 .on_click(move |_, _, cx| state.update(cx, ComposerState::clear_problem)),
         )
 }

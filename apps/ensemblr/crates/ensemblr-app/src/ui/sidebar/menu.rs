@@ -48,6 +48,10 @@ impl OpenMenu {
             },
         );
         menu.focus_handle(cx).focus(window, cx);
+        // The press that opened it is done: a row or region behind it that
+        // takes the keyboard on a press would take it back from the menu,
+        // and ↑ and ↓ would move there instead.
+        window.prevent_default();
         Self {
             menu,
             at,

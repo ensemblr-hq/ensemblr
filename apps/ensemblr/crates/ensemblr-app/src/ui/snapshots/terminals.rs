@@ -158,6 +158,25 @@ fn resized(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     docked_sized(chrome, window, cx, busy(), outputs, Some(tab), Some(420.)).into()
 }
 
+/// The busy dock on a Shell, with Terminal agents on in `config.json`, so
+/// Launch Terminal Agent is offered.
+pub(in crate::ui::snapshots) fn agents_on(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let tab = DockTab::Terminal {
+        terminal: terminal_id(3),
+    };
+    let main = docked(chrome, window, cx, busy(), Vec::new(), Some(tab));
+    let app = main.read(cx).app().clone();
+    app.update(cx, |app, cx| {
+        let preferences = app.chat().preferences;
+        app.take_config(preferences, true, cx);
+    });
+    main.into()
+}
+
 fn colours(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut facts = busy();
     facts.dock.terminals.push(shell(4, 2));

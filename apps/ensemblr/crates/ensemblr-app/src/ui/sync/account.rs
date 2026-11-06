@@ -6,6 +6,8 @@
 //! nav opens it from its own row.
 
 use ensemblr_client::{AccountView, MachineApp};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -16,20 +18,13 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::state::app::AppState;
 use crate::state::sync::account::{AccountSheet, Step};
 use crate::strings::sync as words;
 use crate::ui::setup::{PillTone, pill};
-
-/// The sheet's width.
-const WIDTH: f32 = 520.;
-
-/// The least room the dialog leaves at the window's sides.
-const SIDES: f32 = 48.;
 
 /// A field's width.
 const FIELD: f32 = 260.;
@@ -53,7 +48,7 @@ pub(crate) fn show_account(
     let first = sheet.read(cx).server.clone();
     first.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, cx| {
         let locked = shown.read(cx).must_stay_open();
         dialog
@@ -71,7 +66,7 @@ pub(crate) fn show_account(
                 }
             })
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .child(shown.clone())
     });
     sheet
@@ -96,7 +91,7 @@ pub(crate) fn nav_row(app: &Entity<AppState>, cx: &App) -> AnyElement {
 fn field(state: &Entity<InputState>, width: f32, busy: bool) -> AnyElement {
     div()
         .w(px(width))
-        .child(Input::new(state).small().disabled(busy))
+        .child(Input::new(state).dense().disabled(busy))
         .into_any_element()
 }
 
@@ -116,7 +111,7 @@ fn foot(leading: Option<Button>, trailing: Vec<Button>) -> AnyElement {
 fn close(id: &'static str, label: &'static str) -> Button {
     Button::new(id)
         .ghost()
-        .small()
+        .dense()
         .label(label)
         .on_click(|_, window, cx| window.close_dialog(cx))
 }
@@ -126,7 +121,7 @@ impl AccountSheet {
     fn start_step(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let send = Button::new("sync-send-code")
             .primary()
-            .small()
+            .dense()
             .label(words::SEND_CODE)
             .loading(self.busy)
             .disabled(self.busy)
@@ -178,7 +173,7 @@ impl AccountSheet {
         }
         let sign_in = Button::new("sync-sign-in-confirm")
             .primary()
-            .small()
+            .dense()
             .label(words::SIGN_IN_BUTTON)
             .loading(self.busy)
             .disabled(self.busy)
@@ -186,7 +181,7 @@ impl AccountSheet {
         // Back leads to asking for a code again, so it says so.
         let back = Button::new("sync-back")
             .outline()
-            .small()
+            .dense()
             .label(words::NEW_CODE)
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.back(cx)));
@@ -227,7 +222,7 @@ impl AccountSheet {
             .child(
                 Button::new("sync-copy-key")
                     .ghost()
-                    .small()
+                    .dense()
                     .icon(Icon::new(IconName::Copy))
                     .tooltip(words::COPY)
                     .on_click(move |_, window, cx| {
@@ -236,7 +231,7 @@ impl AccountSheet {
             );
         let kept = Button::new("sync-kept-it")
             .primary()
-            .small()
+            .dense()
             .label(words::KEPT_IT)
             .on_click(cx.listener(|this, _, _, cx| this.kept_it(cx)));
         vec![
@@ -312,8 +307,9 @@ impl AccountSheet {
             .collect();
         let app = self.app.clone();
         let sign_out = Button::new("sync-sign-out")
+            .probe("sync-sign-out")
             .outline()
-            .small()
+            .dense()
             .label(words::SIGN_OUT)
             .on_click(move |_, window, cx| {
                 super::dialogs::confirm_sign_out(&app, false, window, cx);

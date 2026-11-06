@@ -454,6 +454,9 @@ pub(crate) const fn off(off: Off) -> &'static str {
 
 /// The inert mark beside a row's label.
 pub(crate) const INERT: &str = "No effect yet";
+/// The tooltips on a number's − and + buttons.
+pub(crate) const LESS: &str = "Decrease";
+pub(crate) const MORE: &str = "Increase";
 
 /// A list with nothing in it.
 pub(crate) const NONE: &str = "None";

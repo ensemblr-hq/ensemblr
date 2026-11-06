@@ -6,13 +6,14 @@
 use std::rc::Rc;
 
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Entity, FontFeatures, FontWeight, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::command::menus::{Entry, entries};
 use crate::command::{Availability, CommandId, Ctx, MenuPlace, availability, handlers};
@@ -198,7 +199,7 @@ fn subtitle(app: &Entity<AppState>, count: usize, cx: &App) -> impl IntoElement 
                 .child(
                     Button::new("history-every-project")
                         .ghost()
-                        .xsmall()
+                        .dense()
                         .label(shell::EVERY_PROJECT)
                         .on_click(move |_, _, cx| {
                             app.update(cx, |app, cx| app.show_history(None, cx));
@@ -275,7 +276,7 @@ fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl I
 fn action(id: CommandId, workspace: WorkspaceId, ctx: &Ctx, app: &Entity<AppState>) -> Button {
     let label = commands::label(id);
     let button = Button::new(SharedString::from(format!("{id:?}-{workspace}")))
-        .small()
+        .dense()
         .ghost()
         .label(label);
     match availability(id, &ctx.for_workspace(workspace)) {

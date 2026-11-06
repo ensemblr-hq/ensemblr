@@ -25,6 +25,10 @@ pub(crate) const COMPOSER_CONTEXT: &str = "Composer";
 /// The timeline's key context.
 pub(crate) const TIMELINE_CONTEXT: &str = "Timeline";
 
+/// The chat tab strip's key context: no keys of its own yet, it names
+/// where the keyboard is.
+pub(crate) const CHAT_TABS_CONTEXT: &str = "ChatTabs";
+
 actions!(
     ensemblr,
     [

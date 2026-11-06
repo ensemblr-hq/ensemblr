@@ -2,6 +2,7 @@
 //! `CheckRoot`, then a dialog naming it and its verdict, Use this root
 //! disabled on a refusal, then `SetRoot`.
 
+use ensemblr_ui::parts::Dense as _;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
@@ -18,9 +19,6 @@ use gpui_component::{
 use crate::model::settings::root::Confirm;
 use crate::state::config::ConfigModel;
 use crate::strings::settings_rows as words;
-
-/// The dialog's width (the design language, §4.1: 440, 560 or 720).
-const WIDTH: f32 = 560.;
 
 /// Asks for a folder, asks the daemon about it, and asks the user.
 pub(crate) fn change(config: Entity<ConfigModel>, window: &mut Window, cx: &mut App) {
@@ -84,30 +82,23 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (config, path) = (config.clone(), confirm.path.clone());
         let usable = confirm.usable();
         let verdict = verdict(&confirm, cx);
-        let footer = h_flex()
-            .w_full()
-            .justify_end()
-            .gap_2()
-            .child(
-                Button::new("root-cancel")
-                    .outline()
-                    .label(words::CANCEL)
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
-            )
-            .child(
-                Button::new("root-use")
-                    .primary()
-                    .label(words::ROOT_USE)
-                    .disabled(!usable)
-                    .on_click({
-                        let (config, path) = (config.clone(), path.clone());
-                        move |_, window, cx| use_root(&config, &path, window, cx)
-                    }),
-            );
+        let footer = ensemblr_ui::dialog::footer(
+            words::CANCEL,
+            Button::new("root-use")
+                .dense()
+                .primary()
+                .label(words::ROOT_USE)
+                .disabled(!usable)
+                .on_click({
+                    let (config, path) = (config.clone(), path.clone());
+                    move |_, window, cx| use_root(&config, &path, window, cx)
+                }),
+            false,
+        );
         dialog
             // Enter uses the root, as the button does, while the verdict allows.
             .on_ok(move |_, window, cx| {
@@ -116,7 +107,7 @@ pub(crate) fn open(
                 }
                 false
             })
-            .width(px(WIDTH))
+            .width(ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window))
             .title(
                 div()
                     .text_base()

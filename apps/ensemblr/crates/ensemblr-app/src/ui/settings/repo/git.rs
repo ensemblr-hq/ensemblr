@@ -8,12 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::PersonalSetting;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, section};
 use gpui::{
     AnyElement, AppContext as _, Context, ElementId, Entity, Focusable as _, IntoElement, Render,
     Subscription, Window,
 };
-use gpui_component::Sizable as _;
 use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::{
@@ -150,7 +150,7 @@ impl GitPane {
     /// The control of `key`'s row.
     fn control(&self, shown: &KeyRow, pending: bool) -> AnyElement {
         if let Some(field) = self.fields.get(&shown.key) {
-            return super::field(Input::new(field).small().disabled(pending), FIELD_WIDTH);
+            return super::field(Input::new(field).dense().disabled(pending), FIELD_WIDTH);
         }
         let state = self.state.clone();
         let key = shown.key;

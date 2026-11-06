@@ -13,7 +13,7 @@ use super::super::fixtures;
 use super::super::sidebar::main_window;
 use super::super::surface::{Driver, Surface};
 use super::surface;
-use crate::model::workspaces::testing::workspace_id;
+use crate::model::workspaces::testing::{project_id, workspace_id};
 use crate::strings::review::dialogs::merged;
 use ensemblr_core::review::merge::MergeOutcome;
 
@@ -28,10 +28,60 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.click("search-workspaces");
         }),
         surface("focus-ring-sidebar-row", crowded, |d| {
-            // A click selects the row and gives the list the keyboard.
+            // A click selects the row and gives it the keyboard; ↓ moves the
+            // keyboard to the next row, which wears the ring and shows its
+            // pin and menu.
             d.click(&row(6));
+            d.keys("down");
+        }),
+        surface("focus-ring-sidebar-header", crowded, |d| {
+            // A Project header on the keyboard shows its fold chevron.
+            d.tab_to(&format!("project-{}", project_id(1)));
         }),
         surface("hover-sidebar-row", crowded, |d| d.hover(&row(6))),
+        surface("focus-ring-approval", super::on("approval-pending"), |d| {
+            d.tab_to("approval");
+        }),
+        surface("focus-ring-confirmation", super::on("confirm-peer"), |d| {
+            d.tab_to("confirmation");
+        }),
+        surface("pressed-chat-tab", super::on("timeline-kinds"), |d| {
+            d.hold("chat-tab-1");
+        }),
+        surface("pressed-dock-tab", super::on("dock-terminal"), |d| {
+            d.hold("dock-tab-1");
+        }),
+        surface("surface-terminal-menu", super::on("dock-terminal"), |d| {
+            d.right_click("terminal");
+        }),
+        surface(
+            "surface-board-issue-menu",
+            super::on("backlog-issues"),
+            |d| {
+                d.right_click("issue-#327");
+            },
+        ),
+        surface(
+            "surface-dock-agent-picker",
+            super::super::terminals::agents_on,
+            |d| {
+                super::dialog(d, |d| {
+                    command(d, Box::new(crate::command::terminals::LaunchTerminalAgent));
+                });
+            },
+        ),
+        surface("surface-sync-map", super::on("sync-board"), |d| {
+            super::dialog(d, |d| {
+                command(d, Box::new(crate::command::sync::MapOrCloneProject));
+            });
+        }),
+        surface(
+            "surface-sync-sign-out",
+            super::on("sync-account-signed-in"),
+            |d| {
+                super::dialog(d, |d| d.click("sync-sign-out"));
+            },
+        ),
         surface("pressed-button", crowded, |d| d.hold("search-workspaces")),
         surface("focus-ring-button", board, |d| {
             // The first tab stop: the Board's filter, then its buttons.
@@ -78,5 +128,15 @@ fn row(n: u128) -> String {
 fn toast(d: &mut Driver<'_>, toast: Notification) {
     d.in_window("a toast", move |window, cx| {
         window.push_notification(toast, cx);
+    });
+}
+
+/// Runs `action` as its menu item or shortcut would, from inside the
+/// window: the keyboard on its first control, so the window's handlers
+/// hear it.
+fn command(d: &mut Driver<'_>, action: Box<dyn gpui::Action>) {
+    d.in_window("a command", move |window, cx| {
+        window.focus_next(cx);
+        window.dispatch_action(action, cx);
     });
 }

@@ -20,6 +20,11 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-sidebar-workspace-menu", crowded, |d| {
             open_row_menu(d);
         }),
+        surface("surface-sidebar-workspace-menu-keys", crowded, |d| {
+            // ↓ moves the menu's highlight, not the sidebar's keyboard.
+            open_row_menu(d);
+            d.keys("down down");
+        }),
         surface("surface-sidebar-workspace-submenu", crowded, |d| {
             open_row_menu(d);
             // Open, Open in primary, Open in… | Pin, Rename…, Copy ▸ | Move to ▸.
