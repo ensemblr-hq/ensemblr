@@ -479,22 +479,45 @@ pub fn choice_with_icon(
     checked: bool,
     disabled: bool,
 ) -> PopupMenuItem {
+    let lead = icon.map(|icon| Lead {
+        width: ICON_WIDTH,
+        draw: Rc::new(move |_, _| icon.clone().small().into_any_element()),
+    });
+    choice_with_lead(width, lead, title, detail, checked, disabled)
+}
+
+/// What a [`choice_with_lead`] draws before its title, such as a Project's
+/// avatar: drawn each time the menu draws, `width` wide.
+#[derive(Clone)]
+pub struct Lead {
+    /// How wide it is.
+    pub width: f32,
+    /// Draws it.
+    pub draw: Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>,
+}
+
+/// A [`choice`] whose title follows `lead`, in a column of its own after
+/// the check's. The detail lines up under the title.
+pub fn choice_with_lead(
+    width: f32,
+    lead: Option<Lead>,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    checked: bool,
+    disabled: bool,
+) -> PopupMenuItem {
     let (title, detail) = (title.into(), detail.into());
-    // The icon takes its own column, after the check's.
-    let icon_column = if icon.is_some() {
-        ICON_WIDTH + CHECK_GAP
-    } else {
-        0.
-    };
-    let indent = CHECK_WIDTH + CHECK_GAP + icon_column;
-    let text = text_width(width) - icon_column;
-    PopupMenuItem::element(move |_, cx| {
+    let lead_column = lead.as_ref().map_or(0., |lead| lead.width + CHECK_GAP);
+    let indent = CHECK_WIDTH + CHECK_GAP + lead_column;
+    let text = text_width(width) - lead_column;
+    PopupMenuItem::element(move |window, cx| {
         let check = if checked {
             Icon::new(IconName::Check)
         } else {
             Icon::empty()
         };
-        let name = title.clone();
+        let (name, label) = (title.clone(), title.clone());
+        let lead = lead.as_ref().map(|lead| (lead.draw)(window, cx));
         v_flex()
             .debug_selector(move || format!("choice-{name}"))
             .py_1()
@@ -503,9 +526,10 @@ pub fn choice_with_icon(
                 h_flex()
                     .gap(px(CHECK_GAP))
                     .child(check.xsmall())
-                    .children(icon.clone().map(Icon::small))
+                    .children(lead)
                     .child(
                         div()
+                            .debug_selector(move || format!("choice-title-{label}"))
                             .w(px(text))
                             .text_body()
                             .font_weight(FontWeight::MEDIUM)
@@ -535,7 +559,10 @@ mod tests {
     };
     use gpui_component::Root;
 
-    use super::{RadioKey, next_choice, picker, radio_key, ring};
+    use super::{
+        CHECK_GAP, CHECK_WIDTH, Lead, RadioKey, choice_with_lead, next_choice, picker, radio_key,
+        ring,
+    };
 
     /// Two pickers, one with a short choice and one with a long one, each
     /// in a box the size it takes.
@@ -639,5 +666,47 @@ mod tests {
         assert_eq!(key("enter"), Some(RadioKey::Pick));
         assert_eq!(key("ctrl-enter"), None);
         assert_eq!(key("a"), None);
+    }
+
+    /// A choice with a 16 px lead, checked, drawn alone.
+    struct Led;
+
+    impl Render for Led {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            let lead = Lead {
+                width: 16.,
+                draw: std::rc::Rc::new(|_, _| {
+                    div()
+                        .debug_selector(|| "lead".to_owned())
+                        .size(px(16.))
+                        .into_any_element()
+                }),
+            };
+            let item = choice_with_lead(340., Some(lead), "concierge", "", true, false);
+            let gpui_component::menu::PopupMenuItem::ElementItem { render, .. } = item else {
+                unreachable!("a choice is an element item")
+            };
+            div().flex().child(render(window, cx))
+        }
+    }
+
+    #[gpui::test]
+    fn a_choice_with_a_lead_draws_it_after_the_check_and_before_its_name(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| Led);
+            Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        let row = cx.debug_bounds("choice-concierge").expect("the row draws");
+        let lead = cx.debug_bounds("lead").expect("the lead draws");
+        let title = cx
+            .debug_bounds("choice-title-concierge")
+            .expect("the title draws");
+        // The check keeps its column: the lead starts after it.
+        assert_eq!(lead.left(), row.left() + px(CHECK_WIDTH + CHECK_GAP));
+        assert_eq!(title.left(), lead.right() + px(CHECK_GAP));
     }
 }
