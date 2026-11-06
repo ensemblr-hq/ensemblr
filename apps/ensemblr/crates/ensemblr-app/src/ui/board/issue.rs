@@ -75,7 +75,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         .issue
         .assignee
         .as_ref()
-        .map_or("Unassigned", |person| person.name.as_str());
+        .map_or(words::UNASSIGNED, |person| person.name.as_str());
     let meta = if face.pending {
         words::CREATING.to_owned()
     } else {

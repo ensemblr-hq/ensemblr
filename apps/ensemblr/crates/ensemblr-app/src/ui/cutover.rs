@@ -278,7 +278,7 @@ impl CutoverView {
         let skipped = plan.facts.skips.iter().enumerate().map(|(index, item)| {
             path_row(
                 format!("cutover-skip-{index}"),
-                item.item.as_deref().unwrap_or("Unreadable item"),
+                item.item.as_deref().unwrap_or(words::UNREADABLE_ITEM),
                 words::skip(&item.reason),
                 None,
                 words::SKIPPED,

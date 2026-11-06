@@ -154,3 +154,6 @@ mod tests {
         assert_eq!(super::observed_count(Some(0)), "0 found in Ensemblr 0.2");
     }
 }
+
+/// A skipped item 0.2's files don't name.
+pub(crate) const UNREADABLE_ITEM: &str = "Unreadable item";
