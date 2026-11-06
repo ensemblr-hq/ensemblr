@@ -1,0 +1,414 @@
+//! A shell command in a few plain words, for the plain preset's tool line:
+//! "Ran git status", "Ran python3 summarize.py", or the Harness's own
+//! description of the call, "Checked the working tree". Secrets in a
+//! command never show: [`mask`] turns them to •••.
+
+/// The longest a line's words run before they are cut with an ellipsis.
+const MOST: usize = 60;
+
+/// What stands in for a secret.
+const MASKED: &str = "•••";
+
+/// How many words after the program a summary keeps: a subcommand and its
+/// own, "npm run build".
+const SUBCOMMANDS: usize = 2;
+
+/// The longest a word can be and still read as a subcommand.
+const WORD: usize = 24;
+
+/// The shortest run of key-like characters taken for a secret.
+const SECRET: usize = 32;
+
+/// Flags whose value is a secret: `--token ghp_…`.
+const SECRET_FLAGS: [&str; 8] = [
+    "token",
+    "password",
+    "passwd",
+    "secret",
+    "api-key",
+    "apikey",
+    "auth-token",
+    "access-token",
+];
+
+/// Words in a setting's name that make its value a secret:
+/// `GITHUB_TOKEN=…`, `--api-key=…`.
+const SECRET_NAMES: [&str; 8] = [
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "apikey",
+    "api_key",
+    "api-key",
+    "credential",
+];
+
+/// The verb and target of a shell call's line, `running` or done: the
+/// description when the Harness gave one, else what the command ran,
+/// else "Ran a command".
+#[must_use]
+pub fn line(command: &str, description: Option<&str>, running: bool) -> (String, Option<String>) {
+    if let Some(described) = description.map(str::trim).filter(|said| !said.is_empty()) {
+        return (cut(&tensed(&mask(described), running)), None);
+    }
+    match summary(command) {
+        Some(summary) => (
+            if running { "Running" } else { "Ran" }.to_owned(),
+            Some(summary),
+        ),
+        None => (
+            if running {
+                "Running a command"
+            } else {
+                "Ran a command"
+            }
+            .to_owned(),
+            None,
+        ),
+    }
+}
+
+/// What `command` runs, in a few words: its program, a subcommand or two
+/// and the name of the file it acts on, from the last command of a chain,
+/// without settings or `sudo` before it; `None` when nothing usable is
+/// left.
+#[must_use]
+pub fn summary(command: &str) -> Option<String> {
+    let masked = mask(command);
+    let last = last_command(&masked)?;
+    let tokens = tokens(&last);
+    let mut rest = tokens.iter().map(String::as_str);
+    let mut words = Vec::new();
+    let program = loop {
+        let token = rest.next()?;
+        if !is_prefix(token) {
+            break token;
+        }
+    };
+    let program = program.rsplit('/').next().unwrap_or(program);
+    if !is_program(program) {
+        return None;
+    }
+    words.push(program.to_owned());
+    let rest: Vec<&str> = rest.collect();
+    let subcommands = rest
+        .iter()
+        .take(SUBCOMMANDS)
+        .take_while(|token| is_word(token))
+        .count();
+    words.extend(rest[..subcommands].iter().map(|word| (*word).to_owned()));
+    let target = rest[subcommands..]
+        .iter()
+        .find(|token| !token.starts_with('-') && is_path(token))
+        .and_then(|path| path.trim_end_matches('/').rsplit('/').next())
+        .filter(|name| !name.is_empty() && *name != "~");
+    words.extend(target.map(str::to_owned));
+    Some(cut(&words.join(" ")))
+}
+
+/// `command` with every secret in it masked: a token-like value of a flag
+/// or a setting, what follows Bearer, and long runs of hex or base64.
+#[must_use]
+pub fn mask(command: &str) -> String {
+    let mut masked = String::with_capacity(command.len());
+    let mut before = "";
+    for piece in command.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end();
+        let space = &piece[word.len()..];
+        let core = word.trim_matches(['\'', '"']);
+        let lead = &word[..word.find(core).unwrap_or(0)];
+        let trail = &word[lead.len() + core.len()..];
+        let hidden = if follows_secret_flag(before) {
+            MASKED.to_owned()
+        } else if let Some((name, _)) = core
+            .split_once('=')
+            .filter(|(name, value)| is_secret_name(name) && !value.is_empty())
+        {
+            format!("{name}={MASKED}")
+        } else if looks_secret(core) {
+            MASKED.to_owned()
+        } else {
+            core.to_owned()
+        };
+        masked.push_str(lead);
+        masked.push_str(&hidden);
+        masked.push_str(trail);
+        masked.push_str(space);
+        if !word.is_empty() {
+            before = word;
+        }
+    }
+    masked
+}
+
+/// The last command of `command`'s first line, the first of its pipe:
+/// `cd x && git status | head` is `git status`.
+fn last_command(command: &str) -> Option<String> {
+    let joined = command.replace("\\\n", " ");
+    let first_line = split_outside_quotes(&joined, &["\n"]).into_iter().next()?;
+    let chain = split_outside_quotes(&first_line, &["&&", "||", ";"]);
+    let last = chain
+        .into_iter()
+        .rev()
+        .find(|part| !part.trim().is_empty())?;
+    split_outside_quotes(&last, &["|"])
+        .into_iter()
+        .next()
+        .filter(|part| !part.trim().is_empty())
+}
+
+/// `text` split at each of `separators` that isn't inside quotes.
+fn split_outside_quotes(text: &str, separators: &[&str]) -> Vec<String> {
+    let mut parts = vec![String::new()];
+    let mut quote = None;
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None => {
+                if let Some(separator) = separators.iter().find(|sep| rest.starts_with(**sep)) {
+                    parts.push(String::new());
+                    rest = &rest[separator.len()..];
+                    continue;
+                }
+            }
+            Some(_) => {}
+        }
+        if let Some(part) = parts.last_mut() {
+            part.push(c);
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+    parts
+}
+
+/// `command`'s words, split at spaces outside quotes, the quotes dropped.
+fn tokens(command: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut token = String::new();
+    let mut quote = None;
+    let mut quoted = false;
+    for c in command.chars() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            None if c == '\'' || c == '"' => {
+                quote = Some(c);
+                quoted = true;
+            }
+            None if c.is_whitespace() => {
+                if !token.is_empty() || quoted {
+                    tokens.push(std::mem::take(&mut token));
+                }
+                quoted = false;
+            }
+            _ => token.push(c),
+        }
+    }
+    if !token.is_empty() || quoted {
+        tokens.push(token);
+    }
+    tokens
+}
+
+/// Whether `token` comes before the program and says nothing of it: a
+/// setting, `env`, `sudo` and their flags.
+fn is_prefix(token: &str) -> bool {
+    token == "sudo" || token == "env" || token.starts_with('-') || is_setting(token)
+}
+
+/// Whether `token` is `NAME=value`.
+fn is_setting(token: &str) -> bool {
+    token.split_once('=').is_some_and(|(name, _)| {
+        name.chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// Whether `name` reads as a program's.
+fn is_program(name: &str) -> bool {
+    name.chars().next().is_some_and(char::is_alphanumeric)
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '+'))
+}
+
+/// Whether `token` reads as a subcommand: a short plain word.
+fn is_word(token: &str) -> bool {
+    token.len() <= WORD
+        && token.chars().next().is_some_and(char::is_alphanumeric)
+        && token
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':'))
+}
+
+/// Whether `token` names a file or a folder: a path, or a name with an
+/// extension. An address isn't one.
+fn is_path(token: &str) -> bool {
+    if token.contains("://") {
+        return false;
+    }
+    let extension = token.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty()
+            && (1..=5).contains(&extension.len())
+            && extension
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic())
+            && extension.chars().all(|c| c.is_ascii_alphanumeric())
+    });
+    token.contains('/') || extension
+}
+
+/// Whether `before`, the word before, says the next one is a secret: a
+/// secret's flag, or Bearer.
+fn follows_secret_flag(before: &str) -> bool {
+    let before = before.trim_matches(['\'', '"']).to_ascii_lowercase();
+    if before == "bearer" || before == "basic" {
+        return true;
+    }
+    before.starts_with('-') && SECRET_FLAGS.contains(&before.trim_start_matches('-'))
+}
+
+/// Whether a setting or flag called `name` holds a secret.
+fn is_secret_name(name: &str) -> bool {
+    let name = name.trim_start_matches('-').to_ascii_lowercase();
+    SECRET_NAMES.iter().any(|secret| name.contains(secret)) || name.ends_with("key")
+}
+
+/// Whether `core` looks like a key: a long run of hex or base64 with both
+/// letters and digits in it, not a path.
+fn looks_secret(core: &str) -> bool {
+    core.len() >= SECRET
+        && !core.starts_with(['/', '~', '.'])
+        && !core.contains("://")
+        && core.chars().any(|c| c.is_ascii_digit())
+        && core.chars().any(|c| c.is_ascii_alphabetic())
+        && core
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '_' | '-'))
+}
+
+/// `text` cut to [`MOST`] characters, an ellipsis last.
+fn cut(text: &str) -> String {
+    if text.chars().count() <= MOST {
+        return text.to_owned();
+    }
+    let kept: String = text.chars().take(MOST - 1).collect();
+    format!("{}…", kept.trim_end())
+}
+
+/// A description in the call's tense: "Check the tree" reads "Checking the
+/// tree" while it runs and "Checked the tree" once done. One already in a
+/// tense, or not led by a verb, stays as it is.
+fn tensed(description: &str, running: bool) -> String {
+    let (first, rest) = description
+        .split_once(' ')
+        .map_or((description, ""), |(first, rest)| (first, rest));
+    if first.is_empty() || !first.chars().all(char::is_alphabetic) {
+        return description.to_owned();
+    }
+    let lower = first.to_lowercase();
+    if lower.ends_with("ing") || lower.ends_with("ed") {
+        return description.to_owned();
+    }
+    let base = base_form(&lower);
+    let verb = if running { present(&base) } else { past(&base) };
+    let capital = first.chars().next().is_some_and(char::is_uppercase);
+    let verb = if capital { capitalized(&verb) } else { verb };
+    if rest.is_empty() {
+        verb
+    } else {
+        format!("{verb} {rest}")
+    }
+}
+
+/// A verb's base from its third person: "Lists" is "list", "Fetches"
+/// "fetch".
+fn base_form(verb: &str) -> String {
+    if verb == "does" {
+        return "do".to_owned();
+    }
+    for ending in ["ches", "shes", "sses", "xes"] {
+        if verb.ends_with(ending) {
+            return verb[..verb.len() - 2].to_owned();
+        }
+    }
+    if verb.len() > 3 && verb.ends_with('s') && !verb.ends_with("ss") {
+        return verb[..verb.len() - 1].to_owned();
+    }
+    verb.to_owned()
+}
+
+/// Verbs whose last letter doubles before -ing and -ed.
+const DOUBLED: [&str; 9] = [
+    "run", "get", "set", "put", "stop", "drop", "commit", "plan", "ship",
+];
+
+/// Verbs whose past isn't -ed.
+const IRREGULAR: [(&str, &str); 20] = [
+    ("run", "ran"),
+    ("get", "got"),
+    ("set", "set"),
+    ("put", "put"),
+    ("cut", "cut"),
+    ("let", "let"),
+    ("make", "made"),
+    ("build", "built"),
+    ("find", "found"),
+    ("read", "read"),
+    ("write", "wrote"),
+    ("send", "sent"),
+    ("take", "took"),
+    ("see", "saw"),
+    ("do", "did"),
+    ("go", "went"),
+    ("give", "gave"),
+    ("keep", "kept"),
+    ("begin", "began"),
+    ("split", "split"),
+];
+
+fn past(verb: &str) -> String {
+    if let Some((_, past)) = IRREGULAR.iter().find(|(base, _)| *base == verb) {
+        return (*past).to_owned();
+    }
+    if DOUBLED.contains(&verb) {
+        return format!("{verb}{}ed", &verb[verb.len() - 1..]);
+    }
+    if verb.ends_with('e') {
+        return format!("{verb}d");
+    }
+    if let Some(stem) = verb.strip_suffix('y')
+        && stem.chars().last().is_some_and(|c| !"aeiou".contains(c))
+    {
+        return format!("{stem}ied");
+    }
+    format!("{verb}ed")
+}
+
+fn present(verb: &str) -> String {
+    if DOUBLED.contains(&verb) {
+        return format!("{verb}{}ing", &verb[verb.len() - 1..]);
+    }
+    if verb.len() > 2
+        && let Some(stem) = verb.strip_suffix('e')
+        && !stem.ends_with(['e', 'y', 'o'])
+    {
+        return format!("{stem}ing");
+    }
+    format!("{verb}ing")
+}
+
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+#[cfg(test)]
+mod tests;

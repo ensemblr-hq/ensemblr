@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ensemblr_ui::timeline::{CallInput, DiffLine, DiffSide, ToolKind};
+use ensemblr_ui::timeline::{CallInput, DiffLine, DiffSide, ToolKind, shell_words};
 use serde_json::Value;
 
 use crate::model::timeline::{ToolCall, is_subagent_tool};
@@ -57,12 +57,7 @@ pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Word
             named,
             edited(&input),
         ),
-        "Bash" | "BashOutput" | "KillShell" => (
-            ToolKind::Shell,
-            tense("Running a command", "Ran a command"),
-            None,
-            CallInput::Command(field("command").unwrap_or_default().into()),
-        ),
+        "Bash" | "BashOutput" | "KillShell" => shell(&input, running),
         "Glob" => (
             ToolKind::Search,
             tense("Looking for", "Looked for"),
@@ -125,14 +120,34 @@ pub(crate) fn words(call: &ToolCall, running: bool, folders: &[PathBuf]) -> Word
             ),
         },
     };
+    // A command's tooltip is the command in full, its secrets masked.
+    let full = match &input_shown {
+        CallInput::Command(command) if !command.trim().is_empty() => Some(command.to_string()),
+        _ => full.or_else(|| field("description")),
+    };
     Words {
         kind,
         verb,
         target,
-        full: full.or_else(|| field("description")),
+        full,
         input: input_shown,
         file,
     }
+}
+
+/// A shell call's kind, verb, target and Details: what it ran, in a few
+/// words, or the Harness's description of it; never a secret, not even
+/// behind Details.
+fn shell(input: &Value, running: bool) -> (ToolKind, String, Option<String>, CallInput) {
+    let field = |name: &str| input.get(name).and_then(Value::as_str);
+    let command = shell_words::mask(field("command").unwrap_or_default());
+    let (verb, target) = shell_words::line(&command, field("description"), running);
+    (
+        ToolKind::Shell,
+        verb,
+        target,
+        CallInput::Command(command.into()),
+    )
 }
 
 /// What a call of `tool` is doing, in words, for the working row: "Running
@@ -356,15 +371,31 @@ mod tests {
     }
 
     #[test]
-    fn a_command_keeps_its_text_behind_details() {
+    fn a_command_reads_as_its_description_and_keeps_its_text_behind_details() {
         let bash = call(
             "Bash",
             r#"{"command": "ls -la", "description": "List the files"}"#,
         );
         let running = words(&bash, true, &[]);
-        assert_eq!(sentence(&running), "Running a command");
+        assert_eq!(sentence(&running), "Listing the files");
         assert_eq!(running.input, CallInput::Command("ls -la".into()));
-        assert_eq!(running.full.as_deref(), Some("List the files"));
+        assert_eq!(running.full.as_deref(), Some("ls -la"));
+        assert_eq!(sentence(&words(&bash, false, &[])), "Listed the files");
+    }
+
+    #[test]
+    fn a_command_without_a_description_reads_as_what_it_ran_its_secrets_masked() {
+        let bash = call(
+            "Bash",
+            r#"{"command": "cd ~/work && GH_TOKEN=ghp_x gh pr list --token abc"}"#,
+        );
+        let done = words(&bash, false, &[]);
+        assert_eq!(sentence(&done), "Ran gh pr list");
+        let masked = "cd ~/work && GH_TOKEN=••• gh pr list --token •••";
+        assert_eq!(done.full.as_deref(), Some(masked));
+        assert_eq!(done.input, CallInput::Command(masked.into()));
+        let empty = call("BashOutput", r#"{"bash_id": "1"}"#);
+        assert_eq!(sentence(&words(&empty, false, &[])), "Ran a command");
     }
 
     #[test]
