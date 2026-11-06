@@ -472,11 +472,10 @@ fn asked(row: &EntryRow, request: &str, questions: &[QuestionItem], facts: &Fact
 /// A failed turn: what happened, what happens next, and only the
 /// recoveries it earns.
 fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
-    let next = match failure {
-        TurnFailure::RateLimit { .. } => None,
-        failure => words::failure_next(failure, facts.agent)
-            .map(|(before, command, after)| format!("{before}{}{after}", command.unwrap_or_default()).into()),
-    };
+    // A rate limit with a known reset counts down to it instead.
+    let next = words::failure_next(failure, facts.agent).map(|(before, command, after)| {
+        SharedString::from(format!("{before}{}{after}", command.unwrap_or_default()))
+    });
     Entry::Failure(Failure {
         title: words::failure(failure, facts.agent).into(),
         next,

@@ -29,6 +29,7 @@ impl SessionTimeline {
         let opened = self.opened();
         self.summary = Some(summary);
         self.detail = Some(detail);
+        self.revision += 1;
         self.settle_prompts(&entries);
         if opened && self.window.continues(&entries, earlier) {
             let before = self.window.rows().len();
@@ -73,8 +74,14 @@ impl SessionTimeline {
                     }
                     entries.push(entry);
                 }
-                SessionChange::Summary { summary } => self.summary = Some(summary),
-                SessionChange::Detail { detail } => self.detail = Some(*detail),
+                SessionChange::Summary { summary } => {
+                    self.summary = Some(summary);
+                    self.revision += 1;
+                }
+                SessionChange::Detail { detail } => {
+                    self.detail = Some(*detail);
+                    self.revision += 1;
+                }
             }
         }
         self.take_entries(entries);
@@ -149,7 +156,8 @@ impl SessionTimeline {
             older: self.window.more_before(),
             entries: self.window.rows().len(),
             pending: if attached { self.pending.len() } else { 0 },
-            live: attached && !self.live.is_empty(),
+            // While a turn runs its working row is the last line.
+            live: attached && (!self.live.is_empty() || self.at_work()),
         }
     }
 
@@ -176,6 +184,9 @@ impl SessionTimeline {
         );
         if shown.live {
             rows.push(Row::Live);
+        }
+        if !same_rows(&self.rows, &rows) {
+            self.revision += 1;
         }
         self.rows = rows;
     }
@@ -329,4 +340,14 @@ fn live_view(block: &Block, cx: &mut Context<'_, SessionTimeline>) -> LiveView {
         text: block.tail().to_owned().into(),
         view,
     }
+}
+
+/// Whether `old` and `new` are the same rows: an entry's by its `Arc`, so
+/// the check costs a pointer each.
+fn same_rows(old: &[Row], new: &[Row]) -> bool {
+    old.len() == new.len()
+        && old.iter().zip(new).all(|pair| match pair {
+            (Row::Entry(old), Row::Entry(new)) => std::sync::Arc::ptr_eq(old, new),
+            (old, new) => old == new,
+        })
 }

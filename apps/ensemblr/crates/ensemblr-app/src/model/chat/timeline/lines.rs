@@ -24,12 +24,11 @@ use std::path::Path;
 
 use ensemblr_client::SessionDetail;
 use ensemblr_core::HarnessId;
-use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_ui::timeline::{Entry, Id, Line};
 use gpui::SharedString;
 
-pub(crate) use self::calls::{input_text, partial_input};
-pub(crate) use self::calls::is_shell;
+pub(crate) use self::calls::input_text;
 pub(crate) use self::live::{LiveBlock, UnderWay, live_lines};
 
 use super::Row;
@@ -225,18 +224,6 @@ fn stack_subagents(lines: &mut [Line]) {
 /// Whether `entry` reads the clock.
 fn is_timed(entry: &Entry) -> bool {
     matches!(entry, Entry::SubAgent(card) if card.state == ensemblr_ui::timeline::CallState::Running)
-}
-
-/// Whether `entry` stands on its own row rather than completing another's.
-pub(crate) const fn stands_alone(kind: &EntryKind) -> bool {
-    !matches!(
-        kind,
-        EntryKind::ToolResult { .. }
-            | EntryKind::SubagentEnded { .. }
-            | EntryKind::ApprovalWithdrawn { .. }
-            | EntryKind::ApprovalAnswered { .. }
-            | EntryKind::QuestionAnswered { .. }
-    )
 }
 
 #[cfg(test)]

@@ -40,10 +40,6 @@ pub(crate) fn using(server: &str) -> String {
 /// A settled turn's Checkpoint, under what it changed.
 pub(crate) const CHECKPOINT: &str = "Checkpoint before this turn";
 
-/// Under a clamped prompt.
-pub(crate) const SHOW_MORE: &str = "Show more";
-/// Under an unclamped long prompt.
-pub(crate) const SHOW_LESS: &str = "Show less";
 /// A prompt's menu item and button.
 pub(crate) const BRANCH: &str = "Branch from here";
 /// The right click menu's items.
@@ -51,27 +47,10 @@ pub(crate) const COPY: &str = "Copy";
 pub(crate) const SELECT_ALL: &str = "Select All";
 /// Under a prompt sent into a running turn.
 pub(crate) const STEERED: &str = "Sent while the agent worked";
-/// Under a prompt the daemon hasn't recorded yet.
-pub(crate) const SENDING: &str = "Sending…";
-/// Under answer text the turn was stopped in.
-pub(crate) const CUT_OFF: &str = "Stopped before it finished.";
-/// In a tool call's duration slot when it never got a result.
-pub(crate) const STOPPED: &str = "Stopped";
-/// The parts of an expanded tool call.
-pub(crate) const INPUT: &str = "Input";
-pub(crate) const OUTPUT: &str = "Output";
-/// A tool's output the daemon cut.
-pub(crate) const TRUNCATED: &str = "The tool's output was cut at 16 KB.";
-/// An output longer than the row shows.
-pub(crate) const SHOWN_FIRST: &str = "Showing the first 2 KB.";
-/// A Subagent's result, when its card is open.
-pub(crate) const RESULT: &str = "Result";
 /// An open Subagent card with nothing to show yet.
 pub(crate) const NOTHING_YET: &str = "Nothing to show yet.";
 /// An open Subagent card that was stopped before it reported.
 pub(crate) const STOPPED_EARLY: &str = "Stopped before it reported anything.";
-/// The task list's title.
-pub(crate) const TASKS: &str = "Tasks";
 /// A permission request that waits.
 pub(crate) const WAITING: &str = "Waiting for you";
 /// Questions that wait.
@@ -84,54 +63,8 @@ pub(crate) const DECLINED: &str = "Declined to answer";
 pub(crate) const NO_ANSWER: &str = "No answer";
 /// An interrupted turn, as a notice.
 pub(crate) const YOU_STOPPED: &str = "You stopped the turn";
-/// The older entries' place, to a screen reader.
-pub(crate) const LOADING_OLDER: &str = "Loading older entries";
 /// The timeline, to a screen reader.
 pub(crate) const TIMELINE: &str = "Timeline";
-
-/// How long something took, `ms` milliseconds: "0.4s", "12s", "1m 12s",
-/// "1h 2m". Never negative.
-pub(crate) fn duration(ms: i64) -> String {
-    let ms = ms.max(0);
-    let secs = ms / 1_000;
-    match secs {
-        0 if ms < 100 => "<0.1s".to_owned(),
-        0..=9 => format!("{}.{}s", secs, ms % 1_000 / 100),
-        10..=59 => format!("{secs}s"),
-        60..=3_599 => format!("{}m {}s", secs / 60, secs % 60),
-        _ => format!("{}h {}m", secs / 3_600, secs % 3_600 / 60),
-    }
-}
-
-/// A sealed thinking block's line.
-pub(crate) fn thought_for(ms: i64) -> String {
-    format!("Thought for {}", duration(ms))
-}
-
-/// The countdown to `resets_at` from `now`, both in milliseconds since the
-/// epoch: "1:42:10", or "4:05" under an hour; "0:00" once it passed.
-pub(crate) fn countdown(resets_at: i64, now: i64) -> String {
-    let left = (resets_at - now).max(0) / 1_000;
-    let (hours, minutes, seconds) = (left / 3_600, left % 3_600 / 60, left % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
-}
-
-/// How many steps a Subagent took.
-pub(crate) fn steps(count: usize) -> String {
-    match count {
-        1 => "1 step".to_owned(),
-        count => format!("{count} steps"),
-    }
-}
-
-/// How far a task list got.
-pub(crate) fn tasks_done(done: usize, of: usize) -> String {
-    format!("{done} of {of} done")
-}
 
 /// How the user answered a permission request.
 pub(crate) const fn answered(answer: ApprovalAnswer) -> &'static str {
@@ -186,12 +119,10 @@ pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String 
     }
 }
 
-/// Around a rate limit's countdown: "It resets in 1:42:10."
-pub(crate) const RESETS_IN: (&str, &str) = ("It resets in ", ".");
 
 /// What the line under a failure's sentence says, in parts: the text
 /// before a command, the command (set in mono), and the text after it. A
-/// rate limit with a known reset has its countdown instead (`RESETS_IN`).
+/// rate limit with a known reset has its countdown instead.
 pub(crate) fn failure_next(
     failure: TurnFailure,
     agent: Option<HarnessId>,
@@ -356,36 +287,8 @@ pub(crate) const fn enter_hint(step: Next) -> &'static str {
 mod tests {
     use ensemblr_core::HarnessId;
     use ensemblr_core::timeline::TurnFailure;
-    use ensemblr_ui::snapshots::FROZEN_AT;
 
-    use super::{countdown, duration, failure, failure_next, thought_for};
-
-    #[test]
-    fn durations_read_in_the_largest_two_units() {
-        assert_eq!(duration(0), "<0.1s");
-        assert_eq!(duration(90), "<0.1s");
-        assert_eq!(duration(380), "0.3s");
-        assert_eq!(duration(9_960), "9.9s");
-        assert_eq!(duration(14_200), "14s");
-        assert_eq!(duration(72_000), "1m 12s");
-        assert_eq!(duration(3_720_000), "1h 2m");
-        assert_eq!(duration(-5), "<0.1s");
-        assert_eq!(thought_for(12_400), "Thought for 12s");
-    }
-
-    #[test]
-    fn the_countdown_reads_from_the_frozen_clock() {
-        let now = i64::try_from(FROZEN_AT).unwrap();
-        let in_ms = |hours: i64, minutes: i64, seconds: i64| {
-            now + ((hours * 60 + minutes) * 60 + seconds) * 1_000
-        };
-        assert_eq!(countdown(in_ms(1, 42, 10), now), "1:42:10");
-        assert_eq!(countdown(in_ms(0, 4, 5), now), "4:05");
-        assert_eq!(countdown(in_ms(0, 0, 9), now), "0:09");
-        assert_eq!(countdown(now - 1_000, now), "0:00");
-        // A second later, a second less.
-        assert_eq!(countdown(in_ms(1, 42, 10), now + 1_000), "1:42:09");
-    }
+    use super::{failure, failure_next};
 
     #[test]
     fn a_rate_limit_counts_down_or_says_it_didnt_say_when() {
