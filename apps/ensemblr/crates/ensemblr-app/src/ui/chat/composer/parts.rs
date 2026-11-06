@@ -215,11 +215,13 @@ pub(super) fn tray(
             )
     });
     Some(
+        // Whole cards on as many rows as they need: none is cut at the
+        // composer's edge with its name and remove × out of sight.
         h_flex()
             .id("composer-tray")
             .w_full()
+            .flex_wrap()
             .gap_2()
-            .overflow_x_scroll()
             .children(cards)
             .into_any_element(),
     )
