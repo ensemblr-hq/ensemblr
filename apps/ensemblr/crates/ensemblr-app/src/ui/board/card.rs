@@ -38,6 +38,8 @@ struct Face {
     mark: Mark,
     unread: bool,
     second: gpui::Div,
+    /// The second line is the agent's words, not the branch's name.
+    said: bool,
     project: SharedString,
     stats: Option<gpui::Div>,
 }
@@ -50,6 +52,7 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
         mark: summary.activity.mark,
         unread: summary.activity.unread,
         second: crate::ui::sync::second_line(view.app.read(cx), summary, cx),
+        said: summary.activity.last_line.is_some(),
         project: store
             .project(summary.project)
             .map(|project| project.name.as_str().to_owned())
@@ -108,14 +111,16 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                         .child(face.name.clone()),
                 ),
         )
-        // The agent's last line may take two lines: what it ran or why it
-        // failed is the part a cut hides.
-        .child(
+        // The agent's last line may take two lines (what it ran or why it
+        // failed is the part a cut hides); a branch's name stays on one.
+        .child(if face.said {
             face.second
                 .pl(px(NAME_INDENT))
                 .whitespace_normal()
-                .line_clamp(2),
-        )
+                .line_clamp(2)
+        } else {
+            face.second.pl(px(NAME_INDENT))
+        })
         .child(
             h_flex()
                 .pl(px(NAME_INDENT))
