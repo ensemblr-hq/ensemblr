@@ -57,7 +57,7 @@ pub(super) fn with_menu(
             None => menu,
         };
         match restoring {
-            Some(point) => crate::ui::agent::files::restore_item(menu, point),
+            Some(point) => crate::ui::agent::files::restore_item(menu, point, window, cx),
             None => menu,
         }
     })

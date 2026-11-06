@@ -46,10 +46,18 @@ pub(crate) struct RestorePoint {
 
 /// `menu` with a prompt's "Restore files to before this turn…" item,
 /// disabled with its reason while a turn runs or once the ref is pruned.
-pub(crate) fn restore_item(menu: PopupMenu, point: RestorePoint) -> PopupMenu {
+pub(crate) fn restore_item(
+    menu: PopupMenu,
+    point: RestorePoint,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
+    // Off, it takes no click and the keyboard skips it, as it looks.
+    let off = why_not(point, window, cx).is_some();
     menu.separator().item(
         PopupMenuItem::element(move |window, cx| item(point, window, cx))
             .icon(Icon::new(IconName::Undo2))
+            .disabled(off)
             .on_click(move |_, window, cx| pick(point, window, cx)),
     )
 }

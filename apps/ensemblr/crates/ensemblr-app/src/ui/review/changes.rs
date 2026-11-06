@@ -147,7 +147,7 @@ impl ChangesTab {
             .small()
             .label(label)
             .icon(Icon::new(IconName::ChevronDown).size_3p5())
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, _, cx| {
                 let mut menu = menu
                     .item(
                         PopupMenuItem::new(words::ALL_CHANGES)
@@ -171,20 +171,21 @@ impl ChangesTab {
                     }
                 }
                 let discard = discard.clone();
+                let id = crate::command::CommandId::Review(ReviewCommand::DiscardAllUncommitted);
+                let live = crate::command::availability(id, &menus::ctx(&discard, cx)).is_live();
                 menu.separator()
                     .item(
-                        PopupMenuItem::new(crate::strings::commands::label(
-                            crate::command::CommandId::Review(ReviewCommand::DiscardAllUncommitted),
-                        ))
-                        .on_click(move |_, window, cx| {
-                            super::dialogs::discard(
-                                discard.clone(),
-                                DiscardScope::AllUncommitted,
-                                None,
-                                window,
-                                cx,
-                            );
-                        }),
+                        PopupMenuItem::new(crate::strings::commands::label(id))
+                            .disabled(!live)
+                            .on_click(move |_, window, cx| {
+                                super::dialogs::discard(
+                                    discard.clone(),
+                                    DiscardScope::AllUncommitted,
+                                    None,
+                                    window,
+                                    cx,
+                                );
+                            }),
                     )
                     .scrollable(true)
             });

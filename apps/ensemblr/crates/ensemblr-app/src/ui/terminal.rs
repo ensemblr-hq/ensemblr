@@ -152,7 +152,8 @@ impl TerminalView {
             let run: menus::RunTerminal = Rc::new(move |command, window, cx| match command {
                 TerminalCommand::TerminalCopy => copy(&model, cx),
                 TerminalCommand::TerminalPaste => paste(&model, window, cx),
-                other => tracing::debug!(?other, "not a terminal menu item"),
+                // The rest run as their commands do, through the dock.
+                other => window.dispatch_action(crate::command::terminals::action(other), cx),
             });
             menus::terminal_items(menu, &ctx, &run)
         }
@@ -234,12 +235,14 @@ pub(crate) fn prewarm(font: &TerminalFont, cx: &App) {
 pub(crate) fn attach_to_chat(
     model: &Entity<TerminalModel>,
     chat: &Entity<ChatTabsView>,
+    window: gpui::AnyWindowHandle,
     cx: &mut App,
 ) {
     let copied = model.read(cx).copy();
     let chat = chat.downgrade();
     cx.spawn(async move |cx| {
         let Some(text) = copied.await.filter(|text| !text.is_empty()) else {
+            cx.update(|cx| crate::state::toast::info(window, words::NOTHING_SELECTED, cx));
             return;
         };
         cx.update(|cx| {

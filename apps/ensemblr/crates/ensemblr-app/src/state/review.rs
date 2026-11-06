@@ -211,6 +211,9 @@ pub(crate) struct ReviewState {
     active: Option<WeakEntity<CodeDoc>>,
     /// The thread the thread commands act on: the last one pointed at.
     thread: Option<ThreadRef>,
+    /// Requests to the daemon still on their way: the panel's action
+    /// buttons wait while one runs, so a double click sends one.
+    in_flight: u32,
     subscriptions: Vec<Subscription>,
 }
 
@@ -235,10 +238,16 @@ impl ReviewState {
             drafts: HashMap::new(),
             active: None,
             thread: None,
+            in_flight: 0,
             subscriptions,
         };
         state.reconcile(cx);
         state
+    }
+
+    /// Whether a request to the daemon is on its way.
+    pub(crate) const fn busy(&self) -> bool {
+        self.in_flight > 0
     }
 
     /// Follows the Main window's `layout`: Checks is followed only while

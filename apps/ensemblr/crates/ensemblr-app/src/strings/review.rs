@@ -131,6 +131,9 @@ pub(crate) fn label(command: ReviewCommand) -> &'static str {
         .map_or("", |(_, label)| label)
 }
 
+/// Mark Viewed's item on a file already viewed.
+pub(crate) const MARK_NOT_VIEWED: &str = "Mark Not Viewed";
+
 /// What a review failure says, in a toast.
 pub(crate) fn failure(failure: &ReviewFailure) -> String {
     match failure {
