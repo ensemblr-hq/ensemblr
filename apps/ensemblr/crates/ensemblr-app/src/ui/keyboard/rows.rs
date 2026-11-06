@@ -100,3 +100,21 @@ fn a_right_clicked_rows_menu_keeps_the_keyboard(cx: &mut TestAppContext) {
     });
     assert!(in_menu, "the menu has the keyboard, so ↑ and ↓ move in it");
 }
+
+#[gpui::test]
+fn enter_in_the_sidebar_filter_opens_the_first_match(cx: &mut TestAppContext) {
+    let (app, main, cx) = every_region(cx);
+    let search = ensemblr_ui::probe::bounds("search-workspaces").expect("the search button shows");
+    cx.simulate_click(search.center(), Modifiers::none());
+    draw(cx);
+    let before = app.read_with(cx, |app, _| app.selected());
+    cx.simulate_input("Status marks");
+    draw(cx);
+    press("enter", cx);
+    let selected = app.read_with(cx, |app, _| app.selected());
+    assert_ne!(selected, before, "Enter opened nothing");
+    assert!(
+        matches!(keyboard_row(&main, cx), Some(Row::Workspace { id, .. }) if Some(id) == selected),
+        "the keyboard isn't on the opened row"
+    );
+}

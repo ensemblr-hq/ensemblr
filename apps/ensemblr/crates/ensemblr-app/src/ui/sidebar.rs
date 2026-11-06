@@ -157,9 +157,10 @@ impl Sidebar {
         let filter = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::strings::sidebar::FILTER_PLACEHOLDER)
         });
-        let changes = cx.subscribe(
+        let changes = cx.subscribe_in(
             &filter,
-            |this, filter, event: &InputEvent, cx| match event {
+            window,
+            |this, filter, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
                     this.filter_text = filter.read(cx).value().to_string();
                     this.refresh(true, cx);
@@ -169,7 +170,9 @@ impl Sidebar {
                     this.searching = false;
                     cx.notify();
                 }
-                InputEvent::Blur | InputEvent::Focus | InputEvent::PressEnter { .. } => {}
+                // Enter opens the first match, with the keyboard on its row.
+                InputEvent::PressEnter { .. } => this.open_first_match(window, cx),
+                InputEvent::Blur | InputEvent::Focus => {}
             },
         );
         self.subscriptions.push(changes);
