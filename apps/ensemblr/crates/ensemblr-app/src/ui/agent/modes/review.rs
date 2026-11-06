@@ -17,7 +17,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::text::{TextView, TextViewStyle};
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 
 use crate::model::agent::modes::{Review, body, clamped};
 use crate::model::chat::TabKey;
@@ -63,6 +63,7 @@ fn pending(
     cx: &App,
 ) -> AnyElement {
     let app = composer.read(cx).app().clone();
+    let deciding = state::deciding(session, cx);
     let theme = cx.theme();
     let answer = |answer: PlanAnswer| {
         let app = app.clone();
@@ -137,13 +138,14 @@ fn pending(
                         .flex_none()
                         .ml_auto()
                         .gap_1p5()
-                        .child(hand_off(composer, &answer))
+                        .child(hand_off(composer, &answer, deciding))
                         .child(
                             Button::new("plan-refine")
                                 .outline()
                                 .small()
                                 .label(words::REFINE)
                                 .tooltip(words::REFINE_DOES)
+                                .disabled(deciding)
                                 .on_click(answer(PlanAnswer::Refine)),
                         )
                         .child(
@@ -152,6 +154,8 @@ fn pending(
                                 .small()
                                 .label(words::APPROVE)
                                 .tooltip(words::APPROVE_DOES)
+                                .loading(deciding)
+                                .disabled(deciding)
                                 .on_click(answer(PlanAnswer::Approve { message: None })),
                         ),
                 ),
@@ -163,6 +167,7 @@ fn pending(
 fn hand_off<H>(
     composer: &Entity<ComposerState>,
     answer: &impl Fn(PlanAnswer) -> H,
+    deciding: bool,
 ) -> impl IntoElement
 where
     H: Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
@@ -190,6 +195,7 @@ where
         .small()
         .label(words::HAND_OFF)
         .tooltip(words::HAND_OFF_DOES)
+        .disabled(deciding)
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, cx| {
             let same = std::rc::Rc::clone(&same);

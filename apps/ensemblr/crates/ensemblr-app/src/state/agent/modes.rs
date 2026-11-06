@@ -186,8 +186,13 @@ pub(crate) fn answer(
         answer => answer,
     };
     let carried = matches!(&answer, PlanAnswer::Approve { message: Some(_) });
+    // One decision at a time: a second click while it's on its way sends
+    // nothing.
+    if !set_deciding(session, true, cx) {
+        return;
+    }
     let target = app.clone();
-    request(
+    request_settled(
         app,
         window,
         cx,
@@ -211,6 +216,9 @@ pub(crate) fn answer(
                     cx.emit(ComposerEvent::Sent);
                 });
             }
+        },
+        move |cx| {
+            set_deciding(session, false, cx);
         },
     );
 }
@@ -288,29 +296,74 @@ fn request<T, W, F>(
     F: Future<Output = Result<T, ClientError>> + Send + 'static,
     T: Send + 'static,
 {
+    request_settled(app, window, cx, work, done, |_| {});
+}
+
+/// [`request`], then `settled` however it ended.
+fn request_settled<T, W, F>(
+    app: &Entity<AppState>,
+    window: AnyWindowHandle,
+    cx: &mut App,
+    work: W,
+    done: impl FnOnce(T, &mut App) + 'static,
+    settled: impl FnOnce(&mut App) + 'static,
+) where
+    W: FnOnce(Client) -> F,
+    F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    T: Send + 'static,
+{
     let running = {
         let app = app.read(cx);
         let (Some(client), Some(io)) = (app.client(), app.io()) else {
-            say(window, failures::of(&ClientError::Disconnected), cx);
+            failed(window, failures::of(&ClientError::Disconnected), cx);
+            settled(cx);
             return;
         };
         io.run(work(client.clone()))
     };
     cx.spawn(async move |cx: &mut AsyncApp| {
-        match running.await.unwrap_or(Err(ClientError::Disconnected)) {
-            Ok(answer) => cx.update(|cx| done(answer, cx)),
-            Err(error) => {
-                tracing::warn!(%error, "the daemon refused");
-                cx.update(|cx| say(window, failures::of(&error), cx));
+        let outcome = running.await.unwrap_or(Err(ClientError::Disconnected));
+        cx.update(|cx| {
+            settled(cx);
+            match outcome {
+                Ok(answer) => done(answer, cx),
+                Err(error) => {
+                    tracing::warn!(%error, "the daemon refused");
+                    failed(window, failures::of(&error), cx);
+                }
             }
-        }
+        });
     })
     .detach();
 }
 
-/// Says `text` in `window`, as a toast.
-fn say(window: AnyWindowHandle, text: String, cx: &mut App) {
-    crate::state::toast::info(window, text, cx);
+/// Says in `window`, as a failure, why a request didn't go.
+fn failed(window: AnyWindowHandle, text: String, cx: &mut App) {
+    crate::state::toast::error(window, text, cx);
+}
+
+/// The Sessions whose plan decision is on its way: the card's buttons wait.
+#[derive(Default)]
+struct Deciding(std::collections::HashSet<SessionId>);
+
+impl Global for Deciding {}
+
+/// Whether `session`'s plan decision is on its way.
+pub(crate) fn deciding(session: SessionId, cx: &App) -> bool {
+    cx.try_global::<Deciding>()
+        .is_some_and(|deciding| deciding.0.contains(&session))
+}
+
+/// Marks `session` deciding, or done; answers false when it already was.
+fn set_deciding(session: SessionId, on: bool, cx: &mut App) -> bool {
+    let deciding = &mut cx.default_global::<Deciding>().0;
+    let changed = if on {
+        deciding.insert(session)
+    } else {
+        deciding.remove(&session)
+    };
+    cx.refresh_windows();
+    changed
 }
 
 /// Asks the queue's panel to come into view.
@@ -442,5 +495,25 @@ async fn pump(client: &Client, sender: &UnboundedSender<Vec<JobView>>) {
         if sender.send(jobs).is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod deciding_tests {
+    use ensemblr_core::SessionId;
+    use gpui::TestAppContext;
+
+    use super::{deciding, set_deciding};
+
+    #[gpui::test]
+    fn a_plan_is_decided_once_while_its_answer_is_on_its_way(cx: &mut TestAppContext) {
+        let session = SessionId::from_uuid(uuid::Uuid::from_u128(7));
+        cx.update(|cx| {
+            assert!(set_deciding(session, true, cx), "the first click sends");
+            assert!(!set_deciding(session, true, cx), "the second waits");
+            assert!(deciding(session, cx));
+            set_deciding(session, false, cx);
+            assert!(!deciding(session, cx));
+        });
     }
 }

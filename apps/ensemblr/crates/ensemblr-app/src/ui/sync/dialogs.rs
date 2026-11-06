@@ -17,7 +17,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
+    v_flex,
 };
 
 use crate::state::app::AppState;
@@ -165,6 +166,9 @@ fn done_row() -> impl IntoElement {
 /// The Projects other Machines opened, that this one hasn't.
 pub(crate) struct ProjectsList {
     app: Entity<AppState>,
+    /// The Projects whose clone or mapping is on its way: their buttons
+    /// wait, so a double click asks once.
+    working: std::collections::BTreeSet<ProjectId>,
     _app: Subscription,
 }
 
@@ -173,6 +177,7 @@ pub(super) fn open_projects(app: &Entity<AppState>, window: &mut Window, cx: &mu
     let list = cx.new(|cx| ProjectsList {
         _app: cx.observe(app, |_, _, cx| cx.notify()),
         app: app.clone(),
+        working: std::collections::BTreeSet::new(),
     });
     let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
     window.open_dialog(cx, move |dialog, _, _| {
@@ -201,47 +206,86 @@ impl ProjectsList {
     }
 }
 
-/// Clones `project` from its remote into the root.
-fn clone_here(app: &Entity<AppState>, project: ProjectId, window: &Window, cx: &mut App) {
-    let handle = window.window_handle();
-    ask(
-        app,
-        move |client| async move { client.clone_project_here(project).await },
-        cx,
-        move |outcome, cx| match outcome {
-            Ok(_) => toast(handle, words::PROJECT_HERE.into(), false, cx),
-            Err(error) => toast(handle, said(&error), true, cx),
-        },
-    );
+impl ProjectsList {
+    /// Marks `project` working, or done.
+    fn set_working(&mut self, project: ProjectId, on: bool, cx: &mut Context<'_, Self>) {
+        if on {
+            self.working.insert(project);
+        } else {
+            self.working.remove(&project);
+        }
+        cx.notify();
+    }
+
+    /// Clones `project` from its remote into the root.
+    fn clone_here(&mut self, project: ProjectId, window: &Window, cx: &mut Context<'_, Self>) {
+        if self.working.contains(&project) {
+            return;
+        }
+        let (handle, list) = (window.window_handle(), cx.entity().downgrade());
+        self.set_working(project, true, cx);
+        let asked = ask(
+            &self.app,
+            move |client| async move { client.clone_project_here(project).await },
+            cx,
+            move |outcome, cx| {
+                let _gone = list.update(cx, |list, cx| list.set_working(project, false, cx));
+                settled(handle, outcome.map(|_| ()), cx);
+            },
+        );
+        if !asked {
+            self.set_working(project, false, cx);
+            settled(handle, Err(ClientError::Disconnected), cx);
+        }
+    }
+
+    /// Asks for a clone of `project` on this Machine, then maps it.
+    fn map_to_folder(&mut self, project: ProjectId, window: &Window, cx: &mut Context<'_, Self>) {
+        if self.working.contains(&project) {
+            return;
+        }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        let (app, handle) = (self.app.clone(), window.window_handle());
+        self.set_working(project, true, cx);
+        cx.spawn(async move |list, cx| {
+            let picked = paths.await.ok().and_then(Result::ok).flatten();
+            let Some(path) = picked.and_then(|paths| paths.into_iter().next()) else {
+                let _gone = list.update(cx, |list, cx| list.set_working(project, false, cx));
+                return;
+            };
+            cx.update(|cx| {
+                let done = list.clone();
+                let asked = ask(
+                    &app,
+                    move |client| async move { client.map_project(project, path).await },
+                    cx,
+                    move |outcome, cx| {
+                        let _gone =
+                            done.update(cx, |list, cx| list.set_working(project, false, cx));
+                        settled(handle, outcome.map(|_| ()), cx);
+                    },
+                );
+                if !asked {
+                    let _gone = list.update(cx, |list, cx| list.set_working(project, false, cx));
+                    settled(handle, Err(ClientError::Disconnected), cx);
+                }
+            });
+        })
+        .detach();
+    }
 }
 
-/// Asks for a clone of `project` on this Machine, then maps it.
-fn map_to_folder(app: &Entity<AppState>, project: ProjectId, window: &Window, cx: &mut App) {
-    let paths = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: None,
-    });
-    let (app, handle) = (app.clone(), window.window_handle());
-    cx.spawn(async move |cx| {
-        let picked = paths.await.ok().and_then(Result::ok).flatten();
-        let Some(path) = picked.and_then(|paths| paths.into_iter().next()) else {
-            return;
-        };
-        cx.update(|cx| {
-            ask(
-                &app,
-                move |client| async move { client.map_project(project, path).await },
-                cx,
-                move |outcome, cx| match outcome {
-                    Ok(_) => toast(handle, words::PROJECT_HERE.into(), false, cx),
-                    Err(error) => toast(handle, said(&error), true, cx),
-                },
-            );
-        });
-    })
-    .detach();
+/// Says how a clone or a mapping went.
+fn settled(handle: gpui::AnyWindowHandle, outcome: Result<(), ClientError>, cx: &mut App) {
+    match outcome {
+        Ok(()) => toast(handle, words::PROJECT_HERE.into(), false, cx),
+        Err(error) => toast(handle, said(&error), true, cx),
+    }
 }
 
 impl Render for ProjectsList {
@@ -254,7 +298,7 @@ impl Render for ProjectsList {
                 missing
                     .into_iter()
                     .map(|(project, name)| {
-                        let (clone_app, map_app) = (self.app.clone(), self.app.clone());
+                        let working = self.working.contains(&project);
                         h_flex()
                             .px_3()
                             .py_2()
@@ -265,18 +309,21 @@ impl Render for ProjectsList {
                                     .ghost()
                                     .small()
                                     .label(words::MAP_TO_FOLDER)
-                                    .on_click(move |_, window, cx| {
-                                        map_to_folder(&map_app, project, window, cx);
-                                    }),
+                                    .disabled(working)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.map_to_folder(project, window, cx);
+                                    })),
                             )
                             .child(
                                 Button::new(SharedString::from(format!("sync-clone-{project}")))
                                     .outline()
                                     .small()
                                     .label(words::CLONE_HERE)
-                                    .on_click(move |_, window, cx| {
-                                        clone_here(&clone_app, project, window, cx);
-                                    }),
+                                    .loading(working)
+                                    .disabled(working)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.clone_here(project, window, cx);
+                                    })),
                             )
                             .into_any_element()
                     })
