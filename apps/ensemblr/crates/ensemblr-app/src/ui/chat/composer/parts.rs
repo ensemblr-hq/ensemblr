@@ -428,6 +428,7 @@ pub(super) fn problem(
 pub(super) fn preview(preview: &Entity<TextViewState>, empty: bool, cx: &App) -> impl IntoElement {
     div()
         .id("composer-preview")
+        .text_reading()
         .min_h(px(40.))
         .max_h(px(320.))
         .overflow_y_scroll()
