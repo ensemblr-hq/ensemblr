@@ -87,7 +87,7 @@ fn directory() -> PathBuf {
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
 /// through `shoot`, which renders each twice itself.
-const SCENES: [(&str, fn()); 28] = [
+const SCENES: [(&str, fn()); 29] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
     ("approval", approval::render_approval),

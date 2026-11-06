@@ -11,7 +11,6 @@ use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, px,
 };
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
 use super::{Column, READING_WIDTH, frame, tool_detail};
@@ -19,6 +18,7 @@ use crate::focus::Reach as _;
 use crate::markdown::Opened;
 use crate::timeline::model::{Id, ImageShown, Picture, ReadImage, ToolCall};
 use crate::timeline::words;
+use crate::tooltip::Tipped as _;
 use crate::type_ramp::TypeRamp as _;
 
 /// The tallest a read picture shows.
@@ -99,7 +99,7 @@ fn picture_of(
                 .when_some(resolver, |preview, resolver| {
                     preview
                         .cursor_pointer()
-                        .tooltip(|window, cx| Tooltip::new(OPEN_PICTURE).build(window, cx))
+                        .tip(OPEN_PICTURE)
                         .on_click(move |_, _, cx| resolver.open(Opened::Picture(&opened), cx))
                 })
                 .child(
