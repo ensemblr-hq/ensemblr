@@ -1,16 +1,17 @@
-//! A Markdown table in Claude's answer, the one THE-276 was found with: a
-//! column of short names and several wide ones. In the Main window at full
-//! width and at a narrow one, and in the Quick panel, where the room is
-//! smallest. Every name stays on one line, every column is there, and a
-//! table that doesn't fit scrolls sideways in its own box, with a scrollbar
-//! under it. In the Main window the wide table first grows past the reading
-//! column into the room beside it, and a narrow one under it keeps the
-//! column. And THE-280's table of prose in the Quick panel, which wraps
-//! between words instead of scrolling.
+//! Markdown tables in Claude's answer, never wider than the reading column
+//! (ADR 0135). The owner's table, a sentence between a name and a rating
+//! and a price, and a table of figures, in the Main window at its smallest,
+//! at 1280 and at 2560, and in the Quick panel: the sentence wraps, the
+//! figures stay on one line. A year of prices, too many columns for the
+//! column, scrolls sideways in its own box, with a scrollbar under it and
+//! the edge faded. THE-276's table of short names and wide columns at a
+//! narrow Main window, every name on one line; and THE-280's table of prose
+//! in the Quick panel, which wraps between words instead of scrolling.
 
 use std::path::Path;
 
 use concierge_client::{Author, ClaudeOptions, EntryKind, TaskState, TaskStatus, Update};
+use ensemblr_ui::snapshots::tables::{BOARDS, FIGURES, MONTHS, QUESTION as BOARDS_QUESTION};
 use gpui::{
     AppContext as _, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, point,
     px, size,
@@ -45,17 +46,6 @@ const NARROW: &str = "And the two to choose between:\n\n\
 | Factotum | Favourite |\n\
 | Servan | Runner-up |";
 
-/// Claude's answer: a table of nine columns, too many for the Quick panel
-/// even with every column at its longest word.
-const WIDE: &str = "Each name, by how it would wear.\n\n\
-| Name | Origin | Tone | Domain | Syllables | Stress | Plural | Short form | Verdict |\n\
-| --- | --- | --- | :-: | :-: | --- | --- | --- | --- |\n\
-| Servan | Romandy | Warm | servan.app | 2 | SER-van | Servans | Serv | Friendly |\n\
-| Heinzel | Cologne | Playful | heinzel.io | 2 | HEINT-sel | Heinzels | Heinz | Taken |\n\
-| Famulus | Latin | Bookish | famulus.ai | 3 | FAM-u-lus | Famuli | Fam | Parked |\n\
-| Factotum | Latin | Comic | factotum.dev | 3 | fac-TO-tum | Factotums | Fac | Favourite |\n\n\
-Factotum is still the favourite.";
-
 /// Claude's answer: a table of three columns of sentences, whose words are
 /// all short, and a first row whose cells start like a list, which draw as
 /// text.
@@ -68,35 +58,71 @@ const PROSE: &str = "Three ways to keep the receipts, from least work to most.\n
 | Bank export only | Skip the paper and export the card statement as a spreadsheet each quarter | A long evening in April matching lines to purchases you no longer remember |\n\n\
 The monthly batch is the usual middle ground.";
 
+/// Which answer a scene shows.
+#[derive(Clone, Copy)]
+enum Shows {
+    /// The owner's table alone, for a window too short for two.
+    Owner,
+    /// The owner's table and the table of figures.
+    Boards,
+    /// The year of prices, which scrolls.
+    Months,
+    /// THE-276's names and the narrow table under them.
+    Names,
+}
+
 /// Where the table is shown.
 #[derive(Clone, Copy)]
 enum Scene {
     /// The Main window at `width` by `height`, the history beside the
     /// sidebar.
-    Main { width: f32, height: f32 },
-    /// The Quick panel answering.
+    Main {
+        width: f32,
+        height: f32,
+        shows: Shows,
+    },
+    /// The Quick panel answering with the owner's table and the figures.
     Quick,
-    /// The Quick panel answering with a table too wide for it, scrolled
-    /// sideways to its last column.
+    /// The Quick panel answering with the year of prices, scrolled sideways
+    /// to its last column.
     QuickScrolled,
     /// The Quick panel answering with the table of prose.
     QuickProse,
 }
 
 impl Scene {
+    /// What the scene shows.
+    fn shows(self) -> Option<Shows> {
+        match self {
+            Self::Main { shows, .. } => Some(shows),
+            Self::Quick => Some(Shows::Boards),
+            Self::QuickScrolled => Some(Shows::Months),
+            Self::QuickProse => None,
+        }
+    }
+
+    /// The user's question in this scene.
+    fn question(self) -> &'static str {
+        match self.shows() {
+            Some(Shows::Owner | Shows::Boards | Shows::Months) => BOARDS_QUESTION,
+            Some(Shows::Names) | None => QUESTION,
+        }
+    }
+
     /// Claude's answer in this scene.
     fn answer(self) -> String {
-        match self {
-            Self::QuickProse => PROSE.to_owned(),
-            Self::QuickScrolled => WIDE.to_owned(),
-            Self::Main { .. } => format!("{ANSWER}\n\n{NARROW}"),
-            Self::Quick => ANSWER.to_owned(),
+        match self.shows() {
+            Some(Shows::Owner) => BOARDS.to_owned(),
+            Some(Shows::Boards) => format!("{BOARDS}\n\n{FIGURES}"),
+            Some(Shows::Months) => MONTHS.to_owned(),
+            Some(Shows::Names) => format!("{ANSWER}\n\n{NARROW}"),
+            None => PROSE.to_owned(),
         }
     }
 }
 
-/// The question, then Claude's `answer` with the table.
-fn history(answer: &str) -> Vec<concierge_client::Entry> {
+/// The `question`, then Claude's `answer` with the table.
+fn history(question: &str, answer: &str) -> Vec<concierge_client::Entry> {
     let says = |author, text: &str| EntryKind::Message {
         author,
         text: text.to_owned(),
@@ -105,14 +131,14 @@ fn history(answer: &str) -> Vec<concierge_client::Entry> {
         sender: None,
     };
     vec![
-        entry(1, says(Author::User, QUESTION)),
+        entry(1, says(Author::User, question)),
         entry(2, says(Author::Claude, answer)),
     ]
 }
 
-fn attached(task: concierge_client::TaskInfo, answer: &str) -> TaskFeed {
+fn attached(task: concierge_client::TaskInfo, scene: Scene) -> TaskFeed {
     TaskFeed::Attached {
-        history: history(answer),
+        history: history(scene.question(), &scene.answer()),
         state: Box::new(TaskState {
             task,
             last_entry: None,
@@ -133,7 +159,7 @@ fn attached(task: concierge_client::TaskInfo, answer: &str) -> TaskFeed {
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let (width, height) = match scene {
-        Scene::Main { width, height } => (width, height),
+        Scene::Main { width, height, .. } => (width, height),
         Scene::Quick | Scene::QuickScrolled | Scene::QuickProse => (WIDTH, EXPANDED_HEIGHT),
     };
     if matches!(scene, Scene::Main { .. }) {
@@ -177,7 +203,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 .map(|view| view.read(cx).model().clone())
                 .unwrap();
             model.update(cx, |model, cx| {
-                model.receive(attached(idle(tasks().remove(0)), &scene.answer()), cx);
+                model.receive(attached(idle(tasks().remove(0)), scene), cx);
                 model.receive(
                     TaskFeed::Update(Update::Status {
                         status: TaskStatus::Idle,
@@ -189,10 +215,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         if let Some(panel) = &panel {
             let chat = cx.new(|cx| TaskModel::new(task_id(2), app.clone(), cx));
             chat.update(cx, |chat, cx| {
-                chat.receive(attached(idle(tasks().remove(1)), &scene.answer()), cx);
+                chat.receive(attached(idle(tasks().remove(1)), scene), cx);
             });
             let state = panel.read(cx).state().clone();
-            state.update(cx, |state, cx| state.show(QUESTION, chat, cx));
+            state.update(cx, |state, cx| state.show(scene.question(), chat, cx));
         }
     });
     cx.run_until_parked();
@@ -233,29 +259,18 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 pub(super) fn render_the_tables() {
     let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
+    let main = |width, height, shows| Scene::Main {
+        width,
+        height,
+        shows,
+    };
     for (scene, name) in [
-        (
-            Scene::Main {
-                width: 1280.,
-                height: 820.,
-            },
-            "table-main",
-        ),
-        (
-            Scene::Main {
-                width: 900.,
-                height: 820.,
-            },
-            "table-narrow",
-        ),
         // The Main window's smallest size (`app::main_window_options`).
-        (
-            Scene::Main {
-                width: 760.,
-                height: 520.,
-            },
-            "table-min",
-        ),
+        (main(760., 520., Shows::Owner), "table-min"),
+        (main(1280., 820., Shows::Boards), "table-main"),
+        (main(2560., 1440., Shows::Boards), "table-wide"),
+        (main(1280., 820., Shows::Months), "table-scrolls"),
+        (main(900., 820., Shows::Names), "table-narrow"),
         (Scene::Quick, "table-quick"),
         (Scene::QuickScrolled, "table-quick-scrolled"),
         (Scene::QuickProse, "table-quick-prose"),

@@ -226,7 +226,7 @@ fn text(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawText 
                 let body = TextView::markdown(PARTIAL, text.clone());
                 return match answers {
                     Some(answers) => body.plugin(answers),
-                    None => body.plugin(markdown::History),
+                    None => body.plugin(markdown::Answer),
                 }
                 .into_any_element();
             }
@@ -268,7 +268,7 @@ fn text(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawText 
 fn answers(view: &Entity<TaskView>, cx: &App) -> markdown::Answers {
     let model = view.read(cx).model().read(cx);
     let media = pictures::resolver(model.app(), model.id(), cx);
-    markdown::Answers::history(Preset::concierge().shown()).media(Some(media))
+    markdown::Answers::answer(Preset::concierge().shown()).media(Some(media))
 }
 
 /// The slots the view fills itself: the card of Claude's Questions.
