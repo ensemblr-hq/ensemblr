@@ -15,10 +15,10 @@
 
 use gpui::{
     Action, AnchoredPositionMode, AnyElement, AnyView, App, AppContext as _, AsKeystroke as _,
-    Context, Decorations, Edges, InteractiveElement, IntoElement, ParentElement as _, Pixels,
+    Context, Decorations, Div, Edges, InteractiveElement, IntoElement, ParentElement as _, Pixels,
     Point, Render, SharedString, Size, Styled as _, Window, anchored, div, point, px, size,
 };
-use gpui_component::{ActiveTheme as _, h_flex, kbd::Kbd};
+use gpui_component::{ActiveTheme as _, kbd::Kbd};
 
 use crate::type_ramp::{SMALL, TypeRamp as _};
 
@@ -173,18 +173,12 @@ impl Tip {
         } else {
             theme.font_family.clone()
         };
-        h_flex()
+        surface(cx)
+            .flex()
+            .flex_row()
             .w(shape.width)
             .items_start()
             .gap(px(SHORTCUT_GAP))
-            .px(px(PAD_X))
-            .py(px(PAD_Y))
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
-            .border(px(BORDER))
-            .border_color(theme.border)
-            .rounded(theme.radius)
-            .shadow_md()
             .font_family(theme.font_family.clone())
             .text_small()
             .child(
@@ -221,6 +215,23 @@ impl From<SharedString> for Tip {
     fn from(text: SharedString) -> Self {
         Self::new(text)
     }
+}
+
+/// The raised card every tooltip and hover preview floats on: the
+/// popover's surface, border, corners and shadow, and the tooltip's
+/// padding. A preview richer than a [`Tip`], such as the timeline rail's,
+/// puts its own content on it and places it itself.
+pub fn surface(cx: &App) -> Div {
+    let theme = cx.theme();
+    div()
+        .px(px(PAD_X))
+        .py(px(PAD_Y))
+        .bg(theme.popover)
+        .text_color(theme.popover_foreground)
+        .border(px(BORDER))
+        .border_color(theme.border)
+        .rounded(theme.radius)
+        .shadow_md()
 }
 
 /// A [`Tip`] on any interactive element.

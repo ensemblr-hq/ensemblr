@@ -378,15 +378,16 @@ So Claude's tables are drawn by Concierge (ADR 0061).
 block parser and a block renderer through `MarkdownExtensions`, and every `TextView` of Claude's text takes them
 with `.plugin(markdown::Answer)`. The Question preview takes
 `markdown::pane_tables()` instead, which leaves the table on the pane's
-surface. The Task history's answers take `.plugin(markdown::History)`,
-whose tables may grow past the reading column (ADR 0130). Build each `MarkdownExtensions` once and clone it: every new set
+surface. A table never grows past the column it sits in (ADR 0135).
+Build each `MarkdownExtensions` once and clone it: every new set
 gets a new revision, and a `TextView` given one it hasn't seen parses its
 text again.
 
 - Column widths come from `model::table::column_widths`: each column's
   floor is its longest word, at most 160 px, and the widest columns wrap
-  down to one common width before the narrow ones give anything. Below the
-  floors the table scrolls. Words are split at whitespace and measured
+  down to one common width before the narrow ones give anything. A short
+  column, its widest cell at most 140 px, keeps its line until the others
+  are at their floors. Below the floors the table scrolls. Words are split at whitespace and measured
   with the style the table is drawn in, plus a space; without it a column
   exactly as wide as a word wraps before the space after it, and the next
   line starts with that space. GPUI also breaks after `/`, so a URL wraps
@@ -395,13 +396,7 @@ text again.
   table's box records the wrapper's width in the table's keyed state
   (`window.use_keyed_state`, which re-renders the view that drew it on
   `notify`), so the layout is right from the second frame. The snapshots
-  draw twice for this. Measure the wrapper, which never grows, not the
-  box: a history table's box grows from what is measured, and measuring
-  the box would feed its growth back into itself.
-- A history table learns how far it may grow from a GPUI global the
-  history's own `canvas` fills in prepaint, keyed by `WindowId`. That
-  canvas comes before the rows, so the rows, which `list` renders during
-  its own prepaint, read the same frame's edges.
+  draw twice for this.
 - The sideways scroll is gpui-base's own recipe: a box with
   `overflow_hidden` and `track_scroll`, and a `ScrollableMask` beside the
   scrolled element, not in it, which takes a sideways swipe or Shift+wheel
@@ -777,6 +772,19 @@ scroll area: put the canvas in a `relative` column inside the scrolling
 one. The scroll area is as tall as the window gives it; the column inside
 is as tall as its content. `apps/concierge/crates/concierge-app/src/ui/quick_panel.rs`
 fits the Quick panel to Claude's Questions this way.
+
+Keep the `top_0().left_0()`. An absolute canvas without insets sits where it
+would in the flow, after its siblings, so a canvas after a row's content
+reports the row's bottom as its top. The rail's probe
+(`crates/ensemblr-ui/src/timeline/rail/probe.rs`) read every row one row low
+until it pinned its canvases.
+
+A virtual list's scroll position stays inside its `ListState`, and
+gpui-component's `MessageScrollerState` doesn't expose it. To know which row
+is at the top, measure: a canvas before the list notes the viewport, a
+canvas in each row the list lays out notes the row, and whatever reads them
+renders after the list, or notifies itself from its own prepaint when they
+moved on. The rail does this.
 
 ## Images
 

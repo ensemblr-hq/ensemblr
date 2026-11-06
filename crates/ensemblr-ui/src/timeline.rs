@@ -8,12 +8,14 @@
 //! [`Column::row`] inside its own list, and acts on the user's presses
 //! through the [`Actions`] it supplies; the components never call a client.
 //! The column's spacing is [`spacing::gap_above`]'s, and a turn handed in
-//! whole settles with [`settle`].
+//! whole settles with [`settle`]. Beside the column, [`rail::Rail`] ticks
+//! the user's prompts to jump between them; its module says how to add it.
 
 pub mod actions;
 mod draw;
 pub mod model;
 pub mod preset;
+pub mod rail;
 mod settle;
 pub mod shell_words;
 pub mod spacing;

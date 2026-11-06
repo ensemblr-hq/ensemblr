@@ -12,7 +12,6 @@ use gpui_component::message_scroller::MessageScroller;
 
 use crate::model::timeline::Item;
 use crate::state::diagnostics::COPIED_FOR;
-use crate::ui::markdown;
 use crate::ui::task_view::TaskView;
 use crate::ui::task_view::history::render_row;
 
@@ -83,6 +82,7 @@ impl TaskView {
     /// such as on a tool call's row, leaves it where it was.
     pub(super) fn history(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
+        let probe = self.rail.read(cx).probe();
         div()
             .relative()
             .size_full()
@@ -90,18 +90,12 @@ impl TaskView {
             .capture_action(cx.listener(|this, _: &SelectAll, window, cx| {
                 this.select_pointed(window, cx);
             }))
-            // How far a wide table may grow past the reading column: out to
-            // the rows' gutter (`history::render_row`), on either side.
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .px_6()
-                    .child(markdown::history_edges()),
-            )
+            // The rail measures where the reader is: the viewport first, then
+            // each row the list lays out.
+            .child(probe.viewport())
             .child(
                 MessageScroller::new("timeline", self.rows.clone(), move |index, _, cx| {
-                    render_row(&view, index, cx)
+                    probe.row(index, render_row(&view, index, cx)).into_any_element()
                 })
                 // The rows' room comes from the shared timeline's spacing
                 // (`ensemblr_ui::timeline::spacing`) and gutter, not the
@@ -111,5 +105,6 @@ impl TaskView {
                 .with_row_style(StyleRefinement::default().pb(px(0.)).px(px(0.)))
                 .size_full(),
             )
+            .child(self.rail.clone())
     }
 }
