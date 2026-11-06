@@ -412,12 +412,14 @@ impl Render for TabStrip {
                 )
             })
             .collect();
-        let previews: Vec<_> = (0..self.previews.len())
-            .map(|at| {
-                let handle = self.preview_focus.of(at, cx);
+        let (facts, kept, front) = (&self.previews, &mut self.preview_focus, self.preview);
+        let previews: Vec<_> = facts
+            .iter()
+            .enumerate()
+            .map(|(at, facts)| {
+                let handle = kept.of(at, cx);
                 let focus = tab::Focus::of(&handle, window, cx);
-                let active = self.preview == Some(at);
-                tab::preview_tab(at, &self.previews[at], (active, focus), &self.tabs, cx)
+                tab::preview_tab(at, facts, (front == Some(at), focus), &self.tabs, cx)
             })
             .collect();
         let measured = cx.entity().downgrade();

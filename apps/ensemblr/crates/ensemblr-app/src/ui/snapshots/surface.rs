@@ -212,21 +212,21 @@ impl<'a> Driver<'a> {
     /// Clicks `drop` px below the bottom edge of the control probed as
     /// `name`, at its middle: an item of the menu it dropped down.
     pub(super) fn click_below(&mut self, name: &str, drop: f32) {
-        let bounds = self.find(name);
-        let at = Point::new(bounds.center().x, bounds.bottom() + px(drop));
-        self.press_at(&format!("a click under {name:?}"), at, MouseButton::Left);
+        self.press_by_bottom(name, drop, MouseButton::Left);
     }
 
     /// Right-clicks `rise` px above the bottom edge of the control probed as
     /// `name`, at its middle: the last line of a list kept at its end.
     pub(super) fn right_click_above_bottom(&mut self, name: &str, rise: f32) {
+        self.press_by_bottom(name, -rise, MouseButton::Right);
+    }
+
+    /// Presses `button` `down` px below the bottom edge of the control
+    /// probed as `name` (above it when negative), at its middle.
+    fn press_by_bottom(&mut self, name: &str, down: f32, button: MouseButton) {
         let bounds = self.find(name);
-        let at = Point::new(bounds.center().x, bounds.bottom() - px(rise));
-        self.press_at(
-            &format!("a right click in {name:?}"),
-            at,
-            MouseButton::Right,
-        );
+        let at = Point::new(bounds.center().x, bounds.bottom() + px(down));
+        self.press_at(&format!("a {button:?} press by {name:?}"), at, button);
     }
 
     /// Scrolls the list under the control probed as `name` down by `by`
@@ -273,18 +273,9 @@ impl<'a> Driver<'a> {
     /// Types `keys`, space-separated keystrokes as GPUI writes them
     /// (`down`, `enter`, `cmd-k`, `a`); the window must change by the end.
     pub(super) fn keys(&mut self, keys: &str) {
-        let name = self.name;
         self.changing(&format!("the keys {keys:?}"), |driver| {
             for key in keys.split_whitespace() {
-                let keystroke = Keystroke::parse(key)
-                    .unwrap_or_else(|error| panic!("{name}: {key:?} isn't a keystroke: {error}"));
-                driver
-                    .cx
-                    .update_window(driver.window, |_, window, cx| {
-                        window.dispatch_keystroke(keystroke, cx);
-                    })
-                    .unwrap_or_else(|error| panic!("{name}: the window is gone: {error}"));
-                driver.settle();
+                driver.press(key);
             }
         });
     }
