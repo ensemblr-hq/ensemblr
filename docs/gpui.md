@@ -565,6 +565,15 @@ The composer's model menu
 (`apps/concierge/crates/concierge-app/src/ui/composer/model_menu.rs`) and the Settings
 picker (`apps/concierge/crates/concierge-app/src/ui/settings/choices.rs`) do.
 
+`.scrollable(true)` makes the items a scroll box with a scrollbar even when
+they fit under that cap, and a menu whose rows come close to it shows a bar
+and scrolls a few pixels. Don't call it by hand: `ensemblr_ui::menu_fit::fit`
+takes the menu's rows (`Rows { items, separators }`, labels counted as items)
+and the window, measures them as gpui-component lays them out (`p_1`, 26 px
+items, 6 px separators, 2 px gaps) and turns scrolling on only when they
+outgrow the cap. The Board's Projects and Issues filters use it
+(`apps/ensemblr/crates/ensemblr-app/src/ui/board/toolbar.rs`).
+
 Once a scrolling menu's rows overflow it, they shrink. A plain item
 (`PopupMenuItem::new`) has a fixed height of 26 px and shrinks to the
 height of its line of text. A submenu row and an element item only set a 26 px
