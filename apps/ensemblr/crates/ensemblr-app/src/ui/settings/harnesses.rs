@@ -87,11 +87,18 @@ const fn executable(harness: HarnessId) -> SettingId {
 
 /// A Harness's mark, from `ensemblr-ui`'s icons.
 fn mark(harness: HarnessId) -> Icon {
-    Icon::default().path(match harness {
+    Icon::default().path(mark_path(harness))
+}
+
+/// Where a Harness's mark is among `ensemblr-ui`'s icons.
+const fn mark_path(harness: HarnessId) -> &'static str {
+    match harness {
         HarnessId::Codex => "icons/codex.svg",
         HarnessId::Pi => "icons/pi.svg",
-        HarnessId::ClaudeCode | HarnessId::Fake => "icons/claude.svg",
-    })
+        HarnessId::ClaudeCode => "icons/claude.svg",
+        // The test agent isn't Claude: it wears Ensemblr's own mark.
+        HarnessId::Fake => "icons/ensemblr.svg",
+    }
 }
 
 impl HarnessesPane {
@@ -308,5 +315,17 @@ impl Render for HarnessesPane {
             );
         }
         stack(sections)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::HarnessId;
+
+    use super::mark_path;
+
+    #[test]
+    fn the_test_agent_never_wears_claudes_mark() {
+        assert_ne!(mark_path(HarnessId::Fake), mark_path(HarnessId::ClaudeCode));
     }
 }
