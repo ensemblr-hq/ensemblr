@@ -16,13 +16,15 @@ use ensemblr_client::{FileRef, PlanAnswer};
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_ui::parts::Dense as _;
 use gpui::base::Root;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyWindowHandle, App, Entity, Hsla, IntoElement, ParentElement as _, Styled as _,
     Window, canvas, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex};
 
 use crate::command::agent::AgentCommand;
 use crate::command::{CommandId, Keys, find};
@@ -55,7 +57,7 @@ fn chord(id: AgentCommand) -> Option<String> {
 }
 
 /// The composer's Plan and AFK toggles, after the model picker: ghost
-/// buttons, selected with the secondary fill, their state from the open
+/// buttons, on with a check and the secondary fill, their state from the open
 /// tab's `SessionSummary.modes` (a draft tab's from its draft), the
 /// daemon deciding which may be on.
 #[expect(
@@ -77,8 +79,10 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
             _ => "composer-afk",
         })
         .ghost()
-        .small()
+        .dense()
         .label(label)
+        // On says so twice: the check, and the selected fill.
+        .when(on, |button| button.icon(IconName::Check))
         .selected(on)
         .toggled(on)
         .tooltip(tooltip)

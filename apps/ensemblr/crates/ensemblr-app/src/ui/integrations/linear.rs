@@ -28,6 +28,9 @@ use crate::strings::integrations::linear as words;
 
 const TOOLBAR: f32 = 44.;
 const LIST_WIDTH: f32 = 318.;
+/// The widest the issue reads, as an answer does.
+const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
+
 const EDITOR_WIDTH: f32 = 272.;
 const ROW_HEIGHT: f32 = 66.;
 
@@ -180,8 +183,12 @@ impl LinearView {
             .px_5()
             .py_4()
             .gap_5()
+            // The issue reads in the answers' column, centred in a wide pane.
+            .items_center()
             .child(
                 v_flex()
+                    .w_full()
+                    .max_w(px(READING))
                     .gap_1p5()
                     .child(
                         h_flex()
@@ -207,6 +214,8 @@ impl LinearView {
             )
             .child(
                 v_flex()
+                    .w_full()
+                    .max_w(px(READING))
                     .gap_2()
                     .child(section_title(words::DESCRIPTION))
                     .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Answer))
@@ -227,6 +236,8 @@ impl LinearView {
             )
             .child(
                 v_flex()
+                    .w_full()
+                    .max_w(px(READING))
                     .gap_2()
                     .child(section_title(words::COMMENTS))
                     .children(detail.comments.iter().map(|comment| {

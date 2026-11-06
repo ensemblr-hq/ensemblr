@@ -51,6 +51,10 @@ const STEP_MARK: f32 = 2.;
 /// The widest a step's label grows, and the narrowest it is cut to when
 /// four long headers share the strip.
 const STEP_MAX: f32 = 160.;
+
+/// The longest header a step shows whole while the card is elsewhere:
+/// Claude Code's own limit for a header.
+const SHORT_HEADER: usize = 12;
 const STEP_MIN: f32 = 48.;
 
 /// The body's scroll, and the step and choice it last brought into view:
@@ -111,7 +115,8 @@ pub(super) fn card(
                 .relative()
                 .min_h_0()
                 .child(body)
-                .scrollbar(&scroll, ScrollbarAxis::Vertical),
+                .scrollbar(&scroll, ScrollbarAxis::Vertical)
+                .children(more_below(&scroll, cx)),
         )
         .children(
             card.failed
@@ -119,6 +124,29 @@ pub(super) fn card(
         )
         .child(div().flex_none().child(footer(card, &form, engaged, cx)))
         .into_any_element()
+}
+
+/// How tall the fade over the last visible row is, in px.
+const FADE: f32 = 28.;
+
+/// While options sit below the body's edge, a fade over its last row says
+/// there is more to scroll to.
+fn more_below(scroll: &ScrollHandle, cx: &App) -> Option<impl IntoElement> {
+    let hidden = scroll.max_offset().y + scroll.offset().y;
+    (hidden > px(1.)).then(|| {
+        let surface = cx.theme().popover;
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(FADE))
+            .bg(gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(surface.opacity(0.), 0.),
+                gpui::linear_color_stop(surface, 1.),
+            ))
+    })
 }
 
 /// The body's scroll handle, after asking it to bring the open step's top
@@ -249,6 +277,13 @@ fn step(
 ) -> AnyElement {
     let theme = cx.theme();
     let (foreground, muted) = (theme.foreground, theme.muted_foreground);
+    // A header too long to read cut short shows as its number until the
+    // card is on it; its name and tooltip stay whole.
+    let shown = if asks.is_some() && !open && label.chars().count() > SHORT_HEADER {
+        (index + 1).to_string()
+    } else {
+        label.clone()
+    };
     v_flex()
         .id(("question-step", index))
         .role(gpui::Role::Tab)
@@ -280,7 +315,7 @@ fn step(
                 .when(answered, |line| {
                     line.child(Icon::new(IconName::Check).size(px(12.)).flex_none())
                 })
-                .child(div().min_w_0().truncate().child(label)),
+                .child(div().min_w_0().truncate().child(shown)),
         )
         .child(
             div()

@@ -280,7 +280,8 @@ fn empty(says: &'static str, cx: &Context<'_, BoardView>) -> impl IntoElement {
             .rounded_lg()
             .border_1()
             .border_dashed()
-            .border_color(cx.theme().input)
+            // A dash reads as one in both themes: the muted ink, faint.
+            .border_color(cx.theme().muted_foreground.opacity(0.4))
             .text_step(SMALL)
             .text_color(cx.theme().muted_foreground)
             .child(says),
