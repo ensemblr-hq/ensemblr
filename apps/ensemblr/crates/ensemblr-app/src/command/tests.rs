@@ -332,6 +332,23 @@ fn app_commands_are_live_with_no_window() {
 }
 
 #[test]
+fn the_sidebar_toggle_is_off_where_a_view_covers_the_sidebar() {
+    let (_, base) = &contexts()[3];
+    let toggles = |view: View| {
+        let ctx = Ctx {
+            view,
+            ..base.clone()
+        };
+        availability(CommandId::ToggleSidebar, &ctx).is_live()
+    };
+    assert!(toggles(View::Workspace));
+    assert!(toggles(View::Board));
+    assert!(!toggles(View::Onboarding));
+    assert!(!toggles(View::Cutover));
+    assert!(!toggles(View::Settings(crate::model::settings::Route::default())));
+}
+
+#[test]
 fn the_workspace_menu_acts_on_its_own_workspace() {
     let (_, nothing) = &contexts()[4];
     let id = CommandId::MoveToColumn(BoardColumn::Done);
