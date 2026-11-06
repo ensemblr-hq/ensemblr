@@ -99,8 +99,11 @@ fn end(column: &Column, call: &ToolCall, cx: &App) -> Div {
         .map(|took| frame::timed(frame::figure(words::duration(took), cx), column));
     let row = h_flex().flex_none().gap_2();
     match &call.state {
-        // The card that asks says so in words; the line keeps the mark.
-        CallState::AwaitingApproval => row.child(marks::mark(Shape::Diamond, Tone::Needs, cx)),
+        // The diamond and its words, as Stopped and Refused have theirs, so
+        // the mark is never read alone (docs/timeline.md).
+        CallState::AwaitingApproval => row
+            .child(marks::mark(Shape::Diamond, Tone::Needs, cx))
+            .child(frame::label(words::WAITING_FOR_YOU, cx)),
         // A failed call's duration shows with its mark, whatever the preset.
         CallState::Failed { .. } => row.children(frame::state_mark(&call.state, cx)).children(
             call.duration

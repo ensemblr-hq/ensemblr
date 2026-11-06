@@ -5,6 +5,9 @@ use std::time::Duration;
 
 use super::model::WorkLine;
 
+/// A call that waits for the user's answer, beside its diamond.
+pub const WAITING_FOR_YOU: &str = "Waiting for you";
+
 /// How long something took: "<0.1s", "0.4s", "12s", "2m 11s", "1h 2m",
 /// as Ensemblr's ledger reads.
 #[must_use]
