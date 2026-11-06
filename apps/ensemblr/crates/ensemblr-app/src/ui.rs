@@ -14,6 +14,7 @@ pub(crate) mod chat;
 pub(crate) mod control;
 pub(crate) mod create_from;
 pub(crate) mod cutover;
+pub(crate) mod destructive;
 pub(crate) mod dock;
 mod focus_set;
 pub(crate) mod history;

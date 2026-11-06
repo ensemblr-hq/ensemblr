@@ -71,11 +71,27 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         .assignee
         .as_ref()
         .map_or(words::UNASSIGNED, |person| person.name.as_str());
-    let meta = if face.pending {
-        words::CREATING.to_owned()
+    let quiet = || div().text_small().text_color(muted);
+    // Priority and assignee each keep a slot of their own: the assignee
+    // takes what's left and is the one cut, never dropped for the other.
+    let footer = if face.pending {
+        h_flex().child(quiet().child(words::CREATING))
     } else {
-        // The icon names the tracker; the words go to what it can't say.
-        format!("{} · {}", words::priority(face.issue.priority), assignee)
+        h_flex()
+            .min_w_0()
+            .gap_3()
+            .child(
+                quiet()
+                    .flex_none()
+                    .child(words::priority(face.issue.priority)),
+            )
+            .child(
+                quiet()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(assignee.to_owned()),
+            )
     };
     v_flex()
         .h(px(CARD_HEIGHT))
@@ -87,8 +103,8 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         .border_color(cx.theme().border)
         .bg(cx.theme().background)
         .text_color(cx.theme().foreground)
-        // The source, the number and what's known about it on one quiet
-        // line; the title gets two lines, as a Workspace card's name does.
+        // The tracker's icon and the number above the title; the Project
+        // at the line's end.
         .child(
             h_flex()
                 .min_w_0()
@@ -102,7 +118,14 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
                         .font_family(cx.theme().mono_font_family.clone())
                         .child(face.issue.identifier.clone()),
                 )
-                .child(div().min_w_0().truncate().child(meta)),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_right()
+                        .child(face.project.clone()),
+                ),
         )
         .child(
             div()
@@ -114,14 +137,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
                 .font_weight(FontWeight::MEDIUM)
                 .child(face.issue.title.clone()),
         )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_small()
-                .text_color(muted)
-                .child(face.project.clone()),
-        )
+        .child(footer)
 }
 
 /// One full Tracker issue card.

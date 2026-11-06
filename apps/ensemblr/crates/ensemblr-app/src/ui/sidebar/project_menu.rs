@@ -5,9 +5,9 @@
 //! selection, once the menu has closed and given the keyboard back.
 
 use ensemblr_core::ProjectId;
-use gpui::{App, Entity, ParentElement as _, Styled as _, Window, div};
+use gpui::{App, Entity, Window};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName};
+use gpui_component::{Icon, IconName};
 
 use crate::command::{CreateWorkspaceFrom, NewWorkspace};
 use crate::state::app::AppState;
@@ -23,7 +23,6 @@ pub(super) fn items(
     project: ProjectId,
     cx: &App,
 ) -> PopupMenu {
-    let danger = cx.theme().danger;
     let run = |act: Act| {
         let app = app.clone();
         move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
@@ -54,13 +53,7 @@ pub(super) fn items(
             .on_click(run(settings)),
     )
     .separator()
-    .item(
-        PopupMenuItem::element(move |_, _| {
-            div().text_color(danger).child(words::DELETE_REPOSITORY)
-        })
-        .icon(Icon::default().path("icons/trash.svg").text_color(danger))
-        .on_click(run(delete)),
-    )
+    .item(crate::ui::destructive::menu_item(words::DELETE_REPOSITORY, cx).on_click(run(delete)))
 }
 
 fn new_workspace(app: &Entity<AppState>, project: ProjectId, window: &mut Window, cx: &mut App) {

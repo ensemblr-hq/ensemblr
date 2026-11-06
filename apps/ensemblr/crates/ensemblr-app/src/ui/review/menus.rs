@@ -42,15 +42,21 @@ fn items(
     pick: &Pick,
     skip: impl Fn(ReviewCommand) -> bool,
     on: bool,
+    cx: &App,
 ) -> PopupMenu {
     let mut menu = menu;
     for entry in shown(place, &skip) {
         menu = match entry {
             Entry::Command(CommandId::Review(command)) => {
                 let pick = Rc::clone(pick);
+                let label = item_label(command, on);
+                let item = if destroys(command) {
+                    crate::ui::destructive::menu_item(label, cx)
+                } else {
+                    PopupMenuItem::new(label)
+                };
                 menu.item(
-                    PopupMenuItem::new(item_label(command, on))
-                        .disabled(!availability(CommandId::Review(command), ctx).is_live())
+                    item.disabled(!availability(CommandId::Review(command), ctx).is_live())
                         .on_click(move |_, window, cx| pick(command, window, cx)),
                 )
             }
@@ -60,6 +66,14 @@ fn items(
         };
     }
     menu
+}
+
+/// Whether `command` destroys work: its item wears the danger ink.
+const fn destroys(command: ReviewCommand) -> bool {
+    matches!(
+        command,
+        ReviewCommand::DeleteComment | ReviewCommand::DiscardFile
+    )
 }
 
 /// `place`'s entries less the skipped commands. gpui-component drops a
@@ -105,7 +119,15 @@ pub(crate) fn change_row(
     let pick: Pick = Rc::new(move |command, window, cx| {
         on_file(command, &review, path.clone(), window, cx);
     });
-    items(menu, ReviewPlace::ChangeRow, &ctx, &pick, |_| false, viewed)
+    items(
+        menu,
+        ReviewPlace::ChangeRow,
+        &ctx,
+        &pick,
+        |_| false,
+        viewed,
+        cx,
+    )
 }
 
 /// An All files row's menu, for `path`; a folder has no Open.
@@ -123,7 +145,7 @@ pub(crate) fn file_row(
         on_file(command, &review, path.clone(), window, cx);
     });
     let skip = move |command| folder && command == ReviewCommand::OpenFile;
-    items(menu, ReviewPlace::FileRow, &ctx, &pick, skip, viewed)
+    items(menu, ReviewPlace::FileRow, &ctx, &pick, skip, viewed, cx)
 }
 
 /// A thread's menu: GitHub's has Open on GitHub and Add to chat only;
@@ -159,7 +181,7 @@ pub(crate) fn thread(
             command == ReviewCommand::OpenOnGithub
         }
     };
-    items(menu, ReviewPlace::Thread, &ctx, &pick, skip, resolved)
+    items(menu, ReviewPlace::Thread, &ctx, &pick, skip, resolved, cx)
 }
 
 /// Whether `path` is marked viewed.
@@ -174,7 +196,7 @@ fn viewed(review: &Entity<ReviewState>, path: &RepoPath, cx: &App) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, ReviewPlace, item_label, shown};
+    use super::{Entry, ReviewPlace, destroys, item_label, shown};
     use crate::command::review::ReviewCommand;
 
     #[test]
@@ -203,5 +225,12 @@ mod tests {
         let entries = shown(ReviewPlace::Thread, &github);
         assert!(matches!(entries.last(), Some(Entry::Command(_))));
         assert!(!matches!(entries.first(), Some(Entry::Separator)));
+    }
+
+    #[test]
+    fn deleting_a_comment_and_discarding_a_file_wear_the_danger_ink() {
+        assert!(destroys(ReviewCommand::DeleteComment));
+        assert!(destroys(ReviewCommand::DiscardFile));
+        assert!(!destroys(ReviewCommand::ResolveComment));
     }
 }

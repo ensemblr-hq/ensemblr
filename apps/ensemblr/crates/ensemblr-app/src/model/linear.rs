@@ -278,15 +278,7 @@ impl LinearModel {
 
     /// A merged read's omitted organizations, if any.
     pub(crate) fn narrowed_message(&self) -> Option<String> {
-        (!self.narrowed.is_empty()).then(|| {
-            let names = self
-                .narrowed
-                .iter()
-                .map(|failure| failure.organization_name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("Some organizations could not be read: {names}.")
-        })
+        (!self.narrowed.is_empty()).then(|| words::narrowed(&self.narrowed))
     }
 }
 
@@ -406,7 +398,7 @@ mod tests {
             state: LinearAccountState::Connected,
         };
         let mut model = LinearModel::default();
-        assert!(model.me().is_empty());
+        assert_eq!(model.me(), Vec::new());
         model.info = Some(IntegrationsInfo {
             keyring: KeyringState::Memory,
             linear_client_id: true,
