@@ -291,6 +291,11 @@ impl SessionTimeline {
         Answers::answer(Preset::ensemblr().shown()).media(self.media.clone())
     }
 
+    /// Where its pictures come from, when anywhere: an image read's too.
+    pub(crate) fn media(&self) -> Option<Arc<dyn Resolver>> {
+        self.media.clone()
+    }
+
     /// The same timeline, its pictures through `media`: the snapshots'
     /// stand-in for the daemon.
     #[cfg(any(test, feature = "ui-snapshots"))]

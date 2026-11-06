@@ -21,6 +21,7 @@
 mod column;
 pub(crate) mod empty;
 mod menu;
+mod pictures;
 pub(crate) mod row;
 mod text;
 
@@ -41,6 +42,7 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName};
 
+use self::pictures::Pictures;
 use crate::command::chat::{ChatTabCommand, TIMELINE_CONTEXT};
 use crate::command::{self, CommandId};
 #[cfg(test)]
@@ -67,10 +69,13 @@ pub(crate) struct TimelineView {
     column: Column,
     /// The tick per prompt in the left gutter.
     rail: Entity<Rail>,
+    /// What its image reads show.
+    pictures: Pictures,
     /// The rows' lines, and what they were laid out from: the timeline's
-    /// revision, and the second when a line reads the clock.
+    /// revision, the second when a line reads the clock, and the
+    /// pictures' revision.
     built: Rc<Built>,
-    built_from: Option<(u64, Option<i64>)>,
+    built_from: Option<(u64, Option<i64>, u64)>,
     /// The answer copied a moment ago, which shows its check.
     copied: Option<TimelineSeq>,
     uncopy: Option<Task<()>>,
@@ -94,10 +99,12 @@ impl TimelineView {
                 })
             })
         };
+        let pictures = Pictures::new(&timeline, cx);
         Self {
             timeline,
             column,
             rail,
+            pictures,
             built: Rc::default(),
             built_from: None,
             copied: None,
@@ -135,7 +142,11 @@ impl TimelineView {
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         let now = i64::try_from(clock::now_ms(cx)).unwrap_or(i64::MAX);
         let timeline = self.timeline.read(cx);
-        let from = (timeline.revision(), self.built.timed.then_some(now / 1_000));
+        let from = (
+            timeline.revision(),
+            self.built.timed.then_some(now / 1_000),
+            self.pictures.revision,
+        );
         if self.built_from == Some(from) {
             return;
         }
@@ -154,16 +165,26 @@ impl TimelineView {
         let built = lines::build(timeline.rows(), &facts);
         let prompts = rail_prompts(timeline.rows());
         let list = timeline.list().clone();
+        let built = Built {
+            lines: self.pictures.show(built.lines, cx),
+            ..built
+        };
         for (index, range) in built.rows.iter().enumerate() {
             let old = self.built.lines.get(self.built.of_row(index));
             if old != built.lines.get(range.clone()) {
                 list.remeasure_items(index..index + 1);
             }
         }
-        self.built_from = Some((from.0, built.timed.then_some(now / 1_000)));
+        self.built_from = Some((from.0, built.timed.then_some(now / 1_000), from.2));
         self.built = Rc::new(built);
         self.rail
             .update(cx, |rail, cx| rail.set_prompts(prompts, cx));
+    }
+
+    /// Opens or folds the raw Details of the image read on line `id`.
+    fn toggle_read_details(&mut self, id: &ensemblr_ui::timeline::Id, cx: &mut Context<'_, Self>) {
+        self.pictures.toggle_details(id);
+        cx.notify();
     }
 
     /// Previous or Next Prompt: scrolls to the prompt before the one at the

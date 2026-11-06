@@ -181,6 +181,31 @@ fn a_running_turn_shows_every_call_on_its_own_line() {
 }
 
 #[test]
+fn a_read_of_a_picture_is_an_image_read_and_a_read_of_code_is_not() {
+    let rows = [
+        prompt(1, 1, false),
+        call(
+            2,
+            1,
+            "Read",
+            json!({"file_path": "/w/shot.png"}),
+            Some(false),
+        ),
+        call(4, 1, "Read", json!({"file_path": "/w/a.rs"}), Some(false)),
+    ];
+    let built = lines_of(&rows, Some(1), &idle_detail(), &[]);
+    let images: Vec<_> = built
+        .lines
+        .iter()
+        .filter_map(|line| match &line.entry {
+            Entry::Tool(call) => Some(call.image.as_ref().map(|image| image.name.to_string())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(images, [Some("shot.png".to_owned()), None]);
+}
+
+#[test]
 fn a_last_call_that_failed_says_why_on_the_work_line() {
     let rows = [
         prompt(1, 1, false),

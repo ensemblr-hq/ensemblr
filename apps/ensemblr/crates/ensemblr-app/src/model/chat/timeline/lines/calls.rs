@@ -8,8 +8,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
+use ensemblr_ui::timeline::read_pictures::file_name;
 use ensemblr_ui::timeline::{
-    CallInput, CallState, DiffLine, OUTPUT_HEAD, RichResult, ToolCall, ToolKind,
+    CallInput, CallState, DiffLine, ImageShown, OUTPUT_HEAD, ReadImage, RichResult, ToolCall,
+    ToolKind, image_read,
 };
 use gpui::SharedString;
 use serde_json::Value;
@@ -117,6 +119,20 @@ pub(crate) fn call(
     {
         *reason = Some(crate::strings::chat::timeline::tests_failed(run.failed).into());
     }
+    // An image read: its line shows the image icon, and the view finds the
+    // picture once the line opens (`ui::chat::timeline`).
+    let image = said
+        .call
+        .file
+        .as_deref()
+        .filter(|file| {
+            image_read::is_image_read(tool, Some(file), output.map(|output| output.text))
+        })
+        .map(|file| ReadImage {
+            name: file_name(&file.to_string_lossy()),
+            shown: ImageShown::Loading,
+            details_open: false,
+        });
     let shown = output.filter(|_| open).map(|output| {
         let (head, cut) = cut(output.text, OUTPUT_HEAD);
         (SharedString::from(head.to_owned()), cut || output.truncated)
@@ -131,6 +147,7 @@ pub(crate) fn call(
         open,
         state,
         duration,
+        image,
         ..said.call
     }
 }

@@ -1,13 +1,15 @@
 //! Rich answers in Ensemblr's timeline (ADR 0132): a coloured code block, a
 //! chart, a picture in the worktree, and a picture on the web the daemon
 //! refused, with *Load image*. Each is the answer to one prompt, in the
-//! Main window. The pictures come from a resolver that stands in for the
-//! daemon.
+//! Main window; one more turn reads that picture with the agent's `Read`,
+//! its call opened to the picture. The pictures come from a resolver that
+//! stands in for the daemon.
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use ensemblr_client::{BlockReason, SessionState};
+use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::{Media, Resolver, Resolving};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -64,6 +66,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-rich-chart", chart),
         scene("timeline-rich-picture", picture),
         scene("timeline-rich-blocked", blocked),
+        scene("timeline-rich-image-read", image_read),
     ]
 }
 
@@ -202,5 +205,59 @@ fn blocked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         chrome,
         window,
         cx,
+    )
+}
+
+/// A turn that read the worktree's picture, its work and its call open to
+/// the picture.
+fn image_read(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make: MakeTimeline = Box::new(move |_, cx| {
+        let read = fixtures::entry(
+            3,
+            1,
+            EntryKind::ToolResult {
+                call: String::new(),
+                output: "[an image, image/png]".to_owned(),
+                is_error: false,
+                truncated: false,
+            },
+        );
+        let rows = vec![
+            fixtures::prompt(1, 1, "Does the login screen match the mock?"),
+            fixtures::tool_call(
+                2,
+                1,
+                "Read",
+                serde_json::json!({"file_path": PICTURE}),
+                &[read],
+            ),
+            fixtures::text(
+                4,
+                1,
+                "It does, apart from the button: the mock has it under the fields, the screen beside them.",
+            ),
+        ];
+        let timeline = cx.new(|_| {
+            SessionTimeline::with_rows(
+                fixtures::session(),
+                rows,
+                Vec::new(),
+                Some(fixtures::idle_detail()),
+            )
+            .with_media(Arc::new(Pictures))
+        });
+        timeline.update(cx, |timeline, cx| {
+            timeline.toggle_turn(1, cx);
+            timeline.toggle(TimelineSeq(2), cx);
+        });
+        timeline
+    });
+    timeline_window(
+        app(SessionState::Idle),
+        Some(make),
+        chrome,
+        window,
+        cx,
+        |_, _, _, _| {},
     )
 }

@@ -34,6 +34,7 @@ pub(super) fn column(
 ) -> Column {
     let actions = Actions {
         toggle: Some(on(timeline, toggle)),
+        details: Some(read_details(view)),
         copy: Some(copy(timeline, view, false)),
         copy_plain: Some(copy(timeline, view, true)),
         branch: Some(on(timeline, |timeline, id, window, cx| {
@@ -50,6 +51,15 @@ pub(super) fn column(
         ..Actions::default()
     };
     Column::new(Preset::ensemblr(), actions)
+}
+
+/// Opens or folds an opened image read's raw Details, in `view`.
+fn read_details(view: &WeakEntity<TimelineView>) -> OnLine {
+    let view = view.clone();
+    Rc::new(move |id: &Id, _: &mut Window, cx: &mut App| {
+        // The view is gone only with its column.
+        let _gone = view.update(cx, |view, cx| view.toggle_read_details(id, cx));
+    })
 }
 
 type Act = fn(&gpui::Entity<SessionTimeline>, &Id, &mut Window, &mut App);
