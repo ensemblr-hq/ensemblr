@@ -9,8 +9,10 @@
 //! push waits for room, which slows the actor, and in turn the Harness,
 //! rather than dropping entries. A failed write is logged and counted.
 //! Text still being written is never stored, and a daemon that crashes
-//! loses at most a tick of entries. One that stops writes what waits,
-//! unless the disk holds the store up past the daemon's grace for it.
+//! loses at most a tick of entries. One that stops writes what waits
+//! first, and again once the rest has stopped; only a store that takes
+//! nothing for the daemon's whole grace for it loses them, and the daemon
+//! logs how many.
 
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -61,6 +63,11 @@ impl EntryWriter {
         if first {
             self.wake.notify_one();
         }
+    }
+
+    /// How many rows wait to be written.
+    pub(crate) fn waiting(&self) -> usize {
+        lock(&self.rows).len()
     }
 
     /// Writes every row waiting, [`BATCH`] per transaction. It takes them
