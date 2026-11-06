@@ -874,6 +874,8 @@ pub(crate) mod diagnostics {
     pub(crate) const COMPACT: &str = "Compact store…";
     /// Second click.
     pub(crate) const COMPACT_NOW: &str = "Compact now";
+    /// The question before compacting.
+    pub(crate) const COMPACT_QUESTION: &str = "Compact the store?";
     /// While it runs.
     pub(crate) const COMPACTING: &str = "Compacting…";
     /// Beside the second click.

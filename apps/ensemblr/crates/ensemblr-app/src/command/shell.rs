@@ -43,10 +43,8 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::HideApp
         | CommandId::HideOthers
         | CommandId::ShowAll
-        | CommandId::Quit => Live,
-        // Only the daemon can stop its agents.
-        CommandId::StopAllAndQuit if !ctx.connected => Disabled(DisabledReason::Disconnected),
-        CommandId::StopAllAndQuit => Live,
+        | CommandId::Quit
+        | CommandId::StopAllAndQuit => Live,
         CommandId::ShowBoard
         | CommandId::ShowHistory
         | CommandId::NextWorkspace

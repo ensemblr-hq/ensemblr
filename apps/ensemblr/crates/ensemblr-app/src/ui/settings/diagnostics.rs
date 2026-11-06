@@ -9,7 +9,7 @@ use gpui::{
     Action as _, AnyElement, AnyView, App, AppContext as _, Context, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 
 use super::pane::{Blank, PaneContext};
@@ -60,8 +60,6 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
 enum Compact {
     /// Not asked.
     Idle,
-    /// Asked once: the next click compacts.
-    Confirming,
     /// Compacting.
     Running,
     /// Done: the bytes reclaimed.
@@ -199,27 +197,40 @@ impl DiagnosticsPane {
 
     /// Compact store: Compact…, then Compact now, then what it reclaimed.
     fn compact_button(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        let (label, primary) = match self.compact {
-            Compact::Confirming => (words::COMPACT_NOW, true),
-            Compact::Running => (words::COMPACTING, false),
-            Compact::Idle | Compact::Done(_) | Compact::Failed(_) => (words::COMPACT, false),
-        };
-        let button = Button::new("diagnostics-compact").small().label(label);
-        let button = if primary {
-            button.primary()
+        let running = self.compact == Compact::Running;
+        let label = if running {
+            words::COMPACTING
         } else {
-            button.outline()
+            words::COMPACT
         };
-        button
-            .disabled(self.compact == Compact::Running)
-            .on_click(cx.listener(|this, _, _, cx| this.compact(cx)))
+        let pane = cx.entity();
+        Button::new("diagnostics-compact")
+            .small()
+            .outline()
+            .label(label)
+            .loading(running)
+            .disabled(running)
+            .on_click(move |_, window, cx| {
+                // Asked in the one confirmation every destructive action uses.
+                let pane = pane.clone();
+                ensemblr_ui::dialog::confirm(
+                    ensemblr_ui::dialog::Question {
+                        title: words::COMPACT_QUESTION.into(),
+                        description: words::COMPACT_CONFIRM.into(),
+                        ok: words::COMPACT_NOW.into(),
+                        variant: gpui_component::button::ButtonVariant::Primary,
+                    },
+                    move |cx| pane.update(cx, |pane, cx| pane.compact(cx)),
+                    window,
+                    cx,
+                );
+            })
             .into_any_element()
     }
 
     /// What Compact store said, beside it.
     fn compact_note(&self, cx: &App) -> Option<AnyElement> {
         let text = match &self.compact {
-            Compact::Confirming => words::COMPACT_CONFIRM.to_owned(),
             Compact::Done(bytes) => words::reclaimed(*bytes),
             Compact::Failed(why) => why.clone(),
             Compact::Idle | Compact::Running => return None,
@@ -227,11 +238,9 @@ impl DiagnosticsPane {
         Some(note(text, cx).into_any_element())
     }
 
-    /// The first click asks; the second compacts.
+    /// Compacts the store, once the user said yes.
     fn compact(&mut self, cx: &mut Context<'_, Self>) {
-        if self.compact != Compact::Confirming {
-            self.compact = Compact::Confirming;
-            cx.notify();
+        if self.compact == Compact::Running {
             return;
         }
         self.compact = Compact::Running;

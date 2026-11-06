@@ -323,14 +323,6 @@ fn every_command_is_live_somewhere_or_says_why() {
 }
 
 #[test]
-fn stop_all_and_quit_waits_for_a_daemon_to_stop() {
-    let (_, disconnected) = &contexts()[1];
-    assert!(!availability(CommandId::StopAllAndQuit, disconnected).is_live());
-    let (_, connected) = &contexts()[0];
-    assert!(availability(CommandId::StopAllAndQuit, connected).is_live());
-}
-
-#[test]
 fn app_commands_are_live_with_no_window() {
     let (_, no_window) = &contexts()[0];
     for command in all() {

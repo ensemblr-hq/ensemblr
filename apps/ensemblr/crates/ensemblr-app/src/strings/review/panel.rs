@@ -94,7 +94,8 @@ pub(crate) const fn operation(operation: GitOperation) -> &'static str {
 }
 
 /// What the banner offers.
-pub(crate) const OPERATION_NEXT: &str = "Resolve them, then continue it.";
+pub(crate) const OPERATION_NEXT: &str =
+    "Resolve the conflicts to continue it, or ask the agent to.";
 
 /// Why the list isn't the whole of what was asked.
 pub(crate) const fn degraded(problem: ChangesProblem) -> &'static str {

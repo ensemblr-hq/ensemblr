@@ -417,7 +417,7 @@ impl ChangesTab {
     }
 
     /// What shows above the list: a stopped operation, a degraded list.
-    fn notes(list: &ChangeList, cx: &Context<'_, Self>) -> Option<AnyElement> {
+    fn notes(&self, list: &ChangeList, cx: &Context<'_, Self>) -> Option<AnyElement> {
         if let Some(operation) = list.operation {
             return Some(
                 h_flex()
@@ -437,6 +437,7 @@ impl ChangesTab {
                     )))
                     .child(
                         v_flex()
+                            .flex_1()
                             .min_w_0()
                             .child(
                                 div()
@@ -449,6 +450,17 @@ impl ChangesTab {
                                     .child(words::OPERATION_NEXT),
                             ),
                     )
+                    .child({
+                        // The banner's one action: the agent resolves them.
+                        let review = self.review.clone();
+                        Button::new("changes-resolve")
+                            .outline()
+                            .small()
+                            .label(crate::strings::review::checks::RESOLVE)
+                            .on_click(move |_, window, cx| {
+                                commands::run(ReviewCommand::ResolveConflicts, &review, window, cx);
+                            })
+                    })
                     .into_any_element(),
             );
         }
@@ -506,7 +518,7 @@ impl Render for ChangesTab {
             .p_1()
             .into_any_element(),
         };
-        let notes = list.as_ref().and_then(|list| Self::notes(list, cx));
+        let notes = list.as_ref().and_then(|list| self.notes(list, cx));
         v_flex()
             .size_full()
             .child(toolbar)

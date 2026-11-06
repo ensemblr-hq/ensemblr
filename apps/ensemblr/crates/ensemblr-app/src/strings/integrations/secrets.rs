@@ -74,14 +74,21 @@ pub(crate) const WEAK_FILE: &str = "Encrypted file (weaker)";
 pub(crate) const MEMORY: &str = "Memory only";
 pub(crate) const UNAVAILABLE: &str = "Unavailable";
 pub(crate) const ACCEPT_WEAK: &str = "Use encrypted file…";
-pub(crate) const CONFIRM_WEAK: &str = "Confirm weaker storage";
+pub(crate) const CONFIRM_WEAK: &str = "Use encrypted file";
+pub(crate) const WEAK_QUESTION: &str = "Keep secrets in an encrypted file?";
 pub(crate) const WEAK_WARNING: &str = "The file is encrypted, but its key is stored beside it. Anyone who can read both files can recover the secrets.";
 pub(crate) const IDENTITIES: &str = "Infisical Machine Identities";
 pub(crate) const IDENTITIES_LINE: &str = "Each identity is local to this computer and can read only the Infisical projects it was granted.";
 pub(crate) const ADD_IDENTITY: &str = "Add Machine Identity";
 pub(crate) const RECHECK: &str = "Re-check";
 pub(crate) const REMOVE: &str = "Remove";
-pub(crate) const CONFIRM_REMOVE: &str = "Confirm remove";
+pub(crate) const REMOVE_LINE: &str =
+    "Projects linked through it stop getting their secrets until you add it again.";
+
+/// The question before removing a Machine Identity.
+pub(crate) fn remove_question(label: &str) -> String {
+    format!("Remove {label}?")
+}
 pub(crate) const CONNECTED: &str = "Connected";
 pub(crate) const AUTH_FAILED: &str = "Client credentials refused";
 pub(crate) const UNREACHABLE: &str = "Instance unreachable";
@@ -101,7 +108,12 @@ pub(crate) const SECRET_ROWS_LINE: &str =
 pub(crate) const NAME: &str = "VARIABLE_NAME";
 pub(crate) const VALUE: &str = "New value";
 pub(crate) const DELETE: &str = "Delete";
-pub(crate) const CONFIRM_DELETE: &str = "Confirm delete";
+pub(crate) const DELETE_LINE: &str = "Its value goes from this computer and can't be brought back.";
+
+/// The question before deleting a secret.
+pub(crate) fn delete_question(name: &str) -> String {
+    format!("Delete {name}?")
+}
 pub(crate) const NO_LINK: &str = "No Infisical link is set for this repository.";
 pub(crate) const LOADING: &str = "Reading secrets…";
 pub(crate) const APP_SCOPE: &str = "App";

@@ -99,7 +99,10 @@ fn well(
         .rounded(cx.theme().radius_lg)
         .bg(cx.theme().muted)
         .drag_over::<DraggedCard>(move |style, _, _, _| style.bg(drop_target))
-        .drag_over::<DraggedIssue>(move |style, _, _, _| style.bg(drop_target))
+        // An issue already waits in the Backlog: only the other wells take one.
+        .when(kind != BoardColumn::Backlog, |well| {
+            well.drag_over::<DraggedIssue>(move |style, _, _, _| style.bg(drop_target))
+        })
         .on_drag_move(
             cx.listener(move |this, event: &DragMoveEvent<DraggedCard>, _, cx| {
                 if !event.bounds.contains(&event.event.position) {

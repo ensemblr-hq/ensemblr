@@ -19,6 +19,8 @@ use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::secrets::SecretsAccounts;
 use crate::strings::integrations::secrets as words;
+use ensemblr_ui::dialog::{Question, confirm};
+use gpui_component::button::ButtonVariant;
 
 #[derive(Default)]
 struct Panels(Vec<(gpui::EntityId, Entity<AccountsPanel>)>);
@@ -137,14 +139,21 @@ impl AccountsPanel {
                     Button::new("accept-weak-secret-store")
                         .outline()
                         .small()
-                        .label(if state.weak_armed {
-                            words::CONFIRM_WEAK
-                        } else {
-                            words::ACCEPT_WEAK
-                        })
+                        .label(words::ACCEPT_WEAK)
                         .disabled(state.busy)
-                        .on_click(move |_, _, cx| {
-                            target.update(cx, SecretsAccounts::accept_weak);
+                        .on_click(move |_, window, cx| {
+                            let target = target.clone();
+                            confirm(
+                                Question {
+                                    title: words::WEAK_QUESTION.into(),
+                                    description: words::WEAK_WARNING.into(),
+                                    ok: words::CONFIRM_WEAK.into(),
+                                    variant: ButtonVariant::Danger,
+                                },
+                                move |cx| target.update(cx, SecretsAccounts::accept_weak),
+                                window,
+                                cx,
+                            );
                         }),
                 )
             })
@@ -178,7 +187,7 @@ impl AccountsPanel {
             row(
                 account.label.clone(),
                 Some(format!("{} · {}", account.site_url, account.client_id).into()),
-                identity_controls(id, state.remove.is_armed(id), state.busy, check, remove),
+                identity_controls(id, account.label.clone(), state.busy, check, remove),
                 Some(note(status, cx).into_any_element()),
                 cx,
             )
@@ -222,7 +231,7 @@ impl AccountsPanel {
 
 fn identity_controls(
     id: ensemblr_core::integrations::InfisicalAccountId,
-    armed: bool,
+    label: String,
     busy: bool,
     check: Entity<SecretsAccounts>,
     remove: Entity<SecretsAccounts>,
@@ -243,13 +252,22 @@ fn identity_controls(
             Button::new(SharedString::from(format!("infisical-remove-{id}")))
                 .ghost()
                 .small()
-                .label(if armed {
-                    words::CONFIRM_REMOVE
-                } else {
-                    words::REMOVE
-                })
+                .label(words::REMOVE)
                 .disabled(busy)
-                .on_click(move |_, _, cx| remove.update(cx, |state, cx| state.remove(id, cx))),
+                .on_click(move |_, window, cx| {
+                    let remove = remove.clone();
+                    confirm(
+                        Question {
+                            title: words::remove_question(&label).into(),
+                            description: words::REMOVE_LINE.into(),
+                            ok: words::REMOVE.into(),
+                            variant: ButtonVariant::Danger,
+                        },
+                        move |cx| remove.update(cx, |state, cx| state.remove(id, cx)),
+                        window,
+                        cx,
+                    );
+                }),
         )
         .into_any_element()
 }
