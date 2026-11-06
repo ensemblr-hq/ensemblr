@@ -24,7 +24,7 @@ mod environment;
 mod experimental;
 mod general;
 mod git;
-mod harnesses;
+pub(crate) mod harnesses;
 mod integrations;
 mod models;
 mod nav;

@@ -51,6 +51,7 @@ mod control;
 mod cutover;
 mod error;
 pub mod integrations;
+mod media;
 mod review;
 mod session;
 pub mod settings;
@@ -81,6 +82,7 @@ pub use ensemblr_protocol::{
     SlashCommandInfo, SourceRequest, TimelinePage, WatchProblem, WatchState, WorkState,
     WorkspaceDetail, WorkspaceSummary, places,
 };
+pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 pub use ensemblr_protocol::{
     ChangeList, ChangesProblem, ChecksView, CommentView, CommitInfo, ConflictDiff, ConflictKind,
     ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview, DiscardScope,

@@ -5,6 +5,7 @@
 //! commands' labels and what an attachment failure says.
 
 pub(crate) mod composer;
+pub(crate) mod pictures;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 

@@ -28,6 +28,9 @@ pub(crate) struct Appearance {
     applied: Option<Look>,
     /// Following the desktop's settings.
     follow: Option<Task<()>>,
+    /// *Load images from the web* as the daemon last had it: a change asks
+    /// every picture on screen again (ADR 0132).
+    web_images: Option<bool>,
     _config: Subscription,
 }
 
@@ -49,10 +52,33 @@ impl Appearance {
             desktop: a11y::read(),
             applied: None,
             follow: None,
+            web_images: None,
             _config: observe,
         };
         appearance.follow_desktop(cx);
         appearance
+    }
+
+    /// Asks every picture on screen again when *Load images from the web*
+    /// changed: the daemon answers them by the new setting.
+    fn web_images_changed(&mut self, cx: &mut App) {
+        let now = self.config.read(cx).snapshot().and_then(|snapshot| {
+            snapshot
+                .values
+                .iter()
+                .find(|resolved| resolved.id == SettingId::LoadImagesFromWeb)
+                .and_then(|resolved| resolved.value.as_bool())
+        });
+        let Some(now) = now else {
+            return;
+        };
+        if self
+            .web_images
+            .replace(now)
+            .is_some_and(|before| before != now)
+        {
+            ensemblr_ui::markdown::forget_answers(cx);
+        }
     }
 
     /// Follows the portal on Linux; macOS answers at once, and again on
@@ -84,6 +110,7 @@ impl Appearance {
 
     /// Applies what the config and the desktop say, where it changed.
     fn apply(&mut self, cx: &mut Context<'_, Self>) {
+        self.web_images_changed(cx);
         let config = self.config.read(cx);
         let Some(snapshot) = config.snapshot() else {
             return;

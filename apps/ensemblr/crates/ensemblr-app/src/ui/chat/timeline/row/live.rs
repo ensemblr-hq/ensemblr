@@ -5,6 +5,7 @@
 //! entries are loading, at a line's real height, with no shimmer.
 
 use ensemblr_client::LiveKind;
+use ensemblr_ui::markdown::Answers;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -32,6 +33,7 @@ pub(super) fn live(timeline: &Entity<SessionTimeline>, cx: &App) -> Option<AnyEl
     if blocks.is_empty() {
         return None;
     }
+    let answers = timeline.read(cx).answers();
     let mut previous_line = None;
     let children: Vec<AnyElement> = blocks
         .iter()
@@ -46,7 +48,7 @@ pub(super) fn live(timeline: &Entity<SessionTimeline>, cx: &App) -> Option<AnyEl
             previous_line = Some(is_line);
             div()
                 .pt(px(gap))
-                .child(live_block(index, block, cx))
+                .child(live_block(index, block, &answers, cx))
                 .into_any_element()
         })
         .collect();
@@ -54,7 +56,7 @@ pub(super) fn live(timeline: &Entity<SessionTimeline>, cx: &App) -> Option<AnyEl
 }
 
 /// One block still being written.
-fn live_block(index: usize, block: &LiveView, cx: &App) -> AnyElement {
+fn live_block(index: usize, block: &LiveView, answers: &Answers, cx: &App) -> AnyElement {
     let id = ("live", index);
     match &block.kind {
         LiveKind::Text => {
@@ -65,7 +67,7 @@ fn live_block(index: usize, block: &LiveView, cx: &App) -> AnyElement {
                 .line_height(px(20.));
             match &block.view {
                 Some(view) => text
-                    .child(TextView::new(view).plugin(ensemblr_ui::markdown::Answer))
+                    .child(TextView::new(view).plugin(answers.clone()))
                     .into_any_element(),
                 None => text.child(block.text.clone()).into_any_element(),
             }

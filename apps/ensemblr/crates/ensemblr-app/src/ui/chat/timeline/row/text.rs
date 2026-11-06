@@ -41,7 +41,7 @@ pub(super) fn answer(
         .child(
             TextView::new(&state)
                 .selectable(true)
-                .plugin(ensemblr_ui::markdown::Answer),
+                .plugin(timeline.read(cx).answers()),
         );
     v_flex()
         .w_full()

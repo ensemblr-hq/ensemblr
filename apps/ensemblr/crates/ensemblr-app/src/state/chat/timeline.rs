@@ -26,6 +26,7 @@ mod pump;
 
 use std::collections::HashSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 use ensemblr_client::{
     Client, ClientError, LiveKind, SessionChange, SessionDetail, SessionSummary, SessionView,
@@ -34,6 +35,8 @@ use ensemblr_client::{
 use ensemblr_core::SessionId;
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_ui::markdown::{Answers, Resolver};
+use ensemblr_ui::timeline::Preset;
 use gpui::{
     AppContext as _, Context, Entity, ListAlignment, ListOffset, ListScrollEvent, ListState,
     SharedString, Subscription, Task, px,
@@ -170,6 +173,9 @@ pub(crate) struct SessionTimeline {
     #[cfg(feature = "bench")]
     paging: Paging,
     _highlights: Option<Subscription>,
+    /// Where its answers' pictures come from: the daemon, through the
+    /// client (ADR 0132); `None` shows each as its placeholder.
+    media: Option<Arc<dyn Resolver>>,
 }
 
 impl std::fmt::Debug for SessionTimeline {
@@ -194,10 +200,12 @@ impl SessionTimeline {
     ) -> Self {
         HighlightCache::install(cx);
         let highlights = cx.observe_global::<HighlightCache>(|_, cx| cx.notify());
+        let media = super::pictures::resolver(session, client.clone(), io.clone());
         let mut timeline = Self {
             client: Some(client),
             io: Some(io.clone()),
             _highlights: Some(highlights),
+            media: Some(media),
             ..Self::empty(session, Vec::new(), Vec::new(), None, tool_calls)
         };
         timeline.watch_scrolling(cx);
@@ -266,6 +274,23 @@ impl SessionTimeline {
             #[cfg(feature = "bench")]
             paging: Paging::default(),
             _highlights: None,
+            media: None,
+        }
+    }
+
+    /// The Markdown plugin its answers draw with: the rich pieces
+    /// Ensemblr's preset turns on, pictures through the daemon.
+    pub(crate) fn answers(&self) -> Answers {
+        Answers::answer(Preset::ensemblr().shown()).media(self.media.clone())
+    }
+
+    /// The same timeline, its pictures through `media`: the snapshots'
+    /// stand-in for the daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn with_media(self, media: Arc<dyn Resolver>) -> Self {
+        Self {
+            media: Some(media),
+            ..self
         }
     }
 
@@ -498,6 +523,13 @@ impl SessionTimeline {
     /// continue the window.
     pub(crate) fn resume(&mut self, client: Client, io: &Io, cx: &mut Context<'_, Self>) {
         self.suspended = false;
+        if self.media.is_some() {
+            self.media = Some(super::pictures::resolver(
+                self.session,
+                client.clone(),
+                io.clone(),
+            ));
+        }
         self.client = Some(client);
         self.io = Some(io.clone());
         self.subscribe(cx);

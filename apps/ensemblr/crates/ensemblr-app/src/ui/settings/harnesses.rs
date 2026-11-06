@@ -76,22 +76,30 @@ impl std::fmt::Debug for HarnessesPane {
     }
 }
 
-/// Each Harness's executable setting.
-const fn executable(harness: HarnessId) -> SettingId {
+/// Each Harness's executable setting; the test agent runs no program.
+const fn executable(harness: HarnessId) -> Option<SettingId> {
     match harness {
-        HarnessId::Codex => SettingId::CodexExecutablePath,
-        HarnessId::Pi => SettingId::PiExecutablePath,
-        HarnessId::ClaudeCode | HarnessId::Fake => SettingId::ClaudeExecutablePath,
+        HarnessId::ClaudeCode => Some(SettingId::ClaudeExecutablePath),
+        HarnessId::Codex => Some(SettingId::CodexExecutablePath),
+        HarnessId::Pi => Some(SettingId::PiExecutablePath),
+        HarnessId::Fake => None,
     }
 }
 
-/// A Harness's mark, from `ensemblr-ui`'s icons.
-fn mark(harness: HarnessId) -> Icon {
-    Icon::default().path(match harness {
+/// A Harness's mark, from `ensemblr-ui`'s icons: the test agent's is a
+/// neutral one, never another Harness's.
+pub(crate) const fn mark_path(harness: HarnessId) -> &'static str {
+    match harness {
+        HarnessId::ClaudeCode => "icons/claude.svg",
         HarnessId::Codex => "icons/codex.svg",
         HarnessId::Pi => "icons/pi.svg",
-        HarnessId::ClaudeCode | HarnessId::Fake => "icons/claude.svg",
-    })
+        HarnessId::Fake => "icons/test-tube.svg",
+    }
+}
+
+/// A Harness's mark.
+fn mark(harness: HarnessId) -> Icon {
+    Icon::default().path(mark_path(harness))
 }
 
 impl HarnessesPane {
@@ -194,7 +202,9 @@ impl HarnessesPane {
 
     /// The program: where it was found, the override, Choose… and Reset.
     fn program(&self, cx: &App) -> AnyElement {
-        let id = executable(self.tab);
+        let Some(id) = executable(self.tab) else {
+            return div().into_any_element();
+        };
         let Some(row) = self.form.row(id, cx) else {
             return div().into_any_element();
         };
@@ -308,5 +318,22 @@ impl Render for HarnessesPane {
             );
         }
         stack(sections)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::HarnessId;
+
+    use super::{executable, mark_path};
+
+    #[test]
+    fn the_test_agent_borrows_no_harness_mark_and_has_no_program_row() {
+        assert_eq!(executable(HarnessId::Fake), None);
+        let fake = mark_path(HarnessId::Fake);
+        for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+            assert_ne!(mark_path(harness), fake, "{harness:?}");
+            assert!(executable(harness).is_some(), "{harness:?}");
+        }
     }
 }
