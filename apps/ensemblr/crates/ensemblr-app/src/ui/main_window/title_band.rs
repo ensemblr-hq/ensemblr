@@ -3,8 +3,10 @@
 //! where the user is, and the right panel's toggle. The band's geometry,
 //! moves and window controls are `ensemblr_ui::title_bar`'s.
 
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::title_bar::{Chrome, TitleBar};
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
@@ -22,16 +24,23 @@ use crate::strings::{commands, shell};
 /// Below this window width the branch leaves the breadcrumb.
 const BRANCH_FROM: f32 = 1280.;
 
+/// The most of a branch the breadcrumb shows; a longer one loses its
+/// middle.
+const BRANCH_CHARS: usize = 32;
+
 /// Below this window width the Project leaves the breadcrumb.
 const PROJECT_FROM: f32 = 1100.;
+
+/// The Project, the place and the branch the band names.
+type Crumbs = (Option<SharedString>, SharedString, Option<SharedString>);
 
 /// The side of the band's buttons.
 const BUTTON: f32 = 30.;
 
-/// The mark's side. The dot-matrix E fills nine tenths of it, where an
-/// icon's glyph fills three quarters of its 16 px, so 12 px stands about
-/// as tall as the band's toggles and the name beside it.
-const MARK: f32 = 12.;
+/// The mark's side: the brand's symbolic e (ADR 0137), whose drawing fills
+/// about six sevenths of its box, so 14 px stands as tall as the name
+/// beside it and draws its two lines apart at 2x.
+const MARK: f32 = 14.;
 
 impl MainWindow {
     /// The band, in this window's chrome.
@@ -53,16 +62,22 @@ impl MainWindow {
         } else {
             band
         };
+        // The brand never sets the e beside the name (ADR 0137): where the
+        // band reads "Ensemblr", the name stands alone.
+        let crumbs = self.crumbs(cx);
+        let named = crumbs.1.as_ref() == shell::PRODUCT;
         let band = band
-            .leading(
-                div().px_1().child(
-                    svg()
-                        .path("icons/ensemblr.svg")
-                        .size(px(MARK))
-                        .text_color(cx.theme().foreground),
-                ),
-            )
-            .center(self.breadcrumb(width, cx));
+            .when(!named, |band| {
+                band.leading(
+                    div().px_1().child(
+                        svg()
+                            .path("icons/ensemblr.svg")
+                            .size(px(MARK))
+                            .text_color(cx.theme().foreground),
+                    ),
+                )
+            })
+            .center(Self::breadcrumb(crumbs, width, cx));
         let band = crate::ui::sync::title_band(band, &self.app, cx);
         let linked = (self.app.read(cx).view() == View::Workspace)
             .then(|| crate::ui::integrations::linear::linked_issue(&self.app, cx))
@@ -93,35 +108,39 @@ impl MainWindow {
         ))
     }
 
-    /// Where the user is: the Project and the Workspace, then its branch,
-    /// as room allows; the view's name on the Board and in History; the
-    /// product's name otherwise.
-    fn breadcrumb(&self, width: f32, cx: &App) -> impl IntoElement {
+    /// Where the user is: the Project and the Workspace, then its branch;
+    /// the view's name on the Board and in History; the product's name
+    /// otherwise.
+    fn crumbs(&self, cx: &App) -> Crumbs {
         let app = self.app.read(cx);
         let store = app.store();
-        let crumbs: (Option<SharedString>, SharedString, Option<SharedString>) =
-            match (app.connection(), app.view()) {
-                (Connection::Ready, View::Workspace) => {
-                    match app.selected().and_then(|id| store.workspace(id)) {
-                        Some(workspace) => (
-                            store
-                                .project(workspace.project)
-                                .map(|project| project.name.to_string().into()),
-                            workspace.name.to_string().into(),
-                            Some(workspace.branch.to_string().into()),
-                        ),
-                        None => (None, shell::PRODUCT.into(), None),
-                    }
+        match (app.connection(), app.view()) {
+            (Connection::Ready, View::Workspace) => {
+                match app.selected().and_then(|id| store.workspace(id)) {
+                    Some(workspace) => (
+                        store
+                            .project(workspace.project)
+                            .map(|project| project.name.to_string().into()),
+                        workspace.name.to_string().into(),
+                        branch_crumb(workspace.name.as_str(), workspace.branch.as_str())
+                            .map(SharedString::from),
+                    ),
+                    None => (None, shell::PRODUCT.into(), None),
                 }
-                (Connection::Ready, view) => (None, shell::view(view).into(), None),
-                (_, _) => (None, shell::PRODUCT.into(), None),
-            };
+            }
+            (Connection::Ready, view) => (None, shell::view(view).into(), None),
+            (_, _) => (None, shell::PRODUCT.into(), None),
+        }
+    }
+
+    /// The crumbs, as room allows.
+    fn breadcrumb(crumbs: Crumbs, width: f32, cx: &App) -> impl IntoElement {
         let (project, name, branch) = crumbs;
         let muted = cx.theme().muted_foreground;
         h_flex()
             .min_w_0()
             .gap_2()
-            .text_sm()
+            .text_body()
             .when_some(project.filter(|_| width >= PROJECT_FROM), |row, project| {
                 row.child(div().flex_none().text_color(muted).child(project))
                     .child(div().flex_none().text_color(muted.opacity(0.6)).child("/"))
@@ -139,8 +158,8 @@ impl MainWindow {
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
-                        .text_color(muted)
+                        .text_small()
+                        .text_color(ensemblr_ui::ink::meta(cx))
                         .child(branch),
                 )
             })
@@ -169,7 +188,7 @@ impl MainWindow {
                 }
             }))
             .when_some(open, |popover, menu| {
-                popover.content(move |_, _, _| menu.clone())
+                popover.content(move |_, _, _| div().probe("main-menu").child(menu.clone()))
             })
     }
 }
@@ -193,5 +212,72 @@ fn command_button(
         .size(px(BUTTON))
         .disabled(!live)
         .tip(tooltip)
+        .probe(id)
         .on_click(move |_, window, cx| window.dispatch_action(command::action(command), cx))
+}
+
+/// The branch beside the Workspace's name: none when it only repeats the
+/// name's slug, else the branch, cut in the middle past [`BRANCH_CHARS`]
+/// so its owner and its end both show.
+fn branch_crumb(name: &str, branch: &str) -> Option<String> {
+    let last = branch.rsplit('/').next().unwrap_or(branch);
+    // The name's words, lowercase and hyphened, uncut: a branch made from
+    // a long name may hold more than its capped slug.
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let repeats = words.join("-") == last
+        || ensemblr_core::naming::slug(name).is_some_and(|slug| slug == last);
+    if repeats {
+        return None;
+    }
+    let chars: Vec<char> = branch.chars().collect();
+    if chars.len() <= BRANCH_CHARS {
+        return Some(branch.to_owned());
+    }
+    let head = (BRANCH_CHARS - 1) / 2;
+    let tail = BRANCH_CHARS - 1 - head;
+    let start: String = chars.iter().take(head).collect();
+    let end: String = chars
+        .iter()
+        .skip(chars.len().saturating_sub(tail))
+        .collect();
+    Some(format!("{start}\u{2026}{end}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BRANCH_CHARS, branch_crumb};
+
+    #[test]
+    fn a_branch_that_only_repeats_the_names_slug_leaves_the_band() {
+        assert_eq!(
+            branch_crumb(
+                "Virtualize the sidebar and splice one row per change",
+                "you/virtualize-the-sidebar-and-splice-one-row-per-change",
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_long_branch_loses_its_middle_and_keeps_both_ends() {
+        let shown = branch_crumb(
+            "Status marks",
+            "you/fix-the-status-marks-in-the-sidebar-and-the-board",
+        )
+        .unwrap();
+        assert_eq!(shown.chars().count(), BRANCH_CHARS);
+        assert!(
+            shown.starts_with("you/fix") && shown.ends_with("the-board"),
+            "{shown}"
+        );
+        assert!(shown.contains('\u{2026}'));
+        assert_eq!(
+            branch_crumb("Status marks", "you/hotfix").as_deref(),
+            Some("you/hotfix")
+        );
+    }
 }

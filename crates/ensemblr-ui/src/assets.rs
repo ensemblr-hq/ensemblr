@@ -2,8 +2,10 @@
 //! file and panel icons it leaves out (ISC licence,
 //! `assets/icons/LICENSE-LUCIDE`), the Claude and Codex marks from Lobe
 //! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`), Pi's mark
-//! from pi.dev, and Ensemblr's own mark, a trunk branching into three
-//! worktrees (the design language, §6 Q8).
+//! from pi.dev, and Ensemblr's symbolic mark, the 2026-11 brand's
+//! two-line e (ADR 0137), which only Ensemblr draws. The state marks'
+//! pull request ready to merge is Lucide's git-pull-request with a check
+//! for its base circle, drawn here from Lucide's own paths.
 //!
 //! gpui-kit can also embed the whole Lucide catalog, close to two thousand
 //! icons; the app needs some seventy more than the default bundle has,
@@ -221,6 +223,18 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/git-pull-request.svg"),
     ),
     (
+        "icons/git-pull-request-closed.svg",
+        include_bytes!("../assets/icons/git-pull-request-closed.svg"),
+    ),
+    (
+        "icons/git-pull-request-draft.svg",
+        include_bytes!("../assets/icons/git-pull-request-draft.svg"),
+    ),
+    (
+        "icons/git-pull-request-ready.svg",
+        include_bytes!("../assets/icons/git-pull-request-ready.svg"),
+    ),
+    (
         "icons/hammer.svg",
         include_bytes!("../assets/icons/hammer.svg"),
     ),
@@ -344,10 +358,27 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/user-plus.svg",
         include_bytes!("../assets/icons/user-plus.svg"),
     ),
+    // A Linear issue on the Board.
+    (
+        "icons/circle-dot-dashed.svg",
+        include_bytes!("../assets/icons/circle-dot-dashed.svg"),
+    ),
     // The dock's and chat tabs'.
     (
         "icons/message-square.svg",
         include_bytes!("../assets/icons/message-square.svg"),
+    ),
+    (
+        "icons/circle-dashed.svg",
+        include_bytes!("../assets/icons/circle-dashed.svg"),
+    ),
+    (
+        "icons/circle-stop.svg",
+        include_bytes!("../assets/icons/circle-stop.svg"),
+    ),
+    (
+        "icons/cloud-off.svg",
+        include_bytes!("../assets/icons/cloud-off.svg"),
     ),
 ];
 

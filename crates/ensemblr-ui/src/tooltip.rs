@@ -13,6 +13,8 @@
 //! [`anchored`] at the spot [`place`] picks: below the pointer, else above
 //! it, and always [`MARGIN`] inside the window's visible edges.
 
+use std::cell::Cell;
+
 use gpui::{
     Action, AnchoredPositionMode, AnyElement, AnyView, App, AppContext as _, AsKeystroke as _,
     Context, Decorations, Div, Edges, InteractiveElement, IntoElement, ParentElement as _, Pixels,
@@ -234,28 +236,67 @@ pub fn surface(cx: &App) -> Div {
         .shadow_md()
 }
 
+/// How far the pointer moves from where it pressed the element before the
+/// tip may show again, in px. GPUI's press hides a shown tooltip but not
+/// one still waiting out its delay, which then opened after the click,
+/// over the menu the click opened and with words from before it
+/// (`docs/gpui.md` §Tooltips).
+const AWAY_FROM_PRESS: f32 = 4.;
+
+/// Whether a tip whose element was last pressed at `pressed` stays away
+/// with the pointer at `pointer`.
+fn quiet_after(pressed: Option<Point<Pixels>>, pointer: Point<Pixels>) -> bool {
+    pressed.is_some_and(|pressed| {
+        (pointer.x - pressed.x).abs() < px(AWAY_FROM_PRESS)
+            && (pointer.y - pressed.y).abs() < px(AWAY_FROM_PRESS)
+    })
+}
+
+thread_local! {
+    /// Where the pointer last pressed an element with a tip. One for the
+    /// thread: the element is built again every frame, so a cell of its
+    /// own would be a new, empty one by the time its tip builds.
+    static PRESSED: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+}
+
+/// Puts `build`'s tip on `element`, unless it would open where the pointer
+/// just pressed.
+fn tip_on<E: InteractiveElement>(
+    mut element: E,
+    build: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
+) -> E {
+    element
+        .interactivity()
+        .capture_any_mouse_down(|event, _, _| PRESSED.set(Some(event.position)));
+    element.interactivity().tooltip(move |window, cx| {
+        if quiet_after(PRESSED.get(), window.mouse_position()) {
+            cx.new(|_| gpui::Empty).into()
+        } else {
+            build(window, cx)
+        }
+    });
+    element
+}
+
 /// A [`Tip`] on any interactive element.
 pub trait Tipped: InteractiveElement + Sized {
     /// Shows `tip` while the pointer rests on the element. The element
     /// needs an id, as every GPUI tooltip does; a `Button` has one.
     #[must_use]
-    fn tip(mut self, tip: impl Into<Tip>) -> Self {
+    fn tip(self, tip: impl Into<Tip>) -> Self {
         let tip = tip.into();
-        self.interactivity()
-            .tooltip(move |window, cx| tip.clone().build(window, cx));
-        self
+        tip_on(self, move |window, cx| tip.clone().build(window, cx))
     }
 
     /// [`Self::tip`], with the keys bound to `action` muted at its right.
     #[must_use]
-    fn tip_with_action(mut self, tip: impl Into<Tip>, action: &dyn Action) -> Self {
+    fn tip_with_action(self, tip: impl Into<Tip>, action: &dyn Action) -> Self {
         let (tip, action) = (tip.into(), action.boxed_clone());
-        self.interactivity().tooltip(move |window, cx| {
+        tip_on(self, move |window, cx| {
             tip.clone()
                 .shortcut_for(action.as_ref(), window)
                 .build(window, cx)
-        });
-        self
+        })
     }
 }
 

@@ -5,9 +5,8 @@
 
 use ensemblr_client::Readiness;
 use ensemblr_core::WorkspaceId;
-use gpui::{
-    AnyElement, App, FontWeight, IntoElement as _, ParentElement as _, Styled as _, div, px,
-};
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div, px};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::state::app::AppState;
@@ -38,15 +37,14 @@ pub(crate) fn empty_state(app: &AppState, workspace: WorkspaceId, cx: &App) -> A
         .pb_4()
         .child(
             div()
-                .text_size(px(14.))
-                .font_weight(FontWeight::MEDIUM)
+                .text_heading()
                 .text_color(theme.foreground)
                 .child(first),
         )
         .children(branch.map(|branch| {
             h_flex()
-                .gap_1p5()
-                .text_sm()
+                .gap_2()
+                .text_body()
                 .text_color(theme.muted_foreground)
                 .child(div().flex_none().child(words::WORKS_ON))
                 .child(
@@ -54,7 +52,7 @@ pub(crate) fn empty_state(app: &AppState, workspace: WorkspaceId, cx: &App) -> A
                         .min_w_0()
                         .truncate()
                         .font_family(theme.mono_font_family.clone())
-                        .text_size(px(12.))
+                        .text_small()
                         .child(branch),
                 )
         }))

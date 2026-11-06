@@ -10,6 +10,8 @@
   <string>ensemblr-app</string>
   <key>CFBundleIconFile</key>
   <string>Ensemblr</string>
+  <key>CFBundleIconName</key>
+  <string>Ensemblr</string>
   <key>CFBundleIdentifier</key>
   <string>@app_id@</string>
   <key>CFBundleInfoDictionaryVersion</key>

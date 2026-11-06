@@ -5,7 +5,9 @@
 
 use ensemblr_client::WorkspaceSyncView;
 use ensemblr_core::{AccountId, EmailAddress, WorkspaceId};
-use gpui::{App, AppContext as _, Context, Entity, SharedString, Subscription, Window};
+use gpui::{
+    App, AppContext as _, Context, Entity, FocusHandle, SharedString, Subscription, Window,
+};
 use gpui_component::input::InputState;
 
 use super::{ask, said};
@@ -19,6 +21,12 @@ pub(crate) struct CollaboratorsSheet {
     pub(crate) email: Entity<InputState>,
     pub(crate) busy: bool,
     pub(crate) failure: Option<SharedString>,
+    /// The Collaborator the sheet is asking to remove, and their address:
+    /// the sheet becomes that question, so no second dialog stacks on it.
+    pub(crate) removing: Option<(AccountId, String)>,
+    /// The question's own keyboard stop, inside the dialog, so Esc reaches
+    /// the dialog's Cancel while it asks.
+    pub(crate) asking: FocusHandle,
     _app: Subscription,
 }
 
@@ -38,7 +46,40 @@ impl CollaboratorsSheet {
             email,
             busy: false,
             failure: None,
+            removing: None,
+            asking: cx.focus_handle(),
         }
+    }
+
+    /// Remove: the sheet asks about `account`, in place, and the question
+    /// takes the keyboard from the address field it hides.
+    pub(crate) fn ask_remove(
+        &mut self,
+        account: AccountId,
+        email: String,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        window.focus(&self.asking, cx);
+        self.removing = Some((account, email));
+        self.failure = None;
+        cx.notify();
+    }
+
+    /// Cancel or Esc while asking: back to the list, the keyboard in the
+    /// address field again.
+    pub(crate) fn keep(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.email.update(cx, |field, cx| field.focus(window, cx));
+        self.removing = None;
+        cx.notify();
+    }
+
+    /// The asked-about Collaborator goes; the sheet shows the list again.
+    pub(crate) fn confirm_remove(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some((account, _)) = self.removing.take() {
+            self.remove(account, cx);
+        }
+        cx.notify();
     }
 
     /// Invites the Account at the address typed.

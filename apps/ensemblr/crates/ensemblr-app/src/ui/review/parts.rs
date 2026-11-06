@@ -7,10 +7,11 @@ use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::review::{ChangeStatus, Lines};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, ParentElement as _, SharedString,
-    Styled as _, Subscription, div, px, rgb,
+    Styled as _, Subscription, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex};
 
@@ -19,60 +20,9 @@ use crate::state::review::ReviewState;
 use crate::strings::review::{checks as checks_words, panel as words};
 
 /// A file row's, a check's and a heading's height (DL §2.8).
-pub(crate) const ROW: f32 = 28.;
+pub(crate) const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 
-/// A pill's tone (DL §2.3): what it says, by colour as well as words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tone {
-    /// Grey.
-    Neutral,
-    /// The one blue: the user's move.
-    Needs,
-    /// Failed.
-    Failed,
-    /// Finished.
-    Finished,
-}
-
-/// A pill's tint and text in the theme's mode.
-fn tone_colors(tone: Tone, cx: &App) -> (Hsla, Hsla) {
-    let dark = cx.theme().is_dark();
-    let pair = |light: (u32, u32), dark_pair: (u32, u32)| {
-        let (bg, fg) = if dark { dark_pair } else { light };
-        (rgb(bg).into(), rgb(fg).into())
-    };
-    match tone {
-        Tone::Neutral => (
-            if dark {
-                rgb(0x2b_2a29).into()
-            } else {
-                rgb(0xef_eeed).into()
-            },
-            cx.theme().muted_foreground,
-        ),
-        Tone::Needs => pair((0xe6_ecf5, 0x1d_5fbf), (0x25_2f3c, 0x5c_9cf5)),
-        Tone::Failed => pair((0xf6_e6e6, 0xb3_202a), (0x3d_2626, 0xff_7a83)),
-        Tone::Finished => pair((0xe7_efe8, 0x25_6b33), (0x24_3427, 0x52_bd72)),
-    }
-}
-
-/// A 20 px pill: `text` on its tone's tint.
-pub(crate) fn pill(tone: Tone, text: impl Into<SharedString>, cx: &App) -> Div {
-    let (bg, fg) = tone_colors(tone, cx);
-    div()
-        .flex_none()
-        .h(px(20.))
-        .px_2()
-        .flex()
-        .items_center()
-        .rounded_full()
-        .bg(bg)
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(fg)
-        .whitespace_nowrap()
-        .child(text.into())
-}
+pub(crate) use ensemblr_ui::pill::{Tone, pill};
 
 /// The tone a pull request's pill wears.
 pub(crate) const fn pr_tone(pill: PrPill) -> Tone {
@@ -110,7 +60,7 @@ pub(crate) fn pr_pill(pill: PrPill, cx: &App) -> Div {
 /// A pill with a mark before its words.
 fn pill_with_mark(tone: Tone, text: &'static str, mark: Option<Mark>, cx: &App) -> Div {
     pill(tone, text, cx).gap_1().when_some(mark, |pill, mark| {
-        pill.pl_1p5()
+        pill.pl_2()
             .child(crate::ui::status_mark::status_mark(mark, cx))
     })
 }
@@ -132,7 +82,7 @@ pub(crate) fn stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
     (!text.is_empty()).then(|| {
         div()
             .flex_none()
-            .text_size(px(12.))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .font_features(tnum())
             .child(text)
@@ -141,43 +91,46 @@ pub(crate) fn stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
 
 /// A diff's `+a −r` in the diff's own colours: the code surface's header.
 pub(crate) fn diff_stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
-    let lines = lines?;
     let colors = palette::colors(cx);
+    stats_in(lines, (colors.add, colors.remove))
+}
+
+/// `+a −r` in `add` and `remove`, a zero side left out.
+fn stats_in(lines: Option<Lines>, (add, remove): (Hsla, Hsla)) -> Option<Div> {
+    let lines = lines?;
     Some(
         h_flex()
             .flex_none()
-            .gap_1p5()
-            .text_size(px(12.))
+            .gap_2()
+            .text_small()
             .font_features(tnum())
             .when(lines.added > 0, |row| {
-                row.child(
-                    div()
-                        .text_color(colors.add)
-                        .child(format!("+{}", lines.added)),
-                )
+                row.child(div().text_color(add).child(format!("+{}", lines.added)))
             })
             .when(lines.removed > 0, |row| {
                 row.child(
                     div()
-                        .text_color(colors.remove)
+                        .text_color(remove)
                         .child(format!("\u{2212}{}", lines.removed)),
                 )
             }),
     )
 }
 
-/// A Workspace's change totals as [`diff_stats`] draws them, green and
-/// red; nothing while they aren't known or the diff is empty, so a row
-/// with no changes says nothing rather than `±0`.
+/// A Workspace's change totals on its sidebar row or Board card: quiet
+/// metadata in the meta ink, where a list of them in green and red
+/// would outshout the names; nothing while they aren't known or the diff
+/// is empty, so a row with no changes says nothing rather than `±0`.
 pub(crate) fn change_stats(totals: Option<&ChangeTotals>, cx: &App) -> Option<Div> {
     let totals = totals.filter(|totals| totals.added > 0 || totals.removed > 0)?;
     let lines = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
-    diff_stats(
+    let muted = ensemblr_ui::ink::meta(cx);
+    stats_in(
         Some(Lines {
             added: lines(totals.added),
             removed: lines(totals.removed),
         }),
-        cx,
+        (muted, muted),
     )
 }
 
@@ -196,7 +149,7 @@ pub(crate) fn status_letter(status: &ChangeStatus, cx: &App) -> Div {
     div()
         .flex_none()
         .w(px(14.))
-        .text_size(px(12.))
+        .text_small()
         .font_weight(FontWeight::SEMIBOLD)
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(color)
@@ -205,14 +158,14 @@ pub(crate) fn status_letter(status: &ChangeStatus, cx: &App) -> Div {
 
 /// A section's heading row: its name, then whatever sits at its right.
 pub(crate) fn heading(name: &'static str, cx: &App) -> Div {
+    // A section's gap above it is twice a row's, so sections read apart.
     h_flex()
-        .h(px(ROW + 8.))
-        .pt_2()
+        .h(px(ROW + 16.))
+        .pt_4()
         .px_3()
         .gap_2()
         .items_center()
-        .text_size(px(13.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_heading()
         .text_color(cx.theme().foreground)
         .child(name)
 }
@@ -221,8 +174,8 @@ pub(crate) fn heading(name: &'static str, cx: &App) -> Div {
 pub(crate) fn quiet(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .px_3()
-        .py_1p5()
-        .text_size(px(13.))
+        .py_1()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }

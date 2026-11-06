@@ -1,10 +1,14 @@
 //! The shell's words: the title band, History, the empty and error states
 //! (phase 7, Builder A).
 
-use ensemblr_core::permission::PermissionMode;
+use std::path::PathBuf;
+
+use ensemblr_client::StartRefusal;
+use ensemblr_core::product::Product;
 use gpui::SharedString;
 
 use crate::model::View;
+use crate::model::daemon_down::DaemonDown;
 
 /// The product's name, beside its mark when nothing else is named.
 pub(crate) const PRODUCT: &str = "Ensemblr";
@@ -45,11 +49,112 @@ pub(crate) const RETRY: &str = "Retry";
 
 /// The centre when the daemon can't be reached; the app keeps trying.
 pub(crate) const UNREACHABLE: &str = "Can't reach the Ensemblr daemon.";
-pub(crate) const UNREACHABLE_NEXT: &str = "Ensemblr keeps trying every few seconds.";
+pub(crate) const UNREACHABLE_NEXT: &str =
+    "Ensemblr keeps trying, and waits longer between tries while nothing changes.";
+
+/// The button that copies the path a refusal shows, and what it says once
+/// it has.
+pub(crate) const COPY_PATH: &str = "Copy path";
+pub(crate) const PATH_COPIED: &str = "Copied.";
+
+/// What the no-daemon screen says: what went wrong, what to do, and the
+/// path it is about.
+pub(crate) struct DownWords {
+    pub(crate) what: String,
+    pub(crate) next: String,
+    pub(crate) path: Option<PathBuf>,
+}
+
+/// The words for why the daemon can't be reached.
+pub(crate) fn down(down: &DaemonDown) -> DownWords {
+    let words = |what: &str, next: String, path: Option<&PathBuf>| DownWords {
+        what: what.to_owned(),
+        next,
+        path: path.cloned(),
+    };
+    let log_says = "Its log, below, says why. Fix that, then retry.".to_owned();
+    match down {
+        DaemonDown::NotAnswering => words(UNREACHABLE, UNREACHABLE_NEXT.to_owned(), None),
+        DaemonDown::Stopped { log } => words(
+            "The Ensemblr daemon stopped as it started.",
+            if log.is_some() {
+                log_says
+            } else {
+                "Ensemblr couldn't run it. Check that it is installed, then retry.".to_owned()
+            },
+            log.as_ref(),
+        ),
+        DaemonDown::Refused {
+            refusal,
+            place,
+            log,
+        } => match refusal {
+            StartRefusal::ForbiddenPlace => words(
+                "The daemon won't use this folder. It belongs to another Ensemblr channel, \
+                 to Ensemblr 0.2 or to Concierge.",
+                format!(
+                    "Quit Ensemblr, set {} to a folder of its own or unset it, then open \
+                     Ensemblr again.",
+                    Product::built().channel.spec().environment.dirs
+                ),
+                place.as_ref().or(Some(log)),
+            ),
+            StartRefusal::SocketOccupied => words(
+                "Something that isn't the daemon's socket is where its socket goes.",
+                "Move or delete it, then retry.".to_owned(),
+                place.as_ref(),
+            ),
+            StartRefusal::Listen => words(
+                "The daemon couldn't listen on its socket.",
+                log_says,
+                Some(log),
+            ),
+            StartRefusal::Directory => words(
+                "The daemon couldn't prepare one of its folders.",
+                "Its log, below, names the folder and the error. Fix that, then retry.".to_owned(),
+                Some(log),
+            ),
+            StartRefusal::Store => words(
+                "The daemon couldn't open its database.",
+                log_says,
+                Some(log),
+            ),
+            StartRefusal::Watch => words(
+                "The daemon couldn't start watching files.",
+                log_says,
+                Some(log),
+            ),
+            StartRefusal::Environment => words(
+                "The daemon couldn't read one of its environment variables.",
+                "Its log, below, names the variable. Fix or unset it, quit Ensemblr and \
+                 open it again."
+                    .to_owned(),
+                Some(log),
+            ),
+            StartRefusal::Places => words(
+                "The daemon couldn't work out where to keep its files.",
+                format!(
+                    "Check that HOME is set and that {} holds an absolute path, quit \
+                     Ensemblr and open it again.",
+                    Product::built().channel.spec().environment.dirs
+                ),
+                None,
+            ),
+        },
+    }
+}
 
 /// The centre when the daemon speaks another protocol version.
 pub(crate) const INCOMPATIBLE: &str = "The running daemon is from another version of Ensemblr.";
-pub(crate) const INCOMPATIBLE_NEXT: &str = "Quit Ensemblr and stop its daemon, then open it again.";
+pub(crate) const INCOMPATIBLE_NEXT: &str = "Stop it by running this in a terminal, then retry. Ensemblr starts the daemon that matches it.";
+
+/// The command that stops it. The app can't ask it to stop: it refuses
+/// this version's handshake.
+pub(crate) const STOP_OLD_DAEMON: &str = "pkill -x ensemblr-daemon";
+
+/// The button that copies that command, and what it says once it has.
+pub(crate) const COPY_COMMAND: &str = "Copy command";
+pub(crate) const COMMAND_COPIED: &str = "Copied. Run it in a terminal, then retry.";
 
 /// A Workspace's changes against its Base branch: `+412 −38 · 9 files`,
 /// leaving out a side that is zero.
@@ -65,15 +170,6 @@ pub(crate) fn changes(files: u32, added: u64, removed: u64) -> String {
     };
     let noun = if files == 1 { "file" } else { "files" };
     format!("{lines}{files} {noun}")
-}
-
-/// The Permission mode the agents run in.
-pub(crate) const fn permission(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::WorkspaceTrusted => "Free inside the workspace, ask outside it",
-        PermissionMode::ApprovalRequired => "Ask before every write",
-        PermissionMode::ReadOnly => "Read only",
-    }
 }
 
 /// History's title line: how many Workspaces are archived.
@@ -97,7 +193,14 @@ pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet. An archived wor
 
 #[cfg(test)]
 mod tests {
-    use super::changes;
+    use super::{STOP_OLD_DAEMON, changes};
+
+    #[test]
+    fn the_stop_command_names_the_daemon_program_the_app_starts() {
+        let program = ensemblr_client::daemon_program();
+        let name = program.file_name().and_then(|name| name.to_str()).unwrap();
+        assert_eq!(STOP_OLD_DAEMON, format!("pkill -x {name}"));
+    }
 
     #[test]
     fn a_zero_side_of_the_changes_is_left_out() {

@@ -51,6 +51,7 @@ mod control;
 mod cutover;
 mod error;
 pub mod integrations;
+mod media;
 mod review;
 mod session;
 pub mod settings;
@@ -63,6 +64,7 @@ pub use agent::{Linked, QueueFeed, Restored};
 pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
 pub use control::{ControlEvent, ControlFeed};
+pub use ensemblr_protocol::start::StartRefusal;
 pub use ensemblr_protocol::{
     AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
     RemoteWorkspace, SyncFailure, SyncOverview, SyncStatus, WorkspaceSyncView,
@@ -81,6 +83,7 @@ pub use ensemblr_protocol::{
     SlashCommandInfo, SourceRequest, TimelinePage, WatchProblem, WatchState, WorkState,
     WorkspaceDetail, WorkspaceSummary, places,
 };
+pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 pub use ensemblr_protocol::{
     ChangeList, ChangesProblem, ChecksView, CommentView, CommitInfo, ConflictDiff, ConflictKind,
     ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview, DiscardScope,
@@ -90,7 +93,7 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{
     ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate, FocusPanel, FocusTarget,
-    OpenView, PendingConfirmation,
+    OpenView, PendingConfirmation, SettingChange,
 };
 pub use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,

@@ -15,11 +15,12 @@ mod tests;
 mod welcome;
 
 use ensemblr_ui::chrome;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    div, px, svg,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -29,12 +30,10 @@ use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
 use crate::strings::onboarding as words;
+use crate::ui::lockup::Lockup;
 
 /// The column's width.
 const COLUMN: f32 = 560.;
-
-/// The mark's side on Welcome.
-const MARK: f32 = 28.;
 
 /// A progress dot's side.
 const DOT: f32 = 6.;
@@ -44,6 +43,8 @@ const DOT: f32 = 6.;
 pub(crate) struct OnboardingView {
     app: Entity<AppState>,
     onboarding: Option<Entity<Onboarding>>,
+    /// The brand's wordmark Welcome opens on (ADR 0137).
+    lockup: Entity<Lockup>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -70,29 +71,34 @@ impl OnboardingView {
         Self {
             app,
             onboarding,
+            lockup: cx.new(|_| Lockup::word()),
             _subscriptions: subscriptions,
         }
     }
 
-    /// The header: the mark on Welcome, the progress on the others, then
-    /// the step's title and its sentence.
-    fn header(onboarding: &Onboarding, cx: &App) -> AnyElement {
+    /// The header: the brand's wordmark on Welcome, the progress on the
+    /// others, then the step's title and its sentence.
+    fn header(&self, onboarding: &Onboarding, cx: &App) -> AnyElement {
         let wizard = onboarding.wizard();
         let step = wizard.step;
         let top = match step {
-            Step::Welcome => svg()
-                .path("icons/ensemblr.svg")
-                .size(px(MARK))
-                .text_color(cx.theme().foreground)
-                .into_any_element(),
-            _ => progress(onboarding, cx),
+            Step::Welcome => Some(
+                div()
+                    .pb_2()
+                    .child(AnyView::from(self.lockup.clone()))
+                    .into_any_element(),
+            ),
+            step if shows_progress(step) => Some(progress(onboarding, cx)),
+            // Ready's tally sits in its card: dots here would read as
+            // step 1 again.
+            _ => None,
         };
         v_flex()
             .gap_3()
-            .child(top)
+            .children(top)
             .child(
                 v_flex()
-                    .gap_1p5()
+                    .gap_1()
                     .child(
                         div()
                             .text_xl()
@@ -101,7 +107,7 @@ impl OnboardingView {
                     )
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::line(step)),
                     ),
@@ -133,6 +139,12 @@ fn title(step: Step, onboarding: &Onboarding) -> &'static str {
     }
 }
 
+/// Whether `step`'s header shows the dots and "Step 2 of 3": the gated
+/// steps only, not Welcome's wordmark nor Ready's summary.
+const fn shows_progress(step: Step) -> bool {
+    !matches!(step, Step::Welcome | Step::Ready)
+}
+
 /// "Step 2 of 3" and a dot a gated step: filled when resolved or passed,
 /// hollow ahead, a ring for one left for later.
 fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
@@ -140,8 +152,7 @@ fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
     let of = Step::GATED.len();
     let dots = Step::GATED.map(|step| {
         let outcome = wizard.outcome(step, onboarding.report());
-        let filled =
-            outcome == Outcome::Resolved || (step <= wizard.step && wizard.step != Step::Ready);
+        let filled = outcome == Outcome::Resolved || step <= wizard.step;
         div()
             .size(px(DOT))
             .rounded_full()
@@ -152,21 +163,16 @@ fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
                     .border_color(cx.theme().foreground)
             })
     });
-    let label = wizard.step.number().map_or_else(
-        || {
-            let resolved = Step::GATED
-                .iter()
-                .filter(|step| wizard.outcome(**step, onboarding.report()) == Outcome::Resolved)
-                .count();
-            words::set_up(resolved, of)
-        },
-        |number| words::progress(number, of),
-    );
+    let label = wizard
+        .step
+        .number()
+        .map(|number| words::progress(number, of))
+        .unwrap_or_default();
     h_flex()
         .gap_2()
-        .text_xs()
+        .text_small()
         .text_color(cx.theme().muted_foreground)
-        .child(h_flex().gap_1p5().children(dots))
+        .child(h_flex().gap_2().children(dots))
         .child(label)
         .into_any_element()
 }
@@ -177,9 +183,9 @@ impl Render for OnboardingView {
             return chrome::panel(true, div().into_any_element(), cx).into_any_element();
         };
         let onboarding = entity.read(cx);
-        let header = Self::header(onboarding, cx);
+        let header = self.header(onboarding, cx);
         let body = self.body(onboarding, cx);
-        let footer = footer::footer(&self.app, &entity, onboarding);
+        let footer = footer::footer(&self.app, &entity, onboarding, cx);
         let column = v_flex()
             .debug_selector(|| "wizard".to_owned())
             .w(px(COLUMN))

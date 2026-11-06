@@ -6,9 +6,12 @@
 //! offer to link a folder the Workspace doesn't hold.
 
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, DismissEvent, Entity, Focusable as _, FontWeight,
@@ -18,7 +21,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use crate::command::agent::AgentCommand;
 use crate::model::agent::files::shown_path;
@@ -26,7 +29,7 @@ use crate::state::agent::files::{
     dismiss_offer, files, link, linked_of, menu_closed, menu_opened, pick_to_attach, pick_to_link,
     refresh_recents, unlink,
 };
-use crate::state::chat::composer::ComposerState;
+use crate::state::chat::composer::{ComposerEvent, ComposerState};
 use crate::strings::agent::{files as words, label};
 
 /// The attach menu's width.
@@ -64,9 +67,10 @@ pub(crate) fn attach_button(composer: &Entity<ComposerState>, cx: &App) -> Optio
             .trigger(
                 Button::new("composer-attach-more-button")
                     .ghost()
-                    .small()
+                    .dense()
                     .icon(Icon::new(gpui::assets::IconName::FolderPlus))
-                    .tip(words::MENU),
+                    .tip(words::MENU)
+                    .probe("composer-attach-more-button"),
             )
             .open(open.is_some())
             .on_open_change(move |open: &bool, window, cx| {
@@ -95,6 +99,7 @@ pub(crate) fn open_menu(composer: &Entity<ComposerState>, window: &mut Window, c
         let composer = composer.clone();
         cx.subscribe(&menu, move |_, _: &DismissEvent, cx| {
             menu_closed(&composer, cx);
+            composer.update(cx, |_, cx| cx.emit(ComposerEvent::Refocus));
         })
         .detach();
     }
@@ -183,7 +188,7 @@ pub(crate) fn linked_row(composer: &Entity<ComposerState>, cx: &App) -> Option<A
                 div()
                     .id("composer-linked-label")
                     .pr_1()
-                    .text_size(px(12.))
+                    .text_small()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
                     .child(words::LINKED)
@@ -198,7 +203,7 @@ pub(crate) fn linked_row(composer: &Entity<ComposerState>, cx: &App) -> Option<A
                 row.child(
                     div()
                         .pl_1()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(muted)
                         .child(words::PENDING),
                 )
@@ -228,7 +233,7 @@ fn chip(
     h_flex()
         .h(px(CHIP_HEIGHT))
         .max_w(px(CHIP_MAX))
-        .pl_1p5()
+        .pl_2()
         .pr_0p5()
         .gap_1()
         .rounded_full()
@@ -245,13 +250,13 @@ fn chip(
                 .min_w_0()
                 .truncate()
                 .font_family(theme.mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .child(shown_path(dir, home())),
         )
         .child(
             Button::new(("composer-unlink", ix))
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(IconName::Close)
                 .tip(words::UNLINK)
                 .on_click(move |_, window, cx| unlink(&composer, &gone, window, cx)),
@@ -271,7 +276,7 @@ fn offer_row(
     h_flex()
         .id("composer-link-offer")
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(
             Icon::new(IconName::FolderOpen)
                 .size(px(14.))
@@ -280,7 +285,7 @@ fn offer_row(
         .child(div().min_w_0().truncate().child(text))
         .child(
             Button::new("composer-link-offer-link")
-                .small()
+                .dense()
                 .label(words::LINK_IT)
                 .on_click(move |_, window, cx| link(&linking, vec![folder.clone()], window, cx)),
         )
@@ -288,7 +293,7 @@ fn offer_row(
         .child(
             Button::new("composer-link-offer-dismiss")
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(IconName::Close)
                 .tip(words::DISMISS)
                 .on_click(move |_, _, cx| dismiss_offer(&dismissing, cx)),

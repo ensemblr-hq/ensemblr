@@ -28,6 +28,10 @@ use crate::model::workspaces::testing::workspace_id;
 use crate::state::chat::timeline::LiveView;
 use crate::ui::snapshots::fixtures::SELECTED;
 
+mod settled;
+
+pub(crate) use self::settled::{TEST_RUN, TURN, charted, failed_last, settled};
+
 /// The frozen clock's now.
 #[expect(
     clippy::cast_possible_wrap,

@@ -2,6 +2,7 @@
 //! handlers (`command::chat::handlers`) call [`ChatTabsView::run`].
 
 use ensemblr_core::followup::SendHow;
+use ensemblr_ui::timeline::rail::Step;
 use gpui::{Context, PathPromptOptions, Window};
 
 use super::ChatTabsView;
@@ -25,7 +26,11 @@ impl ChatTabsView {
                 self.focus_next = true;
                 self.on_tabs(cx, TabsModel::new_tab);
             }
-            ChatTabCommand::CloseTab => self.on_tabs(cx, TabsModel::close_front),
+            ChatTabCommand::CloseTab => {
+                if let Some(tabs) = self.current().cloned() {
+                    crate::ui::chat::tabs::close_front(&tabs, window, cx);
+                }
+            }
             ChatTabCommand::NextTab => self.on_tabs(cx, |tabs, cx| tabs.step(true, cx)),
             ChatTabCommand::PreviousTab => self.on_tabs(cx, |tabs, cx| tabs.step(false, cx)),
             ChatTabCommand::GoToTab(n) => self.on_tabs(cx, |tabs, cx| tabs.go_to(n, cx)),
@@ -40,10 +45,10 @@ impl ChatTabsView {
                 view.send(SendHow::Queue, window, cx);
             }),
             ChatTabCommand::Stop => self.on_state(cx, ComposerState::stop),
-            ChatTabCommand::CollapseToolCalls => {
-                self.on_timeline(cx, SessionTimeline::collapse_all);
-            }
-            ChatTabCommand::JumpToLatest => self.on_timeline(cx, SessionTimeline::jump_to_latest),
+            ChatTabCommand::CollapseToolCalls
+            | ChatTabCommand::JumpToLatest
+            | ChatTabCommand::PreviousPrompt
+            | ChatTabCommand::NextPrompt => self.run_on_timeline(command, window, cx),
             ChatTabCommand::FocusComposer => self.focus_composer(window, cx),
             ChatTabCommand::TogglePreview => {
                 self.on_composer(window, cx, ComposerView::toggle_preview);
@@ -53,6 +58,24 @@ impl ChatTabsView {
             }
             ChatTabCommand::CycleThinking => self.on_state(cx, ComposerState::cycle_thinking),
             ChatTabCommand::AttachFile => self.attach_files(cx),
+        }
+    }
+
+    /// The commands on the open tab's timeline.
+    fn run_on_timeline(
+        &mut self,
+        command: ChatTabCommand,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match command {
+            ChatTabCommand::CollapseToolCalls => {
+                self.on_timeline(cx, SessionTimeline::collapse_all);
+            }
+            ChatTabCommand::JumpToLatest => self.on_timeline(cx, SessionTimeline::jump_to_latest),
+            ChatTabCommand::PreviousPrompt => self.jump_prompt(Step::Previous, window, cx),
+            ChatTabCommand::NextPrompt => self.jump_prompt(Step::Next, window, cx),
+            _ => {}
         }
     }
 
@@ -73,6 +96,13 @@ impl ChatTabsView {
             }
         })
         .detach();
+    }
+
+    /// Jumps the open tab's timeline a `step` between its prompts.
+    fn jump_prompt(&self, step: Step, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(view) = self.timeline_view().cloned() {
+            view.update(cx, |view, cx| view.jump_prompt(step, window, cx));
+        }
     }
 
     fn on_tabs(

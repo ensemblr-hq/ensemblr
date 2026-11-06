@@ -12,7 +12,7 @@ use crate::command::{CommandId, DisabledReason};
 /// items. A test holds that every command has its words here.
 const LABELS: [(CommandId, &str); 46] = [
     (CommandId::NewWorkspace, "New Workspace"),
-    (CommandId::CreateWorkspaceFrom, "Create Workspace From…"),
+    (CommandId::CreateWorkspaceFrom, "Create Workspace from…"),
     (CommandId::OpenProject, "Open Project…"),
     (CommandId::ShowBoard, "Board"),
     (CommandId::ShowHistory, "History"),
@@ -157,6 +157,7 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::NothingSelected => "Select a workspace first.",
         DisabledReason::NoWindow => "Open the Ensemblr window first.",
         DisabledReason::NotOnBoard => "Works on the Board.",
+        DisabledReason::NoSidebar => "This view has no sidebar.",
         DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",
@@ -171,10 +172,22 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
     }
 }
 
+/// Whether chords are named as macOS names them: this platform's way, or the
+/// Mac chrome's in a snapshot of it.
+static MAC_KEYS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(cfg!(target_os = "macos"));
+
+/// Names chords the Mac's way, or Linux's, whatever this platform is: a
+/// snapshot draws each chrome with its own keys.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) fn name_keys_for_mac(mac: bool) {
+    MAC_KEYS.store(mac, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// A chord as the keyboard in front of the user names it: `⌥⌘↓` on macOS,
 /// `Ctrl+Alt+Down` on Linux.
 pub(crate) fn chord(chord: &str) -> String {
-    let mac = cfg!(target_os = "macos");
+    let mac = MAC_KEYS.load(std::sync::atomic::Ordering::Relaxed);
     let mut parts: Vec<&str> = chord.split('-').collect();
     let key = key_name(parts.pop().unwrap_or_default(), mac);
     // macOS's order is Control, Option, Shift, Command; Linux's the same.

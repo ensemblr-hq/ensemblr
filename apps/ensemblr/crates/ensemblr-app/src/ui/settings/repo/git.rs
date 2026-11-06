@@ -8,16 +8,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::PersonalSetting;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, section};
 use gpui::{
     AnyElement, AppContext as _, Context, ElementId, Entity, Focusable as _, IntoElement, Render,
     Subscription, Window,
 };
-use gpui_component::Sizable as _;
 use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::{
-    below, column, follow, key_row, last_failure, layers_button, loaded, row_state, source,
+    below, column, follow, key_row, last_failure, layers_button, loaded, source, summarised_state,
     switch_picker, workspace_branch,
 };
 use crate::model::settings::repo::{KeyRow, patterns, row, text_value};
@@ -150,7 +150,10 @@ impl GitPane {
     /// The control of `key`'s row.
     fn control(&self, shown: &KeyRow, pending: bool) -> AnyElement {
         if let Some(field) = self.fields.get(&shown.key) {
-            return super::field(Input::new(field).small().disabled(pending), FIELD_WIDTH);
+            // Each field writes its own key, so another's write in flight
+            // never holds it: Tab from a field it just saved into the next
+            // one keeps every keystroke.
+            return super::field(Input::new(field).dense(), FIELD_WIDTH);
         }
         let state = self.state.clone();
         let key = shown.key;
@@ -188,15 +191,15 @@ impl GitPane {
             label,
             description,
             self.control(&shown, pending),
-            &row_state(&shown, pending),
+            &summarised_state(pending),
             below(&shown, open, toggle, cx),
             cx,
         )
     }
 }
 
-/// How wide a text field is.
-const FIELD_WIDTH: f32 = 240.;
+/// How wide a text field is: as wide as the pickers under it.
+const FIELD_WIDTH: f32 = ensemblr_ui::settings_parts::CONTROL_WIDTH;
 
 /// A switch picker's element id.
 const fn switch_id(key: RepoKey) -> &'static str {

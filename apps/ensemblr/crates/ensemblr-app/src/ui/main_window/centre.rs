@@ -6,15 +6,18 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyView, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, div, px,
+    AnyElement, AnyView, App, ClipboardItem, Context, ElementId, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
+use gpui_component::notification::Notification;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use super::{MainWindow, region};
@@ -25,8 +28,8 @@ use crate::model::onboarding::Start;
 use crate::model::{Connection, View};
 use crate::strings::{onboarding, shell};
 use crate::ui::chat::tabs::STRIP_HEIGHT;
+use crate::ui::lockup;
 use crate::ui::status_mark::status_mark;
-use crate::ui::wordmark;
 
 impl MainWindow {
     /// The centre, for where the connection stands and what the user
@@ -36,11 +39,26 @@ impl MainWindow {
         match app.connection() {
             Connection::Connecting => skeleton(cx).into_any_element(),
             Connection::Unreachable => {
-                failure(shell::UNREACHABLE, shell::UNREACHABLE_NEXT, ctx, cx).into_any_element()
+                let words = shell::down(app.daemon_down());
+                let path = words.path.map(|path| Shown {
+                    text: path.display().to_string().into(),
+                    copy: shell::COPY_PATH,
+                    copied: shell::PATH_COPIED,
+                });
+                failure(words.what.into(), words.next.into(), path, ctx, cx).into_any_element()
             }
-            Connection::Incompatible => {
-                failure(shell::INCOMPATIBLE, shell::INCOMPATIBLE_NEXT, ctx, cx).into_any_element()
-            }
+            Connection::Incompatible => failure(
+                shell::INCOMPATIBLE.into(),
+                shell::INCOMPATIBLE_NEXT.into(),
+                Some(Shown {
+                    text: shell::STOP_OLD_DAEMON.into(),
+                    copy: shell::COPY_COMMAND,
+                    copied: shell::COMMAND_COPIED,
+                }),
+                ctx,
+                cx,
+            )
+            .into_any_element(),
             Connection::Ready => match app.view() {
                 View::Board => region(self.board.clone()),
                 View::History => region(self.history.clone()),
@@ -70,21 +88,21 @@ fn middle() -> gpui::Div {
 }
 
 impl MainWindow {
-    /// The welcome screen, while no Workspace shows: the wordmark, one
-    /// line, and the three ways to add a Project, as 0.2 had it (ADR
+    /// The welcome screen, while no Workspace shows: the brand's lockup
+    /// (ADR 0137), one line, and the three ways to add a Project (ADR
     /// 0128). `first` says there is no Project yet.
     fn welcome(&self, first: bool, ctx: &Ctx, cx: &App) -> impl IntoElement {
-        let (width, height) = wordmark::extent(WORDMARK_PITCH);
-        let mark = AnyView::from(self.wordmark.clone())
+        let (width, height) = lockup::extent();
+        let mark = AnyView::from(self.lockup.clone())
             .cached(StyleRefinement::default().w(px(width)).h(px(height)));
         middle()
             .gap_0()
             .child(mark)
             .child(
                 div()
-                    .pt_5()
+                    .pt_6()
                     .pb_8()
-                    .text_size(px(14.))
+                    .text_reading()
                     .text_color(cx.theme().muted_foreground)
                     .child(if first {
                         shell::WELCOME_FIRST
@@ -98,19 +116,13 @@ impl MainWindow {
                     .max_w(px(CARDS_MAX))
                     .items_stretch()
                     .gap_3()
-                    .children(STARTS.map(|start| start_card(start, ctx, cx))),
+                    .children(Start::ALL.map(|start| start_card(start, ctx, cx))),
             )
     }
 }
 
-/// The wordmark's cell pitch on the welcome screen.
-pub(super) const WORDMARK_PITCH: f32 = 9.;
-
 /// The widest the start cards' row runs.
 const CARDS_MAX: f32 = 680.;
-
-/// The starts, in the order the welcome screen offers them.
-const STARTS: [Start; 3] = [Start::Folder, Start::Github, Start::New];
 
 /// The command a start runs: the same ones the menus and the palette do.
 const fn start_command(start: Start) -> CommandId {
@@ -122,15 +134,19 @@ const fn start_command(start: Start) -> CommandId {
 }
 
 /// One way to add a Project, as a card that runs its command.
-fn start_card(start: Start, ctx: &Ctx, cx: &App) -> impl IntoElement {
+fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
     let command = start_command(start);
-    let live = command::availability(command, ctx).is_live();
+    let why = match command::availability(command, ctx) {
+        command::Availability::Live => None,
+        command::Availability::Disabled(why) => Some(crate::strings::commands::reason(why)),
+    };
+    let live = why.is_none();
     let icon = match start {
         Start::Folder => IconName::FolderOpen,
         Start::Github => IconName::Github,
         Start::New => IconName::Plus,
     };
-    v_flex()
+    let card = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "welcome-{start:?}"
         ))))
@@ -153,7 +169,8 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> impl IntoElement {
                     window.dispatch_action(command::action(command), cx);
                 })
         })
-        .when(!live, |card| card.opacity(0.5))
+        // A card that can't run now says why.
+        .when_some(why, |card, why| card.opacity(0.5).tip(why))
         // The icon sits before the title, not over it: three cards topped
         // by icons read as a template's feature row.
         .child(
@@ -166,28 +183,62 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> impl IntoElement {
                 )
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(onboarding::start(start)),
                 ),
         )
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(onboarding::start_line(start)),
-        )
+        );
+    // A live card takes the keyboard: Tab reaches it, Enter runs it.
+    if live {
+        ensemblr_ui::focus::Reach::reachable(card).into_any_element()
+    } else {
+        card.into_any_element()
+    }
 }
 
 /// The daemon can't serve the window: what failed, in the block it failed
 /// in, what happens next, and Retry (the design language, §4.1: never a
 /// banner across the window).
-fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl IntoElement {
+fn failure(
+    what: SharedString,
+    next: SharedString,
+    recovery: Option<Shown>,
+    ctx: &Ctx,
+    cx: &App,
+) -> impl IntoElement {
     let live = command::availability(CommandId::Retry, ctx).is_live();
+    let shown = recovery.as_ref().map(|recovery| {
+        div()
+            .debug_selector(|| "failure-command".to_owned())
+            .mt_1()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(ensemblr_ui::settings_parts::code(recovery.text.clone(), cx))
+    });
+    let copy = recovery.map(|recovery| {
+        let Shown { text, copy, copied } = recovery;
+        Button::new("copy-recovery-command")
+            .outline()
+            .label(copy)
+            .tip(Tip::code(text.clone()))
+            .on_click(move |_, window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+                window.push_notification(Notification::info(copied), cx);
+            })
+    });
     middle().child(
         h_flex()
             .items_start()
-            .gap_2p5()
+            .gap_2()
             .max_w(px(440.))
             .child(div().flex_none().mt(px(4.)).child(status_mark(
                 Mark::Failed {
@@ -200,21 +251,21 @@ fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl 
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(14.))
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(what),
                     )
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(next),
                     )
+                    .children(shown)
                     .child(
-                        h_flex().pt_1().child(
+                        h_flex().pt_1().gap_2().children(copy).child(
                             Button::new("retry-connecting")
-                                .small()
-                                .text()
+                                .outline()
                                 .label(shell::RETRY)
                                 .disabled(!live)
                                 .on_click(|_, window, cx| {
@@ -224,6 +275,14 @@ fn failure(what: &'static str, next: &'static str, ctx: &Ctx, cx: &App) -> impl 
                     ),
             ),
     )
+}
+
+/// A command or path a failure shows in a code box, with the button that
+/// copies it.
+struct Shown {
+    text: SharedString,
+    copy: &'static str,
+    copied: &'static str,
 }
 
 /// The centre while the app connects: the chat tabs' frame, a strip with
@@ -254,7 +313,7 @@ fn skeleton(cx: &App) -> impl IntoElement {
                 .h(px(STRIP_HEIGHT))
                 .flex_none()
                 .px_2()
-                .gap_0p5()
+                .gap_1()
                 .border_b_1()
                 .border_color(cx.theme().border)
                 .child(tab(120.))
@@ -272,9 +331,9 @@ fn skeleton(cx: &App) -> impl IntoElement {
                     v_flex()
                         .w_full()
                         .gap_3()
-                        .px_2p5()
+                        .px_3()
                         .pt_3()
-                        .pb_2p5()
+                        .pb_3()
                         .rounded_xl()
                         .border_1()
                         .border_color(cx.theme().input)

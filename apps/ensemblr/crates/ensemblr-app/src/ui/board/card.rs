@@ -1,11 +1,14 @@
-//! A Board card, 80 px on an 88 px pitch (the design language, §3.4): the
-//! mark and the name, the agent's last line, then the Project and the
-//! change stats. A card that needs the user wears the one blue as its
-//! border; nothing else changes a card's frame. The keyboard's selection
-//! adds the 7% ink and the ring.
+//! A Board card, 120 px on a 128 px pitch: the mark and the name on up to
+//! two lines, the agent's last line on up to two, then the Project and the
+//! change stats.
+//! A card that needs the user wears the accent's soft edge and tint;
+//! nothing else changes a card's frame. The selection adds the shared selected fill and a
+//! neutral inset edge, so blue keeps meaning "needs you".
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::Mark;
+use ensemblr_ui::row_fill::RowFill;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, BoxShadow, Context, ElementId, FontWeight,
@@ -18,18 +21,44 @@ use super::BoardView;
 use super::column::{HEADER, INSET};
 use crate::model::board::{CARD_HEIGHT, PITCH};
 use crate::model::status::{self, Tone, Weight};
+use crate::model::workspace_mark::WorkspaceMark;
 use crate::state::board::DraggedCard;
-use crate::ui::status_mark::{color, status_mark};
+use crate::ui::status_mark::{color, workspace_status_mark};
+
+/// The selected card's inset edge: the ink at this strength.
+const SELECTED_EDGE: f32 = 0.55;
+
+/// How strongly a card that needs the user takes the accent's tint.
+const NEEDS_TINT: f32 = 0.06;
+
+/// A card's padding above and below, and between its lines.
+const PAD_Y: f32 = 8.;
+const LINE_GAP: f32 = 4.;
 
 /// Where the name starts, past the mark.
 const NAME_INDENT: f32 = 12. + 8.;
 
+/// The selected card's edge, inside it so its neighbours can't clip it.
+/// Neutral: blue stays for a card that needs the user.
+pub(super) fn selected_edge(cx: &App) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: cx.theme().foreground.opacity(SELECTED_EDGE),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(2.),
+        inset: true,
+    }]
+}
+
 /// What a card shows, read from the store.
 struct Face {
+    id: WorkspaceId,
     name: SharedString,
-    mark: Mark,
+    mark: (WorkspaceMark, SharedString),
     unread: bool,
     second: gpui::Div,
+    /// The second line is the agent's words, not the branch's name.
+    said: bool,
     project: SharedString,
     stats: Option<gpui::Div>,
 }
@@ -38,10 +67,12 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
     let store = view.app.read(cx).store();
     let summary = store.workspace(id)?;
     Some(Face {
+        id,
         name: summary.name.as_str().to_owned().into(),
-        mark: summary.activity.mark,
+        mark: crate::ui::status_mark::of_workspace(summary),
         unread: summary.activity.unread,
         second: crate::ui::sync::second_line(view.app.read(cx), summary, cx),
+        said: summary.activity.last_line.is_some(),
         project: store
             .project(summary.project)
             .map(|project| project.name.as_str().to_owned())
@@ -51,49 +82,89 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
     })
 }
 
-/// A card's surface: three lines inside an 80 px frame.
+/// A card's surface: the name on up to two lines, then the agent's last
+/// line, inside a fixed frame so the list keeps one pitch. The name starts
+/// at the same inset on every card and the Project's line sits at the
+/// foot, so names and feet line up across the columns.
 fn surface(face: Face, cx: &App) -> gpui::Div {
-    let needs = matches!(face.mark, Mark::NeedsYou { .. });
+    let needs = matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. }));
     let weight = match status::weight(face.unread) {
         Weight::Read => FontWeight::MEDIUM,
         Weight::Unread => FontWeight::SEMIBOLD,
     };
     v_flex()
         .h(px(CARD_HEIGHT))
-        .justify_center()
-        .gap(px(3.))
+        .gap(px(LINE_GAP))
         .px_3()
+        .py(px(PAD_Y))
         .rounded_lg()
         .border_1()
+        // Needs you: the attention card's edge and a faint tint of the
+        // accent, apart from the selection, which is a neutral inset edge.
         .border_color(if needs {
-            color(Tone::Needs, cx)
+            color(Tone::Needs, cx).opacity(ensemblr_ui::timeline::NEEDS_YOU_EDGE)
         } else {
             cx.theme().border
         })
-        .bg(cx.theme().background)
+        .bg(card_fill(needs, cx))
         .text_color(cx.theme().foreground)
-        .child(
-            h_flex().gap_2().child(status_mark(face.mark, cx)).child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_sm()
-                    .font_weight(weight)
-                    .child(face.name.clone()),
-            ),
-        )
-        .child(face.second.pl(px(NAME_INDENT)))
+        // The name takes one line or two, from the top.
         .child(
             h_flex()
+                .flex_none()
+                .items_start()
+                .gap_2()
+                // The mark sits on the first line's centre.
+                .child(div().pt(px(4.)).child(workspace_status_mark(
+                    format!("card-mark-{}", face.id),
+                    face.mark.clone(),
+                    cx,
+                )))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .line_clamp(2)
+                        .text_ellipsis()
+                        .text_body()
+                        .font_weight(weight)
+                        .child(face.name.clone()),
+                ),
+        )
+        // The agent's last line may take two lines (what it ran or why it
+        // failed is the part a cut hides); a branch's name stays on one.
+        .child(if face.said {
+            face.second
+                .pl(px(NAME_INDENT))
+                .whitespace_normal()
+                .line_clamp(2)
+                .text_ellipsis()
+        } else {
+            face.second.pl(px(NAME_INDENT))
+        })
+        .child(
+            h_flex()
+                .mt_auto()
                 .pl(px(NAME_INDENT))
                 .gap_2()
                 .justify_between()
-                .text_size(px(12.))
-                .text_color(cx.theme().muted_foreground)
+                .text_small()
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(div().min_w_0().truncate().child(face.project.clone()))
                 .children(face.stats),
         )
+}
+
+/// A card's own fill: the page, or a faint tint of the accent when it
+/// needs the user.
+fn card_fill(needs: bool, cx: &App) -> gpui::Hsla {
+    if needs {
+        cx.theme()
+            .background
+            .blend(color(Tone::Needs, cx).opacity(NEEDS_TINT))
+    } else {
+        cx.theme().background
+    }
 }
 
 /// Card `id` in its list: a click selects it, a double click opens it, a
@@ -114,7 +185,10 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
         from,
         name: face.name.clone(),
     };
-    let ring = cx.theme().ring;
+    let rest = card_fill(
+        matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. })),
+        cx,
+    );
     let bounds = view.cursor_bounds.clone();
     let board = cx.entity().downgrade();
     let focus = view.focus.clone();
@@ -125,17 +199,15 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
             surface(face, cx)
                 .id(ElementId::from(SharedString::from(format!("card-{id}"))))
                 .cursor_pointer()
-                .hover(|style| style.border_color(cx.theme().input))
+                .hover(|style| {
+                    style
+                        .border_color(cx.theme().input)
+                        .bg(RowFill::Hover.on(rest, cx))
+                })
                 .when(selected, |card| {
-                    card.bg(cx.theme().background.blend(cx.theme().sidebar_accent))
+                    card.bg(RowFill::Selected.on(cx.theme().background, cx))
                         // Inside the card, so its neighbours can't clip it.
-                        .shadow(vec![BoxShadow {
-                            color: ring,
-                            offset: point(px(0.), px(0.)),
-                            blur_radius: px(0.),
-                            spread_radius: px(2.),
-                            inset: true,
-                        }])
+                        .shadow(selected_edge(cx))
                         .child(
                             canvas(
                                 move |area, _, cx| {
@@ -208,7 +280,6 @@ pub(super) fn compact(
         name: face.name.clone(),
     };
     let (focus, drag_focus) = (view.focus.clone(), view.focus.clone());
-    let ring = cx.theme().ring;
     div()
         .h(px(COMPACT_PITCH))
         .child(
@@ -220,19 +291,18 @@ pub(super) fn compact(
                 .px_2()
                 .rounded_md()
                 .cursor_pointer()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().foreground)
-                .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+                .hover(|style| style.bg(RowFill::Hover.color(cx)))
                 .when(selected, |row| {
-                    row.bg(cx.theme().sidebar_accent).shadow(vec![BoxShadow {
-                        color: ring,
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(2.),
-                        inset: true,
-                    }])
+                    row.bg(RowFill::Selected.color(cx))
+                        .shadow(selected_edge(cx))
                 })
-                .child(status_mark(face.mark, cx))
+                .child(workspace_status_mark(
+                    format!("list-mark-{}", face.id),
+                    face.mark.clone(),
+                    cx,
+                ))
                 .child(
                     div()
                         .flex_1()
@@ -295,22 +365,16 @@ pub(super) fn placeholder(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The lifted card a snapshot draws over its placeholder, a little off it,
-/// as a drag's preview would be.
+/// The drag's chip a snapshot draws over the placeholder, a little off
+/// it, as a real drag's preview is.
 pub(super) fn lifted(view: &BoardView, cx: &App) -> AnyElement {
     let Some(spot) = view.state.over else {
         return div().into_any_element();
     };
-    let Some(face) = face(view, spot.workspace, cx) else {
+    let Some(summary) = view.app.read(cx).store().workspace(spot.workspace) else {
         return div().into_any_element();
     };
-    let width = crate::model::board::COLUMNS
-        .iter()
-        .zip(super::column::widths(view))
-        .find_map(|(kind, width)| (*kind == spot.column).then_some(width))
-        .flatten()
-        .unwrap_or(LIFTED_WIDTH + 2. * INSET)
-        - 2. * INSET;
+    let name = SharedString::from(summary.name.as_str().to_owned());
     let index = f32::from(u16::try_from(spot.index).unwrap_or(u16::MAX));
     let left = super::column::left_of(view, spot.column) + INSET + LIFT.x;
     let top = super::toolbar::height(view, cx) + HEADER + index * PITCH + LIFT.y;
@@ -318,8 +382,7 @@ pub(super) fn lifted(view: &BoardView, cx: &App) -> AnyElement {
         .absolute()
         .left(px(left))
         .top(px(top))
-        .w(px(width))
-        .child(surface(face, cx).shadow_lg())
+        .child(chip(name, cx))
         .into_any_element()
 }
 
@@ -331,18 +394,42 @@ const LIFTED_WIDTH: f32 = 240.;
 
 impl Render for DraggedCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        div()
-            .w(px(LIFTED_WIDTH))
-            .px_3()
-            .py_2()
-            .rounded_lg()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            .shadow_lg()
-            .truncate()
-            .text_sm()
-            .font_weight(FontWeight::MEDIUM)
-            .child(self.name.clone())
+        chip(self.name.clone(), cx)
+    }
+}
+
+/// A dragged card's preview: its name on a lifted chip.
+fn chip(name: SharedString, cx: &App) -> gpui::Div {
+    div()
+        .w(px(LIFTED_WIDTH))
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        // Drawn at the window's root, so it inherits no ink.
+        .text_color(cx.theme().foreground)
+        .shadow_lg()
+        .truncate()
+        .text_body()
+        .font_weight(FontWeight::MEDIUM)
+        .child(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_ui::type_ramp::{BODY, SMALL};
+
+    use super::{LINE_GAP, PAD_Y};
+    use crate::model::board::CARD_HEIGHT;
+
+    #[test]
+    fn the_fullest_card_fits_its_height_with_nothing_to_spare() {
+        // Its edges, its padding, a two-line name, a two-line agent's line
+        // and the Project's line, with the gaps between.
+        let fullest =
+            2. + 2. * PAD_Y + 2. * BODY.line + 2. * SMALL.line + SMALL.line + 2. * LINE_GAP;
+        assert!((fullest - CARD_HEIGHT).abs() < f32::EPSILON, "{fullest}");
     }
 }

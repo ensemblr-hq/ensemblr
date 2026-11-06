@@ -6,10 +6,13 @@ mod tests;
 use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -18,7 +21,7 @@ use gpui_component::{
 };
 
 use crate::model::Connection;
-use crate::model::cutover::{CutoverCounts, CutoverModel, CutoverStage};
+use crate::model::cutover::{CutoverCounts, CutoverModel, CutoverStage, HeldBack};
 use crate::state::app::AppState;
 use crate::strings::cutover as words;
 
@@ -30,15 +33,24 @@ const PADDING: f32 = 24.;
 pub(crate) struct CutoverView {
     app: Entity<AppState>,
     scroll: ScrollHandle,
+    /// The review takes the keyboard when it opens, so Esc closes it.
+    focus: gpui::FocusHandle,
     _subscription: Subscription,
 }
 
 impl CutoverView {
-    pub(crate) fn new(app: Entity<AppState>, _: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let subscription = cx.observe(&app, |_, _, cx| cx.notify());
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         Self {
             app,
             scroll: ScrollHandle::new(),
+            focus,
             _subscription: subscription,
         }
     }
@@ -59,7 +71,7 @@ impl CutoverView {
             .child(
                 Button::new("cutover-close")
                     .ghost()
-                    .small()
+                    .dense()
                     .label(words::CLOSE)
                     .on_click(move |_, _, cx| {
                         app.update(cx, AppState::back);
@@ -147,8 +159,7 @@ impl CutoverView {
                     )
                     .children(detail.map(|detail| {
                         div()
-                            .text_sm()
-                            .line_height(px(20.))
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(detail)
                     })),
@@ -181,7 +192,7 @@ impl CutoverView {
         h_flex()
             .w_full()
             .flex_wrap()
-            .gap_x_5()
+            .gap_x_6()
             .gap_y_2()
             .children([
                 count(
@@ -268,7 +279,7 @@ impl CutoverView {
         let skipped = plan.facts.skips.iter().enumerate().map(|(index, item)| {
             path_row(
                 format!("cutover-skip-{index}"),
-                item.item.as_deref().unwrap_or("Unreadable item"),
+                item.item.as_deref().unwrap_or(words::UNREADABLE_ITEM),
                 words::skip(&item.reason),
                 None,
                 words::SKIPPED,
@@ -294,7 +305,7 @@ impl CutoverView {
             });
         v_flex()
             .w_full()
-            .gap_5()
+            .gap_6()
             .children(section(words::PROJECTS, projects.collect(), cx))
             .children(section(words::WORKSPACES, workspaces.collect(), cx))
             .children(section(words::SESSIONS, sessions.collect(), cx))
@@ -327,6 +338,10 @@ impl CutoverView {
             Product::built(),
             self.app.read(cx).connection() == Connection::Ready,
         );
+        let held = model.held_back(
+            Product::built(),
+            self.app.read(cx).connection() == Connection::Ready,
+        );
         let busy = matches!(
             model.stage(),
             CutoverStage::Scanning | CutoverStage::Applying
@@ -343,13 +358,13 @@ impl CutoverView {
             .child(
                 Button::new("cutover-copy")
                     .outline()
-                    .small()
+                    .dense()
                     .icon(IconName::Copy)
                     .label(words::COPY_REPORT)
                     .disabled(report.is_none())
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, window, cx| {
                         if let Some(report) = report.clone() {
-                            cx.write_to_clipboard(ClipboardItem::new_string(report));
+                            crate::state::toast::copy(window.window_handle(), report, cx);
                         }
                     }),
             )
@@ -357,6 +372,17 @@ impl CutoverView {
                 h_flex()
                     .debug_selector(|| "cutover-actions".to_owned())
                     .gap_2()
+                    .when_some(held, |row, held| {
+                        row.child(
+                            div()
+                                .text_body()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(match held {
+                                    HeldBack::NotRelease => words::ONLY_RELEASE,
+                                    HeldBack::NotConnected => words::NOT_CONNECTED,
+                                }),
+                        )
+                    })
                     .when(retryable, |row| {
                         row.child(
                             Button::new("cutover-retry")
@@ -427,8 +453,17 @@ impl Render for CutoverView {
                         ),
                     ),
             );
+        let leaving = self.app.clone();
         h_flex()
             .debug_selector(|| "cutover-root".to_owned())
+            .track_focus(&self.focus)
+            // Esc closes the review as Close does; never in the middle of a move.
+            .on_action(move |_: &crate::command::Dismiss, _, cx| {
+                let moving = leaving.read(cx).cutover().stage() == CutoverStage::Applying;
+                if !moving {
+                    leaving.update(cx, AppState::back);
+                }
+            })
             .flex_1()
             .min_h_0()
             .size_full()
@@ -444,14 +479,16 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
         .gap_1()
         .child(
             div()
-                .text_xs()
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(label),
         )
         .child(
             div()
+                .id(label)
                 .min_w_0()
                 .truncate()
+                .tip(Tip::code(path.to_owned()))
                 .text_lg()
                 .font_family(cx.theme().mono_font_family.clone())
                 .font_weight(FontWeight::MEDIUM)
@@ -462,8 +499,8 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
 
 fn count(label: &'static str, value: String, cx: &App) -> AnyElement {
     h_flex()
-        .gap_1p5()
-        .text_sm()
+        .gap_2()
+        .text_body()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
         .child(div().text_color(cx.theme().muted_foreground).child(label))
         .into_any_element()
@@ -476,7 +513,7 @@ fn section(label: &'static str, rows: Vec<AnyElement>, cx: &App) -> Option<AnyEl
             .gap_2()
             .child(
                 div()
-                    .text_xs()
+                    .text_small()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().muted_foreground)
                     .child(label),
@@ -501,6 +538,7 @@ fn path_row(
     failed: bool,
     cx: &App,
 ) -> AnyElement {
+    let key = id.clone();
     let verdict_color = if failed {
         ensemblr_ui::theme::hues(cx).failed_text
     } else {
@@ -511,14 +549,14 @@ fn path_row(
         .w_full()
         .items_center()
         .gap_3()
-        .py_2p5()
+        .py_2()
         .border_b_1()
         .border_color(cx.theme().border)
         .child(
             v_flex().w_1_4().min_w_0().child(
                 div()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .child(name.to_owned()),
             ),
@@ -527,19 +565,30 @@ fn path_row(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .child(div().truncate().child(source.to_owned()))
-                .children(
-                    destination.map(|destination| div().truncate().child(destination.to_owned())),
-                ),
+                // A path cut at the edge reads whole in its tooltip.
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{key}-from")))
+                        .truncate()
+                        .tip(Tip::code(source.to_owned()))
+                        .child(source.to_owned()),
+                )
+                .children(destination.map(|destination| {
+                    div()
+                        .id(SharedString::from(format!("{key}-to")))
+                        .truncate()
+                        .tip(Tip::code(destination.to_owned()))
+                        .child(destination.to_owned())
+                })),
         )
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_small()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(verdict_color)
                 .child(verdict),

@@ -13,9 +13,9 @@ use base64::engine::general_purpose::STANDARD;
 use concierge_protocol::{BlockReason, Media, MediaProblem};
 use serde_json::Value;
 
-use super::cache;
 use super::local::{self, Places};
-use super::remote::MAX_PICTURE;
+use ensemblr_media::cache;
+use ensemblr_media::fetch::MAX_PICTURE;
 
 /// Where in a Task's picture cache the images its calls returned are kept.
 const READS: &str = "reads";
@@ -57,7 +57,7 @@ pub(crate) async fn resolve(
     call: &str,
     path: &Path,
 ) -> Media {
-    if let Some(kept) = cache::picture(&cache.join(READS), &cache::key(call)) {
+    if let Some(kept) = cache::picture(&cache.join(READS), call) {
         return Media::File { path: kept };
     }
     match local::resolve(places, base, path).await {
@@ -113,7 +113,7 @@ mod tests {
         std::fs::write(outside.join("id.png"), PNG).unwrap();
         let places = Places {
             directories: vec![scratch.clone()],
-            outputs: Vec::new(),
+            files: Vec::new(),
         };
         (top, cache, places, root)
     }

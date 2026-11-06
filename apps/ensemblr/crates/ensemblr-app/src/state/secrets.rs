@@ -12,7 +12,7 @@ use ensemblr_core::settings::Infisical;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use gpui::{Context, Entity, SharedString};
 
-use crate::model::secrets::{RemoveIdentity, RowScope};
+use crate::model::secrets::RowScope;
 use crate::state::app::AppState;
 use crate::state::sync::{ask, said};
 
@@ -38,8 +38,6 @@ pub(crate) struct SecretsAccounts {
     pub(crate) accounts: Vec<InfisicalAccountInfo>,
     pub(crate) busy: bool,
     pub(crate) failure: Option<SharedString>,
-    pub(crate) remove: RemoveIdentity,
-    pub(crate) weak_armed: bool,
 }
 
 impl SecretsAccounts {
@@ -50,8 +48,6 @@ impl SecretsAccounts {
             accounts: Vec::new(),
             busy: false,
             failure: None,
-            remove: RemoveIdentity::default(),
-            weak_armed: false,
         };
         #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
@@ -71,13 +67,8 @@ impl SecretsAccounts {
         self.run(|client| async move { client.integrations_info().await }, cx);
     }
 
+    /// Keeps secrets in the encrypted file, once the user said yes.
     pub(crate) fn accept_weak(&mut self, cx: &mut Context<'_, Self>) {
-        if !self.weak_armed {
-            self.weak_armed = true;
-            cx.notify();
-            return;
-        }
-        self.weak_armed = false;
         self.run(
             |client| async move { client.accept_weak_secret_store().await },
             cx,
@@ -114,11 +105,8 @@ impl SecretsAccounts {
         );
     }
 
+    /// Removes `account`, once the user said yes.
     pub(crate) fn remove(&mut self, account: InfisicalAccountId, cx: &mut Context<'_, Self>) {
-        if !self.remove.confirm(account) {
-            cx.notify();
-            return;
-        }
         self.run(
             move |client| async move { client.remove_infisical_account(account).await },
             cx,

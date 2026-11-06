@@ -4,12 +4,14 @@
 //! on the chrome, is the shared `ensemblr_ui::settings_parts::nav`, which
 //! Concierge's Settings draw too.
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::nav as shared;
 pub(super) use ensemblr_ui::settings_parts::nav::icons;
 use ensemblr_ui::tooltip::Tipped as _;
 
 use ensemblr_core::ProjectId;
-use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice};
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::settings_parts::choices::{Lead, MENU_WIDTH, choice_with_lead};
 use gpui::{
     Action as _, AnyElement, App, ElementId, Entity, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled, div, px,
@@ -24,9 +26,13 @@ use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::strings::settings as names;
 use crate::strings::settings_rows as words;
+use crate::ui::avatar::project_avatar;
 
 /// The Project picker's height: a raised control on the chrome.
 const PICKER_HEIGHT: f32 = 30.;
+
+/// A Project's avatar in the picker and its menu.
+const AVATAR: f32 = 16.;
 
 /// A pane's icon in the nav.
 pub(super) fn icon(pane: Pane) -> Icon {
@@ -56,7 +62,7 @@ pub(super) fn nav(
     route: Route,
     project: Option<ProjectId>,
     app: &Entity<AppState>,
-    cx: &App,
+    cx: &mut App,
 ) -> AnyElement {
     let back = shared::back("settings-back", words::BACK, cx)
         .on_click(|_, window, cx| window.dispatch_action(CloseSettings.boxed_clone(), cx))
@@ -97,19 +103,23 @@ fn pane_row(pane: Pane, active: bool, enabled: bool, cx: &App) -> AnyElement {
 }
 
 /// The Project the Repository panes are about: a raised button on the
-/// chrome with its name and a chevron, its menu every Project.
+/// chrome with its avatar, name and a chevron, its menu every Project with
+/// its avatar.
 fn project_picker(
     route: Route,
     project: Option<ProjectId>,
     app: &Entity<AppState>,
-    cx: &App,
+    cx: &mut App,
 ) -> AnyElement {
     let store = app.read(cx).store();
-    let mut projects: Vec<(ProjectId, String)> = store
+    let mut projects: Vec<(ProjectId, String, Option<String>)> = store
         .projects()
-        .map(|project| (project.id, project.name.to_string()))
+        .map(|project| (project.id, project.name.to_string(), project.remote.clone()))
         .collect();
-    projects.sort_by_key(|(_, name)| name.to_lowercase());
+    projects.sort_by_key(|(_, name, _)| name.to_lowercase());
+    let shown_remote = project
+        .and_then(|id| store.project(id))
+        .map(|project| project.remote.clone());
     let shown = project.and_then(|id| store.project(id)).map_or_else(
         || {
             if projects.is_empty() {
@@ -125,15 +135,18 @@ fn project_picker(
     } else {
         Pane::RepoEnvironment
     };
+    let avatar = shown_remote.map(|remote| project_avatar(app, remote.as_deref(), px(AVATAR), cx));
     let app = app.clone();
     let button = ensemblr_ui::chrome::raised(Button::new("settings-project"), cx)
+        .probe("settings-project")
         .w_full()
+        .dense()
         .h(px(PICKER_HEIGHT))
-        .small()
         .child(
             h_flex()
                 .w_full()
                 .gap_2()
+                .children(avatar)
                 .child(div().flex_1().min_w_0().truncate().text_left().child(shown))
                 .child(
                     Icon::new(IconName::ChevronsUpDown)
@@ -146,20 +159,39 @@ fn project_picker(
             let app = app.clone();
             projects.iter().fold(
                 menu.min_w(px(MENU_WIDTH)).scrollable(true),
-                |menu, (id, name)| {
+                |menu, (id, name, remote)| {
                     let (id, app) = (*id, app.clone());
                     let route = Route {
                         pane,
                         project: Some(id),
                     };
+                    let lead = avatar_lead(&app, remote.clone());
                     menu.item(
-                        choice(MENU_WIDTH, name.clone(), "", Some(id) == project, false)
-                            .on_click(move |_, _, cx| show(&app, route, cx)),
+                        choice_with_lead(
+                            MENU_WIDTH,
+                            Some(lead),
+                            name.clone(),
+                            "",
+                            Some(id) == project,
+                            false,
+                        )
+                        .on_click(move |_, _, cx| show(&app, route, cx)),
                     )
                 },
             )
         });
-    div().px_0p5().py_1().child(button).into_any_element()
+    div().px_1().py_1().child(button).into_any_element()
+}
+
+/// A Project's avatar as a menu item's lead.
+fn avatar_lead(app: &Entity<AppState>, remote: Option<String>) -> Lead {
+    let app = app.clone();
+    Lead {
+        width: AVATAR,
+        draw: std::rc::Rc::new(move |_, cx| {
+            project_avatar(&app, remote.as_deref(), px(AVATAR), cx)
+        }),
+    }
 }
 
 /// The Project a Repository pane is about: the route's, else the selected

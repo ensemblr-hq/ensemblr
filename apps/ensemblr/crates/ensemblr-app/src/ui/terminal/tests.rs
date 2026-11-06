@@ -107,3 +107,22 @@ fn the_grid_fits_the_view_and_shows_the_output(cx: &mut TestAppContext) {
     assert!(screen.size().cols >= 80, "{:?}", screen.size());
     assert!(screen.lines()[0].text().contains("pricing-page-copy"));
 }
+
+#[gpui::test]
+fn a_right_click_opens_the_terminals_menu(cx: &mut TestAppContext) {
+    let (_, _, window) = shown(true, cx);
+    let at = gpui::point(gpui::px(40.), gpui::px(40.));
+    window.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    window.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let open = window.update(|window, _| {
+        window
+            .context_stack()
+            .iter()
+            .any(|context| format!("{context:?}").contains("PopupMenu"))
+    });
+    assert!(open, "the menu opened and took the keyboard");
+}

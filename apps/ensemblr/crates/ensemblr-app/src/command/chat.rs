@@ -11,6 +11,7 @@
 
 pub(crate) mod handlers;
 
+use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt};
 use gpui::{Action, actions};
 
 use super::{
@@ -24,6 +25,10 @@ pub(crate) const COMPOSER_CONTEXT: &str = "Composer";
 
 /// The timeline's key context.
 pub(crate) const TIMELINE_CONTEXT: &str = "Timeline";
+
+/// The chat tab strip's key context: no keys of its own yet, it names
+/// where the keyboard is.
+pub(crate) const CHAT_TABS_CONTEXT: &str = "ChatTabs";
 
 actions!(
     ensemblr,
@@ -103,6 +108,10 @@ pub(crate) enum ChatTabCommand {
     FocusComposer,
     TogglePreview,
     JumpToLatest,
+    /// The shared rail's: the prompt before the one at the timeline's top.
+    PreviousPrompt,
+    /// The shared rail's: the prompt after it.
+    NextPrompt,
     AttachFile,
     ToggleModelPicker,
     CycleThinking,
@@ -173,6 +182,24 @@ pub(crate) const COMMANDS: &[Command] = &[
         ChatTabCommand::TogglePreview,
         &[(MenuPlace::View, 10)],
         Keys::None,
+    ),
+    // Concierge's chords for the same jump; on Linux a focused terminal
+    // keeps Ctrl+Shift+arrows for itself.
+    command(
+        ChatTabCommand::PreviousPrompt,
+        &[(MenuPlace::View, 10)],
+        Keys::Platform {
+            mac: "ctrl-cmd-up",
+            linux: "ctrl-shift-up",
+        },
+    ),
+    command(
+        ChatTabCommand::NextPrompt,
+        &[(MenuPlace::View, 10)],
+        Keys::Platform {
+            mac: "ctrl-cmd-down",
+            linux: "ctrl-shift-down",
+        },
     ),
     // Window.
     command(
@@ -261,13 +288,25 @@ pub(crate) fn action(id: ChatTabCommand) -> Box<dyn Action> {
         ChatTabCommand::SendNow => Box::new(SendNow),
         ChatTabCommand::Queue => Box::new(QueueMessage),
         ChatTabCommand::Stop => Box::new(StopTurn),
+        _ => view_action(id),
+    }
+}
+
+/// The action of a command on what the open tab shows: its timeline and
+/// its composer. [`action`] answers the rest; a test holds that every
+/// command has a real one.
+fn view_action(id: ChatTabCommand) -> Box<dyn Action> {
+    match id {
         ChatTabCommand::CollapseToolCalls => Box::new(CollapseToolCalls),
         ChatTabCommand::FocusComposer => Box::new(FocusComposer),
         ChatTabCommand::TogglePreview => Box::new(TogglePreview),
         ChatTabCommand::JumpToLatest => Box::new(JumpToLatest),
+        ChatTabCommand::PreviousPrompt => Box::new(PreviousPrompt),
+        ChatTabCommand::NextPrompt => Box::new(NextPrompt),
         ChatTabCommand::AttachFile => Box::new(AttachFile),
         ChatTabCommand::ToggleModelPicker => Box::new(ToggleModelPicker),
         ChatTabCommand::CycleThinking => Box::new(CycleThinking),
+        _ => Box::new(gpui::NoAction),
     }
 }
 
@@ -298,7 +337,7 @@ mod tests {
                 "{id:?} can't be reached"
             );
         }
-        assert_eq!(ids.len(), 24);
+        assert_eq!(ids.len(), 26);
     }
 
     #[test]

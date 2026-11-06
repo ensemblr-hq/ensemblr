@@ -127,6 +127,7 @@ pub(crate) const FIX: &str = "Fix errors";
 pub(crate) const RESOLVE: &str = "Resolve conflicts";
 /// Ask GitHub now.
 pub(crate) const REFRESH: &str = "Refresh";
+pub(crate) const EDIT_PR: &str = "Edit title and description";
 /// The pull request on GitHub.
 pub(crate) const OPEN_ON_GITHUB: &str = "Open on GitHub";
 /// A check's page.
@@ -154,6 +155,23 @@ pub(crate) fn uncommitted(files: u32) -> String {
         1 => "1 file uncommitted".to_owned(),
         files => format!("{files} files uncommitted"),
     }
+}
+
+/// What the pull request leaves out, beside its merge controls: local work
+/// a merge won't carry; `None` when there is none.
+pub(crate) fn excluded(files: u32, commits: u32) -> Option<String> {
+    let files = match files {
+        0 => None,
+        1 => Some("1 uncommitted file".to_owned()),
+        n => Some(format!("{n} uncommitted files")),
+    };
+    let commits = match commits {
+        0 => None,
+        1 => Some("1 unpushed commit".to_owned()),
+        n => Some(format!("{n} unpushed commits")),
+    };
+    let parts: Vec<String> = [files, commits].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| format!("Not in this merge: {}.", parts.join(" and ")))
 }
 
 /// Commits the upstream doesn't have.
@@ -209,8 +227,28 @@ pub(crate) fn unresolved(review: &ReviewView) -> String {
     }
 }
 
+/// A fold's count row.
+pub(crate) fn fold(fold: crate::model::review::checks::Fold) -> String {
+    use crate::model::review::checks::Fold;
+    match fold {
+        Fold::Passed(1) => "1 passed or skipped".to_owned(),
+        Fold::Passed(count) => format!("{count} passed or skipped"),
+        Fold::Resolved(1) => "1 resolved thread".to_owned(),
+        Fold::Resolved(count) => format!("{count} resolved threads"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_merge_says_what_local_work_it_leaves_out() {
+        assert_eq!(super::excluded(0, 0), None);
+        assert_eq!(
+            super::excluded(3, 1).as_deref(),
+            Some("Not in this merge: 3 uncommitted files and 1 unpushed commit.")
+        );
+    }
+
     use crate::model::review::checks::Tally;
 
     use super::{tally, unpushed};

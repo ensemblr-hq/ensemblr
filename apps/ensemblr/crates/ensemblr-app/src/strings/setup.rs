@@ -42,10 +42,17 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
         CheckState::Pending => "Not checked",
         CheckState::Running => "Checking",
         CheckState::Passed => "Ready",
+        CheckState::Warning(CheckProblem::Harness {
+            problem: HarnessProblem::Untested { .. },
+        }) => UNTESTED,
         CheckState::Warning(_) => "Works",
         CheckState::Failed(_) => "Needs fixing",
     }
 }
+
+/// A Harness that runs on a version Ensemblr wasn't tested with: muted,
+/// the same words in Setup, Diagnostics and Settings › Harnesses.
+pub(crate) const UNTESTED: &str = "Works · untested version";
 
 /// The pill of a Harness that is optional because another is ready.
 pub(crate) const OPTIONAL: &str = "Optional";
@@ -154,6 +161,10 @@ fn managed(dirs: &[ManagedDir]) -> String {
 /// A fix's button.
 pub(crate) fn fix(fix: &Fix) -> String {
     match fix {
+        // A sign-in says so; any other command is just a command.
+        Fix::Copy { command } if command.contains("login") || command.contains("auth") => {
+            "Copy sign-in command".to_owned()
+        }
         Fix::Copy { .. } => "Copy command".to_owned(),
         Fix::OpenUrl { .. } => "Open instructions".to_owned(),
         Fix::OpenPane { pane } => format!("Open {}", settings::pane_name(*pane)),
@@ -168,6 +179,9 @@ pub(crate) const COPIED: &str = "Copied. Run it in a terminal, then check again.
 
 /// Runs one check again.
 pub(crate) const RETRY: &str = "Check again";
+
+/// Under a command a fix offers.
+pub(crate) const RUN_THEN_CHECK: &str = "Run it in a terminal, then choose Check again.";
 
 /// A fact, as the line under a check shows it.
 pub(crate) fn fact(fact: &Fact) -> String {
@@ -305,8 +319,15 @@ pub(crate) const OWNER: &str = "GitHub owner";
 /// The owner picker's note when there is no owner to choose.
 pub(crate) const LOCAL_ONLY: &str = "Stays on this computer: GitHub isn't signed in.";
 
+/// Quick start's line when asking `gh` for the owners failed, saying why.
+pub(crate) fn kept_local(why: &str) -> String {
+    format!("Stays on this computer: {why}")
+}
+
 /// Its confirm button.
 pub(crate) const CREATE: &str = "Create";
+/// The Create button while the repository is made.
+pub(crate) const CREATING: &str = "Creating…";
 
 /// Why an organization can't take a new repository.
 pub(crate) const fn blocked(block: OwnerBlock) -> &'static str {
@@ -322,6 +343,32 @@ pub(crate) const YOU: &str = "you";
 #[cfg(test)]
 mod tests {
     use super::bytes;
+
+    #[test]
+    fn an_untested_harness_reads_the_same_in_setup_diagnostics_and_settings() {
+        use ensemblr_client::Readiness;
+        use ensemblr_core::setup::{CheckProblem, CheckState, HarnessProblem};
+
+        let untested = CheckState::Warning(CheckProblem::Harness {
+            problem: HarnessProblem::Untested {
+                version: "9.0.0".to_owned(),
+            },
+        });
+        let ready = Readiness::Ready {
+            version: "9.0.0".to_owned(),
+            untested: true,
+        };
+
+        assert_eq!(super::state(&untested), "Works · untested version");
+        assert_eq!(
+            crate::strings::onboarding::state(&untested),
+            super::UNTESTED
+        );
+        assert_eq!(
+            crate::strings::settings_rows::harnesses::readiness(&ready),
+            super::UNTESTED
+        );
+    }
 
     #[test]
     fn sizes_read_in_their_best_unit() {

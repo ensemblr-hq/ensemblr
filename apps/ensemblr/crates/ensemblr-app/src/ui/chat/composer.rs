@@ -14,13 +14,16 @@
 
 mod keys;
 mod parts;
+mod picker;
 mod toolbar;
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_client::{ContextUsage, PlanUsage, QueuedMessage, SessionState};
 use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
+use ensemblr_ui::grow::GrowCap;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
@@ -41,12 +44,10 @@ use crate::strings::chat::composer as words;
 /// The space on each side of the composer's column, as the timeline's.
 pub(super) const SIDE: f32 = 24.;
 
-/// The share of the window's height the field grows to before it
-/// scrolls (DL §4.1: 40% of the centre).
-const FIELD_SHARE: f32 = 0.4;
-
-/// A line of the field, for its rows.
-const LINE: f32 = 20.;
+/// A line of the field, for its rows: 14 px text at the windows' 1.45
+/// line height. The field grows to two fifths of the window, then scrolls
+/// (DL §4.1, `ensemblr_ui::grow`).
+const LINE: f32 = 14. * 1.45;
 
 /// The space under the composer, to the panel's edge.
 pub(super) const BOTTOM: f32 = 16.;
@@ -96,12 +97,18 @@ pub(crate) struct ComposerView {
     preview: Option<Entity<TextViewState>>,
     /// The model picker, while open.
     picker: Option<Entity<PopupMenu>>,
+    /// The Thinking picker, while open.
+    thinking: Option<Entity<PopupMenu>>,
     /// The gauge's popover is open.
     gauge_open: bool,
     /// Where the caret was when the field last told the state.
     caret: usize,
     /// How tall it last drew.
     height: f32,
+    /// The most lines the field grows to, from the window's height.
+    grow: GrowCap,
+    /// How tall the chat's column it draws over is, for the popup's room.
+    column: f32,
     popup_scroll: ScrollHandle,
     /// Files are dragged over it (the snapshots set it, as no pointer
     /// drags there).
@@ -122,7 +129,7 @@ impl ComposerView {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let tab = state.read(cx).tab();
-        let rows = field_rows(window);
+        let grow = GrowCap::for_window(window, LINE);
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder(match tab {
@@ -130,7 +137,7 @@ impl ComposerView {
                     TabKey::Session(_) => words::PLACEHOLDER,
                 })
                 .submit_on_enter(false)
-                .auto_grow(1, rows)
+                .auto_grow(1, grow.rows())
         });
         let app = state.read(cx).app().clone();
         let sync_banner = cx.new(|cx| crate::ui::sync::BannerView::new(state.clone(), cx));
@@ -157,9 +164,12 @@ impl ComposerView {
             facts: Facts::default(),
             preview: None,
             picker: None,
+            thinking: None,
             gauge_open: false,
             caret: 0,
             height: 0.,
+            grow,
+            column: 0.,
             popup_scroll: ScrollHandle::new(),
             #[cfg(any(test, feature = "ui-snapshots"))]
             dropping: false,
@@ -324,6 +334,7 @@ impl ComposerView {
                 self.caret = 0;
             }
             ComposerEvent::Stored => self.sync(true, cx),
+            ComposerEvent::Refocus => self.focus(window, cx),
         }
     }
 
@@ -408,6 +419,23 @@ impl ComposerView {
         }
     }
 
+    /// Keeps the column's height, for the popup, when that changed.
+    fn column_measured(&mut self, height: f32, cx: &mut Context<'_, Self>) {
+        if (self.column - height).abs() > 0.5 {
+            self.column = height;
+            cx.notify();
+        }
+    }
+
+    /// The room between the top of the chat's column and the composer: 0
+    /// until both were measured.
+    pub(super) fn room_above(&self) -> f32 {
+        if self.column <= 0. || self.height <= 0. {
+            return 0.;
+        }
+        self.column - (self.height - ABOVE)
+    }
+
     /// The box: the field, or the preview, the problem, and the toolbar.
     fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
@@ -451,8 +479,8 @@ impl ComposerView {
             .when(afk.is_some(), gpui::Styled::border_dashed)
             .bg(cx.theme().background)
             .shadow_sm()
-            .px_1p5()
-            .pt_1p5()
+            .px_2()
+            .pt_1()
             .pb_1()
             .gap_1()
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ink))
@@ -461,7 +489,7 @@ impl ComposerView {
                 this.state
                     .update(cx, |state, cx| state.attach_paths(paths, cx));
             }))
-            .child(div().px_1().text_size(px(14.)).child(field))
+            .child(div().px_1().text_reading().child(field))
             .when_some(problem, |column, problem| {
                 column.child(parts::problem(problem, &self.state, cx))
             })
@@ -479,6 +507,7 @@ impl Render for ComposerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         #[cfg(test)]
         self.renders.set(self.renders.get() + 1);
+        self.grow.fit(&self.input, LINE, window, cx);
         let measured = cx.entity().downgrade();
         let popup = self.popup(cx);
         let stack = v_flex()
@@ -515,10 +544,24 @@ impl Render for ComposerView {
                 .left_0()
                 .size_full(),
             );
+        let column = cx.entity().downgrade();
         // The root takes no pointer events, so the timeline under its
         // empty top scrolls and clicks as if nothing were there.
         div()
             .size_full()
+            .child(
+                canvas(
+                    move |bounds: Bounds<Pixels>, _, cx| {
+                        let height = f32::from(bounds.size.height);
+                        let _gone = column.update(cx, |this, cx| this.column_measured(height, cx));
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .flex()
             .flex_col()
             .justify_end()
@@ -535,6 +578,7 @@ impl Render for ComposerView {
                     .capture_action(cx.listener(Self::on_down))
                     .capture_action(cx.listener(Self::on_enter))
                     .capture_action(cx.listener(Self::on_tab))
+                    .capture_action(cx.listener(Self::on_shift_tab))
                     .capture_action(cx.listener(Self::on_escape))
                     .children(popup)
                     .child(stack),
@@ -561,17 +605,6 @@ impl ComposerView {
         self.gauge_open = true;
         cx.notify();
     }
-}
-
-/// How many rows the field grows to: 40% of the window's height.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a row count from a window's height"
-)]
-fn field_rows(window: &Window) -> usize {
-    let height = f32::from(window.viewport_size().height);
-    ((height * FIELD_SHARE / LINE).floor() as usize).max(3)
 }
 
 /// The line and character of byte `at` of `text`, as a field's caret

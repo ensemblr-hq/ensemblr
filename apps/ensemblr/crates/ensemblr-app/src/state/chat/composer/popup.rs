@@ -81,11 +81,15 @@ impl ComposerState {
                     .as_ref()
                     .filter(|popup| popup.trigger.sigil == Sigil::Files)
                     .map(|popup| (popup.items.clone(), popup.index));
-                self.search(trigger.query.clone(), cx);
-                kept.unwrap_or_default()
+                if self.search(trigger.query.clone(), cx) {
+                    kept.unwrap_or_default()
+                } else {
+                    // No daemon to ask: say so rather than draw nothing.
+                    (vec![PopupItem::Note(words::SEARCH_FAILED)], None)
+                }
             }
             Sigil::Commands => (self.commands(&trigger.query, cx), None),
-            Sigil::Issues => (vec![PopupItem::Note(words::NO_TRACKER)], None),
+            Sigil::Issues => (vec![PopupItem::Note(self.issues_note(cx))], None),
         };
         self.popup = Some(Popup {
             trigger,
@@ -94,6 +98,23 @@ impl ComposerState {
             index,
         });
         cx.notify();
+    }
+
+    /// What the `#` popup says: that no tracker is connected only while
+    /// none is.
+    fn issues_note(&self, cx: &gpui::App) -> &'static str {
+        let connected = self
+            .app
+            .read(cx)
+            .linear()
+            .info
+            .as_ref()
+            .is_some_and(|info| !info.linear.is_empty());
+        if connected {
+            words::NO_ISSUE_MENTIONS
+        } else {
+            words::NO_TRACKER
+        }
     }
 
     /// Moves the popup's selection `delta` rows, round the ends.
@@ -179,14 +200,15 @@ impl ComposerState {
     }
 
     /// Asks the daemon's index for `query` once the typing pauses; an
-    /// answer to an older query is dropped.
-    fn search(&mut self, query: String, cx: &mut Context<'_, Self>) {
+    /// answer to an older query is dropped. False when there is no daemon
+    /// to ask.
+    fn search(&mut self, query: String, cx: &mut Context<'_, Self>) -> bool {
         self.searches += 1;
         let generation = self.searches;
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
             self.search = None;
-            return;
+            return false;
         };
         let workspace = self.workspace;
         self.search = Some(cx.spawn(async move |this, cx| {
@@ -220,6 +242,7 @@ impl ComposerState {
                 cx.notify();
             });
         }));
+        true
     }
 }
 

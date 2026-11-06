@@ -7,6 +7,8 @@
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{offered_locally, script_label};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -50,7 +52,7 @@ pub(super) fn run_button(
             let app = view.app.clone();
             return Button::new("dock-set-up-scripts")
                 .ghost()
-                .small()
+                .dense()
                 .icon(IconName::Settings)
                 .label(words::SET_UP_SCRIPTS)
                 .on_click(move |_, window, cx| configure(&app, workspace, window, cx))
@@ -80,7 +82,7 @@ pub(super) fn run_button(
         .on_click(|_, window, cx| window.dispatch_action(Box::new(RunOrStopDefaultScript), cx));
     let more = Button::new("dock-run-more")
         .outline()
-        .small()
+        .dense()
         .rounded_l_none()
         .border_l_0()
         .icon(IconName::ChevronDown)
@@ -97,6 +99,7 @@ pub(super) fn run_button(
     // note that it was open, so the click closes it rather than reopening.
     let more = div()
         .debug_selector(|| "dock-run-more".to_owned())
+        .probe("dock-run-more")
         .capture_any_mouse_down(cx.listener(|this, _, _, _| {
             this.run_menu_was_open = this.run_menu.is_some();
         }))
@@ -166,13 +169,21 @@ impl DockView {
 }
 
 /// Every run script with its icon, then Configure.
+/// The daemon runs one run script at a time, so while one runs every item
+/// waits and says why.
 fn items(menu: PopupMenu, facts: &DockFacts, app: &Entity<AppState>) -> PopupMenu {
+    let running = match dock::run_actions(facts) {
+        dock::RunActions::Running { script, .. } => Some(script),
+        _ => None,
+    };
     let menu = facts.scripts.run.iter().fold(menu, |menu, script| {
         let name = script.name.clone();
+        let offered = offered_locally(script);
         menu.item(
-            PopupMenuItem::new(script_label(&script.name))
+            PopupMenuItem::new(words::run_item(&script.name, offered, running.as_deref()))
                 .icon(Icon::default().path(run_icon(script.icon)))
-                .disabled(!offered_locally(script))
+                .checked(running.as_deref() == Some(script.name.as_str()))
+                .disabled(!offered || running.is_some())
                 .on_click(move |_, window, cx| {
                     let run = RunScript {
                         script: name.clone(),

@@ -6,6 +6,7 @@
 //! in a 38 px dashed box.
 
 use ensemblr_core::BoardColumn;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, DragMoveEvent, ElementId, FontWeight, InteractiveElement as _,
@@ -99,7 +100,10 @@ fn well(
         .rounded(cx.theme().radius_lg)
         .bg(cx.theme().muted)
         .drag_over::<DraggedCard>(move |style, _, _, _| style.bg(drop_target))
-        .drag_over::<DraggedIssue>(move |style, _, _, _| style.bg(drop_target))
+        // An issue already waits in the Backlog: only the other wells take one.
+        .when(kind != BoardColumn::Backlog, |well| {
+            well.drag_over::<DraggedIssue>(move |style, _, _, _| style.bg(drop_target))
+        })
         .on_drag_move(
             cx.listener(move |this, event: &DragMoveEvent<DraggedCard>, _, cx| {
                 if !event.bounds.contains(&event.event.position) {
@@ -232,9 +236,15 @@ fn header(
         .h(px(HEADER))
         .gap_2()
         .px_3()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().foreground)
-        .when(collapsed, gpui::Styled::cursor_pointer)
+        // A header a click opens or closes says so under the pointer.
+        .when(chevron.is_some(), |head| {
+            head.rounded_md()
+                .cursor_pointer()
+                .hover(|style| style.bg(cx.theme().list_hover))
+                .active(|style| style.bg(cx.theme().list_active))
+        })
         .on_click(cx.listener(move |this, _, _, cx| {
             if collapsed || this.opened == Some(kind) {
                 this.toggle_opened(kind, cx);
@@ -250,8 +260,8 @@ fn header(
         .child(
             div()
                 .flex_none()
-                .text_size(px(12.))
-                .text_color(cx.theme().muted_foreground)
+                .text_small()
+                .text_color(ensemblr_ui::ink::meta(cx))
                 .child(count.to_string()),
         )
         .when_some(chevron, |head, chevron| {
@@ -263,20 +273,27 @@ fn header(
         })
 }
 
-/// An empty well's one sentence in a dashed box.
+/// An empty well's words in a dashed box, wrapped inside it: the box grows
+/// with a longer sentence rather than letting it run past the well.
 fn empty(says: &'static str, cx: &Context<'_, BoardView>) -> impl IntoElement {
     div().px(px(INSET)).child(
         div()
-            .h(px(EMPTY_HEIGHT))
+            .min_h(px(EMPTY_HEIGHT))
+            .px_3()
+            .py_2()
             .flex()
             .items_center()
             .justify_center()
+            .text_center()
+            .whitespace_normal()
             .rounded_lg()
             .border_1()
             .border_dashed()
-            .border_color(cx.theme().input)
-            .text_size(px(12.))
+            // A dash reads as one in both themes: the muted ink, faint.
+            .border_color(cx.theme().muted_foreground.opacity(0.4))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
-            .child(says),
+            // A width of its own, so the words wrap inside the box.
+            .child(div().w_full().min_w_0().child(says)),
     )
 }

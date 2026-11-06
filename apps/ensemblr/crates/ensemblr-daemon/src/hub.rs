@@ -65,6 +65,9 @@ pub(crate) const QUIET: Duration = Duration::from_millis(250);
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Hub {
     state: Arc<Mutex<State>>,
+    /// The runtime it was made on, so a change from a thread outside it (a
+    /// terminal's status) still plans its flush.
+    runtime: Option<Handle>,
 }
 
 #[derive(Debug, Default)]
@@ -103,6 +106,8 @@ struct Facts {
     activity: Activity,
     /// Its pull request's pill (phase 10).
     pr: Option<PrPill>,
+    /// Its pull request's number.
+    pr_number: Option<u64>,
     /// Its dock: its terminals' status lines (phase 9).
     dock: Dock,
     /// Its Sessions, the one whose summary changed last at the end.
@@ -115,6 +120,7 @@ impl Facts {
         summary.changes = self.changes;
         summary.activity.clone_from(&self.activity);
         summary.pr = self.pr;
+        summary.pr_number = self.pr_number;
         Some(summary)
     }
 
@@ -123,6 +129,7 @@ impl Facts {
         detail.summary.changes = self.changes;
         detail.summary.activity.clone_from(&self.activity);
         detail.summary.pr = self.pr;
+        detail.summary.pr_number = self.pr_number;
         detail.files.clone_from(&self.files);
         detail.watch = self.watch;
         detail.dock.clone_from(&self.dock);
@@ -230,7 +237,10 @@ impl State {
 impl Hub {
     /// No subscribers, nothing known.
     pub(crate) fn new() -> Self {
-        Self::default()
+        Self {
+            state: Arc::default(),
+            runtime: Handle::try_current().ok(),
+        }
     }
 
     /// The lifecycle's view of a Workspace, after any change to its record,
@@ -242,6 +252,7 @@ impl Hub {
         detail.summary.changes = None;
         detail.summary.activity = Activity::default();
         detail.summary.pr = None;
+        detail.summary.pr_number = None;
         detail.files = Vec::new();
         detail.watch = WatchState::Closed;
         detail.dock = Dock::default();
@@ -320,13 +331,14 @@ impl Hub {
         });
     }
 
-    /// A Workspace's pull request's pill (phase 10's PR monitor puts it):
-    /// every summaries subscriber hears of a change.
-    pub(crate) fn put_pr(&self, workspace: WorkspaceId, pr: Option<PrPill>) {
+    /// A Workspace's pull request's pill and number (phase 10's PR monitor
+    /// puts them): every summaries subscriber hears of a change.
+    pub(crate) fn put_pr(&self, workspace: WorkspaceId, pr: Option<PrPill>, number: Option<u64>) {
         self.change(|state| {
             let facts = state.workspaces.entry(workspace).or_default();
-            if facts.pr != pr {
+            if facts.pr != pr || facts.pr_number != number {
                 facts.pr = pr;
+                facts.pr_number = number;
                 if facts.lifecycle.is_some() {
                     state.workspace_changed(workspace, true);
                 }
@@ -340,6 +352,15 @@ impl Hub {
             .workspaces
             .get(&workspace)
             .and_then(|facts| facts.pr)
+    }
+
+    /// A Workspace's pull request's number, for answers the lifecycle
+    /// builds.
+    pub(crate) fn pr_number(&self, workspace: WorkspaceId) -> Option<u64> {
+        self.lock()
+            .workspaces
+            .get(&workspace)
+            .and_then(|facts| facts.pr_number)
     }
 
     /// A Workspace's agents, folded from its Sessions' summaries, for
@@ -559,7 +580,7 @@ impl Hub {
     }
 
     /// Plans a flush for the earliest moment what waits may go, unless one
-    /// is planned by then. Outside a runtime there are no clients, and
+    /// is planned by then. A hub made outside a runtime has no clients, and
     /// tests flush by hand.
     fn schedule(&self, state: &mut State) {
         let Some(at) = state.next_flush() else {
@@ -568,7 +589,7 @@ impl Hub {
         if state.planned.is_some_and(|(planned, _)| planned <= at) {
             return;
         }
-        let Ok(runtime) = Handle::try_current() else {
+        let Some(runtime) = Handle::try_current().ok().or_else(|| self.runtime.clone()) else {
             return;
         };
         state.plans += 1;

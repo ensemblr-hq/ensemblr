@@ -6,13 +6,16 @@
 //! - `rows`: what each row shows, [`Row`] and [`EntryRow`], the seam with
 //!   Builder B's renderers;
 //! - `live`: the blocks the Harness is still writing, folded from the
-//!   feed's `Begin`, `Append` and `Entry { completes }`.
+//!   feed's `Begin`, `Append` and `Entry { completes }`;
+//! - `prompts`: the user's prompts among the rows, as the rail ticks them.
 //!
 //! The timeline is append only (phase 6): a row stands for one top-level
 //! entry, and the entries that complete it follow it in the store and are
 //! paired here, by call or request id.
 
+pub(crate) mod lines;
 pub(crate) mod live;
+pub(crate) mod prompts;
 pub(crate) mod rows;
 pub(crate) mod window;
 

@@ -16,8 +16,10 @@ use std::rc::Rc;
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::title_bar::TitleBar;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, FontWeight, Global, InteractiveElement as _,
@@ -25,7 +27,7 @@ use gpui::{
     Subscription, Window, deferred, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use crate::command::sync::{
     KeepWorkspaceThere, MoveWorkspaceHere, ShowOrphanedChanges, StopAndMoveWorkspaceHere,
@@ -46,21 +48,35 @@ fn machine_icon() -> Icon {
     Icon::new(gpui::assets::IconName::Monitor)
 }
 
-/// A sidebar row's or a Board card's second line: who has the Workspace
+/// A Board card's second line: who has the Workspace
 /// while it isn't here, else the agent's last line.
 pub(crate) fn second_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> gpui::Div {
-    let Some(text) = app.sync().lease(summary.id).and_then(line) else {
-        return crate::ui::sidebar::rows::second_line(summary, cx);
-    };
+    lease_line(app, summary, cx)
+        .unwrap_or_else(|| crate::ui::sidebar::rows::second_line(summary, cx))
+}
+
+/// A sidebar row's second line: the lease's line, as [`second_line`],
+/// else the row's status, never the branch.
+pub(crate) fn status_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> gpui::Div {
+    lease_line(app, summary, cx)
+        .unwrap_or_else(|| crate::ui::sidebar::rows::status_line(summary, cx))
+}
+
+/// Where another Machine holds the Workspace, that, with the machine's
+/// mark.
+fn lease_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> Option<gpui::Div> {
+    let text = app.sync().lease(summary.id).and_then(line)?;
     let muted = cx.theme().muted_foreground;
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .gap_1()
-        .text_size(px(12.))
-        .text_color(muted)
-        .child(machine_icon().size(px(12.)).text_color(muted))
-        .child(div().min_w_0().truncate().child(text))
+    Some(
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .gap_1()
+            .text_small()
+            .text_color(muted)
+            .child(machine_icon().size(px(12.)).text_color(muted))
+            .child(div().min_w_0().truncate().child(text)),
+    )
 }
 
 /// `band` with the shown Workspace's lease pill, and Move here where it
@@ -94,7 +110,7 @@ pub(crate) fn title_band(band: TitleBar, app: &Entity<AppState>, cx: &App) -> Ti
     band.trailing(
         ensemblr_ui::chrome::raised(
             Button::new("sync-move-here")
-                .small()
+                .dense()
                 .h(px(30.))
                 .icon(machine_icon())
                 .label(words::MOVE_HERE),
@@ -267,7 +283,7 @@ fn strip(
         .h(px(height))
         .gap_2()
         .px_3()
-        .py_1p5()
+        .py_1()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -277,11 +293,11 @@ fn strip(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(SharedString::from(text)),
                 )
@@ -289,7 +305,7 @@ fn strip(
                     words.child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(muted)
                             .child(SharedString::from(second)),
                     )
@@ -303,7 +319,7 @@ fn strip(
 fn strip_of(banner: &Banner, cx: &App) -> AnyElement {
     let move_here = || {
         Button::new("sync-banner-move-here")
-            .small()
+            .dense()
             .primary()
             .label(words::MOVE_HERE)
             .on_click(|_, window, cx| window.dispatch_action(MoveWorkspaceHere.boxed_clone(), cx))
@@ -329,14 +345,14 @@ fn strip_of(banner: &Banner, cx: &App) -> AnyElement {
             parked.clone(),
             vec![
                 Button::new("sync-banner-stop")
-                    .small()
+                    .dense()
                     .outline()
                     .label(words::STOP_AND_MOVE_HERE)
                     .on_click(|_, window, cx| {
                         window.dispatch_action(StopAndMoveWorkspaceHere.boxed_clone(), cx);
                     }),
                 Button::new("sync-banner-keep")
-                    .small()
+                    .dense()
                     .ghost()
                     .label(words::KEEP_IT_THERE)
                     .on_click(|_, window, cx| {
@@ -363,7 +379,7 @@ fn notice_strip(
         None,
         vec![
             Button::new("sync-orphaned-show")
-                .small()
+                .dense()
                 .outline()
                 .label(words::SHOW_CHANGES)
                 .on_click(|_, window, cx| {
@@ -371,7 +387,7 @@ fn notice_strip(
                 }),
             Button::new("sync-orphaned-dismiss")
                 .debug_selector(|| "sync-orphaned-dismiss".to_owned())
-                .small()
+                .dense()
                 .ghost()
                 .label(words::DISMISS)
                 .on_click(move |_, _, cx| {

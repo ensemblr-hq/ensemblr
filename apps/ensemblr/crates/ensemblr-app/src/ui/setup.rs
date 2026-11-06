@@ -13,15 +13,17 @@ use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, SettingsPane};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, FontWeight, IntoElement, ParentElement as _, PathPromptOptions,
-    SharedString, Styled as _, Window, div, px, rgb,
+    SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 
 use crate::command::settings::OpenSettingsPane;
 use crate::state::prefs::Prefs;
@@ -31,53 +33,19 @@ use crate::ui::status_mark::status_mark;
 /// The opacity of a dimmed check.
 const DIMMED: f32 = 0.6;
 
-/// How a pill is tinted (the design language, §2.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PillTone {
-    /// Passed.
-    Finished,
-    /// Failed.
-    Failed,
-    /// Anything else: running, pending, a warning, optional.
-    Neutral,
-}
-
-/// A status pill: 20 tall, 12/500, tinted.
-pub(crate) fn pill(tone: PillTone, text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
-    let dark = cx.theme().is_dark();
-    let (fill, ink) = match (tone, dark) {
-        (PillTone::Finished, false) => (rgb(0x00e7_efe8).into(), rgb(0x0025_6b33).into()),
-        (PillTone::Finished, true) => (rgb(0x0024_3427).into(), rgb(0x0052_bd72).into()),
-        (PillTone::Failed, false) => (rgb(0x00f6_e6e6).into(), rgb(0x00b3_202a).into()),
-        (PillTone::Failed, true) => (rgb(0x003d_2626).into(), rgb(0x00ff_7a83).into()),
-        (PillTone::Neutral, false) => (rgb(0x00ef_eeed).into(), cx.theme().muted_foreground),
-        (PillTone::Neutral, true) => (rgb(0x002b_2a29).into(), cx.theme().muted_foreground),
-    };
-    let fill: gpui::Hsla = fill;
-    div()
-        .flex_none()
-        .h(px(20.))
-        .px_2()
-        .flex()
-        .items_center()
-        .rounded_full()
-        .bg(fill)
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(ink)
-        .child(text.into())
-}
+pub(crate) use ensemblr_ui::pill::{Tone as PillTone, pill};
 
 /// A check's mark: the finished check, the failed triangle, the working
 /// arc while it runs, the idle ring before.
 fn mark(state: &CheckState, cx: &App) -> AnyElement {
     let mark = match state {
-        CheckState::Passed | CheckState::Warning(_) => Mark::Finished,
+        CheckState::Passed => Mark::Finished,
+        // A warning works: the idle ring, as the footer's rollup shows it.
+        CheckState::Warning(_) | CheckState::Pending => Mark::Idle,
         CheckState::Failed(_) => Mark::Failed {
             failure: TurnFailure::Other,
         },
         CheckState::Running => Mark::Working,
-        CheckState::Pending => Mark::Idle,
     };
     status_mark(mark, cx).into_any_element()
 }
@@ -99,8 +67,32 @@ fn line(check: &Check) -> String {
     }
 }
 
+/// A fix's command in the code face on the sunken step, and the step after
+/// it.
+fn command_block(command: &str, cx: &App) -> AnyElement {
+    v_flex()
+        .gap_1()
+        .child(
+            div()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .bg(cx.theme().muted)
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_small()
+                .child(command.to_owned()),
+        )
+        .child(
+            div()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::RUN_THEN_CHECK),
+        )
+        .into_any_element()
+}
+
 /// One check's row; `dimmed` for a Harness that is optional because another
-/// is ready.
+/// is ready. Only its mark and name dim: its buttons still work, and look it.
 pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
     let (tone, state) = if dimmed {
         (PillTone::Neutral, words::OPTIONAL)
@@ -112,22 +104,26 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
         };
         (tone, words::state(&check.state))
     };
-    let muted = cx.theme().muted_foreground;
-    let failing = matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_));
     let id = check.id;
-    let key = format!("{id:?}");
     h_flex()
         .w_full()
         .items_start()
-        .gap_2p5()
+        .gap_2()
+        // On the card's inset, as every other group's rows.
+        .px(px(ensemblr_ui::space::CARD))
         .py_2()
-        .when(dimmed, |row| row.opacity(DIMMED))
-        .child(div().flex_none().pt(px(4.)).child(if dimmed {
-            // An optional Harness's mark stays grey, never red.
-            mark(&CheckState::Pending, cx)
-        } else {
-            mark(&check.state, cx)
-        }))
+        .child(
+            div()
+                .flex_none()
+                .pt(px(4.))
+                .when(dimmed, |mark| mark.opacity(DIMMED))
+                .child(if dimmed {
+                    // An optional Harness's mark stays grey, never red.
+                    mark(&CheckState::Pending, cx)
+                } else {
+                    mark(&check.state, cx)
+                }),
+        )
         .child(
             v_flex()
                 .flex_1()
@@ -136,47 +132,83 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
                 .child(
                     h_flex()
                         .gap_2()
+                        .when(dimmed, |name| name.opacity(DIMMED))
                         .child(
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words::name(id)),
                         )
                         .child(pill(tone, state, cx)),
                 )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .line_height(px(17.))
-                        .text_color(muted)
-                        .child(line(check)),
-                )
-                .when(failing && !check.fixes.is_empty(), |column| {
-                    column.child(
-                        h_flex().flex_wrap().gap_1p5().pt_0p5().children(
-                            check
-                                .fixes
-                                .iter()
-                                .enumerate()
-                                .map(|(n, fix)| fix_button(&key, n, fix, id)),
-                        ),
-                    )
-                }),
+                .child(what_next(check, cx)),
         )
-        .when(!matches!(check.state, CheckState::Pending), |row| {
-            row.child(
-                div().flex_none().child(
-                    Button::new(SharedString::from(format!("retry-{key}")))
-                        .ghost()
-                        .small()
-                        .label(words::RETRY)
-                        .loading(check.state == CheckState::Running)
-                        .on_click(move |_, _, cx| recheck(id, cx)),
+        .children(retry(check))
+        .into_any_element()
+}
+
+/// A check's line under its name, the command a fix offers and the fixes'
+/// buttons: what to do about it.
+fn what_next(check: &Check, cx: &App) -> gpui::Div {
+    let failing = matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_));
+    let (id, key) = (check.id, format!("{:?}", check.id));
+    v_flex()
+        .gap_1()
+        .child(
+            div()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(line(check)),
+        )
+        // A command to run shows itself, with what to do after.
+        .when(failing, |column| {
+            column.children(check.fixes.iter().find_map(|fix| match fix {
+                Fix::Copy { command } => Some(command_block(command, cx)),
+                _ => None,
+            }))
+        })
+        .when(failing && !check.fixes.is_empty(), |column| {
+            column.child(
+                h_flex().flex_wrap().gap_2().pt_0p5().children(
+                    check
+                        .fixes
+                        .iter()
+                        .enumerate()
+                        .map(|(n, fix)| fix_button(&key, n, fix, id)),
                 ),
             )
         })
+}
+
+/// A check's Check again, once it has run.
+fn retry(check: &Check) -> Option<AnyElement> {
+    let id = check.id;
+    (!matches!(check.state, CheckState::Pending)).then(|| {
+        div()
+            .flex_none()
+            .child(
+                Button::new(SharedString::from(format!("retry-{id:?}")))
+                    .ghost()
+                    .dense()
+                    .label(words::RETRY)
+                    .loading(check.state == CheckState::Running)
+                    .on_click(move |_, _, cx| recheck(id, cx)),
+            )
+            .into_any_element()
+    })
+}
+
+/// What to do about `check` without its name and state: for a card whose
+/// heading already says them.
+pub(crate) fn check_recovery(check: &Check, cx: &App) -> AnyElement {
+    h_flex()
+        .w_full()
+        .items_start()
+        .gap_2()
+        .child(div().flex_1().min_w_0().child(what_next(check, cx)))
+        .children(retry(check))
         .into_any_element()
 }
 
@@ -184,7 +216,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
 fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId) -> Button {
     let fix = fix.clone();
     let button = Button::new(SharedString::from(format!("fix-{key}-{n}")))
-        .small()
+        .dense()
         .label(words::fix(&fix));
     let button = if n == 0 {
         button.outline()
@@ -200,7 +232,7 @@ fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId) -> Button {
 }
 
 /// Does what `fix` offers: the clipboard, a page, a pane, a file, a picker.
-fn apply(fix: &Fix, check: CheckId, window: &mut Window, cx: &mut App) {
+pub(crate) fn apply(fix: &Fix, check: CheckId, window: &mut Window, cx: &mut App) {
     match fix {
         Fix::Copy { command } => {
             cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));

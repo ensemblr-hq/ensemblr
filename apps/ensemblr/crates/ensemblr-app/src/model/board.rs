@@ -28,11 +28,13 @@ pub(crate) const GAP: f32 = 12.;
 /// Around the columns, each side.
 pub(crate) const PADDING: f32 = 16.;
 
-/// A card's height.
-pub(crate) const CARD_HEIGHT: f32 = 80.;
+/// A card's height: just what the fullest card takes, a two-line name
+/// and a two-line agent's line over the Project's (`ui::board::card`'s
+/// test holds it).
+pub(crate) const CARD_HEIGHT: f32 = 120.;
 
 /// From one card's top to the next's: the card and the gap under it.
-pub(crate) const PITCH: f32 = 88.;
+pub(crate) const PITCH: f32 = CARD_HEIGHT + 8.;
 
 /// What a card shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,7 +355,8 @@ mod tests {
 
     #[test]
     fn a_drop_lands_at_the_nearest_gap() {
-        for (position, expected) in [(-10., 0), (40., 0), (50., 1), (10_000., 4)] {
+        let half = super::PITCH / 2.;
+        for (position, expected) in [(-10., 0), (half - 4., 0), (half + 4., 1), (10_000., 4)] {
             assert_eq!(drop_index(position, 4), expected, "{position}");
         }
         let cards = [workspace_id(1), workspace_id(2)];

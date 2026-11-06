@@ -8,17 +8,21 @@
 //! is its file's name, italic until kept; a double click keeps it.
 
 use ensemblr_core::SessionId;
+use ensemblr_ui::focus::{Reach as _, keyboard_within};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::{PreviewFacts, STRIP_HEIGHT, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
@@ -47,7 +51,7 @@ impl Render for DraggedTab {
             .py_1()
             .rounded_md()
             .truncate()
-            .text_sm()
+            .text_body()
             .bg(cx.theme().popover)
             .text_color(cx.theme().popover_foreground)
             .border_1()
@@ -62,7 +66,7 @@ impl Render for DraggedTab {
 pub(super) fn tab(
     index: usize,
     facts: &TabFacts,
-    active: bool,
+    (active, focus): (bool, Focus<'_>),
     renaming: Option<Entity<InputState>>,
     tabs: &Entity<TabsModel>,
     strip: &WeakEntity<TabStrip>,
@@ -82,6 +86,7 @@ pub(super) fn tab(
     };
     let element = h_flex()
         .id(("chat-tab", index))
+        .probe(format!("chat-tab-{index}"))
         .group(group.clone())
         .relative()
         .flex_none()
@@ -93,20 +98,30 @@ pub(super) fn tab(
         .pr_1()
         .gap_2()
         .rounded_t_md()
+        .cursor_pointer()
         .when_some(
             crate::ui::agent::modes::tab_tint(facts.modes, cx),
             gpui::Styled::bg,
         )
+        // The tab in front keeps a neutral fill beside its underline; a
+        // press is a small step past hover, never stronger than the front.
+        .when(active, |tab| tab.bg(cx.theme().secondary))
         .hover(|style| style.bg(cx.theme().list_hover))
+        .active(|style| style.bg(cx.theme().secondary_hover))
         .child(
             crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
                 .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
         )
         .child(label)
-        .child(close_button(("chat-tab-close", index), active, &group, {
-            let tabs = tabs.clone();
-            move |cx| tabs.update(cx, |tabs, cx| tabs.close(key, cx))
-        }))
+        .child(close_button(
+            ("chat-tab-close", index),
+            active || focus.keyboard,
+            &group,
+            {
+                let tabs = tabs.clone();
+                move |window, cx| super::close::ask_to_close(&tabs, key, window, cx)
+            },
+        ))
         .when(active, |tab| tab.child(underline(cx)))
         .when_some(facts.tooltip.clone(), |tab, tooltip| {
             tab.tip(tooltip.clone())
@@ -132,7 +147,7 @@ pub(super) fn tab(
             }
         });
     let TabKey::Session(session) = key else {
-        return element.into_any_element();
+        return element.reachable_by(focus.handle).into_any_element();
     };
     let dragged = DraggedTab {
         session,
@@ -149,7 +164,26 @@ pub(super) fn tab(
             let moved = dragged.session;
             tabs.update(cx, |tabs, cx| tabs.move_tab(moved, Some(session), cx));
         })
+        .reachable_by(focus.handle)
         .into_any_element()
+}
+
+/// A tab's keyboard focus: its handle, and whether the keyboard is on it
+/// (its close button shows then, as under the pointer).
+#[derive(Clone, Copy)]
+pub(super) struct Focus<'a> {
+    handle: &'a FocusHandle,
+    keyboard: bool,
+}
+
+impl<'a> Focus<'a> {
+    /// `handle`'s, in `window` now.
+    pub(super) fn of(handle: &'a FocusHandle, window: &Window, cx: &App) -> Self {
+        Self {
+            handle,
+            keyboard: keyboard_within(handle, window, cx),
+        }
+    }
 }
 
 /// The `at`th preview tab, of `facts`, in front when `active`: a click
@@ -157,7 +191,7 @@ pub(super) fn tab(
 pub(super) fn preview_tab(
     at: usize,
     facts: &PreviewFacts,
-    active: bool,
+    (active, focus): (bool, Focus<'_>),
     tabs: &Entity<TabsModel>,
     cx: &App,
 ) -> AnyElement {
@@ -181,22 +215,32 @@ pub(super) fn preview_tab(
         .pr_1()
         .gap_2()
         .rounded_t_md()
+        .cursor_pointer()
+        // The tab in front keeps a neutral fill beside its underline; a
+        // press is a small step past hover, never stronger than the front.
+        .when(active, |tab| tab.bg(cx.theme().secondary))
         .hover(|style| style.bg(cx.theme().list_hover))
+        .active(|style| style.bg(cx.theme().secondary_hover))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(13.))
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .when(!facts.kept, gpui::Styled::italic)
                 .text_color(color)
                 .child(facts.label.clone()),
         )
-        .child(close_button(("preview-tab-close", at), active, &group, {
-            let tabs = tabs.clone();
-            move |cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
-        }))
+        .child(close_button(
+            ("preview-tab-close", at),
+            active || focus.keyboard,
+            &group,
+            {
+                let tabs = tabs.clone();
+                move |_, cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
+            },
+        ))
         .when(active, |tab| tab.child(underline(cx)))
         .tip(Tip::code(path.clone()))
         .on_click({
@@ -210,6 +254,7 @@ pub(super) fn preview_tab(
                 });
             }
         })
+        .reachable_by(focus.handle)
         .into_any_element()
 }
 
@@ -246,7 +291,7 @@ fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
         .flex_1()
         .min_w_0()
         .truncate()
-        .text_size(px(13.))
+        .text_body()
         .font_weight(if facts.unread {
             FontWeight::SEMIBOLD
         } else {
@@ -267,7 +312,7 @@ fn rename_field(input: &Entity<InputState>, strip: &WeakEntity<TabStrip>) -> Any
             let _gone = strip.update(cx, |strip, cx| strip.finish_rename(None, cx));
             cx.stop_propagation();
         })
-        .child(Input::new(input).small())
+        .child(Input::new(input).dense())
         .into_any_element()
 }
 
@@ -277,24 +322,26 @@ fn close_button(
     id: (&'static str, usize),
     active: bool,
     group: &SharedString,
-    close: impl Fn(&mut App) + 'static,
+    close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     div()
         .flex_none()
+        // Clear, not hidden, while it waits for the pointer: a hidden control
+        // is no tab stop, so Shift+Tab would pass it by.
         .when(!active, |close| {
             close
-                .invisible()
-                .group_hover(group.clone(), gpui::Styled::visible)
+                .opacity(0.)
+                .group_hover(group.clone(), |close| close.opacity(1.))
         })
         .child(
             Button::new(id)
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(IconName::Close)
                 .tip(words::CLOSE)
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    close(cx);
+                    close(window, cx);
                 }),
         )
 }
@@ -362,6 +409,25 @@ pub(super) fn tab_menu(
         PopupMenuItem::new(crate::strings::chat::label(
             crate::command::chat::ChatTabCommand::CloseTab,
         ))
-        .on_click(move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.close(key, cx))),
+        .on_click(move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)),
     )
+}
+
+/// The strip's room after its last control: a Session tab dropped there
+/// goes last, the place no tab's own drop reaches.
+pub(super) fn end_drop(tabs: &Entity<TabsModel>, cx: &App) -> impl IntoElement {
+    let ink = cx.theme().foreground;
+    let tabs = tabs.clone();
+    div()
+        .id("chat-tab-end")
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .drag_over::<DraggedTab>(move |style, _, _, _| {
+            style.border_l(px(UNDERLINE)).border_color(ink)
+        })
+        .on_drop(move |dragged: &DraggedTab, _, cx| {
+            let moved = dragged.session;
+            tabs.update(cx, |tabs, cx| tabs.move_tab(moved, None, cx));
+        })
 }

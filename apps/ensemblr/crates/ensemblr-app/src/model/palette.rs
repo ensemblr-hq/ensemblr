@@ -10,8 +10,8 @@
 //! scores and positions; the labels are the app's, from its summaries.
 //! [`Requests`] keeps one request in flight and drops a stale answer.
 
+use crate::model::workspace_mark::{WorkspaceMark, workspace_mark};
 use ensemblr_client::settings::{Hit, MatchedOn, PaletteResults};
-use ensemblr_core::activity::Mark;
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Matcher, Utf32Str};
@@ -185,7 +185,7 @@ pub(crate) struct Row {
     /// A command's chord, as GPUI writes it.
     pub(crate) keys: Option<&'static str>,
     /// A Workspace's status mark.
-    pub(crate) mark: Option<Mark>,
+    pub(crate) mark: Option<WorkspaceMark>,
 }
 
 impl Row {
@@ -439,7 +439,11 @@ fn workspace_row(hit: &Hit<WorkspaceId>, store: &Store) -> Option<Row> {
         label_hits,
         detail: Some(workspace.branch.to_string()),
         detail_hits,
-        mark: Some(workspace.activity.mark),
+        mark: Some(workspace_mark(
+            workspace.activity.mark,
+            workspace.pr,
+            workspace.lifecycle,
+        )),
         ..Row::plain(Item::Workspace(hit.id), workspace.name.to_string())
     })
 }
@@ -509,7 +513,11 @@ fn row_of(item: Item, sources: &Sources<'_>) -> Option<Row> {
             let workspace = store.workspace(id)?;
             Some(Row {
                 detail: Some(workspace.branch.to_string()),
-                mark: Some(workspace.activity.mark),
+                mark: Some(workspace_mark(
+                    workspace.activity.mark,
+                    workspace.pr,
+                    workspace.lifecycle,
+                )),
                 ..Row::plain(item, workspace.name.to_string())
             })
         }

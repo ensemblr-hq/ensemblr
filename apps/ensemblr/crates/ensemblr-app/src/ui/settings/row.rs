@@ -8,8 +8,10 @@
 
 pub(crate) mod form;
 
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, FontWeight, InteractiveElement as _, IntoElement as _,
@@ -22,9 +24,6 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 use crate::model::settings::rows::RowModel;
 pub(crate) use crate::model::settings::rows::{Badge, Off};
 use crate::strings::settings_rows as words;
-
-/// A badge's height (the design language, §2.3's pills).
-const PILL_HEIGHT: f32 = 20.;
 
 /// A row's state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,10 +62,33 @@ pub(crate) fn setting_row(
     state: &RowState,
     cx: &App,
 ) -> AnyElement {
-    let below = state
+    setting_row_over(label, description, control, state, None, cx)
+}
+
+/// [`setting_row`] with `extra` under its words, inside the row's own
+/// padding, so the row keeps one rhythm whatever it says below.
+pub(crate) fn setting_row_over(
+    label: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    state: &RowState,
+    extra: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let problem = state
         .problem
         .clone()
         .map(|problem| problem_line(problem, cx));
+    let below = match (problem, extra) {
+        (None, None) => None,
+        (problem, extra) => Some(
+            gpui_component::v_flex()
+                .gap_1()
+                .children(problem)
+                .children(extra)
+                .into_any_element(),
+        ),
+    };
     let control = side(control, state, cx);
     settings_parts::dimmable_row(label, description, control, below, state.off.is_none(), cx)
 }
@@ -116,10 +138,10 @@ pub(crate) fn heading(
             gpui_component::v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(if strong {
                             FontWeight::SEMIBOLD
                         } else {
@@ -149,11 +171,11 @@ fn problem_line(problem: SharedString, cx: &App) -> AnyElement {
                 .xsmall()
                 .text_color(failed),
         )
-        .child(div().text_xs().text_color(failed).child(problem))
+        .child(div().text_small().text_color(failed).child(problem))
         .child(
             Button::new("row-open-config")
                 .ghost()
-                .xsmall()
+                .dense()
                 .label(words::OPEN_CONFIG)
                 .on_click(|_, window, cx| {
                     window.dispatch_action(
@@ -173,25 +195,11 @@ pub(crate) fn badge_pill(badge: Badge, cx: &App) -> AnyElement {
 
 /// A neutral pill: `icon` then `text`.
 fn pill(icon: Option<Icon>, text: &'static str, cx: &App) -> AnyElement {
-    h_flex()
-        .flex_none()
-        .h(px(PILL_HEIGHT))
-        .px_2()
-        .gap_1()
-        .rounded_full()
-        .bg(neutral_fill(cx))
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(cx.theme().muted_foreground)
-        .children(icon.map(|icon| icon.size(px(12.)).text_color(cx.theme().muted_foreground)))
+    let ink = cx.theme().muted_foreground;
+    ensemblr_ui::pill::frame(ensemblr_ui::pill::Tone::Neutral, cx)
+        .children(icon.map(|icon| icon.size(px(12.)).text_color(ink)))
         .child(text)
         .into_any_element()
-}
-
-/// The neutral pill's fill (the design language, §2.3): ink at 6% on the
-/// surface.
-pub(crate) fn neutral_fill(cx: &App) -> gpui::Hsla {
-    cx.theme().foreground.opacity(0.06)
 }
 
 /// What the scenes reach inside Settings: a pane's starting state and the

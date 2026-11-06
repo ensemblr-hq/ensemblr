@@ -5,7 +5,9 @@
 
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -15,7 +17,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InlineTokenContext, TextareaState};
 use gpui_component::text::{TextView, TextViewState, TextViewStyle};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, ThemeStyled as _, h_flex, v_flex};
 
 use super::ComposerView;
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, TrayItem, popup_label};
@@ -27,8 +29,24 @@ const TOKEN_HEIGHT: f32 = 22.;
 /// The most a popup shows before it scrolls.
 const POPUP_HEIGHT: f32 = 280.;
 
-/// A popup row's height.
-const POPUP_ROW: f32 = 30.;
+/// A popup row's height: a gpui-component menu item's, so the popup reads
+/// as every other menu.
+const POPUP_ROW: f32 = 26.;
+
+/// The room the popup keeps from the top of the chat's column, and the gap
+/// under it, above the composer.
+const POPUP_MARGIN: f32 = 8. + 4.;
+
+/// The tallest the popup may be with `room` px between the top of the
+/// chat's column and the composer: [`POPUP_HEIGHT`], or less so it stays
+/// inside the column, never under a row and its padding. `room` is 0
+/// until the column was measured.
+pub(super) fn popup_max(room: f32) -> f32 {
+    if room <= 0. {
+        return POPUP_HEIGHT;
+    }
+    (room - POPUP_MARGIN).clamp(POPUP_ROW + 8., POPUP_HEIGHT)
+}
 
 /// A tray item's width.
 const TRAY_ITEM: f32 = 220.;
@@ -77,7 +95,7 @@ pub(super) fn token_renderer(
         h_flex()
             .h(px(TOKEN_HEIGHT))
             .max_w(px(260.))
-            .pl_1p5()
+            .pl_2()
             .pr_0p5()
             .gap_1()
             .rounded_full()
@@ -88,7 +106,7 @@ pub(super) fn token_renderer(
             } else {
                 cx.theme().muted
             })
-            .text_sm()
+            .text_body()
             .text_color(if storing {
                 cx.theme().muted_foreground
             } else {
@@ -97,12 +115,12 @@ pub(super) fn token_renderer(
             .child(icon.size(px(13.)).text_color(cx.theme().muted_foreground))
             .child(div().min_w_0().truncate().child(name))
             .when(storing, |chip| {
-                chip.child(div().text_xs().child(words::STORING))
+                chip.child(div().text_small().child(words::STORING))
             })
             .child(
                 Button::new(SharedString::from(format!("remove-{id}")))
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .icon(IconName::Close)
                     .tip(words::REMOVE)
                     .on_click(move |_, window, cx| {
@@ -145,14 +163,14 @@ pub(super) fn tray(
             .flex_none()
             .w(px(TRAY_ITEM))
             .p_2()
-            .gap_0p5()
+            .gap_1()
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().muted)
             .child(
                 h_flex()
-                    .gap_1p5()
+                    .gap_2()
                     .child(
                         kind_icon(
                             item.attachment
@@ -167,14 +185,14 @@ pub(super) fn tray(
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(item.name.clone()),
                     )
                     .child(
                         Button::new(SharedString::from(format!("tray-remove-{}", item.id)))
                             .ghost()
-                            .xsmall()
+                            .dense()
                             .icon(IconName::Close)
                             .tip(words::REMOVE)
                             .on_click(move |_, _, cx| {
@@ -184,11 +202,10 @@ pub(super) fn tray(
             )
             .child(
                 div()
-                    .h(px(34.))
+                    .h(px(36.))
                     .overflow_hidden()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_xs()
-                    .line_height(px(17.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(if storing {
                         SharedString::from(words::STORING)
@@ -198,11 +215,13 @@ pub(super) fn tray(
             )
     });
     Some(
+        // Whole cards on as many rows as they need: none is cut at the
+        // composer's edge with its name and remove × out of sight.
         h_flex()
             .id("composer-tray")
             .w_full()
+            .flex_wrap()
             .gap_2()
-            .overflow_x_scroll()
             .children(cards)
             .into_any_element(),
     )
@@ -229,7 +248,7 @@ pub(super) fn queue_strip(
         v_flex()
             .w_full()
             .px_3()
-            .py_1p5()
+            .py_1()
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
@@ -243,7 +262,7 @@ pub(super) fn queue_strip(
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_xs()
+                            .text_small()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().muted_foreground)
                             .child(if parked {
@@ -255,7 +274,7 @@ pub(super) fn queue_strip(
                     .when(parked, |header| {
                         header.child(
                             Button::new("queue-resume")
-                                .small()
+                                .dense()
                                 .outline()
                                 .label(words::RESUME)
                                 .on_click(move |_, _, cx| {
@@ -281,7 +300,7 @@ fn queue_row(
     let button = |id: &'static str, icon: Icon, tooltip: &'static str, disabled: bool| {
         Button::new((id, index))
             .ghost()
-            .xsmall()
+            .dense()
             .icon(icon)
             .tip(tooltip)
             .when(disabled, |button| {
@@ -296,8 +315,8 @@ fn queue_row(
             h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_1p5()
-                .text_sm()
+                .gap_2()
+                .text_body()
                 .when_some(tray, |row, tray| {
                     row.child(
                         div()
@@ -388,7 +407,7 @@ pub(super) fn problem(
         .id("composer-problem")
         .px_1()
         .gap_2()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().foreground)
         .child(
             Icon::new(IconName::TriangleAlert)
@@ -399,8 +418,9 @@ pub(super) fn problem(
         .child(
             Button::new("composer-problem-dismiss")
                 .ghost()
-                .xsmall()
+                .dense()
                 .icon(IconName::Close)
+                .tip(words::DISMISS)
                 .on_click(move |_, _, cx| state.update(cx, ComposerState::clear_problem)),
         )
 }
@@ -409,6 +429,7 @@ pub(super) fn problem(
 pub(super) fn preview(preview: &Entity<TextViewState>, empty: bool, cx: &App) -> impl IntoElement {
     div()
         .id("composer-preview")
+        .text_reading()
         .min_h(px(40.))
         .max_h(px(320.))
         .overflow_y_scroll()
@@ -443,6 +464,10 @@ impl ComposerView {
             IndexState::Capped { .. } => Some(words::CAPPED),
             IndexState::Ready => None,
         });
+        // The first `@` waits for its answer with nothing to show: no frame.
+        if popup.items.is_empty() && footer.is_none() {
+            return None;
+        }
         let rows = popup.items.iter().enumerate().map(|(index, item)| {
             let state = state.clone();
             popup_row(&popup, index, item, cx).on_click(move |_, _, cx| {
@@ -459,22 +484,19 @@ impl ComposerView {
                 .child(
                     v_flex()
                         .id("composer-popup")
-                        .max_h(px(POPUP_HEIGHT))
+                        .max_h(px(popup_max(self.room_above())))
                         .overflow_y_scroll()
                         .track_scroll(&self.popup_scroll)
                         .p_1()
-                        .rounded(px(10.))
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .bg(cx.theme().popover)
-                        .shadow_md()
+                        .gap_y_1()
+                        .popover_style(cx)
                         .children(rows)
                         .when_some(footer, |list, footer| {
                             list.child(
                                 div()
                                     .px_2()
                                     .pt_1()
-                                    .text_xs()
+                                    .text_small()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(footer),
                             )
@@ -491,15 +513,24 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
     let row = h_flex()
         .id(("composer-popup-row", index))
         .aria_label(popup_label(item))
+        .flex_none()
         .h(px(POPUP_ROW))
         .px_2()
         .gap_2()
-        .rounded_md()
-        .text_sm()
-        .when(selected, |row| row.bg(cx.theme().list_active));
+        .rounded(cx.theme().radius.min(px(8.)))
+        .text_body()
+        .when(selected, |row| {
+            row.bg(cx.theme().tokens.accent)
+                .text_color(cx.theme().accent_foreground)
+        });
     match item {
         PopupItem::File(found) => row
-            .hover(|style| style.bg(cx.theme().list_hover))
+            .cursor_pointer()
+            .hover(|style| {
+                style
+                    .bg(cx.theme().tokens.accent)
+                    .text_color(cx.theme().accent_foreground)
+            })
             .child(
                 Icon::new(if found.dir {
                     IconName::Folder
@@ -511,7 +542,12 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
             )
             .child(matched(found, cx)),
         PopupItem::Command(command) => row
-            .hover(|style| style.bg(cx.theme().list_hover))
+            .cursor_pointer()
+            .hover(|style| {
+                style
+                    .bg(cx.theme().tokens.accent)
+                    .text_color(cx.theme().accent_foreground)
+            })
             .child(
                 div()
                     .flex_none()

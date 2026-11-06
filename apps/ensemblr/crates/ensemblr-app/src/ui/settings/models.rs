@@ -2,14 +2,18 @@
 //! which models the pickers hide (virtualized), and delegation (phase 15
 //! §1.2, Builder C).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::section;
+use ensemblr_ui::tooltip::Tipped as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
@@ -33,7 +37,7 @@ use crate::strings::settings_rows as rows;
 use crate::strings::settings_rows::models as words;
 
 /// A row of the visibility list (the design language, §3.4).
-const ROW_HEIGHT: f32 = 32.;
+const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::ROW;
 
 /// The list's box at its tallest; it scrolls inside.
 const LIST_HEIGHT: f32 = 360.;
@@ -50,8 +54,13 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
 /// One line of the visibility list: a provider's heading or one model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Line {
-    /// A provider, and whether every one of its models is hidden.
-    Provider { name: String, hidden: bool },
+    /// A provider, the models of it the filter shows, and whether every
+    /// one of those is hidden: Hide all and Show all act on them alone.
+    Provider {
+        name: String,
+        ids: Vec<String>,
+        hidden: bool,
+    },
     /// A model, and whether it is hidden.
     Model {
         id: String,
@@ -77,7 +86,8 @@ fn lines(catalogue: &Catalogue, hidden: &BTreeSet<String>, filter: &str) -> Vec<
         }
         lines.push(Line::Provider {
             name: group.provider.clone(),
-            hidden: group.models.iter().all(|model| hidden.contains(&model.id)),
+            ids: models.iter().map(|model| model.id.clone()).collect(),
+            hidden: models.iter().all(|model| hidden.contains(&model.id)),
         });
         lines.extend(models.into_iter().map(|model| Line::Model {
             id: model.id.clone(),
@@ -86,6 +96,18 @@ fn lines(catalogue: &Catalogue, hidden: &BTreeSet<String>, filter: &str) -> Vec<
         }));
     }
     lines
+}
+
+/// What a picker shows for the model `id`: its name in the whole
+/// catalogue, whatever Visibility's filter or hidden list leave out, else
+/// the id itself, for a model the catalogue doesn't list.
+fn display_name(catalogue: &Catalogue, id: &str) -> String {
+    catalogue
+        .groups
+        .iter()
+        .flat_map(|group| group.models.iter())
+        .find(|model| model.id == id)
+        .map_or_else(|| id.to_owned(), |model| model.display_name.clone())
 }
 
 /// The hidden list with `ids` hidden (`hide`) or shown, unless that would
@@ -183,49 +205,41 @@ impl ModelsPane {
         };
         let config = self.config().read(cx);
         let hidden = self.hidden(cx);
-        let models: Vec<ModelEntry> = config
-            .catalogue()
-            .map(|catalogue| {
-                catalogue
-                    .groups
-                    .iter()
-                    .flat_map(|group| group.models.iter())
-                    .filter(|model| {
-                        !hidden.contains(&model.id) || row.text() == Some(model.id.as_str())
-                    })
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
         let current = row.text().map(str::to_owned);
+        let catalogue = config.catalogue().cloned().unwrap_or_default();
         let shown = current.as_ref().map_or_else(
             || none.to_owned(),
-            |current| {
-                models
-                    .iter()
-                    .find(|model| &model.id == current)
-                    .map_or_else(|| current.clone(), |model| model.display_name.clone())
+            |current| display_name(&catalogue, current),
+        );
+        // The composer's picker's groups, names and checks (r6), with
+        // `none` first and hidden models left out.
+        let listed = |model: &ModelEntry| {
+            !hidden.contains(&model.id) || current.as_deref() == Some(model.id.as_str())
+        };
+        let picks = crate::ui::model_picks::model_picks(
+            &catalogue,
+            &crate::ui::model_picks::Offer {
+                current: current.as_deref(),
+                none: Some(Pick {
+                    label: none.into(),
+                    detail: words::NONE_LINE.into(),
+                    checked: current.is_none(),
+                }),
+                listed: &listed,
+                held: &|_| None,
             },
         );
-        let mut picks = vec![Pick {
-            label: none.into(),
-            detail: words::NONE_LINE.into(),
-            checked: current.is_none(),
-        }];
-        picks.extend(models.iter().map(|model| Pick {
-            label: model.display_name.clone().into(),
-            detail: format!("{} · {}", words::provider(&model.provider), model.id).into(),
-            checked: current.as_deref() == Some(model.id.as_str()),
-        }));
-        let ids: Vec<Option<String>> = std::iter::once(None)
-            .chain(models.iter().map(|model| Some(model.id.clone())))
+        let ids: Vec<Option<String>> = picks
+            .models
+            .iter()
+            .map(|model| model.as_ref().map(|model| model.id.clone()))
             .collect();
         let config = self.config().clone();
-        let control = picker(
+        let control = ensemblr_ui::settings_parts::choices::grouped_picker(
             id.key(),
             shown,
             row.off.is_some(),
-            picks,
+            picks.groups,
             move |index, _, cx| {
                 if let Some(choice) = ids.get(index) {
                     let value = choice.clone().map(Value::String);
@@ -334,8 +348,8 @@ impl ModelsPane {
         let Some(catalogue) = config.catalogue() else {
             let loading = div()
                 .px_4()
-                .py_2p5()
-                .text_sm()
+                .py_2()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::LOADING);
             return section(
@@ -366,8 +380,8 @@ impl ModelsPane {
         let empty = (total == 0).then(|| {
             div()
                 .px_4()
-                .py_2p5()
-                .text_sm()
+                .py_2()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::no_match(&filter))
         });
@@ -382,13 +396,15 @@ impl ModelsPane {
                     .border_color(cx.theme().border)
                     .child(
                         Input::new(&self.filter)
-                            .small()
+                            .dense()
                             .cleanable(true)
                             .prefix(Icon::new(IconName::Search).small()),
                     ),
             )
             .children(empty)
-            .child(div().px_1().py_1().child(list));
+            .when(total > 0, |body| {
+                body.child(div().px_1().py_1().child(list))
+            });
         section(
             rows::group(GroupId::Visibility),
             rows::group_line(GroupId::Visibility),
@@ -442,18 +458,16 @@ impl ModelsPane {
             .gap_2()
             .rounded_md();
         match line {
-            Line::Provider { name, hidden: all } => {
-                let ids: Vec<String> = catalogue
-                    .groups
-                    .iter()
-                    .find(|group| group.provider == name)
-                    .map(|group| group.models.iter().map(|model| model.id.clone()).collect())
-                    .unwrap_or_default();
+            Line::Provider {
+                name,
+                ids,
+                hidden: all,
+            } => {
                 let next = toggled(catalogue, hidden, &ids, !all);
                 row.child(
                     div()
                         .flex_1()
-                        .text_xs()
+                        .text_small()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(cx.theme().muted_foreground)
                         .child(words::provider(&name)),
@@ -461,13 +475,16 @@ impl ModelsPane {
                 .child(
                     Button::new(ElementId::from(("models-provider", index)))
                         .ghost()
-                        .xsmall()
+                        .dense()
                         .label(if all {
                             words::SHOW_ALL
                         } else {
                             words::HIDE_ALL
                         })
                         .disabled(off || next.is_none())
+                        .when(next.is_none() && !off, |button| {
+                            button.tip(words::LAST_MODEL)
+                        })
                         .on_click(move |_, _, cx| {
                             if let Some(next) = next.clone() {
                                 set(next, cx);
@@ -482,22 +499,33 @@ impl ModelsPane {
                 hidden: is_hidden,
             } => {
                 let next = toggled(catalogue, hidden, std::slice::from_ref(&id), !is_hidden);
+                let last = next.is_none() && !off;
+                // The box fills the line up to the id, so a click on the
+                // name or the space beside it toggles, as the hover says.
+                let check = Checkbox::new(ElementId::from(("models-model", index)))
+                    .flex_1()
+                    .checked(!is_hidden)
+                    .disabled(off || next.is_none())
+                    .label(name)
+                    .on_click(move |_, _, cx| {
+                        if let Some(next) = next.clone() {
+                            set(next, cx);
+                        }
+                    });
                 row.hover(|style| style.bg(cx.theme().list_hover))
-                    .child(
-                        Checkbox::new(ElementId::from(("models-model", index)))
-                            .checked(!is_hidden)
-                            .disabled(off || next.is_none())
-                            .label(name)
-                            .on_click(move |_, _, cx| {
-                                if let Some(next) = next.clone() {
-                                    set(next, cx);
-                                }
-                            }),
-                    )
-                    .child(div().flex_1())
+                    .child(if last {
+                        div()
+                            .id(ElementId::from(("models-last", index)))
+                            .flex_1()
+                            .child(check)
+                            .tip(words::LAST_MODEL)
+                            .into_any_element()
+                    } else {
+                        check.into_any_element()
+                    })
                     .child(
                         div()
-                            .text_xs()
+                            .text_small()
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_color(cx.theme().muted_foreground)
                             .child(id),
@@ -537,7 +565,7 @@ mod tests {
     use ensemblr_core::HarnessId;
     use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 
-    use super::{Line, lines, toggled};
+    use super::{Line, display_name, lines, toggled};
 
     fn model(id: &str, provider: &str) -> ModelEntry {
         ModelEntry {
@@ -568,6 +596,7 @@ mod tests {
             [
                 Line::Provider {
                     name: "anthropic".to_owned(),
+                    ids: vec!["sonnet".to_owned()],
                     hidden: false
                 },
                 Line::Model {
@@ -580,11 +609,31 @@ mod tests {
     }
 
     #[test]
+    fn a_picker_names_its_model_from_the_whole_catalogue_whatever_visibility_hides() {
+        // Visibility's filter shows only Sonnet and hides Opus; the
+        // picker still names Opus.
+        assert_eq!(display_name(&catalogue(), "opus"), "OPUS");
+        assert_eq!(display_name(&catalogue(), "gone"), "gone");
+    }
+
+    #[test]
     fn at_least_one_model_stays_visible() {
         let catalogue = catalogue();
         let hidden: BTreeSet<String> = ["sonnet", "opus"].map(str::to_owned).into();
         assert!(toggled(&catalogue, &hidden, &["gpt".to_owned()], true).is_none());
         let shown = toggled(&catalogue, &hidden, &["opus".to_owned()], false);
         assert_eq!(shown, Some(["sonnet".to_owned()].into()));
+    }
+
+    #[test]
+    fn hide_all_under_a_filter_acts_on_the_models_it_shows() {
+        let lines = lines(&catalogue(), &["sonnet".to_owned()].into(), "son");
+        let Some(Line::Provider { ids, hidden, .. }) = lines.first() else {
+            panic!("no provider line: {lines:?}");
+        };
+        // Only Sonnet shows, and it is hidden: the heading offers Show all
+        // for Sonnet alone, never Opus.
+        assert_eq!(ids, &["sonnet".to_owned()]);
+        assert!(hidden);
     }
 }

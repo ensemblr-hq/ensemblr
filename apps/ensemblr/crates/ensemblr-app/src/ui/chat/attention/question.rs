@@ -17,7 +17,9 @@ mod keys;
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::timeline::QuestionItem;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Focusable as _, FontWeight, InteractiveElement as _,
@@ -27,9 +29,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
 use gpui_component::scroll::{ScrollableElement as _, ScrollbarAxis};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::AttentionCard;
 use crate::strings::chat::timeline::{self as words, Next};
@@ -51,6 +51,10 @@ const STEP_MARK: f32 = 2.;
 /// The widest a step's label grows, and the narrowest it is cut to when
 /// four long headers share the strip.
 const STEP_MAX: f32 = 160.;
+
+/// The longest header a step shows whole while the card is elsewhere:
+/// Claude Code's own limit for a header.
+const SHORT_HEADER: usize = 12;
 const STEP_MIN: f32 = 48.;
 
 /// The body's scroll, and the step and choice it last brought into view:
@@ -83,7 +87,7 @@ pub(super) fn card(
     let body = v_flex()
         .id("question-body")
         .min_h_0()
-        .gap_0p5()
+        .gap_1()
         .overflow_y_scroll()
         .track_scroll(&scroll);
     let body = match form.step() {
@@ -111,14 +115,41 @@ pub(super) fn card(
                 .relative()
                 .min_h_0()
                 .child(body)
-                .scrollbar(&scroll, ScrollbarAxis::Vertical),
+                .scrollbar(&scroll, ScrollbarAxis::Vertical)
+                .children(more_below(&scroll, cx)),
         )
-        .children(
-            card.failed
-                .then(|| div().flex_none().text_sm().child(words::NOT_SENT)),
-        )
+        .children(card.failed.then(|| {
+            div()
+                .flex_none()
+                .text_body()
+                .text_color(cx.theme().danger)
+                .child(words::NOT_SENT)
+        }))
         .child(div().flex_none().child(footer(card, &form, engaged, cx)))
         .into_any_element()
+}
+
+/// How tall the fade over the last visible row is, in px.
+const FADE: f32 = 28.;
+
+/// While options sit below the body's edge, a fade over its last row says
+/// there is more to scroll to.
+fn more_below(scroll: &ScrollHandle, cx: &App) -> Option<impl IntoElement> {
+    let hidden = scroll.max_offset().y + scroll.offset().y;
+    (hidden > px(1.)).then(|| {
+        let surface = cx.theme().popover;
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(FADE))
+            .bg(gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(surface.opacity(0.), 0.),
+                gpui::linear_color_stop(surface, 1.),
+            ))
+    })
 }
 
 /// The body's scroll handle, after asking it to bring the open step's top
@@ -175,7 +206,7 @@ fn header(
             .child(mark)
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::has_a_question(agent)),
             )
@@ -228,7 +259,7 @@ fn header(
         .child(
             row::tabular(div())
                 .flex_none()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .child(progress),
         )
@@ -249,6 +280,13 @@ fn step(
 ) -> AnyElement {
     let theme = cx.theme();
     let (foreground, muted) = (theme.foreground, theme.muted_foreground);
+    // A header too long to read cut short shows as its number until the
+    // card is on it; its name and tooltip stay whole.
+    let shown = if asks.is_some() && !open && label.chars().count() > SHORT_HEADER {
+        (index + 1).to_string()
+    } else {
+        label.clone()
+    };
     v_flex()
         .id(("question-step", index))
         .role(gpui::Role::Tab)
@@ -265,7 +303,7 @@ fn step(
         .gap_1()
         .pt(px(STEP_MARK + 2.))
         .cursor_pointer()
-        .text_sm()
+        .text_body()
         .map(|step| {
             if open {
                 step.font_weight(FontWeight::MEDIUM).text_color(foreground)
@@ -280,7 +318,7 @@ fn step(
                 .when(answered, |line| {
                     line.child(Icon::new(IconName::Check).size(px(12.)).flex_none())
                 })
-                .child(div().min_w_0().truncate().child(label)),
+                .child(div().min_w_0().truncate().child(shown)),
         )
         .child(
             div()
@@ -312,7 +350,7 @@ fn question(
     let mut children = vec![
         div()
             .flex_none()
-            .pb_2p5()
+            .pb_3()
             .child(question_text(question, cx))
             .into_any_element(),
     ];
@@ -337,9 +375,9 @@ fn question(
         children.extend(card.notes.as_ref().map(|notes| {
             h_flex()
                 .flex_none()
-                .mt_2p5()
-                .gap_2p5()
-                .px_2p5()
+                .mt_3()
+                .gap_2()
+                .px_3()
                 .py_1()
                 .rounded_lg()
                 .bg(theme.muted)
@@ -351,10 +389,13 @@ fn question(
                     ),
                 )
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(notes).appearance(false).small().px_0().text_sm()),
+                    div().flex_1().min_w_0().child(
+                        Input::new(notes)
+                            .appearance(false)
+                            .dense()
+                            .px_0()
+                            .text_body(),
+                    ),
                 )
                 .into_any_element()
         }));
@@ -366,18 +407,12 @@ fn question(
 /// picked.
 fn question_text(question: &QuestionItem, cx: &App) -> impl IntoElement {
     v_flex()
-        .gap_0p5()
-        .child(
-            div()
-                .text_size(px(14.))
-                .line_height(px(20.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(question.question.clone()),
-        )
+        .gap_1()
+        .child(div().text_heading().child(question.question.clone()))
         .when(question.multi_select, |text| {
             text.child(
                 div()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::PICK_SEVERAL),
             )
@@ -403,9 +438,9 @@ fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
         .id(("question-choice", choice.index))
         .flex_none()
         .items_start()
-        .gap_2p5()
-        .px_2p5()
-        .py(px(7.))
+        .gap_2()
+        .px_3()
+        .py_2()
         .rounded_lg()
         .border_1()
         .cursor_pointer()
@@ -441,15 +476,14 @@ fn option_row(
                 .min_w_0()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(label.to_owned()),
                 )
                 .when(!description.is_empty(), |text| {
                     text.child(
                         div()
-                            .text_size(px(12.))
-                            .line_height(px(17.))
+                            .text_small()
                             .text_color(muted)
                             .child(description.to_owned()),
                     )
@@ -477,10 +511,13 @@ fn other_row(
             }
         }))
         .children(card.other.as_ref().map(|field| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Input::new(field).appearance(false).small().px_0().text_sm())
+            div().flex_1().min_w_0().child(
+                Input::new(field)
+                    .appearance(false)
+                    .dense()
+                    .px_0()
+                    .text_body(),
+            )
         }))
         .into_any_element()
 }
@@ -538,7 +575,7 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
             } else {
                 frame
                     .font_family(theme.mono_font_family.clone())
-                    .text_size(px(11.))
+                    .text_small()
                     .text_color(if choice.lit {
                         theme.foreground
                     } else {
@@ -566,11 +603,11 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                 .filter(|notes| !notes.is_empty());
             let answer = match form.summary(index) {
                 Some(answer) => div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .child(answer),
                 None => div()
-                    .text_sm()
+                    .text_body()
                     .italic()
                     .text_color(muted)
                     .child(words::NO_ANSWER),
@@ -579,7 +616,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                 .id(("question-review", index))
                 .items_start()
                 .gap_4()
-                .px_2p5()
+                .px_3()
                 .py_2()
                 .rounded_lg()
                 .cursor_pointer()
@@ -589,7 +626,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                         .w(px(REVIEW_HEADER))
                         .flex_none()
                         .pt(px(1.))
-                        .text_size(px(12.))
+                        .text_small()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(muted)
                         .truncate()
@@ -599,20 +636,16 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_0p5()
+                        .gap_1()
                         .child(
                             div()
-                                .text_sm()
+                                .text_body()
                                 .text_color(muted)
                                 .child(question.question.clone()),
                         )
                         .child(answer)
                         .children(notes.map(|notes| {
-                            div()
-                                .text_size(px(12.))
-                                .italic()
-                                .text_color(muted)
-                                .child(notes)
+                            div().text_small().italic().text_color(muted).child(notes)
                         })),
                 )
                 .on_click(cx.listener(move |card, _: &ClickEvent, window, cx| {
@@ -623,7 +656,7 @@ fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElemen
                 .into_any_element()
         })
         .collect();
-    v_flex().gap_0p5().children(rows).into_any_element()
+    v_flex().gap_1().children(rows).into_any_element()
 }
 
 /// The footer: Add a note, the two keys that matter where the user is (or,
@@ -645,7 +678,7 @@ fn footer(
         .map(|_| {
             Button::new("question-add-note")
                 .ghost()
-                .small()
+                .dense()
                 .icon(Icon::new(gpui::assets::IconName::StickyNote))
                 .label(words::ADD_NOTE)
                 .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
@@ -655,7 +688,7 @@ fn footer(
         });
     let middle = if card.armed.is_some() {
         div()
-            .text_size(px(12.))
+            .text_small()
             .font_weight(FontWeight::MEDIUM)
             .child(words::ESC_AGAIN)
             .into_any_element()
@@ -666,8 +699,8 @@ fn footer(
             .children(hints.into_iter().map(|(key, what)| {
                 h_flex()
                     .flex_none()
-                    .gap_1p5()
-                    .text_size(px(11.))
+                    .gap_2()
+                    .text_small()
                     .text_color(muted)
                     .child(ensemblr_ui::parts::keycap(key, cx))
                     .child(what)
@@ -696,7 +729,7 @@ fn footer(
                 .child(
                     Button::new("question-decline")
                         .outline()
-                        .small()
+                        .dense()
                         .label(words::DECLINE)
                         .disabled(sending)
                         .on_click(cx.listener(|card, _: &ClickEvent, _, cx| card.decline(cx))),
@@ -705,7 +738,7 @@ fn footer(
                     footer.child(
                         Button::new("question-back")
                             .ghost()
-                            .small()
+                            .dense()
                             .label(words::BACK)
                             .disabled(sending)
                             .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
@@ -718,7 +751,7 @@ fn footer(
                 .child(
                     Button::new("question-next")
                         .primary()
-                        .small()
+                        .dense()
                         .label(words::next(next))
                         .loading(sending)
                         .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {

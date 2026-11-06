@@ -3,6 +3,7 @@
 use ensemblr_client::integrations::{AccountMatch, LinkOrigin};
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, chips, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
@@ -12,10 +13,10 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::super::pane::PaneContext;
-use crate::model::secrets::{RemoveSecretRow, RowScope, masked};
+use crate::model::secrets::{RowScope, masked};
 use crate::state::secrets::RepoSecrets;
 use crate::strings::integrations::secrets as words;
 
@@ -30,7 +31,6 @@ struct SecretsPane {
     state: Entity<RepoSecrets>,
     project: Option<usize>,
     environment: Option<usize>,
-    delete: RemoveSecretRow,
     path: Entity<InputState>,
     name: Entity<InputState>,
     value: Entity<InputState>,
@@ -55,7 +55,6 @@ impl SecretsPane {
             state,
             project: None,
             environment: None,
-            delete: RemoveSecretRow::default(),
             path,
             name,
             value,
@@ -304,7 +303,7 @@ impl SecretsPane {
         let target = self.state.clone();
         Some(row(
             words::CHOOSE_IDENTITY,
-            Some("More than one identity matches this instance.".into()),
+            Some(words::AMBIGUOUS_IDENTITY.into()),
             picker(
                 "secrets-link-account",
                 words::CHOOSE_IDENTITY,
@@ -352,9 +351,11 @@ impl SecretsPane {
         let dismiss = self.state.clone();
         let save = Button::new("secrets-link-save")
             .primary()
-            .small()
+            .dense()
             .label(words::SAVE_LINK)
-            .disabled(busy || no_projects)
+            // Off until a project and an environment are chosen: then a
+            // click always saves something.
+            .disabled(busy || no_projects || !self.can_save(cx))
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
         let mut rows = vec![
             row(words::WORKSPACE, None, self.workspace_picker(cx), None, cx),
@@ -375,7 +376,7 @@ impl SecretsPane {
             row(
                 words::LINK_PATH,
                 Some("/ reads the environment's root folder.".into()),
-                field(Input::new(&self.path).small()),
+                field(Input::new(&self.path).dense()),
                 None,
                 cx,
             ),
@@ -383,7 +384,7 @@ impl SecretsPane {
         rows.extend(self.account_chooser(cx));
         if !resolved_names.is_empty() {
             rows.push(row(
-                "Resolved names",
+                words::RESOLVED_NAMES,
                 Some("Read-only. Values are never returned to the app.".into()),
                 chips(&resolved_names, cx).into_any_element(),
                 None,
@@ -405,7 +406,7 @@ impl SecretsPane {
                     controls.child(
                         Button::new("secrets-link-dismiss")
                             .ghost()
-                            .small()
+                            .dense()
                             .label(words::DISMISS)
                             .disabled(busy)
                             .on_click(move |_, _, cx| {
@@ -444,7 +445,6 @@ impl SecretsPane {
             move |index, _, cx| {
                 if let Some(scope) = RowScope::ALL.get(index) {
                     let _gone = pane.update(cx, |pane, cx| {
-                        pane.delete.clear();
                         pane.state
                             .update(cx, |state, cx| state.set_scope(*scope, cx));
                     });
@@ -461,30 +461,34 @@ impl SecretsPane {
         )];
         rows.extend(secrets.iter().enumerate().map(|(index, secret)| {
             let name = secret.name.clone();
-            let armed = self.delete.is_armed(selected, &name);
             let pane = cx.entity().downgrade();
             row(
                 masked(&secret.name),
-                Some("Stored on this computer. The value stays hidden.".into()),
+                Some(words::STORED_HERE.into()),
                 Button::new(SharedString::from(format!("secret-delete-{index}")))
                     .ghost()
-                    .small()
-                    .label(if armed {
-                        words::CONFIRM_DELETE
-                    } else {
-                        words::DELETE
-                    })
+                    .dense()
+                    .label(words::DELETE)
                     .disabled(busy)
-                    .on_click(move |_, _, cx| {
-                        let _gone = pane.update(cx, |pane, cx| {
-                            if pane.delete.confirm(selected, name.clone()) {
-                                pane.state.update(cx, |state, cx| {
-                                    state.delete_row(name.clone(), cx);
+                    .on_click(move |_, window, cx| {
+                        let (pane, doomed) = (pane.clone(), name.clone());
+                        ensemblr_ui::dialog::confirm(
+                            ensemblr_ui::dialog::Question {
+                                title: words::delete_question(&masked(&name)).into(),
+                                description: words::DELETE_LINE.into(),
+                                ok: words::DELETE.into(),
+                                variant: gpui_component::button::ButtonVariant::Danger,
+                            },
+                            move |cx| {
+                                let _gone = pane.update(cx, |pane, cx| {
+                                    pane.state.update(cx, |state, cx| {
+                                        state.delete_row(doomed.clone(), cx);
+                                    });
                                 });
-                            } else {
-                                cx.notify();
-                            }
-                        });
+                            },
+                            window,
+                            cx,
+                        );
                     })
                     .into_any_element(),
                 None,
@@ -493,17 +497,17 @@ impl SecretsPane {
         }));
         rows.push(row(
             words::ADD,
-            Some("Using an existing name replaces its value.".into()),
+            Some(words::NAME_REPLACES.into()),
             h_flex()
                 .flex_wrap()
                 .gap_2()
                 .gap_y_2()
-                .child(field(Input::new(&self.name).small()))
-                .child(field(Input::new(&self.value).small()))
+                .child(field(Input::new(&self.name).dense()))
+                .child(field(Input::new(&self.value).dense()))
                 .child(
                     Button::new("secret-row-add")
                         .outline()
-                        .small()
+                        .dense()
                         .label(words::ADD)
                         .disabled(busy)
                         .on_click(cx.listener(|this, _, window, cx| this.add_row(window, cx))),
@@ -549,7 +553,7 @@ impl Render for SecretsPane {
         let state = self.state.read(cx);
         if state.project.is_none() {
             return v_flex()
-                .child(note("Choose a Project to edit its secrets.", cx))
+                .child(note(words::CHOOSE_PROJECT, cx))
                 .into_any_element();
         }
         let failure = state
@@ -579,7 +583,7 @@ fn account_label(state: &RepoSecrets, id: InfisicalAccountId) -> String {
         .iter()
         .find(|account| account.id == id)
         .map_or_else(
-            || "Unknown identity".to_owned(),
+            || words::UNKNOWN_IDENTITY.to_owned(),
             |account| account.label.clone(),
         )
 }
@@ -594,8 +598,25 @@ const fn scope_label(scope: RowScope) -> &'static str {
 
 const fn scope_line(scope: RowScope) -> &'static str {
     match scope {
-        RowScope::App => "Every Project and Workspace on this computer.",
-        RowScope::Repository => "Every Workspace in this Project.",
-        RowScope::Workspace => "Only the selected Workspace.",
+        RowScope::App => words::SCOPE_EVERYWHERE,
+        RowScope::Repository => words::SCOPE_PROJECT,
+        RowScope::Workspace => words::SCOPE_WORKSPACE,
+    }
+}
+
+impl SecretsPane {
+    /// Whether Save link has a project, an environment and its account to
+    /// save.
+    fn can_save(&self, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        self.project_index(state).is_some_and(|project| {
+            self.environment_index(state, project).is_some()
+                && state.projects.get(project).is_some_and(|chosen| {
+                    state
+                        .accounts
+                        .iter()
+                        .any(|account| account.id == chosen.account)
+                })
+        })
     }
 }

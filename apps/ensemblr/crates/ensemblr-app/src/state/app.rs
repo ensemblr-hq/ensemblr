@@ -15,7 +15,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use ensemblr_client::{
     Client, ClientError, Notice, WorkspaceSummary, WorkspacesEvent, connect_or_start,
@@ -24,13 +23,11 @@ use ensemblr_client::{
 use ensemblr_core::paths::Places;
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
-use gpui_component::WindowExt as _;
-use gpui_component::notification::Notification;
-use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::board::Direction;
 use crate::model::chat::ChatTabs;
 use crate::model::cutover::CutoverModel;
+use crate::model::daemon_down::{DaemonDown, next_wait};
 use crate::model::linear::LinearModel;
 use crate::model::sidebar;
 use crate::model::switch::Recent;
@@ -40,12 +37,10 @@ use crate::runtime::Io;
 use crate::state::layout::SavedLayout;
 use crate::state::workspace::WorkspaceModel;
 use crate::strings::{failures, notices};
+use tokio::sync::mpsc::UnboundedSender;
 
 /// How the app introduces itself to the daemon.
 const CLIENT_NAME: &str = concat!("ensemblr-app ", env!("CARGO_PKG_VERSION"));
-
-/// How long the app waits before trying the daemon again.
-const RETRY: Duration = Duration::from_secs(2);
 
 /// What a request brings back: the Workspace as it is now, when the
 /// answer carries it, and what went differently from what was asked.
@@ -102,6 +97,8 @@ pub(crate) enum Ask {
 pub(crate) struct AppState {
     pub(super) client: Option<Client>,
     connection: Connection,
+    /// Why the daemon can't be reached, while it can't.
+    down: DaemonDown,
     store: Store,
     view: View,
     /// The view Settings or the wizard covers, which leaving them shows
@@ -193,6 +190,11 @@ impl AppState {
     /// Where the connection stands.
     pub(crate) const fn connection(&self) -> Connection {
         self.connection
+    }
+
+    /// Why the daemon can't be reached, while it can't.
+    pub(crate) const fn daemon_down(&self) -> &DaemonDown {
+        &self.down
     }
 
     /// Every summary.
@@ -375,6 +377,7 @@ impl AppState {
                 self.store.apply(event)
             }
             Feed::Failed(error) => {
+                self.down = DaemonDown::of(&error);
                 self.connection = if matches!(error, ClientError::Incompatible { .. }) {
                     Connection::Incompatible
                 } else {
@@ -461,33 +464,59 @@ impl AppState {
     where
         F: Future<Output = Result<Answer, ClientError>> + Send + 'static,
     {
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+        if self.client.is_none() || self.io.is_none() {
             return Task::ready(false);
+        }
+        let answer = self.answer(work, window, cx);
+        cx.spawn(async move |_, cx| match answer.await {
+            Ok(_) => true,
+            Err(error) => {
+                if let Some(window) = window {
+                    cx.update(|cx| refused(window, &error, cx));
+                }
+                false
+            }
+        })
+    }
+
+    /// [`Self::request`] without the refusal's toast: the Workspace the
+    /// answer changed, or why the daemon refused, for a view that says it
+    /// in place. Notices are still said in `window`.
+    fn answer<F>(
+        &self,
+        work: impl FnOnce(Client) -> F,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<Option<WorkspaceId>, ClientError>>
+    where
+        F: Future<Output = Result<Answer, ClientError>> + Send + 'static,
+    {
+        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            return Task::ready(Err(ClientError::Disconnected));
         };
         let running = io.run(work(client.clone()));
         cx.spawn(async move |this, cx| {
             let outcome = running.await.unwrap_or(Err(ClientError::Disconnected));
-            this.update(cx, |app, cx| match outcome {
+            match outcome {
                 Ok((summary, notices)) => {
-                    if let Some(summary) = summary {
-                        app.changed =
-                            Some(app.store.apply(WorkspacesEvent::WorkspaceChanged(summary)));
-                        cx.notify();
-                    }
-                    if let Some(window) = window {
-                        told(window, &notices, cx);
-                    }
-                    true
+                    let id = summary.as_ref().map(|summary| summary.id);
+                    let _gone = this.update(cx, |app, cx| {
+                        if let Some(summary) = summary {
+                            app.changed =
+                                Some(app.store.apply(WorkspacesEvent::WorkspaceChanged(summary)));
+                            cx.notify();
+                        }
+                        if let Some(window) = window {
+                            told(window, &notices, cx);
+                        }
+                    });
+                    Ok(id)
                 }
                 Err(error) => {
                     tracing::warn!(%error, "the daemon refused");
-                    if let Some(window) = window {
-                        refused(window, &error, cx);
-                    }
-                    false
+                    Err(error)
                 }
-            })
-            .unwrap_or(false)
+            }
         })
     }
 
@@ -618,10 +647,7 @@ impl AppState {
 /// Says in `window`, in a toast, why the daemon refused or couldn't be
 /// reached. A closed window hears nothing.
 fn refused(window: AnyWindowHandle, error: &ClientError, cx: &mut gpui::App) {
-    let text = failures::of(error);
-    let _closed = window.update(cx, |_, window, cx| {
-        window.push_notification(Notification::error(text), cx);
-    });
+    crate::state::toast::error(window, failures::of(error), cx);
 }
 
 /// Says in `window`, a toast each, what went differently from what was
@@ -630,15 +656,14 @@ fn told(window: AnyWindowHandle, said: &[Notice], cx: &mut gpui::App) {
     if said.is_empty() {
         return;
     }
-    let _closed = window.update(cx, |_, window, cx| {
-        for notice in said {
-            window.push_notification(Notification::info(notices::of(notice)), cx);
-        }
-    });
+    for notice in said {
+        crate::state::toast::info(window, notices::of(notice), cx);
+    }
 }
 
 /// Connects, then follows every summary until nobody listens. While the
-/// daemon can't be reached it tries again every [`RETRY`].
+/// daemon can't be reached it tries again, waiting longer each time the
+/// same reason stands ([`next_wait`]).
 async fn follow_summaries(sender: UnboundedSender<Feed>, places: Places) {
     // Waiting on the daemon is cancel safe, so stop the moment nobody
     // listens rather than at the next thing to send.
@@ -649,15 +674,20 @@ async fn follow_summaries(sender: UnboundedSender<Feed>, places: Places) {
 }
 
 async fn pump(sender: &UnboundedSender<Feed>, places: &Places) {
+    let mut wait = None;
+    let mut reason = String::new();
     let (client, mut subscription) = loop {
         match subscribe(places).await {
             Ok(connected) => break connected,
             Err(error) => {
                 let retry = !matches!(error, ClientError::Incompatible { .. });
+                let said = error.to_string();
+                let next = next_wait(wait, said == reason);
+                (wait, reason) = (Some(next), said);
                 if sender.send(Feed::Failed(error)).is_err() || !retry {
                     return;
                 }
-                tokio::time::sleep(RETRY).await;
+                tokio::time::sleep(next).await;
             }
         }
     };

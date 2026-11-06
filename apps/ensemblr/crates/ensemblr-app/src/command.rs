@@ -300,6 +300,15 @@ impl Keys {
             Self::None | Self::Context(..) => None,
         }
     }
+
+    /// The chord this platform binds, in its key context or none: what a
+    /// control's tooltip names when the keys work where it is.
+    pub(crate) const fn any(self) -> Option<&'static str> {
+        match self {
+            Self::Context(_, chord) => Some(chord),
+            keys => keys.global(),
+        }
+    }
 }
 
 /// Where a command's handler lives.
@@ -818,6 +827,8 @@ pub(crate) enum DisabledReason {
     NoWindow,
     /// It works only on the Board.
     NotOnBoard,
+    /// Settings, setup and the import cover the sidebar.
+    NoSidebar,
     /// The legacy cutover belongs to the Release Channel only.
     WrongChannel,
     /// No Workspace waits for the user.

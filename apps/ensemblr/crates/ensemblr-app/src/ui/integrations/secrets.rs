@@ -1,16 +1,19 @@
 //! The keyring, Infisical Machine Identities and their commands.
 
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, group, note, row, section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    SharedString, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::command::integrations::IntegrationsCommand;
@@ -19,6 +22,9 @@ use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::secrets::SecretsAccounts;
 use crate::strings::integrations::secrets as words;
+use crate::ui::field_fault;
+use ensemblr_ui::dialog::{Question, confirm};
+use gpui_component::button::ButtonVariant;
 
 #[derive(Default)]
 struct Panels(Vec<(gpui::EntityId, Entity<AccountsPanel>)>);
@@ -136,22 +142,30 @@ impl AccountsPanel {
                 controls.child(
                     Button::new("accept-weak-secret-store")
                         .outline()
-                        .small()
-                        .label(if state.weak_armed {
-                            words::CONFIRM_WEAK
-                        } else {
-                            words::ACCEPT_WEAK
-                        })
+                        .dense()
+                        .label(words::ACCEPT_WEAK)
                         .disabled(state.busy)
-                        .on_click(move |_, _, cx| {
-                            target.update(cx, SecretsAccounts::accept_weak);
+                        .on_click(move |_, window, cx| {
+                            let target = target.clone();
+                            confirm(
+                                Question {
+                                    title: words::WEAK_QUESTION.into(),
+                                    description: words::WEAK_WARNING.into(),
+                                    ok: words::CONFIRM_WEAK.into(),
+                                    variant: ButtonVariant::Danger,
+                                },
+                                move |cx| target.update(cx, SecretsAccounts::accept_weak),
+                                window,
+                                cx,
+                            );
                         }),
                 )
             })
             .into_any_element();
+        // The explanation sits by the heading; the card holds the status.
         let row = row(
-            words::KEYRING,
-            Some(words::KEYRING_LINE.into()),
+            words::STORED_IN,
+            None,
             control,
             weak.then(|| note(words::WEAK_WARNING, cx).into_any_element()),
             cx,
@@ -178,27 +192,36 @@ impl AccountsPanel {
             row(
                 account.label.clone(),
                 Some(format!("{} · {}", account.site_url, account.client_id).into()),
-                identity_controls(id, state.remove.is_armed(id), state.busy, check, remove),
-                Some(note(status, cx).into_any_element()),
+                identity_controls(id, account.label.clone(), state.busy, check, remove),
+                Some(
+                    note(status, cx)
+                        // A refused or unreachable identity reads as a failure.
+                        .when(account.problem.is_some(), |note| {
+                            note.text_color(cx.theme().danger)
+                        })
+                        .into_any_element(),
+                ),
                 cx,
             )
         });
+        // Muted on the card's inset, as Linear's empty line.
         let empty = state.accounts.is_empty().then(|| {
-            row(
-                "No Machine Identities",
-                Some(words::IDENTITIES_LINE.into()),
-                div().into_any_element(),
-                None,
-                cx,
-            )
+            div()
+                .px(px(ensemblr_ui::space::CARD))
+                .py_2()
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::NO_IDENTITIES)
+                .into_any_element()
         });
         let failure = state
             .failure
             .as_ref()
             .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
         let add = Button::new("infisical-add-from-settings")
+            .probe("infisical-add-from-settings")
             .outline()
-            .small()
+            .dense()
             .label(words::ADD_IDENTITY)
             .on_click(|_, window, cx| {
                 window.dispatch_action(
@@ -222,7 +245,7 @@ impl AccountsPanel {
 
 fn identity_controls(
     id: ensemblr_core::integrations::InfisicalAccountId,
-    armed: bool,
+    label: String,
     busy: bool,
     check: Entity<SecretsAccounts>,
     remove: Entity<SecretsAccounts>,
@@ -234,7 +257,7 @@ fn identity_controls(
         .child(
             Button::new(SharedString::from(format!("infisical-check-{id}")))
                 .ghost()
-                .small()
+                .dense()
                 .label(words::RECHECK)
                 .disabled(busy)
                 .on_click(move |_, _, cx| check.update(cx, |state, cx| state.check(id, cx))),
@@ -242,14 +265,23 @@ fn identity_controls(
         .child(
             Button::new(SharedString::from(format!("infisical-remove-{id}")))
                 .ghost()
-                .small()
-                .label(if armed {
-                    words::CONFIRM_REMOVE
-                } else {
-                    words::REMOVE
-                })
+                .dense()
+                .label(words::REMOVE)
                 .disabled(busy)
-                .on_click(move |_, _, cx| remove.update(cx, |state, cx| state.remove(id, cx))),
+                .on_click(move |_, window, cx| {
+                    let remove = remove.clone();
+                    confirm(
+                        Question {
+                            title: words::remove_question(&label).into(),
+                            description: words::REMOVE_LINE.into(),
+                            ok: words::REMOVE.into(),
+                            variant: ButtonVariant::Danger,
+                        },
+                        move |cx| remove.update(cx, |state, cx| state.remove(id, cx)),
+                        window,
+                        cx,
+                    );
+                }),
         )
         .into_any_element()
 }
@@ -260,6 +292,34 @@ struct AddIdentity {
     site: Entity<InputState>,
     client_id: Entity<InputState>,
     secret: Entity<InputState>,
+    /// Which field the last Add was refused for, and why: said under it.
+    refused: Option<(IdentityField, &'static str)>,
+}
+
+/// A field of the Add Machine Identity form a refusal can be about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IdentityField {
+    Site,
+    ClientId,
+    Secret,
+}
+
+/// Which field stops an identity with this `site`, `client_id` and
+/// `secret` being added, and why, if one does.
+fn identity_refusal(
+    site: &str,
+    client_id: &str,
+    secret: &str,
+) -> Option<(IdentityField, &'static str)> {
+    if !site.starts_with("https://") {
+        Some((IdentityField::Site, words::SITE_NEEDS_HTTPS))
+    } else if client_id.is_empty() {
+        Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID))
+    } else if secret.trim().is_empty() {
+        Some((IdentityField::Secret, words::NEEDS_SECRET))
+    } else {
+        None
+    }
 }
 
 impl AddIdentity {
@@ -281,6 +341,7 @@ impl AddIdentity {
                     .placeholder(words::CLIENT_SECRET)
                     .masked(true)
             }),
+            refused: None,
         }
     }
 
@@ -290,6 +351,11 @@ impl AddIdentity {
         let site = self.site.read(cx).value().trim().to_owned();
         let client_id = self.client_id.read(cx).value().trim().to_owned();
         let secret = self.secret.read(cx).value().to_string();
+        self.refused = identity_refusal(&site, &client_id, &secret);
+        if self.refused.is_some() {
+            cx.notify();
+            return;
+        }
         self.accounts.update(cx, |accounts, cx| {
             accounts.add(label, site, client_id, secret, cx);
         });
@@ -299,41 +365,45 @@ impl AddIdentity {
 
 impl Render for AddIdentity {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let input = |state: &Entity<InputState>, _masked| Input::new(state).small();
+        let refused = self.refused;
+        let fault =
+            |field: IdentityField| refused.and_then(|(at, why)| (at == field).then_some(why));
+        let input = |state: &Entity<InputState>, field: IdentityField| {
+            field_fault::field(Input::new(state).dense(), fault(field).is_some(), cx)
+        };
+        // Why a field was refused sits right under that field.
+        let why = |field: IdentityField| fault(field).map(|why| field_fault::message(why, cx));
         v_flex()
             .gap_3()
-            .child(note(
-                "Choose the US or EU cloud address, or replace it with your own HTTPS instance.",
-                cx,
-            ))
+            .child(note(words::INSTANCE_HINT, cx))
             .child(group(
                 vec![
                     row(
                         words::LABEL,
                         None,
-                        input(&self.label, false).into_any_element(),
+                        Input::new(&self.label).dense().into_any_element(),
                         None,
                         cx,
                     ),
                     row(
                         words::SITE,
                         Some(format!("US: {} · EU: {}", words::US_CLOUD, words::EU_CLOUD).into()),
-                        input(&self.site, false).into_any_element(),
-                        None,
+                        input(&self.site, IdentityField::Site),
+                        why(IdentityField::Site),
                         cx,
                     ),
                     row(
                         words::CLIENT_ID,
                         None,
-                        input(&self.client_id, false).into_any_element(),
-                        None,
+                        input(&self.client_id, IdentityField::ClientId),
+                        why(IdentityField::ClientId),
                         cx,
                     ),
                     row(
                         words::CLIENT_SECRET,
-                        Some("It is sent once and never shown again.".into()),
-                        input(&self.secret, true).into_any_element(),
-                        None,
+                        Some(words::SECRET_ONCE.into()),
+                        input(&self.secret, IdentityField::Secret),
+                        why(IdentityField::Secret),
                         cx,
                     ),
                 ],
@@ -346,14 +416,15 @@ impl Render for AddIdentity {
                     .child(
                         Button::new("infisical-add-cancel")
                             .ghost()
-                            .small()
+                            .dense()
                             .label(words::CANCEL)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("infisical-add-confirm")
+                            .probe("infisical-add-confirm")
                             .primary()
-                            .small()
+                            .dense()
                             .label(words::ADD)
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     ),
@@ -364,11 +435,17 @@ impl Render for AddIdentity {
 fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     let accounts = panel(app, cx).read(cx).state.clone();
     let form = cx.new(|cx| AddIdentity::new(accounts, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
+        let adding = form.clone();
         dialog
             .title(words::ADD_IDENTITY)
-            .w(gpui::px(560.))
-            .p(gpui::px(20.))
+            .w(ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window))
+            .p(px(ensemblr_ui::dialog::PADDING))
+            // Enter adds, as the Add button does; a refusal keeps it open.
+            .on_ok(move |_, window, cx| {
+                adding.update(cx, |form, cx| form.add(window, cx));
+                false
+            })
             .child(form.clone())
     });
 }
@@ -382,6 +459,25 @@ mod tests {
     use crate::model::settings::{Pane, Route};
     use crate::model::workspaces::testing::project_id;
     use crate::state::app::AppState;
+
+    #[test]
+    fn an_identity_refusal_names_the_field_at_fault_and_why() {
+        use super::{IdentityField, identity_refusal, words};
+        assert_eq!(
+            identity_refusal("http://x", "id", "s"),
+            Some((IdentityField::Site, words::SITE_NEEDS_HTTPS))
+        );
+        // The refusal names the field it is about, to be said under it.
+        assert_eq!(
+            identity_refusal("https://x", "", "s"),
+            Some((IdentityField::ClientId, words::NEEDS_CLIENT_ID))
+        );
+        assert_eq!(
+            identity_refusal("https://x", "id", " "),
+            Some((IdentityField::Secret, words::NEEDS_SECRET))
+        );
+        assert_eq!(identity_refusal("https://x", "id", "s"), None);
+    }
 
     #[gpui::test]
     fn a_workspace_menu_opens_that_projects_secrets(cx: &mut TestAppContext) {

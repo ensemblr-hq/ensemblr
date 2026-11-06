@@ -5,24 +5,25 @@
 //! sheet.
 
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_client::LeaseView;
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     Action as _, Anchor, AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use crate::command::sync::{SignInToSync, SyncNow};
-use crate::model::status::Tone as MarkTone;
 use crate::model::sync::{Tone, line, tone};
 use crate::state::app::AppState;
 use crate::strings::sync as words;
-use crate::ui::status_mark::{color, status_mark};
 
 /// The popover's width.
 const POPOVER_WIDTH: f32 = 300.;
@@ -44,7 +45,7 @@ pub(crate) fn footer(handle: &Entity<AppState>, app: &AppState, cx: &App) -> Any
     if !sync.signed_in() {
         return Button::new("sync-sign-in")
             .ghost()
-            .small()
+            .dense()
             .icon(Icon::new(gpui::assets::IconName::Cloud))
             .tip(words::status_detail(sync.status(), now(cx)))
             .on_click(|_, window, cx| window.dispatch_action(SignInToSync.boxed_clone(), cx))
@@ -68,13 +69,14 @@ pub(crate) fn footer(handle: &Entity<AppState>, app: &AppState, cx: &App) -> Any
             })
             .collect(),
     );
-    // The mark alone: beside the health phrase and the two buttons, a 252
+    // The mark alone: beside the health phrase and the two buttons, a 292
     // px footer has no room for a second phrase. Its tooltip and the
     // popover's first line say it.
     let trigger = Button::new("sync-status")
         .ghost()
-        .small()
+        .dense()
         .tip(words::status_label(status))
+        .probe("sync-status")
         .child(mark(tone(status), cx));
     let (handle, label) = (handle.clone(), words::status_label(status));
     Popover::new("sync-status-popover")
@@ -90,34 +92,16 @@ fn now(cx: &App) -> i64 {
     i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX)
 }
 
-/// The status's mark: the finished dot when synced, the working mark while
-/// a round runs, the idle ring signed out or offline, the failed triangle
-/// for something to fix.
+/// The status's mark, from the shared set (ADR 0138): a check when
+/// synced, the spinner while a round runs, a crossed cloud signed out or
+/// offline, a crossed circle for something to fix.
 fn mark(tone: Tone, cx: &App) -> AnyElement {
-    use ensemblr_core::activity::Mark;
+    use ensemblr_ui::status_mark::{Shape, Tone as MarkTone, mark};
     match tone {
-        Tone::Fine => div()
-            .flex_none()
-            .size(px(12.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .size(px(6.))
-                    .rounded_full()
-                    .bg(color(MarkTone::Finished, cx)),
-            )
-            .into_any_element(),
-        Tone::Busy => status_mark(Mark::Working, cx).into_any_element(),
-        Tone::Quiet => status_mark(Mark::Idle, cx).into_any_element(),
-        Tone::Problem => status_mark(
-            Mark::Failed {
-                failure: ensemblr_core::timeline::TurnFailure::Other,
-            },
-            cx,
-        )
-        .into_any_element(),
+        Tone::Fine => mark(Shape::Finished, MarkTone::Idle, cx),
+        Tone::Busy => mark(Shape::Working, MarkTone::Ink, cx),
+        Tone::Quiet => mark(Shape::Offline, MarkTone::Idle, cx),
+        Tone::Problem => mark(Shape::Failed, MarkTone::Failed, cx),
     }
 }
 
@@ -145,21 +129,21 @@ fn panel(
                         .child(
                             div()
                                 .truncate()
-                                .text_sm()
+                                .text_body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(remote.name.clone()),
                         )
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(12.))
+                                .text_small()
                                 .text_color(muted)
                                 .child(remote.line.clone()),
                         ),
                 )
                 .children(remote.movable.then(|| {
                     Button::new(SharedString::from(format!("sync-remote-{workspace}")))
-                        .small()
+                        .dense()
                         .outline()
                         .label(words::MOVE_HERE)
                         .on_click(move |_, window, cx| {
@@ -175,21 +159,21 @@ fn panel(
         .p_1()
         .child(
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(label),
                 )
-                .child(div().text_sm().text_color(muted).child(detail.clone())),
+                .child(div().text_body().text_color(muted).child(detail.clone())),
         )
         .children((!rows.is_empty()).then(|| {
             v_flex()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_small()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(muted)
                         .child(words::ELSEWHERE_TITLE),
@@ -204,14 +188,14 @@ fn panel(
                     let app = app.clone();
                     Button::new("sync-account")
                         .ghost()
-                        .small()
+                        .dense()
                         .label(words::ACCOUNT)
                         .on_click(move |_, window, cx| super::open_account(&app, window, cx))
                 })
                 .child(
                     Button::new("sync-now")
                         .outline()
-                        .small()
+                        .dense()
                         .icon(Icon::new(gpui::assets::IconName::RefreshCw))
                         .label(words::SYNC_NOW)
                         .on_click(|_, window, cx| {

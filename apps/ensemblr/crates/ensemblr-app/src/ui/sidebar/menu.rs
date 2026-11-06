@@ -3,9 +3,10 @@
 //! and the Board open it the same way; its items come from the table.
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     AnyElement, App, Context, DismissEvent, Entity, Focusable as _, IntoElement,
-    ParentElement as _, Pixels, Point, Subscription, Window, anchored, deferred, px,
+    ParentElement as _, Pixels, Point, Subscription, Window, anchored, deferred, div, px,
 };
 use gpui_component::menu::PopupMenu;
 
@@ -39,14 +40,22 @@ impl OpenMenu {
         let dismissed = cx.subscribe_in(
             &menu,
             window,
-            move |view, _, _: &DismissEvent, window, cx| {
-                if let Some(back) = &back {
+            move |view, menu, _: &DismissEvent, window, cx| {
+                // An item that gave the keyboard to something else, a
+                // dialog's field say, keeps it there.
+                let kept = window.focused(cx).is_none()
+                    || menu.focus_handle(cx).contains_focused(window, cx);
+                if let Some(back) = back.as_ref().filter(|_| kept) {
                     window.focus(back, cx);
                 }
                 closed(view, cx);
             },
         );
         menu.focus_handle(cx).focus(window, cx);
+        // The press that opened it is done: a row or region behind it that
+        // takes the keyboard on a press would take it back from the menu,
+        // and ↑ and ↓ would move there instead.
+        window.prevent_default();
         Self {
             menu,
             at,
@@ -60,7 +69,7 @@ impl OpenMenu {
             anchored()
                 .position(self.at)
                 .snap_to_window_with_margin(px(MARGIN))
-                .child(self.menu.clone()),
+                .child(div().probe("open-menu").child(self.menu.clone())),
         )
         .with_priority(1)
         .into_any_element()
@@ -76,4 +85,67 @@ pub(crate) fn runner(app: Entity<AppState>) -> Run {
             window.defer(cx, move |window, cx| run(id, &app, workspace, window, cx));
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{
+        Context, DismissEvent, FocusHandle, IntoElement, Render, TestAppContext, Window, div,
+        point, px,
+    };
+
+    use super::OpenMenu;
+
+    /// A view that opens a menu with the keyboard in it.
+    struct Opener {
+        focus: FocusHandle,
+        menu: Option<OpenMenu>,
+    }
+
+    impl Render for Opener {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[gpui::test]
+    fn a_menu_gives_the_keyboard_back_unless_an_item_moved_it(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let (opener, window) = cx.add_window_view(|_, cx| Opener {
+            focus: cx.focus_handle(),
+            menu: None,
+        });
+        let field = window.update(|_, cx| cx.focus_handle());
+        for moved in [false, true] {
+            window.update(|window, cx| {
+                opener.update(cx, |opener, cx| {
+                    opener.focus.focus(window, cx);
+                    let menu = OpenMenu::open(
+                        point(px(0.), px(0.)),
+                        window,
+                        cx,
+                        |menu, _, _| menu,
+                        |_, _| {},
+                    );
+                    opener.menu = Some(menu);
+                });
+                if moved {
+                    // An item opened a dialog whose field took the keyboard.
+                    field.focus(window, cx);
+                }
+                if let Some(menu) = opener.read(cx).menu.as_ref().map(|open| open.menu.clone()) {
+                    menu.update(cx, |_, cx| cx.emit(DismissEvent));
+                }
+            });
+            window.run_until_parked();
+            let (back, kept) = window.update(|window, cx| {
+                (
+                    opener.read(cx).focus.is_focused(window),
+                    field.is_focused(window),
+                )
+            });
+            assert_eq!((back, kept), (!moved, moved), "moved: {moved}");
+        }
+    }
 }

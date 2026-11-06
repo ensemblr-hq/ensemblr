@@ -9,11 +9,13 @@
 
 pub(crate) mod dialogs;
 mod footer;
+mod keys;
 pub(crate) mod menu;
-mod nav;
+pub(crate) mod nav;
 mod project_menu;
 pub(crate) mod rows;
 
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -49,6 +51,9 @@ pub(crate) struct Sidebar {
     focus_asked: bool,
     /// The list's own focus, for its keys (`MoveWorkspaceUp`, `Down`).
     focus: FocusHandle,
+    /// Each reachable row's focus, for ↑ and ↓ and the controls a row
+    /// shows while the keyboard is on it.
+    row_focus: keys::RowFocus,
     health_open: bool,
     menu: Option<OpenMenu>,
     /// The Workspace the open menu is for.
@@ -98,6 +103,7 @@ impl Sidebar {
             searching: false,
             focus_asked: false,
             focus: cx.focus_handle(),
+            row_focus: keys::RowFocus::default(),
             health_open: false,
             menu: None,
             menu_for: None,
@@ -135,6 +141,7 @@ impl Sidebar {
         } else if let Some((range, count)) = sidebar::splice(&self.rows, &rows, changed) {
             self.list.splice(range, count);
         }
+        keys::keep(&mut self.row_focus, &rows);
         self.rows = rows;
         self.revision = Some(revision);
     }
@@ -151,9 +158,10 @@ impl Sidebar {
         let filter = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::strings::sidebar::FILTER_PLACEHOLDER)
         });
-        let changes = cx.subscribe(
+        let changes = cx.subscribe_in(
             &filter,
-            |this, filter, event: &InputEvent, cx| match event {
+            window,
+            |this, filter, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
                     this.filter_text = filter.read(cx).value().to_string();
                     this.refresh(true, cx);
@@ -163,7 +171,9 @@ impl Sidebar {
                     this.searching = false;
                     cx.notify();
                 }
-                InputEvent::Blur | InputEvent::Focus | InputEvent::PressEnter { .. } => {}
+                // Enter opens the first match, with the keyboard on its row.
+                InputEvent::PressEnter { .. } => this.open_first_match(window, cx),
+                InputEvent::Blur | InputEvent::Focus => {}
             },
         );
         self.subscriptions.push(changes);
@@ -264,7 +274,6 @@ impl Render for Sidebar {
             filter.update(cx, |filter, cx| filter.focus(window, cx));
         }
         let app = self.app.read(cx);
-        let width = self.layout.read(cx).saved().sidebar_width;
         let body = rows::body(self, app, cx);
         // No background of its own: the sidebar is the frame's chrome.
         ensemblr_ui::parts::no_text_selection(v_flex())
@@ -279,10 +288,12 @@ impl Render for Sidebar {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px_1p5()
+                    .px_2()
+                    .probe("sidebar-list")
+                    .on_key_down(cx.listener(Self::arrow))
                     .child(body.unwrap_or_else(|| {
-                        let view = cx.processor(move |this: &mut Self, ix: usize, _, cx| {
-                            rows::row(this, ix, width, cx)
+                        let view = cx.processor(move |this: &mut Self, ix: usize, window, cx| {
+                            rows::row(this, ix, window, cx)
                         });
                         list(self.list.clone(), view).size_full().into_any_element()
                     })),

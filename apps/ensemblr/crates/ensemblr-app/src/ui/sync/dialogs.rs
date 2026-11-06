@@ -5,10 +5,12 @@
 //! offers to sign out anyway when changes haven't gone up.
 
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_client::{ClientError, Failure, OrphanedRef, SyncFailure};
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -18,18 +20,12 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::state::app::AppState;
 use crate::state::sync::{ask, said, toast};
 use crate::strings::sync as words;
-
-/// The dialogs' width.
-const WIDTH: f32 = 560.;
-
-/// The least room a dialog leaves at the window's sides.
-const SIDES: f32 = 48.;
 
 /// The Orphaned refs of one Workspace, as the overview has them.
 pub(crate) struct OrphanedList {
@@ -61,12 +57,12 @@ pub(crate) fn show_orphaned(
         workspace,
     });
     let shown = list.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(words::ORPHANED_TITLE)
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .child(shown.clone())
     });
     list
@@ -84,7 +80,7 @@ fn orphan_row(orphan: &OrphanedRef, now: i64, index: usize, cx: &App) -> AnyElem
         .gap_1()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::orphaned_from(
                     &words::machine_name(&orphan.machine),
@@ -100,14 +96,14 @@ fn orphan_row(orphan: &OrphanedRef, now: i64, index: usize, cx: &App) -> AnyElem
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(muted)
                         .child(SharedString::from(command)),
                 )
                 .child(
                     Button::new(SharedString::from(format!("sync-orphan-copy-{index}")))
                         .ghost()
-                        .small()
+                        .dense()
                         .icon(Icon::new(IconName::Copy))
                         .tip(words::COPY)
                         .on_click(move |_, window, cx| {
@@ -130,7 +126,7 @@ impl Render for OrphanedList {
             .unwrap_or_default();
         let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
         let body = if orphaned.is_empty() {
-            note(words::NO_ORPHANED, cx).text_sm().into_any_element()
+            note(words::NO_ORPHANED, cx).text_body().into_any_element()
         } else {
             group(
                 orphaned
@@ -146,7 +142,7 @@ impl Render for OrphanedList {
         v_flex()
             .w_full()
             .gap_4()
-            .child(note(words::ORPHANED_LINE, cx).text_sm())
+            .child(note(words::ORPHANED_LINE, cx).text_body())
             .child(body)
             .child(done_row())
     }
@@ -157,7 +153,7 @@ fn done_row() -> impl IntoElement {
     h_flex().w_full().pt_1().justify_end().child(
         Button::new("sync-dialog-done")
             .ghost()
-            .small()
+            .dense()
             .label(words::DONE)
             .on_click(|_, window, cx| window.close_dialog(cx)),
     )
@@ -166,6 +162,9 @@ fn done_row() -> impl IntoElement {
 /// The Projects other Machines opened, that this one hasn't.
 pub(crate) struct ProjectsList {
     app: Entity<AppState>,
+    /// The Projects whose clone or mapping is on its way: their buttons
+    /// wait, so a double click asks once.
+    working: std::collections::BTreeSet<ProjectId>,
     _app: Subscription,
 }
 
@@ -174,13 +173,14 @@ pub(super) fn open_projects(app: &Entity<AppState>, window: &mut Window, cx: &mu
     let list = cx.new(|cx| ProjectsList {
         _app: cx.observe(app, |_, _, cx| cx.notify()),
         app: app.clone(),
+        working: std::collections::BTreeSet::new(),
     });
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(words::MAP_TITLE)
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .child(list.clone())
     });
 }
@@ -202,82 +202,126 @@ impl ProjectsList {
     }
 }
 
-/// Clones `project` from its remote into the root.
-fn clone_here(app: &Entity<AppState>, project: ProjectId, window: &Window, cx: &mut App) {
-    let handle = window.window_handle();
-    ask(
-        app,
-        move |client| async move { client.clone_project_here(project).await },
-        cx,
-        move |outcome, cx| match outcome {
-            Ok(_) => toast(handle, words::PROJECT_HERE.into(), false, cx),
-            Err(error) => toast(handle, said(&error), true, cx),
-        },
-    );
+impl ProjectsList {
+    /// Marks `project` working, or done.
+    fn set_working(&mut self, project: ProjectId, on: bool, cx: &mut Context<'_, Self>) {
+        if on {
+            self.working.insert(project);
+        } else {
+            self.working.remove(&project);
+        }
+        cx.notify();
+    }
+
+    /// Clones `project` from its remote into the root.
+    fn clone_here(&mut self, project: ProjectId, window: &Window, cx: &mut Context<'_, Self>) {
+        if self.working.contains(&project) {
+            return;
+        }
+        let (handle, list) = (window.window_handle(), cx.entity().downgrade());
+        self.set_working(project, true, cx);
+        let asked = ask(
+            &self.app,
+            move |client| async move { client.clone_project_here(project).await },
+            cx,
+            move |outcome, cx| {
+                let _gone = list.update(cx, |list, cx| list.set_working(project, false, cx));
+                settled(handle, outcome.map(|_| ()), cx);
+            },
+        );
+        if !asked {
+            self.set_working(project, false, cx);
+            settled(handle, Err(ClientError::Disconnected), cx);
+        }
+    }
+
+    /// Asks for a clone of `project` on this Machine, then maps it.
+    fn map_to_folder(&mut self, project: ProjectId, window: &Window, cx: &mut Context<'_, Self>) {
+        if self.working.contains(&project) {
+            return;
+        }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        let (app, handle) = (self.app.clone(), window.window_handle());
+        self.set_working(project, true, cx);
+        cx.spawn(async move |list, cx| {
+            let picked = paths.await.ok().and_then(Result::ok).flatten();
+            let Some(path) = picked.and_then(|paths| paths.into_iter().next()) else {
+                let _gone = list.update(cx, |list, cx| list.set_working(project, false, cx));
+                return;
+            };
+            cx.update(|cx| {
+                let done = list.clone();
+                let asked = ask(
+                    &app,
+                    move |client| async move { client.map_project(project, path).await },
+                    cx,
+                    move |outcome, cx| {
+                        let _gone =
+                            done.update(cx, |list, cx| list.set_working(project, false, cx));
+                        settled(handle, outcome.map(|_| ()), cx);
+                    },
+                );
+                if !asked {
+                    let _gone = list.update(cx, |list, cx| list.set_working(project, false, cx));
+                    settled(handle, Err(ClientError::Disconnected), cx);
+                }
+            });
+        })
+        .detach();
+    }
 }
 
-/// Asks for a clone of `project` on this Machine, then maps it.
-fn map_to_folder(app: &Entity<AppState>, project: ProjectId, window: &Window, cx: &mut App) {
-    let paths = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: None,
-    });
-    let (app, handle) = (app.clone(), window.window_handle());
-    cx.spawn(async move |cx| {
-        let picked = paths.await.ok().and_then(Result::ok).flatten();
-        let Some(path) = picked.and_then(|paths| paths.into_iter().next()) else {
-            return;
-        };
-        cx.update(|cx| {
-            ask(
-                &app,
-                move |client| async move { client.map_project(project, path).await },
-                cx,
-                move |outcome, cx| match outcome {
-                    Ok(_) => toast(handle, words::PROJECT_HERE.into(), false, cx),
-                    Err(error) => toast(handle, said(&error), true, cx),
-                },
-            );
-        });
-    })
-    .detach();
+/// Says how a clone or a mapping went.
+fn settled(handle: gpui::AnyWindowHandle, outcome: Result<(), ClientError>, cx: &mut App) {
+    match outcome {
+        Ok(()) => toast(handle, words::PROJECT_HERE.into(), false, cx),
+        Err(error) => toast(handle, said(&error), true, cx),
+    }
 }
 
 impl Render for ProjectsList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let missing = self.missing(cx);
         let body = if missing.is_empty() {
-            note(words::NOTHING_TO_MAP, cx).text_sm().into_any_element()
+            note(words::NOTHING_TO_MAP, cx)
+                .text_body()
+                .into_any_element()
         } else {
             group(
                 missing
                     .into_iter()
                     .map(|(project, name)| {
-                        let (clone_app, map_app) = (self.app.clone(), self.app.clone());
+                        let working = self.working.contains(&project);
                         h_flex()
                             .px_3()
                             .py_2()
                             .gap_2()
-                            .child(div().flex_1().min_w_0().truncate().text_sm().child(name))
+                            .child(div().flex_1().min_w_0().truncate().text_body().child(name))
                             .child(
                                 Button::new(SharedString::from(format!("sync-map-{project}")))
                                     .ghost()
-                                    .small()
+                                    .dense()
                                     .label(words::MAP_TO_FOLDER)
-                                    .on_click(move |_, window, cx| {
-                                        map_to_folder(&map_app, project, window, cx);
-                                    }),
+                                    .disabled(working)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.map_to_folder(project, window, cx);
+                                    })),
                             )
                             .child(
                                 Button::new(SharedString::from(format!("sync-clone-{project}")))
                                     .outline()
-                                    .small()
+                                    .dense()
                                     .label(words::CLONE_HERE)
-                                    .on_click(move |_, window, cx| {
-                                        clone_here(&clone_app, project, window, cx);
-                                    }),
+                                    .loading(working)
+                                    .disabled(working)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.clone_here(project, window, cx);
+                                    })),
                             )
                             .into_any_element()
                     })
@@ -289,7 +333,7 @@ impl Render for ProjectsList {
         v_flex()
             .w_full()
             .gap_4()
-            .child(note(words::MAP_LINE, cx).text_sm())
+            .child(note(words::MAP_LINE, cx).text_body())
             .child(body)
             .child(done_row())
     }
@@ -311,14 +355,17 @@ pub(crate) fn confirm_sign_out(
         .and_then(|overview| overview.account.as_ref())
         .is_some_and(|account| account.machines.len() <= 1);
     let app = app.clone();
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let app = app.clone();
         let mut line = words::SIGN_OUT_LINE.to_owned();
         if last {
             line = format!("{line} {}", words::LAST_MACHINE_LINE);
         }
         alert
-            .width(px(420.))
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .title(words::SIGN_OUT_TITLE)
             .description(SharedString::from(line))
             .show_cancel(true)

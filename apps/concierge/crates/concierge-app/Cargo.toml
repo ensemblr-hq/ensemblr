@@ -29,7 +29,9 @@ ensemblr-desktop.workspace = true
 ensemblr-dictation.workspace = true
 dirs.workspace = true
 ensemblr-runtime.workspace = true
-ensemblr-ui.workspace = true
+# `code-grammars`: an answer's code is coloured in the languages Ensemblr's
+# is (climb ledger 42.2).
+ensemblr-ui = { workspace = true, features = ["code-grammars"] }
 futures-util.workspace = true
 gpui.workspace = true
 # `tree-sitter-markdown` highlights an Automation's prompt in its editor.

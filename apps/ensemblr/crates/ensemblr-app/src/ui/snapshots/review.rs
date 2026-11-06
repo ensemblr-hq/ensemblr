@@ -83,6 +83,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         }),
         scene("review-discard", discard),
         scene("review-go-to-file", go_to_file),
+        scene("review-go-to-file-no-match", go_to_file_no_match),
     ]
 }
 
@@ -358,31 +359,44 @@ fn discard(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
 }
 
 fn go_to_file(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let found = |path: &str, positions: Vec<u32>| FileMatch {
+        path: path.into(),
+        dir: false,
+        positions,
+    };
+    let matches = vec![
+        found("src/state/review.rs", vec![10, 11, 12, 13, 14, 15]),
+        found("src/ui/review/changes.rs", vec![7, 8, 9, 10, 11, 12]),
+        found("src/ui/review/code_surface.rs", vec![7, 8, 9, 10, 11, 12]),
+        found(
+            "docs/plan/phase-10-review-and-prs.md",
+            vec![19, 20, 21, 22, 23, 24],
+        ),
+    ];
+    searching("review", matches, chrome, w, cx)
+}
+
+/// Go to File with a query nothing in the worktree matches.
+fn go_to_file_no_match(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    searching("qxz", Vec::new(), chrome, w, cx)
+}
+
+/// Go to File open over the review, `query` typed and `matches` found.
+fn searching(
+    query: &'static str,
+    matches: Vec<FileMatch>,
+    chrome: Chrome,
+    w: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let (main, review) = window(chrome, true, PanelTab::Changes, w, cx);
     w.defer(cx, move |window, cx| {
         let search = cx.new(|cx| FileSearch::new(review, window, cx));
         search.update(cx, |search, cx| {
             search
                 .input()
-                .update(cx, |input, cx| input.set_value("review", window, cx));
-            let found = |path: &str, positions: Vec<u32>| FileMatch {
-                path: path.into(),
-                dir: false,
-                positions,
-            };
-            search.receive(
-                vec![
-                    found("src/state/review.rs", vec![10, 11, 12, 13, 14, 15]),
-                    found("src/ui/review/changes.rs", vec![7, 8, 9, 10, 11, 12]),
-                    found("src/ui/review/code_surface.rs", vec![7, 8, 9, 10, 11, 12]),
-                    found(
-                        "docs/plan/phase-10-review-and-prs.md",
-                        vec![19, 20, 21, 22, 23, 24],
-                    ),
-                ],
-                IndexState::Ready,
-                cx,
-            );
+                .update(cx, |input, cx| input.set_value(query, window, cx));
+            search.receive(matches, IndexState::Ready, cx);
         });
         let top = window.viewport_size().height * 0.15;
         window.open_dialog(cx, move |modal, _, _| {

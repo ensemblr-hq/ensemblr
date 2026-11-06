@@ -30,7 +30,7 @@ pub(super) fn scenes() -> Vec<Scene> {
 }
 
 /// The Main window on the Board of `state`, then `then` on its state.
-fn on_board(
+pub(super) fn on_board(
     state: AppState,
     then: impl FnOnce(&mut AppState, &mut gpui::Context<'_, AppState>),
     chrome: Chrome,
@@ -57,7 +57,7 @@ fn board_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_board(empty(), |_, _| {}, chrome, window, cx)
 }
 
-/// A card lifted over In review, its placeholder second there.
+/// A card mid-drag over In review: its chip off the placeholder, second there.
 fn board_drag(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_board(
         crowded(),

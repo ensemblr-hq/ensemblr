@@ -50,6 +50,7 @@ pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
             permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
             activity: ensemblr_core::activity::Activity::default(),
             pr: None,
+            pr_number: None,
         },
         path: PathBuf::from("/nowhere").join(name),
         port: 41_000,
@@ -276,4 +277,37 @@ fn the_hub_keeps_the_harnesses_it_was_given() {
     hub.put_harnesses(vec![codex.clone()]);
 
     assert_eq!(hub.harnesses(), [codex]);
+}
+
+#[test]
+fn a_change_from_a_thread_outside_the_runtime_still_reaches_its_follower() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let hub = runtime.block_on(async { Hub::new() });
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    let (subscriber, mut received) = subscriber(1, 1, 16);
+    hub.subscribe_detail(id, subscriber).unwrap();
+
+    // A terminal's status comes from its own thread, as `exit` does.
+    let from_thread = hub.clone();
+    std::thread::spawn(move || from_thread.put_changes(id, totals(1), vec![file(1)]))
+        .join()
+        .unwrap();
+
+    let frame = runtime.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(2), received.recv()).await
+    });
+    assert!(
+        matches!(
+            frame,
+            Ok(Some(ServerFrame::Update {
+                update: Update::Detail { .. },
+                ..
+            }))
+        ),
+        "{frame:?}"
+    );
 }

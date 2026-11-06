@@ -8,14 +8,16 @@
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::terminal::{Secret, TerminalId};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Styled as _, Subscription,
-    Window, div, px,
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::input::{Escape, Input, InputEvent, InputState};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::pane::failed;
 use super::{DockView, EDGE};
@@ -131,7 +133,7 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
     };
     let send = Button::new("prompt-send")
         .primary()
-        .small()
+        .dense()
         .label(words::SEND)
         .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)));
     // On a strip of the terminal's own ground, so no row peeks above it.
@@ -164,22 +166,30 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                                 .flex_1()
                                 .truncate()
                                 .font_family(theme.mono_font_family.clone())
-                                .text_size(px(12.))
+                                .text_small()
                                 .child(field.prompt.clone()),
                         )
-                        .child(
+                        .child({
+                            // Esc clears what was typed and lets go of the
+                            // keyboard: nothing is sent.
+                            let input = field.input.clone();
                             div()
                                 .w(px(200.))
                                 .flex_none()
-                                .child(Input::new(&field.input).small()),
-                        )
+                                .capture_action(move |_: &Escape, window, cx| {
+                                    input.update(cx, |input, cx| input.set_value("", window, cx));
+                                    window.blur(cx);
+                                    cx.stop_propagation();
+                                })
+                                .child(Input::new(&field.input).dense())
+                        })
                         .child(send),
                 )
                 .when(field.failed, |card| {
                     card.child(
                         div()
                             .pl(px(20.))
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(failed(cx))
                             .child(words::PROMPT_CLOSED),
                     )

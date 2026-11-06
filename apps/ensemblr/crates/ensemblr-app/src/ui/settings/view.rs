@@ -5,10 +5,13 @@
 //! nothing inside it is open; the block error over every You pane while
 //! `config.json` doesn't parse.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_client::settings::FileState;
 use ensemblr_core::ProjectId;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::{chrome, settings_parts};
 use gpui::{
     Action as _, AnyElement, AnyView, App, Context, Entity, FocusHandle, InteractiveElement as _,
@@ -192,7 +195,7 @@ impl SettingsView {
                         .flex_1()
                         .min_w_0()
                         .gap_2()
-                        .child(div().text_sm().child(words::unparseable(
+                        .child(div().text_body().child(words::unparseable(
                             line,
                             column,
                             when.as_deref(),
@@ -203,7 +206,7 @@ impl SettingsView {
                                 .child(
                                     Button::new("unparseable-open")
                                         .outline()
-                                        .small()
+                                        .dense()
                                         .label(words::OPEN_CONFIG)
                                         .on_click(|_, window, cx| {
                                             window
@@ -213,7 +216,7 @@ impl SettingsView {
                                 .child(
                                     Button::new("unparseable-check")
                                         .ghost()
-                                        .small()
+                                        .dense()
                                         .label(words::CHECK_AGAIN)
                                         .on_click(|_, window, cx| {
                                             window.dispatch_action(RecheckSetup.boxed_clone(), cx);
@@ -232,7 +235,7 @@ impl SettingsView {
             .then(|| Self::block_error(cx))
             .flatten();
         let line = Some(words::pane_line(route.pane)).filter(|line| !line.is_empty());
-        div()
+        let scrolling = div()
             .id("settings-pane")
             .size_full()
             .overflow_y_scroll()
@@ -243,7 +246,12 @@ impl SettingsView {
                 line.map(IntoElement::into_any_element),
                 settings_parts::sections().children(error).children(pane),
                 cx,
-            ))
+            ));
+        // Probed outside the scroll, so the probe stays where the pane shows.
+        div()
+            .size_full()
+            .probe("settings-pane")
+            .child(scrolling)
             .into_any_element()
     }
 }

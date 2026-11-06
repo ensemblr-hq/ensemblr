@@ -2,6 +2,7 @@
 //! a line of code, and a Harness's mark.
 
 use ensemblr_core::HarnessId;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, div, px, svg,
@@ -66,7 +67,7 @@ pub(super) fn pill(text: &'static str, tone: Tone, cx: &App) -> AnyElement {
         .px_2()
         .rounded_full()
         .bg(fill)
-        .text_xs()
+        .text_small()
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(ink)
         .child(text)
@@ -79,20 +80,14 @@ pub(super) fn mono(text: impl Into<SharedString>, cx: &App) -> gpui::Div {
         .min_w_0()
         .truncate()
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .child(text.into())
 }
 
 /// `harness`'s mark, in `color`.
 pub(super) fn mark(harness: HarnessId, color: Hsla) -> AnyElement {
-    let path = match harness {
-        HarnessId::ClaudeCode => "icons/claude.svg",
-        HarnessId::Codex => "icons/codex.svg",
-        HarnessId::Pi => "icons/pi.svg",
-        HarnessId::Fake => "icons/ensemblr.svg",
-    };
     svg()
-        .path(path)
+        .path(crate::ui::settings::harnesses::mark_path(harness))
         .flex_none()
         .size(px(MARK))
         .text_color(color)

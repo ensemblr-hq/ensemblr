@@ -7,6 +7,8 @@
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::{Comment, CommentAuthor};
 use ensemblr_core::review::pr::GithubThread;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -15,7 +17,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Escape, Textarea};
 use gpui_component::text::TextView;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::{CodeSurface, Under};
 use crate::command::review::{COMPOSER_CONTEXT, ReviewCommand, SubmitComment};
@@ -77,6 +79,7 @@ pub(super) fn thread(
         .frame(shown.side)
         .child(card)
         .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            cx.stop_propagation();
             let thread = thread.clone();
             menu.update(cx, |surface, cx| {
                 surface.open_thread_menu(thread, event.position, window, cx);
@@ -146,7 +149,7 @@ fn card(cx: &App) -> gpui::Div {
         .max_w(px(720.))
         .px_3()
         .py_2()
-        .gap_1p5()
+        .gap_1()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -165,7 +168,7 @@ fn action(
     let (review, thread) = (review.clone(), thread.clone());
     Button::new(SharedString::from(format!("{id}-{label}")))
         .ghost()
-        .xsmall()
+        .dense()
         .label(label)
         .on_click(move |_, window, cx| on_thread(command, &review, &thread, window, cx))
 }
@@ -176,7 +179,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
     let head = |author: &str, at: i64| {
         h_flex()
             .gap_2()
-            .text_size(px(12.))
+            .text_small()
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
@@ -187,13 +190,13 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
     };
     let body = |id: String, text: &str| {
         div()
-            .text_size(px(13.))
+            .text_body()
             .child(TextView::markdown(SharedString::from(id), text.to_owned()))
     };
     let github = matches!(shown.thread, ThreadRef::Github(_));
     let actions = if github {
         h_flex()
-            .gap_0p5()
+            .gap_1()
             .child(action(
                 &shown.id,
                 words::ON_GITHUB,
@@ -210,7 +213,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
             ))
     } else {
         h_flex()
-            .gap_0p5()
+            .gap_1()
             .child(action(
                 &shown.id,
                 words::REPLY,
@@ -233,12 +236,15 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
                 review,
             ))
             .when(shown.own, |row| {
-                row.child(action(
-                    &shown.id,
-                    words::DELETE,
-                    ReviewCommand::DeleteComment,
-                    &shown.thread,
-                    review,
+                row.child(crate::ui::destructive::ghost(
+                    action(
+                        &shown.id,
+                        words::DELETE,
+                        ReviewCommand::DeleteComment,
+                        &shown.thread,
+                        review,
+                    ),
+                    cx,
                 ))
             })
     };
@@ -271,7 +277,7 @@ fn collapsed(shown: &Shown, by: &str, review: &Entity<ReviewState>, cx: &App) ->
         .child(
             h_flex()
                 .gap_2()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(parts::pill(parts::Tone::Finished, words::resolved(by), cx))
                 .child(
@@ -323,25 +329,24 @@ pub(super) fn composer(
                 .when(composer.line.is_none(), |card| {
                     card.child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::ON_FILE),
                     )
                 })
                 .child(
                     div()
-                        .h(px(64.))
-                        .text_size(px(13.))
-                        .child(Textarea::new(&composer.input).appearance(false).h(px(64.))),
+                        .text_body()
+                        .child(Textarea::new(&composer.input).appearance(false)),
                 )
                 .child(
                     h_flex()
                         .gap_2()
                         .child(div().flex_1())
-                        .child(parts::quiet(chord, cx).px_0().py_0().text_size(px(12.)))
+                        .child(parts::quiet(chord, cx).px_0().py_0().text_small())
                         .child(
                             Button::new("composer-cancel")
-                                .small()
+                                .dense()
                                 .outline()
                                 .label(words::CANCEL)
                                 .on_click(move |_, window, cx| {
@@ -352,7 +357,7 @@ pub(super) fn composer(
                         )
                         .child(
                             Button::new("composer-post")
-                                .small()
+                                .dense()
                                 .primary()
                                 .label(if composer.sending {
                                     words::POSTING

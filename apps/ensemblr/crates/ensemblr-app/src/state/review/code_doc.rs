@@ -84,6 +84,10 @@ pub(crate) enum Content {
     },
 }
 
+/// A line of the comment composer: 13 px text at the windows' 1.45 line
+/// height. It grows from one line to two fifths of the window.
+pub(crate) const COMPOSER_LINE: f32 = 13. * 1.45;
+
 /// The comment being written.
 #[derive(Debug)]
 pub(crate) struct Composer {

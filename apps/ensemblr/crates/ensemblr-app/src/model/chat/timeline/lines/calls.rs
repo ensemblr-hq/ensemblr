@@ -1,0 +1,480 @@
+//! A tool call in the ledger's words (`Preset::ensemblr`): the verb in
+//! ink, the target in mono, an edit's +/− and its diff, a test run's
+//! counts. Codex and Pi name their tools as Claude Code does
+//! (`ensemblr-codex`, `ensemblr-pi`), so a call reads the same whichever
+//! Harness made it; the lower-case names are the raw ones some still send.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ensemblr_core::timeline::{EntryKind, TimelineEntry};
+use ensemblr_ui::timeline::read_pictures::file_name;
+use ensemblr_ui::timeline::{
+    CallInput, CallState, DiffLine, ImageShown, OUTPUT_HEAD, ReadImage, RichResult, ToolCall,
+    ToolKind, image_read,
+};
+use gpui::SharedString;
+use serde_json::Value;
+
+use super::{edits, test_runs};
+
+/// The most lines of an input [`input_text`] keeps.
+const INPUT_LINES: usize = 12;
+
+/// The most characters of a failed call's first output line that say why.
+const REASON_CHARS: usize = 120;
+
+/// Where a call stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Status {
+    /// It runs: no result yet, in the turn that runs.
+    Running,
+    /// It returned, after `ms` milliseconds.
+    Done(i64),
+    /// It failed or was refused, after `ms` milliseconds.
+    Failed(i64),
+    /// It never returned: its turn ended first.
+    Stopped,
+}
+
+impl Status {
+    /// The status of the call `entry`, whose result is among `followers`,
+    /// while `running` is the turn that runs.
+    pub(crate) fn of(
+        entry: &TimelineEntry,
+        followers: &[TimelineEntry],
+        running: Option<u32>,
+    ) -> Self {
+        match result(followers) {
+            Some((at, Output { is_error, .. })) if is_error => Self::Failed(at - entry.at),
+            Some((at, _)) => Self::Done(at - entry.at),
+            None if running == Some(entry.turn) => Self::Running,
+            None => Self::Stopped,
+        }
+    }
+}
+
+/// A call's result, as its line opens to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Output<'a> {
+    /// What it returned.
+    pub(crate) text: &'a str,
+    /// Whether it failed.
+    pub(crate) is_error: bool,
+    /// Whether the daemon cut it.
+    pub(crate) truncated: bool,
+}
+
+/// The result among `followers`, and when it came.
+pub(crate) fn result(followers: &[TimelineEntry]) -> Option<(i64, Output<'_>)> {
+    followers.iter().find_map(|follower| match &follower.kind {
+        EntryKind::ToolResult {
+            output,
+            is_error,
+            truncated,
+            ..
+        } => Some((
+            follower.at,
+            Output {
+                text: output,
+                is_error: *is_error,
+                truncated: *truncated,
+            },
+        )),
+        _ => None,
+    })
+}
+
+/// Whether `tool` runs a command.
+pub(crate) fn is_shell(tool: &str) -> bool {
+    matches!(
+        tool,
+        "Bash" | "bash" | "shell" | "exec_command" | "local_shell"
+    )
+}
+
+/// Whether a call of `tool` shows as something else: a Subagent's launch
+/// is its card, a `TodoWrite` its task list.
+pub(crate) fn is_shown_elsewhere(tool: &str) -> bool {
+    matches!(tool, "Task" | "Agent" | "TodoWrite")
+}
+
+/// The line of a call of `tool` with `input` in `status`, its result
+/// `output`, opened when `open`; paths shown under `root`.
+pub(crate) fn call(
+    (tool, input): (&str, &Value),
+    status: Status,
+    output: Option<Output<'_>>,
+    open: bool,
+    root: Option<&Path>,
+) -> ToolCall {
+    let said = said(tool, input, root);
+    let tests = output
+        .filter(|_| said.call.kind == ToolKind::Shell)
+        .and_then(|output| test_runs::read(output.text));
+    let (mut state, duration) = state(status, output);
+    // A test run that failed says how many tests did.
+    if let (CallState::Failed { reason }, Some(run)) = (&mut state, &tests)
+        && run.failed > 0
+    {
+        *reason = Some(crate::strings::chat::timeline::tests_failed(run.failed).into());
+    }
+    // An image read: its line shows the image icon, and the view finds the
+    // picture once the line opens (`ui::chat::timeline`).
+    let image = said
+        .call
+        .file
+        .as_deref()
+        .filter(|file| {
+            image_read::is_image_read(tool, Some(file), output.map(|output| output.text))
+        })
+        .map(|file| ReadImage {
+            name: file_name(&file.to_string_lossy()),
+            shown: ImageShown::Loading,
+            details_open: false,
+        });
+    let shown = output.filter(|_| open).map(|output| {
+        let (head, cut) = cut(output.text, OUTPUT_HEAD);
+        (SharedString::from(head.to_owned()), cut || output.truncated)
+    });
+    ToolCall {
+        counts: said.diff.as_deref().map(edits::counts),
+        rich: tests
+            .map(RichResult::Tests)
+            .or_else(|| said.diff.map(RichResult::Diff)),
+        output_cut: shown.as_ref().is_some_and(|(_, cut)| *cut),
+        output_head: shown.map(|(head, _)| head),
+        open,
+        state,
+        duration,
+        image,
+        ..said.call
+    }
+}
+
+/// A call's state and duration from its status and result.
+fn state(status: Status, output: Option<Output<'_>>) -> (CallState, Option<Duration>) {
+    let took = |ms: i64| Some(Duration::from_millis(u64::try_from(ms).unwrap_or(0)));
+    match status {
+        Status::Running => (CallState::Running, None),
+        Status::Done(ms) => (CallState::Done, took(ms)),
+        Status::Failed(ms) => (
+            CallState::Failed {
+                reason: output.and_then(|output| reason(output.text)),
+            },
+            took(ms),
+        ),
+        Status::Stopped => (CallState::Stopped, None),
+    }
+}
+
+/// Why a call failed, in a line: the first its output says that names an
+/// error, or else its first.
+fn reason(output: &str) -> Option<SharedString> {
+    let mut lines = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let error = output
+        .lines()
+        .map(str::trim)
+        .find(|line| line.to_lowercase().starts_with("error"));
+    let line = error.or_else(|| lines.next())?;
+    if line.chars().count() <= REASON_CHARS {
+        return Some(line.to_owned().into());
+    }
+    // Cut on a whole word, so the line never ends mid-word ("…usable: ca").
+    let head: String = line.chars().take(REASON_CHARS).collect();
+    let whole = head
+        .rsplit_once(' ')
+        .map_or(head.as_str(), |(words, _)| words);
+    Some(format!("{}…", whole.trim_end()).into())
+}
+
+/// A call's words before its state is known.
+pub(crate) struct Said {
+    /// The line, running, with nothing of its result.
+    pub(crate) call: ToolCall,
+    /// What it edits, for an edit or a write.
+    pub(crate) diff: Option<Vec<DiffLine>>,
+}
+
+/// What a call of `tool` with `input` says, paths shown under `root`.
+pub(crate) fn said(tool: &str, input: &Value, root: Option<&Path>) -> Said {
+    let (kind, verb, target) = words(tool, input);
+    let (target, target_full, file) = match target {
+        Target::Path { path, range } => {
+            let shown = shorten(&path, root);
+            let file = Some(PathBuf::from(&path));
+            let full = (shown != path || range.is_some()).then(|| path.clone().into());
+            (
+                Some(format!("{shown}{range}", range = range.unwrap_or_default())),
+                full,
+                file,
+            )
+        }
+        Target::Text(text) => (Some(text).filter(|text| !text.is_empty()), None, None),
+    };
+    let diff = edits::diff(tool, input);
+    let shown_input = match (&kind, &diff) {
+        (_, Some(lines)) => CallInput::Diff(lines.clone()),
+        (ToolKind::Shell, None) => CallInput::Command(command(input).into()),
+        (ToolKind::Web, None) => CallInput::Url(target.clone().unwrap_or_default().into()),
+        _ => CallInput::Json(pretty(input).into()),
+    };
+    let mut call = ToolCall::new(kind, verb);
+    call.target = target.map(Into::into);
+    call.target_full = target_full;
+    call.input = shown_input;
+    call.file = file;
+    Said { call, diff }
+}
+
+/// What a call acted on.
+enum Target {
+    /// A file, and the lines it read.
+    Path { path: String, range: Option<String> },
+    /// Anything else.
+    Text(String),
+}
+
+/// A call's kind, verb and target.
+fn words(tool: &str, input: &Value) -> (ToolKind, String, Target) {
+    let (kind, verb, target) = known(tool, input);
+    if let Some(kind) = kind {
+        return (kind, verb.to_owned(), target);
+    }
+    let (kind, verb, target) = other(tool, input);
+    (kind, verb, Target::Text(target))
+}
+
+/// A known tool's kind, verb and target; no kind for a tool the ledger
+/// has no words for.
+fn known(tool: &str, input: &Value) -> (Option<ToolKind>, &'static str, Target) {
+    let field = |names: &[&str]| first_text(input, names);
+    let path = || Target::Path {
+        path: field(&["file_path", "path", "notebook_path"]),
+        range: None,
+    };
+    match tool {
+        "Read" | "read" | "NotebookRead" => (
+            Some(ToolKind::Read),
+            "Read",
+            Target::Path {
+                path: field(&["file_path", "path", "notebook_path"]),
+                range: lines_read(input),
+            },
+        ),
+        "Write" | "write" => (Some(ToolKind::Write), "Write", path()),
+        "Edit" | "MultiEdit" | "edit" | "NotebookEdit" => (Some(ToolKind::Edit), "Edit", path()),
+        "apply_patch" => (
+            Some(ToolKind::Edit),
+            "Patch",
+            Target::Path {
+                path: patched_file(input),
+                range: None,
+            },
+        ),
+        tool if is_shell(tool) => (
+            Some(ToolKind::Shell),
+            "Bash",
+            Target::Text(field(&["command", "cmd"])),
+        ),
+        "Grep" | "grep" => (
+            Some(ToolKind::Search),
+            "Grep",
+            Target::Text(grep_target(&field(&["pattern"]), &field(&["path"]))),
+        ),
+        "Glob" | "glob" | "find" => (
+            Some(ToolKind::Search),
+            "Glob",
+            Target::Text(field(&["pattern"])),
+        ),
+        "LS" | "ls" => (Some(ToolKind::Read), "List", path()),
+        "WebFetch" => (Some(ToolKind::Web), "Fetch", Target::Text(field(&["url"]))),
+        "WebSearch" => (
+            Some(ToolKind::Web),
+            "Search",
+            Target::Text(field(&["query"])),
+        ),
+        "Task" | "Agent" => (
+            Some(ToolKind::SubAgent),
+            "Subagent",
+            Target::Text(field(&["description"])),
+        ),
+        "TodoWrite" => (Some(ToolKind::Tasks), "Tasks", Target::Text(String::new())),
+        _ => (None, "", Target::Text(String::new())),
+    }
+}
+
+/// What a tool the ledger has no words for says: an MCP tool its name and
+/// its server, anything else its name and its first text argument.
+fn other(tool: &str, input: &Value) -> (ToolKind, String, String) {
+    if let Some(rest) = tool.strip_prefix("mcp__")
+        && let Some((server, name)) = rest.split_once("__")
+    {
+        let kind = ToolKind::Mcp {
+            server: server.to_owned().into(),
+        };
+        return (kind, name.to_owned(), server.to_owned());
+    }
+    let target = input
+        .as_object()
+        .and_then(|fields| fields.values().find_map(Value::as_str))
+        .map(first_line)
+        .unwrap_or_default()
+        .to_owned();
+    (ToolKind::Other, tool.to_owned(), target)
+}
+
+/// The first of `names` `input` has, as one line of text.
+fn first_text(input: &Value, names: &[&str]) -> String {
+    names
+        .iter()
+        .find_map(|name| input.get(*name))
+        .map(|value| match value {
+            Value::String(text) => first_line(text).to_owned(),
+            Value::Array(parts) => parts
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" "),
+            other => other.to_string(),
+        })
+        .unwrap_or_default()
+}
+
+/// The lines a read covers, ":10–40", from its `offset` and `limit`.
+fn lines_read(input: &Value) -> Option<String> {
+    let number = |name: &str| input.get(name).and_then(Value::as_u64);
+    match (number("offset"), number("limit")) {
+        (None, None) => None,
+        (Some(start), None) => Some(format!(":{start}–")),
+        (start, Some(limit)) => {
+            let start = start.unwrap_or(1).max(1);
+            // An agent may send any number: saturate rather than overflow.
+            Some(format!(
+                ":{start}–{}",
+                start.saturating_add(limit.saturating_sub(1))
+            ))
+        }
+    }
+}
+
+/// `path` relative to `root` when it is inside it.
+fn shorten(path: &str, root: Option<&Path>) -> String {
+    root.and_then(|root| Path::new(path).strip_prefix(root).ok())
+        .map(|relative| relative.display().to_string())
+        .filter(|relative| !relative.is_empty())
+        .unwrap_or_else(|| path.to_owned())
+}
+
+/// A search's pattern, and where it looked when it says.
+fn grep_target(pattern: &str, path: &str) -> String {
+    if path.is_empty() {
+        pattern.to_owned()
+    } else {
+        format!("{pattern} in {path}")
+    }
+}
+
+/// The first file a patch touches.
+fn patched_file(input: &Value) -> String {
+    let patch = input
+        .get("input")
+        .or_else(|| input.get("patch"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    patch
+        .lines()
+        .find_map(|line| {
+            line.split_once("File: ")
+                .map(|(_, path)| path.trim().to_owned())
+        })
+        .unwrap_or_default()
+}
+
+/// A shell call's whole command.
+fn command(input: &Value) -> String {
+    match input.get("command").or_else(|| input.get("cmd")) {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => String::new(),
+    }
+}
+
+/// `input` as pretty JSON.
+fn pretty(input: &Value) -> String {
+    serde_json::to_string_pretty(input).unwrap_or_default()
+}
+
+/// What a permission request shows of its input: a shell's command whole,
+/// anything else as pretty JSON; at most [`INPUT_LINES`] lines.
+pub(crate) fn input_text(tool: &str, input: &Value) -> String {
+    let text = if is_shell(tool) {
+        command(input)
+    } else {
+        pretty(input)
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= INPUT_LINES {
+        return text;
+    }
+    let kept = lines.get(..INPUT_LINES).unwrap_or_default().join("\n");
+    format!("{kept}\n… {} more lines", lines.len() - INPUT_LINES)
+}
+
+/// The fields a line shows, read from input JSON still being written:
+/// each known field's text as far as it got.
+pub(crate) fn partial_input(text: &str) -> Value {
+    const FIELDS: [&str; 6] = ["command", "file_path", "path", "pattern", "url", "query"];
+    let fields = FIELDS
+        .iter()
+        .filter_map(|name| {
+            let start = text.find(&format!("\"{name}\""))?;
+            let rest = text.get(start + name.len() + 2..)?;
+            let value = rest
+                .trim_start()
+                .strip_prefix(':')?
+                .trim_start()
+                .strip_prefix('"')?;
+            let end = value
+                .char_indices()
+                .scan(false, |escaped, (at, c)| {
+                    let ends = c == '"' && !*escaped;
+                    *escaped = c == '\\' && !*escaped;
+                    Some((at, ends))
+                })
+                .find_map(|(at, ends)| ends.then_some(at))
+                .unwrap_or(value.len());
+            let value = value.get(..end)?.replace("\\\"", "\"").replace("\\n", "\n");
+            Some(((*name).to_owned(), Value::String(value)))
+        })
+        .collect();
+    Value::Object(fields)
+}
+
+/// `text`'s first line.
+fn first_line(text: &str) -> &str {
+    text.lines().next().unwrap_or_default()
+}
+
+/// At most `max` bytes of `text`, cut on a character boundary, and whether
+/// it was cut.
+fn cut(text: &str, max: usize) -> (&str, bool) {
+    if text.len() <= max {
+        return (text, false);
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    (text.get(..end).unwrap_or_default(), true)
+}
+
+#[cfg(test)]
+mod tests;

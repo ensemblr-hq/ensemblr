@@ -169,14 +169,21 @@ pub(crate) fn started(shared: &Arc<Shared>) {
             };
             refresh::load(&shared, workspace);
             let tip = view::tracking_tip(&facts).await;
-            let pill = shared.review.github.inner.with(workspace, |watched| {
+            let (pill, number) = shared.review.github.inner.with(workspace, |watched| {
                 watched.remote_ref = monitor::RemoteRef::Read(tip);
-                ensemblr_core::review::pr::pill(
-                    watched.stored.snapshot.as_ref(),
-                    watched.checking(facts::now()),
+                (
+                    ensemblr_core::review::pr::pill(
+                        watched.stored.snapshot.as_ref(),
+                        watched.checking(facts::now()),
+                    ),
+                    watched
+                        .stored
+                        .snapshot
+                        .as_ref()
+                        .map(|snapshot| snapshot.pr.number),
                 )
             });
-            shared.live.hub.put_pr(workspace, pill);
+            shared.live.hub.put_pr(workspace, pill, number);
             refresh::schedule_next(&shared, &facts, tip.is_some());
         }
     });

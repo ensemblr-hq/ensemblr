@@ -62,7 +62,7 @@ pub(super) fn work(column: &Column, id: &Id, work: &WorkLine, cx: &App) -> AnyEl
 /// the agent waits for the user, the diamond, still; elsewhere, quieter.
 pub(super) fn working(_column: &Column, id: &Id, working: &Working, cx: &App) -> AnyElement {
     let marker = if working.needs_you {
-        marks::mark(Shape::Diamond, Tone::Needs, cx).into_any_element()
+        marks::mark(Shape::NeedsYou, Tone::Needs, cx).into_any_element()
     } else {
         marks::mark(Shape::Working, Tone::Ink, cx).into_any_element()
     };

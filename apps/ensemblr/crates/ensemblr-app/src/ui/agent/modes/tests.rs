@@ -140,7 +140,7 @@ fn a_draft_tabs_plan_mode_opens_the_session_planning(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_review_bar_shows_while_a_plan_waits(cx: &mut TestAppContext) {
+fn the_review_bar_shows_and_holds_sending_while_a_plan_waits(cx: &mut TestAppContext) {
     cx.update(ensemblr_ui::theme::init);
     let waiting = SessionSummary {
         modes: SessionModes {
@@ -195,6 +195,38 @@ fn the_review_bar_shows_while_a_plan_waits(cx: &mut TestAppContext) {
             })
         )
     );
+
+    // The bar says sending waits: ↵ keeps the draft, for Approve to carry,
+    // and says why.
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.fill("Use the old parser's tests", window, cx);
+            view.send(ensemblr_core::followup::SendHow::Auto, window, cx);
+        });
+    });
+    cx.run_until_parked();
+    let held = cx.update(|_, cx| {
+        (
+            composer.read(cx).draft(cx).message.compose(),
+            composer.read(cx).problem().map(ToString::to_string),
+        )
+    });
+    assert_eq!(
+        held,
+        (
+            "Use the old parser's tests".to_owned(),
+            Some(crate::strings::agent::modes::LOCKED.to_owned())
+        )
+    );
+
+    // The timeline draws again on its own, as it does while a turn streams,
+    // reusing the composer's cached frame: the composer still draws its own
+    // changes after that (docs/gpui.md §Cached views).
+    let timeline_view = cx
+        .update(|_, cx| chat.read(cx).timeline_view().cloned())
+        .unwrap();
+    cx.update(|_, cx| timeline_view.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
 
     // The user refines elsewhere (the CLI): only the Session's state moves,
     // which the composer's own facts don't follow; the watch draws it.

@@ -1,9 +1,11 @@
 //! A mark's shape, colour key and accessible name, and an unread row's
 //! weight (the design language, §2.3; phase 7, Builder B).
 //!
-//! Shape comes first, so colour is never the only cue: a hollow ring for
-//! idle, a dot with a turning arc for working, a diamond for needs you, a
-//! triangle for failed and a check for finished.
+//! Shape comes first, so colour is never the only cue: an icon per state
+//! from the shared set (ADR 0138): a dashed circle for idle, the spinner
+//! for working, a bell for needs you, a crossed circle for failed, a
+//! stopped circle for a turn the user stopped and a check for finished.
+//! A Workspace's mark adds its git state (`model::workspace_mark`).
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::timeline::TurnFailure;
@@ -72,22 +74,29 @@ pub(crate) enum Weight {
 /// A mark's shape.
 pub(crate) const fn shape(mark: &Mark) -> Shape {
     match mark {
-        Mark::Idle => Shape::Ring,
+        Mark::Idle => Shape::Pending,
         Mark::Working => Shape::Working,
-        Mark::NeedsYou { .. } => Shape::Diamond,
-        Mark::Failed { .. } => Shape::Triangle,
-        Mark::Finished => Shape::Check,
+        Mark::NeedsYou { .. } => Shape::NeedsYou,
+        Mark::Failed {
+            failure: TurnFailure::Interrupted,
+        } => Shape::Stopped,
+        Mark::Failed { .. } => Shape::Failed,
+        Mark::Finished => Shape::Finished,
     }
 }
 
-/// A mark's colour.
+/// A mark's colour: muted ink at rest, finished and stopped, the accent
+/// for needs you, red for failed.
 pub(crate) const fn tone(mark: &Mark) -> Tone {
     match mark {
-        Mark::Idle => Tone::Idle,
+        Mark::Idle
+        | Mark::Finished
+        | Mark::Failed {
+            failure: TurnFailure::Interrupted,
+        } => Tone::Idle,
         Mark::Working => Tone::Ink,
         Mark::NeedsYou { .. } => Tone::Needs,
         Mark::Failed { .. } => Tone::Failed,
-        Mark::Finished => Tone::Finished,
     }
 }
 
@@ -142,13 +151,21 @@ mod tests {
         assert_eq!(
             shapes,
             [
-                Shape::Ring,
+                Shape::Pending,
                 Shape::Working,
-                Shape::Diamond,
-                Shape::Triangle,
-                Shape::Check
+                Shape::NeedsYou,
+                Shape::Failed,
+                Shape::Finished
             ]
         );
+        let stopped = Mark::Failed {
+            failure: TurnFailure::Interrupted,
+        };
+        assert_eq!(
+            (shape(&stopped), tone(&stopped)),
+            (Shape::Stopped, Tone::Idle)
+        );
+        assert_eq!(tone(&Mark::Finished), Tone::Idle);
     }
 
     #[test]

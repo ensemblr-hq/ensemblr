@@ -142,6 +142,7 @@ const LABELS: &[(S, &str)] = &[
     (S::MonoFont, "Code font"),
     (S::CodeLigatures, "Ligatures"),
     (S::MarkdownStyle, "Markdown"),
+    (S::LoadImagesFromWeb, "Load images from the web"),
     (S::TitleBar, "Title bar"),
     (S::TerminalFont, "Font"),
     (S::TerminalFontSize, "Size"),
@@ -209,6 +210,10 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     ),
     (S::ReduceMotion, "Stops the working marks and fades."),
     (
+        S::LoadImagesFromWeb,
+        "Shows the pictures an answer links to over https. Off, each waits for Load image.",
+    ),
+    (
         S::CodeLigatures,
         "Joins characters such as -> and != in code.",
     ),
@@ -224,7 +229,7 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     (S::QueueExemptPatterns, "One command pattern a line."),
     (
         S::TuiHarnesses,
-        "Run Claude Code, Codex and Pi in a terminal tab.",
+        "Run any installed agent in a terminal tab.",
     ),
     (
         S::AutoRunAfterSetup,
@@ -449,6 +454,9 @@ pub(crate) const fn off(off: Off) -> &'static str {
 
 /// The inert mark beside a row's label.
 pub(crate) const INERT: &str = "No effect yet";
+/// The tooltips on a number's − and + buttons.
+pub(crate) const LESS: &str = "Decrease";
+pub(crate) const MORE: &str = "Increase";
 
 /// A list with nothing in it.
 pub(crate) const NONE: &str = "None";
@@ -494,18 +502,18 @@ pub(crate) fn ignored(found: &str, problem: &str, using: &str) -> String {
 }
 
 /// What a row says of the value the file has that was ignored: "Ignored
-/// `"blue"`: expected Match system, Light or Dark. Using Match system."
+/// "blue": expected Match system, Light or Dark. Using Match system."
 pub(crate) fn diagnostic(row: &RowModel) -> Option<String> {
     let diagnostic = row.diagnostic.as_ref()?;
     let found = diagnostic
         .found
         .as_ref()
-        .map_or_else(|| "the value".to_owned(), |found| format!("`{found}`"));
+        .map_or_else(|| "the value".to_owned(), ToString::to_string);
     let problem = problem(row.id, &diagnostic.diagnostic.code);
     let using = row.text().map_or_else(
         || row.value.to_string(),
         |text| match option(row.id, text) {
-            "" => format!("`{text}`"),
+            "" => format!("\"{text}\""),
             name => name.to_owned(),
         },
     );
@@ -583,7 +591,7 @@ pub(crate) fn ago(now: u64, at: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ago, either, unparseable};
+    use super::{ago, either, models, unparseable};
 
     #[test]
     fn every_setting_has_a_label_and_every_choice_a_name() {
@@ -609,6 +617,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_empty_model_list_with_no_filter_says_none_is_offered() {
+        assert_eq!(models::no_match("  "), "No Harness offers a model yet.");
+        assert_eq!(models::no_match(" opus "), "No model matches “opus”.");
     }
 
     #[test]
@@ -766,10 +780,15 @@ pub(crate) mod models {
     pub(crate) const HIDE_ALL: &str = "Hide all";
     /// A provider's Show all.
     pub(crate) const SHOW_ALL: &str = "Show all";
+    /// Why the last visible model can't be hidden.
+    pub(crate) const LAST_MODEL: &str = "At least one model stays visible.";
 
-    /// No model matches `filter`.
+    /// No model matches `filter`; with no filter, no Harness offers one.
     pub(crate) fn no_match(filter: &str) -> String {
-        format!("No model matches “{}”.", filter.trim())
+        match filter.trim() {
+            "" => "No Harness offers a model yet.".to_owned(),
+            filter => format!("No model matches “{filter}”."),
+        }
     }
 
     /// A provider's name, from the catalogue's id.
@@ -814,8 +833,8 @@ pub(crate) mod harnesses {
 
     /// The program row.
     pub(crate) const PROGRAM: &str = "Executable";
-    /// Under it, with no override.
-    pub(crate) const FROM_PATH: &str = "Found on your PATH.";
+    /// Under it, with no override: true whether or not it was found.
+    pub(crate) const FROM_PATH: &str = "Looked for on your PATH.";
     /// Its button.
     pub(crate) const CHOOSE: &str = "Choose…";
     /// The file picker's button.
@@ -834,7 +853,7 @@ pub(crate) mod harnesses {
             Readiness::Ready {
                 untested: false, ..
             } => "Ready",
-            Readiness::Ready { untested: true, .. } => "Ready, untested version",
+            Readiness::Ready { untested: true, .. } => crate::strings::setup::UNTESTED,
             Readiness::Unprobed => "Checking",
             Readiness::NotInstalled => "Not installed",
             Readiness::NotExecutable { .. } => "Can't run",
@@ -874,6 +893,8 @@ pub(crate) mod diagnostics {
     pub(crate) const COMPACT: &str = "Compact store…";
     /// Second click.
     pub(crate) const COMPACT_NOW: &str = "Compact now";
+    /// The question before compacting.
+    pub(crate) const COMPACT_QUESTION: &str = "Compact the store?";
     /// While it runs.
     pub(crate) const COMPACTING: &str = "Compacting…";
     /// Beside the second click.
@@ -914,11 +935,20 @@ pub(crate) mod environment {
     pub(crate) const ADD: &str = "Add";
     /// A row's remove button.
     pub(crate) const REMOVE: &str = "Remove";
+    /// The question before removing a variable.
+    pub(crate) fn remove_question(name: &str) -> String {
+        format!("Remove {name}?")
+    }
+    /// What removing one does.
+    pub(crate) const REMOVE_LINE: &str = "Programs started after this no longer see it.";
     /// No variable yet.
     pub(crate) const NONE_YET: &str = "No variables yet.";
     /// A name that isn't one.
     pub(crate) const BAD_NAME: &str =
         "A name has only letters, digits and underscores, and doesn't start with a digit.";
+    /// A name already in the list.
+    pub(crate) const ALREADY_SET: &str =
+        "That variable is already set. Change its value in its own row.";
     /// A secret, until phase 14's keyring.
     pub(crate) const SECRET_WAITS: &str = "That looks like a secret. Secrets go in the keyring, \
                                            not config.json; they can be added once it's here.";

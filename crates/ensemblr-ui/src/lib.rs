@@ -1,6 +1,6 @@
 //! The look Concierge has and Ensemblr can share (ADR 0102, 0104): the
 //! theme and fonts, the icons, the window frame and the blur behind its
-//! translucent chrome, Claude's Markdown, and small parts the views share.
+//! translucent chrome, an agent's Markdown, and small parts the views share.
 //!
 //! Nothing here knows a Task, a Project or any other app's model. An app
 //! calls [`theme::init`] (or [`theme::init_with`] for Ensemblr's
@@ -10,8 +10,9 @@
 //! with [`chrome`], and reads the time through [`clock`] (phase 7). Both
 //! apps' Settings panes are built from [`settings_parts`] (phase 15), and
 //! both step through an agent's Questions with [`question`] (phase 8). Both
-//! draw a chat's history through [`timeline`] (ADR 0131), and every tooltip
-//! through [`tooltip`].
+//! draw a chat's history through [`timeline`] (ADR 0131), grow their
+//! multi-line fields with [`grow`], open their dialogs and confirmations
+//! through [`dialog`], and every tooltip through [`tooltip`].
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -19,12 +20,20 @@ pub mod assets;
 mod background_blur;
 pub mod chrome;
 pub mod clock;
+pub mod dialog;
 pub mod focus;
+pub mod grow;
+pub mod highlight;
 pub mod icon_size;
+pub mod ink;
 pub mod markdown;
+pub mod menu_fit;
 mod model;
 pub mod parts;
+pub mod pill;
+pub mod probe;
 pub mod question;
+pub mod row_fill;
 pub mod scrollbars;
 pub mod settings_parts;
 #[cfg(feature = "test-support")]

@@ -16,6 +16,7 @@ mod runs;
 mod thread;
 
 use ensemblr_core::review::anchor::Side;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Font,
@@ -32,10 +33,11 @@ use crate::command::review::CODE_SURFACE_CONTEXT;
 use crate::model::review::diff_rows::DiffRow;
 use crate::model::review::language;
 use crate::model::review::text::MAX_COLUMNS;
-use crate::state::review::code_doc::{CodeDoc, Content};
+use crate::state::review::code_doc::{COMPOSER_LINE, CodeDoc, Content};
 use crate::state::review::{Preview, ReviewState, ThreadRef};
 use crate::strings::review::surface as words;
 use crate::ui::sidebar::menu::OpenMenu;
+use ensemblr_ui::grow::GrowCap;
 use row::{NUMBER, PAD, Paint, SIGN};
 
 /// The code surface.
@@ -43,6 +45,8 @@ pub(crate) struct CodeSurface {
     review: Entity<ReviewState>,
     doc: Entity<CodeDoc>,
     menu: Option<OpenMenu>,
+    /// The most lines the comment composer grows to, from the window.
+    grow: GrowCap,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -76,6 +80,7 @@ impl CodeSurface {
             review,
             doc,
             menu: None,
+            grow: GrowCap::new(1),
             _subscriptions: subscriptions,
         }
     }
@@ -162,7 +167,7 @@ impl CodeSurface {
                         .disabled(line.is_none())
                         .on_click({
                             let line = line.clone();
-                            move |_, _, cx| copy(line.clone(), cx)
+                            move |_, window, cx| copy(line.clone(), window, cx)
                         }),
                 )
                 .item(
@@ -170,7 +175,7 @@ impl CodeSurface {
                         .disabled(hunk.is_none())
                         .on_click({
                             let hunk = hunk.clone();
-                            move |_, _, cx| copy(hunk.clone(), cx)
+                            move |_, window, cx| copy(hunk.clone(), window, cx)
                         }),
                 )
             },
@@ -243,20 +248,28 @@ impl CodeSurface {
                 },
             };
             let pressed = surface.clone();
+            let clicked = doc.clone();
             let ring = ring(cx);
+            let code = has_line_menu(&row);
             div()
                 .w_full()
                 .when(cursor, |row| row.shadow(vec![ring]))
                 .child(element)
-                .on_mouse_down(
-                    MouseButton::Right,
-                    move |event: &MouseDownEvent, window, cx| {
-                        let at = event.position;
-                        pressed.update(cx, |surface, cx| {
-                            surface.open_row_menu(index, at, window, cx);
-                        });
-                    },
-                )
+                .when(code, |row| {
+                    // The keyboard goes to the row clicked, not where it was.
+                    row.on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        clicked.update(cx, |doc, cx| doc.set_cursor(index, cx));
+                    })
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        move |event: &MouseDownEvent, window, cx| {
+                            let at = event.position;
+                            pressed.update(cx, |surface, cx| {
+                                surface.open_row_menu(index, at, window, cx);
+                            });
+                        },
+                    )
+                })
                 .into_any_element()
         })
         .size_full()
@@ -351,10 +364,10 @@ fn ring(cx: &App) -> gpui::BoxShadow {
     }
 }
 
-/// Copies `text`, when there is any.
-fn copy(text: Option<String>, cx: &mut App) {
+/// Copies `text`, when there is any, and says so.
+fn copy(text: Option<String>, window: &mut Window, cx: &mut App) {
     if let Some(text) = text {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        crate::state::toast::copy(window.window_handle(), text, cx);
     }
 }
 
@@ -396,6 +409,9 @@ impl Under {
 
 impl Render for CodeSurface {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if let Some(input) = self.doc.read(cx).composer().map(|c| c.input.clone()) {
+            self.grow.fit(&input, COMPOSER_LINE, window, cx);
+        }
         let doc = self.doc.read(cx);
         let focus = doc.focus().clone();
         let header = header::header(doc, &self.review, window, cx);
@@ -406,6 +422,7 @@ impl Render for CodeSurface {
             .size_full()
             .bg(cx.theme().background)
             .key_context(CODE_SURFACE_CONTEXT)
+            .probe("code-surface")
             .track_focus(&focus)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 window.focus(&focus, cx);
@@ -451,5 +468,33 @@ impl Render for CodeSurface {
                     .child(self.measure(cx)),
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
+    }
+}
+
+/// Whether a right click on `row` opens the line menu: a thread has its own
+/// menu and the composer its text's, so the line menu is the code's alone.
+fn has_line_menu(row: &DiffRow) -> bool {
+    !matches!(row, DiffRow::Thread(_) | DiffRow::Composer { .. })
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use ensemblr_core::review::anchor::Side;
+
+    use super::{DiffRow, has_line_menu};
+
+    #[test]
+    fn a_right_click_on_a_thread_or_the_composer_never_opens_the_line_menu() {
+        let composer = DiffRow::Composer {
+            side: Side::New,
+            line: Some(3),
+        };
+        let gap = DiffRow::Gap {
+            old: 0..4,
+            new: 0..4,
+            key: 0,
+        };
+        assert!(!has_line_menu(&composer));
+        assert!(has_line_menu(&gap));
     }
 }

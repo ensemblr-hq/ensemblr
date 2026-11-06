@@ -42,6 +42,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("dock-terminal", colours),
         scene("dock-password", password),
         scene("dock-restored", restored),
+        scene("dock-ended", ended),
         scene("dock-no-setup-script", no_setup_script),
         scene("dock-no-run-scripts", no_run_scripts),
     ]
@@ -158,6 +159,25 @@ fn resized(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     docked_sized(chrome, window, cx, busy(), outputs, Some(tab), Some(420.)).into()
 }
 
+/// The busy dock on a Shell, with Terminal agents on in `config.json`, so
+/// Launch Terminal Agent is offered.
+pub(in crate::ui::snapshots) fn agents_on(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let tab = DockTab::Terminal {
+        terminal: terminal_id(3),
+    };
+    let main = docked(chrome, window, cx, busy(), Vec::new(), Some(tab));
+    let app = main.read(cx).app().clone();
+    app.update(cx, |app, cx| {
+        let preferences = app.chat().preferences;
+        app.take_config(preferences, true, cx);
+    });
+    main.into()
+}
+
 fn colours(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut facts = busy();
     facts.dock.terminals.push(shell(4, 2));
@@ -179,6 +199,20 @@ fn password(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         dock.type_password("correct horse", window, cx);
     });
     main.into()
+}
+
+/// A Shell whose program exited with an error: how it ended, Restart and
+/// Close over its last output.
+fn ended(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let facts = facts(
+        workspace_id(WORKSPACE),
+        vec![exited(setup_terminal(), 0), exited(shell(3, 1), 1)],
+    );
+    let tab = DockTab::Terminal {
+        terminal: terminal_id(3),
+    };
+    let outputs = vec![(3, output::colours())];
+    docked(chrome, window, cx, facts, outputs, Some(tab)).into()
 }
 
 fn restored(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

@@ -1,15 +1,15 @@
 //! A Project header's menu, on a right click (0.2's repository menu): New
-//! workspace and Create from…, each with its chord; Workspace archive,
-//! which narrows History to the Project; Repository settings; then, in
-//! red, Delete repository…. Each acts on the Project clicked, not the
-//! selection, once the menu has closed and given the keyboard back.
+//! workspace and Create from…; Workspace archive, which narrows History to
+//! the Project; Repository settings; then, in red, Delete repository….
+//! Each acts on the Project clicked, not the selection, once the menu has
+//! closed and given the keyboard back. No item shows a chord: ⌘N and ⇧⌘N
+//! act on the selected Project, not this one.
 
 use ensemblr_core::ProjectId;
-use gpui::{App, Entity, ParentElement as _, Styled as _, Window, div};
+use gpui::{App, Entity, Window};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName};
+use gpui_component::{Icon, IconName};
 
-use crate::command::{CreateWorkspaceFrom, NewWorkspace};
 use crate::state::app::AppState;
 use crate::strings::create_from as words;
 
@@ -23,7 +23,6 @@ pub(super) fn items(
     project: ProjectId,
     cx: &App,
 ) -> PopupMenu {
-    let danger = cx.theme().danger;
     let run = |act: Act| {
         let app = app.clone();
         move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
@@ -34,13 +33,11 @@ pub(super) fn items(
     menu.item(
         PopupMenuItem::new(words::NEW_WORKSPACE)
             .icon(IconName::Plus)
-            .action(Box::new(NewWorkspace))
             .on_click(run(new_workspace)),
     )
     .item(
         PopupMenuItem::new(words::CREATE_FROM)
             .icon(Icon::default().path("icons/git-branch.svg"))
-            .action(Box::new(CreateWorkspaceFrom))
             .on_click(run(create_from)),
     )
     .item(
@@ -54,13 +51,7 @@ pub(super) fn items(
             .on_click(run(settings)),
     )
     .separator()
-    .item(
-        PopupMenuItem::element(move |_, _| {
-            div().text_color(danger).child(words::DELETE_REPOSITORY)
-        })
-        .icon(Icon::default().path("icons/trash.svg").text_color(danger))
-        .on_click(run(delete)),
-    )
+    .item(crate::ui::destructive::menu_item(words::DELETE_REPOSITORY, cx).on_click(run(delete)))
 }
 
 fn new_workspace(app: &Entity<AppState>, project: ProjectId, window: &mut Window, cx: &mut App) {

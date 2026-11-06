@@ -2,9 +2,10 @@
 //! Its one question is "can this be merged, and if not, what's in the
 //! way?", so it leads with the pull request, its pill and its one next
 //! action (Merge… is the needs-you move, DL §2.3), then the title and
-//! description, the checks failing first, the comments unresolved first,
-//! the todos, the branch with Push and Commit and push, the conflicts and
-//! the preview. A refresh that failed says so with its time; it never
+//! description; then what shipping turns on: the checks failing first,
+//! the branch with Push and Commit and push, the conflicts and the preview;
+//! then the todos, and the comments last, unresolved first as compact rows
+//! that open one at a time. A refresh that failed says so with its time; it never
 //! shows stale green. The feed follows only while this tab shows.
 
 mod rows;
@@ -41,6 +42,13 @@ pub(crate) struct ChecksTab {
     laid: Option<u64>,
     list: ListState,
     fields: Option<Fields>,
+    /// The title and description editor is open over an existing pull
+    /// request, whose title the head already shows.
+    editing: bool,
+    /// The folds the user opened.
+    opened: checks::Opened,
+    /// The thread opened to its whole body and actions.
+    expanded: checks::Expanded<ThreadRef>,
     menu: Option<OpenMenu>,
     subscriptions: Vec<Subscription>,
 }
@@ -54,6 +62,9 @@ impl ChecksTab {
             laid: None,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             fields: None,
+            editing: false,
+            opened: checks::Opened::default(),
+            expanded: checks::Expanded::default(),
             menu: None,
             subscriptions,
         })
@@ -91,8 +102,21 @@ impl ChecksTab {
         }
         let rows = state.shown().checks.as_ref().map_or_else(
             || vec![ChecksRow::Pull],
-            |view| checks::rows(view, &state.shown().review),
+            |view| checks::rows(view, &state.shown().review, self.opened),
         );
+        // Over a pull request, the editor waits for Edit, unless the user
+        // has written in it already.
+        let draft = state.draft();
+        let touched = draft.title_touched || draft.body_touched;
+        let has_pr = state
+            .shown()
+            .checks
+            .as_ref()
+            .is_some_and(|view| view.pr.is_some());
+        let rows: Vec<ChecksRow> = rows
+            .into_iter()
+            .filter(|row| *row != ChecksRow::Editor || !has_pr || self.editing || touched)
+            .collect();
         if rows == self.rows {
             self.list.remeasure();
         } else {
@@ -100,6 +124,49 @@ impl ChecksTab {
         }
         self.rows = rows;
         self.laid = Some(revision);
+    }
+
+    /// Opens or closes `fold`.
+    pub(crate) fn toggle_fold(&mut self, fold: checks::Fold, cx: &mut Context<'_, Self>) {
+        match fold {
+            checks::Fold::Passed(_) => self.opened.passed = !self.opened.passed,
+            checks::Fold::Resolved(_) => self.opened.resolved = !self.opened.resolved,
+        }
+        self.laid = None;
+        cx.notify();
+    }
+
+    /// Whether `fold` is open.
+    pub(crate) const fn is_open(&self, fold: checks::Fold) -> bool {
+        match fold {
+            checks::Fold::Passed(_) => self.opened.passed,
+            checks::Fold::Resolved(_) => self.opened.resolved,
+        }
+    }
+
+    /// Opens `thread` to its whole body and actions, closing the last; or
+    /// closes it when it is the open one.
+    pub(crate) fn toggle_thread(&mut self, thread: ThreadRef, cx: &mut Context<'_, Self>) {
+        self.expanded.toggle(thread);
+        self.remeasure(cx);
+    }
+
+    /// Same rows, new heights: the next layout remeasures them.
+    fn remeasure(&mut self, cx: &mut Context<'_, Self>) {
+        self.laid = None;
+        cx.notify();
+    }
+
+    /// Whether `thread` is the open one.
+    pub(crate) fn is_expanded(&self, thread: &ThreadRef) -> bool {
+        self.expanded.is(thread)
+    }
+
+    /// Opens or closes the title and description editor over a pull request.
+    pub(crate) fn toggle_editing(&mut self, cx: &mut Context<'_, Self>) {
+        self.editing = !self.editing;
+        self.laid = None;
+        cx.notify();
     }
 
     /// The fields, made the first time the tab draws, and seeded from the

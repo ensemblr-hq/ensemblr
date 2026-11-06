@@ -14,7 +14,6 @@ use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, TodoId};
 use gpui::{AnyWindowHandle, App, Context, Task};
-use gpui_component::WindowExt as _;
 use gpui_component::notification::Notification;
 
 use super::{ReviewState, ToChat};
@@ -59,7 +58,7 @@ impl ReviewState {
     /// Runs `work` as [`Self::call`] does, then `done` with its answer; a
     /// refusal is said in `window`.
     pub(crate) fn run<T, F>(
-        &self,
+        &mut self,
         work: impl FnOnce(Client, ensemblr_core::WorkspaceId) -> F,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
@@ -69,14 +68,20 @@ impl ReviewState {
         F: Future<Output = Result<T, ClientError>> + Send + 'static,
     {
         let answer = self.call(work, cx);
+        self.in_flight += 1;
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let answer = answer.await;
-            let _gone = this.update(cx, |state, cx| match answer {
-                Ok(value) => done(state, value, window, cx),
-                Err(error) => {
-                    tracing::warn!(%error, "the daemon refused a review request");
-                    if let Some(window) = window {
-                        toast(window, Notification::error(failures::of(&error)), cx);
+            let _gone = this.update(cx, |state, cx| {
+                state.in_flight = state.in_flight.saturating_sub(1);
+                cx.notify();
+                match answer {
+                    Ok(value) => done(state, value, window, cx),
+                    Err(error) => {
+                        tracing::warn!(%error, "the daemon refused a review request");
+                        if let Some(window) = window {
+                            toast(window, Notification::error(failures::of(&error)), cx);
+                        }
                     }
                 }
             });
@@ -86,7 +91,7 @@ impl ReviewState {
 
     /// Marks `path` viewed as it is now, or takes the mark off.
     pub(crate) fn set_viewed(
-        &self,
+        &mut self,
         path: RepoPath,
         viewed: bool,
         window: Option<AnyWindowHandle>,
@@ -127,7 +132,7 @@ impl ReviewState {
     }
 
     /// Pushes the branch.
-    pub(crate) fn push(&self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
+    pub(crate) fn push(&mut self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
         self.run(
             |client, workspace| async move { client.push(workspace).await },
             window,
@@ -142,7 +147,7 @@ impl ReviewState {
 
     /// Sends the chat in front `action`'s prompt, or a new Session.
     pub(crate) fn send_action(
-        &self,
+        &mut self,
         action: PromptAction,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
@@ -168,7 +173,7 @@ impl ReviewState {
     }
 
     /// Opens GitHub's compare page for the branch.
-    pub(crate) fn compare(&self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
+    pub(crate) fn compare(&mut self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
         self.run(
             |client, workspace| async move { client.compare_url(workspace).await },
             window,
@@ -178,7 +183,11 @@ impl ReviewState {
     }
 
     /// Takes the pull request out of draft.
-    pub(crate) fn mark_ready(&self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
+    pub(crate) fn mark_ready(
+        &mut self,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.run(
             |client, workspace| async move { client.mark_ready(workspace).await },
             window,
@@ -188,7 +197,7 @@ impl ReviewState {
     }
 
     /// Asks GitHub about the pull request now.
-    pub(crate) fn refresh(&self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
+    pub(crate) fn refresh(&mut self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
         self.run(
             |client, workspace| async move { client.refresh_pull_request(workspace).await },
             window,
@@ -257,7 +266,7 @@ impl ReviewState {
 
     /// Resolves `comment`, or reopens it.
     pub(crate) fn set_resolved(
-        &self,
+        &mut self,
         comment: CommentId,
         resolved: bool,
         window: Option<AnyWindowHandle>,
@@ -277,7 +286,7 @@ impl ReviewState {
 
     /// Deletes `comment` with its thread.
     pub(crate) fn delete_comment(
-        &self,
+        &mut self,
         comment: CommentId,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
@@ -292,8 +301,12 @@ impl ReviewState {
 
     /// Writes `selection` out as documents and hands them to the chat in
     /// front; says when Add all to chat capped at ten.
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "it sends to the chat, and counts the request in flight"
+    )]
     pub(crate) fn to_chat(
-        &self,
+        &mut self,
         selection: DocumentSelection,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
@@ -334,7 +347,7 @@ impl ReviewState {
 
     /// Adds a todo.
     pub(crate) fn add_todo(
-        &self,
+        &mut self,
         text: String,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
@@ -349,7 +362,7 @@ impl ReviewState {
 
     /// Ticks or unticks a todo.
     pub(crate) fn set_todo_done(
-        &self,
+        &mut self,
         todo: TodoId,
         done: bool,
         window: Option<AnyWindowHandle>,
@@ -365,7 +378,7 @@ impl ReviewState {
 
     /// Removes a todo.
     pub(crate) fn remove_todo(
-        &self,
+        &mut self,
         todo: TodoId,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
@@ -397,5 +410,5 @@ impl ReviewState {
 
 /// `note`, in a toast in `window`; a closed window hears nothing.
 pub(crate) fn toast(window: AnyWindowHandle, note: Notification, cx: &mut App) {
-    let _closed = window.update(cx, |_, window, cx| window.push_notification(note, cx));
+    crate::state::toast::push(window, note, cx);
 }

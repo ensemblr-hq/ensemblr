@@ -1,21 +1,25 @@
 //! Linear's list/detail surface, account rows and linked-issue label.
 
+mod detail;
+mod pickers;
 pub(crate) mod settings;
 
-use ensemblr_client::integrations::{Assignee, IssuePatch, LinearFilter, LinearIssueDetail};
+use ensemblr_client::integrations::{LinearFilter, LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{IssueState, TrackerIssue};
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, img, px, uniform_list,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::text::{TextView, TextViewState};
+use gpui_component::input::{Escape, InputState, TextareaState};
+use gpui_component::text::TextViewState;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -29,14 +33,18 @@ use crate::strings::integrations::linear as words;
 
 const TOOLBAR: f32 = 44.;
 const LIST_WIDTH: f32 = 318.;
-const EDITOR_WIDTH: f32 = 272.;
-const ROW_HEIGHT: f32 = 66.;
+/// The widest the issue reads, as an answer does.
+const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
+
+const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// Linear's cached centre-region view.
 pub(crate) struct LinearView {
     app: Entity<AppState>,
     layout: Entity<Layout>,
     fields: Option<EditorFields>,
+    /// The shown description, parsed once per text so a selection holds.
+    body: Option<(String, Entity<TextViewState>)>,
     _app: Subscription,
 }
 
@@ -44,6 +52,8 @@ struct EditorFields {
     identifier: String,
     title: Entity<InputState>,
     description: Entity<TextareaState>,
+    /// Enter in the title saves it.
+    _enter: Subscription,
 }
 
 impl std::fmt::Debug for LinearView {
@@ -66,6 +76,7 @@ impl LinearView {
             app,
             layout,
             fields: None,
+            body: None,
             _app: subscription,
         }
     }
@@ -82,50 +93,19 @@ impl LinearView {
             .border_color(cx.theme().border)
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::ISSUES),
             )
-            .child(filter_button(
-                "linear-account-filter",
-                model.account_label(),
-                &self.app,
-                &self.layout,
-                AppState::step_linear_account,
-            ))
-            .child(filter_button(
-                "linear-team-filter",
-                model.team_label(),
-                &self.app,
-                &self.layout,
-                AppState::step_linear_team,
-            ))
-            .child(filter_button(
-                "linear-scope-filter",
-                model.scope_label(),
-                &self.app,
-                &self.layout,
-                AppState::step_linear_scope,
-            ))
-            .child({
-                let app = self.app.clone();
-                let layout = self.layout.clone();
-                Button::new("linear-assignee")
-                    .ghost()
-                    .xsmall()
-                    .label(model.assignee.label())
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| {
-                            app.step_linear_assignee(cx);
-                        });
-                        keep_filters(&app, &layout, cx);
-                    })
-            })
+            .child(self.account_filter(model))
+            .child(self.team_filter(model))
+            .child(self.scope_filter(model))
+            .child(self.assignee_filter(model))
             .child(div().flex_1())
             .child(
                 Button::new("linear-reset")
                     .ghost()
-                    .xsmall()
+                    .dense()
                     .label(words::RESET_FILTERS)
                     .disabled(
                         model.filter == LinearFilter::default()
@@ -141,9 +121,76 @@ impl LinearView {
             .into_any_element()
     }
 
+    /// Runs `set` on the app, then keeps the filters in the layout.
+    fn setter<T: 'static>(
+        &self,
+        set: fn(&mut AppState, T, &mut Context<'_, AppState>),
+    ) -> impl Fn(T, &mut App) + 'static {
+        let (app, layout) = (self.app.clone(), self.layout.clone());
+        move |value, cx| {
+            app.update(cx, |app, cx| set(app, value, cx));
+            keep_filters(&app, &layout, cx);
+        }
+    }
+
+    fn account_filter(&self, model: &LinearModel) -> impl IntoElement {
+        pickers::picker(
+            "linear-account-filter",
+            model.account_label().to_owned(),
+            model.account_options(),
+            Some(model.filter.account),
+            self.setter(AppState::set_linear_account),
+        )
+    }
+
+    fn team_filter(&self, model: &LinearModel) -> impl IntoElement {
+        pickers::picker(
+            "linear-team-filter",
+            model.team_label().to_owned(),
+            model.team_options(),
+            Some(model.filter.team.clone()),
+            self.setter(AppState::set_linear_team),
+        )
+    }
+
+    fn scope_filter(&self, model: &LinearModel) -> impl IntoElement {
+        let scopes = [
+            LinearScope::Window,
+            LinearScope::Started,
+            LinearScope::Unstarted,
+        ];
+        pickers::picker(
+            "linear-scope-filter",
+            model.scope_label(),
+            scopes
+                .into_iter()
+                .map(|scope| (scope, words::scope(scope).to_owned()))
+                .collect(),
+            Some(model.filter.scope),
+            self.setter(AppState::set_linear_scope),
+        )
+    }
+
+    fn assignee_filter(&self, model: &LinearModel) -> impl IntoElement {
+        pickers::picker(
+            "linear-assignee",
+            model.assignee.label(),
+            AssigneeFilter::ALL
+                .into_iter()
+                .map(|filter| (filter, filter.label().to_owned()))
+                .collect(),
+            Some(model.assignee),
+            self.setter(AppState::set_linear_assignee),
+        )
+    }
+
     fn list(&self, model: &LinearModel, cx: &App) -> AnyElement {
         let issues: Vec<_> = model.shown().into_iter().cloned().collect();
         let app = self.app.clone();
+        let open = model
+            .detail
+            .as_ref()
+            .map(|detail| detail.issue.identifier.clone());
         if model.loading && issues.is_empty() {
             return quiet(words::LOADING, cx);
         }
@@ -159,377 +206,15 @@ impl LinearView {
                             previous.state != issue.state
                                 || previous.project_name != issue.project_name
                         });
-                    Some(issue_row(issue, starts_group, &app, cx))
+                    let selected = open.as_ref() == Some(&issue.identifier);
+                    Some(issue_row(issue, (starts_group, selected), &app, cx))
                 })
                 .collect::<Vec<_>>()
         })
         .size_full()
+        .py_2()
+        .arrow_keys()
         .into_any_element()
-    }
-
-    fn detail(&self, model: &LinearModel, cx: &mut Context<'_, Self>) -> AnyElement {
-        let Some(detail) = &model.detail else {
-            return quiet(words::PICK, cx);
-        };
-        let description = detail.description.as_deref().unwrap_or("No description.");
-        let markdown = cx.new(|cx| TextViewState::markdown(description, cx));
-        let app = self.app.clone();
-        v_flex()
-            .id("linear-issue-detail")
-            .size_full()
-            .overflow_y_scrollbar()
-            .px_5()
-            .py_4()
-            .gap_5()
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(tag(detail.issue.identifier.clone(), cx))
-                            .child(state_name(detail.issue.state)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(20.))
-                            .line_height(px(27.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(detail.issue.title.clone()),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .children(detail.issue.organization_name.clone())
-                            .children(detail.issue.project_name.clone()),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(section_title(words::DESCRIPTION))
-                    .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Answer))
-                    .when(description.contains("uploads.linear.app"), |body| {
-                        let images = model.assets.values().map(|path| {
-                            img(path.clone())
-                                .w_full()
-                                .max_h(px(360.))
-                                .rounded_lg()
-                                .into_any_element()
-                        });
-                        if model.assets.is_empty() {
-                            body.child(image_placeholder(cx))
-                        } else {
-                            body.children(images)
-                        }
-                    }),
-            )
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(section_title(words::COMMENTS))
-                    .children(detail.comments.iter().map(|comment| {
-                        v_flex()
-                            .gap_1()
-                            .py_2()
-                            .border_t_1()
-                            .border_color(cx.theme().border)
-                            .child(
-                                div().text_xs().font_weight(FontWeight::MEDIUM).child(
-                                    comment
-                                        .author
-                                        .clone()
-                                        .unwrap_or_else(|| "Linear".to_owned()),
-                                ),
-                            )
-                            .child(div().text_sm().child(comment.body.clone()))
-                    })),
-            )
-            .child(
-                h_flex().child(
-                    Button::new("linear-edit")
-                        .secondary()
-                        .small()
-                        .label(words::EDIT)
-                        .on_click(move |_, _, cx| {
-                            app.update(cx, |app, cx| app.edit_linear(true, cx));
-                        }),
-                ),
-            )
-            .into_any_element()
-    }
-
-    fn editor(
-        &mut self,
-        detail: Option<&LinearIssueDetail>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        let Some(detail) = detail else {
-            return div().into_any_element();
-        };
-        let (title_field, description_field) = {
-            let fields = self.editor_fields(detail, window, cx);
-            (fields.title.clone(), fields.description.clone())
-        };
-        let current = detail.issue.priority;
-        let next = if current >= 4 { 0 } else { current + 1 };
-        let metadata = detail
-            .issue
-            .account
-            .and_then(|account| self.app.read(cx).linear().metadata.get(&account).cloned());
-        let next_state = metadata.as_ref().and_then(|metadata| {
-            let states: Vec<_> = metadata
-                .teams
-                .iter()
-                .flat_map(|team| team.states.iter())
-                .collect();
-            let at = states
-                .iter()
-                .position(|state| state.id == detail.state_id)
-                .unwrap_or(0);
-            states.get((at + 1) % states.len().max(1)).copied().cloned()
-        });
-        let next_assignee = metadata.as_ref().and_then(|metadata| {
-            let current = detail
-                .issue
-                .assignee
-                .as_ref()
-                .map(|person| person.id.as_str());
-            let at = current.and_then(|id| metadata.users.iter().position(|user| user.id == id));
-            match at {
-                None => metadata.users.first().map(|user| {
-                    (
-                        format!("Assign to {}", user.name),
-                        Assignee::User {
-                            id: user.id.clone(),
-                        },
-                    )
-                }),
-                Some(at) => Some(metadata.users.get(at + 1).map_or_else(
-                    || ("Unassign".to_owned(), Assignee::Nobody),
-                    |user| {
-                        (
-                            format!("Assign to {}", user.name),
-                            Assignee::User {
-                                id: user.id.clone(),
-                            },
-                        )
-                    },
-                )),
-            }
-        });
-        let state_id = next_state.as_ref().map(|state| state.id.clone());
-        let state_label = next_state.as_ref().map_or_else(
-            || "No other state".to_owned(),
-            |state| format!("Move to {}", state.name),
-        );
-        let assignee = next_assignee.as_ref().map(|(_, assignee)| assignee.clone());
-        let assignee_label = next_assignee
-            .as_ref()
-            .map_or_else(|| "No assignees".to_owned(), |(label, _)| label.clone());
-        v_flex()
-            .w(px(EDITOR_WIDTH))
-            .h_full()
-            .flex_none()
-            .border_l_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            .px_4()
-            .py_4()
-            .gap_4()
-            .child(self.editor_header())
-            .child(self.title_editor(&title_field, cx))
-            .child(self.description_editor(&description_field, cx))
-            .child(self.state_editor(state_id, state_label, cx))
-            .child(self.assignee_editor(assignee, assignee_label, cx))
-            .child(self.priority_editor(current, next, cx))
-            .into_any_element()
-    }
-
-    fn editor_header(&self) -> AnyElement {
-        let app = self.app.clone();
-        h_flex()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(words::EDIT))
-            .child(div().flex_1())
-            .child(
-                Button::new("linear-editor-close")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::Close)
-                    .tip(words::CLOSE_EDITOR)
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| app.edit_linear(false, cx));
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn title_editor(&self, field: &Entity<InputState>, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        let value = field.clone();
-        v_flex()
-            .gap_1()
-            .child(note("Title", cx))
-            .child(Input::new(field).small())
-            .child(
-                Button::new("linear-save-title")
-                    .secondary()
-                    .xsmall()
-                    .label("Save title")
-                    .on_click(move |_, _, cx| {
-                        let title = value.read(cx).value().to_string();
-                        app.update(cx, |app, cx| {
-                            app.update_linear_issue(
-                                IssuePatch {
-                                    title: Some(title),
-                                    ..IssuePatch::default()
-                                },
-                                cx,
-                            );
-                        });
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn description_editor(&self, field: &Entity<TextareaState>, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        let value = field.clone();
-        v_flex()
-            .gap_1()
-            .child(note("Description", cx))
-            .child(Textarea::new(field).h(px(92.)))
-            .child(
-                Button::new("linear-save-description")
-                    .secondary()
-                    .xsmall()
-                    .label("Save description")
-                    .on_click(move |_, _, cx| {
-                        let description = value.read(cx).value().to_string();
-                        app.update(cx, |app, cx| {
-                            app.update_linear_issue(
-                                IssuePatch {
-                                    description: Some(description),
-                                    ..IssuePatch::default()
-                                },
-                                cx,
-                            );
-                        });
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn state_editor(&self, state: Option<String>, label: String, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        v_flex()
-            .gap_1()
-            .child(note("State", cx))
-            .child(
-                Button::new("linear-save-state")
-                    .secondary()
-                    .xsmall()
-                    .label(label)
-                    .disabled(state.is_none())
-                    .on_click(move |_, _, cx| {
-                        if let Some(state) = state.clone() {
-                            app.update(cx, |app, cx| {
-                                app.update_linear_issue(
-                                    IssuePatch {
-                                        state: Some(state),
-                                        ..IssuePatch::default()
-                                    },
-                                    cx,
-                                );
-                            });
-                        }
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn assignee_editor(&self, assignee: Option<Assignee>, label: String, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        v_flex()
-            .gap_1()
-            .child(note("Assignee", cx))
-            .child(
-                Button::new("linear-unassign")
-                    .secondary()
-                    .xsmall()
-                    .label(label)
-                    .disabled(assignee.is_none())
-                    .on_click(move |_, _, cx| {
-                        if let Some(assignee) = assignee.clone() {
-                            app.update(cx, |app, cx| {
-                                app.update_linear_issue(
-                                    IssuePatch {
-                                        assignee: Some(assignee),
-                                        ..IssuePatch::default()
-                                    },
-                                    cx,
-                                );
-                            });
-                        }
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn priority_editor(&self, current: u8, next: u8, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        v_flex()
-            .gap_1()
-            .child(note(words::PRIORITY, cx))
-            .child(
-                Button::new("linear-priority")
-                    .secondary()
-                    .small()
-                    .label(format!("{current} → {next}"))
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| {
-                            app.update_linear_issue(
-                                IssuePatch {
-                                    priority: Some(next),
-                                    ..IssuePatch::default()
-                                },
-                                cx,
-                            );
-                        });
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn editor_fields(
-        &mut self,
-        detail: &LinearIssueDetail,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> &EditorFields {
-        let current = self
-            .fields
-            .as_ref()
-            .is_some_and(|fields| fields.identifier == detail.issue.identifier);
-        if !current {
-            self.fields = None;
-        }
-        self.fields.get_or_insert_with(|| {
-            let title =
-                cx.new(|cx| InputState::new(window, cx).default_value(detail.issue.title.clone()));
-            let description = cx.new(|cx| TextareaState::new(window, cx).submit_on_enter(false));
-            description.update(cx, |input, cx| {
-                input.set_value(detail.description.clone().unwrap_or_default(), window, cx);
-            });
-            EditorFields {
-                identifier: detail.issue.identifier.clone(),
-                title,
-                description,
-            }
-        })
     }
 }
 
@@ -544,22 +229,36 @@ impl Render for LinearView {
                 .border_b_1()
                 .border_color(cx.theme().danger.opacity(0.3))
                 .bg(cx.theme().danger.opacity(0.08))
-                .text_sm()
+                .text_body()
                 .child(failure)
         });
+        // What didn't load says so first, with the way to load it again.
+        let narrowed = !model.narrowed.is_empty();
+        let retry = self.app.clone();
         let notice = model
-            .notice
-            .clone()
-            .or_else(|| model.narrowed_message())
+            .narrowed_message()
+            .or_else(|| model.notice.clone())
             .map(|notice| {
-                div()
+                h_flex()
                     .px_3()
-                    .py_2()
+                    .py_1()
+                    .gap_3()
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .bg(cx.theme().secondary.opacity(0.45))
-                    .text_sm()
-                    .child(notice)
+                    .text_body()
+                    .child(div().flex_1().min_w_0().py_1().child(notice))
+                    .when(narrowed, |strip| {
+                        strip.child(
+                            Button::new("linear-retry")
+                                .outline()
+                                .dense()
+                                .label(words::RETRY)
+                                .on_click(move |_, _, cx| {
+                                    retry.update(cx, AppState::refresh_linear);
+                                }),
+                        )
+                    })
             });
         v_flex()
             .size_full()
@@ -586,10 +285,15 @@ impl Render for LinearView {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .child(self.detail(&model, cx)),
+                            .child(self.detail(&model, window, cx)),
                     )
                     .when(model.editing, |row| {
-                        row.child(self.editor(model.detail.as_ref(), window, cx))
+                        let closing = self.app.clone();
+                        row.child(self.properties(model.detail.as_ref(), cx))
+                            // Esc in a field closes editing, as the ×.
+                            .capture_action(move |_: &Escape, _, cx| {
+                                closing.update(cx, |app, cx| app.edit_linear(false, cx));
+                            })
                     }),
             )
     }
@@ -597,85 +301,78 @@ impl Render for LinearView {
 
 fn issue_row(
     issue: &TrackerIssue,
-    starts_group: bool,
+    (starts_group, selected): (bool, bool),
     app: &Entity<AppState>,
     cx: &App,
 ) -> AnyElement {
     let identifier = issue.identifier.clone();
     let account = issue.account;
     let app = app.clone();
-    h_flex()
+    let muted = ensemblr_ui::ink::meta(cx);
+    // The title takes the row's width; the number, state, Project and
+    // organisation share one quiet line under it.
+    let facts = [
+        Some(identifier.clone()),
+        starts_group.then(|| state_name(issue.state).to_string()),
+        Some(
+            issue
+                .project_name
+                .clone()
+                .unwrap_or_else(|| words::NO_PROJECT.to_owned()),
+        ),
+        issue.organization_name.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
+    // An inset tile with no rule under it, as the sidebar's rows: the room
+    // around the words, not a line, keeps one issue from the next.
+    let tile = v_flex()
         .id(SharedString::from(format!("linear-issue-{identifier}")))
-        .h(px(ROW_HEIGHT))
-        .w_full()
+        .size_full()
         .px_3()
-        .gap_3()
-        .border_b_1()
-        .border_color(cx.theme().border)
+        .justify_center()
+        .rounded_md()
         .cursor_pointer()
+        .when(selected, |row| row.bg(cx.theme().secondary))
         .hover(|row| row.bg(cx.theme().secondary.opacity(0.7)))
         .child(
-            v_flex()
-                .w(px(88.))
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    div()
-                        .h(px(16.))
-                        .truncate()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .children(starts_group.then(|| state_name(issue.state))),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(
-                            issue
-                                .project_name
-                                .clone()
-                                .unwrap_or_else(|| "No project".to_owned()),
-                        ),
-                ),
+            div()
+                .truncate()
+                .text_body()
+                .font_weight(if selected {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(cx.theme().foreground)
+                .child(issue.title.clone()),
         )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    h_flex()
-                        .gap_1p5()
-                        .child(tag(identifier.clone(), cx))
-                        .child(div().flex_1())
-                        .children(
-                            issue
-                                .organization_name
-                                .clone()
-                                .map(|organization| tag(organization, cx)),
-                        ),
-                )
-                .child(div().truncate().text_sm().child(issue.title.clone())),
-        )
+        .child(div().truncate().text_small().text_color(muted).child(facts))
         .on_click(move |_, _, cx| {
             let identifier = identifier.clone();
             app.update(cx, |app, cx| {
                 app.open_linear_issue(account, identifier, cx);
             });
         })
+        .reachable();
+    div()
+        .h(px(ROW_HEIGHT))
+        .w_full()
+        .px_2()
+        .child(tile)
         .into_any_element()
 }
 
 fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
-        .px_1p5()
-        .py_0p5()
+        .px_2()
+        .py_1()
         .rounded_sm()
         .bg(cx.theme().secondary)
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_small()
         .child(text.into())
         .into_any_element()
 }
@@ -704,28 +401,19 @@ fn keep_filters(app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
     });
 }
 
-fn filter_button(
-    id: &'static str,
-    label: &str,
-    app: &Entity<AppState>,
-    layout: &Entity<Layout>,
-    step: fn(&mut AppState, &mut Context<'_, AppState>),
-) -> Button {
-    let app = app.clone();
-    let layout = layout.clone();
-    Button::new(id)
-        .ghost()
-        .xsmall()
-        .label(label.to_owned())
-        .on_click(move |_, _, cx| {
-            app.update(cx, step);
-            keep_filters(&app, &layout, cx);
-        })
+/// A field's `label` over its `control`.
+fn labelled(label: &'static str, control: impl IntoElement, cx: &App) -> AnyElement {
+    v_flex()
+        .gap_1()
+        .items_start()
+        .child(note(label, cx))
+        .child(control)
+        .into_any_element()
 }
 
 fn section_title(title: &'static str) -> AnyElement {
     div()
-        .text_sm()
+        .text_body()
         .font_weight(FontWeight::SEMIBOLD)
         .child(title)
         .into_any_element()
@@ -737,7 +425,7 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
         .items_center()
         .justify_center()
         .p_6()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -754,7 +442,7 @@ fn image_placeholder(cx: &App) -> AnyElement {
         .border_1()
         .border_dashed()
         .border_color(cx.theme().input)
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(IconName::File).small())
         .child(words::IMAGE)
@@ -767,7 +455,7 @@ pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElemen
     let tooltip = format!("{} · {}", linked.label(), linked.title());
     let button = Button::new("linked-issue")
         .ghost()
-        .xsmall()
+        .dense()
         .icon(IconName::ExternalLink)
         .label(linked.label().to_owned())
         .tip(tooltip);
@@ -818,4 +506,12 @@ pub(crate) fn run(
         }
         _ => {}
     }
+}
+
+/// An issue's description, or the line saying it has none.
+fn description_of(detail: &LinearIssueDetail) -> &str {
+    detail
+        .description
+        .as_deref()
+        .unwrap_or(words::NO_DESCRIPTION)
 }

@@ -53,7 +53,7 @@ const fn signing_in(failure: &SyncFailure) -> Option<&'static str> {
         }
         SyncFailure::InvalidCode => "A code is six digits.",
         SyncFailure::CodeRefused => {
-            "The server didn't take that code. Codes work once and expire; ask for a new one."
+            "That code wasn't accepted. A code works once and expires; get a new one to try again."
         }
         SyncFailure::RecoveryKeyNeeded => "This Account exists, so it takes its Recovery key.",
         SyncFailure::RecoveryKeyWrong => "That Recovery key doesn't open this Account.",
@@ -395,8 +395,8 @@ pub(crate) const RECOVERY_KEY_LINE: &str =
 /// The Recovery key field's placeholder.
 pub(crate) const RECOVERY_KEY_PLACEHOLDER: &str = "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX";
 
-/// The code step's back button.
-pub(crate) const BACK: &str = "Back";
+/// The code step's way back, to ask for another code.
+pub(crate) const NEW_CODE: &str = "Get a new code";
 
 /// The code step's button.
 pub(crate) const SIGN_IN_BUTTON: &str = "Sign in";
@@ -510,6 +510,14 @@ pub(crate) const SIGNED_OUT: &str = "Signed out of sync.";
 /// Said once the Account was deleted with its last Machine.
 pub(crate) const ACCOUNT_DELETED: &str =
     "Signed out. The Account was deleted with its last Machine.";
+
+/// The question before removing a Collaborator.
+pub(crate) fn remove_collaborator(email: &str) -> String {
+    format!("Remove {email}?")
+}
+
+pub(crate) const REMOVE_COLLABORATOR_LINE: &str =
+    "They lose access to the Workspaces you share. Invite them again to give it back.";
 
 #[cfg(test)]
 mod tests {

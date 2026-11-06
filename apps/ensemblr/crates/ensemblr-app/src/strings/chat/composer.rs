@@ -24,12 +24,16 @@ pub(crate) const STOP_TOOLTIP: &str = "Stop the turn";
 pub(crate) const ATTACH: &str = "Attach files";
 /// The preview toggle's tooltip, off and on.
 pub(crate) const PREVIEW: &str = "Preview as Markdown";
+/// The preview toggle's label.
+pub(crate) const PREVIEW_LABEL: &str = "Preview";
 /// The preview toggle's tooltip while it shows the preview.
 pub(crate) const PREVIEW_OFF: &str = "Back to editing";
 /// The preview of an empty draft.
 pub(crate) const PREVIEW_EMPTY: &str = "Nothing to preview yet.";
 /// A tray item's remove button.
 pub(crate) const REMOVE: &str = "Remove";
+/// The tooltip on the problem strip's close button.
+pub(crate) const DISMISS: &str = "Dismiss";
 /// A token's mark while the daemon stores it.
 pub(crate) const STORING: &str = "Attaching…";
 /// The name a pasted picture is attached under, before its extension.
@@ -39,6 +43,9 @@ pub(crate) const PASTED_TEXT: &str = "Pasted text.txt";
 
 /// The `#` popup until phase 14 connects a tracker (phase 8 Q11).
 pub(crate) const NO_TRACKER: &str = "No issue tracker connected";
+/// The `#` popup with Linear connected: `#` mentions don't search it yet.
+pub(crate) const NO_ISSUE_MENTIONS: &str =
+    "Issues can't be mentioned with # yet. Start a Workspace from one with Create from…";
 /// The `/` popup with nothing to list.
 pub(crate) const NO_COMMANDS: &str = "No slash commands match";
 /// The `@` popup with nothing to list.

@@ -69,19 +69,28 @@ pub(super) fn notice(notice: &IntegrationsNotice) -> String {
 
 pub(crate) const KEYRING: &str = "Secret storage";
 pub(crate) const KEYRING_LINE: &str = "Credentials and Secret rows stay on this computer.";
+/// The store's row in its card: where they are kept now.
+pub(crate) const STORED_IN: &str = "Stored in";
 pub(crate) const SYSTEM_KEYRING: &str = "System keyring";
 pub(crate) const WEAK_FILE: &str = "Encrypted file (weaker)";
 pub(crate) const MEMORY: &str = "Memory only";
 pub(crate) const UNAVAILABLE: &str = "Unavailable";
 pub(crate) const ACCEPT_WEAK: &str = "Use encrypted file…";
-pub(crate) const CONFIRM_WEAK: &str = "Confirm weaker storage";
+pub(crate) const CONFIRM_WEAK: &str = "Use encrypted file";
+pub(crate) const WEAK_QUESTION: &str = "Keep secrets in an encrypted file?";
 pub(crate) const WEAK_WARNING: &str = "The file is encrypted, but its key is stored beside it. Anyone who can read both files can recover the secrets.";
 pub(crate) const IDENTITIES: &str = "Infisical Machine Identities";
 pub(crate) const IDENTITIES_LINE: &str = "Each identity is local to this computer and can read only the Infisical projects it was granted.";
 pub(crate) const ADD_IDENTITY: &str = "Add Machine Identity";
 pub(crate) const RECHECK: &str = "Re-check";
 pub(crate) const REMOVE: &str = "Remove";
-pub(crate) const CONFIRM_REMOVE: &str = "Confirm remove";
+pub(crate) const REMOVE_LINE: &str =
+    "Projects linked through it stop getting their secrets until you add it again.";
+
+/// The question before removing a Machine Identity.
+pub(crate) fn remove_question(label: &str) -> String {
+    format!("Remove {label}?")
+}
 pub(crate) const CONNECTED: &str = "Connected";
 pub(crate) const AUTH_FAILED: &str = "Client credentials refused";
 pub(crate) const UNREACHABLE: &str = "Instance unreachable";
@@ -101,7 +110,12 @@ pub(crate) const SECRET_ROWS_LINE: &str =
 pub(crate) const NAME: &str = "VARIABLE_NAME";
 pub(crate) const VALUE: &str = "New value";
 pub(crate) const DELETE: &str = "Delete";
-pub(crate) const CONFIRM_DELETE: &str = "Confirm delete";
+pub(crate) const DELETE_LINE: &str = "Its value goes from this computer and can't be brought back.";
+
+/// The question before deleting a secret.
+pub(crate) fn delete_question(name: &str) -> String {
+    format!("Delete {name}?")
+}
 pub(crate) const NO_LINK: &str = "No Infisical link is set for this repository.";
 pub(crate) const LOADING: &str = "Reading secrets…";
 pub(crate) const APP_SCOPE: &str = "App";
@@ -118,3 +132,44 @@ pub(crate) const COMMITTED: &str = "Saved in .ensemblr/settings.toml";
 pub(crate) const DISMISS: &str = "Dismiss";
 pub(crate) const CHOOSE_IDENTITY: &str = "Choose identity";
 pub(crate) const WORKSPACE: &str = "Write through workspace";
+
+pub(crate) const SITE_NEEDS_HTTPS: &str = "The address starts with https://.";
+pub(crate) const NEEDS_CLIENT_ID: &str = "Enter the identity's client ID.";
+pub(crate) const NEEDS_SECRET: &str = "Enter the identity's client secret.";
+
+/// More than one Machine Identity matches the instance.
+pub(crate) const AMBIGUOUS_IDENTITY: &str = "More than one identity matches this instance.";
+
+/// The heading over the names a Secret resolves to.
+pub(crate) const RESOLVED_NAMES: &str = "Resolved names";
+
+/// A stored Secret's line.
+pub(crate) const STORED_HERE: &str = "Stored on this computer. The value stays hidden.";
+
+/// Under the new Secret's name.
+pub(crate) const NAME_REPLACES: &str = "Using an existing name replaces its value.";
+
+/// Secrets with no Project chosen.
+pub(crate) const CHOOSE_PROJECT: &str = "Choose a Project to edit its secrets.";
+
+/// A link whose Machine Identity is gone.
+pub(crate) const UNKNOWN_IDENTITY: &str = "Unknown identity";
+
+/// What a computer-wide Secret reaches.
+pub(crate) const SCOPE_EVERYWHERE: &str = "Every Project and Workspace on this computer.";
+
+/// What a Project's Secret reaches.
+pub(crate) const SCOPE_PROJECT: &str = "Every Workspace in this Project.";
+
+/// What a Workspace's Secret reaches.
+pub(crate) const SCOPE_WORKSPACE: &str = "Only the selected Workspace.";
+
+/// The empty list of Machine Identities.
+pub(crate) const NO_IDENTITIES: &str = "No Machine Identities";
+
+/// Under the Infisical instance field.
+pub(crate) const INSTANCE_HINT: &str =
+    "Choose the US or EU cloud address, or replace it with your own HTTPS instance.";
+
+/// Under the client secret field.
+pub(crate) const SECRET_ONCE: &str = "It is sent once and never shown again.";

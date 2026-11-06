@@ -37,13 +37,25 @@ pub use self::verbatim::verbatim;
 /// blocks with room for their header.
 fn style() -> TextViewStyle {
     TextViewStyle::default()
-        .heading_font_size(|level, _| {
-            gpui::px(match level {
-                1 | 2 => crate::type_ramp::TITLE.size,
-                _ => crate::type_ramp::HEADING.size,
-            })
-        })
+        .heading_font_size(|level, _| gpui::px(heading_size(false, level)))
         .code_block(verbatim::block_style())
+}
+
+/// [`style`] for text under a title of its own: every heading at the
+/// ramp's heading step, so the page's title stays a clear step above.
+fn titled_style() -> TextViewStyle {
+    TextViewStyle::default()
+        .heading_font_size(|_, _| gpui::px(heading_size(true, 1)))
+        .code_block(verbatim::block_style())
+}
+
+/// A Markdown heading's size at `level`: under a page's own title every
+/// level takes the heading step; on its own h1 and h2 take the title's.
+const fn heading_size(titled: bool, level: u8) -> f32 {
+    match (titled, level) {
+        (false, 1 | 2) => crate::type_ramp::TITLE.size,
+        _ => crate::type_ramp::HEADING.size,
+    }
 }
 
 /// `view` in [`style`], its code blocks' headers by `verbatim::header`.
@@ -62,6 +74,19 @@ pub struct Answer;
 impl TextViewPlugin for Answer {
     fn setup(self, view: TextView) -> TextView {
         styled(view).markdown_extensions(rich::defaults())
+    }
+}
+
+/// [`Answer`] for text that sits under a title of its own, such as a
+/// Linear issue's description: its headings stay below that title.
+#[derive(Debug)]
+pub struct Titled;
+
+impl TextViewPlugin for Titled {
+    fn setup(self, view: TextView) -> TextView {
+        view.style(titled_style())
+            .code_block_actions(verbatim::header)
+            .markdown_extensions(rich::defaults())
     }
 }
 

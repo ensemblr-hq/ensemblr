@@ -5,28 +5,25 @@
 
 use ensemblr_client::CollaboratorView;
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, group, note};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::state::app::AppState;
 use crate::state::sync::collaborators::CollaboratorsSheet;
 use crate::strings::sync as words;
 use crate::ui::setup::{PillTone, pill};
-
-/// The sheet's width.
-const WIDTH: f32 = 520.;
-
-/// The least room the dialog leaves at the window's sides.
-const SIDES: f32 = 48.;
 
 /// Opens `workspace`'s Collaborators sheet.
 pub(crate) fn open_collaborators(
@@ -47,13 +44,42 @@ pub(crate) fn show_collaborators(
 ) -> Entity<CollaboratorsSheet> {
     let sheet = cx.new(|cx| CollaboratorsSheet::new(app.clone(), workspace, window, cx));
     let shown = sheet.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
-    window.open_dialog(cx, move |dialog, _, _| {
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let inviting = shown.clone();
+        let backing = shown.clone();
+        // Asking to remove someone, the sheet is that question alone.
+        let title = shown.read(cx).removing.as_ref().map_or_else(
+            || SharedString::from(words::COLLABORATORS_TITLE),
+            |(_, email)| words::remove_collaborator(email).into(),
+        );
         dialog
-            .title(words::COLLABORATORS_TITLE)
+            .title(title)
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
+            .on_cancel(move |_, window, cx| {
+                if backing.read(cx).removing.is_some() {
+                    backing.update(cx, |sheet, cx| sheet.keep(window, cx));
+                    return false;
+                }
+                true
+            })
+            .on_ok(move |_, window, cx| {
+                inviting.update(cx, |sheet, cx| {
+                    // Enter never removes someone; it invites.
+                    if !sheet.busy && sheet.removing.is_none() {
+                        sheet.invite(window, cx);
+                    }
+                });
+                false
+            })
             .child(shown.clone())
+    });
+    // The address takes the keyboard, so Enter invites. The dialog takes the keyboard as it opens, and the button that opened it
+    // may take it back as its click ends: the field takes it once both are done.
+    let email = sheet.read(cx).email.clone();
+    window.defer(cx, move |window, cx| {
+        email.update(cx, |field, cx| field.focus(window, cx));
     });
     sheet
 }
@@ -67,11 +93,11 @@ impl CollaboratorsSheet {
         let words_column = v_flex()
             .flex_1()
             .min_w_0()
-            .gap_0p5()
+            .gap_1()
             .child(
                 div()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .when(collaborator.removed, |name| name.text_color(muted))
                     .child(SharedString::from(collaborator.email.as_str().to_owned())),
             )
@@ -79,7 +105,7 @@ impl CollaboratorsSheet {
                 div()
                     .truncate()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(SharedString::from(collaborator.fingerprint.clone())),
             );
@@ -87,11 +113,17 @@ impl CollaboratorsSheet {
             pill(PillTone::Neutral, words::REMOVED, cx).into_any_element()
         } else {
             Button::new(SharedString::from(format!("sync-remove-{account}")))
+                .probe(format!("sync-remove-{}", collaborator.email.as_str()))
                 .ghost()
-                .small()
+                .dense()
                 .label(words::REMOVE)
                 .disabled(self.busy)
-                .on_click(cx.listener(move |this, _, _, cx| this.remove(account, cx)))
+                .on_click({
+                    let email = collaborator.email.as_str().to_owned();
+                    cx.listener(move |sheet, _, window, cx| {
+                        sheet.ask_remove(account, email.clone(), window, cx);
+                    })
+                })
                 .into_any_element()
         };
         v_flex()
@@ -114,8 +146,44 @@ impl CollaboratorsSheet {
     }
 }
 
+impl CollaboratorsSheet {
+    /// Asking to remove someone: what it does, then Cancel and Remove.
+    fn removing_view(&self, cx: &Context<'_, Self>) -> AnyElement {
+        v_flex()
+            .track_focus(&self.asking)
+            .w_full()
+            .gap_4()
+            .child(div().text_body().child(words::REMOVE_COLLABORATOR_LINE))
+            .child(
+                h_flex()
+                    .w_full()
+                    .pt_1()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("sync-remove-cancel")
+                            .outline()
+                            .dense()
+                            .label(words::CANCEL)
+                            .on_click(cx.listener(|sheet, _, window, cx| sheet.keep(window, cx))),
+                    )
+                    .child(
+                        Button::new("sync-remove-confirm")
+                            .danger()
+                            .dense()
+                            .label(words::REMOVE)
+                            .on_click(cx.listener(|sheet, _, _, cx| sheet.confirm_remove(cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
 impl Render for CollaboratorsSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if self.removing.is_some() {
+            return self.removing_view(cx);
+        }
         let collaborators: Vec<CollaboratorView> = self
             .app
             .read(cx)
@@ -130,12 +198,12 @@ impl Render for CollaboratorsSheet {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(Input::new(&self.email).small().disabled(self.busy)),
+                    .child(Input::new(&self.email).dense().disabled(self.busy)),
             )
             .child(
                 Button::new("sync-invite")
                     .primary()
-                    .small()
+                    .dense()
                     .label(words::INVITE)
                     .loading(self.busy)
                     .disabled(self.busy)
@@ -143,7 +211,7 @@ impl Render for CollaboratorsSheet {
             );
         let list = if collaborators.is_empty() {
             note(words::NO_COLLABORATORS, cx)
-                .text_sm()
+                .text_body()
                 .into_any_element()
         } else {
             group(
@@ -158,7 +226,7 @@ impl Render for CollaboratorsSheet {
         v_flex()
             .w_full()
             .gap_4()
-            .child(note(words::COLLABORATORS_LINE, cx).text_sm())
+            .child(note(words::COLLABORATORS_LINE, cx).text_body())
             .child(invite)
             .children(
                 self.failure
@@ -170,10 +238,11 @@ impl Render for CollaboratorsSheet {
                 h_flex().w_full().pt_1().justify_end().child(
                     Button::new("sync-collaborators-done")
                         .ghost()
-                        .small()
+                        .dense()
                         .label(words::DONE)
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 ),
             )
+            .into_any_element()
     }
 }

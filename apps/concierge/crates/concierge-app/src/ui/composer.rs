@@ -30,9 +30,9 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::composer::{
-    Edit, GROW_SHARE, grow_rows, placeholder, position_of, spaced_insert,
-};
+use ensemblr_ui::grow::GrowCap;
+
+use crate::model::composer::{Edit, placeholder, position_of, spaced_insert};
 use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
 use crate::state::app::{DraftReturned, DraftWaiting};
@@ -75,7 +75,7 @@ pub(crate) struct Composer {
     /// Keeps the popup's selected item in view.
     popup_scroll: ScrollHandle,
     /// The most lines the text field grows to, from the window's height.
-    max_rows: usize,
+    max_rows: GrowCap,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -166,7 +166,7 @@ impl Composer {
             dictation,
             harness,
             popup_scroll: ScrollHandle::new(),
-            max_rows: START_ROWS,
+            max_rows: GrowCap::new(START_ROWS),
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
@@ -247,18 +247,11 @@ impl Composer {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
-    /// Lets the text field grow to [`GROW_SHARE`] of this window, then
-    /// scroll inside; it shrinks back with its text.
+    /// Lets the text field grow to two fifths of this window, then scroll
+    /// inside; it shrinks back with its text.
     fn fit_rows(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
-        let rows = grow_rows(
-            f32::from(window.viewport_size().height) * GROW_SHARE,
-            f32::from(window.line_height()),
-        );
-        if rows != self.max_rows {
-            self.max_rows = rows;
-            self.input
-                .update(cx, |input, cx| input.set_auto_grow(1, rows, cx));
-        }
+        self.max_rows
+            .fit(&self.input, f32::from(window.line_height()), window, cx);
     }
 
     /// Whether nothing is typed in the message box.

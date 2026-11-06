@@ -45,7 +45,7 @@ for the work, then the answer.
 
 | Entry | Kept from | Shown |
 | --- | --- | --- |
-| Prompt | Concierge, T3 Code | The user's words verbatim, in a bubble on the sunken step, right-aligned, at most 80% of the column. Stored text sits as small cards above it, and attachments as chips under it (Ensemblr). Past 16 lines it is cut at a line with Show more, which shows only when something is hidden (Ensemblr). Branch from here is a ghost icon at the bubble's top left when the Harness can branch. A prompt not yet recorded says "Sending…" under it, or leaves it to the working row (the preset's `sending`). Its links are live (`markdown::links`): `http://` and `https://` addresses, bare `www.` hosts and e-mail addresses, with or without `mailto:`. A trailing `.`, `,`, `;`, `:`, `!`, `?` or quote, and a `)` or `]` the link didn't open, stay outside it. They draw as an answer's links do, open in one click the same way, and wrap inside the bubble; a drag across one selects it and opens nothing, and a copy gives back the text as typed. |
+| Prompt | Concierge, T3 Code | The user's words verbatim, in a bubble on the sunken step, right-aligned, at most 80% of the column. Stored text sits as small cards above it, and attachments as chips under it (Ensemblr). Past 8 lines or 600 characters it is cut, at a line or a word, with Show more, which shows only when something is hidden (Ensemblr). Branch from here is a ghost icon at the bubble's top left when the Harness can branch. A prompt not yet recorded says "Sending…" under it, or leaves it to the working row (the preset's `sending`). Its links are live (`markdown::links`): `http://` and `https://` addresses, bare `www.` hosts and e-mail addresses, with or without `mailto:`. A trailing `.`, `,`, `;`, `:`, `!`, `?` or quote, and a `)` or `]` the link didn't open, stay outside it. They draw as an answer's links do, open in one click the same way, and wrap inside the bubble; a drag across one selects it and opens nothing, and a copy gives back the text as typed. |
 | Answer | both | Markdown with no frame, in the shared renderer. Tables wrap before they scroll and grow into the gutters. Code blocks carry the language tag and a Copy button. Text a stop cut short ends with "Stopped before it finished." in secondary. |
 | Thinking | Ensemblr | One line: "Thought for 12s". One click opens its text in secondary, indented to the label. While it streams: the working mark and its last sentence. |
 | Tool call | Ensemblr | One 28 px line: the kind's icon, the verb in ink, the target in mono, the duration flush right. Running shows the working mark in the duration's place. Failed shows the triangle and the duration. Done carries no mark. The chevron shows only on hover or while open. One click opens the input and the first 2 KB of output on the sunken step, indented to the verb. The input is the command for a shell call, a compact −/+ diff for an edit or a write, the URL or query for web, and pretty JSON for MCP and anything else. Awaiting approval shows the diamond in the needs colour and "Waiting for you". |
@@ -218,6 +218,30 @@ Drawing Concierge's history through it settled these points:
   Subagent card's steps go, and each turn's Outputs at its end. The rule's
   tests are in `ensemblr-ui`, and Concierge's tests still pin its rows.
 
+### Ensemblr on the timeline
+
+Ensemblr's list keeps one row per entry, so it still splices only what
+changed. `model::chat::timeline::lines` gives each row the lines it draws,
+and a row a settled turn folded draws none. The lines are laid out again
+only when the rows, a toggle or the Session's detail change; streamed text
+changes only the live row. A turn folds by `Part::of` and `fold`, the same
+rule as Concierge's. A line that has to move to keep the fold's order goes
+down to a later row, never up.
+
+- A call waiting for approval carries the diamond on its own line, and its
+  request draws nothing. A denied call is `Refused`.
+- A settled turn that edited files ends with its diff summary, then its
+  Checkpoint with Restore, after the answer.
+- A test run's line reads its counts from what cargo, nextest, pytest, jest
+  or vitest printed. When it failed, the work line says how many tests did.
+- Codex and Pi name their tools as Claude Code does. An edit's diff comes
+  from Claude's `old_string` and `new_string`, from Pi's `MultiEdit`
+  `edits`, or from Codex's unified `diff`, so all three read the same.
+- Two fields joined the shared model: `Prompt::note`, the small line under
+  a Steer ("Sent while the agent worked"), and `Recovery::menu`, the choices
+  a recovery opens, such as the Permission mode menu of a tool refused in
+  Read only.
+
 Words that differ per Harness come from the app ("Claude", "Codex", "Pi"), and
 the components take them as text. The Markdown plugin is renamed from
 `markdown::Claude` to `markdown::Answer`.
@@ -311,7 +335,7 @@ components, never a fork of them. Each knob below is a field of the preset.
 | `durations` | `Hover`: a call's duration shows on hover and on the working row. The work line says the turn's total. | `Always`: every line ends in its duration, the ledger's right edge. |
 | `sub_agents` | `Card`, the shared card with its steps folded. | `Card`, the same card, with its steps open while it runs. |
 | `sending` | `WorkingRow`: the working row says "Sending", and the prompt keeps the height its recorded copy will have, so nothing moves when the copy takes its place (ADR 0052). | `Under`: "Sending…" under the prompt. |
-| `images` | On: an answer's pictures show inline, resolved by the daemon. | On: each shows its placeholder until Ensemblr has a resolver. |
+| `images` | On: an answer's pictures show inline, resolved by the daemon. | On, the same way: a file only inside the Workspace's worktree. |
 | `video` | On: a video shows as its poster or a tile with a play button. | On, the same way. |
 | `link_cards` | On: a link alone on its line to a known host shows as a card. | Off: it stays a link. |
 | `charts` | On: a fenced `chart` block shows as its chart. | On, the same way. |
@@ -347,9 +371,11 @@ default.
 ### What the code settled
 
 The renderer is `ensemblr_ui::markdown::Answers`, which the timeline's
-column picks from its preset (`Preset::shown`). `markdown::Answer` draws the defaults, pictures, video and charts without
-link cards, with every picture a placeholder: that is what Ensemblr's
-transcript gets.
+column picks from its preset (`Preset::shown`). `markdown::Answer` draws
+the defaults, pictures, video and charts without link cards, with every
+picture a placeholder. Ensemblr's transcript draws with
+`SessionTimeline::answers`, `Preset::ensemblr()`'s pieces with its
+pictures through the daemon.
 
 - **The resolver.** An app supplies a `markdown::Resolver`, through the
   timeline's `Actions::media` or `Answers::media`. Its `resolve(reference,
@@ -358,7 +384,20 @@ transcript gets.
   `Pending`, `LinkCard { title, thumbnail, host, url }` or `Link`. Its
   `open` opens a picture in the system viewer, a video in the system player
   and a page in the browser. `NoMedia` is the resolver of an app that has
-  none. Concierge's asks its daemon for the Task (`state::pictures`).
+  none. Concierge's asks its daemon for the Task (`state::pictures`), and
+  Ensemblr's for the Session (`state::chat::pictures`, protocol 11's
+  `Request::Media`).
+- **The daemons share how.** `ensemblr-media` reads a local file inside a
+  chat's reach, links and `..` resolved, and fetches a web address with no
+  cookies or referrer, one redirect at a time, each hop public, at most
+  10 MB of an image type, into a private cache. Each daemon decides when:
+  Concierge's under *Load images from the web* and Full access, Ensemblr's
+  under `app.appearance.loadImagesFromWeb` (on by default), a file only in
+  the Workspace's worktree. *Load image* fetches once, over `http` too,
+  still from public addresses only.
+- **Code blocks are coloured in both apps** (`ensemblr_ui::highlight`):
+  tree-sitter runs on a worker, never in a frame, and every colour is
+  lifted to 4.5:1 on the code block's `muted` surface.
 - **The cache.** Each answer is kept per resolver's `scope` and reference,
   asked once, drawn as pending until it comes, and asked again 500 ms after
   a `Pending`. The view that showed it redraws when it comes.

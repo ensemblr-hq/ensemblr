@@ -22,15 +22,14 @@ mod run;
 
 use std::collections::VecDeque;
 
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyWindowHandle, AppContext as _, Context, Entity, EntityId, Focusable as _,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
     Subscription, Window, div, px,
 };
-use gpui_component::WindowExt as _;
-use gpui_component::notification::Notification;
-use gpui_component::v_flex;
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::chat::Recover;
 use crate::model::View;
@@ -191,7 +190,6 @@ impl ChatTabsView {
     }
 
     /// The shown tab's timeline view, while it has a Session.
-    #[cfg(test)]
     pub(crate) fn timeline_view(&self) -> Option<&Entity<TimelineView>> {
         self.shown
             .as_ref()
@@ -237,7 +235,7 @@ impl ChatTabsView {
     }
 
     /// The open tab's composer state.
-    fn composer_state(&self, cx: &gpui::App) -> Option<Entity<ComposerState>> {
+    fn composer_state(&self, cx: &App) -> Option<Entity<ComposerState>> {
         self.current()?.read(cx).composer().cloned()
     }
 
@@ -294,7 +292,8 @@ impl ChatTabsView {
                 cx.notify();
             }),
             cx.subscribe(&tabs, |this, _, told: &TabsEvent, cx| match told {
-                TabsEvent::Told(text) => this.toast(text.clone(), cx),
+                TabsEvent::Told(text) => this.toast(text.clone(), false, cx),
+                TabsEvent::Failed(text) => this.toast(text.clone(), true, cx),
             }),
         ];
         self.shown = Some(Shown {
@@ -323,12 +322,14 @@ impl ChatTabsView {
         }
     }
 
-    /// Says `text` in a toast in its window.
-    fn toast(&self, text: SharedString, cx: &mut Context<'_, Self>) {
+    /// Says `text` in a toast in its window, as a failure when `failed`.
+    fn toast(&self, text: SharedString, failed: bool, cx: &mut Context<'_, Self>) {
         if let Some(window) = self.window {
-            let _closed = window.update(cx, |_, window, cx| {
-                window.push_notification(Notification::info(text), cx);
-            });
+            if failed {
+                crate::state::toast::error(window, text, cx);
+            } else {
+                crate::state::toast::info(window, text, cx);
+            }
         }
     }
 
@@ -388,6 +389,32 @@ impl ChatTabsView {
             .as_ref()
             .and_then(|(timeline, _, _)| timeline.read(cx).detail().map(slot))
             .unwrap_or(Slot::Composer);
+        let made: Vec<EntityId> = (!same_timeline)
+            .then(|| {
+                timeline
+                    .iter()
+                    .flat_map(|(_, view, card)| [view.entity_id(), card.entity_id()])
+            })
+            .into_iter()
+            .flatten()
+            .chain(
+                (!same_composer)
+                    .then(|| composer.as_ref().map(|(_, view)| view.entity_id()))
+                    .flatten(),
+            )
+            .collect();
+        if !made.is_empty() {
+            // Views made in a render draw in that frame, where GPUI already
+            // counts them as read, so their caches leave them out; once a
+            // later frame reuses those caches, their own notify draws
+            // nothing (docs/gpui.md §Cached views). Drawing them again once
+            // the frame is done fixes it.
+            cx.defer(move |cx| {
+                for view in made {
+                    cx.notify(view);
+                }
+            });
+        }
         if let Some(Shown {
             tabs,
             strip,
@@ -518,6 +545,7 @@ impl ChatTabsView {
         div()
             .size_full()
             .pb(px(room))
+            .probe("chat-timeline")
             .child(inside)
             .into_any_element()
     }
@@ -543,17 +571,19 @@ impl Render for ChatTabsView {
             .h(px(STRIP_HEIGHT))
             .flex_none()
             .child(region(shown.strip.clone()));
-        if let Some((_, surface)) = &shown.surface {
-            return root
-                .child(strip)
-                .child(div().flex_1().min_h_0().child(region(surface.clone())));
-        }
         let card = match (&shown.slot, &shown.timeline) {
             (Slot::Approval { .. } | Slot::Question, Some((_, _, card))) => {
                 Some(card.clone().into_any_element())
             }
             _ => crate::ui::control::card(&self.app, shown.tabs.read(cx).workspace(), cx),
         };
+        if let Some((_, surface)) = &shown.surface {
+            // A preview in front never hides what waits on the user.
+            return root
+                .child(strip)
+                .child(div().flex_1().min_h_0().child(region(surface.clone())))
+                .when_some(card, |column, card| column.child(card_slot(card)));
+        }
         let composer = shown
             .composer
             .as_ref()
@@ -566,25 +596,48 @@ impl Render for ChatTabsView {
                     .flex_1()
                     .min_h_0()
                     .child(self.timeline_area(shown, cx))
+                    .child(strip_fade(cx))
                     .when_some(composer, |area, composer| {
                         area.child(div().absolute().inset_0().child(region(composer)))
                     }),
             )
-            .when_some(card, |column, card| {
-                // In the composer's place: its column, its room above and below.
-                column.child(
-                    v_flex().flex_none().w_full().items_center().child(
-                        div()
-                            .w_full()
-                            .max_w(px(TIMELINE_MAX + 2. * SIDE))
-                            .px(px(SIDE))
-                            .pt(px(ABOVE))
-                            .pb(px(BOTTOM))
-                            .child(card),
-                    ),
-                )
-            })
+            .when_some(card, |column, card| column.child(card_slot(card)))
     }
+}
+
+/// How far the transcript fades out under the tab strip.
+pub(crate) const STRIP_FADE: f32 = 16.;
+
+/// A fade from the background over the transcript's top edge, so a line
+/// scrolled under the tab strip thins away instead of being cut mid-glyph.
+/// It takes no clicks.
+fn strip_fade(cx: &App) -> impl IntoElement {
+    let background = cx.theme().background;
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(STRIP_FADE))
+        .bg(gpui::linear_gradient(
+            180.,
+            gpui::linear_color_stop(background, 0.),
+            gpui::linear_color_stop(background.opacity(0.), 1.),
+        ))
+}
+
+/// The attention card in the composer's place: its column, its room above
+/// and below.
+fn card_slot(card: AnyElement) -> impl IntoElement {
+    v_flex().flex_none().w_full().items_center().child(
+        div()
+            .w_full()
+            .max_w(px(TIMELINE_MAX + 2. * SIDE))
+            .px(px(SIDE))
+            .pt(px(ABOVE))
+            .pb(px(BOTTOM))
+            .child(card),
+    )
 }
 
 #[cfg(test)]

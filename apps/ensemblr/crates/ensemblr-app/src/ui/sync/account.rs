@@ -6,31 +6,27 @@
 //! nav opens it from its own row.
 
 use ensemblr_client::{AccountView, MachineApp};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::state::app::AppState;
 use crate::state::sync::account::{AccountSheet, Step};
 use crate::strings::sync as words;
 use crate::ui::setup::{PillTone, pill};
-
-/// The sheet's width.
-const WIDTH: f32 = 520.;
-
-/// The least room the dialog leaves at the window's sides.
-const SIDES: f32 = 48.;
 
 /// A field's width.
 const FIELD: f32 = 260.;
@@ -51,13 +47,48 @@ pub(crate) fn show_account(
 ) -> Entity<AccountSheet> {
     let sheet = cx.new(|cx| AccountSheet::new(app.clone(), window, cx));
     let shown = sheet.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
-    window.open_dialog(cx, move |dialog, _, _| {
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let locked = shown.read(cx).must_stay_open();
+        let asking = shown.read(cx).signing_out();
         dialog
-            .title(words::ACCOUNT_TITLE)
+            // Asking about signing out, the sheet is that question alone.
+            .title(if asking {
+                words::SIGN_OUT_TITLE
+            } else {
+                words::ACCOUNT_TITLE
+            })
+            // Esc and the backdrop can't close it while the key shows; Enter
+            // still says it was kept. Asking about signing out, Esc goes
+            // back to the Account.
+            .on_cancel({
+                let sheet = shown.clone();
+                move |_, _, cx| {
+                    if sheet.read(cx).signing_out() {
+                        sheet.update(cx, AccountSheet::keep_signed_in);
+                        return false;
+                    }
+                    !locked
+                }
+            })
+            .overlay_closable(!locked)
+            .close_button(!locked)
+            .on_ok({
+                let sheet = shown.clone();
+                move |_, _, cx| {
+                    sheet.update(cx, AccountSheet::primary);
+                    false
+                }
+            })
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .child(shown.clone())
+    });
+    // The first field takes the keyboard, so Enter reaches the sheet. The dialog takes the keyboard as it opens, and the button that opened it
+    // may take it back as its click ends: the field takes it once both are done.
+    let first = sheet.read(cx).server.clone();
+    window.defer(cx, move |window, cx| {
+        first.update(cx, |field, cx| field.focus(window, cx));
     });
     sheet
 }
@@ -81,7 +112,7 @@ pub(crate) fn nav_row(app: &Entity<AppState>, cx: &App) -> AnyElement {
 fn field(state: &Entity<InputState>, width: f32, busy: bool) -> AnyElement {
     div()
         .w(px(width))
-        .child(Input::new(state).small().disabled(busy))
+        .child(Input::new(state).dense().disabled(busy))
         .into_any_element()
 }
 
@@ -101,7 +132,7 @@ fn foot(leading: Option<Button>, trailing: Vec<Button>) -> AnyElement {
 fn close(id: &'static str, label: &'static str) -> Button {
     Button::new(id)
         .ghost()
-        .small()
+        .dense()
         .label(label)
         .on_click(|_, window, cx| window.close_dialog(cx))
 }
@@ -111,13 +142,13 @@ impl AccountSheet {
     fn start_step(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let send = Button::new("sync-send-code")
             .primary()
-            .small()
+            .dense()
             .label(words::SEND_CODE)
             .loading(self.busy)
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.send_code(cx)));
         vec![
-            note(words::SIGN_IN_LINE, cx).text_sm().into_any_element(),
+            note(words::SIGN_IN_LINE, cx).text_body().into_any_element(),
             group(
                 vec![
                     row(
@@ -163,20 +194,21 @@ impl AccountSheet {
         }
         let sign_in = Button::new("sync-sign-in-confirm")
             .primary()
-            .small()
+            .dense()
             .label(words::SIGN_IN_BUTTON)
             .loading(self.busy)
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)));
+        // Back leads to asking for a code again, so it says so.
         let back = Button::new("sync-back")
-            .ghost()
-            .small()
-            .label(words::BACK)
+            .outline()
+            .dense()
+            .label(words::NEW_CODE)
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.back(cx)));
         vec![
             note(words::code_line(&email), cx)
-                .text_sm()
+                .text_body()
                 .into_any_element(),
             group(rows, cx).into_any_element(),
             foot(Some(back), vec![sign_in]),
@@ -190,7 +222,7 @@ impl AccountSheet {
             .w_full()
             .gap_2()
             .px_3()
-            .py_2p5()
+            .py_2()
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
@@ -205,42 +237,42 @@ impl AccountSheet {
                     .flex_1()
                     .min_w_0()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_sm()
+                    .text_body()
                     .child(SharedString::from(recovery_key.to_owned())),
             )
             .child(
                 Button::new("sync-copy-key")
                     .ghost()
-                    .small()
+                    .dense()
                     .icon(Icon::new(IconName::Copy))
                     .tip(words::COPY)
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                    .on_click(move |_, window, cx| {
+                        crate::state::toast::copy(window.window_handle(), copied.clone(), cx);
                     }),
             );
         let kept = Button::new("sync-kept-it")
             .primary()
-            .small()
+            .dense()
             .label(words::KEPT_IT)
             .on_click(cx.listener(|this, _, _, cx| this.kept_it(cx)));
         vec![
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::KEY_TITLE)
                 .into_any_element(),
             key_box.into_any_element(),
-            note(words::KEY_LINE, cx).text_sm().into_any_element(),
+            note(words::KEY_LINE, cx).text_body().into_any_element(),
             foot(None, vec![kept]),
         ]
     }
 
     /// Signed in: the Account, its Machines, Sign out.
-    fn signed_in_step(&self, account: &AccountView, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+    fn signed_in_step(account: &AccountView, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let mono = |text: &str| {
             div()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .child(SharedString::from(text.to_owned()))
         };
         let facts = group(
@@ -267,7 +299,7 @@ impl AccountSheet {
                     })
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::app(machine.app)),
                     )
@@ -288,20 +320,18 @@ impl AccountSheet {
                     .px_3()
                     .py_2()
                     .gap_4()
-                    .text_sm()
+                    .text_body()
                     .child(div().flex_1().min_w_0().truncate().child(label))
                     .child(control)
                     .into_any_element()
             })
             .collect();
-        let app = self.app.clone();
         let sign_out = Button::new("sync-sign-out")
+            .probe("sync-sign-out")
             .outline()
-            .small()
+            .dense()
             .label(words::SIGN_OUT)
-            .on_click(move |_, window, cx| {
-                super::dialogs::confirm_sign_out(&app, false, window, cx);
-            });
+            .on_click(cx.listener(|sheet, _, _, cx| sheet.ask_sign_out(cx)));
         vec![
             facts.into_any_element(),
             section(
@@ -319,8 +349,55 @@ impl AccountSheet {
     }
 }
 
+impl AccountSheet {
+    /// Asking about signing out: what it does, then Cancel and Sign out,
+    /// in the sheet's own foot.
+    fn sign_out_step(&self, anyway: bool, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+        let last = self.last_machine(cx);
+        let line = div()
+            .text_body()
+            .child(words::SIGN_OUT_LINE)
+            .into_any_element();
+        let warning = last.then(|| {
+            alert(
+                IconName::TriangleAlert,
+                cx.theme().danger,
+                words::LAST_MACHINE_LINE,
+                cx,
+            )
+            .into_any_element()
+        });
+        let cancel = Button::new("sync-sign-out-cancel")
+            .outline()
+            .dense()
+            .label(words::CANCEL)
+            .disabled(self.busy)
+            .on_click(cx.listener(|sheet, _, _, cx| sheet.keep_signed_in(cx)));
+        let confirm = Button::new("sync-sign-out-confirm")
+            .dense()
+            .label(if anyway {
+                words::SIGN_OUT_ANYWAY
+            } else {
+                words::SIGN_OUT_CONFIRM
+            })
+            .loading(self.busy)
+            .disabled(self.busy)
+            .on_click(cx.listener(|sheet, _, _, cx| sheet.sign_out(cx)));
+        // Losing the Account or unsent changes reads as danger.
+        let confirm = if last || anyway {
+            confirm.danger()
+        } else {
+            confirm.primary()
+        };
+        std::iter::once(line)
+            .chain(warning)
+            .chain([foot(None, vec![cancel, confirm])])
+            .collect()
+    }
+}
+
 impl Render for AccountSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let account = self
             .app
             .read(cx)
@@ -328,11 +405,23 @@ impl Render for AccountSheet {
             .overview
             .as_ref()
             .and_then(|overview| overview.account.clone());
+        // Signing in, the server field takes the keyboard, on the first draw
+        // too, before the field is in the sheet's tree; on other steps a
+        // field went with its step, and the sheet keeps the keyboard.
+        if !self.focus.contains_focused(window, cx) {
+            if self.step == Step::Start && account.is_none() {
+                self.server.update(cx, |field, cx| field.focus(window, cx));
+            } else {
+                window.focus(&self.focus, cx);
+            }
+        }
         let body = match (&self.step, &account) {
             (Step::Key { recovery_key }, _) => Self::key_step(recovery_key, cx),
-            (Step::Start, Some(account)) => self.signed_in_step(account, cx),
-            (Step::Start, None) => self.start_step(cx),
+            (Step::Start, Some(account)) => Self::signed_in_step(account, cx),
+            // Signed out under the question too: back to signing in.
+            (Step::Start | Step::SignOut { .. }, None) => self.start_step(cx),
             (Step::Code { needs_key }, _) => self.code_step(*needs_key, cx),
+            (Step::SignOut { anyway }, Some(_)) => self.sign_out_step(*anyway, cx),
         };
         let failure = self
             .failure
@@ -343,6 +432,11 @@ impl Render for AccountSheet {
             let at = body.len().saturating_sub(1);
             body.insert(at, failure);
         }
-        v_flex().w_full().gap_4().children(body)
+        v_flex()
+            .id("sync-account")
+            .track_focus(&self.focus)
+            .w_full()
+            .gap_4()
+            .children(body)
     }
 }

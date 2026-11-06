@@ -5,13 +5,16 @@
 //! of these, old on the left. A gap row opens its lines 20 at a time.
 
 use ensemblr_core::review::anchor::Side;
+use ensemblr_core::review::rows::GAP_STEP;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, Entity, HighlightStyle, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, SharedString, Styled as _, StyledText, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::{CodeSurface, runs};
 use crate::model::review::diff_rows::{Kind, Piece};
@@ -59,7 +62,7 @@ fn number(line: Option<u32>, first: bool, cx: &App) -> Div {
         .flex_none()
         .pr_2()
         .text_right()
-        .text_size(px(12.))
+        .text_small()
         .font_features(tnum())
         .text_color(cx.theme().muted_foreground)
         .children(line.filter(|_| first).map(|line| (line + 1).to_string()))
@@ -189,7 +192,7 @@ pub(super) fn unified(
         .when(diff, |gutter| {
             gutter.child(sign(piece.kind, piece.first, &paint.colors))
         });
-    let gutter = comment_target(numbers, surface, side, line);
+    let gutter = comment_target(numbers, surface, side, line, cx);
     line_frame(paint, piece.kind)
         .child(gutter)
         .child(text_column(paint, side, piece, cx))
@@ -222,14 +225,14 @@ pub(super) fn split(
             .min_w_0()
             .h_full()
             .when_some(line_tint(piece.kind, &paint.colors), Div::bg)
-            .child(comment_target(gutter, surface, side, Some(piece.line)))
+            .child(comment_target(gutter, surface, side, Some(piece.line), cx))
             .child(text_column(paint, side, piece, cx))
     };
     h_flex()
         .h(px(LINE))
         .w_full()
         .font_family(paint.mono.clone())
-        .text_size(px(13.))
+        .text_body()
         .child(half(Side::Old, left, cx))
         .child(div().w(px(1.)).h_full().flex_none().bg(cx.theme().border))
         .child(half(Side::New, right, cx))
@@ -242,7 +245,7 @@ fn line_frame(paint: &Paint<'_>, kind: Kind) -> Div {
         .h(px(LINE))
         .w_full()
         .font_family(paint.mono.clone())
-        .text_size(px(13.))
+        .text_body()
         .when_some(line_tint(kind, &paint.colors), Div::bg)
 }
 
@@ -252,13 +255,16 @@ fn comment_target(
     surface: &Entity<CodeSurface>,
     side: Side,
     line: Option<u32>,
+    cx: &App,
 ) -> AnyElement {
     let Some(line) = line else {
         return gutter.into_any_element();
     };
     let surface = surface.clone();
+    let hover = cx.theme().list_hover;
     gutter
         .cursor_pointer()
+        .hover(move |gutter| gutter.bg(hover))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             let surface = surface.clone();
@@ -284,7 +290,7 @@ pub(super) fn gap(
         let doc = doc.clone();
         Button::new(SharedString::from(format!("{id}-{key}")))
             .ghost()
-            .xsmall()
+            .dense()
             .label(label)
             .on_click(move |_, _, cx| doc.update(cx, |doc, cx| doc.open_gap(key, how, cx)))
     };
@@ -295,12 +301,15 @@ pub(super) fn gap(
         .pl(px(NUMBER))
         .gap_1()
         .bg(cx.theme().muted)
-        .text_size(px(12.))
+        .text_small()
         .text_color(cx.theme().muted_foreground)
-        .when(old.start > 0, |row| {
+        // A step shows only when it opens less than the whole gap.
+        .when(hidden > GAP_STEP && old.start > 0, |row| {
             row.child(open("gap-up", words::GAP_UP.into(), Open::Up))
         })
-        .child(open("gap-down", words::GAP_DOWN.into(), Open::Down))
+        .when(hidden > GAP_STEP, |row| {
+            row.child(open("gap-down", words::GAP_DOWN.into(), Open::Down))
+        })
         .child(open("gap-all", words::gap_all(hidden).into(), Open::All))
         .into_any_element()
 }

@@ -4,13 +4,15 @@
 
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SetupReport;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{fact, group, note, section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Action as _, AnyElement, AnyView, App, AppContext as _, Context, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::button::Button;
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::pane::{Blank, PaneContext};
 use super::row::form::{Form, config_of, stack};
@@ -60,8 +62,6 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
 enum Compact {
     /// Not asked.
     Idle,
-    /// Asked once: the next click compacts.
-    Confirming,
     /// Compacting.
     Running,
     /// Done: the bytes reclaimed.
@@ -102,8 +102,8 @@ impl DiagnosticsPane {
             None => vec![
                 div()
                     .px_4()
-                    .py_2p5()
-                    .text_sm()
+                    .py_2()
+                    .text_body()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::CHECKING)
                     .into_any_element(),
@@ -129,7 +129,7 @@ impl DiagnosticsPane {
         let snapshot = config.snapshot();
         let mono = |text: String| {
             div()
-                .text_xs()
+                .text_small()
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(text)
         };
@@ -164,17 +164,24 @@ impl DiagnosticsPane {
         }
         let bundle = Button::new("diagnostics-bundle")
             .outline()
-            .small()
+            .dense()
             .label(words::COPY_BUNDLE)
             .on_click(|_, window, cx| {
-                window.dispatch_action(CopyDiagnosticsBundle.boxed_clone(), cx);
+                // Only the daemon builds the bundle: with none, say so.
+                if window.is_action_available(&CopyDiagnosticsBundle, cx) {
+                    window.dispatch_action(CopyDiagnosticsBundle.boxed_clone(), cx);
+                } else {
+                    let why =
+                        crate::strings::failures::of(&ensemblr_client::ClientError::Disconnected);
+                    crate::state::toast::error(window.window_handle(), why, cx);
+                }
             });
         let compact = self.compact_button(cx);
         let actions = h_flex()
             .flex_wrap()
             .gap_2()
             .px_4()
-            .py_2p5()
+            .py_2()
             .child(bundle)
             .child(compact)
             .children(self.compact_note(cx));
@@ -192,27 +199,40 @@ impl DiagnosticsPane {
 
     /// Compact store: Compact…, then Compact now, then what it reclaimed.
     fn compact_button(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        let (label, primary) = match self.compact {
-            Compact::Confirming => (words::COMPACT_NOW, true),
-            Compact::Running => (words::COMPACTING, false),
-            Compact::Idle | Compact::Done(_) | Compact::Failed(_) => (words::COMPACT, false),
-        };
-        let button = Button::new("diagnostics-compact").small().label(label);
-        let button = if primary {
-            button.primary()
+        let running = self.compact == Compact::Running;
+        let label = if running {
+            words::COMPACTING
         } else {
-            button.outline()
+            words::COMPACT
         };
-        button
-            .disabled(self.compact == Compact::Running)
-            .on_click(cx.listener(|this, _, _, cx| this.compact(cx)))
+        let pane = cx.entity();
+        Button::new("diagnostics-compact")
+            .dense()
+            .outline()
+            .label(label)
+            .loading(running)
+            .disabled(running)
+            .on_click(move |_, window, cx| {
+                // Asked in the one confirmation every destructive action uses.
+                let pane = pane.clone();
+                ensemblr_ui::dialog::confirm(
+                    ensemblr_ui::dialog::Question {
+                        title: words::COMPACT_QUESTION.into(),
+                        description: words::COMPACT_CONFIRM.into(),
+                        ok: words::COMPACT_NOW.into(),
+                        variant: gpui_component::button::ButtonVariant::Primary,
+                    },
+                    move |cx| pane.update(cx, DiagnosticsPane::compact),
+                    window,
+                    cx,
+                );
+            })
             .into_any_element()
     }
 
     /// What Compact store said, beside it.
     fn compact_note(&self, cx: &App) -> Option<AnyElement> {
         let text = match &self.compact {
-            Compact::Confirming => words::COMPACT_CONFIRM.to_owned(),
             Compact::Done(bytes) => words::reclaimed(*bytes),
             Compact::Failed(why) => why.clone(),
             Compact::Idle | Compact::Running => return None,
@@ -220,11 +240,9 @@ impl DiagnosticsPane {
         Some(note(text, cx).into_any_element())
     }
 
-    /// The first click asks; the second compacts.
+    /// Compacts the store, once the user said yes.
     fn compact(&mut self, cx: &mut Context<'_, Self>) {
-        if self.compact != Compact::Confirming {
-            self.compact = Compact::Confirming;
-            cx.notify();
+        if self.compact == Compact::Running {
             return;
         }
         self.compact = Compact::Running;
@@ -254,7 +272,7 @@ impl DiagnosticsPane {
             .and_then(|row| row.text().map(str::to_owned));
         let control = Button::new("diagnostics-rerun")
             .outline()
-            .small()
+            .dense()
             .label(words::RERUN)
             .disabled(!self.form.config().read(cx).connected())
             .on_click(|_, window, cx| window.dispatch_action(RunSetupWizard.boxed_clone(), cx))

@@ -89,6 +89,10 @@ fn every_answer_update_and_code_reads_back() {
         ConfirmationKind::Peer { title: None },
         ConfirmationKind::AppSettings {
             sections: vec!["models".to_owned()],
+            changes: vec![ensemblr_protocol::SettingChange {
+                key: "app.models.defaultModel".to_owned(),
+                value: Some("sonnet".into()),
+            }],
         },
     ];
     for kind in kinds {
@@ -96,6 +100,16 @@ fn every_answer_update_and_code_reads_back() {
             confirmation: PendingConfirmation { kind, ..pending() },
         }));
     }
+    // A daemon that predates `changes` still reads.
+    let old: ConfirmationKind =
+        serde_json::from_str(r#"{"kind":"app_settings","sections":["git"]}"#).unwrap();
+    assert_eq!(
+        old,
+        ConfirmationKind::AppSettings {
+            sections: vec!["git".to_owned()],
+            changes: Vec::new(),
+        }
+    );
     round_trip(&Update::Control(ControlUpdate::ConfirmationResolved {
         confirmation: id(0x70),
     }));

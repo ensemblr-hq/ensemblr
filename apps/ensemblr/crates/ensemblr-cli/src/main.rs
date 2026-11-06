@@ -358,6 +358,7 @@ pub(crate) mod tests {
             permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
             activity: ensemblr_core::activity::Activity::default(),
             pr: None,
+            pr_number: None,
         }
     }
 

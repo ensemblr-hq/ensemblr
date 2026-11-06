@@ -7,11 +7,14 @@
 //! which `state::open_in` holds so the button draws it whoever opened it.
 
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use ensemblr_client::settings::OpenTarget;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::desktop_entry::TargetKind;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _,
@@ -21,7 +24,7 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex};
 
 use crate::command::settings::OpenInTarget;
 use crate::model::open_in::{Entry, entries};
@@ -100,16 +103,25 @@ pub(crate) fn button(
         |target| target_icon(target, cx),
     );
     let main = ensemblr_ui::chrome::raised(Button::new("open-in-primary"), cx)
-        .small()
+        .dense()
         .rounded_r_none()
         .child(icon)
         .tip(tooltip)
+        .probe("open-in-primary")
         .on_click({
-            let open_in = open_in.clone();
-            move |_, window, cx| launch(&open_in, workspace, None, window, cx)
+            let (app, open_in) = (app.clone(), open_in.clone());
+            move |_, window, cx| {
+                // With nothing found, the menu says so and offers to look
+                // again, where a launch could only fail.
+                if open_in.read(cx).primary().is_some() {
+                    launch(&open_in, workspace, None, window, cx);
+                } else {
+                    show_menu(&app, &open_in, workspace, window, cx);
+                }
+            }
         });
     let more = ensemblr_ui::chrome::raised(Button::new("open-in-more"), cx)
-        .small()
+        .dense()
         .rounded_l_none()
         .icon(IconName::ChevronDown)
         .tip(words::MORE)
@@ -207,6 +219,19 @@ pub(crate) fn show_menu(
             primary.as_deref(),
         )
     });
+    // The keyboard goes back to what had it once the menu closes, as the
+    // sidebar's menus give it back; after the dismissal, when the window is
+    // free again.
+    if let Some(back) = window.focused(cx) {
+        let handle = window.window_handle();
+        cx.subscribe(&menu, move |_, _: &gpui::DismissEvent, cx| {
+            let back = back.clone();
+            cx.defer(move |cx| {
+                let _closed = handle.update(cx, |_, window, cx| window.focus(&back, cx));
+            });
+        })
+        .detach();
+    }
     menu.focus_handle(cx).focus(window, cx);
     open_in.update(cx, |open_in, cx| open_in.show_menu(workspace, menu, cx));
 }
@@ -256,7 +281,7 @@ fn items(
                                 row.child(
                                     div()
                                         .flex_none()
-                                        .text_size(px(12.))
+                                        .text_small()
                                         .text_color(cx.theme().muted_foreground)
                                         .child(key.to_string()),
                                 )

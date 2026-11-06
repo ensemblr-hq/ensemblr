@@ -1,5 +1,5 @@
 //! The regions' widths at a window width, and the sidebar and the right
-//! panel taking turns below 1101 px (the design language, §3.1, §3.3;
+//! panel taking turns below 1141 px (the design language, §3.1, §3.3;
 //! phase 7, Builder A).
 //!
 //! The content panel sits 6 px in from the frame's right and bottom edges,
@@ -25,6 +25,10 @@ pub(crate) const RIGHT_MAX: f32 = 960.;
 
 /// From this window width the right panel takes 40% instead of 30%.
 const RIGHT_WIDE_FROM: f32 = 1920.;
+
+/// From this window width the right panel takes the larger share below
+/// [`RIGHT_WIDE_FROM`]'s.
+const RIGHT_ROOMY_FROM: f32 = 1440.;
 
 /// The widest the timeline column runs, and its padding each side.
 pub(crate) const TIMELINE_MAX: f32 = 720.;
@@ -59,7 +63,7 @@ pub(crate) struct Regions {
 
 /// Whether the sidebar, `sidebar_width` wide, and the narrowest right panel
 /// both fit beside a centre of [`CENTRE_MIN`] in a window `window_width`
-/// wide: from 1101 px with the default 252 px sidebar. Below that, opening
+/// wide: from 1141 px with the default 292 px sidebar. Below that, opening
 /// one closes the other.
 pub(crate) fn both_fit(window_width: f32, sidebar_width: f32) -> bool {
     window_width >= sidebar_width + INSET + EDGES + RIGHT_MIN + HAIRLINE + CENTRE_MIN
@@ -83,8 +87,12 @@ pub(crate) fn regions(
     let sidebar = sidebar_open.then_some(sidebar_width);
     let left = sidebar.unwrap_or(INSET);
     let inner = window_width - left - INSET - EDGES;
+    // Checks, Changes and diffs need room to read: the panel starts at
+    // about 425 px in a 1440 window.
     let share = if window_width >= RIGHT_WIDE_FROM {
         0.4
+    } else if window_width >= RIGHT_ROOMY_FROM {
+        0.37
     } else {
         0.3
     };
@@ -137,11 +145,11 @@ mod tests {
     /// The design language's §3.3, every region open: one row per window
     /// size.
     const TABLE: [Row; 5] = [
-        (960., 600., 700., None, 652., 178., 236.),
-        (1280., 800., 699., Some(320.), 651., 242., 436.),
-        (1440., 900., 823., Some(356.), 720., 274., 536.),
-        (1920., 1080., 992., Some(667.), 720., 332., 716.),
-        (2560., 1440., 1376., Some(923.), 720., 447., 1076.),
+        (960., 600., 660., None, 612., 178., 236.),
+        (1280., 800., 659., Some(320.), 611., 242., 436.),
+        (1440., 900., 714., Some(425.), 666., 274., 536.),
+        (1920., 1080., 968., Some(651.), 720., 332., 716.),
+        (2560., 1440., 1352., Some(907.), 720., 447., 1076.),
     ];
 
     #[test]
@@ -163,11 +171,11 @@ mod tests {
     }
 
     #[test]
-    fn below_1101_the_sidebar_and_the_right_panel_take_turns() {
-        assert!(!both_fit(1100., SIDEBAR_WIDTH));
-        assert!(both_fit(1101., SIDEBAR_WIDTH));
+    fn below_1141_the_sidebar_and_the_right_panel_take_turns() {
+        assert!(!both_fit(1140., SIDEBAR_WIDTH));
+        assert!(both_fit(1141., SIDEBAR_WIDTH));
         // A wider sidebar needs a wider window to share it.
-        assert!(!both_fit(1101., 300.));
+        assert!(!both_fit(1141., 300.));
     }
 
     #[test]
@@ -187,7 +195,7 @@ mod tests {
 
     #[test]
     fn the_centre_is_never_narrower_than_520_when_both_show() {
-        for width in (1101_u16..=2560).step_by(7) {
+        for width in (1141_u16..=2560).step_by(7) {
             let shown = regions(f32::from(width), 800., SIDEBAR_WIDTH, true, true, None);
             assert!(shown.centre >= super::CENTRE_MIN, "{width}: {shown:?}");
         }

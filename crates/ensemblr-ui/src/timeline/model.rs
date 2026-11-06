@@ -160,10 +160,43 @@ pub struct Prompt {
     /// Whether the whole of a long prompt shows: past [`PROMPT_LINES`] lines
     /// it is cut at a line, with Show more.
     pub expanded: bool,
+    /// A small line under it, such as "Sent while the agent worked".
+    pub note: Option<SharedString>,
 }
 
 /// How many lines a prompt shows before Show more.
-pub const PROMPT_LINES: usize = 16;
+pub const PROMPT_LINES: usize = 8;
+
+/// How many characters a prompt shows before Show more, so a long line
+/// pasted whole is cut too.
+pub const PROMPT_CHARS: usize = 600;
+
+/// What a prompt shows while collapsed: at most [`PROMPT_LINES`] lines and
+/// [`PROMPT_CHARS`] characters, cut at a line where it can and else at a
+/// word, with an ellipsis; `None` when the whole fits.
+#[must_use]
+pub fn cut_prompt(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= PROMPT_LINES && text.chars().count() <= PROMPT_CHARS {
+        return None;
+    }
+    let mut shown = String::new();
+    for line in lines.into_iter().take(PROMPT_LINES) {
+        let room = PROMPT_CHARS.saturating_sub(shown.chars().count());
+        if line.chars().count() > room {
+            let head: String = line.chars().take(room).collect();
+            let head = head
+                .rsplit_once(' ')
+                .map_or(head.as_str(), |(head, _)| head);
+            shown.push_str(head.trim_end());
+            shown.push('…');
+            return Some(shown);
+        }
+        shown.push_str(line);
+        shown.push('\n');
+    }
+    Some(shown.trim_end().to_owned())
+}
 
 /// Text the user stored, sent with a prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,6 +257,22 @@ pub struct Recovery {
     pub style: ChoiceStyle,
     /// Whether it can't be pressed now.
     pub disabled: bool,
+    /// Its choices, when it opens a menu rather than acting at once: each
+    /// is handed to `recover` as the recovery's own id would be.
+    pub menu: Vec<MenuChoice>,
+}
+
+/// One choice of a recovery's menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuChoice {
+    /// Handed back to the app's `recover` callback.
+    pub id: SharedString,
+    /// Its label.
+    pub label: SharedString,
+    /// What it means, on a line under the label, if anything.
+    pub detail: Option<SharedString>,
+    /// Whether it is the one in force now: it shows checked.
+    pub checked: bool,
 }
 
 /// What the agent said.

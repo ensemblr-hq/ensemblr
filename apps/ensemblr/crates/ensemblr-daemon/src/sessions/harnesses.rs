@@ -166,8 +166,8 @@ impl Harnesses {
     }
 
     /// The Harness and model a Session opens on: `model`'s, else
-    /// config.json's `app.models.defaultModel`'s, else the first Ready
-    /// Harness's default in the order Claude Code, Codex, Pi (ADR 0110).
+    /// config.json's `app.models.defaultModel`'s while its Harness runs,
+    /// else the first Ready Harness's default in the order Claude Code, Codex, Pi (ADR 0110).
     /// `thinking` likewise falls back to `app.models.defaultThinkingLevel`,
     /// and moves to the closest level the model offers.
     ///
@@ -182,11 +182,23 @@ impl Harnesses {
         config: &UserConfig,
     ) -> Result<Choice, Failure> {
         let thinking = thinking.or(config.default_thinking);
+        let named = model.is_some();
         let Some(model) = model.or(config.default_model.as_deref()) else {
             return self.default_choice(thinking);
         };
-        let (harness, harness_model) = self.harness_of(model)?;
+        let (harness, harness_model) = match self.harness_of(model) {
+            Ok(found) => found,
+            // A default the user didn't name whose Harness doesn't run:
+            // its plain id (`opus`) isn't in the catalogue any more, so it
+            // can't be resolved. Quietly use a Harness that does run.
+            Err(_) if !named => return self.default_choice(thinking),
+            Err(failure) => return Err(failure),
+        };
         if self.backend(harness).is_none() {
+            // The configured default's Harness doesn't run: quietly use one that does.
+            if !named {
+                return self.default_choice(thinking);
+            }
             return Err(Failure::HarnessUnavailable { harness });
         }
         let thinking = self.closest(harness, &harness_model, thinking);

@@ -332,6 +332,25 @@ fn app_commands_are_live_with_no_window() {
 }
 
 #[test]
+fn the_sidebar_toggle_is_off_where_a_view_covers_the_sidebar() {
+    let (_, base) = &contexts()[3];
+    let toggles = |view: View| {
+        let ctx = Ctx {
+            view,
+            ..base.clone()
+        };
+        availability(CommandId::ToggleSidebar, &ctx).is_live()
+    };
+    assert!(toggles(View::Workspace));
+    assert!(toggles(View::Board));
+    assert!(!toggles(View::Onboarding));
+    assert!(!toggles(View::Cutover));
+    assert!(!toggles(View::Settings(
+        crate::model::settings::Route::default()
+    )));
+}
+
+#[test]
 fn the_workspace_menu_acts_on_its_own_workspace() {
     let (_, nothing) = &contexts()[4];
     let id = CommandId::MoveToColumn(BoardColumn::Done);
@@ -479,4 +498,12 @@ fn every_command_has_a_menu_place_unless_it_is_a_binding() {
             command.id
         );
     }
+}
+
+#[test]
+fn a_tooltip_names_the_keys_of_its_own_key_context() {
+    let keys = |command| find(CommandId::ChatTab(command)).and_then(|found| found.keys.any());
+    // Jump to latest answers End only in the timeline, where its button is.
+    assert_eq!(keys(ChatTabCommand::JumpToLatest), Some("end"));
+    assert_eq!(keys(ChatTabCommand::NewTab), Some("secondary-t"));
 }

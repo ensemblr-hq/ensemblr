@@ -259,26 +259,6 @@ pub(crate) fn placeholder(harness: Harness) -> String {
     )
 }
 
-/// How much of the window a composer's text field may take before it
-/// scrolls inside: about two fifths of its height.
-pub(crate) const GROW_SHARE: f32 = 0.4;
-
-/// The most lines a composer's text field grows to in `room` pixels, with
-/// lines `line_height` apart, and never less than one line.
-pub(crate) fn grow_rows(room: f32, line_height: f32) -> usize {
-    if line_height <= 0. {
-        return 1;
-    }
-    let rows = (room / line_height).floor();
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a positive, small row count"
-    )]
-    let rows = rows.max(1.) as usize;
-    rows
-}
-
 /// Whether Send goes out: something to send, and nothing on its way.
 pub(crate) fn can_send(text: &str, attachments: usize, sending: bool) -> bool {
     !sending && (!text.trim().is_empty() || attachments > 0)
@@ -327,18 +307,6 @@ pub(crate) const fn place_label(place: Place) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_field_grows_to_two_fifths_of_the_window() {
-        assert_eq!(grow_rows(800. * GROW_SHARE, 20.), 16);
-        assert_eq!(grow_rows(1000. * GROW_SHARE, 20.), 20);
-    }
-
-    #[test]
-    fn the_field_always_keeps_one_line() {
-        assert_eq!(grow_rows(12., 20.), 1);
-        assert_eq!(grow_rows(800., 0.), 1);
-    }
 
     fn command(name: &str) -> CommandOption {
         CommandOption {

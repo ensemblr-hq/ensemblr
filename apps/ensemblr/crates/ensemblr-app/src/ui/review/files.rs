@@ -4,10 +4,12 @@
 //! a folder's unlisted rest is one "N more" row that lists the next page.
 //! A click opens a file, or a folder; a right click offers Attach to chat.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_client::{DirEntry, DirEntryKind};
 use ensemblr_core::RepoPath;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
@@ -15,6 +17,8 @@ use gpui::{
     Styled as _, Subscription, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 
 use super::{commands, menus, parts};
 use crate::command::review::ReviewCommand;
@@ -133,7 +137,7 @@ impl FilesTab {
                         .w_full()
                         .pl(px(30. + f32::from(depth) * INDENT))
                         .rounded_md()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .hover(|style| {
                             style
@@ -150,7 +154,7 @@ impl FilesTab {
                     .pl(px(38. + f32::from(depth) * INDENT))
                     .flex()
                     .items_center()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child(words::LISTING)
                     .into_any_element(),
@@ -180,13 +184,14 @@ impl FilesTab {
         let (clicked, pressed) = (entry.clone(), entry.clone());
         h_flex()
             .id(id)
+            .probe(format!("file-{}", entry.path.file_name()))
             .h(px(parts::ROW))
             .w_full()
             .pl(px(8. + f32::from(depth) * INDENT))
             .pr_2()
-            .gap_1p5()
+            .gap_2()
             .rounded_md()
-            .text_size(px(13.))
+            .text_body()
             .text_color(text)
             .hover(|style| style.bg(parts::hover_fill(cx)))
             .cursor_pointer()
@@ -213,7 +218,7 @@ impl FilesTab {
                 row.child(div().flex_1()).child(
                     div()
                         .flex_none()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(muted)
                         .child(words::LARGE),
                 )
@@ -225,6 +230,7 @@ impl FilesTab {
                     this.open_menu(pressed.clone(), event, window, cx);
                 }),
             )
+            .reachable()
             .into_any_element()
     }
 }
@@ -250,7 +256,8 @@ impl Render for FilesTab {
                     )
                     .track_scroll(&self.scroll)
                     .flex_1()
-                    .p_1(),
+                    .p_1()
+                    .arrow_keys(),
                 )
             })
             .children(self.menu.as_ref().map(OpenMenu::render))

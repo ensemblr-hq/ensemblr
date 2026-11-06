@@ -4,18 +4,19 @@
 //! fix itself: it copies the command or opens the page.
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::setup::{Check, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
+use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    Action as _, AnyElement, App, ClipboardItem, ElementId, FontWeight, IntoElement as _,
+    AnyElement, App, ElementId, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, div,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::parts::{Tone, card, mark, mono, pill};
-use crate::command::settings::OpenSettingsPane;
 use crate::model::onboarding::{harness_checks, optional};
-use crate::model::settings::Pane;
 use crate::state::onboarding::Onboarding;
 use crate::strings::onboarding as words;
 use crate::strings::sidebar::harness as harness_name;
@@ -47,9 +48,11 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
         (words::OPTIONAL, Tone::Neutral)
     } else {
         let tone = match &check.state {
-            CheckState::Passed | CheckState::Warning(_) => Tone::Good,
-            // Not installed or signed out is a step still to take, not a fault.
-            CheckState::Failed(CheckProblem::Harness {
+            CheckState::Passed => Tone::Good,
+            // An untested version works; not installed or signed out is a
+            // step still to take. Neither is a fault.
+            CheckState::Warning(_)
+            | CheckState::Failed(CheckProblem::Harness {
                 problem: HarnessProblem::NotInstalled | HarnessProblem::NotSignedIn,
             })
             | CheckState::Pending
@@ -78,10 +81,10 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_body()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(ink)
                                     .child(harness_name(harness)),
@@ -114,7 +117,7 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
     );
     match (version, program) {
         (None, None) if missing => div()
-            .text_xs()
+            .text_small()
             .text_color(muted)
             .child(words::NO_PROGRAM)
             .into_any_element(),
@@ -124,7 +127,12 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
             .min_w_0()
             .text_color(muted)
             .children(version.map(|version| mono(version, cx).flex_none()))
-            .children(program.map(|program| mono(program, cx)))
+            // A long path truncates; its tooltip holds the whole of it.
+            .children(program.map(|program| {
+                mono(program.clone(), cx)
+                    .id(SharedString::from(format!("program-{:?}", check.id)))
+                    .tip(Tip::code(program))
+            }))
             .into_any_element(),
     }
 }
@@ -133,44 +141,32 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
 /// Settings pane.
 fn fix_row(harness: HarnessId, fix: &Fix, cx: &App) -> AnyElement {
     let id = ElementId::from(SharedString::from(format!("fix-{harness:?}")));
-    let button = Button::new(id).outline().small().label(words::fix(fix));
+    let applied = fix.clone();
+    // The one place every fix is done, as the setup rollup does it.
+    let button = Button::new(id)
+        .outline()
+        .dense()
+        .label(words::fix(fix))
+        .on_click(move |_, window, cx| {
+            crate::ui::setup::apply(&applied, CheckId::Harness(harness), window, cx);
+        });
     match fix {
-        Fix::Copy { command } => {
-            let copied = command.clone();
-            h_flex()
-                .gap_2()
-                .pl(gpui::px(super::parts::MARK + NAME_GAP))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .bg(cx.theme().muted)
-                        .child(mono(command.clone(), cx)),
-                )
-                .child(button.on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                }))
-                .into_any_element()
-        }
-        Fix::OpenUrl { url } => {
-            let url = url.clone();
-            row_with(button.on_click(move |_, _, cx| cx.open_url(&url)))
-        }
-        Fix::OpenPane { .. }
-        | Fix::ChooseExecutable { .. }
-        | Fix::ChooseRoot
-        | Fix::OpenFile { .. } => row_with(button.on_click(|_, window, cx| {
-            window.dispatch_action(
-                OpenSettingsPane {
-                    pane: Pane::Harnesses,
-                }
-                .boxed_clone(),
-                cx,
-            );
-        })),
+        Fix::Copy { command } => h_flex()
+            .gap_2()
+            .pl(gpui::px(super::parts::MARK + NAME_GAP))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(cx.theme().muted)
+                    .child(mono(command.clone(), cx)),
+            )
+            .child(button)
+            .into_any_element(),
+        _ => row_with(button),
     }
 }
 

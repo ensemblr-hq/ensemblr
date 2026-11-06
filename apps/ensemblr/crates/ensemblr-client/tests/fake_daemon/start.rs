@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ensemblr_client::{ClientError, connect_or_start, places};
+use ensemblr_client::{ClientError, StartRefusal, connect_or_start, places};
 use ensemblr_core::paths::Places;
 
 use super::{FakeDaemon, within};
@@ -56,6 +56,29 @@ async fn a_daemon_that_stops_as_it_starts_is_reported_with_its_status() {
 
     assert!(
         matches!(&error, ClientError::DaemonFailed { status: Some(3), log } if *log == places.log_file()),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_daemon_that_refuses_to_start_is_reported_with_its_reason() {
+    let directory = tempfile::tempdir().unwrap();
+    let places = Places::under(directory.path());
+    let program = directory.path().join("ensemblr-daemon");
+    let code = StartRefusal::SocketOccupied.code();
+    fs::write(&program, format!("#!/bin/sh\nexit {code}\n")).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let error = within(connect_or_start(&places, "test", &program))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            ClientError::DaemonRefused { refusal: StartRefusal::SocketOccupied, place: Some(socket), log }
+                if *socket == places.socket && *log == places.log_file()
+        ),
         "{error:?}"
     );
 }

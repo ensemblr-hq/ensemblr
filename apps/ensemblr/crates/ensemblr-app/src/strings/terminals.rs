@@ -42,6 +42,7 @@ pub(crate) const fn reason(reason: TerminalReason) -> &'static str {
 
 /// What a terminal's selection is called in the composer's tray.
 pub(crate) const SELECTION: &str = "Terminal selection";
+pub(crate) const NOTHING_SELECTED: &str = "Select text in the terminal to attach it.";
 
 /// The Run menu's submenu, one item a run script.
 pub(crate) const RUN_MENU: &str = "Run";
@@ -178,6 +179,18 @@ pub(crate) fn not_running(script: &str) -> String {
 /// A run script this Machine isn't offered.
 pub(crate) const NOT_AVAILABLE_HERE: &str = "Not available on this machine";
 
+/// A run script's item in the run menu: why it is greyed when this
+/// machine isn't offered it.
+pub(crate) fn run_item(script: &str, offered: bool, running: Option<&str>) -> String {
+    let label = script_label(script);
+    match running {
+        _ if !offered => format!("{label} · not on this machine"),
+        Some(running) if running == script => format!("{label} · running"),
+        Some(running) => format!("{label} · stop {} first", script_label(running)),
+        None => label,
+    }
+}
+
 /// Opens the address a run script listens on.
 pub(crate) fn open_port(port: u16) -> String {
     format!("Open :{port}")
@@ -221,7 +234,7 @@ mod tests {
     use ensemblr_client::TerminalFailure;
     use ensemblr_core::terminal::{SpawnFailure, TerminalId, TuiHarness};
 
-    use super::{failure, tab};
+    use super::{failure, run_item, tab};
     use crate::model::dock::Label;
 
     #[test]
@@ -265,5 +278,20 @@ mod tests {
         assert_eq!(tab(&Label::Shell(1)), "Terminal");
         assert_eq!(tab(&Label::Shell(3)), "Terminal 3");
         assert_eq!(tab(&Label::Agent(TuiHarness::Claude)), "Claude Code");
+    }
+
+    #[test]
+    fn a_script_this_machine_isnt_offered_says_so_in_the_run_menu() {
+        assert_eq!(run_item("dev-server", true, None), "Dev server");
+        assert_eq!(run_item("e2e", false, None), "E2e · not on this machine");
+    }
+
+    #[test]
+    fn while_a_run_script_runs_the_menu_says_why_the_others_wait() {
+        assert_eq!(run_item("serve", true, Some("serve")), "Serve · running");
+        assert_eq!(
+            run_item("e2e", true, Some("serve")),
+            "E2e · stop Serve first"
+        );
     }
 }

@@ -1,6 +1,8 @@
 //! Welcome: the three ways to start, as cards to pick. The pick is kept
 //! and done on Ready, once an agent and GitHub are set (phase 15 Q2).
 
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement as _,
@@ -21,6 +23,8 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
     let picked = onboarding.wizard().start;
     v_flex()
         .gap_2()
+        // Tab reaches the cards, ↑ ↓ step them, ↵ or Space picks one.
+        .arrow_keys()
         .children(Start::ALL.map(|start| {
             let chosen = picked == Some(start);
             let entity = entity.clone();
@@ -31,7 +35,13 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
             )
             .cursor_pointer()
             .when(!chosen, |card| {
-                card.hover(|style| style.border_color(cx.theme().input))
+                // As the Main window's start cards: a fill, which shows in
+                // Dark where the border alone doesn't.
+                card.hover(|style| {
+                    style
+                        .border_color(cx.theme().input)
+                        .bg(cx.theme().secondary)
+                })
             })
             .on_click(move |_, _, cx| {
                 entity.update(cx, |onboarding, cx| onboarding.pick(Some(start), cx));
@@ -48,16 +58,16 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_0p5()
+                            .gap_1()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_body()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(words::start(start)),
                             )
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_body()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(words::start_line(start)),
                             ),
@@ -70,6 +80,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                         )
                     }),
             )
+            .reachable()
         }))
         .into_any_element()
 }

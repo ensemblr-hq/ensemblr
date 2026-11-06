@@ -178,6 +178,11 @@ pub(crate) fn recheck(
     shared: &Arc<Shared>,
     only: Option<Vec<CheckId>>,
 ) -> Result<Response, Failure> {
+    // "Check again" also means "read config.json again", in case a fix the
+    // watcher missed has landed.
+    if only.is_none() {
+        crate::user_config::reload(shared);
+    }
     run(shared, only.as_deref(), true);
     Ok(Response::Done)
 }

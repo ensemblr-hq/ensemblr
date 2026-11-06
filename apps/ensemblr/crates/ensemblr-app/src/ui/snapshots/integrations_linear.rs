@@ -50,6 +50,7 @@ fn account(n: u8, state: LinearAccountState) -> LinearAccountInfo {
         organization: LinearOrganizationId::new(format!("org-{n}")),
         organization_name: organization_name.to_owned(),
         url_key: organization_name.to_ascii_lowercase(),
+        viewer_id: format!("user-{n}"),
         viewer_name: if n == 1 { "Priya Shah" } else { "Alex Chen" }.to_owned(),
         state,
     }

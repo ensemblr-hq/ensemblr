@@ -43,6 +43,7 @@ pub mod handshake;
 mod harness;
 mod info;
 mod integrations;
+mod media;
 mod message;
 mod notice;
 pub mod places;
@@ -51,6 +52,7 @@ mod response;
 mod review;
 mod session;
 pub mod settings;
+pub mod start;
 mod sync;
 mod terminals;
 
@@ -64,7 +66,7 @@ pub use chat_tab::{
 };
 pub use control::{
     ConfirmationKind, ControlFailure, ControlRequest, ControlResponse, ControlStatus,
-    ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
+    ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange,
 };
 pub use cutover::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
@@ -87,6 +89,7 @@ pub use integrations::{
     LinearMetadata, LinearNamed, LinearProblem, LinearScope, LinearState, LinearTeam, LinkOrigin,
     SecretRow, SecretValue, SourceFreshness, SourceProblem, TrackerSource,
 };
+pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
 pub use notice::{KeptBecause, Notice, RefreshSkip};
 pub use request::{NewWorkspace, Request, SourceRequest};

@@ -17,6 +17,7 @@ mod tests;
 
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, px};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -46,11 +47,19 @@ pub(crate) struct RestorePoint {
 
 /// `menu` with a prompt's "Restore files to before this turn…" item,
 /// disabled with its reason while a turn runs or once the ref is pruned.
-pub(crate) fn restore_item(menu: PopupMenu, point: RestorePoint) -> PopupMenu {
+pub(crate) fn restore_item(
+    menu: PopupMenu,
+    point: RestorePoint,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
+    // Off, it takes no click and the keyboard skips it, as it looks.
+    let off = why_not(point, window, cx).is_some();
     menu.separator().item(
         PopupMenuItem::element(move |window, cx| item(point, window, cx))
             .icon(Icon::new(IconName::Undo2))
-            .on_click(move |_, window, cx| pick(point, window, cx)),
+            .disabled(off)
+            .on_click(move |_, window, cx| restore_to(point, window, cx)),
     )
 }
 
@@ -78,15 +87,16 @@ fn item(point: RestorePoint, window: &Window, cx: &App) -> impl IntoElement + us
             item.child(
                 div()
                     .max_w(px(280.))
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(words::blocked(why)),
             )
         })
 }
 
-/// The Restore item was picked: Restore Checkpoint… runs with `point`.
-fn pick(point: RestorePoint, window: &mut Window, cx: &mut App) {
+/// Restore files to before `point`'s turn was picked: Restore
+/// Checkpoint… runs with it, unless it can't be restored now.
+pub(crate) fn restore_to(point: RestorePoint, window: &mut Window, cx: &mut App) {
     if why_not(point, window, cx).is_some() {
         return;
     }

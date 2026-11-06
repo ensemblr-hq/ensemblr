@@ -646,6 +646,17 @@ pub(crate) fn keep_running(shared: &Shared, workspace: WorkspaceId) {
     }
 }
 
+/// Queues `row` for the writer, as an actor does.
+#[cfg(test)]
+pub(crate) async fn queue_timeline(shared: &Shared, row: crate::store::TimelineRow) {
+    shared.sessions.writer.push(row).await;
+}
+
+/// How many timeline entries wait to be written.
+pub(crate) fn timeline_waiting(shared: &Shared) -> usize {
+    shared.sessions.writer.waiting()
+}
+
 /// Runs as the daemon stops: ends every Session's actor, then writes the
 /// entries still waiting.
 pub(crate) fn stopping(shared: &Shared) {

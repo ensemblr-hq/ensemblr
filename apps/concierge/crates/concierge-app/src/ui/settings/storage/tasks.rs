@@ -264,7 +264,7 @@ fn removal_button(
                     Question {
                         title: title.clone().into(),
                         description: description.clone().into(),
-                        ok: "Remove",
+                        ok: "Remove".into(),
                         variant: ButtonVariant::Danger,
                     },
                     move |cx| {

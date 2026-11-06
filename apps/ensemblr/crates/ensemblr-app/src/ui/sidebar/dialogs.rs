@@ -6,9 +6,10 @@
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Task,
-    Window, div, px,
+    Window, div,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::input::{Input, InputState};
@@ -18,33 +19,31 @@ use crate::state::app::AppState;
 use crate::strings::create_from as from;
 use crate::strings::sidebar as words;
 
-/// A small dialog's width.
-const WIDTH: f32 = 440.;
-
-/// Asks for `workspace`'s new name and renames it.
+/// Asks for `workspace`'s new name and renames it. Answers its field, for
+/// the tests.
 pub(crate) fn rename(
     app: Entity<AppState>,
     workspace: &WorkspaceSummary,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> Entity<InputState> {
     let id = workspace.id;
     let was = workspace.name.as_str().to_owned();
     let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-    input.update(cx, |input, cx| {
-        input.focus(window, cx);
-        input.select_all(window, cx);
-    });
-    window.open_alert_dialog(cx, move |alert, _, cx| {
-        let (app, input, was) = (app.clone(), input.clone(), was.clone());
+    let shown = input.clone();
+    window.open_alert_dialog(cx, move |alert, window, cx| {
+        let (app, input, was) = (app.clone(), shown.clone(), was.clone());
         alert
             .confirm()
-            .width(px(WIDTH))
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .title(words::RENAME_TITLE)
             .description(
                 v_flex().gap_2().child(Input::new(&input)).child(
                     div()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(words::RENAME_NOTE),
                 ),
@@ -53,13 +52,23 @@ pub(crate) fn rename(
             .cancel_text(words::CANCEL)
             .on_ok(move |_, window, cx| {
                 let name = input.read(cx).value().trim().to_owned();
-                if !name.is_empty() && name != was {
+                // A Workspace needs a name: an empty one keeps the dialog up.
+                if name.is_empty() {
+                    return false;
+                }
+                if name != was {
                     let handle = Some(window.window_handle());
                     app.update(cx, |app, cx| app.rename(id, name, handle, cx).detach());
                 }
                 true
             })
     });
+    // After opening: the dialog takes the keyboard for itself as it opens.
+    input.update(cx, |input, cx| {
+        input.focus(window, cx);
+        input.select_all(window, cx);
+    });
+    input
 }
 
 /// What a confirmation says, in `strings::sidebar`'s words.
@@ -119,11 +128,14 @@ fn confirm(
     let id = workspace.id;
     let title = (asks.title)(workspace.name.as_str());
     let (body, ok) = (asks.body, asks.ok);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let app = app.clone();
         alert
             .confirm()
-            .width(px(WIDTH))
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .title(title.clone())
             .description(body)
             .ok_text(ok)
@@ -163,9 +175,12 @@ pub(crate) fn delete_project(
         }
     });
     if live > 0 {
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_alert_dialog(cx, move |alert, window, _| {
             alert
-                .width(px(WIDTH))
+                .width(ensemblr_ui::dialog::width(
+                    ensemblr_ui::dialog::Size::Small,
+                    window,
+                ))
                 .title(title.clone())
                 .description(from::delete_blocked(live))
                 .ok_text(from::CLOSE)
@@ -173,11 +188,14 @@ pub(crate) fn delete_project(
         return;
     }
     let body = from::delete_body(&path, archived);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let app = app.clone();
         alert
             .confirm()
-            .width(px(WIDTH))
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .title(title.clone())
             .description(body.clone())
             .ok_text(from::DELETE)

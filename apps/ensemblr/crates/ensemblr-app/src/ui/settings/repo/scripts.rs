@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use ensemblr_client::settings::{RepoFile, RepoKey, RepoSettingsView};
 use ensemblr_core::settings::Scripts;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
@@ -16,11 +17,12 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{Disableable as _, IconName, Sizable as _, h_flex};
+use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
 
 use super::{
     below, column, empty_with_action, field, follow, key_row, last_failure, layers_button,
-    live_targets, loaded, on_left, row_state, source, target_picker, workspace_branch,
+    live_targets, loaded, on_left, refused, source, summarised_state, target_picker,
+    workspace_branch,
 };
 use crate::model::settings::repo::{
     Target, diagnostics_under, row, text_value, with_command, with_new,
@@ -30,6 +32,8 @@ use crate::strings::{config_diag, repo_settings as words};
 use crate::ui::settings::row::{RowState, setting_row};
 
 mod rows;
+#[cfg(test)]
+mod tests;
 
 /// How wide a command field is.
 const COMMAND_WIDTH: f32 = 260.;
@@ -46,9 +50,26 @@ pub(in super::super) struct ScriptsPane {
     commands: Vec<(String, Entity<InputState>)>,
     new_name: Entity<InputState>,
     new_command: Entity<InputState>,
+    /// Why the last Add was refused, under its row.
+    refused: Option<&'static str>,
     /// The rows whose layers are open.
     open: BTreeSet<RepoKey>,
+    /// Why the empty state's new Workspace wasn't made, under its button.
+    create_failed: Option<SharedString>,
     subscriptions: Vec<Subscription>,
+}
+
+/// Adds the new script when Enter is pressed in one of its fields.
+fn add_on_enter(
+    pane: &mut ScriptsPane,
+    _: &Entity<InputState>,
+    event: &InputEvent,
+    window: &mut Window,
+    cx: &mut Context<'_, ScriptsPane>,
+) {
+    if matches!(event, InputEvent::PressEnter { .. }) {
+        pane.add(window, cx);
+    }
 }
 
 impl ScriptsPane {
@@ -61,8 +82,11 @@ impl ScriptsPane {
         let archive = cx.new(|cx| InputState::new(window, cx).placeholder(words::NO_COMMAND));
         let new_name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NEW_NAME));
         let new_command = cx.new(|cx| InputState::new(window, cx).placeholder(words::NEW_COMMAND));
+        let app = state.read(cx).app().clone();
         let subscriptions = vec![
             follow(&state, cx),
+            // The live Workspaces and the empty state's Creating… are the app's.
+            cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe_in(&state, window, |this, _, window, cx| this.sync(window, cx)),
             commit_on_leave(&setup, window, cx, |this, cx| {
                 this.commit_lifecycle(true, cx);
@@ -70,6 +94,9 @@ impl ScriptsPane {
             commit_on_leave(&archive, window, cx, |this, cx| {
                 this.commit_lifecycle(false, cx);
             }),
+            // Enter in either new-script field adds it, as Add does.
+            cx.subscribe_in(&new_name, window, add_on_enter),
+            cx.subscribe_in(&new_command, window, add_on_enter),
         ];
         let mut pane = Self {
             state,
@@ -78,7 +105,9 @@ impl ScriptsPane {
             commands: Vec::new(),
             new_name,
             new_command,
+            refused: None,
             open: BTreeSet::new(),
+            create_failed: None,
             subscriptions,
         };
         pane.pick_first_target(cx);
@@ -180,12 +209,14 @@ impl ScriptsPane {
         self.write(with_command(&scripts, index, &typed), cx);
     }
 
-    fn add(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn add(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
         };
         let name = self.new_name.read(cx).value().to_string();
         let command = self.new_command.read(cx).value().to_string();
+        self.refused = crate::model::settings::repo::add_refusal(&scripts, &name, &command);
+        cx.notify();
         let next = with_new(&scripts, &name, &command);
         if next.is_some() {
             for field in [&self.new_name, &self.new_command] {
@@ -264,7 +295,7 @@ impl ScriptsPane {
                 cx.notify();
             }))
             .into_any_element();
-        let mut state = row_state(&shown, self.state.read(cx).pending());
+        let mut state = summarised_state(self.state.read(cx).pending());
         let (path, (label, description), input) = if setup {
             ("$.scripts.setup", words::SETUP, &self.setup)
         } else {
@@ -274,7 +305,7 @@ impl ScriptsPane {
         key_row(
             label,
             description,
-            field(Input::new(input).small().disabled(off), COMMAND_WIDTH),
+            field(Input::new(input).dense().disabled(off), COMMAND_WIDTH),
             &state,
             below(&shown, open, toggle, cx),
             cx,
@@ -302,7 +333,7 @@ impl ScriptsPane {
             rows.push(
                 h_flex()
                     .px_4()
-                    .py_2p5()
+                    .py_2()
                     .child(note(words::NO_RUN_SCRIPTS, cx))
                     .into_any_element(),
             );
@@ -324,27 +355,31 @@ impl ScriptsPane {
             .gap_2()
             .flex_wrap()
             .child(field(
-                Input::new(&self.new_name).small().disabled(off),
+                Input::new(&self.new_name).dense().disabled(off),
                 NAME_WIDTH,
             ))
             .child(field(
-                Input::new(&self.new_command).small().disabled(off),
+                Input::new(&self.new_command).dense().disabled(off),
                 COMMAND_WIDTH,
             ))
             .child(
                 Button::new("scripts-add")
-                    .small()
+                    .dense()
                     .outline()
                     .label(words::ADD)
                     .disabled(off)
                     .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
             )
             .into_any_element();
+        let state = RowState {
+            problem: self.refused.map(SharedString::from),
+            ..RowState::default()
+        };
         setting_row(
             words::ADD_SCRIPT.0,
             Some(words::ADD_SCRIPT.1.into()),
             control,
-            &RowState::default(),
+            &state,
             cx,
         )
     }
@@ -413,28 +448,63 @@ impl Render for ScriptsPane {
 }
 
 impl ScriptsPane {
-    /// No live Workspace: why the pane writes nowhere, and a way to make one.
+    /// No live Workspace: why the pane writes nowhere, and a way to make
+    /// one that the pane then writes to, staying open.
     fn no_workspace(&self, cx: &Context<'_, Self>) -> AnyElement {
         let state = self.state.read(cx);
-        let (app, project) = (state.app().clone(), state.project());
+        let project = state.project();
+        let creating = project.is_some_and(|project| state.app().read(cx).is_creating(project));
+        let label = if creating {
+            words::CREATING_WORKSPACE
+        } else {
+            words::NEW_WORKSPACE
+        };
         let button = Button::new("scripts-new-workspace")
-            .small()
+            .dense()
             .outline()
             .icon(IconName::Plus)
-            .label(words::NEW_WORKSPACE)
-            .on_click(move |_, window, cx| {
-                if let Some(project) = project {
-                    let handle = window.window_handle();
-                    app.update(cx, |app, cx| {
-                        app.create_workspace(project, Some(handle), cx).detach();
-                    });
-                }
-            });
+            .label(label)
+            .disabled(creating || project.is_none())
+            .on_click(cx.listener(|this, _, window, cx| this.create_workspace(window, cx)));
+        let mut action = v_flex().gap_2().child(on_left(button));
+        if let Some(failed) = &self.create_failed {
+            action = action.child(refused(failed, cx));
+        }
         empty_with_action(
             words::NO_WORKSPACE_TITLE,
             words::NO_WORKSPACE,
-            on_left(button),
+            action.into_any_element(),
             cx,
         )
+    }
+
+    /// Makes a Workspace in the Project and, once the daemon confirms it,
+    /// writes to it; a refusal is said under the button.
+    fn create_workspace(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let state = self.state.read(cx);
+        let (Some(project), app) = (state.project(), state.app().clone()) else {
+            return;
+        };
+        self.create_failed = None;
+        cx.notify();
+        let handle = window.window_handle();
+        let made = app.update(cx, |app, cx| {
+            app.create_workspace_here(project, Some(handle), cx)
+        });
+        cx.spawn(async move |this, cx| {
+            let made = made.await;
+            let _gone = this.update(cx, |this, cx| {
+                match made {
+                    Ok(Some(workspace)) => this
+                        .state
+                        .update(cx, |state, cx| state.read_from(Some(workspace), cx)),
+                    // Another path is making one; it shows up as a target.
+                    Ok(None) => {}
+                    Err(failed) => this.create_failed = Some(failed.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }

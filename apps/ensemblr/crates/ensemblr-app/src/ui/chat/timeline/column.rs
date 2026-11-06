@@ -1,0 +1,218 @@
+//! What the shared timeline's presses do in a chat tab: the callbacks of
+//! its `Column` (ADR 0131). A line's source says what it stands for
+//! (`lines::Source`), so a callback finds it again on the timeline and
+//! acts through the timeline, the composer's commands or `AppState`; the
+//! components never reach the client themselves.
+
+use std::path::Path;
+use std::rc::Rc;
+use std::time::Duration;
+
+use ensemblr_core::RepoPath;
+use ensemblr_core::review::DiffSource;
+use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_ui::timeline::actions::{OnChoice, OnFile, OnLine};
+use ensemblr_ui::timeline::{Actions, Column, FileAction, Id, Preset};
+use gpui::{App, ClipboardItem, SharedString, WeakEntity, Window};
+
+use super::{TimelineView, menu, row, text};
+use crate::command::chat::Recover;
+use crate::model::chat::failure::{Recovery, mode_of_id};
+use crate::model::chat::timeline::lines::Source;
+use crate::state::chat::timeline::SessionTimeline;
+use crate::state::review::Preview;
+use crate::ui::agent::files::{self, RestorePoint};
+use crate::ui::main_window::MainWindow;
+
+/// How long a copied answer's Copy shows its check.
+const COPIED_FOR: Duration = Duration::from_secs(2);
+
+/// The column of `timeline`, shown in `view`.
+pub(super) fn column(
+    timeline: &WeakEntity<SessionTimeline>,
+    view: &WeakEntity<TimelineView>,
+) -> Column {
+    let actions = Actions {
+        toggle: Some(on(timeline, toggle)),
+        details: Some(read_details(view)),
+        copy: Some(copy(timeline, view, false)),
+        copy_plain: Some(copy(timeline, view, true)),
+        branch: Some(on(timeline, |timeline, id, window, cx| {
+            if let Some(Source::Entry(seq)) = Source::of(id) {
+                let session = timeline.read(cx).session();
+                menu::branch(session, seq, window, cx);
+            }
+        })),
+        restore: Some(on(timeline, restore)),
+        recover: Some(recover(timeline)),
+        file: Some(file(timeline)),
+        text: Some(text::drawing(timeline.clone())),
+        slot: Some(text::slot(timeline.clone())),
+        ..Actions::default()
+    };
+    Column::new(Preset::ensemblr(), actions)
+}
+
+/// Opens or folds an opened image read's raw Details, in `view`.
+fn read_details(view: &WeakEntity<TimelineView>) -> OnLine {
+    let view = view.clone();
+    Rc::new(move |id: &Id, _: &mut Window, cx: &mut App| {
+        // The view is gone only with its column.
+        let _gone = view.update(cx, |view, cx| view.toggle_read_details(id, cx));
+    })
+}
+
+type Act = fn(&gpui::Entity<SessionTimeline>, &Id, &mut Window, &mut App);
+
+/// A line's action, on `timeline` while it is there.
+fn on(timeline: &WeakEntity<SessionTimeline>, act: Act) -> OnLine {
+    let timeline = timeline.clone();
+    Rc::new(move |id: &Id, window: &mut Window, cx: &mut App| {
+        if let Some(timeline) = timeline.upgrade() {
+            act(&timeline, id, window, cx);
+        }
+    })
+}
+
+/// Opens or folds what the line shows: an entry, or a settled turn's work.
+fn toggle(timeline: &gpui::Entity<SessionTimeline>, id: &Id, _: &mut Window, cx: &mut App) {
+    match Source::of(id) {
+        Some(Source::Entry(seq)) => timeline.update(cx, |timeline, cx| timeline.toggle(seq, cx)),
+        Some(Source::Turn(turn)) => {
+            timeline.update(cx, |timeline, cx| timeline.toggle_turn(turn, cx));
+        }
+        _ => {}
+    }
+}
+
+/// Copies an answer, as its Markdown or as plain text.
+fn copy(
+    timeline: &WeakEntity<SessionTimeline>,
+    view: &WeakEntity<TimelineView>,
+    plain: bool,
+) -> OnLine {
+    let (timeline, view) = (timeline.clone(), view.clone());
+    Rc::new(move |id: &Id, _: &mut Window, cx: &mut App| {
+        let (Some(timeline), Some(Source::Entry(seq))) = (timeline.upgrade(), Source::of(id))
+        else {
+            return;
+        };
+        let Some(text) = answer_of(&timeline, seq, cx) else {
+            return;
+        };
+        let text = if plain {
+            ensemblr_ui::timeline::words::plain_text(&text)
+        } else {
+            text
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let _gone = view.update(cx, |view, cx| view.copied(seq, COPIED_FOR, cx));
+    })
+}
+
+/// The Markdown of the answer `seq`.
+fn answer_of(
+    timeline: &gpui::Entity<SessionTimeline>,
+    seq: TimelineSeq,
+    cx: &App,
+) -> Option<String> {
+    let entry = row::entry_of(timeline.read(cx), seq)?;
+    match &entry.entry.kind {
+        EntryKind::Text { text, .. } => Some(text.clone()),
+        _ => None,
+    }
+}
+
+/// Restores the Checkpoint a settled turn started with.
+fn restore(timeline: &gpui::Entity<SessionTimeline>, id: &Id, window: &mut Window, cx: &mut App) {
+    let Some(Source::Turn(turn)) = Source::of(id) else {
+        return;
+    };
+    let read = timeline.read(cx);
+    let checkpoint = row::prompt_of(read, turn).and_then(|prompt| match &prompt.entry.kind {
+        EntryKind::UserPrompt { checkpoint, .. } => *checkpoint,
+        _ => None,
+    });
+    if let (Some(turn), Some(workspace)) = (checkpoint, row::workspace(read, cx)) {
+        files::restore_to(RestorePoint { workspace, turn }, window, cx);
+    }
+}
+
+/// A failure's recovery: Continue, Retry and Edit prompt go to the
+/// composer as `Recover`; a Permission mode picked from the menu is set
+/// through `AppState`.
+fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
+    let timeline = timeline.clone();
+    Rc::new(
+        move |id: &Id, choice: &SharedString, window: &mut Window, cx: &mut App| {
+            let (Some(timeline), Some(Source::Entry(seq))) = (timeline.upgrade(), Source::of(id))
+            else {
+                return;
+            };
+            if let Some(mode) = mode_of_id(choice) {
+                let workspace = row::workspace(timeline.read(cx), cx);
+                if let (Some(app), Some(workspace)) = (row::app(cx), workspace) {
+                    let window = window.window_handle();
+                    app.update(cx, |app, cx| {
+                        app.set_permission_mode(workspace, Some(mode), Some(window), cx)
+                            .detach();
+                    });
+                }
+                return;
+            }
+            let turn = row::entry_of(timeline.read(cx), seq).map(|entry| entry.entry.turn);
+            if let (Some(recovery), Some(turn)) = (Recovery::of_id(choice), turn) {
+                window.dispatch_action(Box::new(Recover { recovery, turn }), cx);
+            }
+        },
+    )
+}
+
+/// A file of a turn's diff summary: its diff opens in a preview tab.
+fn file(timeline: &WeakEntity<SessionTimeline>) -> OnFile {
+    let timeline = timeline.clone();
+    Rc::new(
+        move |_: &Id, path: &Path, action: FileAction, window: &mut Window, cx: &mut App| {
+            let Some(timeline) = timeline.upgrade() else {
+                return;
+            };
+            let workspace = row::workspace(timeline.read(cx), cx);
+            let path = RepoPath::parse(&path.to_string_lossy()).ok();
+            let (FileAction::Open, Some(workspace), Some(path)) = (action, workspace, path) else {
+                return;
+            };
+            let window = window.window_handle();
+            // Deferred: a click's window is out of reach until its handler
+            // returns.
+            cx.defer(move |cx| {
+                let review = window.update(cx, |root, _, cx| {
+                    let main = root
+                        .downcast::<gpui::base::Root>()
+                        .ok()?
+                        .read(cx)
+                        .view()
+                        .clone();
+                    Some(
+                        main.downcast::<MainWindow>()
+                            .ok()?
+                            .read(cx)
+                            .review()
+                            .clone(),
+                    )
+                });
+                if let Ok(Some(review)) = review {
+                    review.update(cx, |review, cx| {
+                        review.open(
+                            Preview::Diff {
+                                workspace,
+                                source: DiffSource::default(),
+                                path,
+                            },
+                            cx,
+                        );
+                    });
+                }
+            });
+        },
+    )
+}

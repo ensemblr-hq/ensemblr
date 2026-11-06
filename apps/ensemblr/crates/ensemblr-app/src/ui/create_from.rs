@@ -5,11 +5,13 @@
 //! Open with Duplicate branch beside it. What a row does is
 //! `model::create_from`'s; this only shows it.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -42,7 +44,7 @@ const SIDES: f32 = 48.;
 const PADDING: f32 = 12.;
 
 /// A row's height.
-const ROW: f32 = 44.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// The list's tallest: seven rows and a half, so more reads as more.
 const LIST_MAX: f32 = ROW * 7.5;
@@ -402,7 +404,7 @@ impl CreateFrom {
                 words::tab(tab)
             )))
             .ghost()
-            .small()
+            .dense()
             .label(words::tab(tab))
             .selected(self.tab == tab)
             .on_click(cx.listener(move |this, _, window, cx| this.show_tab(tab, window, cx)))
@@ -433,7 +435,7 @@ impl CreateFrom {
         let picker = cx.entity().downgrade();
         Button::new("create-from-project")
             .ghost()
-            .small()
+            .dense()
             .child(
                 h_flex()
                     .gap_2()
@@ -457,7 +459,7 @@ impl CreateFrom {
         let rows = Rc::clone(&self.rows);
         let count = rows.len();
         if count == 0 {
-            return status(self.status(), cx);
+            return status(self.status(cx), cx);
         }
         let height = (ROW * f32::from(u16::try_from(count).unwrap_or(u16::MAX))).min(LIST_MAX);
         let selected = self.selected;
@@ -474,11 +476,17 @@ impl CreateFrom {
     }
 
     /// Why the list is empty: still loading, a failure, or nothing.
-    fn status(&self) -> String {
+    fn status(&self, cx: &App) -> String {
         let waiting = match self.tab {
             Tab::PullRequests => waiting(&self.pulls),
             Tab::Branches => waiting(&self.branches),
-            Tab::Issues => None,
+            // The Backlog answers through its own feed; until it has, the
+            // list is loading, not empty.
+            Tab::Issues => {
+                let app = self.app.read(cx);
+                (app.client().is_some() && !app.trackers.backlog.loaded)
+                    .then(|| words::LOADING.to_owned())
+            }
         };
         waiting.unwrap_or_else(|| words::nothing(self.tab, !self.text.is_empty()).to_owned())
     }
@@ -546,7 +554,7 @@ fn status(text: String, cx: &App) -> AnyElement {
     h_flex()
         .h(px(ROW * 2.))
         .justify_center()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -574,10 +582,14 @@ fn row(
         .when(!selected, |row| {
             row.hover(|row| row.bg(cx.theme().list_hover))
         })
-        .on_click(move |_, _, cx| {
+        .on_click(move |event, window, cx| {
             let _gone = pick.update(cx, |this, cx| {
                 this.selected = at;
                 cx.notify();
+                // A double click does what Enter does on the row.
+                if event.click_count() >= 2 {
+                    this.act(at, false, window, cx);
+                }
             });
         })
         .child(line.glyph.clone().size(px(16.)).text_color(muted))
@@ -586,7 +598,7 @@ fn row(
                 div()
                     .flex_none()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(lead),
             )
@@ -596,7 +608,7 @@ fn row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .child(line.title.clone()),
         )
         .when_some(line.tag.clone(), |row, tag| {
@@ -606,11 +618,11 @@ fn row(
                     .max_w(px(160.))
                     .truncate()
                     .px_2()
-                    .py_0p5()
+                    .py_1()
                     .rounded_full()
                     .border_1()
                     .border_color(cx.theme().border)
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(tag),
             )
@@ -625,7 +637,7 @@ fn buttons(at: usize, act: &Act, this: &gpui::WeakEntity<CreateFrom>, cx: &App) 
     let button = |id: &'static str, label: &'static str, enter: bool, duplicate: bool| {
         let this = this.clone();
         let button = Button::new(id)
-            .small()
+            .dense()
             .label(label)
             .on_click(move |_, window, cx| {
                 let _gone = this.update(cx, |this, cx| this.act(at, duplicate, window, cx));
@@ -639,7 +651,7 @@ fn buttons(at: usize, act: &Act, this: &gpui::WeakEntity<CreateFrom>, cx: &App) 
     let row = h_flex().flex_none().gap_2();
     match act {
         Act::Source(Pick::Fork) => row
-            .text_size(px(12.))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(words::FROM_A_FORK),
         Act::Source(Pick::Held { .. }) => row

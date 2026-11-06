@@ -1,0 +1,374 @@
+//! What the `surface-*`, `focus-ring-*` and `hover-*` scenes share: a
+//! scene builds its window from fixtures, then drives it the way a person
+//! would, finding the control by the name it was probed under
+//! (`ensemblr_ui::probe`), and clicking, right-clicking, hovering or
+//! typing. Every step must change what the window shows, or the scene
+//! panics with its name: the control has moved, or nothing opened.
+
+use std::time::Duration;
+
+use ensemblr_ui::probe;
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{
+    AnyView, AnyWindowHandle, App, Bounds, HeadlessAppContext, InputEvent, Keystroke, Modifiers,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
+    ScrollWheelEvent, TouchPhase, Window, px,
+};
+use gpui_component::WindowExt as _;
+
+use super::{Chromes, Scene};
+
+/// How a surface scene drives its window once it has drawn.
+pub(super) type Act = fn(&mut Driver<'_>);
+
+/// A scene that opens a surface by input after it builds.
+pub(super) struct Surface {
+    /// Its name, the start of each file's.
+    pub(super) name: &'static str,
+    /// The sizes it is rendered at.
+    pub(super) sizes: &'static [(&'static str, f32, f32)],
+    /// The chromes it is rendered in.
+    pub(super) chromes: Chromes,
+    /// Builds its view from fixtures, as a [`Scene`]'s.
+    pub(super) build: fn(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView,
+    /// What a person does to open the surface.
+    pub(super) act: Option<Act>,
+}
+
+impl From<Scene> for Surface {
+    fn from(scene: Scene) -> Self {
+        Self {
+            name: scene.name,
+            sizes: scene.sizes,
+            chromes: scene.chromes,
+            build: scene.build,
+            act: None,
+        }
+    }
+}
+
+/// A window being driven, for one shot.
+pub(super) struct Driver<'a> {
+    name: &'a str,
+    cx: &'a mut HeadlessAppContext,
+    window: AnyWindowHandle,
+}
+
+impl<'a> Driver<'a> {
+    /// Drives `window` for the shot `name`.
+    pub(super) fn new(
+        name: &'a str,
+        cx: &'a mut HeadlessAppContext,
+        window: AnyWindowHandle,
+    ) -> Self {
+        let mut driver = Self { name, cx, window };
+        driver.settle();
+        driver
+    }
+
+    /// Draws the window again until nothing is left to run.
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            let _gone = self
+                .cx
+                .update_window(self.window, |_, window, _| window.refresh());
+            self.cx.run_until_parked();
+        }
+    }
+
+    /// What the window shows now.
+    fn frame(&mut self) -> Vec<u8> {
+        let name = self.name;
+        self.cx
+            .capture_screenshot(self.window)
+            .unwrap_or_else(|error| panic!("{name}: couldn't capture the window: {error}"))
+            .into_raw()
+    }
+
+    fn dispatch(&mut self, event: impl InputEvent) {
+        let name = self.name;
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.dispatch_event(event.to_platform_input(), cx);
+            })
+            .unwrap_or_else(|error| panic!("{name}: the window is gone: {error}"));
+        self.settle();
+    }
+
+    /// Where the control probed as `probe` is; panics, naming the scene and
+    /// what was probed, when it isn't on screen.
+    pub(super) fn find(&self, name: &str) -> Bounds<Pixels> {
+        probe::bounds(name).unwrap_or_else(|| {
+            panic!(
+                "{}: nothing on screen is probed as {name:?}; probed: {:?}",
+                self.name,
+                probe::names()
+            )
+        })
+    }
+
+    /// The centre of the control probed as `name`.
+    fn centre(&self, name: &str) -> Point<Pixels> {
+        self.find(name).center()
+    }
+
+    /// Runs `step`, then panics, naming `what`, when the window looks the
+    /// same as before it.
+    fn changing(&mut self, what: &str, step: impl FnOnce(&mut Self)) {
+        let before = self.frame();
+        step(self);
+        let after = self.frame();
+        assert!(
+            after != before,
+            "{}: {what} changed nothing on screen; has its control moved?",
+            self.name
+        );
+    }
+
+    fn move_to(&mut self, at: Point<Pixels>) {
+        self.dispatch(MouseMoveEvent {
+            position: at,
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
+    }
+
+    fn down(&mut self, at: Point<Pixels>, button: MouseButton) {
+        self.dispatch(MouseDownEvent {
+            position: at,
+            modifiers: Modifiers::default(),
+            button,
+            click_count: 1,
+            first_mouse: false,
+        });
+    }
+
+    fn up(&mut self, at: Point<Pixels>, button: MouseButton) {
+        self.dispatch(MouseUpEvent {
+            position: at,
+            modifiers: Modifiers::default(),
+            button,
+            click_count: 1,
+        });
+    }
+
+    fn press_at(&mut self, what: &str, at: Point<Pixels>, button: MouseButton) {
+        let name = self.name;
+        let viewport = self
+            .cx
+            .update_window(self.window, |_, window, _| window.viewport_size())
+            .unwrap_or_else(|error| panic!("{name}: the window is gone: {error}"));
+        assert!(
+            Bounds::new(Point::default(), viewport).contains(&at),
+            "{name}: {what} lands at {at:?}, outside the {viewport:?} window; scroll to it first"
+        );
+        self.move_to(at);
+        self.changing(what, |driver| {
+            driver.down(at, button);
+            driver.up(at, button);
+        });
+    }
+
+    /// Clicks the control probed as `name`.
+    pub(super) fn click(&mut self, name: &str) {
+        let at = self.centre(name);
+        self.press_at(&format!("a click on {name:?}"), at, MouseButton::Left);
+    }
+
+    /// Right-clicks the control probed as `name`.
+    pub(super) fn right_click(&mut self, name: &str) {
+        let at = self.centre(name);
+        self.press_at(
+            &format!("a right click on {name:?}"),
+            at,
+            MouseButton::Right,
+        );
+    }
+
+    /// Where item `row` of the menu probed as `menu` is, with
+    /// `separators` separators above it: a gpui-component menu's items are
+    /// 26 px with 2 px between, inside 4 px of padding, and a separator
+    /// takes 7 px.
+    fn menu_item(&self, menu: &str, row: u16, separators: u16) -> Point<Pixels> {
+        let origin = self.find(menu).origin;
+        let y = 4. + 28. * f32::from(row) + 7. * f32::from(separators) + 13.;
+        Point::new(origin.x + px(40.), origin.y + px(y))
+    }
+
+    /// Clicks item `row` of the menu probed as `menu`, as
+    /// [`Self::menu_item`] counts.
+    pub(super) fn click_item(&mut self, menu: &str, row: u16, separators: u16) {
+        let at = self.menu_item(menu, row, separators);
+        self.press_at(
+            &format!("a click on item {row} of {menu:?}"),
+            at,
+            MouseButton::Left,
+        );
+    }
+
+    /// Moves the pointer onto item `row` of the menu probed as `menu`, to
+    /// open its submenu.
+    pub(super) fn hover_item(&mut self, menu: &str, row: u16, separators: u16) {
+        let at = self.menu_item(menu, row, separators);
+        self.changing(
+            &format!("the pointer over item {row} of {menu:?}"),
+            |driver| {
+                driver.move_to(at);
+            },
+        );
+    }
+
+    /// Clicks `drop` px below the bottom edge of the control probed as
+    /// `name`, at its middle: an item of the menu it dropped down.
+    pub(super) fn click_below(&mut self, name: &str, drop: f32) {
+        self.press_by_bottom(name, drop, MouseButton::Left);
+    }
+
+    /// Right-clicks `rise` px above the bottom edge of the control probed as
+    /// `name`, at its middle: the last line of a list kept at its end.
+    pub(super) fn right_click_above_bottom(&mut self, name: &str, rise: f32) {
+        self.press_by_bottom(name, -rise, MouseButton::Right);
+    }
+
+    /// Presses `button` `down` px below the bottom edge of the control
+    /// probed as `name` (above it when negative), at its middle.
+    fn press_by_bottom(&mut self, name: &str, down: f32, button: MouseButton) {
+        let bounds = self.find(name);
+        let at = Point::new(bounds.center().x, bounds.bottom() + px(down));
+        self.press_at(&format!("a {button:?} press by {name:?}"), at, button);
+    }
+
+    /// Scrolls the list under the control probed as `name` down by `by`
+    /// px, as a wheel would, to bring what is below the fold on a small
+    /// window into view; it may change nothing where everything fits.
+    pub(super) fn scroll_down(&mut self, name: &str, by: f32) {
+        let at = self.centre(name);
+        self.move_to(at);
+        self.dispatch(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(Point::new(px(0.), px(-by))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+
+    /// Turns the wheel over the list probed as `list` until the control
+    /// probed as `name` lies wholly inside it, as a person scrolls to a
+    /// control below or above the fold on a small window; changes nothing
+    /// where it already shows.
+    pub(super) fn scroll_into_view(&mut self, name: &str, list: &str) {
+        // Room kept between the control and the list's edge.
+        const MARGIN: f32 = 16.;
+        for _ in 0..20 {
+            let (area, target) = (self.find(list), self.find(name));
+            let by = if target.top() < area.top() {
+                area.top() - target.top() + px(MARGIN)
+            } else if target.bottom() > area.bottom() {
+                area.bottom() - target.bottom() - px(MARGIN)
+            } else {
+                return;
+            };
+            let at = area.center();
+            self.move_to(at);
+            self.dispatch(ScrollWheelEvent {
+                position: at,
+                delta: ScrollDelta::Pixels(Point::new(px(0.), by)),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+            });
+        }
+        panic!(
+            "{}: scrolling {list:?} never brought {name:?} into view",
+            self.name
+        );
+    }
+
+    /// Moves the pointer onto the control probed as `name`.
+    pub(super) fn hover(&mut self, name: &str) {
+        let at = self.centre(name);
+        self.changing(&format!("the pointer over {name:?}"), |driver| {
+            driver.move_to(at);
+        });
+    }
+
+    /// Holds the left button down on the control probed as `name`, for its
+    /// pressed look.
+    pub(super) fn hold(&mut self, name: &str) {
+        let at = self.centre(name);
+        self.move_to(at);
+        self.changing(&format!("a press held on {name:?}"), |driver| {
+            driver.down(at, MouseButton::Left);
+        });
+    }
+
+    /// Lets `millis` of the simulated clock pass, for what shows after a
+    /// delay: a tooltip.
+    pub(super) fn wait(&mut self, millis: u64) {
+        self.changing(&format!("waiting {millis} ms"), |driver| {
+            driver.cx.advance_clock(Duration::from_millis(millis));
+            driver.settle();
+        });
+    }
+
+    /// Types `keys`, space-separated keystrokes as GPUI writes them
+    /// (`down`, `enter`, `cmd-k`, `a`); the window must change by the end.
+    pub(super) fn keys(&mut self, keys: &str) {
+        self.changing(&format!("the keys {keys:?}"), |driver| {
+            for key in keys.split_whitespace() {
+                driver.press(key);
+            }
+        });
+    }
+
+    /// Presses Tab until the keyboard ring is on the control probed as
+    /// `name`; panics when a round of Tab never reaches it.
+    pub(super) fn tab_to(&mut self, name: &str) {
+        let name_of_scene = self.name;
+        for _ in 0..200 {
+            probe::clear();
+            self.press("tab");
+            let target = self.find(name);
+            if probe::bounds(ensemblr_ui::focus::RING)
+                .is_some_and(|ring| target.contains(&ring.center()))
+            {
+                return;
+            }
+        }
+        panic!("{name_of_scene}: Tab never put the ring on {name:?}");
+    }
+
+    /// Types one keystroke, `key`, as GPUI writes it.
+    fn press(&mut self, key: &str) {
+        let name = self.name;
+        let keystroke = Keystroke::parse(key)
+            .unwrap_or_else(|error| panic!("{name}: {key:?} isn't a keystroke: {error}"));
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.dispatch_keystroke(keystroke, cx);
+            })
+            .unwrap_or_else(|error| panic!("{name}: the window is gone: {error}"));
+        self.settle();
+    }
+
+    /// Runs `step` in the window, for what the app raises from code (a
+    /// toast); the window must change.
+    pub(super) fn in_window(&mut self, what: &str, step: impl FnOnce(&mut Window, &mut App)) {
+        let name = self.name;
+        self.changing(what, |driver| {
+            driver
+                .cx
+                .update_window(driver.window, |_, window, cx| step(window, cx))
+                .unwrap_or_else(|error| panic!("{name}: the window is gone: {error}"));
+            driver.settle();
+        });
+    }
+
+    /// Panics unless a dialog is open.
+    pub(super) fn expect_dialog(&mut self) {
+        let open = self
+            .cx
+            .update_window(self.window, |_, window, cx| window.has_active_dialog(cx))
+            .unwrap_or(false);
+        assert!(open, "{}: no dialog opened", self.name);
+    }
+}

@@ -200,7 +200,7 @@ impl ProjectView {
             Question {
                 title: words.title.into(),
                 description: words.description.into(),
-                ok: "Detach",
+                ok: "Detach".into(),
                 variant: ButtonVariant::Primary,
             },
             move |cx| {

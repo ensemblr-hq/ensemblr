@@ -17,12 +17,14 @@ mod tests;
 use ensemblr_client::{ConfirmationKind, PendingConfirmation};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 
 use crate::model::chat::TabKey;
 use crate::model::control::{Shown, shown};
@@ -87,7 +89,14 @@ pub(crate) fn card(app: &Entity<AppState>, workspace: WorkspaceId, cx: &App) -> 
         .then_some(shown.confirmation.session)
         .flatten()
         .map(|session| words::from_tab(label(state.store().sessions.get(&session))));
-    Some(draw(&confirmations, &shown, asker, from, cx))
+    let target = state.store().workspace(workspace).and_then(|summary| {
+        words::target(
+            &shown.confirmation.kind,
+            summary.branch.as_str(),
+            summary.base.as_ref().map(ensemblr_core::BaseBranch::as_str),
+        )
+    });
+    Some(draw(&confirmations, &shown, asker, (from, target), cx))
 }
 
 /// The card for `shown`.
@@ -95,7 +104,7 @@ fn draw(
     confirmations: &Entity<Confirmations>,
     shown: &Shown<'_>,
     asker: Asker,
-    from: Option<String>,
+    (from, target): (Option<String>, Option<String>),
     cx: &App,
 ) -> AnyElement {
     let confirmation = shown.confirmation;
@@ -103,9 +112,11 @@ fn draw(
     let (answering, failed) = (held.answering(), held.failed());
     let title = words::title(asker, &confirmation.kind);
     let theme = cx.theme();
-    ensemblr_ui::parts::attention_card(cx)
+    let element = ensemblr_ui::parts::attention_card(cx)
         .id("confirmation")
+        .relative()
         .debug_selector(|| "confirmation".to_owned())
+        .probe("confirmation")
         .role(gpui::Role::Dialog)
         .aria_label(SharedString::from(title.clone()))
         .w_full()
@@ -123,40 +134,51 @@ fn draw(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
                 .children((shown.of > 1).then(|| {
                     row::tabular(div())
                         .flex_none()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .child(position(0, shown.of))
                 })),
         )
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .text_color(theme.muted_foreground)
                 .child(words::why(&confirmation.kind)),
         )
         .children(words::detail(&confirmation.kind).map(|detail| {
-            let step = div().px_2p5().py_2().rounded_lg().bg(theme.muted);
+            let step = div().px_3().py_2().rounded_lg().bg(theme.muted);
             // Only an op Ensemblr has no words for is a code; the rest is prose.
             if matches!(confirmation.kind, ConfirmationKind::ControlWrite { .. }) {
                 step.font_family(theme.mono_font_family.clone())
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_small()
                     .child(detail)
             } else {
-                step.text_sm().child(detail)
+                step.text_body().child(detail)
             }
+        }))
+        .children(setting_rows(&confirmation.kind, cx))
+        // What the action reaches, in the code face: a merge's branches.
+        .children(target.map(|target| {
+            div()
+                .px_3()
+                .py_2()
+                .rounded_lg()
+                .bg(theme.muted)
+                .font_family(theme.mono_font_family.clone())
+                .text_small()
+                .child(target)
         }))
         .children(failed.then(|| {
             div()
-                .text_sm()
-                .text_color(theme.foreground)
+                .text_body()
+                .text_color(theme.danger)
                 .child(words::NOT_SENT)
         }))
         .child(
@@ -167,14 +189,65 @@ fn draw(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(theme.muted_foreground)
                         .children(from),
                 )
                 .child(button(confirmations, confirmation, false, answering))
                 .child(button(confirmations, confirmation, true, answering)),
-        )
-        .into_any_element()
+        );
+    Card(element).into_any_element()
+}
+
+/// The confirmation card as a tab stop: Tab reaches the card itself, which
+/// wears the keyboard ring, then its two answers.
+#[derive(IntoElement)]
+struct Card(gpui::Stateful<gpui::Div>);
+
+impl gpui::RenderOnce for Card {
+    fn render(self, window: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
+        let focus = window
+            .use_keyed_state("confirmation-focus", cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
+            .read(cx)
+            .clone();
+        let card = self.0.track_focus(&focus);
+        ensemblr_ui::focus::ring_when_on(card, &focus, window, cx)
+    }
+}
+
+/// A settings change's rows on the sunken step: each setting's name, and
+/// the value it would take at the right.
+fn setting_rows(kind: &ConfirmationKind, cx: &App) -> Option<AnyElement> {
+    let rows = words::setting_changes(kind);
+    if rows.is_empty() {
+        return None;
+    }
+    let theme = cx.theme();
+    Some(
+        gpui_component::v_flex()
+            .px_3()
+            .py_1()
+            .rounded_lg()
+            .bg(theme.muted)
+            .children(rows.into_iter().map(|(label, value)| {
+                h_flex()
+                    .min_h(px(28.))
+                    .gap_3()
+                    .text_body()
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w(px(280.))
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(value),
+                    )
+            }))
+            .into_any_element(),
+    )
 }
 
 /// Approve (the primary) or Decline (outlined).
@@ -185,14 +258,13 @@ fn button(
     answering: bool,
 ) -> impl IntoElement {
     let (label, name) = if approve {
-        (words::APPROVE, "approve")
+        (words::approve(&confirmation.kind), "approve")
     } else {
-        (words::DECLINE, "decline")
+        (words::DECLINE.to_owned(), "decline")
     };
     let id = confirmation.id;
-    let button = Button::new(SharedString::from(format!("confirmation-{name}-{id}")))
-        .small()
-        .label(label);
+    // The regular size: the card's answers are its point.
+    let button = Button::new(SharedString::from(format!("confirmation-{name}-{id}"))).label(label);
     let button = if approve {
         button.primary().loading(answering)
     } else {

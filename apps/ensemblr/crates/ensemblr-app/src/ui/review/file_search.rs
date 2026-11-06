@@ -5,6 +5,7 @@
 //! the command key it attaches the file to the chat. It is a dialog, so it
 //! opens over whatever the window shows and Escape closes it.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -29,7 +30,7 @@ use crate::strings::review::panel as words;
 const DEBOUNCE: Duration = Duration::from_millis(30);
 
 /// A match's row (DL §2.8: palette rows).
-const ROW: f32 = 32.;
+const ROW: f32 = ensemblr_ui::space::rows::ROW;
 
 /// The palette's width (DL §4.1), and its most rows on screen.
 const WIDTH: f32 = 640.;
@@ -51,12 +52,18 @@ pub(crate) struct FileSearch {
 pub(crate) fn open(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| FileSearch::new(review, window, cx));
     let top = window.viewport_size().height * 0.15;
+    let input = view.read(cx).input.clone();
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .width(px(WIDTH))
             .margin_top(top)
             .close_button(false)
             .child(view.clone())
+    });
+    // The dialog takes the keyboard as it opens, and a menu it came from
+    // gives it back as it closes: the field takes it once both are done.
+    window.defer(cx, move |window, cx| {
+        input.update(cx, |input, cx| input.focus(window, cx));
     });
 }
 
@@ -67,7 +74,6 @@ impl FileSearch {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::SEARCH_PLACEHOLDER));
-        input.update(cx, |input, cx| input.focus(window, cx));
         let subscriptions = vec![cx.subscribe_in(
             &input,
             window,
@@ -198,13 +204,16 @@ impl FileSearch {
             .px_3()
             .gap_2()
             .rounded_md()
-            .text_size(px(13.))
+            .text_body()
             .text_color(cx.theme().muted_foreground)
             .when(index == self.selected, |row| {
                 row.bg(parts::selected_fill(cx))
             })
-            .hover(|style| style.bg(parts::hover_fill(cx)))
-            .cursor_pointer()
+            // A folder opens nothing; the selected row keeps its fill.
+            .when(!found.dir && index != self.selected, |row| {
+                row.hover(|style| style.bg(parts::hover_fill(cx)))
+            })
+            .when(!found.dir, gpui::Styled::cursor_pointer)
             .child(Icon::new(icon).size_3p5())
             .child(
                 div()
@@ -260,11 +269,14 @@ impl Render for FileSearch {
                 )
             })
             .children(note.map(|note| parts::quiet(note, cx).px_0()))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(words::search_hint()),
-            )
+            // The keys act on a match: with none, the hint promises nothing.
+            .when(shown > 0, |body| {
+                body.child(
+                    div()
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(words::search_hint()),
+                )
+            })
     }
 }

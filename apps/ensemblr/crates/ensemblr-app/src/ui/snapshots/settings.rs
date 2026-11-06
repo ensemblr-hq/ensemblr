@@ -45,6 +45,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("settings-shortcuts", shortcuts),
         scene("settings-experimental", experimental),
         scene("settings-harnesses-codex-signed-out", codex_signed_out),
+        scene("settings-harnesses-pi", pi_tab),
+        scene("settings-harnesses-test-agent", test_agent),
         scene("settings-field-diagnostic", field_diagnostic),
         scene("settings-unparseable", unparseable),
         scene("settings-root-confirm", root_confirm),
@@ -167,6 +169,11 @@ fn models_of(harness: HarnessId, provider: &str, names: &[(&str, &str)]) -> Vec<
 
 /// A small catalogue: three providers.
 fn catalogue() -> Catalogue {
+    Catalogue::of(small_models())
+}
+
+/// The small catalogue's models.
+fn small_models() -> Vec<ModelEntry> {
     let mut models = models_of(
         HarnessId::ClaudeCode,
         "anthropic",
@@ -189,10 +196,11 @@ fn catalogue() -> Catalogue {
             ("codestral", "Codestral"),
         ],
     ));
-    Catalogue::of(models)
+    models
 }
 
-/// 240 models over 9 providers, as Pi lists them.
+/// The small catalogue's models, the configured one among them, then 240
+/// models over 9 providers, as Pi lists them.
 fn big_catalogue() -> Catalogue {
     const PROVIDERS: [&str; 9] = [
         "anthropic",
@@ -231,7 +239,7 @@ fn big_catalogue() -> Catalogue {
             context_window: None,
         }
     });
-    Catalogue::of(models)
+    Catalogue::of(small_models().into_iter().chain(models))
 }
 
 /// The Main window on Settings at `pane`, its config `snapshot`, after
@@ -291,7 +299,7 @@ fn git(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual_pane(Pane::Git, chrome, window, cx)
 }
 
-fn appearance(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn appearance(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual_pane(Pane::Appearance, chrome, window, cx)
 }
 
@@ -311,9 +319,20 @@ fn experimental(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual_pane(Pane::Experimental, chrome, window, cx)
 }
 
+/// Harnesses on the test agent: its own mark, and no program row.
+fn test_agent(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    cx.set_global(scenes::StartTab(HarnessId::Fake));
+    usual_pane(Pane::Harnesses, chrome, window, cx)
+}
+
 /// Harnesses on Codex's tab: it isn't signed in.
 fn codex_signed_out(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     cx.set_global(scenes::StartTab(HarnessId::Codex));
+    usual_pane(Pane::Harnesses, chrome, window, cx)
+}
+
+fn pi_tab(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    cx.set_global(scenes::StartTab(HarnessId::Pi));
     usual_pane(Pane::Harnesses, chrome, window, cx)
 }
 

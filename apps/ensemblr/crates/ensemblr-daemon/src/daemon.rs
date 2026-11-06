@@ -21,10 +21,18 @@ use crate::outbox::ConnectionId;
 use crate::shared::{Shared, StartError};
 use crate::socket;
 
-/// How long a stopping daemon waits for the store to take the last
-/// timeline entries. A disk that holds them up longer doesn't keep it
-/// running: what the store hasn't taken by then is lost, as in a crash.
-const STORE_GRACE: Duration = Duration::from_secs(5);
+/// How long a stopping daemon waits for what it started to stop: the
+/// Sessions, their timeline entries, setup scripts and terminals, which
+/// alone may take `STOP_GRACE` and a kill.
+const CLOSE_GRACE: Duration = Duration::from_secs(10);
+
+/// How long it then waits for the store to take the timeline entries still
+/// waiting. Only a store that takes nothing for this long, a disk that
+/// stopped answering, loses them, and the daemon says how many; a normal
+/// stop never comes near it. With [`CLOSE_GRACE`] it stays under the 30 s
+/// the launchd agent and the systemd unit give a stop before they kill, so
+/// the daemon is still there to say what it lost.
+const STORE_GRACE: Duration = Duration::from_secs(15);
 
 /// Resolves every existing ancestor, then puts a not-yet-created suffix
 /// back. This catches a symlinked parent before the daemon creates files
@@ -128,25 +136,32 @@ impl Daemon {
         let _held = asked.wait_for(|asked| *asked).await;
     }
 
-    /// Stops listening, ends every connection, stops what it started,
-    /// giving the store [`STORE_GRACE`] to take the last entries, and
-    /// removes the socket.
+    /// Stops listening, ends every connection, stops what it started
+    /// within [`CLOSE_GRACE`], writes the timeline entries still waiting
+    /// within [`STORE_GRACE`], and removes the socket.
     pub async fn shutdown(self) {
+        let _lost = self.shutdown_within(CLOSE_GRACE, STORE_GRACE).await;
+    }
+
+    /// [`Daemon::shutdown`] with its two graces → how many timeline
+    /// entries the store didn't take.
+    async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
         self.stopping.send_replace(true);
-        if let Err(error) = self.acceptor.await {
+        if let Err(error) = (&mut self.acceptor).await {
             tracing::warn!(%error, "the connection acceptor failed");
         }
         let shared = Arc::clone(&self.shared);
         let closing = tokio::task::spawn_blocking(move || shared.close());
-        match timeout(STORE_GRACE, closing).await {
+        match timeout(close_grace, closing).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::error!(%error, "stopping what the daemon started failed"),
             Err(_) => tracing::warn!(
-                grace = ?STORE_GRACE,
-                "the store didn't take the last timeline entries in time; stopping without them"
+                grace = ?close_grace,
+                "what the daemon started didn't stop in time; writing the timeline anyway"
             ),
         }
+        let lost = self.flush_timeline(store_grace).await;
         let socket = &self.shared.config.places.socket;
         match fs::remove_file(socket) {
             Ok(()) => {}
@@ -158,6 +173,33 @@ impl Daemon {
         // Last, so a daemon that starts next finds the socket gone.
         socket::unlock(&self.lock);
         drop(self.lock);
+        lost
+    }
+
+    /// Writes the timeline entries still waiting, whatever closing got to:
+    /// it may have run out of time before the Sessions' entries, or a
+    /// Harness may have sent more since → how many weren't written.
+    async fn flush_timeline(&self, grace: Duration) -> usize {
+        let shared = Arc::clone(&self.shared);
+        let flushing =
+            tokio::task::spawn_blocking(move || crate::sessions::flush_timeline(&shared));
+        match timeout(grace, flushing).await {
+            Ok(Ok(())) => 0,
+            Ok(Err(error)) => {
+                let lost = crate::sessions::timeline_waiting(&self.shared);
+                tracing::error!(%error, entries = lost, "writing the last timeline entries failed");
+                lost
+            }
+            Err(_) => {
+                let lost = crate::sessions::timeline_waiting(&self.shared);
+                tracing::error!(
+                    grace = ?grace,
+                    entries = lost,
+                    "the store took no timeline entries in time; stopping without them, so they are lost"
+                );
+                lost
+            }
+        }
     }
 }
 
@@ -191,3 +233,6 @@ async fn accept(listener: UnixListener, server: Server) {
     drop(listener);
     while connections.join_next().await.is_some() {}
 }
+
+#[cfg(test)]
+mod tests;

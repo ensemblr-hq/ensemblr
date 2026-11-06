@@ -295,7 +295,9 @@ fn account_code(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     account_at(
         Step::Code { needs_key: true },
         ["https://sync.example.com", "ada@example.com", "482913"],
-        Some("The server didn't take that code. Codes work once and expire; ask for a new one."),
+        Some(
+            "That code wasn't accepted. A code works once and expires; get a new one to try again.",
+        ),
         false,
         chrome,
         window,

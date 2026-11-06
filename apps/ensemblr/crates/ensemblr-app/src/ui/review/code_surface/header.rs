@@ -6,7 +6,9 @@
 
 use ensemblr_client::ConflictKind;
 use ensemblr_core::review::ChangeStatus;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, Window, div,
@@ -14,7 +16,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex};
 
 use crate::command::review::ReviewCommand;
 use crate::model::review::language;
@@ -37,7 +39,7 @@ fn toggle(
     let review = review.clone();
     Button::new(id)
         .ghost()
-        .xsmall()
+        .dense()
         .label(label)
         .selected(on)
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
@@ -55,7 +57,7 @@ fn choice(
     let review = review.clone();
     Button::new(id)
         .ghost()
-        .xsmall()
+        .dense()
         .label(label)
         .selected(chosen)
         .on_click(move |_, window, cx| {
@@ -103,11 +105,11 @@ pub(super) fn header(
         .child(
             h_flex()
                 .min_w_0()
-                .gap_1p5()
+                .gap_2()
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(13.))
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .when(
                             status == Some(ChangeStatus::Deleted),
@@ -120,7 +122,7 @@ pub(super) fn header(
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(dir)
                 })),
@@ -149,7 +151,7 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
     });
     h_flex()
         .flex_none()
-        .gap_0p5()
+        .gap_1()
         .when(diff, |bar| {
             bar.child(choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review))
                 .child(
@@ -177,7 +179,6 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
             let review = review.clone();
             div().pl_2().child(
                 Checkbox::new("surface-viewed")
-                    .small()
                     .checked(viewed)
                     .label(words::VIEWED)
                     .on_click(move |_, window, cx| {
@@ -195,9 +196,9 @@ pub(super) fn notices(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> 
         div()
             .flex_none()
             .px_3()
-            .py_1p5()
+            .py_1()
             .bg(cx.theme().muted)
-            .text_size(px(12.))
+            .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(text)
             .into_any_element()
@@ -250,14 +251,14 @@ fn conflict_bar(
     h_flex()
         .flex_none()
         .px_3()
-        .py_1p5()
+        .py_1()
         .gap_3()
         .bg(cx.theme().muted)
-        .text_size(px(12.))
+        .text_small()
         .child(div().flex_1().min_w_0().child(words::conflict(kind, split)))
         .child(
             Button::new("conflict-ask")
-                .small()
+                .dense()
                 .outline()
                 .label(words::ASK_AGENT)
                 .on_click(move |_, window, cx| {

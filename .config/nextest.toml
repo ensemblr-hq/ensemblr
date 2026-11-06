@@ -3,5 +3,16 @@
 # their real-time delivery budgets.
 [[profile.default.overrides]]
 platform = 'cfg(target_os = "macos")'
-filter = 'package(ensemblr-daemon) & test(/^live::tests::/)'
+filter = '(package(ensemblr-daemon) & test(/^live::tests::/)) | (package(concierge-daemon) & test(/^automation::watch::tests::/))'
 threads-required = "num-test-threads"
+
+# Each of these starts real daemons, and macOS checks every new binary
+# before it runs. Run in parallel with everything else, their start-up
+# budgets run out; three at a time, they hold.
+[test-groups]
+daemon-processes = { max-threads = 3 }
+
+[[profile.default.overrides]]
+platform = 'cfg(target_os = "macos")'
+filter = 'package(concierge-daemon) & (binary(ensemblr) | binary(ensemblr_bridge) | binary(triggers))'
+test-group = 'daemon-processes'

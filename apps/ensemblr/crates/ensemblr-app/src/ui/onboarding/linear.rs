@@ -3,10 +3,11 @@
 
 use ensemblr_client::integrations::LinearAccountState;
 use ensemblr_core::setup::CheckId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, row};
 use gpui::{AnyElement, App, IntoElement as _, SharedString};
+use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{Disableable as _, Sizable as _};
 
 use super::parts::{Tone, pill};
 use crate::model::onboarding::{Step, check, gate};
@@ -24,10 +25,10 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                 .iter()
                 .any(|account| account.state == LinearAccountState::Connected)
         });
-    let failure = linear.failure.clone().or_else(|| {
-        (!linear.has_secret_store())
-            .then(|| "Choose a secret store in Settings before connecting Linear.".to_owned())
-    });
+    let failure = linear
+        .failure
+        .clone()
+        .or_else(|| (!linear.has_secret_store()).then(|| words::LINEAR_STORE_FIRST.to_owned()));
     let enabled = linear.has_client_id()
         && linear.has_secret_store()
         && !linear.sign_in_starting
@@ -37,7 +38,7 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     } else {
         Button::new("onboarding-connect-linear")
             .primary()
-            .small()
+            .dense()
             .label(crate::strings::integrations::linear::CONNECT)
             .disabled(!enabled)
             .on_click(|_, window, cx| {

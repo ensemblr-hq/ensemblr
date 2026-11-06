@@ -2,9 +2,10 @@
 //! and the Main window's rounded frame, in Concierge's [`Look`] or
 //! Ensemblr's.
 //!
-//! Concierge has one accent, the amber of the mark, on warm greys.
-//! Ensemblr keeps the greys and puts no colour on its chrome: blue means an
-//! agent needs the user (ADR 0119). The chrome (title bar and sidebar) is
+//! Both looks share the warm greys and every component, and differ in their
+//! one accent (ADR 0129): Concierge's is the amber of its mark, Ensemblr's
+//! a blue (ADR 0136). An agent that needs the user is told apart by the
+//! diamond's shape first. The chrome (title bar and sidebar) is
 //! translucent, so the compositor's blur shows through it where there is
 //! one; what the user reads sits on an opaque panel. Where nothing blurs,
 //! the chrome is opaque too (ADR 0063).
@@ -106,8 +107,8 @@ pub enum Look {
     /// Concierge's palette, its amber accent.
     #[default]
     Concierge,
-    /// Ensemblr's: no brand colour on the chrome, blue only for needs you,
-    /// the chrome's tint floors raised.
+    /// Ensemblr's: its blue accent, which follows the colour-blind palette,
+    /// and the chrome's tint floors raised.
     Ensemblr,
 }
 
@@ -172,6 +173,7 @@ pub fn init_with(look: Look, cx: &mut App) {
         Ok(set) => install(set, look.mono(), fonts.is_ok(), cx),
         Err(error) => tracing::error!(%error, ?look, "couldn't read the themes"),
     }
+    crate::highlight::HighlightCache::install(cx);
     crate::scrollbars::init(cx);
 }
 
@@ -243,6 +245,11 @@ pub fn hues(cx: &App) -> Hues {
     }
 }
 
+/// The tray glyph's colour while an agent needs the user, in both apps:
+/// attention yellow (ADR 0138), a middle cut that reads on a light or a
+/// dark menu bar.
+pub const ATTENTION_TRAY_RGB: [u8; 3] = [0xe6, 0xb4, 0x22];
+
 /// The look [`init_with`] installed; Concierge's before.
 #[must_use]
 pub fn look(cx: &App) -> Look {
@@ -271,6 +278,14 @@ pub fn accent_text(cx: &App) -> Hsla {
     }
 }
 
+/// The edge a control needs to be seen as one, at 3:1 on every surface
+/// (WCAG 1.4.11): an unpicked radio's ring. Increased contrast already
+/// draws every edge this way.
+#[must_use]
+pub fn control_edge(cx: &App) -> Hsla {
+    contrast::edge_color(cx.theme().is_dark())
+}
+
 /// The contrast [`apply`] last set; [`Contrast::Normal`] before.
 #[must_use]
 pub fn contrast(cx: &App) -> Contrast {
@@ -287,16 +302,28 @@ pub fn palette(cx: &App) -> Palette {
 
 /// `look`'s themes with `palette` and `contrast` painted in.
 fn themed(look: Look, palette: Palette, contrast: Contrast) -> serde_json::Result<ThemeSet> {
+    serde_json::from_value(painted(look, palette, contrast)?)
+}
+
+/// [`themed`]'s themes as their JSON, colours still written as hex.
+pub(crate) fn painted(
+    look: Look,
+    palette: Palette,
+    contrast: Contrast,
+) -> serde_json::Result<Value> {
     let mut set: Value = serde_json::from_str(look.themes())?;
     let themes = set.get_mut("themes").and_then(Value::as_array_mut);
     for theme in themes.into_iter().flatten() {
         let dark = theme.get("mode").and_then(Value::as_str) == Some("dark");
         if let Some(colors) = theme.get_mut("colors").and_then(Value::as_object_mut) {
             palette.paint(colors, dark);
+            if look == Look::Ensemblr {
+                palette.paint_accent(colors, dark);
+            }
             contrast.raise(colors, dark);
         }
     }
-    serde_json::from_value(set)
+    Ok(set)
 }
 
 /// `set`'s themes in `font` and `mono`, each with `highlight`'s style for
@@ -541,26 +568,26 @@ mod tests {
         (mix(1) << 16) | (mix(2) << 8) | mix(3)
     }
 
-    /// Concierge's colours in each palette, contrast and mode a user can pick.
-    fn concierge_variants() -> Vec<(String, Map<String, Value>)> {
+    /// Both looks' colours in each palette, contrast and mode a user can
+    /// pick, as `themed` paints them.
+    fn variants() -> Vec<(String, Map<String, Value>)> {
         let mut variants = Vec::new();
-        for palette in [Palette::Default, Palette::ProtanDeutan, Palette::Tritan] {
-            for contrast in [Contrast::Normal, Contrast::Increased] {
-                let set: Value = serde_json::from_str(Look::Concierge.themes()).unwrap();
-                for theme in set["themes"].as_array().unwrap() {
-                    let dark = theme["mode"] == "dark";
-                    let mut colors = theme["colors"].as_object().unwrap().clone();
-                    palette.paint(&mut colors, dark);
-                    contrast.raise(&mut colors, dark);
-                    let name = format!("{palette:?} {contrast:?} {}", theme["mode"]);
-                    variants.push((name, colors));
+        for look in LOOKS {
+            for palette in Palette::ALL {
+                for contrast in [Contrast::Normal, Contrast::Increased] {
+                    let set = super::painted(look, palette, contrast).unwrap();
+                    for theme in set["themes"].as_array().unwrap() {
+                        let colors = theme["colors"].as_object().unwrap().clone();
+                        let name = format!("{look:?} {palette:?} {contrast:?} {}", theme["mode"]);
+                        variants.push((name, colors));
+                    }
                 }
             }
         }
         variants
     }
 
-    /// Every text colour Concierge sets on every surface it sets it on, as
+    /// Every text colour either app sets on every surface it sets it on, as
     /// (text, surface, the surface's own base when it is see-through).
     const TEXT_ON_SURFACES: &[(&str, &str, &str)] = &[
         ("foreground", "background", "background"),
@@ -684,10 +711,10 @@ mod tests {
     ];
 
     /// Every pair in `pairs` whose contrast is under `floor`, in every
-    /// variant of Concierge's theme.
+    /// variant of either look.
     fn under(pairs: &[(&str, &str, &str)], floor: f64) -> Vec<String> {
         let mut misses = Vec::new();
-        for (variant, colors) in concierge_variants() {
+        for (variant, colors) in variants() {
             for &(text, surface, base) in pairs {
                 let color = |key: &str| colors[key].as_str().unwrap().to_owned();
                 let under = over(&color(surface), hex(&color(base)));
@@ -733,19 +760,10 @@ mod tests {
         "drop_target.background",
     ];
 
-    /// What still differs beyond the accent, each with why, until the two
-    /// looks settle on one value: Concierge sets warnings as text where
-    /// Ensemblr fills with them; Ensemblr's dark edges and raised surface
-    /// and its dark labels on status fills wait on Ensemblr's own design
-    /// work.
+    /// What still differs beyond the accent, with why: Ensemblr's dark
+    /// labels on its bright dark-mode status fills read at 4.5:1, where
+    /// Concierge's light ones don't; Concierge's climb takes them up.
     const STILL_APART: &[(&str, &str)] = &[
-        ("light", "warning.background"),
-        ("light", "warning.foreground"),
-        ("dark", "warning.background"),
-        ("dark", "border"),
-        ("dark", "input.border"),
-        ("dark", "status_bar.border"),
-        ("dark", "popover.background"),
         ("dark", "danger.foreground"),
         ("dark", "success.foreground"),
         ("dark", "info.foreground"),
@@ -785,10 +803,102 @@ mod tests {
         assert!(misses.is_empty(), "under 4.5:1:\n{}", misses.join("\n"));
     }
 
+    /// Attention reads on every surface a mark or the Needs you count sits
+    /// on, in both looks, every palette and both contrasts: 3:1 as a mark,
+    /// 4.5:1 as text (ADR 0138).
+    #[test]
+    fn attention_reads_on_every_surface() {
+        const SURFACES: [(&str, &str); 6] = [
+            ("background", "background"),
+            ("popover.background", "popover.background"),
+            ("muted.background", "background"),
+            ("secondary.background", "background"),
+            ("sidebar.background", "sidebar.background"),
+            ("sidebar.accent.background", "sidebar.background"),
+        ];
+        let mut misses = Vec::new();
+        for look in LOOKS {
+            for palette in Palette::ALL {
+                for level in [Contrast::Normal, Contrast::Increased] {
+                    let set = super::painted(look, palette, level).unwrap();
+                    for theme in set["themes"].as_array().unwrap() {
+                        let dark = theme["mode"] == "dark";
+                        let colors = theme["colors"].as_object().unwrap();
+                        let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+                        let hues = palette.hex(dark);
+                        for (surface, base) in SURFACES {
+                            let under = over(&color(surface), hex(&color(base)));
+                            for (what, value, floor) in [
+                                ("mark", hues.attention, 3.),
+                                ("text", hues.attention_text, 4.5),
+                            ] {
+                                let ratio = contrast(value, under);
+                                if ratio < floor {
+                                    misses.push(format!(
+                                        "{look:?} {palette:?} {level:?} {dark}: {what} on {surface} is {ratio:.2}"
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "attention too faint:\n{}",
+            misses.join("\n")
+        );
+    }
+
     #[test]
     fn focus_rings_and_marks_stand_out() {
         let misses = under(MARKS_ON_SURFACES, 3.);
         assert!(misses.is_empty(), "under 3:1:\n{}", misses.join("\n"));
+    }
+
+    /// `color`, `#rrggbbaa`, with its alpha `strength` times as strong.
+    fn stronger(color: &str, strength: f32) -> String {
+        let digits = color.trim_start_matches('#');
+        let alpha = digits.get(6..8).map_or(1., |alpha| {
+            f32::from(u8::from_str_radix(alpha, 16).unwrap()) / 255.
+        });
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "0 to 255"
+        )]
+        let byte = ((alpha * strength).min(1.) * 255.).round() as u8;
+        format!("#{}{byte:02x}", &digits[..6])
+    }
+
+    /// Hover and the selection stand out over the sidebar at its darkest:
+    /// laid on black, the darkest backing its blur can have, and painted
+    /// opaque, as the renders and Increased contrast draw it. Selected is a
+    /// clear step past hover.
+    #[test]
+    fn row_fills_show_over_the_sidebar() {
+        use crate::row_fill::RowFill;
+        let mut misses = Vec::new();
+        for (variant, colors) in variants() {
+            let dark = variant.ends_with("\"dark\"");
+            let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+            let (sidebar, accent) = (
+                color("sidebar.background"),
+                color("sidebar.accent.background"),
+            );
+            for (backing, base) in [("black", over(&sidebar, 0)), ("opaque", hex(&sidebar))] {
+                let fill = |state: RowFill| over(&stronger(&accent, state.strength(dark)), base);
+                let (hover, selected) = (fill(RowFill::Hover), fill(RowFill::Selected));
+                let (shown, step) = (contrast(hover, base), contrast(selected, hover));
+                if shown < 1.2 || step < 1.15 {
+                    misses.push(format!(
+                        "{variant} on {backing}: hover {shown:.2}, selected past hover {step:.2}"
+                    ));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "faint row fills:\n{}", misses.join("\n"));
     }
 
     #[test]

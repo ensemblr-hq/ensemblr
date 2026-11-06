@@ -17,6 +17,7 @@ use crate::chat_tab::ChatTabRequest;
 use crate::control::ControlRequest;
 use crate::cutover::CutoverRequest;
 use crate::integrations::IntegrationsRequest;
+use crate::media::MediaRequest;
 use crate::message::RequestId;
 use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
@@ -347,6 +348,9 @@ pub enum Request {
     /// each gets; its `subscribe` and `subscribe_trackers` open
     /// subscriptions.
     Integrations(IntegrationsRequest),
+    /// The pictures in a Session's answers (ADR 0132): `MediaRequest`
+    /// says which; each is answered with `Media`.
+    Media(MediaRequest),
     /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
     /// Projects.
     #[serde(untagged)]

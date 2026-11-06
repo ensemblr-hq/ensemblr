@@ -2,13 +2,14 @@
 //! `CheckRoot`, then a dialog naming it and its verdict, Use this root
 //! disabled on a refusal, then `SetRoot`.
 
-use std::path::PathBuf;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    App, Entity, FontWeight, ParentElement as _, PathPromptOptions, Styled as _, Window, div, px,
-};
+use gpui::{App, Entity, ParentElement as _, PathPromptOptions, Styled as _, Window, div, px};
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::notification::Notification;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
     v_flex,
@@ -17,9 +18,6 @@ use gpui_component::{
 use crate::model::settings::root::Confirm;
 use crate::state::config::ConfigModel;
 use crate::strings::settings_rows as words;
-
-/// The dialog's width (the design language, §4.1: 440, 560 or 720).
-const WIDTH: f32 = 560.;
 
 /// Asks for a folder, asks the daemon about it, and asks the user.
 pub(crate) fn change(config: Entity<ConfigModel>, window: &mut Window, cx: &mut App) {
@@ -47,8 +45,25 @@ pub(crate) fn change(config: Entity<ConfigModel>, window: &mut Window, cx: &mut 
                 window,
                 cx,
             ),
-            Err(problem) => window.push_notification(gpui::SharedString::from(problem), cx),
+            Err(problem) => {
+                window
+                    .push_notification(Notification::error(gpui::SharedString::from(problem)), cx);
+            }
         });
+    })
+    .detach();
+}
+
+/// Sets `path` as the root and closes the dialog; a refusal is a toast.
+fn use_root(config: &Entity<ConfigModel>, path: &Path, window: &mut Window, cx: &mut App) {
+    window.close_dialog(cx);
+    let set = config.update(cx, |config, cx| config.set_root(path.to_path_buf(), cx));
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        if let Err(problem) = set.await {
+            let text = gpui::SharedString::from(problem);
+            cx.update(|cx| crate::state::toast::error(handle, text, cx));
+        }
     })
     .detach();
 }
@@ -66,51 +81,41 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (config, path) = (config.clone(), confirm.path.clone());
         let usable = confirm.usable();
         let verdict = verdict(&confirm, cx);
-        let footer = h_flex()
-            .w_full()
-            .justify_end()
-            .gap_2()
-            .child(
-                Button::new("root-cancel")
-                    .outline()
-                    .label(words::CANCEL)
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
-            )
-            .child(
-                Button::new("root-use")
-                    .primary()
-                    .label(words::ROOT_USE)
-                    .disabled(!usable)
-                    .on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        let set = config.update(cx, |config, cx| config.set_root(path.clone(), cx));
-                        let handle = window.window_handle();
-                        cx.spawn(async move |cx| {
-                            if let Err(problem) = set.await {
-                                let _gone = handle.update(cx, |_, window, cx| {
-                                    window.push_notification(gpui::SharedString::from(problem), cx);
-                                });
-                            }
-                        })
-                        .detach();
-                    }),
-            );
+        let footer = ensemblr_ui::dialog::footer(
+            words::CANCEL,
+            Button::new("root-use")
+                .dense()
+                .primary()
+                .label(words::ROOT_USE)
+                .disabled(!usable)
+                .on_click({
+                    let (config, path) = (config.clone(), path.clone());
+                    move |_, window, cx| use_root(&config, &path, window, cx)
+                }),
+            false,
+        );
         dialog
-            .width(px(WIDTH))
+            // Enter uses the root, as the button does, while the verdict allows.
+            .on_ok(move |_, window, cx| {
+                if usable {
+                    use_root(&config, &path, window, cx);
+                }
+                false
+            })
+            .width(ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window))
             .title(
                 div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_heading()
                     .child(words::root_title(&confirm.shown)),
             )
             .child(
                 v_flex()
                     .gap_3()
-                    .child(div().text_sm().child(words::ROOT_BODY))
+                    .child(div().text_body().child(words::ROOT_BODY))
                     .children(verdict),
             )
             .footer(footer)
@@ -152,7 +157,7 @@ fn verdict(confirm: &Confirm, cx: &App) -> Option<gpui::AnyElement> {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_sm()
+                    .text_body()
                     .when(confirm.problem().is_some(), |line| line.text_color(color))
                     .child(text),
             )

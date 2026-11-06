@@ -68,6 +68,9 @@ pub(crate) enum ComposerEvent {
     GiveBack(Message),
     /// The message left: empties the field.
     Sent,
+    /// A menu of the composer's closed: the keyboard goes back to the
+    /// field, as the model picker gives it back.
+    Refocus,
 }
 
 /// One item of the tray: stored text, `attachment` once the daemon has it.
@@ -180,6 +183,26 @@ impl ComposerState {
     /// The tab's timeline, while it has a Session.
     pub(crate) const fn timeline(&self) -> Option<&Entity<SessionTimeline>> {
         self.timeline.as_ref()
+    }
+
+    /// Whether the tab's plan waits for a decision: the draft goes with
+    /// Approve, so nothing sends meanwhile.
+    pub(crate) fn plan_waits(&self, cx: &App) -> bool {
+        let app = self.app.read(cx);
+        let detail = self
+            .timeline
+            .as_ref()
+            .and_then(|timeline| timeline.read(cx).detail());
+        matches!(
+            crate::model::agent::modes::ComposerModes::of(
+                self.tab,
+                app.store(),
+                &app.chat().drafts,
+                detail
+            )
+            .review,
+            Some(crate::model::agent::modes::Review::Pending { .. })
+        )
     }
 
     /// The tab's draft as `AppState` keeps it.
@@ -342,6 +365,11 @@ impl ComposerState {
 
 #[cfg(any(test, feature = "ui-snapshots"))]
 impl ComposerState {
+    /// Says `problem` in the strip above the field, for the snapshots.
+    pub(crate) fn show_problem(&mut self, problem: &'static str, cx: &mut Context<'_, Self>) {
+        self.say(problem, cx);
+    }
+
     /// Opens `popup` as it is, for the snapshots, which have no daemon to
     /// search.
     pub(crate) fn show_popup(&mut self, popup: Popup, cx: &mut Context<'_, Self>) {

@@ -5,11 +5,14 @@
 //! Settings a pane draws itself (models, programs, variables) are skipped
 //! here and left to the pane.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_core::config::spec::{Kind, SettingId};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
 use ensemblr_ui::settings_parts::{chips, group, note, section};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, FontWeight,
@@ -19,7 +22,7 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 use serde_json::{Value, json};
 
 use super::{RowState, heading, setting_row};
@@ -348,13 +351,14 @@ impl Form {
             return div().into_any_element();
         };
         let now = row.value.as_i64().unwrap_or(min).clamp(min, max);
-        let step = |delta: i64, icon: IconName, name: &'static str| {
+        let step = |delta: i64, icon: IconName, name: &'static str, tooltip: &'static str| {
             let config = self.config.clone();
             let next = (now + delta).clamp(min, max);
             Button::new(SharedString::from(format!("{}-{name}", id.key())))
                 .outline()
-                .xsmall()
+                .dense()
                 .icon(icon)
+                .tip(tooltip)
                 .disabled(off || next == now)
                 .on_click(move |_, _, cx| {
                     config.update(cx, |config, cx| config.set(id, Some(json!(next)), cx));
@@ -363,18 +367,18 @@ impl Form {
         let unit = (id == SettingId::TerminalScrollbackMb).then_some(" MB");
         h_flex()
             .gap_1()
-            .child(step(-1, IconName::Minus, "less"))
+            .child(step(-1, IconName::Minus, "less", words::LESS))
             .child(
                 div()
                     .min_w(px(36.))
                     .flex()
                     .justify_center()
-                    .text_sm()
+                    .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .when(off, |value| value.text_color(cx.theme().muted_foreground))
                     .child(format!("{now}{}", unit.unwrap_or_default())),
             )
-            .child(step(1, IconName::Plus, "more"))
+            .child(step(1, IconName::Plus, "more", words::MORE))
             .into_any_element()
     }
 
@@ -384,7 +388,7 @@ impl Form {
         };
         div()
             .w(px(FIELD_WIDTH))
-            .child(Input::new(field).small().disabled(off))
+            .child(Input::new(field).dense().disabled(off))
             .into_any_element()
     }
 
@@ -478,7 +482,7 @@ fn list(row: &RowModel, cx: &App) -> AnyElement {
         .unwrap_or_default();
     if items.is_empty() {
         return div()
-            .text_sm()
+            .text_body()
             .text_color(cx.theme().muted_foreground)
             .child(words::NONE)
             .into_any_element();

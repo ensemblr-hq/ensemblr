@@ -95,7 +95,7 @@ impl Face {
     fn styled(&self, style: &Style) -> Font {
         let mut font = self.font.clone();
         if style.bold {
-            font.weight = FontWeight::BOLD;
+            font.weight = FontWeight::SEMIBOLD;
         }
         if style.italic {
             font.style = FontStyle::Italic;
@@ -113,6 +113,8 @@ pub(super) struct Look {
     pub(super) palette: Palette,
     /// The view has the keyboard: a solid cursor.
     pub(super) focused: bool,
+    /// The user types into it: a script's pane draws no cursor.
+    pub(super) cursor: bool,
     /// An input method's text, at the cursor.
     pub(super) marked: Option<String>,
     /// A link under the pointer with the link key held: `(line, start, end)`.
@@ -261,7 +263,7 @@ fn shape(
 /// bar, an underline, or an outline while the view hasn't the keyboard;
 /// an input method's text at it.
 fn cursor(prepared: &mut Prepared, screen: &Screen, look: &Look, window: &mut Window) {
-    let Some(at) = screen.cursor() else {
+    let Some(at) = screen.cursor().filter(|_| look.cursor) else {
         return;
     };
     let geometry = prepared.geometry;

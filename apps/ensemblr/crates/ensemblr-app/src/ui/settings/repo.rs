@@ -17,18 +17,20 @@ mod settings_file;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::layers::Provenance;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, note, note_with_code, with_code};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::pane::PaneContext;
-use super::row::{Badge, RowState, setting_row};
+use super::row::{Badge, RowState};
 use crate::model::settings::Pane;
 use crate::model::settings::repo::{KeyRow, Target, targets};
 use crate::state::repo_settings::RepoSettings;
@@ -112,7 +114,7 @@ fn empty_with_action(
         .border_color(cx.theme().input)
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(title),
         )
@@ -129,10 +131,13 @@ fn refused(text: &str, cx: &App) -> AnyElement {
 /// The line over a pane: which file its values come from, and the file's
 /// state when it isn't plain.
 fn source(view: &RepoSettingsView, branch: Option<&str>, cx: &App) -> AnyElement {
-    let line = note_with_code(&words::reading(branch), cx);
+    // With no file, its own line says where the values come from instead.
+    let line = match view.file {
+        RepoFile::Missing => note_with_code(words::NO_FILE, cx),
+        _ => note_with_code(&words::reading(branch), cx),
+    };
     let file = match view.file {
-        RepoFile::Parsed => None,
-        RepoFile::Missing => Some(note_with_code(words::NO_FILE, cx).into_any_element()),
+        RepoFile::Parsed | RepoFile::Missing => None,
         RepoFile::Unparseable { line, column } => Some(alert_of(
             IconName::TriangleAlert,
             cx.theme().warning,
@@ -140,7 +145,9 @@ fn source(view: &RepoSettingsView, branch: Option<&str>, cx: &App) -> AnyElement
             cx,
         )),
     };
+    // On the cards' text column, under the pane's title.
     v_flex()
+        .px(gpui::px(ensemblr_ui::space::CARD))
         .gap_2()
         .child(line)
         .children(file)
@@ -166,9 +173,12 @@ const fn badge(provenance: Provenance) -> Option<Badge> {
 /// A row's state: its value's badge, and whether a change is on its way.
 fn row_state(row: &KeyRow, pending: bool) -> RowState {
     RowState {
+        // Beside the user's own field, a badge naming another layer would
+        // read as that field's source: the line under it says what applies.
         badge: row
             .effective
             .as_ref()
+            .filter(|_| !row.shadowed)
             .and_then(|effective| badge(effective.provenance)),
         off: None,
         problem: None,
@@ -176,62 +186,80 @@ fn row_state(row: &KeyRow, pending: bool) -> RowState {
     }
 }
 
-/// What a key's row says under it: the value in effect and where it comes
-/// from, the user's value when a layer above hides it, and, opened, every
-/// layer.
-fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
+/// The state of a row whose summary, under it, says where its value comes
+/// from ([`below`]): no badge beside its control, so the row reads as one
+/// value in effect rather than as fragments to put together.
+fn summarised_state(pending: bool) -> RowState {
+    RowState {
+        pending,
+        ..RowState::default()
+    }
+}
+
+/// A key's summary: the value in effect, with its source when only one
+/// place sets it. Set in several, the source waits in the disclosure.
+fn summary(row: &KeyRow) -> Option<String> {
+    let effective = row.effective.as_ref()?;
+    let value = words::shown(row.key, &effective.value);
+    Some(if row.layers.len() > 1 {
+        words::in_effect_alone(&value)
+    } else {
+        words::in_effect(&value, effective.provenance)
+    })
+}
+
+/// What a key's row says under it: its [`summary`] with the disclosure
+/// beside it and, opened, every layer, the one in effect marked, then the
+/// user's own value when a layer above hides it.
+fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> Option<AnyElement> {
     let shown = |value: &serde_json::Value| words::shown(row.key, value);
-    // The control shows the user's own value, and a row nothing sets says
-    // so in its field.
-    let effect = row
-        .effective
-        .as_ref()
-        .filter(|effective| effective.provenance != Provenance::Personal)
-        .map(|effective| {
-            note_with_code(
-                &words::in_effect(&shown(&effective.value), effective.provenance),
-                cx,
-            )
-        });
-    let hidden = row
-        .personal
-        .as_ref()
-        .zip(row.effective.as_ref())
-        .filter(|_| row.shadowed)
-        .map(|(yours, winner)| {
-            note_with_code(&words::shadowed(&shown(yours), winner.provenance), cx)
-        });
+    let has_layers = row.layers.len() > 1;
+    let summary = summary(row);
+    if summary.is_none() && !has_layers {
+        return None;
+    }
+    let line = h_flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_2()
+        .children(summary.map(|summary| note_with_code(&summary, cx)))
+        .when(has_layers, |line| line.child(toggle));
+    let winner = row.effective.as_ref().map(|effective| effective.provenance);
     let layers = open.then(|| {
         v_flex()
-            .gap_0p5()
+            .gap_1()
             .pl_3()
             .children(row.layers.iter().map(|layer| {
+                let winning = Some(layer.provenance) == winner;
                 note_with_code(
-                    &words::layer_line(layer.provenance, &shown(&layer.value)),
+                    &words::layer_line(layer.provenance, &shown(&layer.value), winning),
                     cx,
                 )
             }))
     });
-    let has_layers = row.layers.len() > 1;
-    if effect.is_none() && hidden.is_none() && !has_layers {
-        return div().into_any_element();
-    }
-    v_flex()
-        .gap_1()
-        .px_4()
-        .pb_2p5()
-        .children(effect)
-        .children(hidden)
-        .when(has_layers, |below| below.child(h_flex().child(toggle)))
-        .children(layers)
-        .into_any_element()
+    let hidden = row
+        .personal
+        .as_ref()
+        .zip(row.effective.as_ref())
+        .filter(|_| open && row.shadowed)
+        .map(|(yours, winner)| {
+            note_with_code(&words::shadowed(&shown(yours), winner.provenance), cx)
+        });
+    Some(
+        v_flex()
+            .gap_1()
+            .child(line)
+            .children(layers)
+            .children(hidden)
+            .into_any_element(),
+    )
 }
 
 /// The text button that opens or closes a row's layers.
 fn layers_button(id: impl Into<ElementId>, row: &KeyRow, open: bool) -> Button {
     Button::new(id)
         .ghost()
-        .xsmall()
+        .dense()
         .icon(if open {
             IconName::ChevronDown
         } else {
@@ -247,19 +275,10 @@ fn key_row(
     description: &'static str,
     control: AnyElement,
     state: &RowState,
-    below: AnyElement,
+    below: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    v_flex()
-        .child(setting_row(
-            label,
-            Some(description.into()),
-            control,
-            state,
-            cx,
-        ))
-        .child(below)
-        .into_any_element()
+    super::row::setting_row_over(label, Some(description.into()), control, state, below, cx)
 }
 
 /// The workspace picker: `targets`, `chosen` checked.
@@ -273,7 +292,10 @@ fn target_picker(
     let shown: SharedString = targets
         .iter()
         .find(|target| Some(target.id) == chosen)
-        .map_or_else(SharedString::default, |target| target.name.clone().into());
+        .map_or_else(
+            || SharedString::from(words::CHOOSE_WORKSPACE),
+            |target| target.name.clone().into(),
+        );
     let picks = targets
         .iter()
         .map(|target| Pick {
@@ -389,4 +411,63 @@ fn switch_picker(
 /// Notifies `cx`'s view whenever `state` changes.
 fn follow<V: 'static>(state: &Entity<RepoSettings>, cx: &mut Context<'_, V>) -> gpui::Subscription {
     cx.observe(state, |_, _, cx| cx.notify())
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::settings::{LayerValue, RepoKey};
+    use ensemblr_core::layers::Provenance;
+    use serde_json::json;
+
+    use super::{summarised_state, summary};
+    use crate::model::settings::repo::KeyRow;
+    use crate::strings::repo_settings as words;
+
+    fn layer(provenance: Provenance, value: &str) -> LayerValue {
+        LayerValue {
+            provenance,
+            value: json!(value),
+        }
+    }
+
+    fn branch_from(layers: Vec<LayerValue>) -> KeyRow {
+        KeyRow {
+            key: RepoKey::BranchFrom,
+            effective: layers.first().cloned(),
+            personal: None,
+            shadowed: false,
+            fallback: None,
+            layers,
+        }
+    }
+
+    #[test]
+    fn a_key_set_in_several_places_leads_with_its_value_and_leaves_the_source_to_the_disclosure() {
+        let row = branch_from(vec![
+            layer(Provenance::Committed, "master"),
+            layer(Provenance::Personal, "develop"),
+        ]);
+
+        assert_eq!(summary(&row).as_deref(), Some("In effect: `master`"));
+        assert_eq!(
+            words::layer_line(Provenance::Committed, "`master`", true),
+            "settings.toml: `master`, in effect"
+        );
+    }
+
+    #[test]
+    fn a_key_set_in_one_place_says_where_in_its_summary() {
+        let row = branch_from(vec![layer(Provenance::Personal, "upstream")]);
+
+        assert_eq!(
+            summary(&row).as_deref(),
+            Some("In effect: `upstream`, your saved value.")
+        );
+    }
+
+    #[test]
+    fn a_summarised_row_wears_no_badge_beside_its_control() {
+        assert_eq!(summarised_state(true).badge, None);
+        assert!(summarised_state(true).pending);
+    }
 }

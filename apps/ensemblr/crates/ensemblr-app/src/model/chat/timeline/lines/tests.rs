@@ -1,0 +1,453 @@
+//! The rows' lines: how a turn reads while it runs and once it settled.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use ensemblr_client::{PendingApproval, SessionDetail};
+use ensemblr_core::message::Message;
+use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
+use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
+use ensemblr_ui::timeline::{
+    Approval, ApprovalOutcome, CallState, Changes, Entry, Line, PromptState,
+};
+use serde_json::json;
+
+use super::{Built, Facts, Row, Source, build};
+use crate::model::chat::timeline::rows::EntryRow;
+use crate::ui::snapshots::chat::fixtures::{entry, idle_detail};
+
+fn row(entry: TimelineEntry, followers: Vec<TimelineEntry>) -> Row {
+    Row::Entry(Arc::new(EntryRow {
+        entry,
+        followers,
+        steps: Vec::new(),
+    }))
+}
+
+fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
+    row(
+        entry(
+            seq,
+            turn,
+            EntryKind::UserPrompt {
+                text: "Fix the band".to_owned(),
+                steered: false,
+                tokens: Vec::new(),
+                tray: Vec::new(),
+                linked: Vec::new(),
+                checkpoint: checkpoint.then_some(ensemblr_core::checkpoint::TurnId::from_uuid(
+                    uuid::Uuid::from_u128(7),
+                )),
+            },
+        ),
+        Vec::new(),
+    )
+}
+
+fn call(seq: u64, turn: u32, tool: &str, input: serde_json::Value, failed: Option<bool>) -> Row {
+    let call = format!("c{seq}");
+    let result = failed.map(|is_error| {
+        entry(
+            seq + 1,
+            turn,
+            EntryKind::ToolResult {
+                call: call.clone(),
+                output: if is_error {
+                    "error: no such file"
+                } else {
+                    "ok"
+                }
+                .to_owned(),
+                is_error,
+                truncated: false,
+            },
+        )
+    });
+    row(
+        entry(
+            seq,
+            turn,
+            EntryKind::ToolCall {
+                call,
+                tool: tool.to_owned(),
+                input,
+            },
+        ),
+        result.into_iter().collect(),
+    )
+}
+
+fn said(seq: u64, turn: u32, text: &str) -> Row {
+    row(
+        entry(
+            seq,
+            turn,
+            EntryKind::Text {
+                text: text.to_owned(),
+                incomplete: false,
+            },
+        ),
+        Vec::new(),
+    )
+}
+
+/// The lines of `rows`, `running` the turn that runs, the turns in
+/// `opened` with their work line open.
+fn lines_of(rows: &[Row], running: Option<u32>, detail: &SessionDetail, opened: &[u32]) -> Built {
+    let flipped = HashSet::new();
+    let turns: HashSet<u32> = opened.iter().copied().collect();
+    build(
+        rows,
+        &Facts {
+            running,
+            detail: Some(detail),
+            agent: None,
+            root: None,
+            now: 0,
+            calls_open: false,
+            flipped: &flipped,
+            turns_flipped: &turns,
+        },
+    )
+}
+
+/// What each line is, in a word, and whether it is a step.
+fn kinds(built: &Built) -> Vec<String> {
+    built.lines.iter().map(kind).collect()
+}
+
+fn kind(line: &Line) -> String {
+    let word = match &line.entry {
+        Entry::Prompt(_) => "prompt".to_owned(),
+        Entry::Answer(answer) if answer.last => "answer!".to_owned(),
+        Entry::Answer(_) => "said".to_owned(),
+        Entry::Tool(call) => format!("tool:{}", call.verb),
+        Entry::Work(work) => format!("work:{}/{}", work.calls, work.failed_calls),
+        Entry::Changes(_) => "changes".to_owned(),
+        Entry::Checkpoint(_) => "checkpoint".to_owned(),
+        Entry::Approval(_) => "approval".to_owned(),
+        Entry::Failure(_) => "failure".to_owned(),
+        Entry::Notice(_) => "notice".to_owned(),
+        other => format!("{other:?}").chars().take(12).collect(),
+    };
+    if line.step { format!("  {word}") } else { word }
+}
+
+#[test]
+fn a_settled_turn_folds_to_its_prompt_one_work_line_and_its_answer() {
+    let rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Read", json!({"file_path": "a.rs"}), Some(false)),
+        call(4, 1, "Bash", json!({"command": "ls"}), Some(false)),
+        said(6, 1, "Done."),
+    ];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    assert_eq!(kinds(&built), ["prompt", "work:2/0", "answer!"]);
+    // Each line keeps its row; the folded calls draw nothing.
+    assert_eq!(built.rows, [0..1, 1..2, 2..2, 2..3]);
+    let Entry::Answer(answer) = &built.lines[2].entry else {
+        unreachable!();
+    };
+    assert!(answer.latest, "the newest answer always shows its actions");
+}
+
+#[test]
+fn an_opened_work_line_shows_the_ledger_in_place() {
+    let rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Read", json!({"file_path": "a.rs"}), Some(false)),
+        said(4, 1, "Done."),
+    ];
+    let built = lines_of(&rows, None, &idle_detail(), &[1]);
+    assert_eq!(
+        kinds(&built),
+        ["prompt", "work:1/0", "  tool:Read", "answer!"]
+    );
+}
+
+#[test]
+fn a_running_turn_shows_every_call_on_its_own_line() {
+    let rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Read", json!({"file_path": "a.rs"}), Some(false)),
+        call(4, 1, "Bash", json!({"command": "cargo test"}), None),
+    ];
+    let built = lines_of(&rows, Some(1), &idle_detail(), &[]);
+    assert_eq!(kinds(&built), ["prompt", "tool:Read", "tool:Bash"]);
+    let Entry::Tool(running) = &built.lines[2].entry else {
+        unreachable!();
+    };
+    assert_eq!(running.state, CallState::Running);
+}
+
+#[test]
+fn a_read_of_a_picture_is_an_image_read_and_a_read_of_code_is_not() {
+    let rows = [
+        prompt(1, 1, false),
+        call(
+            2,
+            1,
+            "Read",
+            json!({"file_path": "/w/shot.png"}),
+            Some(false),
+        ),
+        call(4, 1, "Read", json!({"file_path": "/w/a.rs"}), Some(false)),
+    ];
+    let built = lines_of(&rows, Some(1), &idle_detail(), &[]);
+    let images: Vec<_> = built
+        .lines
+        .iter()
+        .filter_map(|line| match &line.entry {
+            Entry::Tool(call) => Some(call.image.as_ref().map(|image| image.name.to_string())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(images, [Some("shot.png".to_owned()), None]);
+}
+
+#[test]
+fn a_last_call_that_failed_says_why_on_the_work_line() {
+    let rows = [
+        prompt(1, 1, false),
+        said(2, 1, "Reading it."),
+        call(3, 1, "Read", json!({"file_path": "gone.rs"}), Some(true)),
+    ];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    let Entry::Work(work) = &built.lines[1].entry else {
+        panic!("no work line: {:?}", kinds(&built));
+    };
+    assert_eq!((work.calls, work.failed_calls), (1, 1));
+    assert_eq!(work.failure.as_deref(), Some("error: no such file"));
+    // What the agent said last stays in view, though a call came after it,
+    // and moves down to keep the fold's order.
+    assert_eq!(kinds(&built), ["prompt", "work:1/1", "answer!"]);
+    assert_eq!(built.rows[1], 1..3);
+    assert_eq!(built.rows[2], 3..3);
+}
+
+#[test]
+fn an_edit_leaves_a_diff_summary_and_the_checkpoint_after_the_answer() {
+    let rows = [
+        prompt(1, 1, true),
+        call(
+            2,
+            1,
+            "Edit",
+            json!({"file_path": "src/a.rs", "old_string": "a", "new_string": "b\nc"}),
+            Some(false),
+        ),
+        said(4, 1, "Changed it."),
+    ];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    assert_eq!(
+        kinds(&built),
+        ["prompt", "work:1/0", "answer!", "changes", "checkpoint"]
+    );
+    let Entry::Changes(Changes::Diff(files)) = &built.lines[3].entry else {
+        unreachable!();
+    };
+    assert_eq!(
+        (files[0].path.as_ref(), files[0].added, files[0].removed),
+        ("src/a.rs", 2, 1)
+    );
+}
+
+#[test]
+fn a_call_that_waits_for_approval_takes_the_diamond_and_its_request_draws_nothing() {
+    let input = json!({"command": "git push"});
+    let request = row(
+        entry(
+            4,
+            1,
+            EntryKind::ApprovalRequested {
+                request: "r1".to_owned(),
+                tool: "Bash".to_owned(),
+                input: input.clone(),
+                reason: AskReason::default(),
+            },
+        ),
+        Vec::new(),
+    );
+    let rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Bash", input, None),
+        request,
+    ];
+    let mut detail = idle_detail();
+    detail.approvals.push(PendingApproval {
+        request: "r1".to_owned(),
+        tool: "Bash".to_owned(),
+        input: json!({"command": "git push"}),
+        reason: AskReason::ApprovalRequired,
+        parent_call: None,
+    });
+    let built = lines_of(&rows, Some(1), &detail, &[]);
+    assert_eq!(kinds(&built), ["prompt", "tool:Bash"]);
+    let Entry::Tool(waiting) = &built.lines[1].entry else {
+        unreachable!();
+    };
+    assert_eq!(waiting.state, CallState::AwaitingApproval);
+}
+
+#[test]
+fn an_answered_request_is_one_line_and_a_denied_call_is_refused() {
+    let input = json!({"command": "rm -rf target"});
+    let answered = entry(
+        5,
+        1,
+        EntryKind::ApprovalAnswered {
+            request: "r1".to_owned(),
+            answer: ApprovalAnswer::Deny,
+        },
+    );
+    let request = row(
+        entry(
+            4,
+            1,
+            EntryKind::ApprovalRequested {
+                request: "r1".to_owned(),
+                tool: "Bash".to_owned(),
+                input: input.clone(),
+                reason: AskReason::default(),
+            },
+        ),
+        vec![answered],
+    );
+    let rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Bash", input, None),
+        request,
+    ];
+    let built = lines_of(&rows, Some(1), &idle_detail(), &[]);
+    let states: Vec<_> = built
+        .lines
+        .iter()
+        .filter_map(|line| match &line.entry {
+            Entry::Tool(call) => Some(call.state.clone()),
+            Entry::Approval(Approval::Resolved { outcome, .. }) => {
+                assert_eq!(*outcome, ApprovalOutcome::Denied);
+                None
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(states, [CallState::Refused]);
+    assert_eq!(kinds(&built), ["prompt", "tool:Bash", "approval"]);
+}
+
+#[test]
+fn a_failure_offers_only_its_recoveries_and_a_stop_is_a_notice() {
+    let failed = |seq, failure| row(entry(seq, 1, EntryKind::Failure { failure }), Vec::new());
+    let rows = [
+        prompt(1, 1, false),
+        failed(2, TurnFailure::Crash { exit: Some(1) }),
+        failed(3, TurnFailure::Interrupted),
+    ];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    assert_eq!(kinds(&built), ["prompt", "failure", "notice"]);
+    let Entry::Failure(failure) = &built.lines[1].entry else {
+        unreachable!();
+    };
+    let ids: Vec<&str> = failure.recoveries.iter().map(|r| r.id.as_ref()).collect();
+    assert_eq!(ids, ["retry"]);
+}
+
+#[test]
+fn a_prompt_on_its_way_says_so() {
+    let rows = [Row::Pending {
+        id: 3,
+        message: Message {
+            text: "Again".to_owned(),
+            tokens: Vec::new(),
+            tray: Vec::new(),
+        },
+    }];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    let Entry::Prompt(prompt) = &built.lines[0].entry else {
+        unreachable!();
+    };
+    assert_eq!(prompt.state, PromptState::Sending);
+    assert_eq!(Source::of(&built.lines[0].id), Some(Source::Pending(3)));
+}
+
+#[test]
+fn a_source_comes_back_from_its_id() {
+    for source in [
+        Source::Entry(TimelineSeq(42)),
+        Source::Turn(7),
+        Source::Pending(3),
+        Source::Live(2),
+        Source::Other,
+    ] {
+        assert_eq!(Source::of(&source.id("k")), Some(source));
+    }
+}
+
+#[test]
+fn a_refused_tools_permission_menu_names_the_modes_as_settings_does() {
+    let refused = row(
+        entry(
+            2,
+            1,
+            EntryKind::ToolRefused {
+                request: "perm-1".to_owned(),
+                tool: "Bash".to_owned(),
+                reason: RefuseReason::ReadOnly,
+            },
+        ),
+        Vec::new(),
+    );
+    let built = lines_of(&[prompt(1, 1, false), refused], None, &idle_detail(), &[]);
+    let Entry::Failure(failure) = &built.lines[1].entry else {
+        unreachable!();
+    };
+    let menu: Vec<(&str, Option<&str>)> = failure.recoveries[0]
+        .menu
+        .iter()
+        .map(|choice| (choice.label.as_ref(), choice.detail.as_deref()))
+        .collect();
+    assert_eq!(
+        menu,
+        [
+            (
+                "Workspace trusted",
+                Some("Work inside the workspace runs freely; leaving it asks first.")
+            ),
+            ("Approval required", Some("Every write asks first.")),
+            ("Read only", Some("Agents change nothing.")),
+        ]
+    );
+}
+
+#[test]
+fn a_refused_call_says_its_own_reason_and_only_read_only_offers_the_mode_menu() {
+    let refused = |reason| {
+        let rows = [
+            prompt(1, 1, false),
+            row(
+                entry(
+                    2,
+                    1,
+                    EntryKind::ToolRefused {
+                        request: "r1".to_owned(),
+                        tool: "Bash".to_owned(),
+                        reason,
+                    },
+                ),
+                Vec::new(),
+            ),
+        ];
+        let built = lines_of(&rows, None, &idle_detail(), &[]);
+        let Some(Entry::Failure(failure)) = built.lines.last().map(|line| line.entry.clone())
+        else {
+            unreachable!();
+        };
+        (failure.title.to_string(), failure.recoveries.len())
+    };
+    let (read_only, offers) = refused(RefuseReason::ReadOnly);
+    assert!(read_only.contains("Read only"), "{read_only}");
+    assert_eq!(offers, 1);
+    let (queued, offers) = refused(RefuseReason::ComputeQueue);
+    assert!(queued.contains("compute queue"), "{queued}");
+    assert_eq!(offers, 0);
+}

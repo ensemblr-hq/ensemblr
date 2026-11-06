@@ -15,6 +15,10 @@ use crate::ui::settings::SettingsView;
 pub(super) struct Overlays {
     cutover: Option<Entity<CutoverView>>,
     settings: Option<Entity<SettingsView>>,
+    /// Settings just closed, kept until the next draw: GPUI tells a field it
+    /// lost focus at the end of the draw that hid it, and a field that saves
+    /// on blur (Repository › Environment, Actions) must still be there to.
+    closing: Option<Entity<SettingsView>>,
     onboarding: Option<Entity<OnboardingView>>,
 }
 
@@ -28,7 +32,7 @@ impl MainWindow {
     ) -> Option<AnyElement> {
         let view = self.app.read(cx).view();
         if !matches!(view, View::Settings(_)) {
-            self.overlays.settings = None;
+            self.overlays.closing = self.overlays.settings.take();
         }
         if view != View::Cutover {
             self.overlays.cutover = None;

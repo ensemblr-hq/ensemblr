@@ -26,10 +26,10 @@ use super::report::{Phase, Stats, Step};
 use super::{Frames, count, monotonic_ns, ms_of};
 use crate::model::chat::TabKey;
 use crate::state::app::AppState;
-use crate::state::chat::highlight::HighlightCache;
 use crate::state::chat::tabs::TabsModel;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::ui::main_window::MainWindow;
+use ensemblr_ui::highlight::HighlightCache;
 
 /// How long one open may take to show its content.
 const PATIENCE: Duration = Duration::from_secs(10);

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, FontFeatures, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, div, px,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
@@ -172,29 +172,19 @@ pub(super) fn timed(figure: Div, column: &Column) -> Div {
 pub(super) fn state_mark(state: &CallState, cx: &App) -> Option<AnyElement> {
     let (shape, tone) = match state {
         CallState::Running => (Shape::Working, Tone::Ink),
-        CallState::Failed { .. } => (Shape::Triangle, Tone::Failed),
-        CallState::AwaitingApproval => (Shape::Diamond, Tone::Needs),
-        CallState::Stopped => (Shape::Ring, Tone::Idle),
-        CallState::Refused => {
-            return Some(
-                icon(IconName::Ban, cx)
-                    .size(px(crate::icon_size::MARK))
-                    .into_any_element(),
-            );
-        }
+        CallState::Failed { .. } => (Shape::Failed, Tone::Failed),
+        CallState::AwaitingApproval => (Shape::NeedsYou, Tone::Needs),
+        CallState::Stopped => (Shape::Stopped, Tone::Idle),
+        CallState::Refused => (Shape::Refused, Tone::Idle),
         CallState::Done => return None,
     };
-    Some(marks::mark(shape, tone, cx).into_any_element())
+    Some(marks::mark(shape, tone, cx))
 }
 
 /// The check of something done, in ink: green is for a finished turn, not
 /// each thing in it.
 pub(super) fn done_mark(cx: &App) -> AnyElement {
-    Icon::new(IconName::Check)
-        .size(px(marks::SIZE))
-        .flex_none()
-        .text_color(cx.theme().foreground)
-        .into_any_element()
+    marks::mark(Shape::Finished, Tone::Ink, cx)
 }
 
 /// A block under a line, on the sunken step, indented to the line's words.

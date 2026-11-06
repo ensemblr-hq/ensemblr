@@ -6,7 +6,10 @@
 use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, ReviewFailure};
 use ensemblr_core::review::CommentId;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
+use ensemblr_ui::grow::GrowCap;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -14,11 +17,10 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::notification::Notification;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Selectable as _, WindowExt as _, h_flex, v_flex,
 };
 
 use super::parts;
@@ -26,14 +28,10 @@ use crate::model::review::checks::tally;
 use crate::model::review::merge::{Confirm, confirm, methods};
 use crate::state::review::ReviewState;
 use crate::state::review::actions::toast;
+use ensemblr_ui::dialog::{self as dialog_kit, Size};
+
 use crate::strings::failures;
 use crate::strings::review::{checks as checks_words, dialogs as words, said, surface};
-
-/// A large dialog's width (DL §4).
-const WIDE: f32 = 560.;
-
-/// A small dialog's width.
-const NARROW: f32 = 440.;
 
 /// Where the merge dialog stands.
 #[derive(Debug)]
@@ -59,11 +57,18 @@ pub(crate) struct MergeDialog {
 /// Opens the merge dialog: its summary first, from a fresh refresh.
 pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| MergeDialog::new(review, cx));
-    let number = view.read(cx).number();
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        // Read each draw: the number arrives with the summary.
+        let number = view.read(cx).number();
+        let confirming = view.clone();
         dialog
-            .width(px(WIDE))
+            .width(dialog_kit::width(Size::Medium, window))
             .title(number.map_or_else(|| words::MERGE.to_owned(), words::merge_title))
+            // Enter takes the dialog's next step, as its button does.
+            .on_ok(move |_, window, cx| {
+                confirming.update(cx, |dialog, cx| dialog.confirm(window, cx));
+                false
+            })
             .child(view.clone())
     });
 }
@@ -71,18 +76,28 @@ pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut A
 impl MergeDialog {
     /// The dialog for `review`'s pull request, its summary on its way.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
-        let asked = review.update(cx, |review, cx| review.preview_merge(cx));
+        let mut dialog = Self {
+            review,
+            step: MergeStep::Preparing,
+            method: MergeMethod::default(),
+            ticked: false,
+        };
+        dialog.ask(cx);
+        dialog
+    }
+
+    /// Asks for the summary, again after a failure.
+    fn ask(&mut self, cx: &mut Context<'_, Self>) {
+        self.step = MergeStep::Preparing;
+        let asked = self
+            .review
+            .update(cx, |review, cx| review.preview_merge(cx));
         cx.spawn(async move |this, cx| {
             let answer = asked.await;
             let _gone = this.update(cx, |dialog, cx| dialog.receive(answer, cx));
         })
         .detach();
-        Self {
-            review,
-            step: MergeStep::Preparing,
-            method: MergeMethod::default(),
-            ticked: false,
-        }
+        cx.notify();
     }
 
     /// The dialog showing `preview`: snapshots' and tests' way in.
@@ -194,11 +209,11 @@ impl MergeDialog {
                     div()
                         .w(px(112.))
                         .flex_none()
-                        .text_size(px(13.))
+                        .text_body()
                         .text_color(cx.theme().muted_foreground)
                         .child(label),
                 )
-                .child(div().flex_1().min_w_0().text_size(px(13.)).child(value))
+                .child(div().flex_1().min_w_0().text_body().child(value))
         };
         let tally = checks_words::tally(tally(&preview.checks));
         let checks = if tally.is_empty() {
@@ -212,7 +227,7 @@ impl MergeDialog {
             .as_ref()
             .map_or("main", |base| base.as_str());
         let after = v_flex()
-            .gap_0p5()
+            .gap_1()
             .when(preview.after.card_done, |after| {
                 after.child(words::CARD_DONE)
             })
@@ -227,18 +242,12 @@ impl MergeDialog {
             .child(words::archive(preview.after.archive));
         v_flex()
             .gap_1()
-            .child(
-                div()
-                    .pb_2()
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(preview.title.clone()),
-            )
+            .child(div().pb_2().text_heading().child(preview.title.clone()))
             .child(row(
                 words::BRANCH,
                 div()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(12.))
+                    .text_small()
                     .child(checks_words::branches(
                         preview.pr.number,
                         preview.pr.head.as_str(),
@@ -268,7 +277,7 @@ impl MergeDialog {
         (!preview.blockers.is_empty()).then(|| {
             v_flex()
                 .mt_2()
-                .p_2p5()
+                .p_3()
                 .gap_1()
                 .rounded_lg()
                 .bg(cx.theme().muted)
@@ -276,7 +285,7 @@ impl MergeDialog {
                     h_flex()
                         .gap_2()
                         .items_start()
-                        .text_size(px(13.))
+                        .text_body()
                         .child(div().mt(px(3.)).child(crate::ui::status_mark::status_mark(
                             ensemblr_core::activity::Mark::Failed {
                                 failure: ensemblr_core::timeline::TurnFailure::Refusal,
@@ -296,7 +305,7 @@ impl MergeDialog {
             let chosen = method == self.method;
             row = row.child(
                 Button::new(words::method(method))
-                    .small()
+                    .dense()
                     .when(chosen, |button| button.outline().selected(true))
                     .when(!chosen, Button::ghost)
                     .label(words::method(method))
@@ -318,7 +327,7 @@ impl MergeDialog {
     ) -> AnyElement {
         let check = confirm(preview, self.ticked);
         let ok = Button::new("merge-confirm")
-            .small()
+            .dense()
             .label(if merging {
                 words::MERGING
             } else {
@@ -353,9 +362,11 @@ impl MergeDialog {
             .child(div().flex_1())
             .child(
                 Button::new("merge-cancel")
-                    .small()
+                    .dense()
                     .outline()
                     .label(words::CANCEL)
+                    // A merge sent can't be called back.
+                    .disabled(merging)
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .child(ok)
@@ -370,7 +381,11 @@ impl Render for MergeDialog {
                 return parts::quiet(words::PREPARING, cx).px_0().into_any_element();
             }
             MergeStep::Failed(why) => {
-                return parts::quiet(why.clone(), cx).px_0().into_any_element();
+                return unavailable(
+                    why.clone(),
+                    cx.listener(|dialog, _, _, cx| dialog.ask(cx)),
+                    cx,
+                );
             }
             MergeStep::Summary(preview) => (preview.clone(), false),
             MergeStep::Merging(preview) => (preview.clone(), true),
@@ -386,7 +401,7 @@ impl Render for MergeDialog {
                     .child(
                         div()
                             .w(px(112.))
-                            .text_size(px(13.))
+                            .text_body()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::METHOD),
                     )
@@ -395,6 +410,51 @@ impl Render for MergeDialog {
             .child(self.footer(&preview, merging, cx))
             .into_any_element()
     }
+}
+
+/// A dialog that couldn't get what it shows: why, with the failed mark, and
+/// Close beside Try again, which asks again (and, once it answers, asks
+/// the user's question afresh).
+fn unavailable(
+    why: SharedString,
+    again: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .gap_3()
+        .child(
+            h_flex()
+                .gap_2()
+                .items_start()
+                .text_size(px(13.))
+                .child(div().pt(px(3.)).child(crate::ui::status_mark::status_mark(
+                    ensemblr_core::activity::Mark::Failed {
+                        failure: ensemblr_core::timeline::TurnFailure::Other,
+                    },
+                    cx,
+                )))
+                .child(div().flex_1().min_w_0().child(why)),
+        )
+        .child(
+            h_flex()
+                .gap_2()
+                .justify_end()
+                .child(
+                    Button::new("dialog-close")
+                        .dense()
+                        .outline()
+                        .label(surface::CLOSE)
+                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                )
+                .child(
+                    Button::new("dialog-try-again")
+                        .dense()
+                        .primary()
+                        .label(surface::TRY_AGAIN)
+                        .on_click(again),
+                ),
+        )
+        .into_any_element()
 }
 
 /// The discard dialog's content: the counts, then the confirm.
@@ -417,10 +477,13 @@ pub(crate) fn discard(
 ) {
     let title = words::discard_title(file);
     let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         dialog
-            .width(px(NARROW))
+            .width(dialog_kit::width(Size::Small, window))
             .title(title.clone())
+            // Enter never discards: what goes can't come back, so only the
+            // dialog's button does it.
+            .on_ok(|_, _, _| false)
             .child(view.clone())
     });
 }
@@ -474,6 +537,10 @@ impl DiscardDialog {
     /// Discards, against the counts shown; when the files changed since,
     /// the new counts show and the user confirms again.
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // One discard at a time: a second Enter or click waits for it.
+        if self.busy {
+            return;
+        }
         let Some(Ok(preview)) = &self.preview else {
             return;
         };
@@ -513,14 +580,24 @@ impl Render for DiscardDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let preview = match &self.preview {
             None => return parts::quiet(surface::LOADING, cx).px_0().into_any_element(),
-            Some(Err(why)) => return parts::quiet(why.clone(), cx).px_0().into_any_element(),
+            Some(Err(why)) => {
+                return unavailable(
+                    why.clone(),
+                    cx.listener(|dialog, _, _, cx| {
+                        dialog.preview = None;
+                        dialog.ask(cx);
+                        cx.notify();
+                    }),
+                    cx,
+                );
+            }
             Some(Ok(preview)) => preview.clone(),
         };
         let nothing = preview.tracked + preview.untracked == 0;
         let muted = cx.theme().muted_foreground;
         v_flex()
             .gap_2()
-            .text_size(px(13.))
+            .text_body()
             .when(self.stale, |body| {
                 body.child(div().font_weight(FontWeight::MEDIUM).child(words::STALE))
             })
@@ -536,16 +613,20 @@ impl Render for DiscardDialog {
                     .justify_end()
                     .child(
                         Button::new("discard-cancel")
-                            .small()
+                            .dense()
                             .outline()
                             .label(words::CANCEL)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("discard-confirm")
-                            .small()
+                            .dense()
                             .with_variant(ButtonVariant::Danger)
-                            .label(words::discard(preview.tracked, preview.untracked))
+                            .label(if self.busy {
+                                words::DISCARDING.to_owned()
+                            } else {
+                                words::discard(preview.tracked, preview.untracked)
+                            })
                             .disabled(nothing || self.busy)
                             .on_click(
                                 cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)),
@@ -556,6 +637,9 @@ impl Render for DiscardDialog {
     }
 }
 
+/// A line of the Reply field: 14 px text at the windows' 1.45 line height.
+const REPLY_LINE: f32 = 14. * 1.45;
+
 /// Opens a reply to `comment`.
 pub(crate) fn reply(
     review: Entity<ReviewState>,
@@ -563,59 +647,149 @@ pub(crate) fn reply(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let cap = std::rc::Rc::new(std::cell::Cell::new(GrowCap::for_window(
+        window, REPLY_LINE,
+    )));
     let input = cx.new(|cx| {
         TextareaState::new(window, cx)
             .placeholder(surface::REPLY)
             .submit_on_enter(false)
+            .auto_grow(REPLY_ROWS, cap.get().rows().max(REPLY_ROWS))
     });
-    input.update(cx, |input, cx| input.focus(window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    let quoted = quote(&review, comment, cx);
+    // ⌘↵ sends from the field; Enter alone starts a new line.
+    {
+        // The callback gets its field as the emitter: holding a handle of
+        // its own would keep the field alive after the dialog closes.
+        let review = review.clone();
+        window
+            .subscribe(&input, cx, move |field, event: &InputEvent, window, cx| {
+                if matches!(
+                    event,
+                    InputEvent::PressEnter {
+                        secondary: true,
+                        ..
+                    }
+                ) {
+                    send_reply(&review, comment, &field, window, cx);
+                }
+            })
+            .detach();
+    }
+    let field = input.clone();
+    window.open_dialog(cx, move |dialog, window, cx| {
         let (review, input) = (review.clone(), input.clone());
+        // It grows with the reply to two fifths of the window, then scrolls.
+        let mut grow = cap.get();
+        grow.fit(&input, REPLY_LINE, window, cx);
+        cap.set(grow);
         dialog
-            .width(px(NARROW))
+            .width(dialog_kit::width(Size::Medium, window))
             .title(surface::REPLY)
-            .child(div().h(px(96.)).child(Textarea::new(&input).h(px(96.))))
+            .children(
+                quoted
+                    .as_ref()
+                    .map(|(place, body)| quote_block(place, body, cx)),
+            )
+            .child(div().text_reading().child(Textarea::new(&input)))
             .footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
                     .child(
                         Button::new("reply-cancel")
-                            .small()
+                            .dense()
                             .outline()
                             .label(surface::CANCEL)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("reply-send")
-                            .small()
+                            .dense()
                             .primary()
                             .label(surface::REPLY)
                             .on_click(move |_, window, cx| {
-                                let body = input.read(cx).value().trim().to_owned();
-                                if body.is_empty() {
-                                    return;
-                                }
-                                let handle = window.window_handle();
-                                let sent =
-                                    review.update(cx, |review, cx| review.reply(comment, body, cx));
-                                window.close_dialog(cx);
-                                cx.spawn(async move |cx| {
-                                    if let Err(error) = sent.await {
-                                        cx.update(|cx| {
-                                            toast(
-                                                handle,
-                                                Notification::error(failures::of(&error)),
-                                                cx,
-                                            );
-                                        });
-                                    }
-                                })
-                                .detach();
+                                send_reply(&review, comment, &input, window, cx);
                             }),
                     ),
             )
     });
+    // The dialog takes the keyboard as it opens, and a menu it came from
+    // gives it back as it closes: the field takes it once both are done.
+    window.defer(cx, move |window, cx| {
+        field.update(cx, |field, cx| field.focus(window, cx));
+    });
+}
+
+/// The least the reply field shows, in lines: room to write more than one.
+const REPLY_ROWS: usize = 3;
+
+/// The comment a reply answers: where it sits, and its words.
+fn quote(
+    review: &Entity<ReviewState>,
+    comment: CommentId,
+    cx: &App,
+) -> Option<(SharedString, SharedString)> {
+    let state = review.read(cx);
+    let view = state
+        .shown()
+        .review
+        .comments
+        .iter()
+        .find(|view| view.comment.id == comment)?;
+    let path = view.comment.path.as_str();
+    let place = view
+        .comment
+        .anchor
+        .line
+        .map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"));
+    Some((place.into(), view.comment.body.clone().into()))
+}
+
+/// The quoted comment over the reply field, its words cut at four lines.
+fn quote_block(place: &SharedString, body: &SharedString, cx: &App) -> gpui::Div {
+    v_flex()
+        .gap_1()
+        .pl_3()
+        .border_l_2()
+        .border_color(cx.theme().border)
+        .child(
+            div()
+                .text_small()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground)
+                .child(place.clone()),
+        )
+        .child(
+            div()
+                .text_body()
+                .line_clamp(4)
+                .text_ellipsis()
+                .child(body.clone()),
+        )
+}
+
+/// Sends the Reply dialog's text, when it has any, and closes it.
+fn send_reply(
+    review: &Entity<ReviewState>,
+    comment: CommentId,
+    input: &Entity<TextareaState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let body = input.read(cx).value().trim().to_owned();
+    if body.is_empty() {
+        return;
+    }
+    let handle = window.window_handle();
+    let sent = review.update(cx, |review, cx| review.reply(comment, body, cx));
+    window.close_dialog(cx);
+    cx.spawn(async move |cx| {
+        if let Err(error) = sent.await {
+            cx.update(|cx| toast(handle, Notification::error(failures::of(&error)), cx));
+        }
+    })
+    .detach();
 }
 
 /// Asks before deleting `comment` with its replies.
@@ -625,11 +799,11 @@ pub(crate) fn delete_comment(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let review = review.clone();
         alert
             .confirm()
-            .width(px(NARROW))
+            .width(dialog_kit::width(Size::Small, window))
             .title(words::DELETE_COMMENT_TITLE)
             .description(words::DELETE_COMMENT_BODY)
             .ok_text(surface::DELETE)

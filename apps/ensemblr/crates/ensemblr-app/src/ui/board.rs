@@ -113,7 +113,7 @@ impl BoardView {
             &backlog.board,
             self.facet,
             &self.filter_text,
-            &[],
+            &app.linear().me(),
         );
         self.columns = board::with_issues(columns, &issues);
         self.revision = Some(revision);

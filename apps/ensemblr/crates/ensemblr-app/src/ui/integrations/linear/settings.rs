@@ -2,13 +2,15 @@
 
 use ensemblr_client::integrations::LinearAccountState;
 use ensemblr_core::integrations::{LinearAccountId, SignInId};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _};
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::state::app::AppState;
@@ -45,30 +47,37 @@ pub(crate) fn section(
         .collect();
     if rows.is_empty() {
         rows.push(
+            // On the card's inset, as the rows under it.
             div()
-                .px_3()
-                .py_2p5()
-                .text_sm()
+                .px(px(ensemblr_ui::space::CARD))
+                .py_2()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::NOT_CONNECTED)
                 .into_any_element(),
         );
     }
     if let Some(message) = model.failure.as_ref().or(model.notice.as_ref()) {
+        // A failure reads as one; a notice stays quiet.
+        let ink = if model.failure.is_some() {
+            cx.theme().danger
+        } else {
+            cx.theme().muted_foreground
+        };
         rows.push(
             div()
-                .px_3()
-                .py_2p5()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
+                .px(px(ensemblr_ui::space::CARD))
+                .py_2()
+                .text_body()
+                .text_color(ink)
                 .child(message.clone())
                 .into_any_element(),
         );
     }
     let reason = if !model.has_client_id() {
-        Some("Set app.linear.clientId in config.json when this build has no shared Linear app.")
+        Some(words::NO_CLIENT_ID)
     } else if !model.has_secret_store() {
-        Some("Choose a secret store above before connecting Linear.")
+        Some(words::STORE_FIRST)
     } else {
         None
     };
@@ -116,15 +125,15 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         words::DISCONNECT
     };
     let state_label = match state {
-        LinearAccountState::Connected => "Connected",
-        LinearAccountState::ReconnectRequired => "Reconnect required",
+        LinearAccountState::Connected => words::CONNECTED,
+        LinearAccountState::ReconnectRequired => words::RECONNECT_REQUIRED,
     };
     row(
         organization.to_owned(),
-        Some(format!("Signed in as {viewer} · {state_label}").into()),
+        Some(words::signed_in_as(viewer, state_label).into()),
         Button::new(SharedString::from(format!("linear-account-{id}")))
             .ghost()
-            .small()
+            .dense()
             .label(label)
             .disabled(state == LinearAccountState::ReconnectRequired && !can_connect)
             .on_click(move |_, window, cx| {
@@ -151,20 +160,17 @@ fn connect_row(
     cx: &App,
 ) -> AnyElement {
     let connect = app.clone();
+    // The row names what it is; the button says what it does.
     row(
-        if starting || sign_in.is_some() {
-            "Linear sign-in"
-        } else {
-            words::CONNECT
-        },
+        words::SIGN_IN,
         blocked.map(SharedString::from),
         Button::new("linear-connect-settings")
             .primary()
-            .small()
+            .dense()
             .label(if starting {
-                "Starting…"
+                words::STARTING
             } else if sign_in.is_some() {
-                "Cancel sign-in"
+                words::CANCEL_SIGN_IN
             } else {
                 words::CONNECT
             })
@@ -191,41 +197,15 @@ pub(crate) fn disconnect_confirm(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let app = app.clone();
-        dialog
-            .width(px(440.))
-            .title(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Disconnect this Linear organization?"),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Its token and cached issues are removed from this machine."),
-            )
-            .footer(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("linear-disconnect-cancel")
-                            .outline()
-                            .label("Cancel")
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("linear-disconnect-confirm")
-                            .danger()
-                            .label(words::DISCONNECT)
-                            .on_click(move |_, window, cx| {
-                                window.close_dialog(cx);
-                                app.update(cx, |app, cx| app.disconnect_linear(account, cx));
-                            }),
-                    ),
-            )
-    });
+    ensemblr_ui::dialog::confirm(
+        ensemblr_ui::dialog::Question {
+            title: words::DISCONNECT_TITLE.into(),
+            description: words::DISCONNECT_BODY.into(),
+            ok: words::DISCONNECT.into(),
+            variant: gpui_component::button::ButtonVariant::Danger,
+        },
+        move |cx| app.update(cx, |app, cx| app.disconnect_linear(account, cx)),
+        window,
+        cx,
+    );
 }

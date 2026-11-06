@@ -6,7 +6,9 @@ use ensemblr_client::{HarnessInfo, Readiness};
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::CheckId;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, section};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight, IntoElement,
@@ -19,7 +21,7 @@ use serde_json::Value;
 use super::diagnostics::setup_report;
 use super::pane::{Blank, PaneContext};
 use super::row::form::{Form, config_of, stack};
-use super::row::{neutral_fill, setting_row};
+use super::row::setting_row;
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
 use crate::state::app::AppState;
@@ -76,41 +78,49 @@ impl std::fmt::Debug for HarnessesPane {
     }
 }
 
-/// Each Harness's executable setting.
-const fn executable(harness: HarnessId) -> SettingId {
+/// Each Harness's executable setting; the test agent runs no program.
+const fn executable(harness: HarnessId) -> Option<SettingId> {
     match harness {
-        HarnessId::Codex => SettingId::CodexExecutablePath,
-        HarnessId::Pi => SettingId::PiExecutablePath,
-        HarnessId::ClaudeCode | HarnessId::Fake => SettingId::ClaudeExecutablePath,
+        HarnessId::ClaudeCode => Some(SettingId::ClaudeExecutablePath),
+        HarnessId::Codex => Some(SettingId::CodexExecutablePath),
+        HarnessId::Pi => Some(SettingId::PiExecutablePath),
+        HarnessId::Fake => None,
     }
 }
 
-/// A Harness's mark, from `ensemblr-ui`'s icons.
-fn mark(harness: HarnessId) -> Icon {
-    Icon::default().path(match harness {
+/// A Harness's mark, from `ensemblr-ui`'s icons: the test agent's is a
+/// neutral one, never another Harness's.
+pub(crate) const fn mark_path(harness: HarnessId) -> &'static str {
+    match harness {
+        HarnessId::ClaudeCode => "icons/claude.svg",
         HarnessId::Codex => "icons/codex.svg",
         HarnessId::Pi => "icons/pi.svg",
-        HarnessId::ClaudeCode | HarnessId::Fake => "icons/claude.svg",
-    })
+        HarnessId::Fake => "icons/test-tube.svg",
+    }
+}
+
+/// A Harness's mark.
+fn mark(harness: HarnessId) -> Icon {
+    Icon::default().path(mark_path(harness))
 }
 
 impl HarnessesPane {
     /// The tabs: a segmented control of the three.
     fn tabs(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         h_flex()
-            .p_0p5()
-            .gap_0p5()
+            .p_1()
+            .gap_1()
             .rounded_lg()
             .bg(cx.theme().muted)
             .children(TABS.map(|harness| {
                 let chosen = harness == self.tab;
                 Button::new(SharedString::from(format!("harness-tab-{harness:?}")))
                     .ghost()
-                    .small()
+                    .dense()
                     .flex_1()
                     .child(
                         h_flex()
-                            .gap_1p5()
+                            .gap_2()
                             .child(mark(harness).small())
                             .child(harness_name(harness)),
                     )
@@ -151,7 +161,7 @@ impl HarnessesPane {
             .map(|program| program.display().to_string());
         let mono = |text: String| {
             div()
-                .text_xs()
+                .text_small()
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().muted_foreground)
                 .child(text)
@@ -159,16 +169,16 @@ impl HarnessesPane {
         let head = h_flex()
             .gap_2()
             .px_4()
-            .py_2p5()
+            .py_2()
             .child(mark(self.tab).size(px(20.)))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_1()
                     .child(
                         div()
-                            .text_sm()
+                            .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .child(harness_name(self.tab)),
                     )
@@ -181,7 +191,16 @@ impl HarnessesPane {
                 .checks
                 .iter()
                 .find(|check| check.id == CheckId::Harness(self.tab))
-                .map(|check| crate::ui::setup::check_row(check, false, cx))
+                // The heading above names the Harness and its state; the
+                // check adds only what to do about it.
+                .filter(|check| check.state != ensemblr_core::setup::CheckState::Passed)
+                .map(|check| {
+                    div()
+                        .px_4()
+                        .py_2()
+                        .child(crate::ui::setup::check_recovery(check, cx))
+                        .into_any_element()
+                })
         });
         group(
             std::iter::once(head.into_any_element())
@@ -194,7 +213,9 @@ impl HarnessesPane {
 
     /// The program: where it was found, the override, Choose… and Reset.
     fn program(&self, cx: &App) -> AnyElement {
-        let id = executable(self.tab);
+        let Some(id) = executable(self.tab) else {
+            return div().into_any_element();
+        };
         let Some(row) = self.form.row(id, cx) else {
             return div().into_any_element();
         };
@@ -203,14 +224,14 @@ impl HarnessesPane {
         let config = self.form.config().clone();
         let choose = Button::new("harness-choose")
             .outline()
-            .small()
+            .dense()
             .label(words::CHOOSE)
             .disabled(off)
             .on_click(move |_, _, cx| choose(config.clone(), id, cx));
         let config = self.form.config().clone();
         let reset = Button::new("harness-reset")
             .ghost()
-            .small()
+            .dense()
             .label(words::RESET)
             .disabled(off || set.is_none())
             .on_click(move |_, _, cx| {
@@ -253,40 +274,33 @@ fn choose(config: Entity<crate::state::config::ConfigModel>, id: SettingId, cx: 
     .detach();
 }
 
-/// A Harness's readiness as a 20 px pill: ready in the finished colour,
-/// a problem neutral with its words (the design language, §2.3).
+/// A Harness's readiness as a pill: ready in the finished colour; an
+/// untested version or a problem neutral with its words (the design
+/// language, §2.3).
 fn pill(readiness: &Readiness, cx: &App) -> AnyElement {
-    let ready = readiness.is_ready();
-    let color = if ready {
-        ensemblr_ui::theme::hues(cx).finished_text
+    let tone = if matches!(
+        readiness,
+        Readiness::Ready {
+            untested: false,
+            ..
+        }
+    ) {
+        ensemblr_ui::pill::Tone::Finished
     } else {
-        cx.theme().muted_foreground
+        ensemblr_ui::pill::Tone::Neutral
     };
-    div()
-        .flex_none()
-        .h(px(20.))
-        .px_2()
-        .flex()
-        .items_center()
-        .rounded_full()
-        .bg(if ready {
-            color.opacity(0.12)
-        } else {
-            neutral_fill(cx)
-        })
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .child(words::readiness(readiness))
-        .into_any_element()
+    ensemblr_ui::pill::pill(tone, words::readiness(readiness), cx).into_any_element()
 }
 
 impl Render for HarnessesPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut sections = vec![self.tabs(cx), self.status(cx)];
-        let program = group(vec![self.program(cx)], cx);
-        sections
-            .push(section(rows::group(GroupId::Executable), None, program, cx).into_any_element());
+        if executable(self.tab).is_some() {
+            let program = group(vec![self.program(cx)], cx);
+            sections.push(
+                section(rows::group(GroupId::Executable), None, program, cx).into_any_element(),
+            );
+        }
         let tools = match self.tab {
             HarnessId::ClaudeCode => Some(SettingId::ClaudeReadOnlyTools),
             HarnessId::Pi => Some(SettingId::PiReadOnlyTools),
@@ -308,5 +322,22 @@ impl Render for HarnessesPane {
             );
         }
         stack(sections)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::HarnessId;
+
+    use super::{executable, mark_path};
+
+    #[test]
+    fn the_test_agent_borrows_no_harness_mark_and_has_no_program_row() {
+        assert_eq!(executable(HarnessId::Fake), None);
+        let fake = mark_path(HarnessId::Fake);
+        for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+            assert_ne!(mark_path(harness), fake, "{harness:?}");
+            assert!(executable(harness).is_some(), "{harness:?}");
+        }
     }
 }

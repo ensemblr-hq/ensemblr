@@ -28,6 +28,7 @@ mod title_band;
 
 use ensemblr_ui::chrome;
 use ensemblr_ui::title_bar::Chrome;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::window_frame;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -57,9 +58,9 @@ use crate::ui::chat::view::ChatTabsView;
 use crate::ui::dock::{self, DockView};
 use crate::ui::history::HistoryView;
 use crate::ui::integrations::linear::LinearView;
+use crate::ui::lockup::Lockup;
 use crate::ui::review::RightPanel;
 use crate::ui::sidebar::Sidebar;
-use crate::ui::wordmark::Wordmark;
 use panels::Side;
 
 /// A region F6 moves to, in the order it moves (the design language,
@@ -126,9 +127,9 @@ pub(crate) struct MainWindow {
     /// request (phase 10), and the right panel that shows them.
     review: Entity<ReviewState>,
     right_panel: Entity<RightPanel>,
-    /// The welcome screen's wordmark, its own view so its twinkle draws
-    /// nothing else.
-    wordmark: Entity<Wordmark>,
+    /// The welcome screen's lockup, its own view so it reads the window's
+    /// scale.
+    lockup: Entity<Lockup>,
     /// The window's own focus, where the keyboard goes when nothing else
     /// has it, so window-scope commands always reach their handlers.
     focus: FocusHandle,
@@ -191,7 +192,7 @@ impl MainWindow {
             dock,
             review,
             right_panel,
-            wordmark: cx.new(|_| Wordmark::new(centre::WORDMARK_PITCH)),
+            lockup: cx.new(|_| Lockup::word()),
             focus,
             areas: Areas {
                 sidebar: cx.focus_handle(),
@@ -204,6 +205,12 @@ impl MainWindow {
             overlays: overlay::Overlays::default(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The app's state, for the scenes to set a fixture up further.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
     }
 
     /// The sidebar, for the bench to type into its filter and the scenes
@@ -276,6 +283,20 @@ impl MainWindow {
                 Area::Dock => workspace,
             })
             .collect()
+    }
+
+    /// The region that holds the keyboard, by name, for the keyboard tests.
+    #[cfg(test)]
+    pub(crate) fn focused_area(&self, window: &Window, cx: &gpui::App) -> Option<&'static str> {
+        Area::ALL
+            .into_iter()
+            .find(|area| self.areas.of(*area).contains_focused(window, cx))
+            .map(|area| match area {
+                Area::Sidebar => "sidebar",
+                Area::Centre => "centre",
+                Area::RightPanel => "right panel",
+                Area::Dock => "dock",
+            })
     }
 
     /// Moves the keyboard `step` regions on, round the shown ones, back to
@@ -421,6 +442,9 @@ impl Render for MainWindow {
             .size_full()
             .key_context(WINDOW_CONTEXT)
             .track_focus(&self.focus)
+            // Rows, controls and nav read at the body step. Text read at length
+            // (the transcript, the composer, an issue) opts into reading.
+            .text_body()
             .text_color(cx.theme().foreground);
         let root = handlers::attach(root, &ctx, &self.app, &self.layout);
         let root = chat_handlers::attach(root, &ctx, &self.chat);

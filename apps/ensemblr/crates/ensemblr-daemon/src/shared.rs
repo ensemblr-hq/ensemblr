@@ -52,6 +52,8 @@ pub(crate) struct Shared {
     /// Phase 14's parts' state: the keyring, Linear, Infisical, the
     /// Secret rows and the Backlog.
     pub(crate) integrations: crate::integrations::Integrations,
+    /// The pictures being fetched for answers (ADR 0132).
+    pub(crate) media: crate::media::Fetches,
     /// Serializes each cutover scan and the writes made from its exact
     /// fingerprint, so two clients cannot apply one reviewed plan twice.
     #[cfg(target_os = "linux")]
@@ -84,6 +86,7 @@ impl Shared {
             control: crate::control::Control::default(),
             sync,
             integrations,
+            media: crate::media::Fetches::default(),
             #[cfg(target_os = "linux")]
             cutover: tokio::sync::Mutex::new(()),
         });

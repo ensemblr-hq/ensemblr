@@ -4,6 +4,36 @@
 use super::{Availability, CommandId, Ctx, DisabledReason, terminals};
 use crate::model::View;
 
+/// Toggle Sidebar: not where the window shows no sidebar.
+fn sidebar_toggle(ctx: &Ctx) -> Availability {
+    if matches!(
+        ctx.view,
+        View::Settings(_) | View::Onboarding | View::Cutover
+    ) {
+        Availability::Disabled(DisabledReason::NoSidebar)
+    } else {
+        Availability::Live
+    }
+}
+
+/// Retry: only while the daemon is out of reach.
+const fn retry(ctx: &Ctx) -> Availability {
+    if ctx.connected {
+        Availability::Disabled(DisabledReason::Connected)
+    } else {
+        Availability::Live
+    }
+}
+
+/// Jump to Needs You: only while something waits.
+const fn jump_to_needs_you(ctx: &Ctx) -> Availability {
+    if ctx.needs_you > 0 {
+        Availability::Live
+    } else {
+        Availability::Disabled(DisabledReason::NothingWaits)
+    }
+}
+
 /// [`super::availability`] of phase 7's own commands, apart from the later
 /// tables' so neither grows past rust-doctor's complexity limit.
 pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
@@ -49,7 +79,6 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::ShowHistory
         | CommandId::NextWorkspace
         | CommandId::PreviousWorkspace
-        | CommandId::ToggleSidebar
         | CommandId::SearchWorkspaces
         | CommandId::NextRegion
         | CommandId::PreviousRegion
@@ -58,17 +87,10 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Minimize
         | CommandId::Zoom
         | CommandId::ShowShortcuts => window(Live),
+        CommandId::ToggleSidebar => window(sidebar_toggle(ctx)),
         CommandId::ToggleDock | CommandId::ToggleRightPanel => window(workspace_region(id, ctx)),
-        CommandId::Retry => window(if ctx.connected {
-            Disabled(DisabledReason::Connected)
-        } else {
-            Live
-        }),
-        CommandId::JumpToNeedsYou => window(if ctx.needs_you > 0 {
-            Live
-        } else {
-            Disabled(DisabledReason::NothingWaits)
-        }),
+        CommandId::Retry => window(retry(ctx)),
+        CommandId::JumpToNeedsYou => window(jump_to_needs_you(ctx)),
         CommandId::SelectLeft
         | CommandId::SelectRight
         | CommandId::SelectUp

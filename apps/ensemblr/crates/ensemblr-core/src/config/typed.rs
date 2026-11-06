@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::resolve::Resolved;
 use super::spec::SettingId;
-use super::{AppGit, BranchPrefixSource, UserConfig};
+use super::{AppGit, BranchPrefixSource, MediaConfig, UserConfig};
 use crate::followup::FollowUp;
 
 /// `config` with its `app` fields from `resolved`.
@@ -22,6 +22,9 @@ pub(super) fn with_app(config: UserConfig, resolved: &[Resolved]) -> UserConfig 
         default_thinking: values.thinking(SettingId::DefaultThinkingLevel),
         review_model: values.named(SettingId::ReviewModel),
         review_thinking: values.thinking(SettingId::ReviewThinkingLevel),
+        media: MediaConfig {
+            load_images_from_web: values.flag(SettingId::LoadImagesFromWeb),
+        },
         ..config
     }
 }

@@ -1,0 +1,27 @@
+[package]
+name = "ensemblr-media"
+description = "The pictures in an agent's answers, as a daemon reaches them: local files inside a reach, and fetches from public web addresses only (ADR 0132)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[features]
+# `Fetcher::reaching_local`, for tests whose server is on loopback.
+test-support = []
+
+[dependencies]
+sha2.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+tracing.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["fs", "macros", "rt"] }
+
+[lints]
+workspace = true

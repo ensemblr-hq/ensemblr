@@ -10,6 +10,7 @@
 //! shows the Workspace's All files (phase 10's file view takes the path
 //! once it has a door the palette can reach). Each pick goes to Recent.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -35,7 +36,7 @@ use crate::state::layout::Layout;
 use crate::state::palette::Palette;
 use crate::state::prefs::Prefs;
 use crate::strings::{commands, palette as words};
-use crate::ui::status_mark::status_mark;
+use crate::ui::status_mark::workspace_glyph;
 
 /// Its width, at most this share of the window's.
 const WIDTH: f32 = 640.;
@@ -48,7 +49,7 @@ const TOP: f32 = 0.15;
 const INPUT: f32 = 44.;
 
 /// A row's height, and how many show before the list scrolls.
-const ROW: f32 = 32.;
+const ROW: f32 = ensemblr_ui::space::rows::ROW;
 const VISIBLE: usize = 10;
 
 /// The palette's key context.
@@ -75,7 +76,6 @@ impl PaletteView {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::PLACEHOLDER));
-        input.update(cx, |input, cx| input.focus(window, cx));
         let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
         let recent = layout.read(cx).saved().palette_recent.clone();
         palette.update(cx, |palette, cx| palette.begin(recent, &ctx, cx));
@@ -301,20 +301,20 @@ impl Render for PaletteView {
                     .gap_2()
                     .child(Icon::new(IconName::Search).text_color(muted))
                     .child(
-                        div().flex_1().min_w_0().text_size(px(14.)).child(
+                        div().flex_1().min_w_0().text_reading().child(
                             Input::new(&self.input)
                                 .appearance(false)
                                 .px_0()
-                                .text_size(px(14.)),
+                                .text_reading(),
                         ),
                     ),
             )
             .child(div().h(px(1.)).w_full().bg(cx.theme().border))
-            .child(div().px_1p5().py_1p5().child(if count == 0 {
+            .child(div().px_2().py_1().child(if count == 0 {
                 h_flex()
                     .h(px(ROW))
                     .px_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(muted)
                     .child(if indexing {
                         words::INDEXING
@@ -352,7 +352,7 @@ fn hints(cx: &App) -> impl IntoElement {
         .h(px(32.))
         .px_3()
         .gap_4()
-        .text_size(px(12.))
+        .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(pair([cap("up"), cap("down")].concat(), words::HINT_MOVE))
         .child(pair(cap("enter"), words::HINT_OPEN))
@@ -379,7 +379,7 @@ fn heading(group: Group, cx: &App) -> AnyElement {
         .h(px(ROW))
         .px_2()
         .pt(px(12.))
-        .text_size(px(12.))
+        .text_small()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().muted_foreground)
         .child(words::group(group))
@@ -407,10 +407,14 @@ fn row_view(
         .w_full()
         .h(px(ROW))
         .px_2()
-        .gap_2p5()
+        .gap_2()
         .rounded_md()
         .when(selected, |row| row.bg(theme.list_active))
-        .when(!selected, |row| row.hover(|row| row.bg(theme.list_hover)))
+        // A row that can't run now takes no hover and no pointer.
+        .when(!selected && row.disabled.is_none(), |row| {
+            row.hover(|row| row.bg(theme.list_hover))
+        })
+        .when(row.disabled.is_none(), gpui::Styled::cursor_pointer)
         .on_click(move |_, window, cx| {
             let _gone = view.update(cx, |view, cx| {
                 let index = rows(&view.palette.read(cx).lines())
@@ -434,7 +438,7 @@ fn row_view(
                 .flex_none()
                 .max_w(px(360.))
                 .truncate()
-                .text_sm()
+                .text_body()
                 .text_color(label_color)
                 .child(highlighted(&row.label, &row.label_hits)),
         )
@@ -443,7 +447,7 @@ fn row_view(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.))
+                .text_small()
                 .text_color(muted)
                 .when(mono, |detail| {
                     detail.font_family(theme.mono_font_family.clone())
@@ -458,7 +462,7 @@ fn row_view(
                     .flex_none()
                     .max_w(px(240.))
                     .truncate()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(muted)
                     .child(commands::reason(why)),
             )
@@ -488,7 +492,7 @@ fn icon(row: &Row, cx: &App) -> AnyElement {
             .into_any_element()
     };
     match (&row.item, &row.mark) {
-        (_, Some(mark)) => status_mark(*mark, cx).into_any_element(),
+        (_, Some(mark)) => workspace_glyph(*mark, cx),
         (Item::Command(_), None) => icon(IconName::ChevronRight),
         (Item::Workspace(_) | Item::Project(_), None) => icon(IconName::Folder),
         (Item::Chat { .. }, None) => icon(IconName::Bot),
@@ -546,5 +550,42 @@ pub(crate) fn show(
             .p_0()
             .child(shown.clone())
     });
+    // The dialog takes the keyboard as it opens, and a menu it came from
+    // gives it back as it closes: the field takes it once both are done.
+    let input = view.read(cx).input.clone();
+    window.defer(cx, move |window, cx| {
+        input.update(cx, |input, cx| input.focus(window, cx));
+    });
     view
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::state::app::AppState;
+    use crate::state::layout::Layout;
+    use crate::state::palette::Palette;
+
+    #[gpui::test]
+    fn the_palette_opens_with_its_field_taking_the_keys(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let body = cx.new(|_| gpui::Empty);
+            gpui::base::Root::new(body, window, cx)
+        });
+        window.run_until_parked();
+        let view = window.update(|window, cx| {
+            let app = cx.new(|_| AppState::offline());
+            let layout = cx.new(|_| Layout::in_memory());
+            let palette = cx.new(|cx| Palette::new(app.clone(), None, cx));
+            super::show(&app, &layout, &palette, window, cx)
+        });
+        window.run_until_parked();
+        window.simulate_input("rename");
+        window.run_until_parked();
+        let typed = window.update(|_, cx| view.read(cx).input.read(cx).value().to_string());
+        assert_eq!(typed, "rename");
+    }
 }

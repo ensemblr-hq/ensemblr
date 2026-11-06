@@ -3,6 +3,9 @@
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -22,8 +25,7 @@ use crate::model::trackers::{self, AssigneeFilter};
 use crate::state::app::AppState;
 use crate::strings::integrations::trackers as words;
 
-const WIDTH: f32 = 640.;
-const ROW: f32 = 52.;
+const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 const LIST_MAX_HEIGHT: f32 = ROW * 8.;
 
 /// The Issues tab's state.
@@ -84,10 +86,16 @@ impl IssuePicker {
             return Vec::new();
         };
         let backlog = &self.app.read(cx).trackers.backlog;
-        trackers::picker(backlog.issues(), project, &self.text, &self.assignee, &[])
-            .into_iter()
-            .filter_map(|index| backlog.issues().get(index).cloned())
-            .collect()
+        trackers::picker(
+            backlog.issues(),
+            project,
+            &self.text,
+            &self.assignee,
+            &self.app.read(cx).linear().me(),
+        )
+        .into_iter()
+        .filter_map(|index| backlog.issues().get(index).cloned())
+        .collect()
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -118,7 +126,7 @@ impl IssuePicker {
             return h_flex()
                 .h(px(ROW * 2.))
                 .justify_center()
-                .text_sm()
+                .text_body()
                 .text_color(cx.theme().muted_foreground)
                 .child(empty)
                 .into_any_element();
@@ -128,16 +136,20 @@ impl IssuePicker {
         v_flex()
             .max_h(px(LIST_MAX_HEIGHT))
             .overflow_y_scrollbar()
+            // Tab reaches the issues, ↑ ↓ step them, ↵ or Space picks one.
+            .arrow_keys()
             .children(rows.into_iter().map(|issue| {
                 let key = issue.key.clone();
                 let this = this.clone();
-                issue_row(&issue, selected.as_ref() == Some(&key), cx).on_click(move |_, _, cx| {
-                    let key = key.clone();
-                    let _gone = this.update(cx, |this, cx| {
-                        this.selected = Some(key);
-                        cx.notify();
-                    });
-                })
+                issue_row(&issue, selected.as_ref() == Some(&key), cx)
+                    .on_click(move |_, _, cx| {
+                        let key = key.clone();
+                        let _gone = this.update(cx, |this, cx| {
+                            this.selected = Some(key);
+                            cx.notify();
+                        });
+                    })
+                    .reachable()
             }))
             .into_any_element()
     }
@@ -145,18 +157,20 @@ impl IssuePicker {
     fn project_button(
         projects: Vec<(ProjectId, SharedString)>,
         label: SharedString,
+        current: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let picker = cx.entity().downgrade();
         Button::new("issue-project")
             .outline()
-            .small()
+            .dense()
             .label(label)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 projects.iter().fold(menu, |menu, (id, name)| {
                     let (id, picker) = (*id, picker.clone());
-                    menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
+                    let item = PopupMenuItem::new(name.clone()).checked(current == Some(id));
+                    menu.item(item.on_click(move |_, _, cx| {
                         let _gone = picker.update(cx, |picker, cx| {
                             picker.project = Some(id);
                             if picker.selected.as_ref().is_some_and(|key| {
@@ -181,42 +195,39 @@ impl IssuePicker {
     fn assignee_button(
         assignees: Vec<ensemblr_core::integrations::Person>,
         label: SharedString,
+        current: AssigneeFilter,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let picker = cx.entity().downgrade();
         Button::new("issue-assignee")
             .outline()
-            .small()
+            .dense()
             .label(label)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                let anyone = picker.clone();
-                let menu =
-                    menu.item(PopupMenuItem::new(words::ANYONE).on_click(move |_, _, cx| {
-                        let _gone = anyone.update(cx, |picker, cx| {
-                            picker.assignee = AssigneeFilter::Anyone;
-                            cx.notify();
-                        });
-                    }));
-                let unassigned = picker.clone();
-                let menu = menu.item(PopupMenuItem::new(words::UNASSIGNED).on_click(
-                    move |_, _, cx| {
-                        let _gone = unassigned.update(cx, |picker, cx| {
-                            picker.assignee = AssigneeFilter::Unassigned;
-                            cx.notify();
-                        });
-                    },
-                ));
-                assignees.iter().fold(menu.separator(), |menu, person| {
-                    let (id, name, picker) =
-                        (person.id.clone(), person.name.clone(), picker.clone());
-                    menu.item(PopupMenuItem::new(name).on_click(move |_, _, cx| {
-                        let id = id.clone();
-                        let _gone = picker.update(cx, |picker, cx| {
-                            picker.assignee = AssigneeFilter::Person(id);
-                            cx.notify();
-                        });
-                    }))
+                let item = |label: SharedString, filter: AssigneeFilter| {
+                    let picker = picker.clone();
+                    PopupMenuItem::new(label)
+                        .checked(current == filter)
+                        .on_click(move |_, _, cx| {
+                            let filter = filter.clone();
+                            let _gone = picker.update(cx, |picker, cx| {
+                                picker.assignee = filter;
+                                cx.notify();
+                            });
+                        })
+                };
+                // As the Board's issue view offers them.
+                let menu = menu
+                    .item(item(words::ANYONE.into(), AssigneeFilter::Anyone))
+                    .item(item(words::ME.into(), AssigneeFilter::Me))
+                    .item(item(words::UNASSIGNED.into(), AssigneeFilter::Unassigned))
+                    .separator();
+                assignees.iter().fold(menu, |menu, person| {
+                    menu.item(item(
+                        person.name.clone().into(),
+                        AssigneeFilter::Person(person.id.clone()),
+                    ))
                 })
             })
             .into_any_element()
@@ -235,7 +246,7 @@ pub(super) fn show(
         .is_some_and(|issue| issue.takers.len() > 1);
     let view = cx.new(|cx| IssuePicker::new(app.clone(), selected, window, cx));
     let shown = view.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(48.));
+    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Large, window);
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(if choosing_repository {
@@ -244,7 +255,7 @@ pub(super) fn show(
                 words::PICKER_TITLE
             })
             .w(width)
-            .p(px(20.))
+            .p(px(ensemblr_ui::dialog::PADDING))
             .child(shown.clone())
     });
     view
@@ -292,15 +303,16 @@ impl Render for IssuePicker {
                     .issue(key)
                     .is_some_and(|issue| self.project.is_some_and(|id| issue.takers.contains(&id)))
             });
-        let project_button = Self::project_button(projects, project_name, cx);
-        let assignee_button = Self::assignee_button(assignees, assignee_name, cx);
+        let project_button = Self::project_button(projects, project_name, self.project, cx);
+        let assignee_button =
+            Self::assignee_button(assignees, assignee_name, self.assignee.clone(), cx);
         v_flex()
             .w_full()
             .gap_3()
             .when(self.choosing_repository, |dialog| {
                 dialog.child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .text_color(cx.theme().muted_foreground)
                         .child(words::CHOOSE_REPOSITORY_WHY),
                 )
@@ -310,7 +322,7 @@ impl Render for IssuePicker {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::PICKER_REPOSITORY),
                     )
@@ -319,7 +331,7 @@ impl Render for IssuePicker {
                     .child(div().flex_1())
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .child(words::picker_count(count)),
                     ),
@@ -333,14 +345,14 @@ impl Render for IssuePicker {
                     .child(
                         Button::new("issue-cancel")
                             .ghost()
-                            .small()
+                            .dense()
                             .label(words::PICKER_CANCEL)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("issue-create")
                             .primary()
-                            .small()
+                            .dense()
                             .label(words::PICKER_CREATE)
                             .disabled(!can_create)
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -367,7 +379,7 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
             div()
                 .flex_none()
                 .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.))
+                .text_small()
                 .text_color(cx.theme().link)
                 .child(issue.identifier.clone()),
         )
@@ -375,18 +387,18 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
             v_flex()
                 .min_w_0()
                 .flex_1()
-                .gap_0p5()
+                .gap_1()
                 .child(
                     div()
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .child(issue.title.clone()),
                 )
                 .child(
                     div()
                         .truncate()
-                        .text_size(px(12.))
+                        .text_small()
                         .text_color(cx.theme().muted_foreground)
                         .child(issue.project_name.clone().unwrap_or_else(|| {
                             issue

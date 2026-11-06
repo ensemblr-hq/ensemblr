@@ -8,14 +8,18 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::TuiHarness;
+use ensemblr_ui::focus::Reach as _;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::{BAR, DockView, run_button, run_icon};
 use crate::command::terminals::TerminalCommand;
@@ -25,6 +29,7 @@ use crate::state::dock::{select, stop};
 use crate::state::layout::Region;
 use crate::strings::commands::chord;
 use crate::strings::terminals as words;
+use crate::ui::reveal::Reveal;
 use crate::ui::status_mark::tab_icon;
 
 /// A tab's pill.
@@ -62,11 +67,11 @@ pub(super) fn bar(
         .flex_none()
         .w_full()
         .px_1()
-        .gap_0p5()
+        .gap_1()
         .child(
             Button::new("dock-toggle")
                 .ghost()
-                .small()
+                .dense()
                 .icon(if open {
                     IconName::ChevronDown
                 } else {
@@ -89,7 +94,7 @@ pub(super) fn bar(
                 Button::new("dock-new-terminal")
                     .debug_selector(|| "dock-new-terminal".to_owned())
                     .ghost()
-                    .small()
+                    .dense()
                     .icon(IconName::Plus)
                     .tip(with_chord(
                         words::label(TerminalCommand::NewTerminal),
@@ -143,57 +148,68 @@ fn tab_pill(
     };
     div()
         .id(group.clone())
+        .probe(group.clone())
         .relative()
         .h_full()
         .flex()
         .items_center()
         .flex_none()
         .group(group.clone())
+        .cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(workspace) = workspace {
                 this.pick(workspace, shown, cx);
             }
         }))
+        .reachable()
+        // A program's title can run past LABEL_MAX; the tooltip reads it
+        // whole.
+        .when(matches!(tab.label, dock::Label::Title(_)), |tab| {
+            tab.tip(label.clone())
+        })
         .child(
             h_flex()
+                .id(SharedString::from(format!("dock-pill-{at}")))
                 .h(px(TAB))
                 .px(px(TAB_PAD))
-                .gap_1p5()
+                .gap_2()
                 .rounded_md()
                 .group_hover(group.clone(), |pill| pill.bg(theme.list_hover))
+                .group_active(group.clone(), |pill| pill.bg(theme.list_active))
                 .child(tab_icon(identity(tab.icon), tab.mark, ink, cx))
                 .child(
                     div()
                         .max_w(px(LABEL_MAX))
                         .truncate()
-                        .text_sm()
+                        .text_body()
                         .text_color(ink)
                         .when(current, |text| text.font_weight(FontWeight::MEDIUM))
                         .child(label),
                 )
                 .when_some(close, |pill, terminal| {
                     let app = view.app.clone();
+                    // The open tab's shows while the dock is open; the others'
+                    // on hover, or while the keyboard is on it.
+                    let button = div()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(
+                            Button::new(SharedString::from(format!("dock-close-{at}")))
+                                .ghost()
+                                .dense()
+                                .icon(IconName::Close)
+                                .tip(words::label(TerminalCommand::CloseTerminal))
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    stop(&app, terminal, true, window.window_handle(), cx);
+                                }),
+                        );
                     pill.child(
-                        div()
-                            // The open tab's shows while the dock is open; the
-                            // others' on hover.
-                            .when(!(current && open), |close| {
-                                close
-                                    .invisible()
-                                    .group_hover(group.clone(), gpui::Styled::visible)
-                            })
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Button::new(SharedString::from(format!("dock-close-{at}")))
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(IconName::Close)
-                                    .tip(words::label(TerminalCommand::CloseTerminal))
-                                    .on_click(move |_, window, cx| {
-                                        cx.stop_propagation();
-                                        stop(&app, terminal, true, window.window_handle(), cx);
-                                    }),
-                            ),
+                        Reveal::new(
+                            SharedString::from(format!("dock-close-slot-{at}")),
+                            group.clone(),
+                            button,
+                        )
+                        .always(current && open),
                     )
                 }),
         )

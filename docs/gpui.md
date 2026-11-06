@@ -191,6 +191,16 @@ around them.
 A headless scene can show a real tooltip: dispatch a `MouseMoveEvent`,
 `advance_clock` past the 500 ms delay, and run until parked.
 
+A press hides a tooltip that shows, but not one still waiting out its
+500 ms delay (`gpui-pre` 0.3.8, `div.rs`, the `MouseDownEvent` listener of
+`register_tooltip_mouse_handlers`). Click within the delay and the tooltip
+opens after the click: over the menu or dialog the click opened, with its
+words from before it ("Hide the dock" once the dock is hidden), where the
+element was. GPUI also re-arms the delay on its own after a redraw, so a
+time limit isn't enough: `Tipped::tip` notes where each press on its
+element was, in the capture phase, and draws nothing while the pointer is
+still there.
+
 ## Text selection
 
 gpui-component selects text across the whole window, the way a web page
@@ -518,6 +528,13 @@ puts the check between the two lines. `apps/concierge/crates/concierge-app/src/u
 leaves `checked` unset and draws the check beside the item's name itself.
 `checked` only draws the icon; it sets nothing for accessibility.
 
+A destructive item (Delete Comment, Delete Repository…) is a
+`PopupMenuItem::element` whose label and icon take the danger ink; a plain
+item's label has no colour of its own. A ghost `Button`'s `.text_color(..)`
+holds at rest but the variant's hover colour replaces it under the pointer,
+so a red inline action takes a `ButtonCustomVariant` with the danger
+foreground. Both live in `apps/ensemblr/crates/ensemblr-app/src/ui/destructive.rs`.
+
 A submenu row (`PopupMenu::submenu_with_icon`) is a plain label and a
 chevron. It takes no second line, no `checked` and no click, so the pick
 happens inside the submenu. It does take an icon, drawn in the check column.
@@ -547,6 +564,15 @@ from data: models (Pi lists dozens), Projects, Folders, Conflict copies.
 The composer's model menu
 (`apps/concierge/crates/concierge-app/src/ui/composer/model_menu.rs`) and the Settings
 picker (`apps/concierge/crates/concierge-app/src/ui/settings/choices.rs`) do.
+
+`.scrollable(true)` makes the items a scroll box with a scrollbar even when
+they fit under that cap, and a menu whose rows come close to it shows a bar
+and scrolls a few pixels. Don't call it by hand: `ensemblr_ui::menu_fit::fit`
+takes the menu's rows (`Rows { items, separators }`, labels counted as items)
+and the window, measures them as gpui-component lays them out (`p_1`, 26 px
+items, 6 px separators, 2 px gaps) and turns scrolling on only when they
+outgrow the cap. The Board's Projects and Issues filters use it
+(`apps/ensemblr/crates/ensemblr-app/src/ui/board/toolbar.rs`).
 
 Once a scrolling menu's rows overflow it, they shrink. A plain item
 (`PopupMenuItem::new`) has a fixed height of 26 px and shrinks to the
@@ -772,6 +798,20 @@ height as a cached child in a column. Ensemblr's chat tabs
 the whole centre instead. It draws at its bottom from a root with no
 listeners and reports its height through a `canvas`; the timeline keeps
 that much padding under its last row.
+
+A cached view made during a render, as Ensemblr's chat tabs make the
+composer and the timeline view in theirs, can stop drawing its own
+changes (gpui-pre 0.3.8). A view's cache records the entities its render
+read that weren't read earlier in the frame, and making the view counted
+as a read. So its cache leaves the view out. The window redraws for an
+entity's notify only when the last frame read that entity, and a frame
+that reuses the cache doesn't read it. After any later frame that reuses
+the cache, such as the timeline drawing a streamed line, the view's
+`cx.notify()` draws nothing until a click or a key refreshes the window.
+Notify the new views once more from `cx.defer`, which runs after the
+frame, so they draw again in a clean frame and their caches record them
+(`make_views` in `apps/ensemblr/crates/ensemblr-app/src/ui/chat/view.rs`).
+`window.on_next_frame` doesn't help: in tests its callback never runs.
 
 GPUI refreshes the whole window when the input modality changes from the
 pointer to the keyboard. The first keystroke after a click draws every
@@ -1012,6 +1052,15 @@ anything without a focus handle: the keyboard stays where it was. To notice
 a click elsewhere, as the shortcut recorder does to give up, use
 `on_mouse_down_out` on the element. `cx.on_blur` notices the keyboard
 moving away.
+
+gpui-component's `open_dialog` focuses the dialog's own handle as it opens
+(0.7.1, `root.rs`), and remembers what had the keyboard to give it back on
+close. A field focused before the call loses the keyboard at once, and
+typing goes nowhere until it is clicked; the dialog also remembers that
+field, which is gone when it closes. Open first, then focus the field in a
+`window.defer`, as `ui/create_from.rs` does: a menu the dialog came from
+gives the keyboard back to what it interrupted as it closes, after the item
+ran, and the deferred focus lands after that too.
 
 Focus listeners such as `on_blur` fire only in the active window: GPUI
 compares focus paths only while the window is active. A test window isn't

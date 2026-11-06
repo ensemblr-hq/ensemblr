@@ -3,17 +3,19 @@
 //! root directory, open at login, and the version (phase 15 §1.2, Builder
 //! C).
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 
 use ensemblr_desktop::login::DecidedBy;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{fact, group, note, section};
 use gpui::{
-    Action as _, AnyElement, AnyView, App, ClipboardItem, Context, Entity, FontWeight, IntoElement,
+    Action as _, AnyElement, AnyView, App, Context, Entity, FontWeight, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 
 use super::confirm_root;
 use super::pane::PaneContext;
@@ -66,12 +68,12 @@ fn storage(config: &Entity<ConfigModel>, cx: &App) -> AnyElement {
     let config = config.clone();
     let change = Button::new("root-change")
         .outline()
-        .small()
+        .dense()
         .label(words::CHANGE)
         .disabled(row.off.is_some())
         .on_click(move |_, window, cx| confirm_root::change(config.clone(), window, cx));
     let path = div()
-        .text_xs()
+        .text_small()
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(cx.theme().muted_foreground)
         .child(row.shown);
@@ -96,7 +98,7 @@ fn storage(config: &Entity<ConfigModel>, cx: &App) -> AnyElement {
             },
             cx,
         ),
-        div().px_4().pb_2p5().child(path).into_any_element(),
+        div().px_4().pb_3().child(path).into_any_element(),
     ];
     let body = gpui_component::v_flex()
         .rounded_lg()
@@ -158,9 +160,11 @@ fn version(cx: &App) -> AnyElement {
     let line = words::version_line(version, debug, kind);
     let copy = Button::new("version-copy")
         .ghost()
-        .xsmall()
+        .dense()
         .label(words::COPY)
-        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(line.clone())));
+        .on_click(move |_, window, cx| {
+            crate::state::toast::copy(window.window_handle(), line.clone(), cx);
+        });
     let facts = gpui_component::v_flex()
         .py_1()
         .child(fact(

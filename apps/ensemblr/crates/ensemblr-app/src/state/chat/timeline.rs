@@ -26,27 +26,30 @@ mod pump;
 
 use std::collections::HashSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 use ensemblr_client::{
-    Client, ClientError, LiveKind, SessionChange, SessionDetail, SessionSummary, SessionView,
-    TimelinePage,
+    Client, ClientError, LiveKind, SessionChange, SessionDetail, SessionState, SessionSummary,
+    SessionView, TimelinePage,
 };
 use ensemblr_core::SessionId;
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_ui::markdown::{Answers, Resolver};
+use ensemblr_ui::timeline::Preset;
 use gpui::{
     AppContext as _, Context, Entity, ListAlignment, ListOffset, ListScrollEvent, ListState,
     SharedString, Subscription, Task, px,
 };
 use gpui_component::text::TextViewState;
 
-use super::highlight::HighlightCache;
 use super::render_cache::{self, RenderCache, SYNC_BYTES};
 use crate::model::chat::ToolCalls;
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::live::LiveTail;
 use crate::model::chat::timeline::window::{NEAR, Window};
 use crate::runtime::Io;
+use ensemblr_ui::highlight::HighlightCache;
 
 /// How far past the viewport the list lays rows out, each side.
 pub(crate) const OVERDRAW: f32 = 600.;
@@ -137,6 +140,11 @@ pub(crate) struct SessionTimeline {
     tool_calls: ToolCalls,
     /// The rows toggled from that.
     toggled: HashSet<TimelineSeq>,
+    /// The settled turns whose work line was toggled from that.
+    toggled_turns: HashSet<u32>,
+    /// Counts each change to what the rows show, so a view lays its lines
+    /// out again only after one; streamed text alone doesn't count.
+    revision: u64,
     /// The view sits at the newest entry, and follows the stream.
     following: bool,
     /// Rows that arrived below the view while it didn't follow.
@@ -170,6 +178,9 @@ pub(crate) struct SessionTimeline {
     #[cfg(feature = "bench")]
     paging: Paging,
     _highlights: Option<Subscription>,
+    /// Where its answers' pictures come from: the daemon, through the
+    /// client (ADR 0132); `None` shows each as its placeholder.
+    media: Option<Arc<dyn Resolver>>,
 }
 
 impl std::fmt::Debug for SessionTimeline {
@@ -194,10 +205,12 @@ impl SessionTimeline {
     ) -> Self {
         HighlightCache::install(cx);
         let highlights = cx.observe_global::<HighlightCache>(|_, cx| cx.notify());
+        let media = super::pictures::resolver(session, client.clone(), io.clone());
         let mut timeline = Self {
             client: Some(client),
             io: Some(io.clone()),
             _highlights: Some(highlights),
+            media: Some(media),
             ..Self::empty(session, Vec::new(), Vec::new(), None, tool_calls)
         };
         timeline.watch_scrolling(cx);
@@ -246,6 +259,8 @@ impl SessionTimeline {
             live,
             tool_calls,
             toggled: HashSet::new(),
+            toggled_turns: HashSet::new(),
+            revision: 0,
             following: true,
             below: 0,
             window: Window::default(),
@@ -266,6 +281,7 @@ impl SessionTimeline {
             #[cfg(feature = "bench")]
             paging: Paging::default(),
             _highlights: None,
+            media: None,
         }
     }
 
@@ -337,11 +353,54 @@ impl SessionTimeline {
         (self.tool_calls == ToolCalls::Expanded) != self.toggled.contains(&seq)
     }
 
+    /// The entries toggled from how they show by default.
+    pub(crate) const fn toggled(&self) -> &HashSet<TimelineSeq> {
+        &self.toggled
+    }
+
+    /// The settled turns whose work line was toggled.
+    pub(crate) const fn toggled_turns(&self) -> &HashSet<u32> {
+        &self.toggled_turns
+    }
+
+    /// Whether tool calls show open until toggled.
+    pub(crate) fn calls_open(&self) -> bool {
+        self.tool_calls == ToolCalls::Expanded
+    }
+
+    /// How many times what the rows show has changed.
+    pub(crate) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Whether the Session works or waits for the user: its turn runs.
+    pub(crate) fn at_work(&self) -> bool {
+        self.summary.as_ref().is_some_and(|summary| {
+            matches!(
+                summary.state,
+                SessionState::Starting
+                    | SessionState::Running
+                    | SessionState::AwaitingApproval
+                    | SessionState::AwaitingAnswer
+            )
+        })
+    }
+
+    /// Opens or folds the work line of the settled turn `turn`.
+    pub(crate) fn toggle_turn(&mut self, turn: u32, cx: &mut Context<'_, Self>) {
+        if !self.toggled_turns.remove(&turn) {
+            self.toggled_turns.insert(turn);
+        }
+        self.revision += 1;
+        cx.notify();
+    }
+
     /// Expands or collapses the row of `seq`.
     pub(crate) fn toggle(&mut self, seq: TimelineSeq, cx: &mut Context<'_, Self>) {
         if !self.toggled.remove(&seq) {
             self.toggled.insert(seq);
         }
+        self.revision += 1;
         if let Some(index) = self.row_index(seq) {
             self.list.remeasure_items(index..index + 1);
         }
@@ -356,6 +415,8 @@ impl SessionTimeline {
             ToolCalls::Expanded => ToolCalls::Collapsed,
         };
         self.toggled.clear();
+        self.toggled_turns.clear();
+        self.revision += 1;
         self.list.remeasure();
         cx.notify();
     }
@@ -384,8 +445,14 @@ impl SessionTimeline {
 
     /// Home: scrolls to the first row the window holds; older pages follow.
     pub(crate) fn scroll_to_top(&mut self, cx: &mut Context<'_, Self>) {
+        self.scroll_to_row(0, cx);
+    }
+
+    /// Scrolls the list so `row` is at its top: the rail's jump to a
+    /// prompt.
+    pub(crate) fn scroll_to_row(&mut self, row: usize, cx: &mut Context<'_, Self>) {
         self.list.scroll_to(ListOffset {
-            item_ix: 0,
+            item_ix: row,
             offset_in_item: px(0.),
         });
         self.scrolled_by_keys(cx);
@@ -498,6 +565,13 @@ impl SessionTimeline {
     /// continue the window.
     pub(crate) fn resume(&mut self, client: Client, io: &Io, cx: &mut Context<'_, Self>) {
         self.suspended = false;
+        if self.media.is_some() {
+            self.media = Some(super::pictures::resolver(
+                self.session,
+                client.clone(),
+                io.clone(),
+            ));
+        }
         self.client = Some(client);
         self.io = Some(io.clone());
         self.subscribe(cx);
@@ -597,6 +671,30 @@ impl SessionTimeline {
     fn visible(&self) -> Range<usize> {
         let rows = self.window.rows().len();
         self.visible.clone().unwrap_or(rows..rows)
+    }
+}
+
+/// Its pictures (ADR 0132): where they come from.
+impl SessionTimeline {
+    /// The Markdown plugin its answers draw with: the rich pieces
+    /// Ensemblr's preset turns on, pictures through the daemon.
+    pub(crate) fn answers(&self) -> Answers {
+        Answers::answer(Preset::ensemblr().shown()).media(self.media.clone())
+    }
+
+    /// Where its pictures come from, when anywhere: an image read's too.
+    pub(crate) fn media(&self) -> Option<Arc<dyn Resolver>> {
+        self.media.clone()
+    }
+
+    /// The same timeline, its pictures through `media`: the snapshots'
+    /// stand-in for the daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn with_media(self, media: Arc<dyn Resolver>) -> Self {
+        Self {
+            media: Some(media),
+            ..self
+        }
     }
 }
 

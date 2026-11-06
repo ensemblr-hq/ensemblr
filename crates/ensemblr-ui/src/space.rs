@@ -29,13 +29,48 @@ pub const HERO: f32 = 48.;
 /// Every step, smallest first.
 pub const SCALE: [f32; 7] = [TIGHT, INLINE, STACK, CARD, PAGE, SECTION, HERO];
 
+/// The rhythm of a pane's sections: a heading has [`SECTION`] above it
+/// after an earlier section and [`STACK`] to its first row; rows in a
+/// section sit [`INLINE`] apart or touch; a row's own lines [`TIGHT`].
+pub mod rows {
+    /// A menu, tree or file row, and a toolbar: the 28 px hit floor.
+    pub const DENSE: f32 = 28.;
+
+    /// A one-line row in a list, a picker or a nav.
+    pub const ROW: f32 = 32.;
+
+    /// A title over a caption.
+    pub const TWO_LINE: f32 = 44.;
+
+    /// A caption, a title and a line under it; or a title over two lines.
+    pub const THREE_LINE: f32 = 64.;
+
+    /// Every row height, shortest first.
+    pub const HEIGHTS: [f32; 4] = [DENSE, ROW, TWO_LINE, THREE_LINE];
+}
+
 #[cfg(test)]
 mod tests {
-    use super::SCALE;
+    use super::{SCALE, rows};
+    use crate::type_ramp::{BODY, SMALL};
 
     #[test]
     fn every_step_is_on_the_four_pixel_grid_and_grows() {
         assert!(SCALE.iter().all(|step| step.rem_euclid(4.) == 0.));
         assert!(SCALE.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn every_row_height_is_on_the_four_pixel_grid_and_grows() {
+        assert!(rows::HEIGHTS.iter().all(|row| row.rem_euclid(4.) == 0.));
+        assert!(rows::HEIGHTS.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    /// A two-line row holds a body line over a small one with room for its
+    /// edges; on less the caption touches the next row's name.
+    #[test]
+    fn a_two_line_row_fits_a_title_over_a_caption() {
+        const { assert!(rows::TWO_LINE >= BODY.line + SMALL.line + super::TIGHT) };
+        const { assert!(rows::THREE_LINE >= 2. * SMALL.line + BODY.line + super::INLINE) };
     }
 }

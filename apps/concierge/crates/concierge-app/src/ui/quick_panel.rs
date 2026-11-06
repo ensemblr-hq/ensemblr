@@ -21,7 +21,9 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Paste, Position, Textarea, TextareaState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::model::composer::{grow_rows, position_of};
+use ensemblr_ui::grow::{GrowCap, grow_rows};
+
+use crate::model::composer::position_of;
 use crate::model::harness::{ask_anything, next_harness};
 use crate::model::placement::next_account;
 use crate::state::app::AppState;
@@ -132,7 +134,7 @@ pub(crate) struct QuickPanel {
     /// The Harness the placeholder names.
     harness: Harness,
     /// The most lines the box grows to, from the display's height.
-    max_rows: usize,
+    max_rows: GrowCap,
     /// Whether the answer was copied since it was last asked for.
     copied: bool,
     _subscriptions: Vec<Subscription>,
@@ -231,7 +233,7 @@ impl QuickPanel {
             measured: Measured::default(),
             needs_setup,
             harness,
-            max_rows: START_ROWS,
+            max_rows: GrowCap::new(START_ROWS),
             copied: false,
             _subscriptions: subscriptions,
         }
@@ -388,11 +390,7 @@ impl QuickPanel {
             f32::from(display.bounds().size.height)
         });
         let rows = grow_rows(display * BOX_SHARE, f32::from(window.line_height()));
-        if rows != self.max_rows {
-            self.max_rows = rows;
-            self.composer
-                .update(cx, |composer, cx| composer.set_auto_grow(1, rows, cx));
-        }
+        self.max_rows.set(rows, &self.composer, cx);
     }
 
     /// Notes how tall `part` was drawn, and draws again when it changed.

@@ -19,6 +19,8 @@ mod collaborators;
 mod dialogs;
 mod lease;
 mod status;
+#[cfg(test)]
+mod tests;
 
 use ensemblr_client::WorkspaceSyncView;
 use ensemblr_core::WorkspaceId;
@@ -32,7 +34,7 @@ pub(crate) use self::collaborators::open_collaborators;
 pub(crate) use self::collaborators::show_collaborators;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::dialogs::show_orphaned;
-pub(crate) use self::lease::{BannerView, banner, second_line, title_band};
+pub(crate) use self::lease::{BannerView, banner, second_line, status_line, title_band};
 pub(crate) use self::status::footer;
 use crate::command::sync::SyncCommand;
 use crate::state::app::AppState;
@@ -132,11 +134,16 @@ fn workspace_request<F>(
 ) where
     F: Future<Output = Result<WorkspaceSyncView, ensemblr_client::ClientError>> + Send + 'static,
 {
+    let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+    let answered = std::rc::Rc::clone(&done);
     let asked = ask(app, work, cx, move |outcome, cx| {
-        done(outcome.map_err(|error| said(&error)), cx);
+        if let Some(done) = answered.borrow_mut().take() {
+            done(outcome.map_err(|error| said(&error)), cx);
+        }
     });
-    if !asked {
-        tracing::info!("a sync request waits for the daemon");
+    if !asked && let Some(done) = done.borrow_mut().take() {
+        // No daemon: say so where the answer would have shown.
+        done(Err(said(&ensemblr_client::ClientError::Disconnected)), cx);
     }
 }
 
@@ -144,7 +151,7 @@ fn workspace_request<F>(
 fn sync_now(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
     let shown = app.clone();
-    ask(
+    let asked = ask(
         app,
         |client| async move { client.sync_overview(true).await },
         cx,
@@ -159,4 +166,12 @@ fn sync_now(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
             Err(error) => toast(handle, said(&error), true, cx),
         },
     );
+    if !asked {
+        toast(
+            handle,
+            said(&ensemblr_client::ClientError::Disconnected),
+            true,
+            cx,
+        );
+    }
 }

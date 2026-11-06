@@ -1445,6 +1445,7 @@ dependencies = [
  "ensemblr-codex",
  "ensemblr-crypto",
  "ensemblr-harness",
+ "ensemblr-media",
  "ensemblr-pi",
  "ensemblr-sandbox",
  "ensemblr-server",
@@ -1460,7 +1461,6 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "subtle",
  "tempfile",
  "thiserror 2.0.21",
@@ -2376,6 +2376,7 @@ dependencies = [
  "futures-util",
  "gpui-component",
  "gpui-kit",
+ "image",
  "nucleo-matcher",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -2577,6 +2578,7 @@ dependencies = [
  "ensemblr-infisical",
  "ensemblr-linear",
  "ensemblr-log",
+ "ensemblr-media",
  "ensemblr-pi",
  "ensemblr-policy",
  "ensemblr-protocol",
@@ -2593,6 +2595,7 @@ dependencies = [
  "nucleo-matcher",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "png 0.18.1",
  "rusqlite",
  "rustix",
  "serde",
@@ -2600,6 +2603,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "tiff",
  "tikv-jemallocator",
  "tokio",
  "tracing",
@@ -2734,6 +2738,18 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "ensemblr-media"
+version = "0.3.0"
+dependencies = [
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ureq",
+ "url",
 ]
 
 [[package]]
@@ -2889,6 +2905,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
  "tracing",
  "wayland-backend",
  "wayland-client",

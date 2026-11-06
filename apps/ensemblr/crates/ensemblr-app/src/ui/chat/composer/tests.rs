@@ -325,3 +325,118 @@ fn escape_closes_autocomplete_first(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     assert_eq!(field(&chat, cx), "see @lib");
 }
+
+#[test]
+fn the_popup_never_reaches_past_the_top_of_the_chat_column() {
+    use super::parts::popup_max;
+    // Room enough: its full height.
+    assert!((popup_max(900.) - 280.).abs() < f32::EPSILON);
+    // A grown composer at the smallest window: it shrinks to fit, keeping
+    // its margin.
+    assert!((popup_max(200.) - 188.).abs() < f32::EPSILON);
+    // Never under one row, whatever is left.
+    assert!((popup_max(10.) - 34.).abs() < f32::EPSILON);
+    // Not measured yet: as before.
+    assert!((popup_max(0.) - 280.).abs() < f32::EPSILON);
+}
+
+#[gpui::test]
+fn an_at_with_no_daemon_says_it_cant_search(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+
+    cx.simulate_input("see @li");
+    let items = cx.update(|_, cx| {
+        view.read(cx)
+            .state()
+            .read(cx)
+            .popup()
+            .map(|popup| popup.items.clone())
+    });
+    assert_eq!(
+        items,
+        Some(vec![crate::state::chat::composer::PopupItem::Note(
+            crate::strings::chat::composer::SEARCH_FAILED
+        )])
+    );
+}
+
+#[gpui::test]
+fn a_popup_with_no_rows_yet_draws_no_frame(cx: &mut TestAppContext) {
+    use crate::model::chat::composer::{Sigil, Trigger};
+    use crate::state::chat::composer::Popup;
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    let waiting = Popup {
+        trigger: Trigger {
+            sigil: Sigil::Files,
+            at: 0,
+            query: "li".to_owned(),
+        },
+        items: Vec::new(),
+        selected: 0,
+        index: None,
+    };
+    let drawn = cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.state()
+                .update(cx, |state, cx| state.show_popup(waiting, cx));
+            view.popup(cx).is_some()
+        })
+    });
+    assert!(!drawn, "an empty frame flashed while the search ran");
+}
+
+#[gpui::test]
+fn the_thinking_level_opens_its_own_choices_and_picks_one(cx: &mut TestAppContext) {
+    use ensemblr_core::catalogue::{Catalogue, ModelEntry, ProviderGroup};
+    use ensemblr_core::{HarnessId, ThinkingLevel};
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    let opus = ModelEntry {
+        id: "opus".to_owned(),
+        harness: HarnessId::ClaudeCode,
+        provider: "anthropic".to_owned(),
+        display_name: "Opus".to_owned(),
+        levels: vec![ThinkingLevel::Low, ThinkingLevel::High],
+        default_level: Some(ThinkingLevel::High),
+        is_default: true,
+        context_window: None,
+    };
+    cx.update(|_, cx| {
+        let state = view.read(cx).state().clone();
+        state.update(cx, |state, cx| {
+            state.set_catalogue(Catalogue {
+                groups: vec![ProviderGroup {
+                    provider: "anthropic".to_owned(),
+                    models: vec![opus],
+                }],
+            });
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+
+    let button = ensemblr_ui::probe::bounds("composer-thinking-button")
+        .expect("a model with levels shows its level beside it");
+    cx.simulate_click(button.center(), Modifiers::none());
+    cx.run_until_parked();
+    let open = cx.update(|_, cx| {
+        (
+            view.read(cx).thinking.is_some(),
+            view.read(cx).picker.is_some(),
+        )
+    });
+    assert_eq!(open, (true, false), "the level opened the model menu");
+
+    // Thinking, Low, High: Low is the second row. Keys don't reach a popup
+    // menu in a headless window, so it is clicked where the scenes click.
+    let menu = ensemblr_ui::probe::bounds("composer-thinking-menu").expect("the levels show");
+    let low = gpui::point(menu.origin.x + px(40.), menu.origin.y + px(4. + 28. + 13.));
+    cx.simulate_click(low, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(draft(&app, &chat, cx).thinking, Some(ThinkingLevel::Low));
+}

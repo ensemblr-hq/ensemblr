@@ -7,11 +7,14 @@
 //! a right click its menu. Its one question: what did this Workspace
 //! change, and what is left to look at?
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_client::{ChangeList, ChangesProblem, DiscardScope};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::{ChangeStatus, DiffSource};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -22,9 +25,9 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_component::{
-    ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, h_flex, v_flex};
+
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 
 use super::{commands, menus, parts};
 use crate::command::review::ReviewCommand;
@@ -84,10 +87,12 @@ impl ChangesTab {
         self.laid = Some(laid);
     }
 
-    /// Opens a row's menu at `at`.
+    /// Opens a row's menu at `at`: a file's, or a folder's as All files
+    /// gives it.
     fn open_menu(
         &mut self,
         path: RepoPath,
+        folder: bool,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -97,7 +102,13 @@ impl ChangesTab {
             event.position,
             window,
             cx,
-            move |menu, window, cx| menus::change_row(menu, &review, path, window, cx),
+            move |menu, window, cx| {
+                if folder {
+                    menus::file_row(menu, &review, path, true, cx)
+                } else {
+                    menus::change_row(menu, &review, path, window, cx)
+                }
+            },
             |this: &mut Self, cx| {
                 this.menu = None;
                 cx.notify();
@@ -143,11 +154,12 @@ impl ChangesTab {
         };
         let discard = self.review.clone();
         let menu = Button::new("changes-source")
+            .probe("changes-source")
             .ghost()
-            .small()
+            .dense()
             .label(label)
             .icon(Icon::new(IconName::ChevronDown).size_3p5())
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, _, cx| {
                 let mut menu = menu
                     .item(
                         PopupMenuItem::new(words::ALL_CHANGES)
@@ -171,20 +183,21 @@ impl ChangesTab {
                     }
                 }
                 let discard = discard.clone();
+                let id = crate::command::CommandId::Review(ReviewCommand::DiscardAllUncommitted);
+                let live = crate::command::availability(id, &menus::ctx(&discard, cx)).is_live();
                 menu.separator()
                     .item(
-                        PopupMenuItem::new(crate::strings::commands::label(
-                            crate::command::CommandId::Review(ReviewCommand::DiscardAllUncommitted),
-                        ))
-                        .on_click(move |_, window, cx| {
-                            super::dialogs::discard(
-                                discard.clone(),
-                                DiscardScope::AllUncommitted,
-                                None,
-                                window,
-                                cx,
-                            );
-                        }),
+                        crate::ui::destructive::menu_item(crate::strings::commands::label(id), cx)
+                            .disabled(!live)
+                            .on_click(move |_, window, cx| {
+                                super::dialogs::discard(
+                                    discard.clone(),
+                                    DiscardScope::AllUncommitted,
+                                    None,
+                                    window,
+                                    cx,
+                                );
+                            }),
                     )
                     .scrollable(true)
             });
@@ -192,14 +205,14 @@ impl ChangesTab {
         parts::hairline_bottom(h_flex(), window, cx)
             .h(px(36.))
             .flex_none()
-            .px_1p5()
+            .px_2()
             .gap_1()
             .child(menu)
             .child(div().flex_1())
             .children(viewed.map(|(seen, of)| {
                 div()
                     .px_1()
-                    .text_size(px(12.))
+                    .text_small()
                     .font_features(parts::tnum())
                     .text_color(cx.theme().muted_foreground)
                     .child(words::viewed(seen, of))
@@ -215,7 +228,7 @@ impl ChangesTab {
             let review = self.review.clone();
             Button::new(id)
                 .ghost()
-                .xsmall()
+                .dense()
                 .label(label)
                 .selected(grouping == this)
                 .on_click(move |_, _, cx| {
@@ -227,7 +240,7 @@ impl ChangesTab {
                 })
         };
         h_flex()
-            .gap_0p5()
+            .gap_1()
             .child(button("changes-flat", words::FLAT, Grouping::Flat))
             .child(button("changes-folders", words::FOLDERS, Grouping::Folders))
             .into_any_element()
@@ -284,18 +297,25 @@ impl ChangesTab {
             .id(ElementId::from(SharedString::from(format!(
                 "change-folder-{path}"
             ))))
+            .probe(format!("change-folder-{path}"))
             .h(px(parts::ROW))
             .w_full()
             .px_2()
             .pl(px(8. + f32::from(depth) * INDENT))
-            .gap_1p5()
+            .gap_2()
             .rounded_md()
-            .text_size(px(13.))
+            .text_body()
             .text_color(cx.theme().muted_foreground)
             .hover(|style| style.bg(parts::hover_fill(cx)))
             .cursor_pointer()
             .child(Icon::new(chevron).size_3p5())
             .child(div().min_w_0().truncate().child(label))
+            .on_mouse_down(MouseButton::Right, {
+                let path = path.clone();
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.open_menu(path.clone(), true, event, window, cx);
+                })
+            })
             .on_click(move |_, _, cx| {
                 if let Some(workspace) = workspace {
                     let path = path.clone();
@@ -340,6 +360,7 @@ impl ChangesTab {
         let label = words::file_label(&name, &file.status);
         h_flex()
             .id(id)
+            .probe(format!("change-{name}"))
             .aria_label(label)
             .h(px(parts::ROW))
             .w_full()
@@ -348,20 +369,21 @@ impl ChangesTab {
             .gap_2()
             .rounded_md()
             .when(selected, |row| row.bg(parts::selected_fill(cx)))
-            .hover(|style| style.bg(parts::hover_fill(cx)))
+            // Hover never hides the selection.
+            .when(!selected, |row| row.hover(|style| style.bg(parts::hover_fill(cx))))
             .cursor_pointer()
             .child(parts::status_letter(&file.status, cx))
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_1p5()
+                    .gap_2()
                     .child(
                         div()
                             .flex_none()
                             .max_w_full()
                             .truncate()
-                            .text_size(px(13.))
+                            .text_body()
                             .text_color(cx.theme().foreground)
                             .when(
                                 file.status == ChangeStatus::Deleted,
@@ -373,8 +395,8 @@ impl ChangesTab {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
-                            .text_color(cx.theme().muted_foreground)
+                            .text_small()
+                            .text_color(ensemblr_ui::ink::meta(cx))
                             .child(folder)
                     })),
             )
@@ -382,7 +404,7 @@ impl ChangesTab {
                 // Binary, or too big to count: a dash, not a zero.
                 div()
                     .flex_none()
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().muted_foreground)
                     .child("\u{2014}")
             }))
@@ -392,7 +414,6 @@ impl ChangesTab {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         Checkbox::new(SharedString::from(format!("viewed-{path}")))
-                            .small()
                             .checked(viewed)
                             .on_click(move |viewed: &bool, window, cx| {
                                 let handle = Some(window.window_handle());
@@ -409,14 +430,16 @@ impl ChangesTab {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.open_menu(menu.clone(), event, window, cx);
+                    this.open_menu(menu.clone(), false, event, window, cx);
                 }),
             )
+            // Tab reaches it, ↑ ↓ step the list, ↵ opens its diff.
+            .reachable()
             .into_any_element()
     }
 
     /// What shows above the list: a stopped operation, a degraded list.
-    fn notes(list: &ChangeList, cx: &Context<'_, Self>) -> Option<AnyElement> {
+    fn notes(&self, list: &ChangeList, cx: &Context<'_, Self>) -> Option<AnyElement> {
         if let Some(operation) = list.operation {
             return Some(
                 h_flex()
@@ -427,7 +450,7 @@ impl ChangesTab {
                     .items_start()
                     .rounded_lg()
                     .bg(cx.theme().muted)
-                    .text_size(px(13.))
+                    .text_body()
                     .child(div().mt(px(3.)).child(crate::ui::status_mark::status_mark(
                         ensemblr_core::activity::Mark::Failed {
                             failure: ensemblr_core::timeline::TurnFailure::Refusal,
@@ -436,6 +459,7 @@ impl ChangesTab {
                     )))
                     .child(
                         v_flex()
+                            .flex_1()
                             .min_w_0()
                             .child(
                                 div()
@@ -448,6 +472,17 @@ impl ChangesTab {
                                     .child(words::OPERATION_NEXT),
                             ),
                     )
+                    .child({
+                        // The banner's one action: the agent resolves them.
+                        let review = self.review.clone();
+                        Button::new("changes-resolve")
+                            .outline()
+                            .dense()
+                            .label(crate::strings::review::checks::RESOLVE)
+                            .on_click(move |_, window, cx| {
+                                commands::run(ReviewCommand::ResolveConflicts, &review, window, cx);
+                            })
+                    })
                     .into_any_element(),
             );
         }
@@ -464,8 +499,8 @@ fn heading(group: changes::Group, count: u32, cx: &App) -> AnyElement {
     h_flex()
         .h(px(parts::ROW))
         .px_3()
-        .gap_1p5()
-        .text_size(px(12.))
+        .gap_2()
+        .text_small()
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
         .child(words::group(group))
@@ -503,9 +538,10 @@ impl Render for ChangesTab {
             .track_scroll(&self.scroll)
             .flex_1()
             .p_1()
+            .arrow_keys()
             .into_any_element(),
         };
-        let notes = list.as_ref().and_then(|list| Self::notes(list, cx));
+        let notes = list.as_ref().and_then(|list| self.notes(list, cx));
         v_flex()
             .size_full()
             .child(toolbar)

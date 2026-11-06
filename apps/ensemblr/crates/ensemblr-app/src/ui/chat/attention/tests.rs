@@ -3,7 +3,7 @@
 
 use ensemblr_client::QuestionAnswer;
 use ensemblr_core::permission::ApprovalAnswer;
-use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext, Window};
 
 use super::{Answer, AttentionCard, approval};
 use crate::state::app::AppState;
@@ -33,29 +33,36 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
     let shown = window.update(|_, cx| approval::shown(card.read(cx), cx));
     assert_eq!(shown, Some(("perm-5".to_owned(), 0, 2)));
 
+    // An answer is on its way: nothing else goes out meanwhile.
+    window.update(|_, cx| {
+        card.update(cx, |card, cx| {
+            card.answering = Some("perm-5".to_owned());
+            approval::press(card, ApprovalAnswer::Deny, cx);
+        });
+    });
+    window.update(|_, cx| {
+        let card = card.read(cx);
+        assert_eq!(card.sent().len(), 0);
+        assert_eq!(card.answering(), Some("perm-5"));
+    });
+}
+
+#[gpui::test]
+fn an_answer_with_no_daemon_says_not_sent_and_leaves_the_card_open(cx: &mut TestAppContext) {
+    let (card, window) = card(fixtures::approvals(), cx);
     window.update(|_, cx| {
         card.update(cx, |card, cx| {
             approval::press(card, ApprovalAnswer::Allow, cx);
         });
     });
     window.update(|_, cx| {
-        assert_eq!(card.read(cx).answering(), Some("perm-5"));
-    });
-
-    // The daemon hasn't answered: the second request waits its turn, and
-    // nothing else goes out meanwhile.
-    window.update(|_, cx| {
-        card.update(cx, |card, cx| {
-            approval::press(card, ApprovalAnswer::Deny, cx);
-        });
-    });
-    window.update(|_, cx| {
         let card = card.read(cx);
+        assert_eq!(card.answering(), None, "the buttons aren't locked");
+        assert!(card.failed, "the card says it wasn't sent");
         assert_eq!(
             card.sent(),
             [("perm-5".to_owned(), Answer::Approval(ApprovalAnswer::Allow))]
         );
-        assert_eq!(card.answering(), Some("perm-5"));
     });
 }
 
@@ -102,4 +109,75 @@ fn numbers_and_enter_answer_the_questions(cx: &mut TestAppContext) {
         assert_eq!(request, "ask-4");
         assert_eq!(replies[0].picked, ["Five narrow columns"]);
     });
+}
+
+/// [`card`] under the window's root, which binds Tab, and the window
+/// active.
+fn rooted(
+    shown: (
+        Vec<crate::model::chat::timeline::Row>,
+        ensemblr_client::SessionDetail,
+    ),
+    cx: &mut TestAppContext,
+) -> (Entity<AttentionCard>, &mut VisualTestContext) {
+    cx.update(gpui_component::init);
+    let app = cx.new(|_| AppState::offline());
+    let (rows, detail) = shown;
+    let timeline =
+        cx.new(|_| SessionTimeline::with_rows(fixtures::session(), rows, Vec::new(), Some(detail)));
+    let mut made = None;
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let card = cx.new(|cx| AttentionCard::new(app, timeline, cx));
+        made = Some(card.clone());
+        gpui::base::Root::new(card, window, cx)
+    });
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    (made.expect("the window built its card"), window)
+}
+
+fn drawn(window: &mut VisualTestContext) {
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+}
+
+#[gpui::test]
+fn tab_reaches_the_approval_card_itself_which_wears_the_ring(cx: &mut TestAppContext) {
+    let (card, window) = rooted(fixtures::approvals(), cx);
+    // The window's first stop, as Tab finds it from the Main window.
+    window.update(Window::focus_next);
+    drawn(window);
+    let mut on_card = window.update(|window, cx| card.read(cx).focus_handle(cx).is_focused(window));
+    for _ in 0..12 {
+        if on_card {
+            break;
+        }
+        window.simulate_keystrokes("tab");
+        drawn(window);
+        on_card = window.update(|window, cx| card.read(cx).focus_handle(cx).is_focused(window));
+    }
+    assert!(on_card, "Tab reaches the card");
+    // Back onto it by a key: the ring shows for the keyboard only.
+    window.simulate_keystrokes("tab shift-tab");
+    drawn(window);
+    assert!(
+        window.debug_bounds(ensemblr_ui::focus::RING).is_some(),
+        "the card wears the keyboard ring"
+    );
+}
+
+#[gpui::test]
+fn tab_leaves_a_card_with_one_question(cx: &mut TestAppContext) {
+    let (card, window) = rooted(fixtures::questions(false), cx);
+    window.update(|window, cx| {
+        let focus = card.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    drawn(window);
+    window.simulate_keystrokes("tab");
+    drawn(window);
+    let on_card = window.update(|window, cx| card.read(cx).focus_handle(cx).is_focused(window));
+    assert!(!on_card, "Tab moved the keyboard on, past the card");
 }

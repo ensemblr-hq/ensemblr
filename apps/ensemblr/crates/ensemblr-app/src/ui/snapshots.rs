@@ -21,9 +21,12 @@ mod questions;
 mod repo_settings;
 mod review;
 mod settings;
+mod settings_scrolled;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod surface;
+mod surfaces;
 mod sync;
 mod terminals;
 mod tooltips;
@@ -31,7 +34,7 @@ mod tray;
 
 use std::path::Path;
 
-use ensemblr_ui::snapshots::{Shot, read_manifest, shoot};
+use ensemblr_ui::snapshots::{Shot, read_manifest, shoot_with};
 use ensemblr_ui::theme::Look;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{
@@ -60,6 +63,15 @@ pub(super) struct Scene {
     /// Builds its view, in `chrome`, from fixtures alone: no runtime, no
     /// client, the clock frozen.
     pub(super) build: fn(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView,
+}
+
+/// Every scene, the surfaces' with what a person does to open each.
+fn all() -> Vec<surface::Surface> {
+    scenes()
+        .into_iter()
+        .map(surface::Surface::from)
+        .chain(surfaces::scenes())
+        .collect()
 }
 
 /// Every part's scenes.
@@ -135,57 +147,113 @@ impl Render for Shown {
 /// same; then how many files changed since the last run.
 /// `ENSEMBLR_SCENES=settings-,palette-` renders only the scenes whose
 /// names start with one of its comma-separated prefixes.
-/// A scene a pointer acts in: renders its files into the directory and
-/// answers each one's name and hash.
-type ActedScene = fn(&Path) -> Vec<(String, String)>;
-
+/// `ENSEMBLR_PACK=core` renders only the design council's core pack (1440x900
+/// on the Mac, light and dark), `ENSEMBLR_PACK=full` adds its full-pack shots
+/// (the minimum, 2560x1440 and 1440x900 on Linux, in dark).
 pub(crate) fn run() {
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
     let before = read_manifest(&dir);
     let only = std::env::var("ENSEMBLR_SCENES").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|p| name.starts_with(p));
-    let (mut taken, mut changed) = (0_usize, 0_usize);
-    for scene in scenes().into_iter().filter(|scene| wanted(scene.name)) {
-        for &(size_name, width, height) in scene.sizes {
-            for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
-                for (chrome_name, chrome) in scene.chromes.each() {
-                    let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
-                    let shot = Shot {
-                        name: &name,
-                        size: size(px(width), px(height)),
-                        mode,
-                        chrome,
-                    };
-                    let hash = shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
-                        let view = (scene.build)(chrome, window, cx);
-                        cx.new(|_| Shown(view))
-                    });
-                    taken += 1;
-                    if before.get(&format!("{name}.png")) != Some(&hash) {
-                        changed += 1;
-                    }
-                }
-            }
-        }
-    }
-    // The scenes a pointer acts in render apart from the table.
-    let acted: [(&str, ActedScene); 2] = [
+    let pack = std::env::var("ENSEMBLR_PACK").unwrap_or_default();
+    let mut files: Vec<(String, String)> = all()
+        .into_iter()
+        .filter(|scene| wanted(scene.name))
+        .flat_map(|scene| render_scene(&dir, &scene, &pack))
+        .collect();
+    // The scenes that act on the window after it opens render themselves.
+    let acted: [(&str, RenderSelf); 3] = [
+        (settings_scrolled::NAME, settings_scrolled::render),
         (tooltips::NAME, tooltips::render),
         (chat::code::NAME, chat::code::render),
     ];
     for (_, render) in acted.into_iter().filter(|(name, _)| wanted(name)) {
-        let files = render(&dir);
-        taken += files.len();
-        changed += files
-            .iter()
-            .filter(|(file, hash)| before.get(file) != Some(hash))
-            .count();
+        files.extend(render(&dir));
     }
+    let changed = files
+        .iter()
+        .filter(|(file, hash)| before.get(file) != Some(hash))
+        .count();
     println!(
-        "{taken} snapshots in {}; {changed} changed since the last run",
+        "{} snapshots in {}; {changed} changed since the last run",
+        files.len(),
         dir.display()
     );
+}
+
+/// `scene`'s shots in `pack`, into `dir`: each file's name and hash.
+fn render_scene(dir: &Path, scene: &surface::Surface, pack: &str) -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    for &(size_name, width, height) in scene.sizes {
+        for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
+            for (chrome_name, chrome) in scene.chromes.each() {
+                if !in_pack(pack, size_name, mode_name, chrome_name) {
+                    continue;
+                }
+                let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
+                let shot = Shot {
+                    name: &name,
+                    size: size(px(width), px(height)),
+                    mode,
+                    chrome,
+                };
+                let (build, act) = (scene.build, scene.act);
+                let hash = shoot_with(
+                    dir,
+                    &shot,
+                    Look::Ensemblr,
+                    |window, cx| {
+                        ensemblr_ui::probe::clear();
+                        // Keycaps follow the chrome, as they follow the
+                        // platform in a real window.
+                        let mac = matches!(chrome, Chrome::Mac { .. });
+                        cx.set_global(crate::ui::shortcuts::KeyStyle { mac });
+                        crate::strings::commands::name_keys_for_mac(mac);
+                        let view = build(chrome, window, cx);
+                        cx.new(|_| Shown(view))
+                    },
+                    |cx, window| {
+                        if let Some(act) = act {
+                            act(&mut surface::Driver::new(&name, cx, window));
+                        }
+                    },
+                );
+                files.push((format!("{name}.png"), hash));
+            }
+        }
+    }
+    files
+}
+
+/// A scene that renders itself into a directory: each file's name and hash.
+type RenderSelf = fn(&Path) -> Vec<(String, String)>;
+
+/// Whether a shot belongs to `pack`: everything when it is empty, else the
+/// design council's core or full pack.
+fn in_pack(pack: &str, size: &str, mode: &str, chrome: &str) -> bool {
+    let core = size == "1440x900" && chrome == "mac";
+    let full = mode == "dark"
+        && matches!(
+            (size, chrome),
+            ("min" | "2560x1440", "mac") | ("1440x900", "linux")
+        );
+    match pack {
+        "core" => core,
+        "full" => core || full,
+        _ => true,
+    }
+}
+
+#[test]
+fn the_full_pack_holds_the_core_pack_and_the_dark_extremes() {
+    assert!(in_pack("", "min", "light", "linux"));
+    assert!(in_pack("core", "1440x900", "light", "mac"));
+    assert!(!in_pack("core", "1440x900", "dark", "linux"));
+    assert!(in_pack("full", "1440x900", "dark", "linux"));
+    assert!(in_pack("full", "2560x1440", "dark", "mac"));
+    assert!(!in_pack("full", "2560x1440", "light", "mac"));
+    assert!(!in_pack("full", "1920x1080", "dark", "mac"));
 }
 
 #[test]

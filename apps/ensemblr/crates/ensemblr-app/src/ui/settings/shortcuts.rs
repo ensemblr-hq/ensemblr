@@ -1,6 +1,7 @@
 //! Shortcuts: the shortcut reference, the same table as the ⌘/ dialog (B's
 //! `ui::shortcuts`), read-only (phase 15 §1.8, Builder C).
 
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Window, div, px,
@@ -52,7 +53,7 @@ impl Render for ShortcutsPane {
             .child(
                 div().w(px(FILTER_WIDTH)).max_w_full().child(
                     Input::new(&self.filter)
-                        .small()
+                        .dense()
                         .cleanable(true)
                         .prefix(Icon::new(IconName::Search).small()),
                 ),

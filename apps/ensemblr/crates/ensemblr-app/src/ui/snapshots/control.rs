@@ -183,6 +183,16 @@ fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
                     own,
                     ConfirmationKind::AppSettings {
                         sections: vec!["models".to_owned(), "git".to_owned()],
+                        changes: vec![
+                            ensemblr_client::SettingChange {
+                                key: "app.models.defaultModel".to_owned(),
+                                value: Some("claude-sonnet-4-5".into()),
+                            },
+                            ensemblr_client::SettingChange {
+                                key: "app.git.deleteLocalBranchOnArchive".to_owned(),
+                                value: Some(false.into()),
+                            },
+                        ],
                     },
                 ),
                 pending(5, None, write("runQueued")),

@@ -3,7 +3,9 @@
 //! and Needs you, the one row with colour (the design language, §3.5).
 
 use ensemblr_core::activity::{Mark, NeedsYou};
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
@@ -18,14 +20,13 @@ use super::Sidebar;
 use crate::command::settings::{OpenGithubProject, QuickStartProject};
 use crate::command::{CommandId, JumpToNeedsYou, OpenProject, ShowBoard, ShowHistory, find};
 use crate::model::View;
-use crate::model::status::Tone;
 use crate::state::app::AppState;
 use crate::strings::commands::chord;
 use crate::strings::sidebar as words;
-use crate::ui::status_mark::{color, status_mark};
+use crate::ui::status_mark::status_mark;
 
 /// A nav row's height (Concierge's `ROW_HEIGHT`).
-pub(crate) const NAV_HEIGHT: f32 = 28.;
+pub(crate) const NAV_HEIGHT: f32 = ensemblr_ui::space::rows::DENSE;
 
 /// Lucide's `history`, which gpui-kit's bundle leaves out (ISC licence).
 const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>"##;
@@ -33,6 +34,16 @@ const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox
 /// `id`'s global chord, as the keyboard names it.
 pub(crate) fn chord_of(id: CommandId) -> Option<String> {
     find(id)?.keys.global().map(chord)
+}
+
+/// `label` as a tooltip, with the chord of `id` where it has one, in its
+/// key context or none.
+pub(crate) fn tip_with_keys(label: impl Into<gpui::SharedString>, id: CommandId) -> Tip {
+    let tip = Tip::new(label);
+    match find(id).and_then(|command| command.keys.any()) {
+        Some(keys) => tip.shortcut(chord(keys)),
+        None => tip,
+    }
 }
 
 /// New project and search, and the filter while searching. A new
@@ -43,7 +54,7 @@ pub(super) fn top(
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     // A block box, so the menu's trigger stretches across the row.
-    let new = div().flex_1().min_w_0().child(
+    let new = div().flex_1().min_w_0().probe("new-project").child(
         ensemblr_ui::chrome::raised(Button::new("new-project"), cx)
             .w_full()
             .icon(IconName::Plus)
@@ -69,6 +80,7 @@ pub(super) fn top(
     let search = ensemblr_ui::chrome::raised(Button::new("search-workspaces"), cx)
         .icon(IconName::Search)
         .tip(words::SEARCH)
+        .probe("search-workspaces")
         .when(sidebar.searching, |button| {
             button.bg(cx.theme().sidebar_accent)
         })
@@ -82,7 +94,7 @@ pub(super) fn top(
     v_flex()
         .flex_none()
         .gap_2()
-        .px_2p5()
+        .px_3()
         .pt_1()
         .pb_2()
         .child(h_flex().gap_1().child(new).child(search))
@@ -110,7 +122,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
     let history = Icon::default().data(HISTORY_ICON);
     v_flex()
         .flex_none()
-        .px_1p5()
+        .px_2()
         .pb_2()
         .child(nav_row(
             "nav-board",
@@ -165,7 +177,7 @@ fn needs_you(count: u32, cx: &App) -> AnyElement {
             div()
                 .flex_none()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color(Tone::Needs, cx))
+                .text_color(ensemblr_ui::theme::hues(cx).attention_text)
                 .child(count.to_string()),
         )
         .when_some(chord_of(CommandId::JumpToNeedsYou), |row, keys| {
@@ -188,11 +200,11 @@ fn row(
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().sidebar_foreground)
-        .when(active, |row| row.bg(cx.theme().sidebar_accent))
+        .when(active, |row| row.bg(super::rows::selected_fill(cx)))
         .when(!active, |row| {
-            row.hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+            row.hover(|style| style.bg(super::rows::hover_fill(cx)))
         })
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
 }

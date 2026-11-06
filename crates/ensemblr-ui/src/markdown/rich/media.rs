@@ -120,13 +120,13 @@ pub trait Resolver: Send + Sync + 'static {
     }
 }
 
-/// The resolver of an app that has none yet, such as Ensemblr: every
+/// The resolver of a view that has none, such as a preview: every
 /// picture shows its placeholder.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoMedia;
 
 /// What [`NoMedia`]'s placeholders say.
-pub const NOT_SHOWN: &str = "Pictures in answers don't show here yet.";
+pub const NOT_SHOWN: &str = "Pictures don't show here yet.";
 
 impl Resolver for NoMedia {
     fn scope(&self) -> SharedString {

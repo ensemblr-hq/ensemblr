@@ -19,6 +19,7 @@ mod mouse;
 mod paint;
 pub(crate) mod palette;
 
+use ensemblr_ui::probe::Probe as _;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -147,12 +148,15 @@ impl TerminalView {
     + 'static {
         let (app, layout, model) = (self.app.clone(), self.layout.clone(), self.model.clone());
         move |menu, _, cx| {
-            let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
+            let mut ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
+            // Copy and Attach Selection need something selected here.
+            ctx.terminals.terminal &= model.read(cx).has_selection();
             let model = model.clone();
             let run: menus::RunTerminal = Rc::new(move |command, window, cx| match command {
                 TerminalCommand::TerminalCopy => copy(&model, cx),
                 TerminalCommand::TerminalPaste => paste(&model, window, cx),
-                other => tracing::debug!(?other, "not a terminal menu item"),
+                // The rest run as their commands do, through the dock.
+                other => window.dispatch_action(crate::command::terminals::action(other), cx),
             });
             menus::terminal_items(menu, &ctx, &run)
         }
@@ -209,7 +213,7 @@ pub(crate) fn copy(model: &Entity<TerminalModel>, cx: &mut App) {
 pub(crate) fn prewarm(font: &TerminalFont, cx: &App) {
     let regular = Face::new(&font.family, font.size).font;
     let bold = Font {
-        weight: FontWeight::BOLD,
+        weight: FontWeight::SEMIBOLD,
         ..regular.clone()
     };
     let fonts = [
@@ -234,12 +238,14 @@ pub(crate) fn prewarm(font: &TerminalFont, cx: &App) {
 pub(crate) fn attach_to_chat(
     model: &Entity<TerminalModel>,
     chat: &Entity<ChatTabsView>,
+    window: gpui::AnyWindowHandle,
     cx: &mut App,
 ) {
     let copied = model.read(cx).copy();
     let chat = chat.downgrade();
     cx.spawn(async move |cx| {
         let Some(text) = copied.await.filter(|text| !text.is_empty()) else {
+            cx.update(|cx| crate::state::toast::info(window, words::NOTHING_SELECTED, cx));
             return;
         };
         cx.update(|cx| {
@@ -285,6 +291,7 @@ impl Render for TerminalView {
             face: self.face.clone(),
             palette,
             focused: self.focus.is_focused(window),
+            cursor: takes_input,
             marked: self.marked.clone(),
             link: self.link,
             selection: Some(cx.theme().selection),
@@ -325,6 +332,8 @@ impl Render for TerminalView {
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle))
             .on_scroll_wheel(cx.listener(Self::scrolled))
             .on_modifiers_changed(cx.listener(Self::modifiers))
+            // Before the grid: a probe after a full-height child lands below it.
+            .probe("terminal")
             .child(grid)
             .context_menu(self.menu())
     }

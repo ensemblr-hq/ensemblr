@@ -76,14 +76,18 @@ fn quit_now(cx: &mut App) {
 /// Stop all agents and quit: asks first, in the Main window, naming how
 /// many Sessions it stops.
 pub(super) fn ask_to_stop_all(cx: &mut App) {
-    if cx.global::<Ensemblr>().app.read(cx).client().is_none() {
-        tracing::warn!("not connected to the daemon, so nothing can be stopped");
-        return;
-    }
+    let connected = cx.global::<Ensemblr>().app.read(cx).client().is_some();
     let running = running_sessions(cx);
     let Some(main) = show_main(cx) else {
         return;
     };
+    if !connected {
+        // Only the daemon stops its agents: say so where the user looks.
+        tracing::warn!("not connected to the daemon, so nothing can be stopped");
+        let why = crate::strings::failures::of(&ensemblr_client::ClientError::Disconnected);
+        crate::state::toast::error(main.into(), why, cx);
+        return;
+    }
     if let Err(error) = main.update(cx, |_, window, cx| confirm_stop_all(running, window, cx)) {
         tracing::warn!(%error, "couldn't ask before stopping every agent");
     }
@@ -92,8 +96,12 @@ pub(super) fn ask_to_stop_all(cx: &mut App) {
 /// Opens the question before stopping `running` Sessions and the daemon
 /// in `window`; confirmed, it stops them and quits.
 pub(crate) fn confirm_stop_all(running: u32, window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         alert
+            .width(ensemblr_ui::dialog::width(
+                ensemblr_ui::dialog::Size::Small,
+                window,
+            ))
             .confirm()
             .title(stop_all_title(running))
             .description(STOP_ALL_BODY)
@@ -146,7 +154,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::model::tray::Tray;
+    use crate::model::tray::Shown;
     use crate::runtime::{self, Io};
     use crate::state::app::AppState;
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
@@ -176,7 +184,7 @@ mod tests {
                 main: None,
                 tray_shown: None,
                 tray_state: None,
-                tray: Tray::default(),
+                tray: Shown::default(),
                 tray_key: None,
                 notifier: None,
                 needing: None,

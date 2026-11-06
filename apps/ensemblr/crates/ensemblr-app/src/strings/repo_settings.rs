@@ -25,13 +25,13 @@ pub(crate) fn reading(branch: Option<&str>) -> String {
         |branch| format!("on `{branch}`"),
     );
     format!(
-        "From `.ensemblr/settings.toml` {file}, with your own values for this project and \
-         config.json's."
+        "Values come from `.ensemblr/settings.toml` {file}, your own settings for this project \
+         and config.json."
     )
 }
 
 /// The project has no `.ensemblr/settings.toml`.
-pub(crate) const NO_FILE: &str = "The project commits no `.ensemblr/settings.toml`, so these are your own values and config.json's.";
+pub(crate) const NO_FILE: &str = "The project commits no `.ensemblr/settings.toml`, so the values come from your own settings for this project and config.json.";
 
 /// The file doesn't parse, so its values are ignored and nothing writes to
 /// it.
@@ -58,16 +58,16 @@ pub(crate) const fn source(provenance: Provenance) -> &'static str {
 /// `provenance`.
 pub(crate) fn in_effect(value: &str, provenance: Provenance) -> String {
     match provenance {
-        Provenance::BuiltIn => format!("Using {value}, the default."),
-        Provenance::Personal => format!("Using your own value, {value}."),
-        other => format!("Using {value} from {}.", source(other)),
+        Provenance::BuiltIn => format!("In effect: {value}, the default."),
+        Provenance::Personal => format!("In effect: {value}, your saved value."),
+        other => format!("In effect: {value}, from {}.", source(other)),
     }
 }
 
 /// The user's value is stored, but a layer above it wins.
 pub(crate) fn shadowed(yours: &str, winner: Provenance) -> String {
     format!(
-        "Your own value, {yours}, is kept for this project, but {}'s wins.",
+        "Your saved value, {yours}, is kept for this project; {}'s comes first.",
         source(winner)
     )
 }
@@ -81,14 +81,24 @@ pub(crate) fn layers_toggle(count: usize, open: bool) -> String {
     }
 }
 
-/// One layer in that list.
-pub(crate) fn layer_line(provenance: Provenance, value: &str) -> String {
+/// What a row set in several places says as its summary: the value in
+/// effect alone, its source left to the disclosure beside it.
+pub(crate) fn in_effect_alone(value: &str) -> String {
+    format!("In effect: {value}")
+}
+
+/// One layer in that list, `winning` when its value is the one in effect.
+pub(crate) fn layer_line(provenance: Provenance, value: &str, winning: bool) -> String {
     let source = match provenance {
         Provenance::Personal => "Yours",
         Provenance::Committed => "settings.toml",
         other => source(other),
     };
-    format!("{source}: {value}")
+    if winning {
+        format!("{source}: {value}, in effect")
+    } else {
+        format!("{source}: {value}")
+    }
 }
 
 /// `value` of `key` as a line of text says it: text and lists in the code
@@ -210,9 +220,9 @@ pub(crate) fn falls_back_to(value: Option<&str>) -> String {
 /// on, off.
 pub(crate) fn follow(fallback: Option<bool>) -> (String, &'static str) {
     let label = match fallback {
-        Some(true) => "Follow the default: on".to_owned(),
-        Some(false) => "Follow the default: off".to_owned(),
-        None => "Follow the default".to_owned(),
+        Some(true) => "Default (on)".to_owned(),
+        Some(false) => "Default (off)".to_owned(),
+        None => "Default".to_owned(),
     };
     (
         label,
@@ -246,6 +256,11 @@ pub(crate) const WRITES_TO: (&str, &str) = (
     "The workspace whose settings.toml takes your changes. They reach the project when its branch merges.",
 );
 
+/// A Workspace picker with none chosen.
+pub(crate) const CHOOSE_WORKSPACE: &str = "Choose a workspace";
+/// The default run script picker with none set.
+pub(crate) const NO_DEFAULT_SCRIPT: &str = "None";
+
 /// A Workspace in that picker.
 pub(crate) fn on_branch(branch: &str) -> String {
     format!("On branch {branch}")
@@ -259,8 +274,11 @@ pub(crate) const NO_WORKSPACE: &str = "Scripts are saved in a workspace's `.ense
      and reach the project when that branch merges. Ensemblr never writes the project's own \
      checkout.";
 
-/// Make one.
-pub(crate) const NEW_WORKSPACE: &str = "New workspace";
+/// Make one, and stay here to write to it.
+pub(crate) const NEW_WORKSPACE: &str = "Create a workspace for scripts";
+
+/// The same button while the Workspace is being made.
+pub(crate) const CREATING_WORKSPACE: &str = "Creating…";
 
 /// The lifecycle section.
 pub(crate) const LIFECYCLE: &str = "Lifecycle";
@@ -313,16 +331,14 @@ pub(crate) const RUN_SCRIPTS_LINE: &str = "Commands the dock's Run tab starts.";
 pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts yet.";
 
 /// A run script's line: its icon, and whether it is the default.
-pub(crate) fn run_script_line(
-    icon: &str,
-    default: bool,
-    available_in: Option<&[String]>,
-) -> String {
-    let default = if default { ", the default" } else { "" };
-    let places = available_in.map_or_else(String::new, |places| {
-        format!(", available in {}", places.join(", "))
-    });
-    format!("Icon {icon}{default}{places}")
+pub(crate) fn run_script_line(default: bool, available_in: Option<&[String]>) -> Option<String> {
+    // The icon picker beside it shows the glyph, so the line leaves it out.
+    let places = available_in.map(|places| format!("Available in {}.", places.join(", ")));
+    match (default, places) {
+        (true, Some(places)) => Some(format!("The default script. {places}")),
+        (true, None) => Some("The default script.".to_owned()),
+        (false, places) => places,
+    }
 }
 
 /// The default script's row.
@@ -331,15 +347,32 @@ pub(crate) const DEFAULT_SCRIPT: (&str, &str) = (
     "The one the dock starts first, and Run after setup starts.",
 );
 
-/// The icon picker's name for an icon.
+/// The icon picker's name for an icon: `shield-check` reads "Shield check".
 pub(crate) fn icon(name: &str) -> String {
-    name.to_owned()
+    let spaced = name.replace('-', " ");
+    let mut letters = spaced.chars();
+    letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
 }
 
 /// Remove a run script.
 pub(crate) fn remove(name: &str) -> String {
     format!("Remove {name}")
 }
+
+/// The question before removing a run script.
+pub(crate) fn remove_question(name: &str) -> String {
+    format!("Remove {name}?")
+}
+
+pub(crate) const REMOVE: &str = "Remove";
+pub(crate) const NEEDS_NAME: &str = "Give the script a name.";
+pub(crate) const NEEDS_COMMAND: &str = "Give the script a command to run.";
+pub(crate) const NAME_TAKEN: &str = "A run script already has that name.";
+pub(crate) const REMOVE_SCRIPT_LINE: &str =
+    "It goes from this Project's settings.toml. Add it again to bring it back.";
 
 /// The new script's fields.
 pub(crate) const NEW_NAME: &str = "Name";
@@ -548,4 +581,23 @@ pub(crate) fn bad_variable(line: usize) -> String {
     format!(
         "Line {line} isn't NAME=value with a name of letters, digits and _, so nothing was saved."
     )
+}
+
+#[cfg(test)]
+mod icon_tests {
+    #[test]
+    fn an_icon_reads_as_words() {
+        assert_eq!(super::icon("shield-check"), "Shield check");
+        assert_eq!(super::icon("play"), "Play");
+        assert_eq!(super::icon(""), "");
+    }
+
+    #[test]
+    fn a_run_scripts_line_says_only_what_the_picker_doesnt() {
+        assert_eq!(super::run_script_line(false, None), None);
+        assert_eq!(
+            super::run_script_line(true, None).as_deref(),
+            Some("The default script.")
+        );
+    }
 }

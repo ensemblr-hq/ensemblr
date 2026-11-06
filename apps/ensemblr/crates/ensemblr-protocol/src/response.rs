@@ -14,6 +14,7 @@ use crate::info::{
     BranchInfo, DaemonStatus, ProjectInfo, PullRequestInfo, WorkspaceDetail, WorkspaceSummary,
 };
 use crate::integrations::IntegrationsResponse;
+use crate::media::Media;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
 use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage};
@@ -151,6 +152,11 @@ pub enum Response {
     Sync(SyncResponse),
     /// An answer to a [`crate::Request::Integrations`] (phase 14).
     Integrations(IntegrationsResponse),
+    /// What a reference in an answer shows as (ADR 0132).
+    Media {
+        /// It.
+        media: Media,
+    },
     /// Phase 15's answers.
     #[serde(untagged)]
     Settings(SettingsResponse),

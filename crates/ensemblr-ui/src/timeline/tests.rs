@@ -123,6 +123,31 @@ fn plain_text_drops_the_marks_and_keeps_the_words() {
 }
 
 #[test]
+fn a_preview_line_drops_markdowns_marks() {
+    // A link keeps its text, even one an earlier cut left open.
+    assert_eq!(
+        words::preview_line("See [the docs](https://x.test/docs) first"),
+        "See the docs first"
+    );
+    assert_eq!(
+        words::preview_line("See [the docs](https\u{2026}"),
+        "See the docs"
+    );
+    assert_eq!(
+        words::preview_line("Ran `cargo nextest` and **all** _passed_"),
+        "Ran cargo nextest and all passed"
+    );
+    assert_eq!(
+        words::preview_line("## Done\n\n- Fixed the dock\n2. Wrote tests"),
+        "Done Fixed the dock Wrote tests"
+    );
+    assert_eq!(
+        words::preview_line("Opened a pull request against main"),
+        "Opened a pull request against main"
+    );
+}
+
+#[test]
 fn snake_case_words_keep_their_underscores() {
     assert_eq!(words::plain_text("Run my_script now"), "Run my_script now");
 }
@@ -424,4 +449,20 @@ fn the_working_words_breathe_between_half_and_full() {
     assert!((breath(0.) - 1.).abs() < 1e-6);
     assert!((breath(0.5) - 0.55).abs() < 1e-6);
     assert!((breath(1.) - 1.).abs() < 1e-6);
+}
+
+#[test]
+fn a_long_prompt_is_cut_at_eight_lines_or_six_hundred_characters() {
+    use super::model::{PROMPT_CHARS, PROMPT_LINES, cut_prompt};
+    assert_eq!(cut_prompt("short"), None);
+    let many = (1..=20)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let cut = cut_prompt(&many).unwrap();
+    assert_eq!(cut.lines().count(), PROMPT_LINES);
+    let long = "word ".repeat(400);
+    let cut = cut_prompt(&long).unwrap();
+    assert!(cut.chars().count() <= PROMPT_CHARS + 1);
+    assert!(cut.ends_with("word…"), "{cut}");
 }

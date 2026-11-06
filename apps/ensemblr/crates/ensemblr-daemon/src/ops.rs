@@ -29,6 +29,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Control(_)
         | Request::Sync(_)
         | Request::Integrations(_)
+        | Request::Media(_)
         | Request::Cutover(_)
         | Request::Settings(_)
         | Request::ListBranches { .. }
@@ -121,6 +122,7 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
             Box::pin(crate::integrations::handle(shared, request)).await
         }
         Request::Cutover(request) => crate::cutover::handle(shared, request).await,
+        Request::Media(request) => crate::media::handle(shared, request).await,
         Request::Settings(request) => settings_ops::handle(shared, request).await,
         Request::ListBranches { project } => workspaces::branches(shared, project).await,
         Request::ListPullRequests { project } => workspaces::pull_requests(shared, project).await,
@@ -172,13 +174,15 @@ fn log_strays(shared: &Shared) {
     }
 }
 
-/// Runs as the daemon stops: ends the setup scripts and the Sessions it
-/// started, and writes what the Sessions left to store.
+/// Runs as the daemon stops: ends the Sessions it started and writes what
+/// they left to store, then ends the setup scripts and the rest. The
+/// Sessions go first: terminals wait seconds for their processes, and the
+/// timeline entries mustn't wait behind them.
 pub(crate) fn stopping(shared: &Shared) {
     shared.state.stop_tasks();
+    sessions::stopping(shared);
     workspaces::stop_setups(shared);
     terminals::stopping(shared);
-    sessions::stopping(shared);
     review::stopping(shared);
     agent::stopping(shared);
     crate::control::stopping(shared);

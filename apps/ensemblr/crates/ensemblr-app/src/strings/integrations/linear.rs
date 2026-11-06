@@ -1,6 +1,8 @@
 //! Linear's view, account and failure words.
 
-use ensemblr_client::integrations::{IntegrationsFailure, IntegrationsNotice};
+use ensemblr_client::integrations::{
+    AccountFailure, IntegrationsFailure, IntegrationsNotice, LinearProblem,
+};
 
 /// What `failure` says.
 pub(super) fn failure(failure: &IntegrationsFailure) -> String {
@@ -27,12 +29,38 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
     }
 }
 
+/// Why an organization's issues didn't load, as the clause after its
+/// name.
+const fn why(problem: LinearProblem) -> &'static str {
+    match problem {
+        LinearProblem::ReconnectRequired => "sign in again in Settings",
+        LinearProblem::RateLimited { .. } => "Linear is limiting requests",
+        LinearProblem::PermissionDenied => "Linear refused access",
+        LinearProblem::Unreachable => "Linear couldn't be reached",
+    }
+}
+
+/// The strip over the list when some organizations' issues didn't load:
+/// what failed, for whom and why, and that the list is the last one read.
+pub(crate) fn narrowed(failures: &[AccountFailure]) -> String {
+    let who = failures
+        .iter()
+        .map(|failure| format!("{} ({})", failure.organization_name, why(failure.problem)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("Couldn't load new issues from {who}. Showing the issues loaded before.")
+}
+
+/// Loads the list again after some organizations failed.
+pub(crate) const RETRY: &str = "Retry";
+
 /// What `notice` says.
 pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
     use IntegrationsNotice as N;
     match notice {
         N::LinearNarrowed { .. } => {
-            "Some organizations could not be read. Cached issues remain available.".to_owned()
+            "Couldn't load new issues from every organization. Showing the issues loaded before."
+                .to_owned()
         }
         N::LinearRevokeFailed => {
             "The account was removed here, but Linear did not confirm revocation.".to_owned()
@@ -49,6 +77,11 @@ pub(crate) const ISSUES: &str = "Issues";
 pub(crate) const RESET_FILTERS: &str = "Reset filters";
 pub(crate) const CONNECT: &str = "Connect Linear…";
 pub(crate) const DISCONNECT: &str = "Disconnect";
+/// The question before a Linear organization is disconnected.
+pub(crate) const DISCONNECT_TITLE: &str = "Disconnect this Linear organization?";
+/// What disconnecting removes.
+pub(crate) const DISCONNECT_BODY: &str =
+    "Its token and cached issues are removed from this machine.";
 pub(crate) const CONFIRM_DISCONNECT: &str = "Confirm disconnect";
 pub(crate) const RECONNECT: &str = "Reconnect";
 pub(crate) const EDIT: &str = "Edit";
@@ -63,3 +96,90 @@ pub(crate) const PRIORITY: &str = "Priority";
 pub(crate) const ACCOUNTS: &str = "Linear";
 pub(crate) const ACCOUNTS_LINE: &str = "Organizations connected on this machine.";
 pub(crate) const NOT_CONNECTED: &str = "No Linear account is connected.";
+
+pub(crate) const ALL_ORGANIZATIONS: &str = "All organizations";
+pub(crate) const ORGANIZATION: &str = "Organization";
+pub(crate) const ALL_TEAMS: &str = "All teams";
+pub(crate) const TEAM: &str = "Team";
+pub(crate) const ANY_ASSIGNEE: &str = "Any assignee";
+pub(crate) const ASSIGNED_TO_ME: &str = "Assigned to me";
+pub(crate) const UNASSIGNED: &str = "Unassigned";
+pub(crate) const STATE: &str = "State";
+pub(crate) const ASSIGNEE: &str = "Assignee";
+pub(crate) const NO_STATES: &str = "No states known";
+pub(crate) const TITLE: &str = "Title";
+pub(crate) const SAVE_TITLE: &str = "Save title";
+pub(crate) const SAVE_DESCRIPTION: &str = "Save description";
+
+/// The issue window's label.
+pub(crate) const fn scope(scope: ensemblr_client::integrations::LinearScope) -> &'static str {
+    use ensemblr_client::integrations::LinearScope as S;
+    match scope {
+        S::Window => "Recent",
+        S::Started => "Started",
+        S::Unstarted => "Unstarted",
+    }
+}
+
+/// Linear's name for priority `level`, 0 to 4.
+pub(crate) const fn priority(level: u8) -> &'static str {
+    match level {
+        1 => "Urgent",
+        2 => "High",
+        3 => "Medium",
+        4 => "Low",
+        _ => "No priority",
+    }
+}
+
+/// An issue with no description.
+pub(crate) const NO_DESCRIPTION: &str = "No description.";
+
+/// An issue in no Linear project.
+pub(crate) const NO_PROJECT: &str = "No project";
+
+/// Why Connect Linear is off with no OAuth app.
+pub(crate) const NO_CLIENT_ID: &str = "This build has no Linear app to sign in with. Add your Linear OAuth app's client ID as app.linear.clientId in config.json.";
+
+/// The Connect button while the sign-in starts.
+pub(crate) const STARTING: &str = "Starting…";
+
+/// Why Connect Linear is off with no secret store.
+pub(crate) const STORE_FIRST: &str = "Choose a secret store above before connecting Linear.";
+
+/// An organization whose token lapsed.
+pub(crate) const RECONNECT_REQUIRED: &str = "Reconnect required";
+/// An account that signs in fine.
+pub(crate) const CONNECTED: &str = "Connected";
+
+/// The sign-in row's name.
+pub(crate) const SIGN_IN: &str = "Linear sign-in";
+
+/// Stops a sign-in under way.
+pub(crate) const CANCEL_SIGN_IN: &str = "Cancel sign-in";
+
+/// An organization's line: who is signed in, and its state.
+pub(crate) fn signed_in_as(viewer: &str, state: &str) -> String {
+    format!("Signed in as {viewer} · {state}")
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::integrations::{AccountFailure, LinearProblem};
+
+    use super::narrowed;
+
+    #[test]
+    fn an_organization_that_didnt_load_is_named_with_why() {
+        let failure = AccountFailure {
+            account: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
+            organization_name: "Northstar".to_owned(),
+            problem: LinearProblem::Unreachable,
+        };
+        assert_eq!(
+            narrowed(&[failure]),
+            "Couldn't load new issues from Northstar (Linear couldn't be reached). \
+             Showing the issues loaded before."
+        );
+    }
+}

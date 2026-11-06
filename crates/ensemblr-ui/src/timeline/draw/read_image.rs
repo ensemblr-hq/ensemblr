@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use crate::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
@@ -18,7 +19,6 @@ use crate::focus::Reach as _;
 use crate::markdown::Opened;
 use crate::timeline::model::{Id, ImageShown, Picture, ReadImage, ToolCall};
 use crate::timeline::words;
-use crate::tooltip::Tipped as _;
 use crate::type_ramp::TypeRamp as _;
 
 /// The tallest a read picture shows.

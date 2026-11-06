@@ -18,7 +18,8 @@ use std::time::Duration;
 
 use ensemblr_core::env::{is_inherited_ensemblr, is_ours};
 use ensemblr_core::paths::Places;
-use ensemblr_core::product::Product;
+use ensemblr_core::product::{Channel, Product};
+use ensemblr_protocol::start::StartRefusal;
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, sleep};
 
@@ -77,10 +78,13 @@ pub async fn connect_or_start(
         // Exiting 0 is losing the race to another daemon, which will
         // answer; anything else is a daemon that can't run.
         if let Some(status) = started.failed() {
-            return Err(ClientError::DaemonFailed {
-                status: status.0,
-                log: places.log_file(),
-            });
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            return Err(stopped(
+                status.0,
+                places,
+                home.as_deref(),
+                Product::built().channel,
+            ));
         }
         if Instant::now() >= deadline {
             return Err(ClientError::NotReady {
@@ -88,6 +92,33 @@ pub async fn connect_or_start(
                 log: places.log_file(),
             });
         }
+    }
+}
+
+/// What a daemon that stopped with `status` as it started says: its
+/// refusal, with the place it is about, when its status names one.
+fn stopped(
+    status: Option<i32>,
+    places: &Places,
+    home: Option<&Path>,
+    channel: Channel,
+) -> ClientError {
+    let log = places.log_file();
+    let Some(refusal) = status.and_then(StartRefusal::from_code) else {
+        return ClientError::DaemonFailed { status, log };
+    };
+    let place = match refusal {
+        StartRefusal::ForbiddenPlace => {
+            home.and_then(|home| ensemblr_core::paths::forbidden(places, home, channel))
+        }
+        StartRefusal::SocketOccupied | StartRefusal::Listen => Some(places.socket.clone()),
+        StartRefusal::Store => Some(places.database()),
+        _ => None,
+    };
+    ClientError::DaemonRefused {
+        refusal,
+        place,
+        log,
     }
 }
 
@@ -244,7 +275,55 @@ mod tests {
     use ensemblr_core::paths::{Env, Platform, resolve};
     use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 
-    use super::matches_launchd_defaults;
+    use ensemblr_protocol::start::StartRefusal;
+
+    use super::{matches_launchd_defaults, stopped};
+    use crate::ClientError;
+
+    #[test]
+    fn a_daemon_refused_for_another_channels_folder_names_that_folder() {
+        let home = Path::new("/Users/tester");
+        let places = ensemblr_core::paths::Places::under(&home.join("qa/ensemblr"));
+        let error = stopped(
+            Some(StartRefusal::ForbiddenPlace.code().into()),
+            &places,
+            Some(&home.join("qa")),
+            Channel::Dev,
+        );
+        let ClientError::DaemonRefused {
+            refusal,
+            place,
+            log,
+        } = error
+        else {
+            panic!("{error:?}");
+        };
+        assert_eq!(refusal, StartRefusal::ForbiddenPlace);
+        assert!(place.is_some_and(|place| place.starts_with(home.join("qa/ensemblr"))));
+        assert_eq!(log, places.log_file());
+    }
+
+    #[test]
+    fn a_daemon_that_stopped_with_an_unknown_status_only_points_at_its_log() {
+        let places = ensemblr_core::paths::Places::under(Path::new("/tmp/isolated"));
+        for status in [Some(1), None] {
+            let error = stopped(status, &places, Some(Path::new("/tmp")), Channel::Dev);
+            assert!(
+                matches!(&error, ClientError::DaemonFailed { status: got, .. } if *got == status),
+                "{error:?}"
+            );
+        }
+        let occupied = stopped(
+            Some(StartRefusal::SocketOccupied.code().into()),
+            &places,
+            None,
+            Channel::Dev,
+        );
+        assert!(
+            matches!(&occupied, ClientError::DaemonRefused { place: Some(socket), .. } if *socket == places.socket),
+            "{occupied:?}"
+        );
+    }
 
     #[test]
     fn launchd_is_only_for_the_bundled_daemon_at_channel_defaults() {

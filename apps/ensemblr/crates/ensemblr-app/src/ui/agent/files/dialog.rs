@@ -4,11 +4,13 @@
 //! right-aligned. Each is a view that notifies itself when the daemon
 //! answers; the dialog layer only frames it.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
 use ensemblr_client::{CheckpointInfo, CheckpointPreview, SessionSummary};
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -19,31 +21,34 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::dialog::Dialog;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
+
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 
 use crate::model::agent::files::undo;
 use crate::state::agent::files::{Load, Picker, Restore};
 use crate::state::app::AppState;
 use crate::strings::agent::files as words;
 
-/// Both dialogs' width (DL §4.1's middle size).
-const WIDTH: f32 = 560.;
-/// Their padding.
-const PADDING: f32 = 20.;
 /// A picker row: two lines.
-const PICKER_ROW: f32 = 44.;
+const PICKER_ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 /// The most picker rows that show before the list scrolls.
 const PICKER_ROWS: usize = 7;
 /// A file's row in the restore dialog.
-const FILE_ROW: f32 = 26.;
+const FILE_ROW: f32 = ensemblr_ui::space::rows::DENSE;
 /// The most file rows that show before the list scrolls.
 const FILE_ROWS: usize = 8;
 
 /// `dialog` as both of these draw: 560 wide, padded, no ×.
-fn frame(dialog: Dialog) -> Dialog {
-    dialog.width(px(WIDTH)).p(px(PADDING)).close_button(false)
+fn frame(dialog: Dialog, window: &Window) -> Dialog {
+    dialog
+        .width(ensemblr_ui::dialog::width(
+            ensemblr_ui::dialog::Size::Medium,
+            window,
+        ))
+        .p(px(ensemblr_ui::dialog::PADDING))
+        .close_button(false)
 }
 
 /// Opens `workspace`'s checkpoint picker, its list asked for now.
@@ -60,7 +65,9 @@ pub(super) fn open_picker(
 
 /// Opens `picker` as a dialog.
 pub(crate) fn show_picker(picker: Entity<Picker>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, _, _| frame(dialog).child(picker.clone()));
+    window.open_dialog(cx, move |dialog, window, _| {
+        frame(dialog, window).child(picker.clone())
+    });
 }
 
 /// Opens the restore dialog of `point`, its preview asked for now.
@@ -78,22 +85,26 @@ pub(super) fn open_restore(
 
 /// Opens `restore` as a dialog.
 pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, _, _| frame(dialog).child(restore.clone()));
+    window.open_dialog(cx, move |dialog, window, cx| {
+        // Mid-restore it stays up: its answer closes the dialog on top,
+        // which must still be this one.
+        let restoring = restore.read(cx).restoring;
+        frame(dialog, window)
+            .keyboard(!restoring)
+            .overlay_closable(!restoring)
+            .child(restore.clone())
+    });
 }
 
-/// A dialog's title: 16/600.
+/// A dialog's title, at the heading step.
 fn title(text: impl Into<SharedString>) -> impl IntoElement {
-    div()
-        .text_size(px(16.))
-        .line_height(px(23.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text.into())
+    div().text_heading().child(text.into())
 }
 
 /// A line of secondary text.
 fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
-        .text_sm()
+        .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
@@ -102,7 +113,7 @@ fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
 fn failed(text: SharedString, cx: &App) -> gpui::Div {
     h_flex()
         .gap_2()
-        .text_sm()
+        .text_body()
         .child(
             Icon::new(IconName::TriangleAlert)
                 .size(px(14.))
@@ -115,7 +126,7 @@ fn failed(text: SharedString, cx: &App) -> gpui::Div {
 fn retry(on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static) -> Button {
     Button::new("files-dialog-retry")
         .ghost()
-        .small()
+        .dense()
         .label(words::RETRY)
         .on_click(on_click)
 }
@@ -165,6 +176,8 @@ impl Render for Picker {
                 note(words::PICKER_EMPTY, cx).into_any_element()
             }
             Load::Ready(rows) => well(rows.len(), PICKER_ROWS, PICKER_ROW, cx)
+                // Tab reaches the rows, ↑ ↓ step through them, ↵ opens one.
+                .arrow_keys()
                 .child(
                     uniform_list("checkpoints", rows.len(), cx.processor(Self::rows)).size_full(),
                 )
@@ -243,7 +256,7 @@ fn picker_row(
         .child(
             div()
                 .truncate()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(if info.session.is_none() {
                     SharedString::new_static(words::BACKUP)
@@ -251,13 +264,7 @@ fn picker_row(
                     info.prompt.clone().into()
                 }),
         )
-        .child(
-            div()
-                .truncate()
-                .text_size(px(12.))
-                .text_color(muted)
-                .child(meta),
-        )
+        .child(div().truncate().text_small().text_color(muted).child(meta))
         .on_click(move |_, window, cx| {
             window.close_dialog(cx);
             let prompt = Some(prompt.clone());
@@ -270,6 +277,7 @@ fn picker_row(
                 cx,
             );
         })
+        .reachable()
         .into_any_element()
 }
 
@@ -338,10 +346,10 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
         cx.theme().mono_font_family.clone(),
     );
     v_flex()
-        .gap_1p5()
+        .gap_1()
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::files_change(count)),
         )
@@ -364,13 +372,13 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
                                             .min_w_0()
                                             .truncate()
                                             .font_family(mono.clone())
-                                            .text_size(px(12.))
+                                            .text_small()
                                             .child(path.clone()),
                                     )
                                     .child(
                                         div()
                                             .flex_none()
-                                            .text_size(px(12.))
+                                            .text_small()
                                             .text_color(muted)
                                             .child(*what),
                                     )

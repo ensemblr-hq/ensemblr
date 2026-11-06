@@ -7,6 +7,7 @@
 //! the daemon keeps the local Project with a notice when it fails. It ends
 //! with the Project's first Workspace open.
 
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 
 use ensemblr_client::ClientError;
@@ -55,19 +56,23 @@ pub(crate) struct QuickStartDialog {
 }
 
 impl QuickStartDialog {
+    /// The field that takes the keyboard once the dialog opens.
+    pub(super) fn field(view: &Entity<Self>, cx: &App) -> Entity<InputState> {
+        view.read(cx).name.clone()
+    }
+
     pub(super) fn new(
         app: Entity<AppState>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME_PLACEHOLDER));
-        name.update(cx, |name, cx| name.focus(window, cx));
         let changed = cx.subscribe(&name, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
             }
         });
-        let dialog = Self {
+        let mut dialog = Self {
             app,
             name,
             parent: None,
@@ -84,9 +89,11 @@ impl QuickStartDialog {
     }
 
     /// Asks `gh` for the owners, through the daemon.
-    fn load(&self, cx: &mut Context<'_, Self>) {
+    fn load(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            // Nothing to ask: say so instead of loading for ever.
+            self.owners = Loaded::Failed(failures::of(&ClientError::Disconnected));
             return;
         };
         let asked = io.run(async move { client.list_gh_owners().await });
@@ -306,7 +313,7 @@ impl QuickStartDialog {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .child(selected),
             )
             .child(
@@ -352,9 +359,12 @@ impl Render for QuickStartDialog {
             }
             OwnerChoice::Hidden { owner: None } if !matches!(self.owners, Loaded::Loading) => Some(
                 div()
-                    .text_sm()
+                    .text_body()
                     .text_color(muted)
-                    .child(words::LOCAL_ONLY)
+                    .child(match &self.owners {
+                        Loaded::Failed(why) => gpui::SharedString::from(words::kept_local(why)),
+                        _ => gpui::SharedString::from(words::LOCAL_ONLY),
+                    })
                     .into_any_element(),
             ),
             OwnerChoice::Hidden { .. } => None,
@@ -365,7 +375,7 @@ impl Render for QuickStartDialog {
             .capture_action(cx.listener(Self::on_enter))
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .text_color(muted)
                     .child(words::QUICK_START_NOTE),
             )
@@ -410,7 +420,7 @@ impl QuickStartDialog {
             confirm(
                 "create",
                 words::CREATE,
-                this.creating.then_some(words::CREATE),
+                this.creating.then_some(words::CREATING),
             )
             .disabled(!named && !this.creating)
             .on_click(move |_, window, cx| {

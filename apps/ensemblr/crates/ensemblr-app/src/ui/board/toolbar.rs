@@ -7,11 +7,15 @@
 
 use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
+use ensemblr_ui::menu_fit;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, div, px,
+    ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -65,7 +69,7 @@ pub(super) fn toolbar(
         .px_4()
         .child(
             Input::new(filter)
-                .small()
+                .dense()
                 .w(px(if wide { FILTER_WIDTH } else { FILTER_NARROW }))
                 .cleanable(true)
                 .prefix(Icon::new(IconName::Search).small()),
@@ -80,7 +84,7 @@ pub(super) fn toolbar(
         .child(
             Button::new("board-new-workspace")
                 .primary()
-                .small()
+                .dense()
                 .icon(IconName::Plus)
                 .label(words::NEW_WORKSPACE)
                 .on_click(|_, window, cx| window.dispatch_action(NewWorkspace.boxed_clone(), cx)),
@@ -104,7 +108,7 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
     let chosen = facet.and_then(|facet| projects.iter().find(|(id, ..)| *id == facet));
     let label = match chosen {
         Some((_, name, remote)) => h_flex()
-            .gap_1p5()
+            .gap_2()
             .child(project_avatar(
                 &view.app,
                 remote.as_deref(),
@@ -117,10 +121,11 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
     let (board, app) = (cx.entity().downgrade(), view.app.clone());
     Button::new("board-facet")
         .outline()
-        .small()
+        .dense()
         .child(label)
         .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, _| {
+        .probe("board-facet")
+        .dropdown_menu(move |menu, window, _| {
             let all = {
                 let board = board.clone();
                 PopupMenuItem::element(|_, cx| {
@@ -139,7 +144,16 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
                 })
             };
             projects.iter().fold(
-                menu.scrollable(true).item(all).separator(),
+                menu_fit::fit(
+                    menu,
+                    menu_fit::Rows {
+                        items: 1 + projects.len(),
+                        separators: usize::from(!projects.is_empty()),
+                    },
+                    window,
+                )
+                .item(all)
+                .separator(),
                 |menu, (id, name, remote)| {
                     let (board, id) = (board.clone(), *id);
                     let (app, name, remote) = (app.clone(), name.clone(), remote.clone());
@@ -178,10 +192,13 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
     let board = cx.entity().downgrade();
     Button::new("board-issue-view")
         .outline()
-        .small()
+        .dense()
         .label(said::source(filters.source))
         .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, _| issue_view_menu(menu, &filters, &people, &board))
+        .probe("board-issue-view")
+        .dropdown_menu(move |menu, window, _| {
+            issue_view_menu(menu, &filters, &people, &board, window)
+        })
 }
 
 /// The issue view's menu: a section each for source, Assignee and sort.
@@ -190,6 +207,7 @@ fn issue_view_menu(
     filters: &Filters,
     people: &[ensemblr_core::integrations::Person],
     board: &gpui::WeakEntity<BoardView>,
+    window: &Window,
 ) -> PopupMenu {
     let item = |label: SharedString, checked: bool, change: Filters| {
         let board = board.clone();
@@ -205,7 +223,13 @@ fn issue_view_menu(
         change(&mut next);
         next
     };
-    let mut menu = menu.scrollable(true);
+    // Three sources, the Assignee label, three fixed assignees, the people
+    // and two sorts, between two separators.
+    let rows = menu_fit::Rows {
+        items: 9 + people.len(),
+        separators: 2,
+    };
+    let mut menu = menu_fit::fit(menu, rows, window);
     for facet in [SourceFacet::All, SourceFacet::Linear, SourceFacet::Github] {
         menu = menu.item(item(
             said::source(facet).into(),
@@ -258,7 +282,7 @@ fn stamp(view: &BoardView, wide: bool, cx: &App) -> Option<AnyElement> {
     Some(
         div()
             .flex_none()
-            .text_size(px(12.))
+            .text_small()
             .text_color(if stale {
                 cx.theme().warning
             } else {
@@ -291,7 +315,7 @@ fn refresh_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> 
     };
     Button::new("board-refresh")
         .ghost()
-        .small()
+        .dense()
         .icon(IconName::RefreshCw)
         .loading(backlog.refreshing)
         .tip(tooltip)
@@ -336,7 +360,7 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                     .border_1()
                     .border_color(warning.opacity(0.45))
                     .bg(warning.opacity(0.08))
-                    .text_size(px(12.))
+                    .text_small()
                     .text_color(cx.theme().foreground)
                     .tip(said::banner_sources(banner))
                     .child(

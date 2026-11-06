@@ -1,5 +1,7 @@
 # Ensemblr keeps 0.2's identity and its welcome screen
 
+Identity superseded by ADR 0137. Ensemblr now wears the 2026-11 brand: the three-line e as its app icon, tray glyph and title-band mark, and the banded wordmark on the welcome screen. The welcome screen's layout below still holds. The text below is kept as the record of the earlier decision.
+
 The user's first QA pass on the new Ensemblr asked for the existing Ensemblr's identity: its app icon and its wordmark. It also asked for the welcome screen 0.2 opened on, with its three ways to add a project, in place of the one sentence the centre showed ("Choose a workspace in the sidebar."). ADR 0103 keeps agents out of 0.2's `src/` and `resources/`, and ADR 0116 says no layout comes from 0.2's UI. Neither covered a product's identity, so this decides it.
 
 ## Decision
