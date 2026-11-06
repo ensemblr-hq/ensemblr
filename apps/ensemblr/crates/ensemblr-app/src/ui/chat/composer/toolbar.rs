@@ -58,13 +58,13 @@ impl ComposerView {
                                 window.dispatch_action(Box::new(AttachFile), cx);
                             }),
                     )
-                    .children(crate::ui::agent::files::attach_button(&self.state, cx)),
+                    .children(crate::ui::agent::files::attach_button(&self.state, cx))
+                            .children(crate::ui::agent::modes::toggles(&self.state, cx)),
                     )
                     .child(
                         h_flex()
                             .gap_1()
-                            .child(self.picker_buttons(cx))
-                            .children(crate::ui::agent::modes::toggles(&self.state, cx)),
+                            .child(self.picker_buttons(cx)),
                     ),
             )
             .child(

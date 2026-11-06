@@ -64,6 +64,11 @@ pub(super) fn scenes() -> Vec<Surface> {
             },
         ),
         still("composer-problem", problem),
+        surface("surface-composer-plan-tip", chat, |d| {
+            // The icon toggle names itself, its state and its keys.
+            d.hover("composer-plan-mode");
+            d.wait(1_000);
+        }),
         still("composer-grow-one", one_line),
         still("composer-grow-capped", capped),
         Surface {
