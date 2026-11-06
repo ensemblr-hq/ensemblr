@@ -87,13 +87,18 @@ impl ComposerView {
         cx.stop_propagation();
     }
 
-    /// Shift+Tab moves the keyboard back, as Tab moves it on.
+    /// Shift+Tab moves an open popup's selection back; otherwise it moves
+    /// the keyboard back, as Tab moves it on.
     pub(super) fn on_shift_tab(
         &mut self,
         _: &OutdentInline,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.popup_open(cx) {
+            self.step(-1, cx);
+            return;
+        }
         window.focus_prev(cx);
         cx.stop_propagation();
     }
