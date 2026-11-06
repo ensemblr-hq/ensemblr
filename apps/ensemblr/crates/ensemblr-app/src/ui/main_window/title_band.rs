@@ -30,10 +30,10 @@ const PROJECT_FROM: f32 = 1100.;
 /// The side of the band's buttons.
 const BUTTON: f32 = 30.;
 
-/// The mark's side. The dot-matrix E fills nine tenths of it, where an
-/// icon's glyph fills three quarters of its 16 px, so 12 px stands about
-/// as tall as the band's toggles and the name beside it.
-const MARK: f32 = 12.;
+/// The mark's side: the brand's symbolic e (ADR 0137), whose drawing fills
+/// about six sevenths of its box, so 14 px stands as tall as the name
+/// beside it and draws its two lines apart at 2x.
+const MARK: f32 = 14.;
 
 impl MainWindow {
     /// The band, in this window's chrome.

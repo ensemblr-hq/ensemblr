@@ -24,8 +24,8 @@ use crate::model::onboarding::Start;
 use crate::model::{Connection, View};
 use crate::strings::{onboarding, shell};
 use crate::ui::chat::tabs::STRIP_HEIGHT;
+use crate::ui::lockup;
 use crate::ui::status_mark::status_mark;
-use crate::ui::wordmark;
 
 impl MainWindow {
     /// The centre, for where the connection stands and what the user
@@ -69,12 +69,12 @@ fn middle() -> gpui::Div {
 }
 
 impl MainWindow {
-    /// The welcome screen, while no Workspace shows: the wordmark, one
-    /// line, and the three ways to add a Project, as 0.2 had it (ADR
+    /// The welcome screen, while no Workspace shows: the brand's lockup
+    /// (ADR 0137), one line, and the three ways to add a Project (ADR
     /// 0128). `first` says there is no Project yet.
     fn welcome(&self, first: bool, ctx: &Ctx, cx: &App) -> impl IntoElement {
-        let (width, height) = wordmark::extent(WORDMARK_PITCH);
-        let mark = AnyView::from(self.wordmark.clone())
+        let (width, height) = lockup::extent();
+        let mark = AnyView::from(self.lockup.clone())
             .cached(StyleRefinement::default().w(px(width)).h(px(height)));
         middle()
             .gap_0()
@@ -101,9 +101,6 @@ impl MainWindow {
             )
     }
 }
-
-/// The wordmark's cell pitch on the welcome screen.
-pub(super) const WORDMARK_PITCH: f32 = 9.;
 
 /// The widest the start cards' row runs.
 const CARDS_MAX: f32 = 680.;
