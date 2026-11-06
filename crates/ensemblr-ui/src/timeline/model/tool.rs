@@ -114,7 +114,8 @@ pub enum CallState {
     /// Refused before it ran, by the user or a rule: quiet, no failure of
     /// the agent's.
     Refused,
-    /// Waiting for the user to allow it: the diamond and "Waiting for you".
+    /// Waiting for the user to allow it: the diamond and "Waiting for you",
+    /// then for how long when `duration` says.
     AwaitingApproval,
     /// Its turn ended first: a ring.
     Stopped,
