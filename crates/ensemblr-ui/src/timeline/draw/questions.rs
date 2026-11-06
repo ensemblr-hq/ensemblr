@@ -23,7 +23,7 @@ pub(super) fn questions(id: &Id, questions: &Questions, cx: &App) -> AnyElement 
             .h(px(frame::LINE))
             .gap_2()
             .text_body()
-            .child(marks::mark(Shape::Diamond, Tone::Needs, cx))
+            .child(marks::mark(Shape::NeedsYou, Tone::Needs, cx))
             .child(
                 div()
                     .text_color(marks::tone_color(Tone::Needs, cx))
