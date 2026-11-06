@@ -33,29 +33,36 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
     let shown = window.update(|_, cx| approval::shown(card.read(cx), cx));
     assert_eq!(shown, Some(("perm-5".to_owned(), 0, 2)));
 
+    // An answer is on its way: nothing else goes out meanwhile.
+    window.update(|_, cx| {
+        card.update(cx, |card, cx| {
+            card.answering = Some("perm-5".to_owned());
+            approval::press(card, ApprovalAnswer::Deny, cx);
+        });
+    });
+    window.update(|_, cx| {
+        let card = card.read(cx);
+        assert!(card.sent().is_empty());
+        assert_eq!(card.answering(), Some("perm-5"));
+    });
+}
+
+#[gpui::test]
+fn an_answer_with_no_daemon_says_not_sent_and_leaves_the_card_open(cx: &mut TestAppContext) {
+    let (card, window) = card(fixtures::approvals(), cx);
     window.update(|_, cx| {
         card.update(cx, |card, cx| {
             approval::press(card, ApprovalAnswer::Allow, cx);
         });
     });
     window.update(|_, cx| {
-        assert_eq!(card.read(cx).answering(), Some("perm-5"));
-    });
-
-    // The daemon hasn't answered: the second request waits its turn, and
-    // nothing else goes out meanwhile.
-    window.update(|_, cx| {
-        card.update(cx, |card, cx| {
-            approval::press(card, ApprovalAnswer::Deny, cx);
-        });
-    });
-    window.update(|_, cx| {
         let card = card.read(cx);
+        assert_eq!(card.answering(), None, "the buttons aren't locked");
+        assert!(card.failed, "the card says it wasn't sent");
         assert_eq!(
             card.sent(),
             [("perm-5".to_owned(), Answer::Approval(ApprovalAnswer::Allow))]
         );
-        assert_eq!(card.answering(), Some("perm-5"));
     });
 }
 

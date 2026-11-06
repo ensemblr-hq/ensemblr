@@ -30,5 +30,6 @@ pub(crate) mod secrets;
 pub(crate) mod setup;
 pub(crate) mod sync;
 pub(crate) mod terminal;
+pub(crate) mod toast;
 pub(crate) mod trackers;
 pub(crate) mod workspace;

@@ -16,9 +16,6 @@ use gpui::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Global,
     Subscription, Task, WeakEntity,
 };
-use gpui_component::WindowExt as _;
-use gpui_component::notification::Notification;
-use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::agent::modes::ComposerModes;
 use crate::model::chat::TabKey;
@@ -27,6 +24,7 @@ use crate::state::app::{AppState, Feed};
 use crate::state::chat::composer::{ComposerEvent, ComposerState};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::failures;
+use tokio::sync::mpsc::UnboundedSender;
 
 /// The modes and the plan as the composer of `composer`'s tab shows them.
 pub(crate) fn facts(composer: &Entity<ComposerState>, cx: &App) -> ComposerModes {
@@ -312,9 +310,7 @@ fn request<T, W, F>(
 
 /// Says `text` in `window`, as a toast.
 fn say(window: AnyWindowHandle, text: String, cx: &mut App) {
-    let _closed = window.update(cx, |_, window, cx| {
-        window.push_notification(Notification::info(text), cx);
-    });
+    crate::state::toast::info(window, text, cx);
 }
 
 /// Asks the queue's panel to come into view.

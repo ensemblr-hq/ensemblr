@@ -209,6 +209,11 @@ impl AttentionCard {
                     cx.notify();
                 });
             }));
+        } else {
+            // Nothing can carry it: the request still waits, and the card
+            // says it wasn't sent instead of spinning for ever.
+            self.answering = None;
+            self.failed = true;
         }
         cx.notify();
     }

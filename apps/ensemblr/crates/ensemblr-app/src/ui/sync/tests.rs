@@ -23,7 +23,9 @@ fn open_at(step: Step, window: &mut VisualTestContext) {
     let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
     window.update(|window, cx| {
         let sheet = show_account(&app, window, cx);
-        sheet.update(cx, |sheet, cx| sheet.showing(step, ["", "", ""], None, window, cx));
+        sheet.update(cx, |sheet, cx| {
+            sheet.showing(step, ["", "", ""], None, window, cx)
+        });
     });
     window.run_until_parked();
 }

@@ -24,9 +24,6 @@ use ensemblr_client::{
 use ensemblr_core::paths::Places;
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
-use gpui_component::WindowExt as _;
-use gpui_component::notification::Notification;
-use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::board::Direction;
 use crate::model::chat::ChatTabs;
@@ -40,6 +37,7 @@ use crate::runtime::Io;
 use crate::state::layout::SavedLayout;
 use crate::state::workspace::WorkspaceModel;
 use crate::strings::{failures, notices};
+use tokio::sync::mpsc::UnboundedSender;
 
 /// How the app introduces itself to the daemon.
 const CLIENT_NAME: &str = concat!("ensemblr-app ", env!("CARGO_PKG_VERSION"));
@@ -618,10 +616,7 @@ impl AppState {
 /// Says in `window`, in a toast, why the daemon refused or couldn't be
 /// reached. A closed window hears nothing.
 fn refused(window: AnyWindowHandle, error: &ClientError, cx: &mut gpui::App) {
-    let text = failures::of(error);
-    let _closed = window.update(cx, |_, window, cx| {
-        window.push_notification(Notification::error(text), cx);
-    });
+    crate::state::toast::error(window, failures::of(error), cx);
 }
 
 /// Says in `window`, a toast each, what went differently from what was
@@ -630,11 +625,9 @@ fn told(window: AnyWindowHandle, said: &[Notice], cx: &mut gpui::App) {
     if said.is_empty() {
         return;
     }
-    let _closed = window.update(cx, |_, window, cx| {
-        for notice in said {
-            window.push_notification(Notification::info(notices::of(notice)), cx);
-        }
-    });
+    for notice in said {
+        crate::state::toast::info(window, notices::of(notice), cx);
+    }
 }
 
 /// Connects, then follows every summary until nobody listens. While the

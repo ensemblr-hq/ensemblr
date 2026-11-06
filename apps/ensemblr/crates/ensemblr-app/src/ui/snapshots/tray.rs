@@ -78,7 +78,7 @@ fn stop_all_dialog(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
 fn tray_menu(_: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = fixtures::crowded();
     let ctx = Ctx::of(&app, &SavedLayout::default(), true, cx);
-    let shown = state(&tray(COMMANDS, app.store()), app.store(), |id| {
+    let shown = state(&tray(COMMANDS, app.store()), 0, app.store(), |id| {
         availability(id, &ctx).is_live()
     });
     preview(&shown, window, cx)

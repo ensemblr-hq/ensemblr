@@ -12,7 +12,6 @@ use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, App, Context, Entity, Task};
 use gpui_component::Sizable as _;
-use gpui_component::WindowExt as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
 use tokio::sync::mpsc::UnboundedSender;
@@ -120,10 +119,7 @@ fn refused(window: Option<AnyWindowHandle>, error: &ClientError, cx: &mut App) {
     let Some(window) = window else {
         return;
     };
-    let text = failures::of(error);
-    let _closed = window.update(cx, |_, window, cx| {
-        window.push_notification(Notification::error(text), cx);
-    });
+    crate::state::toast::error(window, failures::of(error), cx);
 }
 
 /// Refreshes every source from the network; the toolbar spins until each
@@ -190,21 +186,20 @@ fn undo_toast(
         return;
     };
     let app = app.clone();
-    let _closed = window.update(cx, |_, window, cx| {
-        window.push_notification(
-            Notification::info(words::DISMISSED).action(move |_, _, _| {
-                let (app, key) = (app.clone(), key.clone());
-                Button::new("undo-dismiss")
-                    .ghost()
-                    .xsmall()
-                    .label(crate::strings::commands::UNDO)
-                    .on_click(move |_, window, cx| {
-                        restore(&app, key.clone(), Some(window.window_handle()), cx);
-                    })
-            }),
-            cx,
-        );
-    });
+    crate::state::toast::push(
+        window,
+        Notification::info(words::DISMISSED).action(move |_, _, _| {
+            let (app, key) = (app.clone(), key.clone());
+            Button::new("undo-dismiss")
+                .ghost()
+                .xsmall()
+                .label(crate::strings::commands::UNDO)
+                .on_click(move |_, window, cx| {
+                    restore(&app, key.clone(), Some(window.window_handle()), cx);
+                })
+        }),
+        cx,
+    );
 }
 
 /// Puts a dismissed `key` back.

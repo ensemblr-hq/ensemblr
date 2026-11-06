@@ -28,8 +28,6 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
     Subscription, Window, div, px,
 };
-use gpui_component::WindowExt as _;
-use gpui_component::notification::Notification;
 use gpui_component::v_flex;
 
 use crate::command::chat::Recover;
@@ -326,9 +324,7 @@ impl ChatTabsView {
     /// Says `text` in a toast in its window.
     fn toast(&self, text: SharedString, cx: &mut Context<'_, Self>) {
         if let Some(window) = self.window {
-            let _closed = window.update(cx, |_, window, cx| {
-                window.push_notification(Notification::info(text), cx);
-            });
+            crate::state::toast::info(window, text, cx);
         }
     }
 
@@ -543,17 +539,19 @@ impl Render for ChatTabsView {
             .h(px(STRIP_HEIGHT))
             .flex_none()
             .child(region(shown.strip.clone()));
-        if let Some((_, surface)) = &shown.surface {
-            return root
-                .child(strip)
-                .child(div().flex_1().min_h_0().child(region(surface.clone())));
-        }
         let card = match (&shown.slot, &shown.timeline) {
             (Slot::Approval { .. } | Slot::Question, Some((_, _, card))) => {
                 Some(card.clone().into_any_element())
             }
             _ => crate::ui::control::card(&self.app, shown.tabs.read(cx).workspace(), cx),
         };
+        if let Some((_, surface)) = &shown.surface {
+            // A preview in front never hides what waits on the user.
+            return root
+                .child(strip)
+                .child(div().flex_1().min_h_0().child(region(surface.clone())))
+                .when_some(card, |column, card| column.child(card_slot(card)));
+        }
         let composer = shown
             .composer
             .as_ref()
@@ -570,21 +568,22 @@ impl Render for ChatTabsView {
                         area.child(div().absolute().inset_0().child(region(composer)))
                     }),
             )
-            .when_some(card, |column, card| {
-                // In the composer's place: its column, its room above and below.
-                column.child(
-                    v_flex().flex_none().w_full().items_center().child(
-                        div()
-                            .w_full()
-                            .max_w(px(TIMELINE_MAX + 2. * SIDE))
-                            .px(px(SIDE))
-                            .pt(px(ABOVE))
-                            .pb(px(BOTTOM))
-                            .child(card),
-                    ),
-                )
-            })
+            .when_some(card, |column, card| column.child(card_slot(card)))
     }
+}
+
+/// The attention card in the composer's place: its column, its room above
+/// and below.
+fn card_slot(card: AnyElement) -> impl IntoElement {
+    v_flex().flex_none().w_full().items_center().child(
+        div()
+            .w_full()
+            .max_w(px(TIMELINE_MAX + 2. * SIDE))
+            .px(px(SIDE))
+            .pt(px(ABOVE))
+            .pb(px(BOTTOM))
+            .child(card),
+    )
 }
 
 #[cfg(test)]

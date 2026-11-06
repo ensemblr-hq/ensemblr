@@ -14,7 +14,6 @@ use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, TodoId};
 use gpui::{AnyWindowHandle, App, Context, Task};
-use gpui_component::WindowExt as _;
 use gpui_component::notification::Notification;
 
 use super::{ReviewState, ToChat};
@@ -397,5 +396,5 @@ impl ReviewState {
 
 /// `note`, in a toast in `window`; a closed window hears nothing.
 pub(crate) fn toast(window: AnyWindowHandle, note: Notification, cx: &mut App) {
-    let _closed = window.update(cx, |_, window, cx| window.push_notification(note, cx));
+    crate::state::toast::push(window, note, cx);
 }

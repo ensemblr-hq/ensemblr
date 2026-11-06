@@ -49,7 +49,7 @@ use crate::command::{
     ShowMainWindow, StopAllAndQuit,
 };
 use crate::model::Connection;
-use crate::model::tray::Tray;
+use crate::model::tray::Shown;
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -141,8 +141,8 @@ struct Ensemblr {
     tray_shown: Option<bool>,
     /// What the tray shows; `None` when there is no tray (the bench).
     tray_state: Option<watch::Sender<TrayState>>,
-    /// The menu the tray shows, whose index a pick names.
-    tray: Tray,
+    /// The menus the tray may be showing, which a pick's id names.
+    tray: Shown,
     /// What the tray was last built from: the store's revision, the
     /// connection and whether the window is open.
     tray_key: Option<(u64, Connection, bool)>,
@@ -294,7 +294,7 @@ fn start(
         main: None,
         tray_shown: None,
         tray_state: None,
-        tray: Tray::default(),
+        tray: Shown::default(),
         tray_key: None,
         notifier: None,
         needing: None,

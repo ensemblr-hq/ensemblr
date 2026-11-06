@@ -146,7 +146,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::model::tray::Tray;
+    use crate::model::tray::Shown;
     use crate::runtime::{self, Io};
     use crate::state::app::AppState;
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
@@ -176,7 +176,7 @@ mod tests {
                 main: None,
                 tray_shown: None,
                 tray_state: None,
-                tray: Tray::default(),
+                tray: Shown::default(),
                 tray_key: None,
                 notifier: None,
                 needing: None,
