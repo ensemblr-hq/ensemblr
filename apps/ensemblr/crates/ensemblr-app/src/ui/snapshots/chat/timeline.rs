@@ -128,6 +128,17 @@ fn scene(
     )
 }
 
+/// The Main window on an idle Session whose timeline is `rows`.
+pub(in crate::ui::snapshots) fn idle_with(
+    rows: Vec<Row>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let make = move |cx: &mut App| timeline(rows, Vec::new(), fixtures::idle_detail(), &[], cx);
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
 /// Nothing more to set up.
 fn as_made(_: &Entity<ChatTabsView>, _: &mut Window, _: &mut App) {}
 

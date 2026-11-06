@@ -20,6 +20,7 @@ use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AppContext as _, Bounds, Context, DismissEvent, Entity, Focusable as _,
@@ -459,7 +460,7 @@ impl Render for TabStrip {
                     .ghost()
                     .dense()
                     .icon(IconName::Plus)
-                    .tooltip(words::NEW_TAB)
+                    .tip(words::NEW_TAB)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.tabs.update(cx, TabsModel::new_tab);
                     })),

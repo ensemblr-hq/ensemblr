@@ -6,6 +6,7 @@ use ensemblr_core::layers::Provenance;
 use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _, SharedString,
     Styled as _,
@@ -148,7 +149,7 @@ pub(super) fn run_script(
         .ghost()
         .dense()
         .icon(IconName::Close)
-        .tooltip(words::remove(&script.name))
+        .tip(words::remove(&script.name))
         .disabled(off)
         .on_click({
             let name = script.name.clone();

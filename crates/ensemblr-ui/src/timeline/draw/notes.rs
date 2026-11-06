@@ -3,6 +3,7 @@
 //! under a prompt that wasn't sent.
 
 use crate::probe::Probe as _;
+use crate::tooltip::Tipped as _;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
@@ -270,7 +271,7 @@ fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery]) -> Div {
                 ChoiceStyle::Ghost => button.ghost(),
             };
             let button = match recovery.tooltip.clone() {
-                Some(tooltip) => button.tooltip(tooltip),
+                Some(tooltip) => button.tip(tooltip),
                 None => button,
             };
             let recover = column.actions.recover.clone();

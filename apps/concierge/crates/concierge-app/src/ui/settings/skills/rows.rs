@@ -2,6 +2,7 @@
 //! Delete…, and each Harness's own skills, folded under its name and
 //! read-only.
 
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
@@ -15,7 +16,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::switch::Switch;
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -59,7 +59,7 @@ pub(super) fn concierge_row(
             .dense()
             .ghost()
             .icon(Lucide::ArrowRightLeft)
-            .tooltip("Move to Account…")
+            .tip("Move to Account…")
             .on_click(move |_, window, cx| {
                 open_move(
                     move_app.clone(),
@@ -115,7 +115,7 @@ pub(super) fn concierge_row(
                         .dense()
                         .ghost()
                         .icon(Lucide::Pencil)
-                        .tooltip("Edit")
+                        .tip("Edit")
                         .disabled(editing)
                         .on_click(move |_, _, cx| {
                             edit_model.update(cx, |model, cx| model.begin_edit(&edited, cx));
@@ -127,7 +127,7 @@ pub(super) fn concierge_row(
                         .dense()
                         .ghost()
                         .icon(Lucide::Trash)
-                        .tooltip("Delete…")
+                        .tip("Delete…")
                         .disabled(deleting)
                         .on_click(move |_, window, cx| {
                             confirm_delete(deleted.clone(), delete_model.clone(), window, cx);
@@ -226,7 +226,7 @@ fn own_row(skill: &HarnessSkill, home: Option<&Path>, cx: &App) -> AnyElement {
         .gap_1()
         .px_4()
         .py_2()
-        .tooltip(move |window, cx| Tooltip::new(place.clone()).build(window, cx))
+        .tip(Tip::code(place.clone()))
         .child(div().text_body().truncate().child(skill.name.clone()))
         .children(
             skill

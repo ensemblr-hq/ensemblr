@@ -9,6 +9,7 @@
 
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -89,7 +90,7 @@ impl AutomationView {
                             .ghost()
                             .icon(Lucide::ExternalLink)
                             .label("Open in editor")
-                            .tooltip("Edit in your Markdown app")
+                            .tip("Edit in your Markdown app")
                             .disabled(!editable)
                             .on_click(move |_, _, cx| {
                                 open.update(cx, AutomationModel::open_prompt_in_editor);
@@ -168,7 +169,7 @@ impl AutomationView {
             .ghost()
             .icon(icon)
             .label(label)
-            .tooltip(tooltip)
+            .tip(tooltip)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 if this.reading {
                     this.edit_prompt(None, None, window, cx);

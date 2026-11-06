@@ -2,6 +2,7 @@
 //! The keystrokes are the user's, in `state::shortcuts`; the app routes
 //! every action but Quit to the Main window while the user is in it.
 
+use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt, Step};
 use gpui::{Context, DummyKeyboardMapper, KeyBinding, KeyDownEvent, Window};
 use gpui_component::WindowExt as _;
 
@@ -21,6 +22,8 @@ pub(crate) fn key_binding(command: Command, keys: &str) -> Option<KeyBinding> {
         Command::SearchTasks => Box::new(SearchTasks),
         Command::PreviousTask => Box::new(PreviousTask),
         Command::NextTask => Box::new(NextTask),
+        Command::PreviousPrompt => Box::new(PreviousPrompt),
+        Command::NextPrompt => Box::new(NextPrompt),
         Command::ToggleSidebar => Box::new(ToggleSidebar),
         Command::ToggleOutputs => Box::new(ToggleOutputs),
         Command::Quit => Box::new(Quit),
@@ -80,6 +83,13 @@ impl MainWindow {
         }
         self.search
             .update(cx, |search, cx| search.focus(window, cx));
+    }
+
+    /// Scrolls the open Task's history a prompt back or on.
+    pub(crate) fn jump_prompt(&self, step: Step, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(task) = &self.task {
+            task.update(cx, |task, cx| task.jump_prompt(step, window, cx));
+        }
     }
 
     /// Opens the Task below the open one in the sidebar, or above it when

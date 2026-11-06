@@ -11,7 +11,7 @@ license = "Apache-2.0"
 [features]
 # The headless snapshot helper; GPUI's HeadlessAppContext is test-support
 # only. It encodes each render as a PNG and records its SHA-256.
-test-support = ["gpui/test-support", "dep:image", "dep:sha2"]
+test-support = ["gpui/test-support", "dep:sha2"]
 # Ensemblr's mono font, the JetBrains Mono Nerd Font (4.8 MB). Only Ensemblr
 # turns it on, so Concierge's binary doesn't carry glyphs it never draws;
 # without it `Look::Ensemblr` sets code in plain JetBrains Mono.
@@ -42,7 +42,8 @@ code-grammars = [
 ensemblr-chart.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
-image = { workspace = true, optional = true }
+# The pictures image reads show, read with caps on their size.
+image.workspace = true
 raw-window-handle.workspace = true
 serde_json.workspace = true
 sha2 = { workspace = true, optional = true }
@@ -66,8 +67,7 @@ objc2-app-kit = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-# The picture tiles' test makes its pictures.
-image.workspace = true
+tempfile.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 # The code themes' tests read them with the real highlighter, as the app
 # does; without `tree-sitter` gpui-component has a stub of another shape.

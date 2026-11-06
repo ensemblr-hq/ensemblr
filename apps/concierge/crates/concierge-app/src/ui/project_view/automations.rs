@@ -6,6 +6,7 @@
 use concierge_client::AutomationInfo;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
@@ -141,6 +142,11 @@ impl ProjectView {
                 info.id
             )))
             .flex_none()
+            .tip(match (enabled, held_back) {
+                (true, _) => "Pause the Trigger. Run now still works.",
+                (false, true) => HELD_BACK,
+                (false, false) => "Let the Trigger start Runs again",
+            })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
@@ -149,11 +155,6 @@ impl ProjectView {
                     info.id
                 )))
                     .checked(enabled)
-                    .tooltip(match (enabled, held_back) {
-                        (true, _) => "Pause the Trigger. Run now still works.",
-                        (false, true) => HELD_BACK,
-                        (false, false) => "Let the Trigger start Runs again",
-                    })
                     // Turning one off stays possible.
                     .disabled(!connected || (held_back && !enabled))
                     .on_click(move |enabled, _, cx| {
@@ -172,7 +173,7 @@ impl ProjectView {
             .outline()
             .icon(IconName::Plus)
             .label("New Automation")
-            .tooltip("Starts an Automation that runs in this Project")
+            .tip("Starts an Automation that runs in this Project")
             .disabled(!self.app.read(cx).connected())
             .on_click(move |_, _, cx| {
                 start.update(cx, |app, cx| app.start_new_automation_in(Some(project), cx));

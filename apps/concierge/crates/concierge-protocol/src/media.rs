@@ -41,6 +41,19 @@ pub enum MediaRequest {
         /// The picture's address.
         url: String,
     },
+    /// What the picture a tool call of `task` read shows as: the image the
+    /// call's result returned, which the daemon kept, or else the file at
+    /// `path` under [`MediaRequest::Resolve`]'s rules for a path, at most
+    /// 10 MB. Answered with [`Response::Media`](crate::Response::Media).
+    ReadImage {
+        /// The Task whose call read it.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The call's id.
+        call: String,
+        /// The file the call read, as its input names it.
+        path: String,
+    },
     /// The settings. Answered with
     /// [`Response::MediaSettings`](crate::Response::MediaSettings).
     Settings,
@@ -151,6 +164,15 @@ mod tests {
         assert!(matches!(
             resolve,
             Request::Media(MediaRequest::Resolve { link: false, .. })
+        ));
+        let read: Request = serde_json::from_value(json!({
+            "type": "media", "action": "read_image", "task": task,
+            "call": "toolu_1", "path": "/w/rewind.jpg",
+        }))
+        .unwrap();
+        assert!(matches!(
+            read,
+            Request::Media(MediaRequest::ReadImage { ref call, .. }) if call == "toolu_1"
         ));
         assert_eq!(
             serde_json::to_value(Request::Media(MediaRequest::SetSettings(MediaSettings {

@@ -5,6 +5,7 @@
 use concierge_client::ModelOption;
 use concierge_core::{Harness, ThinkingLevel};
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -68,7 +69,7 @@ pub(crate) fn model_picker(
         .loading(task.is_changing_model())
         // Never greyed out: before the Harness starts, the menu says when
         // the models come, so "Default" doesn't read as broken.
-        .tooltip(if empty {
+        .tip(if empty {
             format!(
                 "The models show up once {} has started",
                 task.harness().agent()

@@ -5,6 +5,7 @@
 //! across sends doesn't look unsent (Ensemblr 0.2 ADR 0047 §6), with the
 //! offer to link a folder the Workspace doesn't hold.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -13,13 +14,12 @@ use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, DismissEvent, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::popover::Popover;
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use crate::command::agent::AgentCommand;
@@ -68,7 +68,7 @@ pub(crate) fn attach_button(composer: &Entity<ComposerState>, cx: &App) -> Optio
                     .ghost()
                     .dense()
                     .icon(Icon::new(gpui::assets::IconName::FolderPlus))
-                    .tooltip(words::MENU)
+                    .tip(words::MENU)
                     .probe("composer-attach-more-button"),
             )
             .open(open.is_some())
@@ -190,7 +190,7 @@ pub(crate) fn linked_row(composer: &Entity<ComposerState>, cx: &App) -> Option<A
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
                     .child(words::LINKED)
-                    .tooltip(|window, cx| Tooltip::new(words::LINKED_TOOLTIP).build(window, cx)),
+                    .tip(words::LINKED_TOOLTIP),
             )
             .children(
                 dirs.iter()
@@ -256,7 +256,7 @@ fn chip(
                 .ghost()
                 .dense()
                 .icon(IconName::Close)
-                .tooltip(words::UNLINK)
+                .tip(words::UNLINK)
                 .on_click(move |_, window, cx| unlink(&composer, &gone, window, cx)),
         )
 }
@@ -293,7 +293,7 @@ fn offer_row(
                 .ghost()
                 .dense()
                 .icon(IconName::Close)
-                .tooltip(words::DISMISS)
+                .tip(words::DISMISS)
                 .on_click(move |_, _, cx| dismiss_offer(&dismissing, cx)),
         )
 }

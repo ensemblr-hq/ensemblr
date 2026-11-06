@@ -7,6 +7,7 @@
 use ensemblr_client::ConflictKind;
 use ensemblr_core::review::ChangeStatus;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, Window, div,
@@ -155,7 +156,7 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
                 .child(
                     choice("surface-split", words::SPLIT, split_on, ReviewCommand::ToggleSplit, review)
                         .disabled(!doc.can_split())
-                        .when(!doc.can_split(), |button| button.tooltip(words::SPLIT_NARROW)),
+                        .when(!doc.can_split(), |button| button.tip(words::SPLIT_NARROW)),
                 )
                 .child(div().w(px(6.)))
         })

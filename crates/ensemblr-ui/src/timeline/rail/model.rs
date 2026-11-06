@@ -1,0 +1,173 @@
+//! The rail's rules, as plain arithmetic: which prompt is current, where a
+//! jump lands, whether the rail shows at all, and which ticks fit.
+
+use std::ops::Range;
+
+use gpui::SharedString;
+
+use crate::timeline::draw::READING_WIDTH;
+use crate::timeline::words::plain_text;
+
+/// The height of one tick's row, its hit target, in px.
+pub const PITCH: f32 = 20.;
+
+/// The rail's width, its ticks' hit target, in px. It stays inside the
+/// history's gutter, outside the reading column that tables keep to
+/// (ADR 0135).
+pub const RAIL_WIDTH: f32 = 24.;
+
+/// The fewest prompts the rail shows for: with one there is nowhere to go.
+pub const MIN_PROMPTS: usize = 2;
+
+/// How far the reading column's left edge must sit from the history's, in
+/// px, for the rail to show: its width and as much again of clear room, so
+/// a tick never touches text.
+pub const CLEARANCE: f32 = 2. * RAIL_WIDTH;
+
+/// The room the rail leaves above and below its ticks, in px.
+pub(super) const RAIL_PAD: f32 = 12.;
+
+/// How many ticks at a cut end of a long rail fade out, to say there is
+/// more past them.
+pub(super) const FADE: usize = 3;
+
+/// How far under the viewport's top a row may start and still be the one
+/// the reader is at, in px: the room a prompt keeps above its bubble.
+pub(super) const SLACK: f32 = crate::space::PAGE;
+
+/// The most characters of a reply the preview keeps; three lines show.
+const REPLY_MOST: usize = 400;
+
+/// One of the user's prompts, as the rail knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RailPrompt {
+    /// Its row in the app's list: what a jump scrolls to.
+    pub row: usize,
+    /// The preview's title: the prompt's first line.
+    pub title: SharedString,
+    /// The preview's body: the start of the reply, as plain text on one
+    /// line. Empty while there is none.
+    pub reply: SharedString,
+}
+
+impl RailPrompt {
+    /// The prompt at `row` that says `prompt`, answered so far with the
+    /// Markdown `reply`.
+    #[must_use]
+    pub fn new(row: usize, prompt: &str, reply: &str) -> Self {
+        let title = prompt
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default();
+        let reply = plain_text(reply)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let reply = if reply.chars().count() > REPLY_MOST {
+            format!("{}…", reply.chars().take(REPLY_MOST).collect::<String>())
+        } else {
+            reply
+        };
+        Self {
+            row,
+            title: title.to_owned().into(),
+            reply: reply.into(),
+        }
+    }
+}
+
+/// Which way a jump goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// To the prompt before.
+    Previous,
+    /// To the prompt after.
+    Next,
+}
+
+/// The prompt the reader is at, by its index in `prompts`: the last one
+/// that starts at or above `anchor`, the row at the viewport's top. Above
+/// the first prompt, the first. `None` before anything was measured.
+#[must_use]
+pub fn current(prompts: &[RailPrompt], anchor: Option<usize>) -> Option<usize> {
+    let anchor = anchor?;
+    if prompts.is_empty() {
+        return None;
+    }
+    Some(
+        prompts
+            .iter()
+            .rposition(|prompt| prompt.row <= anchor)
+            .unwrap_or(0),
+    )
+}
+
+/// Where a jump `step` from `anchor` lands, by index in `prompts`.
+///
+/// Inside a turn, below its prompt, Previous goes back to that prompt;
+/// at a prompt it goes to the one before. Above the first prompt, Next
+/// goes to it.
+#[must_use]
+pub fn target(prompts: &[RailPrompt], anchor: Option<usize>, step: Step) -> Option<usize> {
+    let at = current(prompts, anchor)?;
+    let anchor = anchor?;
+    let row = prompts.get(at)?.row;
+    match step {
+        Step::Previous if row < anchor => Some(at),
+        Step::Previous => at.checked_sub(1),
+        Step::Next if row > anchor => Some(at),
+        Step::Next => Some(at + 1).filter(|next| *next < prompts.len()),
+    }
+}
+
+/// Whether the rail shows: `count` prompts are enough, and a history
+/// `width` px wide leaves it room beside the reading column.
+#[must_use]
+pub fn shows(count: usize, width: f32) -> bool {
+    count >= MIN_PROMPTS && (width - READING_WIDTH) / 2. >= CLEARANCE
+}
+
+/// How many ticks fit a rail `height` px tall, at least one.
+#[must_use]
+pub fn slots(height: f32) -> usize {
+    // Truncation is the point: a slot is a whole tick row.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a non-negative count of whole rows"
+    )]
+    let slots = ((height - 2. * RAIL_PAD) / PITCH).floor().max(1.) as usize;
+    slots
+}
+
+/// The prompts the rail draws a tick for when `slots` ticks fit: all of
+/// them when they fit, else a run of `slots` around `current`.
+#[must_use]
+pub fn span(count: usize, current: Option<usize>, slots: usize) -> Range<usize> {
+    if count <= slots {
+        return 0..count;
+    }
+    let middle = current.unwrap_or(count - 1);
+    let start = middle.saturating_sub(slots / 2).min(count - slots);
+    start..start + slots
+}
+
+/// How strongly the tick of prompt `index` draws in `span`, out of
+/// `count`: whole, unless it is among the last [`FADE`] before a cut end.
+#[must_use]
+pub fn strength(index: usize, span: &Range<usize>, count: usize) -> f32 {
+    let from_start = index - span.start;
+    let from_end = span.end - 1 - index;
+    let near = |gap: usize, cut: bool| {
+        if cut && gap < FADE {
+            // A small count, exact in f32.
+            #[expect(clippy::cast_precision_loss, reason = "at most FADE")]
+            let strength = (gap + 1) as f32 / (FADE + 1) as f32;
+            strength
+        } else {
+            1.
+        }
+    };
+    near(from_start, span.start > 0).min(near(from_end, span.end < count))
+}

@@ -8,6 +8,7 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{offered_locally, script_label};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, Context, DismissEvent, Entity, Focusable as _,
@@ -59,12 +60,12 @@ pub(super) fn run_button(
         RunButton::Stop { script } => Button::new("dock-run")
             .icon(IconName::Square)
             .label(words::STOP)
-            .tooltip(words::stop_script(&script)),
+            .tip(words::stop_script(&script)),
         RunButton::Run { script, offered } => Button::new("dock-run")
             .icon(Icon::default().path(run_icon(script.icon)))
             .label(script_label(&script.name))
             .disabled(!offered)
-            .when(!offered, |button| button.tooltip(words::NOT_AVAILABLE_HERE)),
+            .when(!offered, |button| button.tip(words::NOT_AVAILABLE_HERE)),
     };
     let keys = find(CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript))
         .and_then(|command| command.keys.global())
@@ -84,7 +85,7 @@ pub(super) fn run_button(
         .rounded_l_none()
         .border_l_0()
         .icon(IconName::ChevronDown)
-        .tooltip(words::RUN_SCRIPTS)
+        .tip(words::RUN_SCRIPTS)
         .on_click(cx.listener(|this, _, window, cx| {
             if std::mem::take(&mut this.run_menu_was_open) {
                 this.run_menu = None;

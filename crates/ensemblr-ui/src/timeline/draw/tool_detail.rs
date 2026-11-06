@@ -25,9 +25,11 @@ pub(super) fn detail(column: &Column, _id: &Id, call: &ToolCall, cx: &App) -> An
         .rich
         .as_ref()
         .filter(|_| column.preset.rich_results == RichResults::DiffsAndTests);
+    // An image read's Details are its own disclosure, so its input isn't
+    // labelled Details again under it.
     let input_label = match column.preset.input_shown {
-        InputShown::BehindDetails => words::DETAILS,
-        InputShown::UpFront => words::INPUT,
+        InputShown::BehindDetails if call.image.is_none() => words::DETAILS,
+        InputShown::BehindDetails | InputShown::UpFront => words::INPUT,
     };
     let reason = match &call.state {
         CallState::Failed {

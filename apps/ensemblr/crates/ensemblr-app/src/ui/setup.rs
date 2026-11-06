@@ -14,6 +14,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, SettingsPane};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, FontWeight, IntoElement, ParentElement as _, PathPromptOptions,
@@ -214,8 +215,8 @@ fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId) -> Button {
         button.ghost()
     };
     let button = match &fix {
-        Fix::Copy { command } => button.tooltip(command.clone()),
-        Fix::OpenUrl { url } => button.tooltip(url.clone()),
+        Fix::Copy { command } => button.tip(Tip::code(command.clone())),
+        Fix::OpenUrl { url } => button.tip(Tip::code(url.clone())),
         _ => button,
     };
     button.on_click(move |_, window, cx| apply(&fix, check, window, cx))

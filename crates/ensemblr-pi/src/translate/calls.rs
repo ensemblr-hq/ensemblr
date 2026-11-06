@@ -81,7 +81,7 @@ fn result_text(content: Option<&Value>) -> String {
         .flatten()
         .filter_map(|block| match text(block.get("type")) {
             "text" => Some(text(block.get("text")).to_owned()),
-            "image" => Some(format!("[an image, {}]", text(block.get("mimeType")))),
+            "image" => Some(ensemblr_harness::image_note(text(block.get("mimeType")))),
             _ => None,
         })
         .collect();

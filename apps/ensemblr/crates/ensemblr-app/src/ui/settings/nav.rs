@@ -7,6 +7,7 @@
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::nav as shared;
 pub(super) use ensemblr_ui::settings_parts::nav::icons;
+use ensemblr_ui::tooltip::Tipped as _;
 
 use ensemblr_core::ProjectId;
 use ensemblr_ui::probe::Probe as _;
@@ -93,10 +94,7 @@ fn pane_row(pane: Pane, active: bool, enabled: bool, cx: &App) -> AnyElement {
         })
         .into_any_element()
     } else {
-        row.tooltip(|window, cx| {
-            gpui_component::tooltip::Tooltip::new(words::PICK_PROJECT).build(window, cx)
-        })
-        .into_any_element()
+        row.tip(words::PICK_PROJECT).into_any_element()
     }
 }
 

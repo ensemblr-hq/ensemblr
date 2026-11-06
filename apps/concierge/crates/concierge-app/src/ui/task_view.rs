@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::timeline::ReadPictures;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -38,6 +39,7 @@ use crate::model::outputs::{self, OutputList, PanelRow};
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::sharing::{removed_line, typing_line};
 use crate::state::connectors::{ConnectorsModel, Target};
+use crate::state::pictures;
 use crate::state::presence::{Flipped, Presence};
 use crate::state::previews::Previews;
 use crate::state::task::{Invited, Sent, TaskModel};
@@ -61,6 +63,7 @@ mod lines;
 mod menu;
 mod panel;
 mod permission;
+mod rail;
 mod reach;
 #[cfg(test)]
 mod tests;
@@ -125,6 +128,8 @@ pub(crate) struct TaskView {
     /// Claude's Questions, above the composer while they wait.
     questions: Entity<QuestionCard>,
     rows: Entity<MessageScrollerState>,
+    /// The ticks of the user's prompts beside the history.
+    rail: Entity<ensemblr_ui::timeline::rail::Rail>,
     /// The rows the history shows, as last laid out.
     shown: Vec<Row>,
     /// The model's rebuild count the rows were laid out for.
@@ -150,6 +155,10 @@ pub(crate) struct TaskView {
     lines: OpenLines,
     /// The previews of the pictures and files the history shows.
     previews: Entity<Previews>,
+    /// The pictures the opened image reads show, and those whose raw
+    /// Details are open, by call.
+    read_pictures: Entity<ReadPictures>,
+    open_read_details: HashSet<String>,
     /// Which of the Task's Outputs and Work files are gone.
     presence: Entity<Presence>,
     /// What the Outputs panel lists, as last laid out.
@@ -202,9 +211,11 @@ impl TaskView {
         let composer = cx.new(|cx| Composer::new(model.clone(), window, cx));
         let questions = question_card(&model, &composer, window, cx);
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
+        let rail = rail::new(&rows, cx);
         let previews = cx.new(Previews::new);
         let presence = cx.new(Presence::new);
         let (app, task) = (model.read(cx).app().clone(), model.read(cx).id());
+        let (read_pictures, column) = history_parts(&model, cx);
         let connectors = cx.new(|cx| {
             ConnectorsModel::new(
                 app.clone(),
@@ -247,6 +258,7 @@ impl TaskView {
             cx.subscribe(&model, |this, _, _: &Sent, cx| {
                 this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
+            cx.observe(&read_pictures, |this, _, cx| this.redraw_history(cx)),
             cx.observe(&previews, |this, _, cx| {
                 this.measure_outputs(cx);
                 cx.notify();
@@ -269,17 +281,20 @@ impl TaskView {
             composer,
             questions,
             rows,
+            rail,
             shown: Vec::new(),
             laid_out: None,
             open_turns: HashSet::new(),
             open_tools: HashSet::new(),
             open_details: HashSet::new(),
             expanded: HashSet::new(),
-            column: column::history(cx.weak_entity()),
+            column,
             cards: column::cards(cx.weak_entity()),
             fold: OutputsFold::default(),
             lines: OpenLines::default(),
             previews,
+            read_pictures,
+            open_read_details: HashSet::new(),
             presence,
             outputs: OutputList::default(),
             panel_rows: Vec::new(),
@@ -376,6 +391,7 @@ impl TaskView {
             }
         });
         self.remeasure_answer(cx);
+        self.tick_prompts(cx);
         self.list_outputs(listed);
         self.presence
             .update(cx, |presence, cx| presence.watch(watched, touches, cx));
@@ -398,6 +414,13 @@ impl TaskView {
     fn lay_out_again(&mut self, cx: &mut Context<'_, Self>) {
         self.laid_out = None;
         self.lay_out(cx);
+    }
+
+    /// Lays the rows out again and draws them, as when a picture an opened
+    /// image read shows changes its row's height.
+    fn redraw_history(&mut self, cx: &mut Context<'_, Self>) {
+        self.lay_out_again(cx);
+        cx.notify();
     }
 
     /// Measures the answer Claude is writing again, as it grows.
@@ -467,6 +490,11 @@ impl TaskView {
             self.open_details.insert(request.to_owned());
         }
         cx.notify();
+    }
+
+    /// Shows an opened image read's raw Details, or folds them again.
+    pub(crate) fn toggle_read_details(&mut self, call: &str, cx: &mut Context<'_, Self>) {
+        self.flip_and_lay_out(|view| &mut view.open_read_details, call.to_owned(), cx);
     }
 
     /// Shows the whole of a long message, or cuts it again; `key` is its
@@ -762,4 +790,15 @@ fn centered(content: AnyElement) -> impl IntoElement {
         .justify_center()
         .items_center()
         .child(content)
+}
+
+/// The pictures the history's opened image reads show, and the history's
+/// column, both resolving pictures through the daemon for `model`'s Task.
+fn history_parts(
+    model: &Entity<TaskModel>,
+    cx: &mut Context<'_, TaskView>,
+) -> (Entity<ReadPictures>, ensemblr_ui::timeline::Column) {
+    let resolver = pictures::resolver(model.read(cx).app(), model.read(cx).id(), cx);
+    let read_pictures = cx.new(|cx| ReadPictures::new(resolver.clone(), cx));
+    (read_pictures, column::history(cx.weak_entity(), resolver))
 }

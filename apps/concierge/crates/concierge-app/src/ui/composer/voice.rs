@@ -3,6 +3,7 @@
 //! that asks before the download, shows its progress, the time recorded,
 //! and what went wrong (ADR 0027).
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::time::Duration;
 
 use ensemblr_ui::parts::Dense as _;
@@ -68,7 +69,7 @@ pub(super) fn microphone(
     let dictation = dictation.clone();
     let button = Button::new("dictate")
         .icon(IconName::Mic)
-        .tooltip(tooltip)
+        .tip(tooltip)
         .disabled(!ours)
         .loading(busy)
         .map(|button| {
@@ -291,7 +292,7 @@ fn failure(
                         .ghost()
                         .dense()
                         .icon(IconName::Close)
-                        .tooltip("Close")
+                        .tip("Close")
                         .on_click({
                             let dictation = dictation.clone();
                             move |_, _, cx| {

@@ -29,6 +29,7 @@ mod surface;
 mod surfaces;
 mod sync;
 mod terminals;
+mod tooltips;
 mod tray;
 
 use std::path::Path;
@@ -162,8 +163,9 @@ pub(crate) fn run() {
         .flat_map(|scene| render_scene(&dir, &scene, &pack))
         .collect();
     // The scenes that act on the window after it opens render themselves.
-    let acted: [(&str, RenderSelf); 2] = [
+    let acted: [(&str, RenderSelf); 3] = [
         (settings_scrolled::NAME, settings_scrolled::render),
+        (tooltips::NAME, tooltips::render),
         (chat::code::NAME, chat::code::render),
     ];
     for (_, render) in acted.into_iter().filter(|(name, _)| wanted(name)) {

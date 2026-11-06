@@ -31,6 +31,9 @@ use crate::model::timeline::{
 };
 use crate::model::tool_words::under_way;
 
+mod prompts;
+pub(crate) use prompts::rail_prompts;
+
 /// One row of the Task view's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Row {

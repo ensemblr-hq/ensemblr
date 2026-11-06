@@ -6,16 +6,15 @@
 use concierge_client::PublishedCopy;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, ClipboardItem, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::model::publishing::{
@@ -53,7 +52,7 @@ pub(crate) fn publish_button(
         .trigger(
             glyph
                 .label(count.map_or_else(|| "Publish".to_owned(), |count| format!("Published {count}")))
-                .tooltip(TOOLTIP),
+                .tip(TOOLTIP),
         )
         .content(move |_, _, cx| panel(&model, cx));
     div()
@@ -188,10 +187,7 @@ fn copy_row(
                 .text_body()
                 .font_family(theme.mono_font_family.clone())
                 .truncate()
-                .tooltip({
-                    let whole = whole.clone();
-                    move |window, cx| Tooltip::new(whole.clone()).build(window, cx)
-                })
+                .tip(Tip::code(whole.clone()))
                 .child(whole)
         })
         .child(

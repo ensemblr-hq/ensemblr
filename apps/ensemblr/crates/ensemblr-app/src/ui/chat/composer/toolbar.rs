@@ -8,6 +8,7 @@ use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::followup::SendHow;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Context, DismissEvent, Div, Entity, Focusable as _, FontFeatures, FontWeight,
@@ -68,7 +69,7 @@ impl ComposerView {
                             .ghost()
                             .dense()
                             .icon(Icon::new(gpui::assets::IconName::Paperclip))
-                            .tooltip(words::ATTACH)
+                            .tip(words::ATTACH)
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(AttachFile), cx);
                             }),
@@ -97,7 +98,7 @@ impl ComposerView {
                             .icon(IconName::Eye)
                             .label(words::PREVIEW_LABEL)
                             .selected(self.preview.is_some())
-                            .tooltip(if self.preview.is_some() {
+                            .tip(if self.preview.is_some() {
                                 words::PREVIEW_OFF
                             } else {
                                 words::PREVIEW
@@ -115,7 +116,7 @@ impl ComposerView {
                                 .outline()
                                 .icon(IconName::Square)
                                 .label(words::STOP)
-                                .tooltip(words::STOP_TOOLTIP)
+                                .tip(words::STOP_TOOLTIP)
                                 .on_click(move |_, _, cx| stopping.update(cx, ComposerState::stop)),
                         )
                     })
@@ -128,7 +129,7 @@ impl ComposerView {
                             .icon(IconName::ArrowUp)
                             .label(words::SEND)
                             // The keys live here, not in the toolbar's own line.
-                            .tooltip(format!(
+                            .tip(format!(
                                 "{} · {}",
                                 words::send_does(disposition),
                                 words::send_hint(self.facts.send_with)
@@ -164,7 +165,7 @@ impl ComposerView {
                     .dense()
                     .label(label)
                     .dropdown_caret(true)
-                    .tooltip(words::PICK_MODEL)
+                    .tip(words::PICK_MODEL)
                     .probe("composer-picker-button"),
             )
             .open(open.is_some())
@@ -250,7 +251,7 @@ impl ComposerView {
                     .ghost()
                     .dense()
                     .compact()
-                    .tooltip(words::gauge(percent))
+                    .tip(words::gauge(percent))
                     .child(ring),
             )
             .open(self.gauge_open)

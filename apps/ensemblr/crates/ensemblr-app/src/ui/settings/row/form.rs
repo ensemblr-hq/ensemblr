@@ -11,6 +11,7 @@ use ensemblr_core::config::spec::{Kind, SettingId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
 use ensemblr_ui::settings_parts::{chips, group, note, section};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, FontWeight,
@@ -356,7 +357,7 @@ impl Form {
                 .outline()
                 .dense()
                 .icon(icon)
-                .tooltip(tooltip)
+                .tip(tooltip)
                 .disabled(off || next == now)
                 .on_click(move |_, _, cx| {
                     config.update(cx, |config, cx| config.set(id, Some(json!(next)), cx));

@@ -9,6 +9,7 @@ use ensemblr_client::{AccountView, MachineApp};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -224,7 +225,7 @@ impl AccountSheet {
                     .ghost()
                     .dense()
                     .icon(Icon::new(IconName::Copy))
-                    .tooltip(words::COPY)
+                    .tip(words::COPY)
                     .on_click(move |_, window, cx| {
                         crate::state::toast::copy(window.window_handle(), copied.clone(), cx);
                     }),

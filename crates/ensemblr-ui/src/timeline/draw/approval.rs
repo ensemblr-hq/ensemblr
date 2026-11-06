@@ -7,6 +7,7 @@
 //! asked.
 
 use crate::timeline::ApprovalOutcome;
+use crate::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -246,7 +247,7 @@ fn answer(column: &Column, id: &Id, request: &SharedString, choice: &Choice) -> 
         ChoiceStyle::Ghost => button.ghost(),
     };
     let button = match choice.tooltip.clone() {
-        Some(tooltip) => button.tooltip(tooltip),
+        Some(tooltip) => button.tip(tooltip),
         None => button,
     };
     let button = match column.actions.answer.clone() {

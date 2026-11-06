@@ -6,11 +6,11 @@
 //! nothing (ADR 0076).
 
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::{
     AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::{ProjectView, clickable, failed, loading};
@@ -74,7 +74,7 @@ impl ProjectView {
             .px_2()
             .py_2()
             .rounded_md()
-            .tooltip(move |window, cx| Tooltip::new(full_path.clone()).build(window, cx))
+            .tip(Tip::code(full_path.clone()))
             .child(
                 file_icon(&output.path)
                     .small()

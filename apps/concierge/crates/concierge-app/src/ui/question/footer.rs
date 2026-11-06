@@ -5,6 +5,7 @@
 
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -13,8 +14,7 @@ use gpui::{
 };
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex};
 
 use super::{Look, Placement, QuestionCard};
 use crate::model::question::{QuestionForm, Step};
@@ -106,7 +106,7 @@ pub(super) fn footer(
                         .label("Decline")
                         .when(look.armed, ButtonVariants::danger)
                         .disabled(sending)
-                        .tooltip(format!("Tell {agent} you'd rather not answer"))
+                        .tip(format!("Tell {agent} you'd rather not answer"))
                         .on_click(cx.listener(|card, _: &ClickEvent, _, cx| {
                             card.armed = None;
                             card.model.update(cx, TaskModel::decline_questions);
@@ -178,26 +178,21 @@ fn keys_button(form: &QuestionForm, placement: Placement, cx: &App) -> AnyElemen
         .text_color(theme.muted_foreground)
         .hover(move |style| style.bg(hover).text_color(foreground))
         .child(Icon::new(Lucide::Keyboard).medium())
-        .tooltip(move |window, cx| {
-            let keys = keys.clone();
-            Tooltip::element(move |_, cx| key_list(&keys, cx)).build(window, cx)
-        })
+        .tip(key_list(&keys))
         .into_any_element()
 }
 
-/// Every key and what it does, a row each.
-fn key_list(keys: &[Hint], cx: &App) -> AnyElement {
-    v_flex()
-        .gap_1()
-        .py_1()
-        .children(keys.iter().map(|(key, what)| {
-            h_flex()
-                .gap_3()
-                .text_small()
-                .child(h_flex().w(px(64.)).child(keycap(key.clone(), cx)))
-                .child(what.clone())
-        }))
-        .into_any_element()
+/// Every key and what it does, a row each: what it does, its keys muted
+/// at the right.
+fn key_list(keys: &[Hint]) -> Tip {
+    let column = |pick: fn(&Hint) -> &String| {
+        keys.iter()
+            .map(pick)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    Tip::new(column(|(_, what)| what)).shortcut(column(|(key, _)| key))
 }
 
 fn hint(key: String, what: String, cx: &App) -> AnyElement {

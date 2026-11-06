@@ -11,8 +11,8 @@
 //! apps' Settings panes are built from [`settings_parts`] (phase 15), and
 //! both step through an agent's Questions with [`question`] (phase 8). Both
 //! draw a chat's history through [`timeline`] (ADR 0131), grow their
-//! multi-line fields with [`grow`], and open their dialogs and
-//! confirmations through [`dialog`].
+//! multi-line fields with [`grow`], open their dialogs and confirmations
+//! through [`dialog`], and every tooltip through [`tooltip`].
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -41,5 +41,6 @@ pub mod status_mark;
 pub mod theme;
 pub mod timeline;
 pub mod title_bar;
+pub mod tooltip;
 pub mod type_ramp;
 pub mod window_frame;

@@ -5,6 +5,7 @@
 //! Claude kept for itself, the same way. The header's button shows or hides
 //! the panel.
 
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use std::path::{Path, PathBuf};
 
 use concierge_core::Harness;
@@ -18,7 +19,6 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::harness::work_files_tooltip;
@@ -72,7 +72,7 @@ pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> im
         .when(outputs.hidden && outputs.count > 0, |button| {
             button.label(format!("Outputs {}", outputs.count))
         })
-        .tooltip_with_action(tooltip, &ToggleOutputs, None)
+        .tip_with_action(tooltip, &ToggleOutputs)
         .on_click(move |_, _, cx| {
             // The view is gone only when its window closed.
             let _gone = view.update(cx, TaskView::toggle_outputs);
@@ -207,9 +207,7 @@ fn work_files_toggle(
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .hover(|style| style.bg(cx.theme().muted))
-                .tooltip(move |window, cx| {
-                    Tooltip::new(work_files_tooltip(harness)).build(window, cx)
-                })
+                .tip(work_files_tooltip(harness))
                 .on_click(move |_, _, cx| {
                     let _gone = view.update(cx, TaskView::toggle_work_files);
                 })
@@ -243,7 +241,7 @@ fn file_row(
             row.cursor_pointer()
                 .hover(|style| style.bg(cx.theme().muted))
         })
-        .tooltip(move |window, cx| Tooltip::new(full_path.clone()).build(window, cx))
+        .tip(Tip::code(full_path.clone()))
         .child(
             file_icon(path)
                 .small()

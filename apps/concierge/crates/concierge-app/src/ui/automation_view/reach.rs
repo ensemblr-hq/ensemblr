@@ -2,6 +2,7 @@
 //! Folders, each read and write or read only, the Access level and Approval mode with a line on what the
 //! chosen one does, and a switch for each Grant.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use std::path::Path;
 
@@ -11,12 +12,11 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, px,
+    ParentElement as _, SharedString, Styled as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::switch::Switch;
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use super::AutomationView;
@@ -356,7 +356,7 @@ impl Chip<'_> {
             .bg(cx.theme().secondary)
             .text_small()
             .text_color(cx.theme().secondary_foreground)
-            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .tip(tooltip.clone())
             .child(self.mode_button((mode_id, index), model, editable, cx))
             .child(file_name(self.folder))
             .children(removable.then(|| {
@@ -366,7 +366,7 @@ impl Chip<'_> {
                     .ghost()
                     .dense()
                     .icon(IconName::Close)
-                    .tooltip("Take this Folder out")
+                    .tip("Take this Folder out")
                     .on_click(move |_, _, cx| {
                         let folder = folder.clone();
                         model.update(cx, |model, cx| {

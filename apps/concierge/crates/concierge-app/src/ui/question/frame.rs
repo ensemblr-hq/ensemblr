@@ -4,6 +4,7 @@
 
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -11,7 +12,6 @@ use gpui::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::Sizable as _;
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::QuestionCard;
@@ -160,9 +160,7 @@ fn step(
                 .rounded_full()
                 .when(active, |mark| mark.bg(brand(cx))),
         )
-        .tooltip(|window, cx| {
-            Tooltip::new("← → or Tab move between the questions").build(window, cx)
-        })
+        .tip("← → or Tab move between the questions")
         .on_click(cx.listener(move |card, _: &ClickEvent, window, cx| {
             window.focus(&card.focus, cx);
             card.armed = None;

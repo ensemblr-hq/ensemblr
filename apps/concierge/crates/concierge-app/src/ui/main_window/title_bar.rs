@@ -19,13 +19,13 @@ use ensemblr_ui::title_bar::LEADING_RESERVE;
 #[cfg(target_os = "macos")]
 pub(crate) use ensemblr_ui::title_bar::TRAFFIC_LIGHTS;
 use ensemblr_ui::title_bar::TitleBar as SnapshotTitleBar;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Decorations, FontWeight, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::{MainWindow, ToggleSidebar};
@@ -116,11 +116,7 @@ impl MainWindow {
             move |_, cx| app.update(cx, AppState::toggle_sidebar),
             cx,
         )
-        .tooltip(move |window, cx| {
-            Tooltip::new(tooltip)
-                .action(&ToggleSidebar, None)
-                .build(window, cx)
-        })
+        .tip_with_action(tooltip, &ToggleSidebar)
     }
 
     /// The brand, then where the user is.
@@ -209,7 +205,7 @@ impl MainWindow {
                         |window, _| window.minimize_window(),
                         cx,
                     )
-                    .tooltip(|window, cx| Tooltip::new("Minimize").build(window, cx)),
+                    .tip("Minimize"),
                 )
             })
             .when(offered.maximize, |controls| {
@@ -226,7 +222,7 @@ impl MainWindow {
                         |window, _| window.zoom_window(),
                         cx,
                     )
-                    .tooltip(move |window, cx| Tooltip::new(label).build(window, cx)),
+                    .tip(label),
                 )
             })
             .child(
@@ -241,7 +237,7 @@ impl MainWindow {
                     },
                     cx,
                 )
-                .tooltip(|window, cx| Tooltip::new("Close").build(window, cx)),
+                .tip("Close"),
             )
     }
 }

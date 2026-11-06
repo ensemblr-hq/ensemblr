@@ -8,12 +8,16 @@
 //! [`Column::row`] inside its own list, and acts on the user's presses
 //! through the [`Actions`] it supplies; the components never call a client.
 //! The column's spacing is [`spacing::gap_above`]'s, and a turn handed in
-//! whole settles with [`settle`].
+//! whole settles with [`settle`]. Beside the column, [`rail::Rail`] ticks
+//! the user's prompts to jump between them; its module says how to add it.
 
 pub mod actions;
 mod draw;
+pub mod image_read;
 pub mod model;
 pub mod preset;
+pub mod rail;
+pub mod read_pictures;
 mod settle;
 pub mod shell_words;
 pub mod spacing;
@@ -22,13 +26,14 @@ pub mod words;
 pub use self::actions::{Actions, FileAction, FilePlace, TextPart};
 pub use self::draw::work_breath as breath;
 pub use self::draw::{
-    Column, GUTTER, LONE_TILE, NEEDS_YOU_EDGE, READING_WIDTH, ROW_GROUP, SNIPPET_LINES,
-    STEP_INDENT, TILE, approval_card, tile_size, verbatim_style,
+    Column, GUTTER, LONE_TILE, NEEDS_YOU_EDGE, PREVIEW_HEIGHT, READING_WIDTH, ROW_GROUP,
+    SNIPPET_LINES, STEP_INDENT, TILE, approval_card, tile_size, verbatim_style,
 };
 pub use self::model::*;
 pub use self::preset::{
     ChangesShown, Durations, InputShown, Preset, RichResults, Sending, SubAgents, Target, ToolLine,
 };
+pub use self::read_pictures::ReadPictures;
 pub use self::settle::{Folded, Part, fold, settle};
 
 #[cfg(test)]

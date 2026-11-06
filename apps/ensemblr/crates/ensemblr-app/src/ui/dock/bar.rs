@@ -11,6 +11,7 @@ use ensemblr_core::terminal::TuiHarness;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -39,14 +40,12 @@ const TAB_PAD: f32 = 8.;
 /// The widest a tab's label runs before it is cut short.
 const LABEL_MAX: f32 = 220.;
 
-/// `label`, with the chord `id` is bound to, for a tooltip.
-fn with_chord(label: &str, id: CommandId) -> SharedString {
-    let chord = find(id)
-        .and_then(|command| command.keys.global())
-        .map(chord);
-    match chord {
-        Some(chord) => format!("{label} ({chord})").into(),
-        None => label.to_owned().into(),
+/// `label`'s tooltip, with the chord `id` is bound to muted at its right.
+fn with_chord(label: &str, id: CommandId) -> Tip {
+    let tip = Tip::new(label.to_owned());
+    match find(id).and_then(|command| command.keys.global()) {
+        Some(keys) => tip.shortcut(chord(keys)),
+        None => tip,
     }
 }
 
@@ -77,7 +76,7 @@ pub(super) fn bar(
                 } else {
                     IconName::ChevronUp
                 })
-                .tooltip(with_chord(toggle_label, CommandId::ToggleDock))
+                .tip(with_chord(toggle_label, CommandId::ToggleDock))
                 .on_click(cx.listener(|this, _, window, cx| {
                     let width = window.viewport_size().width;
                     this.layout
@@ -96,7 +95,7 @@ pub(super) fn bar(
                     .ghost()
                     .dense()
                     .icon(IconName::Plus)
-                    .tooltip(with_chord(
+                    .tip(with_chord(
                         words::label(TerminalCommand::NewTerminal),
                         CommandId::Terminal(TerminalCommand::NewTerminal),
                     ))
@@ -192,7 +191,7 @@ fn tab_pill(
                                 .ghost()
                                 .dense()
                                 .icon(IconName::Close)
-                                .tooltip(words::label(TerminalCommand::CloseTerminal))
+                                .tip(words::label(TerminalCommand::CloseTerminal))
                                 .on_click(move |_, window, cx| {
                                     cx.stop_propagation();
                                     stop(&app, terminal, true, window.window_handle(), cx);

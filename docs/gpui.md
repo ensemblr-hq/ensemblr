@@ -168,6 +168,29 @@ window draws its own title bar
 - offer only what `window.window_controls()` says the desktop supports, and
   no controls at all under server-side decorations.
 
+## Tooltips
+
+GPUI's own `.tooltip(..)` lays the tooltip out at its smallest size and
+puts it at the pointer. Text that wraps then measures as its longest word,
+so a long line comes out as one unbroken line. Near the window's right
+edge it clamps with `origin - right - window_right` where it means
+`origin - (right - window_right)`, so the tooltip jumps to x = 0, inside
+the client inset, and still runs off the right side. It never accounts
+for the client inset.
+
+gpui-component's `Tooltip` sets no width either, and a `Button`'s
+`.tooltip(..)` builds one with no way to pass another view: its builder
+field has no setter. `Interactivity::tooltip` is public, though, so
+`ensemblr_ui::tooltip::Tipped::tip` sets GPUI's tooltip on any
+`InteractiveElement`, a `Button`'s base included. The `Tip` it shows
+measures its own text, sets an explicit width, and draws its card through
+`anchored()` at a position it picks, so GPUI's clamp never runs. gpui-component's
+`Clipboard` and `Switch` aren't interactive elements; put the tip on a div
+around them.
+
+A headless scene can show a real tooltip: dispatch a `MouseMoveEvent`,
+`advance_clock` past the 500 ms delay, and run until parked.
+
 ## Text selection
 
 gpui-component selects text across the whole window, the way a web page
@@ -749,6 +772,19 @@ scroll area: put the canvas in a `relative` column inside the scrolling
 one. The scroll area is as tall as the window gives it; the column inside
 is as tall as its content. `apps/concierge/crates/concierge-app/src/ui/quick_panel.rs`
 fits the Quick panel to Claude's Questions this way.
+
+Keep the `top_0().left_0()`. An absolute canvas without insets sits where it
+would in the flow, after its siblings, so a canvas after a row's content
+reports the row's bottom as its top. The rail's probe
+(`crates/ensemblr-ui/src/timeline/rail/probe.rs`) read every row one row low
+until it pinned its canvases.
+
+A virtual list's scroll position stays inside its `ListState`, and
+gpui-component's `MessageScrollerState` doesn't expose it. To know which row
+is at the top, measure: a canvas before the list notes the viewport, a
+canvas in each row the list lays out notes the row, and whatever reads them
+renders after the list, or notifies itself from its own prepaint when they
+moved on. The rail does this.
 
 ## Images
 

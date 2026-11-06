@@ -5,6 +5,7 @@
 //! looks like one) never goes into `config.json`: until phase 14's keyring
 //! arrives it can't be added here, and the row says why.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::collections::BTreeMap;
 
 use ensemblr_core::config::spec::SettingId;
@@ -263,7 +264,7 @@ impl EnvironmentPane {
                             .ghost()
                             .dense()
                             .icon(IconName::Close)
-                            .tooltip(words::REMOVE)
+                            .tip(words::REMOVE)
                             .disabled(off)
                             .on_click(move |_, window, cx| {
                                 let (config, key) = (config.clone(), key.clone());

@@ -4,6 +4,7 @@
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
@@ -68,7 +69,7 @@ pub(super) fn top(
     );
     let search = ensemblr_ui::chrome::raised(Button::new("search-workspaces"), cx)
         .icon(IconName::Search)
-        .tooltip(words::SEARCH)
+        .tip(words::SEARCH)
         .probe("search-workspaces")
         .when(sidebar.searching, |button| {
             button.bg(cx.theme().sidebar_accent)

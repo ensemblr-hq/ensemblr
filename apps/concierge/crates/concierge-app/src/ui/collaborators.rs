@@ -9,6 +9,7 @@
 use concierge_client::{Sharing, TaskInfo};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -59,7 +60,7 @@ pub(crate) fn collaborators_button(
     if info.project.is_some() {
         return div()
             .debug_selector(|| "collaborators-off".to_owned())
-            .child(glyph.disabled(true).tooltip(IN_A_PROJECT))
+            .child(glyph.disabled(true).tip(IN_A_PROJECT))
             .into_any_element();
     }
     let (count, tooltip) = match &sharing.owner {
@@ -74,7 +75,7 @@ pub(crate) fn collaborators_button(
         .trigger(
             glyph
                 .when(count > 0, |button| button.label(count.to_string()))
-                .tooltip(tooltip),
+                .tip(tooltip),
         )
         .content(move |_, _, cx| panel(&model, &sharing, &invite, cx));
     div()

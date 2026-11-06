@@ -15,6 +15,7 @@
 use concierge_client::TaskStatus;
 use concierge_core::Harness;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
@@ -511,7 +512,7 @@ impl Composer {
                         Button::new("attach-files")
                             .ghost()
                             .icon(gpui::assets::IconName::Paperclip)
-                            .tooltip("Attach files")
+                            .tip("Attach files")
                             .on_click(move |_, _, cx| {
                                 state.update(cx, ComposerState::choose_attachments);
                             }),
@@ -563,7 +564,7 @@ impl Composer {
                             .primary()
                             .icon(IconName::ArrowUp)
                             .label("Send")
-                            .tooltip(format!("{}. {}", key.hint(), key.detail()))
+                            .tip(format!("{}. {}", key.hint(), key.detail()))
                             .loading(sending)
                             .disabled(!can_send && !sending)
                             .on_click(move |_, _, cx| {

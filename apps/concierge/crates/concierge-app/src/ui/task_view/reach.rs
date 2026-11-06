@@ -5,6 +5,7 @@
 use concierge_client::TaskInfo;
 use concierge_core::{ApprovalMode, Grant};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{Anchor, App, Context, Entity, InteractiveElement as _, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
@@ -63,7 +64,7 @@ pub(super) fn reach_picker(
         .icon(Icon::new(REACH_GLYPH))
         .label(reach_label(info.access, info.approval_mode, &info.grants))
         .loading(changing)
-        .tooltip("Access level, Approval mode and Grants")
+        .tip("Access level, Approval mode and Grants")
         .debug_selector(|| "task-reach".to_owned())
         .dropdown_caret(true)
         .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, window, cx| {

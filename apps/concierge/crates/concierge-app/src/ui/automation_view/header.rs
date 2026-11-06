@@ -6,6 +6,7 @@
 use chrono::Local;
 use concierge_client::{list_names, run_machines_note};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -13,6 +14,7 @@ use gpui::{
     Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     Window, div, px, transparent_black,
 };
+use gpui::{Div, Stateful};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
 use gpui_component::switch::Switch;
@@ -136,30 +138,29 @@ impl AutomationView {
 
     /// The switch that turns the saved Automation on and off at once, apart
     /// from the form and its Save.
-    fn enabled_switch(&self, cx: &Context<'_, Self>) -> Option<Switch> {
+    fn enabled_switch(&self, cx: &Context<'_, Self>) -> Option<Stateful<Div>> {
         let model = self.model.read(cx);
         let enabled = model.shows_enabled(cx)?;
         let connected = self.app.read(cx).connected();
         let busy = model.pending().is_some();
         let held_back = model.held_back(cx);
         let switch = self.model.clone();
-        Some(
-            Switch::new("automation-enabled")
-                .label("Enabled")
-                .checked(enabled)
-                .tooltip(match (enabled, held_back) {
-                    (true, _) => "Pause the Trigger. Run now still works.",
-                    (false, true) => HELD_BACK,
-                    (false, false) => "Let the Trigger start Runs again",
-                })
-                // Turning one off stays possible.
-                .disabled(!connected || busy || (held_back && !enabled))
-                .on_click(move |enabled, _, cx| {
-                    let enabled = *enabled;
-                    switch.update(cx, |model, cx| model.set_enabled(enabled, cx));
-                })
-                .mr_1(),
-        )
+        let switch = Switch::new("automation-enabled")
+            .label("Enabled")
+            .checked(enabled)
+            // Turning one off stays possible.
+            .disabled(!connected || busy || (held_back && !enabled))
+            .on_click(move |enabled, _, cx| {
+                let enabled = *enabled;
+                switch.update(cx, |model, cx| model.set_enabled(enabled, cx));
+            });
+        Some(div().id("automation-enabled-tip").mr_1().child(switch).tip(
+            match (enabled, held_back) {
+                (true, _) => "Pause the Trigger. Run now still works.",
+                (false, true) => HELD_BACK,
+                (false, false) => "Let the Trigger start Runs again",
+            },
+        ))
     }
 
     fn run_now_button(&self, cx: &Context<'_, Self>) -> Button {
@@ -178,7 +179,7 @@ impl AutomationView {
             .outline()
             .icon(IconName::Play)
             .label("Run now")
-            .tooltip(if held_back {
+            .tip(if held_back {
                 HELD_BACK.to_owned()
             } else {
                 run_now_tooltip(model.is_dirty(), elsewhere.as_deref())
@@ -197,7 +198,7 @@ impl AutomationView {
             .primary()
             .icon(IconName::Check)
             .label("Save")
-            .tooltip(if held_back {
+            .tip(if held_back {
                 HELD_BACK.to_owned()
             } else {
                 save_keys()
@@ -226,7 +227,7 @@ impl AutomationView {
                 .ghost()
                 .icon(Lucide::Trash)
                 .text_color(cx.theme().muted_foreground)
-                .tooltip("Delete this Automation")
+                .tip("Delete this Automation")
                 .loading(pending == Some(Pending::Deleting))
                 .disabled(pending.is_some())
                 .on_click(move |_, window, cx| {

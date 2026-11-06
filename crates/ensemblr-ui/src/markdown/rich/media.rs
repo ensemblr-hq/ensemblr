@@ -90,6 +90,15 @@ pub trait Resolver: Send + Sync + 'static {
     /// Fetches the picture at `url` once: the user pressed *Load image*.
     fn load_once(&self, url: &str, cx: &mut App) -> Resolving;
 
+    /// What the picture the tool call `call` read shows as: the image its
+    /// result returned, when the app kept it, or else the file at `path`,
+    /// under the same rules as an answer's picture. An app that keeps no
+    /// result images answers for `path` alone.
+    fn resolve_read(&self, call: &str, path: &str, cx: &mut App) -> Resolving {
+        let _ = call;
+        self.resolve(path, false, cx)
+    }
+
     /// What `reference` shows as without asking, when the resolver knows
     /// at once.
     fn known(&self, _reference: &str, _link: bool) -> Option<Media> {

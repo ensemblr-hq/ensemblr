@@ -93,7 +93,7 @@ fn unnamed_icon_buttons(source: &str) -> Vec<usize> {
         .filter(|(at, _)| {
             let chain = chain(source, *at);
             chain.contains(".icon(")
-                && ![".label(", ".child(", ".children(", ".tooltip("]
+                && ![".label(", ".child(", ".children(", ".tip("]
                     .iter()
                     .any(|named| chain.contains(named))
         })

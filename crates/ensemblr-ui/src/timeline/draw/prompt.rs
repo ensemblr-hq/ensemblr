@@ -7,6 +7,7 @@
 //! its way says "Sending…" under it; a held one is faded with what it waits
 //! for; a refused one says why, with its recoveries.
 
+use crate::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -131,7 +132,7 @@ fn bubble(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> Option<Any
                 .ghost()
                 .dense()
                 .icon(frame::Drawn::GitBranch)
-                .tooltip(words::BRANCH)
+                .tip(words::BRANCH)
                 .on_click(move |_, window, cx| branch(&id, window, cx))
         });
     let key = id.key.clone();

@@ -17,6 +17,7 @@ use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::base::Root;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -72,7 +73,7 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
             _ => (words::AFK, words::AFK_DOES),
         };
         let tooltip =
-            chord(command).map_or_else(|| does.to_owned(), |keys| words::with_chord(does, &keys));
+            chord(command).map_or_else(|| Tip::new(does), |keys| Tip::new(does).shortcut(keys));
         let composer = composer.clone();
         Button::new(match command {
             AgentCommand::TogglePlanMode => "composer-plan-mode",
@@ -85,7 +86,7 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         .when(on, |button| button.icon(IconName::Check))
         .selected(on)
         .toggled(on)
-        .tooltip(tooltip)
+        .tip(tooltip)
         .on_click(move |_, window, cx| {
             let (app, tab) = {
                 let state = composer.read(cx);
@@ -298,7 +299,7 @@ fn icon_button(
     tooltip: &'static str,
 ) -> Button {
     let icon: Icon = icon.into();
-    Button::new(id).ghost().dense().icon(icon).tooltip(tooltip)
+    Button::new(id).ghost().dense().icon(icon).tip(tooltip)
 }
 
 #[cfg(test)]

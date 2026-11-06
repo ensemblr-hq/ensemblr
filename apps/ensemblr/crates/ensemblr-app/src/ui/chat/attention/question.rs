@@ -18,6 +18,7 @@ mod keys;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::timeline::QuestionItem;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Focusable as _, FontWeight, InteractiveElement as _,
@@ -27,7 +28,6 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
 use gpui_component::scroll::{ScrollableElement as _, ScrollbarAxis};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::AttentionCard;
@@ -292,7 +292,7 @@ fn step(
                 let asks = SharedString::from(asks);
                 step.min_w(px(STEP_MIN))
                     .max_w(px(STEP_MAX))
-                    .tooltip(move |window, cx| Tooltip::new(asks.clone()).build(window, cx))
+                    .tip(asks.clone())
             }
             None => step.flex_none(),
         })

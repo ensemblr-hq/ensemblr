@@ -4,6 +4,7 @@
 //! tile with a play button; a link as a card. What the resolver didn't
 //! show is a placeholder that names it and says why.
 
+use crate::tooltip::{Tip, Tipped as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -187,9 +188,7 @@ fn picture(at: &Place, path: &Path, alt: &str, window: &mut Window, cx: &mut App
                     move || format!("picture-{key}")
                 })
                 .cursor_pointer()
-                .tooltip(|window, cx| {
-                    gpui_component::tooltip::Tooltip::new(OPEN_PICTURE).build(window, cx)
-                })
+                .tip(OPEN_PICTURE)
                 .on_click(move |_, _, cx| resolver.open(Opened::Picture(&opened), cx))
                 .child(
                     img(image)
@@ -277,7 +276,7 @@ fn video(
     let play_key = at.key.clone();
     let play = Button::new(SharedString::from(format!("play-{}", at.key)))
         .icon(gpui::assets::IconName::Play)
-        .tooltip(PLAY)
+        .tip(PLAY)
         .on_click(move |_, _, cx| match &opens {
             Owned::Video(path) => resolver.open(Opened::Video(path), cx),
             Owned::Page(url) => resolver.open(Opened::Page(url), cx),
@@ -375,10 +374,7 @@ fn link_card(
         .bg(theme.background)
         .cursor_pointer()
         .hover(|card| card.bg(theme.muted))
-        .tooltip({
-            let url = url.clone();
-            move |window, cx| gpui_component::tooltip::Tooltip::new(url.clone()).build(window, cx)
-        })
+        .tip(Tip::code(url.clone()))
         .on_click(move |_, _, cx| resolver.open(Opened::Page(&url), cx))
         .children(thumbnail.map(|thumbnail| {
             img(thumbnail)

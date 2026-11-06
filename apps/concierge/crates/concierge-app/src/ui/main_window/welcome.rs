@@ -1,6 +1,7 @@
 //! What the content pane shows while nothing is open: the brand, a line, and
 //! the buttons that start a Chat or a Cowork task.
 
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
@@ -68,7 +69,7 @@ impl MainWindow {
                             .label("New Chat")
                             .disabled(blocked)
                             .loading(app.is_creating())
-                            .when(held_back, |button| button.tooltip(HELD_BACK))
+                            .when(held_back, |button| button.tip(HELD_BACK))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.app.update(cx, AppState::new_chat);
                             })),
@@ -79,7 +80,7 @@ impl MainWindow {
                             .icon(IconName::FolderOpen)
                             .label("New Cowork task")
                             .disabled(blocked)
-                            .when(held_back, |button| button.tooltip(HELD_BACK))
+                            .when(held_back, |button| button.tip(HELD_BACK))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.app.update(cx, AppState::new_cowork_task);
                             })),

@@ -6,6 +6,8 @@
 use concierge_client::SignInMethod;
 use concierge_client::claude::sign_in_command;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::tooltip::Tipped as _;
+use gpui::InteractiveElement as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, IntoElement, ParentElement as _, Styled as _, div,
@@ -122,7 +124,7 @@ impl MainWindow {
                             .primary()
                             .icon(IconName::ExternalLink)
                             .label("Open the setup guide")
-                            .tooltip(SETUP_GUIDE)
+                            .tip(SETUP_GUIDE)
                             .on_click(|_, _, cx| cx.open_url(SETUP_GUIDE)),
                     )
                     .child(
@@ -256,9 +258,10 @@ fn command_chip(command: &'static str, cx: &App) -> impl IntoElement {
                 .child(command),
         )
         .child(
-            Clipboard::new("setup-copy-command")
-                .value(command)
-                .tooltip("Copy the command"),
+            div()
+                .id("setup-copy-command-tip")
+                .child(Clipboard::new("setup-copy-command").value(command))
+                .tip("Copy the command"),
         )
 }
 

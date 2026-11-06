@@ -11,6 +11,7 @@ use ensemblr_core::SessionId;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
@@ -122,9 +123,7 @@ pub(super) fn tab(
         ))
         .when(active, |tab| tab.child(underline(cx)))
         .when_some(facts.tooltip.clone(), |tab, tooltip| {
-            tab.tooltip(move |window, cx| {
-                gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-            })
+            tab.tip(tooltip.clone())
         })
         .on_click({
             let (tabs, strip) = (tabs.clone(), strip.clone());
@@ -242,9 +241,7 @@ pub(super) fn preview_tab(
             },
         ))
         .when(active, |tab| tab.child(underline(cx)))
-        .tooltip(move |window, cx| {
-            gpui_component::tooltip::Tooltip::new(path.clone()).build(window, cx)
-        })
+        .tip(Tip::code(path.clone()))
         .on_click({
             let tabs = tabs.clone();
             move |event, _, cx| {
@@ -340,7 +337,7 @@ fn close_button(
                 .ghost()
                 .dense()
                 .icon(IconName::Close)
-                .tooltip(words::CLOSE)
+                .tip(words::CLOSE)
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     close(window, cx);

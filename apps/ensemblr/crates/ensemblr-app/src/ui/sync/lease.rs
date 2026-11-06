@@ -18,11 +18,12 @@ use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::title_bar::TitleBar;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, FontWeight, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, Subscription, Window, deferred, div, px,
+    IntoElement, ParentElement as _, Render, SharedString, StyleRefinement, Styled as _,
+    Subscription, Window, deferred, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
@@ -78,16 +79,15 @@ pub(crate) fn title_band(band: TitleBar, app: &Entity<AppState>, cx: &App) -> Ti
         return band;
     };
     let detail: SharedString = shown.detail.into();
-    let tag = div()
-        .id("sync-lease-pill")
-        .tooltip(move |window, cx| {
-            gpui_component::tooltip::Tooltip::new(detail.clone()).build(window, cx)
-        })
-        .child(
-            h_flex()
-                .gap_1()
-                .child(status_pill(PillTone::Neutral, shown.words, cx)),
-        );
+    let tag =
+        div()
+            .id("sync-lease-pill")
+            .tip(detail.clone())
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(status_pill(PillTone::Neutral, shown.words, cx)),
+            );
     let band = band.trailing(tag);
     if !shown.move_here {
         return band;

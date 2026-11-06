@@ -37,8 +37,11 @@ pub(super) const ALLOW_FOR_TASK: &str = "allow-for-task";
 /// See [`DENY`].
 pub(super) const ALLOW: &str = "allow";
 
-/// The history's column.
-pub(super) fn history(view: WeakEntity<TaskView>) -> Column {
+/// The history's column; its pictures open through `media`.
+pub(super) fn history(
+    view: WeakEntity<TaskView>,
+    media: std::sync::Arc<dyn markdown::Resolver>,
+) -> Column {
     let on = |act: fn(&mut TaskView, &Row, &Id, &mut Window, &mut gpui::Context<'_, TaskView>)| {
         let view = view.clone();
         Rc::new(move |id: &Id, window: &mut Window, cx: &mut App| {
@@ -52,6 +55,14 @@ pub(super) fn history(view: WeakEntity<TaskView>) -> Column {
     };
     let actions = Actions {
         toggle: Some(on(toggle)),
+        details: Some(on(|view, row, _, _, cx| {
+            if let Row::Tool { item, .. } = row
+                && let Some(Item::Tool(call)) = view.model.read(cx).timeline().items().get(*item)
+            {
+                let call = call.call.clone();
+                view.toggle_read_details(&call, cx);
+            }
+        })),
         copy: Some(on(|view, row, _, _, cx| {
             if let Row::Item { item, .. } = row {
                 view.copy_answer(*item, false, cx);
@@ -72,6 +83,7 @@ pub(super) fn history(view: WeakEntity<TaskView>) -> Column {
         wrap_file: Some(wrap_file(view.clone())),
         text: Some(text(view.clone())),
         slot: Some(slot(view)),
+        media: Some(media),
         ..Actions::default()
     };
     Column::new(Preset::concierge(), actions)

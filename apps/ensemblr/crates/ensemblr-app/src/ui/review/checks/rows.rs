@@ -9,6 +9,7 @@ use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -193,7 +194,7 @@ fn pull(
                                 .ghost()
                                 .dense()
                                 .icon(IconName::ExternalLink)
-                                .tooltip(words::CREATE_MANUALLY)
+                                .tip(words::CREATE_MANUALLY)
                                 .on_click(move |_, window, cx| {
                                     commands::run(
                                         ReviewCommand::CreatePrManually,
@@ -275,7 +276,7 @@ fn pr_head(
                             .ghost()
                             .dense()
                             .icon(Icon::default().path("icons/pencil.svg"))
-                            .tooltip(words::EDIT_PR)
+                            .tip(words::EDIT_PR)
                             .on_click(move |_, _, cx| {
                                 edit.update(cx, ChecksTab::toggle_editing);
                             }),
@@ -286,7 +287,7 @@ fn pr_head(
                         .ghost()
                         .dense()
                         .icon(IconName::RefreshCw)
-                        .tooltip(words::REFRESH)
+                        .tip(words::REFRESH)
                         .on_click(move |_, window, cx| {
                             commands::run(ReviewCommand::RefreshChecks, &refresh, window, cx);
                         }),
@@ -296,7 +297,7 @@ fn pr_head(
                         .ghost()
                         .dense()
                         .icon(IconName::ExternalLink)
-                        .tooltip(words::OPEN_ON_GITHUB)
+                        .tip(words::OPEN_ON_GITHUB)
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 ),
         )
@@ -736,7 +737,7 @@ fn todo(review: &Entity<ReviewState>, view: &ReviewView, index: usize, cx: &App)
                 .ghost()
                 .dense()
                 .icon(IconName::Close)
-                .tooltip(words::REMOVE_TODO)
+                .tip(words::REMOVE_TODO)
                 .on_click(move |_, window, cx| {
                     let handle = Some(window.window_handle());
                     remove.update(cx, |review, cx| review.remove_todo(id, handle, cx));

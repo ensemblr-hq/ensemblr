@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::{Theme, ThemeMode, WindowExt as _};
 use image::RgbaImage;
 
-use concierge_client::{TaskInfo, TaskState};
+use concierge_client::{Entry, TaskInfo, TaskState};
 
 use super::{HEIGHT, automations, headless_app, history, projects};
 use crate::state::app::AppState;
@@ -107,6 +107,11 @@ impl Opened {
 
     /// Attaches the open Task's view to `task`, with the sample history.
     pub(super) fn attach(&mut self, task: TaskInfo) {
+        self.attach_with(task, history());
+    }
+
+    /// Attaches the open Task's view to `task`, with `history`.
+    pub(super) fn attach_with(&mut self, task: TaskInfo, history: Vec<Entry>) {
         let main = self.main.clone();
         self.cx.update(|cx| {
             let model = main
@@ -117,7 +122,7 @@ impl Opened {
             model.update(cx, |model, cx| {
                 model.receive(
                     TaskFeed::Attached {
-                        history: history(),
+                        history,
                         state: Box::new(TaskState {
                             task,
                             last_entry: None,

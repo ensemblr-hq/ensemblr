@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use gpui::SharedString;
 
-use super::DiffLine;
+use super::{DiffLine, Picture};
 
 /// A tool call.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ToolCall {
     /// What kind of tool it is: its icon and how its input opens.
     pub kind: ToolKind,
@@ -36,6 +36,10 @@ pub struct ToolCall {
     pub rich: Option<RichResult>,
     /// The file it read, wrote or edited, for the app's file menu.
     pub file: Option<PathBuf>,
+    /// The picture it read, when it is an image read
+    /// ([`super::super::image_read`]): its line shows the image icon and
+    /// opens to the picture.
+    pub image: Option<ReadImage>,
     /// Whether the user opened it.
     pub open: bool,
 }
@@ -61,6 +65,7 @@ impl ToolCall {
             output_cut: false,
             rich: None,
             file: None,
+            image: None,
             open: false,
         }
     }
@@ -156,4 +161,36 @@ pub struct TestRun {
     pub failed: usize,
     /// The ones that failed, by name.
     pub failures: Vec<SharedString>,
+}
+
+/// A picture a call read, as its opened line shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadImage {
+    /// The file's name, under the picture or in its placeholder.
+    pub name: SharedString,
+    /// What shows of it.
+    pub shown: ImageShown,
+    /// Whether the call's raw Details are open under the picture.
+    pub details_open: bool,
+}
+
+/// What an image read shows of its picture.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ImageShown {
+    /// Being found or read: a quiet line until it is.
+    Loading,
+    /// The picture, made small enough to draw.
+    Picture {
+        /// The picture to draw.
+        picture: Picture,
+        /// Where it is, for the system's viewer a click opens it in.
+        path: PathBuf,
+        /// Its own size in pixels, before it was made smaller.
+        size: (u32, u32),
+    },
+    /// It can't show: a placeholder names it and says why.
+    Unshown {
+        /// Why, in plain words.
+        reason: SharedString,
+    },
 }

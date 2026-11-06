@@ -20,6 +20,7 @@ pub(crate) use keys::key_binding;
 #[cfg(target_os = "macos")]
 pub(crate) use title_bar::TRAFFIC_LIGHTS;
 
+use ensemblr_ui::tooltip::Tipped as _;
 use std::time::Duration;
 
 use concierge_client::SearchHit;
@@ -514,7 +515,7 @@ impl MainWindow {
                                     .label("New Chat")
                                     .disabled(!connected || app.start_blocked())
                                     .loading(app.is_creating())
-                                    .when(held_back, |button| button.tooltip(HELD_BACK))
+                                    .when(held_back, |button| button.tip(HELD_BACK))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.app.update(cx, AppState::new_chat);
                                     })),

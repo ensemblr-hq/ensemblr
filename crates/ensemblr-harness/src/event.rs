@@ -27,7 +27,7 @@ use crate::question::QuestionRequest;
 pub use background::{
     Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, starts_subagent,
 };
-pub use content::{ContentBlock, Message, UserContent};
+pub use content::{ContentBlock, IMAGE_NOTE, Message, UserContent, image_note, result_image};
 pub use partial::{Delta, MessageDelta, StreamEvent};
 
 /// One message from a running `claude` process.

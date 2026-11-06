@@ -10,6 +10,7 @@ use concierge_client::{ConnectorScope, Support};
 use ensemblr_ui::chrome::panel;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{self, nav, with_code};
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -371,7 +372,7 @@ impl SettingsView {
                     .dense()
                     .ghost()
                     .icon(IconName::ArrowLeft)
-                    .tooltip("Back (Esc)")
+                    .tip("Back (Esc)")
                     .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
             )
             .child(

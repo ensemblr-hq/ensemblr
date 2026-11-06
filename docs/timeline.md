@@ -49,7 +49,8 @@ for the work, then the answer.
 | Answer | both | Markdown with no frame, in the shared renderer. Tables wrap before they scroll and grow into the gutters. Code blocks carry the language tag and a Copy button. Text a stop cut short ends with "Stopped before it finished." in secondary. |
 | Thinking | Ensemblr | One line: "Thought for 12s". One click opens its text in secondary, indented to the label. While it streams: the working mark and its last sentence. |
 | Tool call | Ensemblr | One 28 px line: the kind's icon, the verb in ink, the target in mono, the duration flush right. Running shows the working mark in the duration's place. Failed shows the triangle and the duration. Done carries no mark. The chevron shows only on hover or while open. One click opens the input and the first 2 KB of output on the sunken step, indented to the verb. The input is the command for a shell call, a compact −/+ diff for an edit or a write, the URL or query for web, and pretty JSON for MCP and anything else. Awaiting approval shows the diamond in the needs colour and "Waiting for you". |
-| Sub-agent | Ensemblr | A card on the surface step: its mark, what it was asked, its kind, "14 steps · 2m 11s", and a chevron. Sub-agents started together share one frame, split by hairlines. Opened, it shows its steps as ledger lines, then its result as Markdown. A finished one's mark is the check in ink, not green. |
+| Image read | both | A read whose file is called as a picture is (png, jpg, gif, webp, heic, bmp, tiff, svg), or whose result returned an image, on any Harness. Its line is a tool call's with the picture's icon, worded as the preset words a read. Opened, it shows the picture first, indented to the verb: as wide as the column allows and at most 320 tall, its shape kept, rounded on the surface step, its name and size in pixels muted under it. One click opens it in the system's viewer. The call's raw input and output wait under a small Details disclosure, folded until opened. A picture that can't show is a quiet placeholder with the file's name and why. |
+| Sub-agent | Ensemblr | A card on the surface step: its mark, what it was asked, its kind, "14 steps · 2m 11s", and a chevron. Cards that sit back to back share one frame, split by hairlines: the first rounds only its top corners, the last only its bottom ones, those between none, and each card's hover stays in its own band. An opened card ends the frame above its steps. Opened, it shows its steps as ledger lines, then its result as Markdown. A finished one's mark is the check in ink, not green. |
 | Task list | Ensemblr | One line: "Tasks · 3 of 7 done". It stays open while its turn runs, and folds to the line when the turn ends. |
 | Approval card | both | The attention card (`rounded_xl`, border, surface, `shadow_sm`, an accent edge): the call in words ("Claude wants to run a command"), why it asks, the call's input in mono on the sunken step, then Details on the left and Deny, the lasting allow and the one-time allow on the right. |
 | Question card | Concierge | The card with its steps, options, Something else…, a note, a preview, then Decline, Back and the button that goes on. The row the keyboard is on takes the ink fill and edge. |
@@ -132,7 +133,10 @@ Drawing Concierge's history through it settled these points:
   `not-sent-{key}`, `subagent-{key}`, `permission-line-{key}`), and is
   unique among lines of its kind. `id.source` is the app's own index,
   handed back with every callback. `step` sets a line in under its head on
-  a guide line, for an opened ledger.
+  a guide line, for an opened ledger. A line's hover reaches 8 px past its
+  words on either side; a step keeps that reach inside itself, so a nested
+  line's hover ends at its head's right edge, never past the card or the
+  work line it opened from.
 - Five entries join the sketch's. `Printed` is what a local command
   printed, under its name. `SubAgentResult` is an opened card's report.
   `Work` is a settled turn's line and `Working` the working row, which also
@@ -193,6 +197,67 @@ down to a later row, never up.
 Words that differ per Harness come from the app ("Claude", "Codex", "Pi"), and
 the components take them as text. The Markdown plugin is renamed from
 `markdown::Claude` to `markdown::Answer`.
+
+## The rail of prompts
+
+A thin column of ticks in the history's left gutter, one per prompt the user
+wrote, for getting back to an earlier turn without scrolling through its work.
+It is `ensemblr_ui::timeline::rail`, and it is the same in both apps.
+
+- **Ticks.** Each tick is a 2 px line on a 20 px row, which is its hit target.
+  The rail is 24 px wide and starts at the history's edge. It stays inside the
+  gutter, outside the reading column that tables keep to (ADR 0135), and never
+  shifts the column.
+  - The tick of the prompt the reader is at is 16 px long, in the strong ink.
+    That prompt is the last one that starts at or above the viewport's top,
+    with 24 px of slack for the room above a prompt.
+  - The others are 9 px long, in the secondary ink at half strength. Under
+    increased contrast they take the secondary ink whole, which holds 7:1.
+  - The tick under the pointer grows to 12 px and brightens.
+  - The rail has no primary action, selection or focus ring, so it takes no
+    accent in either app (ADR 0129).
+- **Spacing.** Ticks are spaced evenly in prompt order and centred on the
+  rail's height. Spacing them by scroll position would bunch the ticks of
+  short turns together. When more prompts exist than rows fit, the rail shows
+  the run that fits around the current prompt. The three ticks before a cut
+  end fade out, so the reader can tell the conversation goes on.
+- **Card.** Hovering a tick shows a card beside it on the popover surface
+  with its edge and shadow, 320 px wide. The prompt's first line sits on top,
+  in `BODY` at medium weight and cut to one line. Under it, in `BODY`
+  secondary, comes the start of the reply as plain text, cut to three lines.
+  The card floats over the history and is kept 8 px inside the window.
+- **Jumps.** Clicking a tick scrolls its prompt to the top of the history.
+  The scroll is instant, since GPUI's message scroller has no animated
+  scroll. Previous Prompt and Next Prompt do the same from the keyboard and
+  show the card of the prompt they land on for 1.6 s. Previous first goes
+  back to the top of the turn the reader is in, then to the prompt before.
+- **When it hides.** The rail draws nothing with fewer than two prompts, or
+  when the reading column's left edge sits less than 48 px from the history's
+  edge. In Concierge that is a history narrower than 816 px.
+- **Keys.** Concierge's Alt+Up and Alt+Down already belong to Previous Task
+  and Next Task, and ⌘⇧↑ selects text in a field on a Mac. The prompt
+  commands are Ctrl+Shift+Up and Ctrl+Shift+Down on Linux, ⌃⌘↑ and ⌃⌘↓ on
+  macOS. Both can be changed in Settings and appear in the View menu.
+- **Where it is.** Concierge's Task history has it. The Quick panel does not:
+  it holds one question and its answer, and it has no gutter beside its
+  column.
+
+### Adding it to a history
+
+The rail reads where the reader is from the screen, because a virtual list
+keeps its scroll position to itself. An app wires it in four steps:
+
+1. Make one per history. `on_jump(row, window, cx)` scrolls the app's list so
+   `row` is at its top:
+   `cx.new(|_| Rail::new(move |row, _, cx| rows.update(cx, |rows, cx| { rows.scroll_to_item(row, cx); })))`.
+2. Each time the rows are laid out, hand it the prompts:
+   `rail.update(cx, |rail, cx| rail.set_prompts(prompts, cx))`, each prompt
+   being `RailPrompt::new(row, prompt_text, reply_markdown)`.
+3. Let it measure. In the scrolling area, a `relative` parent, put
+   `rail.read(cx).probe().viewport()` before the list. Wrap each row the list
+   draws in `probe.row(index, row)`, and put the rail entity after the list.
+4. Bind `rail::PreviousPrompt` and `rail::NextPrompt`, and route them to
+   `rail.update(cx, |rail, cx| rail.jump(Step::Previous, window, cx))`.
 
 ## Concierge vs Ensemblr
 
@@ -321,6 +386,32 @@ daemon's.
   the environment names is the user's own, so what it reaches is up to it.
 - **Each fetch carries no cookie and no referrer.** It follows at most 5
   redirects, and it goes through the system proxy.
+
+### The picture an image read shows
+
+An image read's picture comes the same way, through the resolver's
+`resolve_read`, with the call's id and the path it read. The daemon answers
+in this order:
+
+1. **The image the call's result returned.** Claude Code's `Read` of a
+   picture returns the picture as an `image` block. The daemon keeps it in
+   the Task's cache, under the call, so the picture shows what Claude saw
+   even once the file is gone. At most 10 MB is kept.
+2. **The file the call read**, under a local picture's rules above: inside
+   the Task's Folders, its Project's, its Scratch (where its `.work`
+   directory is) or its Outputs, and at most 10 MB.
+3. **Otherwise a placeholder** that names the file and says why: it is
+   gone, outside the Task's Folders, or too large.
+
+The UI reads the file it was handed off the main thread, at most 32 MB and
+16,384 px a side, and makes it down to 1,440 × 640 to draw. Past those caps
+it shows the placeholder, so a huge picture never stalls the window. Each
+driver hands its read as Claude Code's `Read`: Pi's `read`, and Codex's
+`imageView`, whose result says "[an image, image/png]" as a result's text
+says it for any image it returned. Ensemblr picks image reads up when its
+transcript moves onto the shared timeline (climb 2). Its daemon then needs a
+resolver of its own, limited to the Workspace's worktree and its own
+scratch; until it has one, every image read shows the placeholder.
 
 ### Charts
 
