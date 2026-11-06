@@ -365,23 +365,23 @@ mod tests {
             }
         };
         let rgb = [linear(16), linear(8), linear(0)];
-        let [r, g, b] = deficiency.map_or(rgb, |matrix| {
+        let [red, green, blue] = deficiency.map_or(rgb, |matrix| {
             matrix.map(|row| (row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]).clamp(0., 1.))
         });
-        let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.950_47;
-        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        let z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.088_83;
-        let f = |t: f64| {
-            if t > 0.008_856 {
-                t.cbrt()
+        let cie_x = (0.4124 * red + 0.3576 * green + 0.1805 * blue) / 0.950_47;
+        let cie_y = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        let cie_z = (0.0193 * red + 0.1192 * green + 0.9505 * blue) / 1.088_83;
+        let lab = |part: f64| {
+            if part > 0.008_856 {
+                part.cbrt()
             } else {
-                7.787 * t + 16. / 116.
+                7.787 * part + 16. / 116.
             }
         };
         [
-            116. * f(y) - 16.,
-            500. * (f(x) - f(y)),
-            200. * (f(y) - f(z)),
+            116. * lab(cie_y) - 16.,
+            500. * (lab(cie_x) - lab(cie_y)),
+            200. * (lab(cie_y) - lab(cie_z)),
         ]
     }
 
