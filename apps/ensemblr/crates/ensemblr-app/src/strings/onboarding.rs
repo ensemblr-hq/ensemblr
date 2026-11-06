@@ -82,9 +82,9 @@ pub(crate) const CHECK_AGAIN: &str = "Check again";
 /// Goes on.
 pub(crate) const CONTINUE: &str = "Continue";
 /// Welcome without a pick: the setup steps go on.
-pub(crate) const DECIDE_LATER: &str = "Set up without choosing";
+pub(crate) const DECIDE_LATER: &str = "Continue without picking";
 /// Finishes the wizard at once, leaving every step.
-pub(crate) const SKIP: &str = "Skip to the app";
+pub(crate) const SKIP: &str = "Skip setup";
 
 /// Why Continue is off on a gated step.
 pub(crate) const fn blocked(step: Step) -> &'static str {
@@ -96,7 +96,7 @@ pub(crate) const fn blocked(step: Step) -> &'static str {
 }
 
 /// Why Continue is off on Welcome.
-pub(crate) const PICK_FIRST: &str = "Pick how to start, or decide later.";
+pub(crate) const PICK_FIRST: &str = "Pick how to start, or continue without picking.";
 
 /// A Harness card's pill: what its check says.
 pub(crate) const fn state(state: &CheckState) -> &'static str {
