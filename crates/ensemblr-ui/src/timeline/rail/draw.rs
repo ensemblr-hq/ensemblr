@@ -1,0 +1,213 @@
+//! How the rail draws: its ticks, and the card a tick previews its prompt
+//! in.
+
+use std::ops::Range;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnchoredPositionMode, AnyElement, ClickEvent, Context, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _, anchored, canvas, deferred, div, point, px,
+};
+use gpui_component::{ActiveTheme as _, v_flex};
+
+use super::model::{
+    PITCH, RAIL_PAD, RAIL_WIDTH, RailPrompt, current, shows, slots, span, strength,
+};
+use super::{Drawn, Rail};
+use crate::theme::{self, Contrast};
+use crate::type_ramp::TypeRamp as _;
+
+/// Where a tick starts, from the rail's left edge, in px.
+const TICK_INSET: f32 = 4.;
+
+/// A tick's length at rest, in px.
+const TICK: f32 = 9.;
+
+/// A tick's length under the pointer, in px.
+const HOVERED_TICK: f32 = 12.;
+
+/// The current prompt's tick's length, in px: it ends 4 px inside the rail.
+const CURRENT_TICK: f32 = 16.;
+
+/// A tick's thickness, in px.
+const THICKNESS: f32 = 2.;
+
+/// The preview card's width, in px.
+const CARD_WIDTH: f32 = 320.;
+
+/// The room between the rail and its card, in px.
+const CARD_GAP: f32 = crate::space::INLINE;
+
+/// How far above its tick's row the card starts, in px, so its title sits
+/// about level with the tick.
+const CARD_LIFT: f32 = 14.;
+
+/// The least room the card keeps from the window's edges, in px.
+const CARD_MARGIN: f32 = crate::space::INLINE;
+
+/// How many lines of the reply the card shows.
+const REPLY_LINES: usize = 3;
+
+/// The rail of `rail`'s prompts, or nothing where it doesn't show, always
+/// with a watch that redraws it once the probe has measured a new frame.
+pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
+    let root = div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left_0()
+        .w(px(RAIL_WIDTH))
+        .child(watch(rail, cx));
+    let count = rail.prompts.len();
+    let Some((_, height)) = rail.drawn.size.filter(|(width, _)| shows(count, *width)) else {
+        return root.into_any_element();
+    };
+    let at = current(&rail.prompts, rail.drawn.anchor);
+    let shown = span(count, at, slots(height));
+    root.child(
+        v_flex()
+            .debug_selector(|| "timeline-rail".to_owned())
+            .size_full()
+            .justify_center()
+            .py(px(RAIL_PAD))
+            .children(shown.clone().map(|index| tick(rail, index, at, &shown, cx))),
+    )
+    .into_any_element()
+}
+
+/// A zero-size canvas, painted after the list, that notices when the
+/// probe measured something other than what this render drew from: the
+/// rail renders before the list lays out, so it would be a frame behind.
+fn watch(rail: &Rail, cx: &Context<'_, Rail>) -> impl IntoElement {
+    let drawn = rail.drawn;
+    let probe = rail.probe.clone();
+    let this = cx.entity().downgrade();
+    canvas(
+        move |_, _, cx| {
+            let now = Drawn {
+                anchor: probe.anchor(),
+                size: probe.size(),
+            };
+            if now != drawn {
+                cx.defer(move |cx| {
+                    let _gone = this.update(cx, |_, cx| cx.notify());
+                });
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .size_0()
+}
+
+/// The tick of the prompt at `index`, with its card when it shows.
+fn tick(
+    rail: &Rail,
+    index: usize,
+    at: Option<usize>,
+    shown: &Range<usize>,
+    cx: &mut Context<'_, Rail>,
+) -> AnyElement {
+    let hovered = rail.hovered == Some(index);
+    let (length, color) = if at == Some(index) {
+        (CURRENT_TICK, cx.theme().foreground)
+    } else if hovered {
+        (HOVERED_TICK, cx.theme().foreground.opacity(0.7))
+    } else {
+        (TICK, resting(cx))
+    };
+    let color = color.opacity(strength(index, shown, rail.prompts.len()));
+    let card = (rail.carded() == Some(index))
+        .then(|| rail.prompts.get(index).map(|prompt| card(prompt, cx)))
+        .flatten();
+    div()
+        .id(("timeline-rail-tick", index))
+        .debug_selector(|| format!("rail-tick-{index}"))
+        .relative()
+        .flex_none()
+        .h(px(PITCH))
+        .w(px(RAIL_WIDTH))
+        .flex()
+        .items_center()
+        .pl(px(TICK_INSET))
+        .cursor_pointer()
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            this.hover(index, *hovered, cx);
+        }))
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.jump_to(index, window, cx);
+        }))
+        .child(
+            div()
+                .flex_none()
+                .h(px(THICKNESS))
+                .w(px(length))
+                .rounded_full()
+                .bg(color),
+        )
+        .children(card)
+        .into_any_element()
+}
+
+/// A tick's colour at rest: the secondary ink, softened, and whole under
+/// increased contrast, where it holds 7:1.
+fn resting(cx: &Context<'_, Rail>) -> Hsla {
+    let muted = cx.theme().muted_foreground;
+    if theme::contrast(cx) == Contrast::Increased {
+        muted
+    } else {
+        muted.opacity(0.5)
+    }
+}
+
+/// The card that previews `prompt` beside its tick: the prompt's first
+/// line, then the reply's opening lines, muted. It floats over the history
+/// and stays inside the window.
+fn card(prompt: &RailPrompt, cx: &Context<'_, Rail>) -> AnyElement {
+    let theme = cx.theme();
+    let body = v_flex()
+        .debug_selector(|| "rail-card".to_owned())
+        .w(px(CARD_WIDTH))
+        .gap_1()
+        .p_3()
+        .rounded_lg()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
+        .shadow_md()
+        .child(
+            div()
+                .text_body()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.popover_foreground)
+                .truncate()
+                .child(prompt.title.clone()),
+        )
+        .when(!prompt.reply.is_empty(), |card| {
+            card.child(
+                div()
+                    .text_body()
+                    .text_color(theme.muted_foreground)
+                    .line_clamp(REPLY_LINES)
+                    .text_ellipsis()
+                    .child(prompt.reply.clone()),
+            )
+        });
+    // Out of the row's flow, so the card is placed from the row's corner.
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .child(
+            deferred(
+                anchored()
+                    .position_mode(AnchoredPositionMode::Local)
+                    .position(point(px(RAIL_WIDTH + CARD_GAP), px(-CARD_LIFT)))
+                    .snap_to_window_with_margin(px(CARD_MARGIN))
+                    .child(body),
+            )
+            .with_priority(1),
+        )
+        .into_any_element()
+}

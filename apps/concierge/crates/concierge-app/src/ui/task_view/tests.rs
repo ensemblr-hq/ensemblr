@@ -565,6 +565,7 @@ mod narrow;
 mod outputs;
 mod permission;
 mod publishing;
+mod rail;
 
 #[gpui::test]
 fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut TestAppContext) {
