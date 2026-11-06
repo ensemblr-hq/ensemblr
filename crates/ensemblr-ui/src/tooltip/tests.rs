@@ -169,3 +169,14 @@ fn a_tip_keeps_clear_of_an_untiled_client_inset() {
     assert_eq!(origin.x, px(1280. - 28. - MAX_WIDTH));
     assert!(origin.y + tip.height <= px(800. - 28.));
 }
+
+#[test]
+fn a_tip_stays_away_for_a_second_after_its_element_is_pressed() {
+    let pressed = Instant::now();
+    assert!(!quiet_after(None, pressed), "never pressed: it shows");
+    assert!(quiet_after(
+        Some(pressed),
+        pressed + Duration::from_millis(600)
+    ));
+    assert!(!quiet_after(Some(pressed), pressed + AFTER_PRESS));
+}

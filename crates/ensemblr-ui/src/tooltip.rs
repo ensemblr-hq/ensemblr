@@ -13,6 +13,10 @@
 //! [`anchored`] at the spot [`place`] picks: below the pointer, else above
 //! it, and always [`MARGIN`] inside the window's visible edges.
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
 use gpui::{
     Action, AnchoredPositionMode, AnyElement, AnyView, App, AppContext as _, AsKeystroke as _,
     Context, Decorations, Div, Edges, InteractiveElement, IntoElement, ParentElement as _, Pixels,
@@ -234,28 +238,57 @@ pub fn surface(cx: &App) -> Div {
         .shadow_md()
 }
 
+/// How long after a press on the element a tip stays away. GPUI's press
+/// hides a shown tooltip but not one still waiting out its delay, which
+/// then opened after the click, over the menu the click opened and with
+/// words from before it (`docs/gpui.md` §Tooltips).
+const AFTER_PRESS: Duration = Duration::from_secs(1);
+
+/// Whether a tip whose element was last pressed at `pressed` stays away
+/// at `now`.
+fn quiet_after(pressed: Option<Instant>, now: Instant) -> bool {
+    pressed.is_some_and(|pressed| now.saturating_duration_since(pressed) < AFTER_PRESS)
+}
+
+/// Puts `build`'s tip on `element`, unless it would open just after a press.
+fn tip_on<E: InteractiveElement>(
+    mut element: E,
+    build: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
+) -> E {
+    let pressed = Rc::new(Cell::new(None));
+    let noted = pressed.clone();
+    element
+        .interactivity()
+        .capture_any_mouse_down(move |_, _, _| noted.set(Some(Instant::now())));
+    element.interactivity().tooltip(move |window, cx| {
+        if quiet_after(pressed.get(), Instant::now()) {
+            cx.new(|_| gpui::Empty).into()
+        } else {
+            build(window, cx)
+        }
+    });
+    element
+}
+
 /// A [`Tip`] on any interactive element.
 pub trait Tipped: InteractiveElement + Sized {
     /// Shows `tip` while the pointer rests on the element. The element
     /// needs an id, as every GPUI tooltip does; a `Button` has one.
     #[must_use]
-    fn tip(mut self, tip: impl Into<Tip>) -> Self {
+    fn tip(self, tip: impl Into<Tip>) -> Self {
         let tip = tip.into();
-        self.interactivity()
-            .tooltip(move |window, cx| tip.clone().build(window, cx));
-        self
+        tip_on(self, move |window, cx| tip.clone().build(window, cx))
     }
 
     /// [`Self::tip`], with the keys bound to `action` muted at its right.
     #[must_use]
-    fn tip_with_action(mut self, tip: impl Into<Tip>, action: &dyn Action) -> Self {
+    fn tip_with_action(self, tip: impl Into<Tip>, action: &dyn Action) -> Self {
         let (tip, action) = (tip.into(), action.boxed_clone());
-        self.interactivity().tooltip(move |window, cx| {
+        tip_on(self, move |window, cx| {
             tip.clone()
                 .shortcut_for(action.as_ref(), window)
                 .build(window, cx)
-        });
-        self
+        })
     }
 }
 
