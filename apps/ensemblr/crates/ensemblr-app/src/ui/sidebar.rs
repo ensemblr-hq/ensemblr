@@ -270,7 +270,6 @@ impl Render for Sidebar {
             filter.update(cx, |filter, cx| filter.focus(window, cx));
         }
         let app = self.app.read(cx);
-        let width = self.layout.read(cx).saved().sidebar_width;
         let body = rows::body(self, app, cx);
         // No background of its own: the sidebar is the frame's chrome.
         ensemblr_ui::parts::no_text_selection(v_flex())
@@ -289,7 +288,7 @@ impl Render for Sidebar {
                     .on_key_down(cx.listener(Self::arrow))
                     .child(body.unwrap_or_else(|| {
                         let view = cx.processor(move |this: &mut Self, ix: usize, window, cx| {
-                            rows::row(this, ix, width, window, cx)
+                            rows::row(this, ix, window, cx)
                         });
                         list(self.list.clone(), view).size_full().into_any_element()
                     })),

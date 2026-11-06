@@ -190,7 +190,16 @@ impl HarnessesPane {
                 .checks
                 .iter()
                 .find(|check| check.id == CheckId::Harness(self.tab))
-                .map(|check| crate::ui::setup::check_row(check, false, cx))
+                // The heading above names the Harness and its state; the
+                // check adds only what to do about it.
+                .filter(|check| check.state != ensemblr_core::setup::CheckState::Passed)
+                .map(|check| {
+                    div()
+                        .px_4()
+                        .py_2p5()
+                        .child(crate::ui::setup::check_recovery(check, cx))
+                        .into_any_element()
+                })
         });
         group(
             std::iter::once(head.into_any_element())

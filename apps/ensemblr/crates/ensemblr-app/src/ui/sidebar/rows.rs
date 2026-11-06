@@ -1,5 +1,5 @@
 //! The sidebar's list: Project headers, the pinned group and Workspace
-//! rows (two lines, 44 px: the mark, the name, the change stats, then the
+//! rows (two lines, 44 px: the mark and the name, then the
 //! agent's last line), and what shows instead while connecting, without a
 //! daemon, with no Project or when the filter matches nothing.
 
@@ -27,10 +27,6 @@ use crate::state::app::AppState;
 use crate::strings::sidebar as words;
 use crate::ui::avatar::project_avatar;
 use crate::ui::status_mark::status_mark;
-
-/// Below this width the change stats leave the rows (the design language,
-/// §3.1).
-const STATS_FROM: f32 = 252.;
 
 /// The slot a header's chevron and a row's mark sit in, so names line up.
 const SLOT: f32 = 14.;
@@ -135,7 +131,6 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
 pub(super) fn row(
     sidebar: &mut Sidebar,
     ix: usize,
-    width: f32,
     window: &mut Window,
     cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
@@ -166,7 +161,7 @@ pub(super) fn row(
         Some(Row::Workspace { id, pinned }) => {
             let focus = sidebar.row_focus.of(Stop::Workspace(id, pinned), cx);
             let keyboard = keyboard_within(&focus, window, cx);
-            match workspace_row(sidebar, id, pinned, width, keyboard, cx) {
+            match workspace_row(sidebar, id, pinned, keyboard, cx) {
                 Some(row) => row.reachable_by(&focus).taking_focus().into_any_element(),
                 None => div().h(px(ROW_HEIGHT)).into_any_element(),
             }
@@ -432,15 +427,15 @@ fn reorder_projects(
     });
 }
 
-/// A Workspace's row: its mark, its name (bolder while unread), its change
-/// stats (pin and menu on hover), then its agent's last line. A click
+/// A Workspace's row: its mark, its name (bolder while unread), then its
+/// agent's last line with room for the pin and menu at its end; the change
+/// stats live on the Board and in Changes. A click
 /// selects it, a right click opens its menu, dragging orders it within its
 /// Project.
 fn workspace_row(
     sidebar: &Sidebar,
     id: WorkspaceId,
     pinned: bool,
-    width: f32,
     keyboard: bool,
     cx: &Context<'_, Sidebar>,
 ) -> Option<gpui::Stateful<gpui::Div>> {
@@ -468,11 +463,7 @@ fn workspace_row(
         sidebar.app.clone(),
         (sidebar.app.clone(), sidebar.layout.clone()),
     );
-    let shown = Shown {
-        stats: width >= STATS_FROM,
-        keyboard,
-    };
-    let trailing = trailing(sidebar, summary, pinned, shown, &group, cx);
+    let trailing = trailing(sidebar, summary, pinned, keyboard, &group, cx);
     let hover = cx.theme().sidebar_accent.opacity(0.6);
     let row = v_flex()
         .id(ElementId::from(SharedString::from(format!(
@@ -544,15 +535,6 @@ fn workspace_row(
     Some(row)
 }
 
-/// What a row's end shows besides the pointer's glyphs.
-#[derive(Clone, Copy)]
-struct Shown {
-    /// The change stats: the sidebar is wide enough.
-    stats: bool,
-    /// The pin and menu glyphs: the keyboard is on the row.
-    keyboard: bool,
-}
-
 /// The selected row's fill: the sidebar's accent at about twice its
 /// strength, well past hover's 60%.
 fn selected_fill(cx: &App) -> gpui::Hsla {
@@ -563,8 +545,8 @@ fn selected_fill(cx: &App) -> gpui::Hsla {
     }
 }
 
-/// A row's second line under its name: `line`, then `trailing`, the change
-/// stats with the pin and menu over them on hover, so the name leads.
+/// A row's second line under its name: `line`, then `trailing`, the room
+/// the pin and menu show in.
 fn second_row(line: gpui::Div, trailing: impl IntoElement) -> gpui::Div {
     h_flex()
         .w_full()
@@ -590,21 +572,16 @@ pub(crate) fn second_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
     }
 }
 
-/// A row's end: its change stats, when the sidebar is wide enough, with the
-/// pin and menu glyphs laid over them rather than replacing them, so
-/// hovering changes no layout.
+/// A row's end: room kept for the pin and menu, which show on hover or
+/// under the keyboard, so neither covers the line nor moves it.
 fn trailing(
     sidebar: &Sidebar,
     summary: &ensemblr_client::WorkspaceSummary,
     pinned: bool,
-    shown: Shown,
+    keyboard: bool,
     group: &SharedString,
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
-    let stats = shown
-        .stats
-        .then(|| crate::ui::review::parts::change_stats(summary.changes.as_ref(), cx))
-        .flatten();
     div()
         .relative()
         .flex_none()
@@ -612,23 +589,16 @@ fn trailing(
         .min_w(px(2. * ensemblr_ui::parts::DENSE_CONTROL + 2.))
         .flex()
         .justify_end()
-        .when_some(stats, |slot, stats| {
-            slot.child(
-                stats
-                    .group_hover(group.clone(), gpui::Styled::invisible)
-                    .when(shown.keyboard, gpui::Styled::invisible),
-            )
-        })
         .child(glyphs(
             sidebar,
             summary.id,
             pinned || summary.pinned,
-            (group, shown.keyboard),
+            (group, keyboard),
             cx,
         ))
 }
 
-/// The pin and menu glyphs a row shows under the pointer, over its stats.
+/// The pin and menu glyphs a row shows under the pointer.
 /// They turn visible rather than appear: an element that hover takes out of
 /// `display: none` is painted in a frame that never laid it out, and GPUI
 /// panics ("must call prepaint before paint").

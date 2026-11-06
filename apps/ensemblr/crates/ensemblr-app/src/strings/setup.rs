@@ -154,6 +154,10 @@ fn managed(dirs: &[ManagedDir]) -> String {
 /// A fix's button.
 pub(crate) fn fix(fix: &Fix) -> String {
     match fix {
+        // A sign-in says so; any other command is just a command.
+        Fix::Copy { command } if command.contains("login") || command.contains("auth") => {
+            "Copy sign-in command".to_owned()
+        }
         Fix::Copy { .. } => "Copy command".to_owned(),
         Fix::OpenUrl { .. } => "Open instructions".to_owned(),
         Fix::OpenPane { pane } => format!("Open {}", settings::pane_name(*pane)),

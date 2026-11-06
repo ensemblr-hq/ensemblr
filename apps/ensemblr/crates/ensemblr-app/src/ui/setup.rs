@@ -101,10 +101,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
         };
         (tone, words::state(&check.state))
     };
-    let muted = cx.theme().muted_foreground;
-    let failing = matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_));
     let id = check.id;
-    let key = format!("{id:?}");
     h_flex()
         .w_full()
         .items_start()
@@ -135,44 +132,73 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
                         )
                         .child(pill(tone, state, cx)),
                 )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .line_height(px(17.))
-                        .text_color(muted)
-                        .child(line(check)),
-                )
-                // A command to run shows itself, with what to do after.
-                .when(failing, |column| {
-                    column.children(check.fixes.iter().find_map(|fix| match fix {
-                        Fix::Copy { command } => Some(command_block(command, cx)),
-                        _ => None,
-                    }))
-                })
-                .when(failing && !check.fixes.is_empty(), |column| {
-                    column.child(
-                        h_flex().flex_wrap().gap_1p5().pt_0p5().children(
-                            check
-                                .fixes
-                                .iter()
-                                .enumerate()
-                                .map(|(n, fix)| fix_button(&key, n, fix, id)),
-                        ),
-                    )
-                }),
+                .child(what_next(check, cx)),
         )
-        .when(!matches!(check.state, CheckState::Pending), |row| {
-            row.child(
-                div().flex_none().child(
-                    Button::new(SharedString::from(format!("retry-{key}")))
-                        .ghost()
-                        .dense()
-                        .label(words::RETRY)
-                        .loading(check.state == CheckState::Running)
-                        .on_click(move |_, _, cx| recheck(id, cx)),
+        .children(retry(check))
+        .into_any_element()
+}
+
+/// A check's line under its name, the command a fix offers and the fixes'
+/// buttons: what to do about it.
+fn what_next(check: &Check, cx: &App) -> gpui::Div {
+    let failing = matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_));
+    let (id, key) = (check.id, format!("{:?}", check.id));
+    v_flex()
+        .gap_1()
+        .child(
+            div()
+                .text_size(px(12.))
+                .line_height(px(17.))
+                .text_color(cx.theme().muted_foreground)
+                .child(line(check)),
+        )
+        // A command to run shows itself, with what to do after.
+        .when(failing, |column| {
+            column.children(check.fixes.iter().find_map(|fix| match fix {
+                Fix::Copy { command } => Some(command_block(command, cx)),
+                _ => None,
+            }))
+        })
+        .when(failing && !check.fixes.is_empty(), |column| {
+            column.child(
+                h_flex().flex_wrap().gap_1p5().pt_0p5().children(
+                    check
+                        .fixes
+                        .iter()
+                        .enumerate()
+                        .map(|(n, fix)| fix_button(&key, n, fix, id)),
                 ),
             )
         })
+}
+
+/// A check's Check again, once it has run.
+fn retry(check: &Check) -> Option<AnyElement> {
+    let id = check.id;
+    (!matches!(check.state, CheckState::Pending)).then(|| {
+        div()
+            .flex_none()
+            .child(
+                Button::new(SharedString::from(format!("retry-{id:?}")))
+                    .ghost()
+                    .dense()
+                    .label(words::RETRY)
+                    .loading(check.state == CheckState::Running)
+                    .on_click(move |_, _, cx| recheck(id, cx)),
+            )
+            .into_any_element()
+    })
+}
+
+/// What to do about `check` without its name and state: for a card whose
+/// heading already says them.
+pub(crate) fn check_recovery(check: &Check, cx: &App) -> AnyElement {
+    h_flex()
+        .w_full()
+        .items_start()
+        .gap_2p5()
+        .child(div().flex_1().min_w_0().child(what_next(check, cx)))
+        .children(retry(check))
         .into_any_element()
 }
 
