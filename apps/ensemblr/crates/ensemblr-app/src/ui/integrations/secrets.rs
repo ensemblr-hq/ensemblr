@@ -161,9 +161,9 @@ impl AccountsPanel {
                 )
             })
             .into_any_element();
-        // The section above says what the store is for.
+        // The explanation sits by the heading; the card holds the status.
         let row = row(
-            words::KEYRING,
+            words::STORED_IN,
             None,
             control,
             weak.then(|| note(words::WEAK_WARNING, cx).into_any_element()),
@@ -206,7 +206,7 @@ impl AccountsPanel {
         let empty = state.accounts.is_empty().then(|| {
             row(
                 words::NO_IDENTITIES,
-                Some(words::IDENTITIES_LINE.into()),
+                None,
                 div().into_any_element(),
                 None,
                 cx,

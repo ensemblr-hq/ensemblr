@@ -22,6 +22,11 @@ const TOOLTIP_WAIT: u64 = 1_000;
 
 /// Every forced state, tooltip and toast.
 pub(super) fn scenes() -> Vec<Surface> {
+    states().into_iter().chain(toasts()).collect()
+}
+
+/// Every forced state and tooltip.
+fn states() -> Vec<Surface> {
     vec![
         surface("focus-ring-sidebar-filter", crowded, |d| {
             // Search opens the filter with the keyboard in it.
@@ -103,6 +108,11 @@ pub(super) fn scenes() -> Vec<Surface> {
                 super::dialog(d, |d| d.click("sync-sign-out"));
             },
         ),
+        surface(
+            "surface-sync-remove-collaborator",
+            super::on("sync-collaborators"),
+            |d| super::dialog(d, |d| d.click("sync-remove-grace@example.com")),
+        ),
         surface("pressed-button", crowded, |d| d.hold("search-workspaces")),
         surface("focus-ring-button", board, |d| {
             // The first tab stop: the Board's filter, then its buttons.
@@ -112,6 +122,12 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.hover("toggle-sidebar");
             d.wait(TOOLTIP_WAIT);
         }),
+    ]
+}
+
+/// A toast of each kind, over the crowded sidebar.
+fn toasts() -> Vec<Surface> {
+    vec![
         surface("surface-toast-info", crowded, |d| {
             toast(d, Notification::info(crate::strings::open_in::COPIED));
         }),

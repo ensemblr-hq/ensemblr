@@ -12,6 +12,8 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::section;
+use ensemblr_ui::tooltip::Tipped as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
@@ -52,8 +54,13 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
 /// One line of the visibility list: a provider's heading or one model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Line {
-    /// A provider, and whether every one of its models is hidden.
-    Provider { name: String, hidden: bool },
+    /// A provider, the models of it the filter shows, and whether every
+    /// one of those is hidden: Hide all and Show all act on them alone.
+    Provider {
+        name: String,
+        ids: Vec<String>,
+        hidden: bool,
+    },
     /// A model, and whether it is hidden.
     Model {
         id: String,
@@ -79,7 +86,8 @@ fn lines(catalogue: &Catalogue, hidden: &BTreeSet<String>, filter: &str) -> Vec<
         }
         lines.push(Line::Provider {
             name: group.provider.clone(),
-            hidden: group.models.iter().all(|model| hidden.contains(&model.id)),
+            ids: models.iter().map(|model| model.id.clone()).collect(),
+            hidden: models.iter().all(|model| hidden.contains(&model.id)),
         });
         lines.extend(models.into_iter().map(|model| Line::Model {
             id: model.id.clone(),
@@ -443,13 +451,11 @@ impl ModelsPane {
             .gap_2()
             .rounded_md();
         match line {
-            Line::Provider { name, hidden: all } => {
-                let ids: Vec<String> = catalogue
-                    .groups
-                    .iter()
-                    .find(|group| group.provider == name)
-                    .map(|group| group.models.iter().map(|model| model.id.clone()).collect())
-                    .unwrap_or_default();
+            Line::Provider {
+                name,
+                ids,
+                hidden: all,
+            } => {
                 let next = toggled(catalogue, hidden, &ids, !all);
                 row.child(
                     div()
@@ -469,6 +475,9 @@ impl ModelsPane {
                             words::HIDE_ALL
                         })
                         .disabled(off || next.is_none())
+                        .when(next.is_none() && !off, |button| {
+                            button.tip(words::LAST_MODEL)
+                        })
                         .on_click(move |_, _, cx| {
                             if let Some(next) = next.clone() {
                                 set(next, cx);
@@ -483,19 +492,30 @@ impl ModelsPane {
                 hidden: is_hidden,
             } => {
                 let next = toggled(catalogue, hidden, std::slice::from_ref(&id), !is_hidden);
+                let last = next.is_none() && !off;
+                // The box fills the line up to the id, so a click on the
+                // name or the space beside it toggles, as the hover says.
+                let check = Checkbox::new(ElementId::from(("models-model", index)))
+                    .flex_1()
+                    .checked(!is_hidden)
+                    .disabled(off || next.is_none())
+                    .label(name)
+                    .on_click(move |_, _, cx| {
+                        if let Some(next) = next.clone() {
+                            set(next, cx);
+                        }
+                    });
                 row.hover(|style| style.bg(cx.theme().list_hover))
-                    .child(
-                        Checkbox::new(ElementId::from(("models-model", index)))
-                            .checked(!is_hidden)
-                            .disabled(off || next.is_none())
-                            .label(name)
-                            .on_click(move |_, _, cx| {
-                                if let Some(next) = next.clone() {
-                                    set(next, cx);
-                                }
-                            }),
-                    )
-                    .child(div().flex_1())
+                    .child(if last {
+                        div()
+                            .id(ElementId::from(("models-last", index)))
+                            .flex_1()
+                            .child(check)
+                            .tip(words::LAST_MODEL)
+                            .into_any_element()
+                    } else {
+                        check.into_any_element()
+                    })
                     .child(
                         div()
                             .text_small()
@@ -569,6 +589,7 @@ mod tests {
             [
                 Line::Provider {
                     name: "anthropic".to_owned(),
+                    ids: vec!["sonnet".to_owned()],
                     hidden: false
                 },
                 Line::Model {
@@ -587,5 +608,17 @@ mod tests {
         assert!(toggled(&catalogue, &hidden, &["gpt".to_owned()], true).is_none());
         let shown = toggled(&catalogue, &hidden, &["opus".to_owned()], false);
         assert_eq!(shown, Some(["sonnet".to_owned()].into()));
+    }
+
+    #[test]
+    fn hide_all_under_a_filter_acts_on_the_models_it_shows() {
+        let lines = lines(&catalogue(), &["sonnet".to_owned()].into(), "son");
+        let Some(Line::Provider { ids, hidden, .. }) = lines.first() else {
+            panic!("no provider line: {lines:?}");
+        };
+        // Only Sonnet shows, and it is hidden: the heading offers Show all
+        // for Sonnet alone, never Opus.
+        assert_eq!(ids, &["sonnet".to_owned()]);
+        assert!(hidden);
     }
 }

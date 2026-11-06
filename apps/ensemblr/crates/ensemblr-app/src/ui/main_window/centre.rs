@@ -121,8 +121,11 @@ const fn start_command(start: Start) -> CommandId {
 /// One way to add a Project, as a card that runs its command.
 fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
     let command = start_command(start);
-    let availability = command::availability(command, ctx);
-    let live = availability.is_live();
+    let why = match command::availability(command, ctx) {
+        command::Availability::Live => None,
+        command::Availability::Disabled(why) => Some(crate::strings::commands::reason(why)),
+    };
+    let live = why.is_none();
     let icon = match start {
         Start::Folder => IconName::FolderOpen,
         Start::Github => IconName::Github,
@@ -151,16 +154,8 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
                     window.dispatch_action(command::action(command), cx);
                 })
         })
-        // A card that can't run says why where the pointer rests.
-        .when_some(
-            match availability {
-                command::Availability::Disabled(why) => {
-                    Some(crate::strings::commands::reason(why))
-                }
-                command::Availability::Live => None,
-            },
-            |card, why| card.opacity(0.5).tip(why),
-        )
+        // A card that can't run now says why.
+        .when_some(why, |card, why| card.opacity(0.5).tip(why))
         // The icon sits before the title, not over it: three cards topped
         // by icons read as a template's feature row.
         .child(

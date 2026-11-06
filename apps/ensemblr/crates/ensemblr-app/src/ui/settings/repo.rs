@@ -273,7 +273,10 @@ fn target_picker(
     let shown: SharedString = targets
         .iter()
         .find(|target| Some(target.id) == chosen)
-        .map_or_else(SharedString::default, |target| target.name.clone().into());
+        .map_or_else(
+            || SharedString::from(words::CHOOSE_WORKSPACE),
+            |target| target.name.clone().into(),
+        );
     let picks = targets
         .iter()
         .map(|target| Pick {

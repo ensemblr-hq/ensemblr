@@ -45,6 +45,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("settings-shortcuts", shortcuts),
         scene("settings-experimental", experimental),
         scene("settings-harnesses-codex-signed-out", codex_signed_out),
+        scene("settings-harnesses-pi", pi_tab),
         scene("settings-harnesses-test-agent", test_agent),
         scene("settings-field-diagnostic", field_diagnostic),
         scene("settings-unparseable", unparseable),
@@ -321,6 +322,11 @@ fn test_agent(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// Harnesses on Codex's tab: it isn't signed in.
 fn codex_signed_out(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     cx.set_global(scenes::StartTab(HarnessId::Codex));
+    usual_pane(Pane::Harnesses, chrome, window, cx)
+}
+
+fn pi_tab(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    cx.set_global(scenes::StartTab(HarnessId::Pi));
     usual_pane(Pane::Harnesses, chrome, window, cx)
 }
 

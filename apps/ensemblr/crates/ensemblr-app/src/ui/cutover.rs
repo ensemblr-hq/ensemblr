@@ -7,12 +7,13 @@ use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
@@ -484,8 +485,10 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
         )
         .child(
             div()
+                .id(label)
                 .min_w_0()
                 .truncate()
+                .tip(Tip::code(path.to_owned()))
                 .text_lg()
                 .font_family(cx.theme().mono_font_family.clone())
                 .font_weight(FontWeight::MEDIUM)
@@ -535,6 +538,7 @@ fn path_row(
     failed: bool,
     cx: &App,
 ) -> AnyElement {
+    let key = id.clone();
     let verdict_color = if failed {
         ensemblr_ui::theme::hues(cx).failed_text
     } else {
@@ -565,10 +569,21 @@ fn path_row(
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .child(div().truncate().child(source.to_owned()))
-                .children(
-                    destination.map(|destination| div().truncate().child(destination.to_owned())),
-                ),
+                // A path cut at the edge reads whole in its tooltip.
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{key}-from")))
+                        .truncate()
+                        .tip(Tip::code(source.to_owned()))
+                        .child(source.to_owned()),
+                )
+                .children(destination.map(|destination| {
+                    div()
+                        .id(SharedString::from(format!("{key}-to")))
+                        .truncate()
+                        .tip(Tip::code(destination.to_owned()))
+                        .child(destination.to_owned())
+                })),
         )
         .child(
             div()

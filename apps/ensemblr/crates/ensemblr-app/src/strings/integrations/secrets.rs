@@ -69,6 +69,8 @@ pub(super) fn notice(notice: &IntegrationsNotice) -> String {
 
 pub(crate) const KEYRING: &str = "Secret storage";
 pub(crate) const KEYRING_LINE: &str = "Credentials and Secret rows stay on this computer.";
+/// The store's row in its card: where they are kept now.
+pub(crate) const STORED_IN: &str = "Stored in";
 pub(crate) const SYSTEM_KEYRING: &str = "System keyring";
 pub(crate) const WEAK_FILE: &str = "Encrypted file (weaker)";
 pub(crate) const MEMORY: &str = "Memory only";

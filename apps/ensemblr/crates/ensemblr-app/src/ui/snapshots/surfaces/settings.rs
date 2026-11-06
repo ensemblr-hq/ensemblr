@@ -1,11 +1,12 @@
 //! Settings' surfaces: the nav's Repository picker and two panes'
 //! pickers, the Models pane's default model and General's send shortcut,
-//! each opened from its button; and the Sync status popover from the
-//! sidebar's footer; Integrations' Add Machine Identity dialog, and its
-//! refusal.
+//! each opened from its button; the confirmations the two Remove buttons
+//! ask; Scripts' Writes to picker and a run script's icon menu; the Sync
+//! status popover from the sidebar's footer; Integrations' Add Machine
+//! Identity dialog, and its refusal.
 
 use super::super::surface::Surface;
-use super::{on, surface};
+use super::{dialog, on, surface};
 
 /// Every Settings and Sync surface.
 pub(super) fn scenes() -> Vec<Surface> {
@@ -35,18 +36,39 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-settings-add-identity",
             on("integrations-secrets"),
             |d| {
-                super::dialog(d, |d| d.click("infisical-add-from-settings"));
+                dialog(d, |d| d.click("infisical-add-from-settings"));
             },
         ),
         surface(
             "surface-settings-add-identity-refused",
             on("integrations-secrets"),
             |d| {
-                super::dialog(d, |d| d.click("infisical-add-from-settings"));
+                dialog(d, |d| d.click("infisical-add-from-settings"));
                 // Add with no client id: the dialog says why and stays.
                 d.click("infisical-add-confirm");
             },
         ),
+        surface(
+            "surface-settings-env-remove-confirm",
+            on("settings-environment"),
+            |d| dialog(d, |d| d.click("env-remove-0")),
+        ),
+        surface(
+            "surface-settings-script-remove-confirm",
+            on("repo-scripts"),
+            |d| {
+                // The run scripts sit below the fold at the smaller sizes.
+                d.scroll_down("scripts-writes-to", 600.);
+                dialog(d, |d| d.click("scripts-remove-0"));
+            },
+        ),
+        surface("surface-settings-script-icon", on("repo-scripts"), |d| {
+            d.scroll_down("scripts-writes-to", 600.);
+            d.click("scripts-icon-0");
+        }),
+        surface("surface-settings-writes-to", on("repo-scripts"), |d| {
+            d.click("scripts-writes-to");
+        }),
         surface("surface-sync-status", on("sync-board"), |d| {
             d.click("sync-status");
         }),

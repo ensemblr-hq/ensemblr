@@ -124,7 +124,7 @@ impl ActionsPane {
             v_flex()
                 .gap_1()
                 .child(note(words::YOURS_LABEL, cx))
-                .child(Textarea::new(field).disabled(pending))
+                .child(Textarea::new(field))
                 .into_any_element()
         });
         let below = v_flex()

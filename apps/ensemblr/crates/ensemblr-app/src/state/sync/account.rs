@@ -7,10 +7,11 @@
 
 use ensemblr_client::{ClientError, Failure, SyncFailure};
 use ensemblr_core::EmailAddress;
-use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Window};
+use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, SharedString, Subscription, Window};
+use gpui_component::WindowExt as _;
 use gpui_component::input::InputState;
 
-use super::{ask, said};
+use super::{ask, said, toast};
 use crate::state::app::AppState;
 use crate::strings::sync as words;
 
@@ -29,6 +30,12 @@ pub(crate) enum Step {
         /// It.
         recovery_key: String,
     },
+    /// Signed in, deciding whether to sign out: the sheet's title and
+    /// buttons become that question, so no second dialog stacks on it.
+    SignOut {
+        /// Changes haven't reached the server: signing out leaves them.
+        anyway: bool,
+    },
 }
 
 /// The Account sheet.
@@ -46,6 +53,8 @@ pub(crate) struct AccountSheet {
     /// The sheet's own focus, which keeps the keyboard in the dialog when a
     /// step's field goes, so Enter still reaches it.
     pub(crate) focus: gpui::FocusHandle,
+    /// The window the sheet's dialog is in, closed once signed out.
+    window: AnyWindowHandle,
     _app: Subscription,
 }
 
@@ -74,6 +83,7 @@ impl AccountSheet {
             busy: false,
             failure: None,
             focus: cx.focus_handle(),
+            window: window.window_handle(),
         }
     }
 
@@ -173,15 +183,91 @@ impl AccountSheet {
             .is_some_and(|overview| overview.account.is_some());
         match self.step {
             Step::Start if !signed_in => self.send_code(cx),
-            Step::Start => {}
             Step::Code { .. } => self.sign_in(cx),
             Step::Key { .. } => self.kept_it(cx),
+            // Enter signs out only when nothing is lost by it.
+            Step::SignOut { anyway } if !anyway && !self.last_machine(cx) => self.sign_out(cx),
+            Step::Start | Step::SignOut { .. } => {}
+        }
+    }
+
+    /// Whether this is the Account's last Machine of either app, so
+    /// signing out deletes the Account.
+    pub(crate) fn last_machine(&self, cx: &Context<'_, Self>) -> bool {
+        self.app
+            .read(cx)
+            .sync()
+            .overview
+            .as_ref()
+            .and_then(|overview| overview.account.as_ref())
+            .is_some_and(|account| account.machines.len() <= 1)
+    }
+
+    /// Sign out…: the sheet asks, in place.
+    pub(crate) fn ask_sign_out(&mut self, cx: &mut Context<'_, Self>) {
+        self.settle(Ok(Step::SignOut { anyway: false }), cx);
+    }
+
+    /// Whether the sheet is asking about signing out.
+    pub(crate) const fn signing_out(&self) -> bool {
+        matches!(self.step, Step::SignOut { .. })
+    }
+
+    /// Cancel or Esc while asking: back to the Account.
+    pub(crate) fn keep_signed_in(&mut self, cx: &mut Context<'_, Self>) {
+        if self.busy {
+            return;
+        }
+        self.settle(Ok(Step::Start), cx);
+    }
+
+    /// Signs out: the sheet closes, or asks again to sign out anyway when
+    /// changes haven't gone up.
+    pub(crate) fn sign_out(&mut self, cx: &mut Context<'_, Self>) {
+        let Step::SignOut { anyway } = self.step else {
+            return;
+        };
+        let sheet = cx.entity().downgrade();
+        let handle = self.window;
+        self.begin(cx);
+        let asked = ask(
+            &self.app,
+            move |client| async move { client.sign_out(anyway).await },
+            cx,
+            move |outcome, cx| match outcome {
+                Ok(deleted) => {
+                    let done = if deleted {
+                        words::ACCOUNT_DELETED
+                    } else {
+                        words::SIGNED_OUT
+                    };
+                    let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
+                    toast(handle, done.into(), false, cx);
+                }
+                Err(error) => {
+                    let _gone = sheet.update(cx, |sheet, cx| {
+                        if let ClientError::Daemon(Failure::Sync(SyncFailure::UnsentChanges {
+                            ..
+                        })) = error
+                        {
+                            sheet.step = Step::SignOut { anyway: true };
+                        }
+                        sheet.settle(Err(said(&error)), cx);
+                    });
+                }
+            },
+        );
+        if !asked {
+            self.settle(
+                Err(crate::strings::failures::of(&ClientError::Disconnected).into()),
+                cx,
+            );
         }
     }
 
     /// The Recovery key is on screen, shown once: Esc and the backdrop
     /// mustn't close the sheet before "I've kept it".
-    pub(crate) fn must_stay_open(&self) -> bool {
+    pub(crate) const fn must_stay_open(&self) -> bool {
         matches!(self.step, Step::Key { .. })
     }
 

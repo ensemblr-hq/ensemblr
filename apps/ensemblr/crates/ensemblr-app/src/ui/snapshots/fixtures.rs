@@ -326,6 +326,16 @@ pub(crate) fn unreachable() -> AppState {
     app
 }
 
+/// No Project, and the daemon on the socket speaks another protocol.
+pub(crate) fn incompatible() -> AppState {
+    let mut app = AppState::offline();
+    app.fold(Feed::Failed(ClientError::Incompatible {
+        daemon: 99,
+        reason: "protocol_mismatch".to_owned(),
+    }));
+    app
+}
+
 /// A Workspace of [`crowded`] that sits In progress, for the drag and menu
 /// scenes.
 pub(super) fn in_progress() -> WorkspaceId {

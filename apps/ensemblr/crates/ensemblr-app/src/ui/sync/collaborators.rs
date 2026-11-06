@@ -6,6 +6,7 @@
 use ensemblr_client::CollaboratorView;
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, group, note};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -47,15 +48,29 @@ pub(crate) fn show_collaborators(
     email.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
     let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let inviting = shown.clone();
+        let backing = shown.clone();
+        // Asking to remove someone, the sheet is that question alone.
+        let title = shown.read(cx).removing.as_ref().map_or_else(
+            || SharedString::from(words::COLLABORATORS_TITLE),
+            |(_, email)| words::remove_collaborator(email).into(),
+        );
         dialog
-            .title(words::COLLABORATORS_TITLE)
+            .title(title)
             .w(width)
             .p(px(ensemblr_ui::dialog::PADDING))
+            .on_cancel(move |_, _, cx| {
+                if backing.read(cx).removing.is_some() {
+                    backing.update(cx, CollaboratorsSheet::keep);
+                    return false;
+                }
+                true
+            })
             .on_ok(move |_, window, cx| {
                 inviting.update(cx, |sheet, cx| {
-                    if !sheet.busy {
+                    // Enter never removes someone; it invites.
+                    if !sheet.busy && sheet.removing.is_none() {
                         sheet.invite(window, cx);
                     }
                 });
@@ -95,26 +110,16 @@ impl CollaboratorsSheet {
             pill(PillTone::Neutral, words::REMOVED, cx).into_any_element()
         } else {
             Button::new(SharedString::from(format!("sync-remove-{account}")))
+                .probe(format!("sync-remove-{}", collaborator.email.as_str()))
                 .ghost()
                 .dense()
                 .label(words::REMOVE)
                 .disabled(self.busy)
                 .on_click({
-                    let (sheet, email) = (cx.entity(), collaborator.email.as_str().to_owned());
-                    move |_, window, cx| {
-                        let sheet = sheet.clone();
-                        ensemblr_ui::dialog::confirm(
-                            ensemblr_ui::dialog::Question {
-                                title: words::remove_collaborator(&email).into(),
-                                description: words::REMOVE_COLLABORATOR_LINE.into(),
-                                ok: words::REMOVE.into(),
-                                variant: gpui_component::button::ButtonVariant::Danger,
-                            },
-                            move |cx| sheet.update(cx, |this, cx| this.remove(account, cx)),
-                            window,
-                            cx,
-                        );
-                    }
+                    let email = collaborator.email.as_str().to_owned();
+                    cx.listener(move |sheet, _, _, cx| {
+                        sheet.ask_remove(account, email.clone(), cx);
+                    })
                 })
                 .into_any_element()
         };
@@ -138,8 +143,43 @@ impl CollaboratorsSheet {
     }
 }
 
+impl CollaboratorsSheet {
+    /// Asking to remove someone: what it does, then Cancel and Remove.
+    fn removing_view(cx: &Context<'_, Self>) -> AnyElement {
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(div().text_body().child(words::REMOVE_COLLABORATOR_LINE))
+            .child(
+                h_flex()
+                    .w_full()
+                    .pt_1()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("sync-remove-cancel")
+                            .outline()
+                            .dense()
+                            .label(words::CANCEL)
+                            .on_click(cx.listener(|sheet, _, _, cx| sheet.keep(cx))),
+                    )
+                    .child(
+                        Button::new("sync-remove-confirm")
+                            .danger()
+                            .dense()
+                            .label(words::REMOVE)
+                            .on_click(cx.listener(|sheet, _, _, cx| sheet.confirm_remove(cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
 impl Render for CollaboratorsSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if self.removing.is_some() {
+            return Self::removing_view(cx);
+        }
         let collaborators: Vec<CollaboratorView> = self
             .app
             .read(cx)
@@ -199,5 +239,6 @@ impl Render for CollaboratorsSheet {
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 ),
             )
+            .into_any_element()
     }
 }

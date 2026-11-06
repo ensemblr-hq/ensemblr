@@ -139,8 +139,10 @@ pub(crate) const NO_DESCRIPTION: &str = "No description.";
 pub(crate) const NO_PROJECT: &str = "No project";
 
 /// Why Connect Linear is off with no OAuth app.
-pub(crate) const NO_CLIENT_ID: &str =
-    "Set app.linear.clientId in config.json when this build has no shared Linear app.";
+pub(crate) const NO_CLIENT_ID: &str = "This build has no Linear app to sign in with. Add your Linear OAuth app's client ID as app.linear.clientId in config.json.";
+
+/// The Connect button while the sign-in starts.
+pub(crate) const STARTING: &str = "Starting…";
 
 /// Why Connect Linear is off with no secret store.
 pub(crate) const STORE_FIRST: &str = "Choose a secret store above before connecting Linear.";

@@ -64,3 +64,33 @@ async fn an_agent_cant_change_the_compute_queue() {
     }
     shared.close();
 }
+
+#[tokio::test]
+async fn checking_the_setup_again_reads_a_mended_config_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let places = Places::under(temp.path());
+    let file = places.config_file();
+    let shared = Shared::open(Config {
+        harnesses: false,
+        ..Config::new(places)
+    })
+    .unwrap();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "{ not json").unwrap();
+    super::reload(&shared);
+    let state = || crate::state::lock(&shared.settings.config.now).file;
+    assert!(
+        matches!(
+            state(),
+            ensemblr_protocol::settings::FileState::Unparseable { .. }
+        ),
+        "{:?}",
+        state()
+    );
+
+    std::fs::write(&file, "{}").unwrap();
+    let _done = crate::setup::recheck(&shared, None);
+
+    assert_eq!(state(), ensemblr_protocol::settings::FileState::Parsed);
+    shared.close();
+}

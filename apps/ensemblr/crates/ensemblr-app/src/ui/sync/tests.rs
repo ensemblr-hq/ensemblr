@@ -1,11 +1,11 @@
 //! The Account sheet keeps a new Account's Recovery key on screen until
-//! the user says they kept it.
+//! the user says they kept it, and asks about signing out in place.
 
 use gpui::{AppContext as _, TestAppContext, VisualTestContext};
 
 use super::account::show_account;
 use crate::state::app::AppState;
-use crate::state::sync::account::Step;
+use crate::state::sync::account::{AccountSheet, Step};
 
 fn window(cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx.update(gpui_component::init);
@@ -72,4 +72,63 @@ fn enter_on_the_recovery_key_says_it_was_kept(cx: &mut TestAppContext) {
     window.simulate_keystrokes("enter");
     window.run_until_parked();
     assert!(!window.update(|_, cx| sheet.read(cx).must_stay_open()));
+}
+
+#[gpui::test]
+fn escape_while_asking_to_sign_out_goes_back_to_the_account(cx: &mut TestAppContext) {
+    let window = window(cx);
+    let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+    let sheet = window.update(|window, cx| show_account(&app, window, cx));
+    window.update(|_, cx| sheet.update(cx, AccountSheet::ask_sign_out));
+    window.run_until_parked();
+    assert!(window.update(|_, cx| sheet.read(cx).signing_out()));
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
+    assert_eq!(
+        window.update(|_, cx| sheet.read(cx).step.clone()),
+        Step::Start
+    );
+}
+
+#[gpui::test]
+fn signing_out_with_no_daemon_says_why_and_keeps_the_question(cx: &mut TestAppContext) {
+    let window = window(cx);
+    let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+    let sheet = window.update(|window, cx| show_account(&app, window, cx));
+    window.update(|_, cx| {
+        sheet.update(cx, |sheet, cx| {
+            sheet.ask_sign_out(cx);
+            sheet.sign_out(cx);
+        });
+    });
+    window.run_until_parked();
+    let (step, failure, busy) = window.update(|_, cx| {
+        let sheet = sheet.read(cx);
+        (sheet.step.clone(), sheet.failure.clone(), sheet.busy)
+    });
+    assert_eq!(step, Step::SignOut { anyway: false });
+    assert!(failure.is_some(), "the sheet says why");
+    assert!(!busy, "the buttons come back");
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
+}
+
+#[gpui::test]
+fn removing_a_collaborator_asks_in_the_sheet_and_escape_goes_back(cx: &mut TestAppContext) {
+    let window = window(cx);
+    let app = window.update(|_, cx| cx.new(|_| AppState::offline()));
+    let workspace = crate::model::workspaces::testing::workspace_id(1);
+    let sheet = window
+        .update(|window, cx| super::collaborators::show_collaborators(&app, workspace, window, cx));
+    let account = ensemblr_core::AccountId::from_uuid(uuid::Uuid::from_u128(81));
+    window.update(|_, cx| {
+        sheet.update(cx, |sheet, cx| {
+            sheet.ask_remove(account, "grace@example.com".to_owned(), cx);
+        });
+    });
+    window.run_until_parked();
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
+    assert!(window.update(|_, cx| sheet.read(cx).removing.is_none()));
 }

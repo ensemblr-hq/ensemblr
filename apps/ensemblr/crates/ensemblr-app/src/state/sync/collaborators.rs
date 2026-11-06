@@ -19,6 +19,9 @@ pub(crate) struct CollaboratorsSheet {
     pub(crate) email: Entity<InputState>,
     pub(crate) busy: bool,
     pub(crate) failure: Option<SharedString>,
+    /// The Collaborator the sheet is asking to remove, and their address:
+    /// the sheet becomes that question, so no second dialog stacks on it.
+    pub(crate) removing: Option<(AccountId, String)>,
     _app: Subscription,
 }
 
@@ -38,7 +41,34 @@ impl CollaboratorsSheet {
             email,
             busy: false,
             failure: None,
+            removing: None,
         }
+    }
+
+    /// Remove: the sheet asks about `account`, in place.
+    pub(crate) fn ask_remove(
+        &mut self,
+        account: AccountId,
+        email: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.removing = Some((account, email));
+        self.failure = None;
+        cx.notify();
+    }
+
+    /// Cancel or Esc while asking: back to the list.
+    pub(crate) fn keep(&mut self, cx: &mut Context<'_, Self>) {
+        self.removing = None;
+        cx.notify();
+    }
+
+    /// The asked-about Collaborator goes; the sheet shows the list again.
+    pub(crate) fn confirm_remove(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some((account, _)) = self.removing.take() {
+            self.remove(account, cx);
+        }
+        cx.notify();
     }
 
     /// Invites the Account at the address typed.

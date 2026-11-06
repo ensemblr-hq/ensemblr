@@ -7,7 +7,7 @@ use ensemblr_ui::settings_parts::{group, row, section as settings_section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
-    div,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _};
@@ -47,8 +47,9 @@ pub(crate) fn section(
         .collect();
     if rows.is_empty() {
         rows.push(
+            // On the card's inset, as the rows under it.
             div()
-                .px_3()
+                .px(px(ensemblr_ui::space::CARD))
                 .py_2()
                 .text_body()
                 .text_color(cx.theme().muted_foreground)
@@ -65,7 +66,7 @@ pub(crate) fn section(
         };
         rows.push(
             div()
-                .px_3()
+                .px(px(ensemblr_ui::space::CARD))
                 .py_2()
                 .text_body()
                 .text_color(ink)
@@ -159,18 +160,15 @@ fn connect_row(
     cx: &App,
 ) -> AnyElement {
     let connect = app.clone();
+    // The row names what it is; the button says what it does.
     row(
-        if starting || sign_in.is_some() {
-            words::SIGN_IN
-        } else {
-            words::CONNECT
-        },
+        words::SIGN_IN,
         blocked.map(SharedString::from),
         Button::new("linear-connect-settings")
             .primary()
             .dense()
             .label(if starting {
-                "Starting…"
+                words::STARTING
             } else if sign_in.is_some() {
                 words::CANCEL_SIGN_IN
             } else {
