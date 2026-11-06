@@ -61,7 +61,7 @@ spinners cost one cheap redraw (ADR 0108).
 
 **The idea sentence** (taste skill, app run): *in Ensemblr, the agents that need you become the only
 colour in Concierge's quiet frame.* The signature element is the sidebar's **Needs you** row: a
-count, the blue bell and ⌘J, which jumps to the oldest waiting session.
+count, the yellow bell and ⌘J, which jumps to the oldest waiting session.
 
 **Style.** `draw.mjs --app --kind devtools`, seed 799828888, dealt **achromatic-ledger**; the shell
 was redrawn to **open plane** (ADR 0116 fixes a sidebar). Revision 2 keeps the style's move (no
@@ -165,7 +165,7 @@ Workspace shows its git state instead. ADR 0138 has the icons, which replace the
 | --- | --- | --- | --- | --- | --- |
 | Idle | No turn running, nothing unread | Git state at rest (ADR 0138), dashed circle elsewhere | `#6e6a63` | `#8f8b84` | None |
 | Working | A turn is running | Lucide loader-circle, turning | text | text | Arc turns, 8 fps cap, 1.2 s a turn, synced |
-| Needs you | Approval, question, plan review, PR ready, password prompt | Bell (PR ready: pull request with a check) | `#2160d0` | `#5c9cf5` | None |
+| Needs you | Approval, question, plan review, PR ready, password prompt | Bell (PR ready: pull request with a check), attention yellow | `#8a6a00` | `#f2c230` | None |
 | Failed | Last turn failed (rate limit, crash, refusal) | Crossed circle; stopped: circle with a square, muted | `#c4242a` | `#f0646c` | None |
 | Finished | Last turn finished and is unread | Check, muted | `#6e6a63` | `#8f8b84` | None; becomes Idle once read |
 
