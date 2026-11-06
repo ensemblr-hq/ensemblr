@@ -521,7 +521,11 @@ fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
 /// Permission mode menu.
 fn refused(tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
     let mode = facts.detail.map(|detail| detail.mode);
-    let offers = if reason == RefuseReason::ReadOnly { REFUSED } else { &[] };
+    let offers = if reason == RefuseReason::ReadOnly {
+        REFUSED
+    } else {
+        &[]
+    };
     Entry::Failure(Failure {
         title: words::refused(tool, reason).into(),
         next: None,

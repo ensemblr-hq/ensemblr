@@ -35,7 +35,9 @@ fn states() -> Vec<Surface> {
         surface("focus-ring-sidebar-row", crowded, |d| {
             // A click selects the row and gives it the keyboard; ↓ moves the
             // keyboard to the next row, which wears the ring and shows its
-            // pin and menu.
+            // pin and menu. The row sits below the fold at the smaller
+            // sizes.
+            d.scroll_into_view(&row(6), "sidebar-list");
             d.click(&row(6));
             d.keys("down");
         }),
