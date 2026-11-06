@@ -27,6 +27,9 @@ ensemblr-crypto.workspace = true
 ensemblr-harness.workspace = true
 # Runs Pi Tasks through the user's `pi --mode rpc` (ADR 0089).
 ensemblr-pi.workspace = true
+# How the pictures an answer names are read and fetched, shared with
+# Ensemblr's daemon (ADR 0132).
+ensemblr-media.workspace = true
 concierge-protocol.workspace = true
 # Renders a Published copy's page before it is encrypted (ADR 0098).
 concierge-published.workspace = true
@@ -92,6 +95,8 @@ axum.workspace = true
 concierge-client.workspace = true
 # A Sync server on loopback for the Account tests.
 ensemblr-server = { workspace = true, features = ["testing"] }
+# The media tests' server is on loopback.
+ensemblr-media = { workspace = true, features = ["test-support"] }
 # Reads a copy of a daemon's history database to see what it holds.
 rusqlite.workspace = true
 tempfile.workspace = true

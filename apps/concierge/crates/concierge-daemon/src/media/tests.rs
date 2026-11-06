@@ -5,12 +5,14 @@ use std::sync::{Arc, Mutex};
 
 use concierge_core::TaskId;
 use concierge_protocol::{BlockReason, Media, MediaProblem};
+use ensemblr_media::address::is_local;
+use ensemblr_media::fetch::MAX_PICTURE;
 use url::Url;
 
 use super::Fetches;
 use super::cards::{KnownHost, open_graph};
 use super::local::{self, Places};
-use super::remote::{self, Asked, Fetcher, MAX_PICTURE, Web};
+use super::remote::{self, Asked, Web};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n not really";
 
@@ -102,7 +104,7 @@ fn web<'a>(cache: &Path, fetches: &'a Fetches, hosts: Vec<KnownHost>) -> Web<'a>
     Web {
         task: task(),
         cache: cache.to_owned(),
-        fetcher: Fetcher { local: true },
+        fetcher: remote::FETCHER.reaching_local(),
         hosts,
         fetches,
     }
@@ -142,7 +144,7 @@ async fn a_file_shows_inside_the_tasks_folders_and_not_outside_them() {
     let (_top, folder, outside, scratch) = places();
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
-        outputs: Vec::new(),
+        files: Vec::new(),
     };
     assert_eq!(
         local::resolve(&reach, &scratch, &folder.join("in.png")).await,
@@ -173,7 +175,7 @@ async fn a_script_named_as_a_video_shows_nothing_and_opens_nothing() {
     std::fs::write(folder.join("notes.txt"), "plain text").unwrap();
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
-        outputs: Vec::new(),
+        files: Vec::new(),
     };
     assert_eq!(
         local::resolve(&reach, &scratch, &folder.join("clip.mp4")).await,
@@ -190,7 +192,7 @@ async fn a_relative_path_starts_from_the_working_directory_and_dot_dot_cant_leav
     let (_top, folder, _outside, scratch) = places();
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
-        outputs: Vec::new(),
+        files: Vec::new(),
     };
     assert_eq!(
         local::resolve(&reach, &folder, Path::new("in.png")).await,
@@ -215,7 +217,7 @@ async fn a_link_in_a_folder_to_a_file_outside_it_doesnt_show() {
     std::os::unix::fs::symlink(&outside, folder.join("door")).unwrap();
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
-        outputs: vec![scratch.join("output-link.png")],
+        files: vec![scratch.join("output-link.png")],
     };
     std::os::unix::fs::symlink(outside.join("out.png"), scratch.join("output-link.png")).unwrap();
     for path in [
@@ -240,7 +242,7 @@ async fn an_output_shows_wherever_it_is() {
     let (_top, folder, outside, scratch) = places();
     let reach = Places {
         directories: vec![folder, scratch.clone()],
-        outputs: vec![outside.join("out.png")],
+        files: vec![outside.join("out.png")],
     };
     assert_eq!(
         local::resolve(&reach, &scratch, &outside.join("out.png")).await,
@@ -367,7 +369,7 @@ async fn this_computer_and_its_network_are_never_reached() {
     let cache = tempfile::tempdir().unwrap();
     let fetches = Fetches::default();
     let web = Web {
-        fetcher: Fetcher::default(),
+        fetcher: remote::FETCHER,
         ..web(cache.path(), &fetches, Vec::new())
     };
     let url = Url::parse("http://127.0.0.1:9/a.png").unwrap();
@@ -386,14 +388,14 @@ async fn this_computer_and_its_network_are_never_reached() {
         "https://[fd00::1]/a",
         "https://[::ffff:127.0.0.1]/a",
     ] {
-        assert!(remote::is_local(&Url::parse(local).unwrap()), "{local}");
+        assert!(is_local(&Url::parse(local).unwrap()), "{local}");
     }
     for public in [
         "https://example.com/a",
         "https://93.184.216.34/a",
         "https://[2606:2800::1]/a",
     ] {
-        assert!(!remote::is_local(&Url::parse(public).unwrap()), "{public}");
+        assert!(!is_local(&Url::parse(public).unwrap()), "{public}");
     }
 }
 

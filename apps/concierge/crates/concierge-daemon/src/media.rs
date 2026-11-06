@@ -26,7 +26,7 @@ use concierge_protocol::{
 };
 use url::Url;
 
-use self::remote::{Asked, Fetcher, Web};
+use self::remote::{Asked, Web};
 use crate::registry::{Registry, Shared, internal, unknown_task};
 
 /// The meta key of *Load images from the web*: `true` or `false`.
@@ -198,7 +198,7 @@ fn web(registry: &Registry, task: TaskId) -> Web<'_> {
     Web {
         task,
         cache: registry.shared.layout.media_cache(task),
-        fetcher: Fetcher::default(),
+        fetcher: remote::FETCHER,
         hosts: cards::known_hosts(),
         fetches: &registry.shared.media,
     }
@@ -272,7 +272,7 @@ async fn places(registry: &Registry, task: TaskId) -> Result<(local::Places, Pat
         .collect();
     let places = local::Places {
         directories,
-        outputs,
+        files: outputs,
     };
     Ok((places, layout.working_directory(&record)))
 }
