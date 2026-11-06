@@ -392,7 +392,7 @@ fn a_refused_tools_permission_menu_names_the_modes_as_settings_does() {
             EntryKind::ToolRefused {
                 request: "perm-1".to_owned(),
                 tool: "Bash".to_owned(),
-                reason: ensemblr_core::permission::RefuseReason::ReadOnly,
+                reason: RefuseReason::ReadOnly,
             },
         ),
         Vec::new(),
