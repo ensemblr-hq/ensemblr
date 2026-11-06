@@ -82,6 +82,7 @@ impl TaskView {
     /// such as on a tool call's row, leaves it where it was.
     pub(super) fn history(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
+        let probe = self.rail.read(cx).probe();
         div()
             .relative()
             .size_full()
@@ -89,9 +90,12 @@ impl TaskView {
             .capture_action(cx.listener(|this, _: &SelectAll, window, cx| {
                 this.select_pointed(window, cx);
             }))
+            // The rail measures where the reader is: the viewport first, then
+            // each row the list lays out.
+            .child(probe.viewport())
             .child(
                 MessageScroller::new("timeline", self.rows.clone(), move |index, _, cx| {
-                    render_row(&view, index, cx)
+                    probe.row(index, render_row(&view, index, cx)).into_any_element()
                 })
                 // The rows' room comes from the shared timeline's spacing
                 // (`ensemblr_ui::timeline::spacing`) and gutter, not the
@@ -101,5 +105,6 @@ impl TaskView {
                 .with_row_style(StyleRefinement::default().pb(px(0.)).px(px(0.)))
                 .size_full(),
             )
+            .child(self.rail.clone())
     }
 }

@@ -63,6 +63,7 @@ mod lines;
 mod menu;
 mod panel;
 mod permission;
+mod rail;
 mod reach;
 #[cfg(test)]
 mod tests;
@@ -127,6 +128,8 @@ pub(crate) struct TaskView {
     /// Claude's Questions, above the composer while they wait.
     questions: Entity<QuestionCard>,
     rows: Entity<MessageScrollerState>,
+    /// The ticks of the user's prompts beside the history.
+    rail: Entity<ensemblr_ui::timeline::rail::Rail>,
     /// The rows the history shows, as last laid out.
     shown: Vec<Row>,
     /// The model's rebuild count the rows were laid out for.
@@ -208,6 +211,7 @@ impl TaskView {
         let composer = cx.new(|cx| Composer::new(model.clone(), window, cx));
         let questions = question_card(&model, &composer, window, cx);
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
+        let rail = rail::new(&rows, cx);
         let previews = cx.new(Previews::new);
         let presence = cx.new(Presence::new);
         let (app, task) = (model.read(cx).app().clone(), model.read(cx).id());
@@ -279,6 +283,7 @@ impl TaskView {
             composer,
             questions,
             rows,
+            rail,
             shown: Vec::new(),
             laid_out: None,
             open_turns: HashSet::new(),
@@ -388,6 +393,7 @@ impl TaskView {
             }
         });
         self.remeasure_answer(cx);
+        self.tick_prompts(cx);
         self.list_outputs(listed);
         self.presence
             .update(cx, |presence, cx| presence.watch(watched, touches, cx));

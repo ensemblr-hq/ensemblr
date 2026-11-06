@@ -37,6 +37,16 @@ fn every_command_has_its_own_default_in_both_styles() {
 }
 
 #[test]
+fn the_prompt_jumps_leave_text_fields_their_keys() {
+    for style in STYLES {
+        for command in [Command::PreviousPrompt, Command::NextPrompt] {
+            let keys = command.default_keys_in(style);
+            assert!(!text_fields_use_in(&keys, style), "{keys:?} in {style:?}");
+        }
+    }
+}
+
+#[test]
 fn the_defaults_use_ctrl_on_linux_and_command_on_a_mac() {
     let shown = |style: KeyStyle| -> Vec<String> {
         Command::ALL
@@ -52,6 +62,8 @@ fn the_defaults_use_ctrl_on_linux_and_command_on_a_mac() {
             "Ctrl+K",
             "Alt+Up",
             "Alt+Down",
+            "Ctrl+Shift+Up",
+            "Ctrl+Shift+Down",
             "Ctrl+B",
             "Ctrl+Alt+B",
             "Ctrl+Q",
@@ -59,7 +71,18 @@ fn the_defaults_use_ctrl_on_linux_and_command_on_a_mac() {
     );
     assert_eq!(
         shown(KeyStyle::Mac),
-        ["⌘N", "⌘,", "⌘K", "⌥↑", "⌥↓", "⌘B", "⌥⌘B", "⌘Q"]
+        [
+            "⌘N",
+            "⌘,",
+            "⌘K",
+            "⌥↑",
+            "⌥↓",
+            "⌃⌘↑",
+            "⌃⌘↓",
+            "⌘B",
+            "⌥⌘B",
+            "⌘Q"
+        ]
     );
     assert_eq!(
         Command::Quit.default_keys_in(KeyStyle::Linux).to_gpui(),

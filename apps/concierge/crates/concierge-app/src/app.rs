@@ -31,6 +31,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use concierge_core::Share;
+use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt, Step};
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, QuitMode,
     TitlebarOptions, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowId,
@@ -709,6 +710,16 @@ fn act_on_shortcuts(cx: &mut App) {
     });
     cx.on_action(|_: &NextTask, cx| {
         in_main_window(cx, |main, _, cx| main.select_adjacent(true, cx));
+    });
+    cx.on_action(|_: &PreviousPrompt, cx| {
+        in_main_window(cx, |main, window, cx| {
+            main.jump_prompt(Step::Previous, window, cx);
+        });
+    });
+    cx.on_action(|_: &NextPrompt, cx| {
+        in_main_window(cx, |main, window, cx| {
+            main.jump_prompt(Step::Next, window, cx);
+        });
     });
     cx.on_action(|_: &ToggleSidebar, cx| {
         in_main_window(cx, |main, _, cx| main.toggle_sidebar(cx));

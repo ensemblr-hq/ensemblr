@@ -28,6 +28,8 @@ pub(crate) enum Command {
     SearchTasks,
     PreviousTask,
     NextTask,
+    PreviousPrompt,
+    NextPrompt,
     ToggleSidebar,
     ToggleOutputs,
     Quit,
@@ -35,12 +37,14 @@ pub(crate) enum Command {
 
 impl Command {
     /// Every command, in the order Settings lists them.
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::NewChat,
         Self::OpenSettings,
         Self::SearchTasks,
         Self::PreviousTask,
         Self::NextTask,
+        Self::PreviousPrompt,
+        Self::NextPrompt,
         Self::ToggleSidebar,
         Self::ToggleOutputs,
         Self::Quit,
@@ -55,6 +59,8 @@ impl Command {
             Self::SearchTasks => "search-tasks",
             Self::PreviousTask => "previous-task",
             Self::NextTask => "next-task",
+            Self::PreviousPrompt => "previous-prompt",
+            Self::NextPrompt => "next-prompt",
             Self::ToggleSidebar => "toggle-sidebar",
             Self::ToggleOutputs => "toggle-outputs",
             Self::Quit => "quit",
@@ -74,6 +80,8 @@ impl Command {
             Self::SearchTasks => "Search every Task",
             Self::PreviousTask => "Previous Task",
             Self::NextTask => "Next Task",
+            Self::PreviousPrompt => "Previous Prompt",
+            Self::NextPrompt => "Next Prompt",
             Self::ToggleSidebar => "Show or hide the sidebar",
             Self::ToggleOutputs => "Show or hide Outputs",
             // On macOS Concierge stays in the menu bar, and its icon's Quit
@@ -87,6 +95,9 @@ impl Command {
     pub(crate) const fn description(self) -> Option<&'static str> {
         match self {
             Self::SearchTasks => Some("Puts the cursor in the sidebar's search box."),
+            Self::PreviousPrompt | Self::NextPrompt => {
+                Some("Scrolls the open Task to the message you wrote before or after.")
+            }
             Self::Quit if cfg!(target_os = "macos") => {
                 Some("Concierge keeps running in the menu bar. Quit it from the menu-bar icon.")
             }
@@ -114,6 +125,9 @@ impl Command {
             Self::SearchTasks => Keys::secondary_in(style, "k"),
             Self::PreviousTask => Keys::alt("up"),
             Self::NextTask => Keys::alt("down"),
+            // Alt+Up and Down are taken by the Tasks; ⌘⇧ selects text on a Mac.
+            Self::PreviousPrompt => Keys::prompt_jump_in(style, "up"),
+            Self::NextPrompt => Keys::prompt_jump_in(style, "down"),
             Self::ToggleSidebar => Keys::secondary_in(style, "b"),
             Self::ToggleOutputs => Keys::secondary_alt_in(style, "b"),
             Self::Quit => Keys::secondary_in(style, "q"),

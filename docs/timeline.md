@@ -174,6 +174,67 @@ Words that differ per Harness come from the app ("Claude", "Codex", "Pi"), and
 the components take them as text. The Markdown plugin is renamed from
 `markdown::Claude` to `markdown::Answer`.
 
+## The rail of prompts
+
+A thin column of ticks in the history's left gutter, one per prompt the user
+wrote, for getting back to an earlier turn without scrolling through its work.
+It is `ensemblr_ui::timeline::rail`, and it is the same in both apps.
+
+- **Ticks.** Each tick is a 2 px line on a 20 px row, which is its hit target.
+  The rail is 24 px wide and starts at the history's edge. It stays inside the
+  gutter, outside the reading column that tables keep to (ADR 0135), and never
+  shifts the column.
+  - The tick of the prompt the reader is at is 16 px long, in the strong ink.
+    That prompt is the last one that starts at or above the viewport's top,
+    with 24 px of slack for the room above a prompt.
+  - The others are 9 px long, in the secondary ink at half strength. Under
+    increased contrast they take the secondary ink whole, which holds 7:1.
+  - The tick under the pointer grows to 12 px and brightens.
+  - The rail has no primary action, selection or focus ring, so it takes no
+    accent in either app (ADR 0129).
+- **Spacing.** Ticks are spaced evenly in prompt order and centred on the
+  rail's height. Spacing them by scroll position would bunch the ticks of
+  short turns together. When more prompts exist than rows fit, the rail shows
+  the run that fits around the current prompt. The three ticks before a cut
+  end fade out, so the reader can tell the conversation goes on.
+- **Card.** Hovering a tick shows a card beside it on the popover surface
+  with its edge and shadow, 320 px wide. The prompt's first line sits on top,
+  in `BODY` at medium weight and cut to one line. Under it, in `BODY`
+  secondary, comes the start of the reply as plain text, cut to three lines.
+  The card floats over the history and is kept 8 px inside the window.
+- **Jumps.** Clicking a tick scrolls its prompt to the top of the history.
+  The scroll is instant, since GPUI's message scroller has no animated
+  scroll. Previous Prompt and Next Prompt do the same from the keyboard and
+  show the card of the prompt they land on for 1.6 s. Previous first goes
+  back to the top of the turn the reader is in, then to the prompt before.
+- **When it hides.** The rail draws nothing with fewer than two prompts, or
+  when the reading column's left edge sits less than 48 px from the history's
+  edge. In Concierge that is a history narrower than 816 px.
+- **Keys.** Concierge's Alt+Up and Alt+Down already belong to Previous Task
+  and Next Task, and ⌘⇧↑ selects text in a field on a Mac. The prompt
+  commands are Ctrl+Shift+Up and Ctrl+Shift+Down on Linux, ⌃⌘↑ and ⌃⌘↓ on
+  macOS. Both can be changed in Settings and appear in the View menu.
+- **Where it is.** Concierge's Task history has it. The Quick panel does not:
+  it holds one question and its answer, and it has no gutter beside its
+  column.
+
+### Adding it to a history
+
+The rail reads where the reader is from the screen, because a virtual list
+keeps its scroll position to itself. An app wires it in four steps:
+
+1. Make one per history. `on_jump(row, window, cx)` scrolls the app's list so
+   `row` is at its top:
+   `cx.new(|_| Rail::new(move |row, _, cx| rows.update(cx, |rows, cx| { rows.scroll_to_item(row, cx); })))`.
+2. Each time the rows are laid out, hand it the prompts:
+   `rail.update(cx, |rail, cx| rail.set_prompts(prompts, cx))`, each prompt
+   being `RailPrompt::new(row, prompt_text, reply_markdown)`.
+3. Let it measure. In the scrolling area, a `relative` parent, put
+   `rail.read(cx).probe().viewport()` before the list. Wrap each row the list
+   draws in `probe.row(index, row)`, and put the rail entity after the list.
+4. Bind `rail::PreviousPrompt` and `rail::NextPrompt`, and route them to
+   `rail.update(cx, |rail, cx| rail.jump(Step::Previous, window, cx))`.
+
 ## Concierge vs Ensemblr
 
 The two apps share the timeline's grammar. They use the same entry kinds,
