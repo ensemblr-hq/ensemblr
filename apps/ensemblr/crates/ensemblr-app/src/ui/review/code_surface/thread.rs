@@ -77,6 +77,7 @@ pub(super) fn thread(
         .frame(shown.side)
         .child(card)
         .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            cx.stop_propagation();
             let thread = thread.clone();
             menu.update(cx, |surface, cx| {
                 surface.open_thread_menu(thread, event.position, window, cx);

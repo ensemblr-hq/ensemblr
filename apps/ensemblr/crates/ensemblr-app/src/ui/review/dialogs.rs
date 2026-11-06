@@ -14,7 +14,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::notification::Notification;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _, h_flex,
@@ -26,14 +26,10 @@ use crate::model::review::checks::tally;
 use crate::model::review::merge::{Confirm, confirm, methods};
 use crate::state::review::ReviewState;
 use crate::state::review::actions::toast;
+use ensemblr_ui::dialog::{self as dialog_kit, Size};
+
 use crate::strings::failures;
 use crate::strings::review::{checks as checks_words, dialogs as words, said, surface};
-
-/// A large dialog's width (DL §4).
-const WIDE: f32 = 560.;
-
-/// A small dialog's width.
-const NARROW: f32 = 440.;
 
 /// Where the merge dialog stands.
 #[derive(Debug)]
@@ -59,11 +55,18 @@ pub(crate) struct MergeDialog {
 /// Opens the merge dialog: its summary first, from a fresh refresh.
 pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| MergeDialog::new(review, cx));
-    let number = view.read(cx).number();
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        // Read each draw: the number arrives with the summary.
+        let number = view.read(cx).number();
+        let confirming = view.clone();
         dialog
-            .width(px(WIDE))
+            .width(dialog_kit::width(Size::Medium, window))
             .title(number.map_or_else(|| words::MERGE.to_owned(), words::merge_title))
+            // Enter takes the dialog's next step, as its button does.
+            .on_ok(move |_, window, cx| {
+                confirming.update(cx, |dialog, cx| dialog.confirm(window, cx));
+                false
+            })
             .child(view.clone())
     });
 }
@@ -417,10 +420,16 @@ pub(crate) fn discard(
 ) {
     let title = words::discard_title(file);
     let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
+        let confirming = view.clone();
         dialog
-            .width(px(NARROW))
+            .width(dialog_kit::width(Size::Small, window))
             .title(title.clone())
+            // Enter discards, as the dialog's button does once it can.
+            .on_ok(move |_, window, cx| {
+                confirming.update(cx, |dialog, cx| dialog.confirm(window, cx));
+                false
+            })
             .child(view.clone())
     });
 }
@@ -474,6 +483,10 @@ impl DiscardDialog {
     /// Discards, against the counts shown; when the files changed since,
     /// the new counts show and the user confirms again.
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // One discard at a time: a second Enter or click waits for it.
+        if self.busy {
+            return;
+        }
         let Some(Ok(preview)) = &self.preview else {
             return;
         };
@@ -576,6 +589,23 @@ pub(crate) fn reply(
             .auto_grow(1, cap.get().rows())
     });
     input.update(cx, |input, cx| input.focus(window, cx));
+    // ⌘↵ sends from the field; Enter alone starts a new line.
+    {
+        let (review, field) = (review.clone(), input.clone());
+        window
+            .subscribe(&input, cx, move |_, event: &InputEvent, window, cx| {
+                if matches!(
+                    event,
+                    InputEvent::PressEnter {
+                        secondary: true,
+                        ..
+                    }
+                ) {
+                    send_reply(&review, comment, &field, window, cx);
+                }
+            })
+            .detach();
+    }
     window.open_dialog(cx, move |dialog, window, cx| {
         let (review, input) = (review.clone(), input.clone());
         // It grows with the reply to two fifths of the window, then scrolls.
@@ -583,7 +613,7 @@ pub(crate) fn reply(
         grow.fit(&input, REPLY_LINE, window, cx);
         cap.set(grow);
         dialog
-            .width(px(NARROW))
+            .width(dialog_kit::width(Size::Small, window))
             .title(surface::REPLY)
             .child(div().text_size(px(14.)).child(Textarea::new(&input)))
             .footer(
@@ -603,30 +633,34 @@ pub(crate) fn reply(
                             .primary()
                             .label(surface::REPLY)
                             .on_click(move |_, window, cx| {
-                                let body = input.read(cx).value().trim().to_owned();
-                                if body.is_empty() {
-                                    return;
-                                }
-                                let handle = window.window_handle();
-                                let sent =
-                                    review.update(cx, |review, cx| review.reply(comment, body, cx));
-                                window.close_dialog(cx);
-                                cx.spawn(async move |cx| {
-                                    if let Err(error) = sent.await {
-                                        cx.update(|cx| {
-                                            toast(
-                                                handle,
-                                                Notification::error(failures::of(&error)),
-                                                cx,
-                                            );
-                                        });
-                                    }
-                                })
-                                .detach();
+                                send_reply(&review, comment, &input, window, cx);
                             }),
                     ),
             )
     });
+}
+
+/// Sends the Reply dialog's text, when it has any, and closes it.
+fn send_reply(
+    review: &Entity<ReviewState>,
+    comment: CommentId,
+    input: &Entity<TextareaState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let body = input.read(cx).value().trim().to_owned();
+    if body.is_empty() {
+        return;
+    }
+    let handle = window.window_handle();
+    let sent = review.update(cx, |review, cx| review.reply(comment, body, cx));
+    window.close_dialog(cx);
+    cx.spawn(async move |cx| {
+        if let Err(error) = sent.await {
+            cx.update(|cx| toast(handle, Notification::error(failures::of(&error)), cx));
+        }
+    })
+    .detach();
 }
 
 /// Asks before deleting `comment` with its replies.
@@ -636,11 +670,11 @@ pub(crate) fn delete_comment(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
         let review = review.clone();
         alert
             .confirm()
-            .width(px(NARROW))
+            .width(dialog_kit::width(Size::Small, window))
             .title(words::DELETE_COMMENT_TITLE)
             .description(words::DELETE_COMMENT_BODY)
             .ok_text(surface::DELETE)

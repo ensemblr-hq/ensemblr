@@ -17,7 +17,9 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use super::ChecksTab;
 use crate::command::review::ReviewCommand;
@@ -74,17 +76,22 @@ pub(super) fn row(
 }
 
 /// A button that runs `command`.
+/// It waits while a request to the daemon is on its way, so a double click
+/// sends once. Which actions show at all is the Checks view's own call.
 fn button(
     id: &'static str,
     label: &'static str,
     command: ReviewCommand,
     review: &Entity<ReviewState>,
+    cx: &App,
 ) -> Button {
+    let busy = review.read(cx).busy();
     let review = review.clone();
     Button::new(id)
         .small()
         .label(label)
         .probe(id)
+        .disabled(busy)
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
 }
 
@@ -150,7 +157,7 @@ fn pull(
         .pb_2()
         .gap_3()
         .child(head)
-        .child(actions(review, checks))
+        .child(actions(review, checks, cx))
         .children(checks.failure.map(|failure| {
             let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
             h_flex()
@@ -251,7 +258,7 @@ fn pr_head(
 }
 
 /// The one next action, primary, then the rest.
-fn actions(review: &Entity<ReviewState>, checks: &ChecksView) -> AnyElement {
+fn actions(review: &Entity<ReviewState>, checks: &ChecksView, cx: &App) -> AnyElement {
     let next = next(checks);
     let primary = match next {
         Next::NotGithub | Next::Wait => None,
@@ -260,30 +267,35 @@ fn actions(review: &Entity<ReviewState>, checks: &ChecksView) -> AnyElement {
             words::CREATE_PR,
             ReviewCommand::CreateOrUpdatePr,
             review,
+            cx,
         )),
         Next::MarkReady => Some(button(
             "pr-ready",
             words::MARK_READY,
             ReviewCommand::MarkPrReady,
             review,
+            cx,
         )),
         Next::Fix => Some(button(
             "pr-fix",
             words::FIX,
             ReviewCommand::FixErrors,
             review,
+            cx,
         )),
         Next::Resolve => Some(button(
             "pr-resolve",
             words::RESOLVE,
             ReviewCommand::ResolveConflicts,
             review,
+            cx,
         )),
         Next::Merge => Some(button(
             "pr-merge",
             words::MERGE,
             ReviewCommand::MergePr,
             review,
+            cx,
         )),
     };
     let open = !matches!(next, Next::Create | Next::NotGithub);
@@ -292,7 +304,9 @@ fn actions(review: &Entity<ReviewState>, checks: &ChecksView) -> AnyElement {
         .flex_wrap()
         .children(primary.map(gpui_component::button::ButtonVariants::primary))
         .when(next == Next::Wait, |row| {
-            row.child(button("pr-merge", words::MERGE, ReviewCommand::MergePr, review).outline())
+            row.child(
+                button("pr-merge", words::MERGE, ReviewCommand::MergePr, review, cx).outline(),
+            )
         })
         .when(next == Next::Create, |row| {
             row.child(
@@ -301,6 +315,7 @@ fn actions(review: &Entity<ReviewState>, checks: &ChecksView) -> AnyElement {
                     words::CREATE_DRAFT,
                     ReviewCommand::CreateDraftPr,
                     review,
+                    cx,
                 )
                 .outline(),
             )
@@ -312,6 +327,7 @@ fn actions(review: &Entity<ReviewState>, checks: &ChecksView) -> AnyElement {
                     words::UPDATE_PR,
                     ReviewCommand::CreateOrUpdatePr,
                     review,
+                    cx,
                 )
                 .outline(),
             )
@@ -321,6 +337,7 @@ fn actions(review: &Entity<ReviewState>, checks: &ChecksView) -> AnyElement {
                     words::REVIEW,
                     ReviewCommand::ReviewChanges,
                     review,
+                    cx,
                 )
                 .ghost(),
             )
@@ -377,6 +394,7 @@ fn heading(
                         words::ADD_ALL,
                         ReviewCommand::AddAllCommentsToChat,
                         review,
+                        cx,
                     )
                     .ghost()
                     .xsmall(),
@@ -391,6 +409,7 @@ fn heading(
                     words::RESOLVE,
                     ReviewCommand::ResolveConflicts,
                     review,
+                    cx,
                 )
                 .outline()
                 .xsmall(),
@@ -547,8 +566,11 @@ fn note_row(
         .py_1p5()
         .gap_0p5()
         .rounded_md()
-        .hover(|style| style.bg(parts::hover_fill(cx)))
-        .cursor_pointer()
+        // A thread with no file opens nothing on a click: no pointer then.
+        .when(note.path.is_some(), |row| {
+            row.hover(|style| style.bg(parts::hover_fill(cx)))
+                .cursor_pointer()
+        })
         .child(
             h_flex()
                 .gap_2()
@@ -689,6 +711,7 @@ fn branch(
                         words::PUSH,
                         ReviewCommand::PushBranch,
                         review,
+                        cx,
                     )
                     .outline(),
                 )
@@ -698,6 +721,7 @@ fn branch(
                         words::COMMIT_PUSH,
                         ReviewCommand::CommitAndPush,
                         review,
+                        cx,
                     )
                     .ghost(),
                 ),

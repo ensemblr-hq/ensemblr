@@ -31,6 +31,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("projects-github-cloning", github_cloning),
         scene("projects-quick-start", quick_start),
         scene("projects-quick-start-owners", quick_start_owners),
+        scene("projects-github-offline", github_offline),
+        scene("projects-quick-start-offline", quick_start_offline),
         scene("open-in-menu", open_in_menu),
         scene("footer-setup-popover", footer_setup_popover),
     ]
@@ -136,6 +138,34 @@ fn github_dialog(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         dialog.update(cx, |dialog, cx| {
             dialog.receive(repositories(), cx);
             dialog.set_location(PathBuf::from("/home/you/code"), cx);
+        });
+    });
+    main.into()
+}
+
+/// No daemon to ask `gh`: the list says so instead of loading for ever.
+fn github_offline(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let (app, main) = window_with_targets(chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        projects::show_github(&app, window, cx);
+    });
+    main.into()
+}
+
+/// Quick start with no daemon to ask for the owners: the line says why
+/// the Project stays on this computer.
+fn quick_start_offline(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let (app, main) = window_with_targets(chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = projects::show_quick_start(&app, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.fill(
+                "billing-dashboard",
+                PathBuf::from("/home/you/code"),
+                false,
+                window,
+                cx,
+            );
         });
     });
     main.into()

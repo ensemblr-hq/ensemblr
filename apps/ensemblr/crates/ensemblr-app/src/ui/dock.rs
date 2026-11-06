@@ -275,10 +275,10 @@ pub(crate) fn attach(
         root,
         id(TerminalCommand::AttachSelectionToChat),
         ctx,
-        move |_: &AttachSelectionToChat, _, cx| {
+        move |_: &AttachSelectionToChat, window, cx| {
             let (dock, chat) = &attaching;
             if let Some(model) = shown(dock, cx) {
-                terminal::attach_to_chat(&model, chat, cx);
+                terminal::attach_to_chat(&model, chat, window.window_handle(), cx);
             }
         },
     );

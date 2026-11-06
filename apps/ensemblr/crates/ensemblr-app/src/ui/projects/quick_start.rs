@@ -67,7 +67,7 @@ impl QuickStartDialog {
                 cx.notify();
             }
         });
-        let dialog = Self {
+        let mut dialog = Self {
             app,
             name,
             parent: None,
@@ -84,9 +84,11 @@ impl QuickStartDialog {
     }
 
     /// Asks `gh` for the owners, through the daemon.
-    fn load(&self, cx: &mut Context<'_, Self>) {
+    fn load(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            // Nothing to ask: say so instead of loading for ever.
+            self.owners = Loaded::Failed(failures::of(&ClientError::Disconnected));
             return;
         };
         let asked = io.run(async move { client.list_gh_owners().await });
@@ -354,7 +356,10 @@ impl Render for QuickStartDialog {
                 div()
                     .text_sm()
                     .text_color(muted)
-                    .child(words::LOCAL_ONLY)
+                    .child(match &self.owners {
+                        Loaded::Failed(why) => gpui::SharedString::from(words::kept_local(why)),
+                        _ => gpui::SharedString::from(words::LOCAL_ONLY),
+                    })
                     .into_any_element(),
             ),
             OwnerChoice::Hidden { .. } => None,

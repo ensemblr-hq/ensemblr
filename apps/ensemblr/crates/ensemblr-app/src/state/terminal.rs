@@ -11,8 +11,6 @@
 use ensemblr_client::{Client, ClientError, TerminalEvent, TerminalOp};
 use ensemblr_core::terminal::{CellPx, Frame, GridSize, Input, Palette, Secret, TerminalId};
 use gpui::{AnyWindowHandle, Context, Task};
-use gpui_component::WindowExt as _;
-use gpui_component::notification::Notification;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::model::terminal::Screen;
@@ -339,10 +337,7 @@ impl TerminalModel {
         let Some(link) = &self.link else {
             return;
         };
-        let text = failures::of(error);
-        let _closed = link.window.update(cx, |_, window, cx| {
-            window.push_notification(Notification::error(text), cx);
-        });
+        crate::state::toast::error(link.window, failures::of(error), cx);
     }
 }
 

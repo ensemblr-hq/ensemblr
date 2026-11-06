@@ -46,9 +46,24 @@ pub(in super::super) struct ScriptsPane {
     commands: Vec<(String, Entity<InputState>)>,
     new_name: Entity<InputState>,
     new_command: Entity<InputState>,
+    /// Why the last Add was refused, under its row.
+    refused: Option<&'static str>,
     /// The rows whose layers are open.
     open: BTreeSet<RepoKey>,
     subscriptions: Vec<Subscription>,
+}
+
+/// Adds the new script when Enter is pressed in one of its fields.
+fn add_on_enter(
+    pane: &mut ScriptsPane,
+    _: &Entity<InputState>,
+    event: &InputEvent,
+    window: &mut Window,
+    cx: &mut Context<'_, ScriptsPane>,
+) {
+    if matches!(event, InputEvent::PressEnter { .. }) {
+        pane.add(window, cx);
+    }
 }
 
 impl ScriptsPane {
@@ -70,6 +85,9 @@ impl ScriptsPane {
             commit_on_leave(&archive, window, cx, |this, cx| {
                 this.commit_lifecycle(false, cx);
             }),
+            // Enter in either new-script field adds it, as Add does.
+            cx.subscribe_in(&new_name, window, add_on_enter),
+            cx.subscribe_in(&new_command, window, add_on_enter),
         ];
         let mut pane = Self {
             state,
@@ -78,6 +96,7 @@ impl ScriptsPane {
             commands: Vec::new(),
             new_name,
             new_command,
+            refused: None,
             open: BTreeSet::new(),
             subscriptions,
         };
@@ -180,12 +199,14 @@ impl ScriptsPane {
         self.write(with_command(&scripts, index, &typed), cx);
     }
 
-    fn add(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn add(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
         };
         let name = self.new_name.read(cx).value().to_string();
         let command = self.new_command.read(cx).value().to_string();
+        self.refused = crate::model::settings::repo::add_refusal(&scripts, &name, &command);
+        cx.notify();
         let next = with_new(&scripts, &name, &command);
         if next.is_some() {
             for field in [&self.new_name, &self.new_command] {
@@ -340,11 +361,15 @@ impl ScriptsPane {
                     .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
             )
             .into_any_element();
+        let state = RowState {
+            problem: self.refused.map(SharedString::from),
+            ..RowState::default()
+        };
         setting_row(
             words::ADD_SCRIPT.0,
             Some(words::ADD_SCRIPT.1.into()),
             control,
-            &RowState::default(),
+            &state,
             cx,
         )
     }

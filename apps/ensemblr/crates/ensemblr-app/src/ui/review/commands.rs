@@ -9,7 +9,7 @@ use ensemblr_core::RepoPath;
 use ensemblr_core::review::ChangeStatus;
 use ensemblr_core::review::pr::{CheckState, PrState};
 use ensemblr_core::review::prompts::PromptAction;
-use gpui::{Action, App, ClipboardItem, Div, Entity, Window};
+use gpui::{Action, App, Div, Entity, Window};
 
 use super::{dialogs, file_search};
 use crate::command::handlers::on;
@@ -356,7 +356,7 @@ pub(crate) fn on_file(
             );
         }
         ReviewCommand::CopyPath => {
-            cx.write_to_clipboard(ClipboardItem::new_string(path.to_string()));
+            crate::state::toast::copy(window.window_handle(), path.to_string(), cx);
         }
         ReviewCommand::ToggleViewed => {
             review.update(cx, |review, cx| {

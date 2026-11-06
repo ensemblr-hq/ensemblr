@@ -15,7 +15,7 @@ use gpui_component::input::{Input, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::pane::PaneContext;
-use crate::model::secrets::{RemoveSecretRow, RowScope, masked};
+use crate::model::secrets::{RowScope, masked};
 use crate::state::secrets::RepoSecrets;
 use crate::strings::integrations::secrets as words;
 
@@ -30,7 +30,6 @@ struct SecretsPane {
     state: Entity<RepoSecrets>,
     project: Option<usize>,
     environment: Option<usize>,
-    delete: RemoveSecretRow,
     path: Entity<InputState>,
     name: Entity<InputState>,
     value: Entity<InputState>,
@@ -55,7 +54,6 @@ impl SecretsPane {
             state,
             project: None,
             environment: None,
-            delete: RemoveSecretRow::default(),
             path,
             name,
             value,
@@ -354,7 +352,9 @@ impl SecretsPane {
             .primary()
             .small()
             .label(words::SAVE_LINK)
-            .disabled(busy || no_projects)
+            // Off until a project and an environment are chosen: then a
+            // click always saves something.
+            .disabled(busy || no_projects || !self.can_save(cx))
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
         let mut rows = vec![
             row(words::WORKSPACE, None, self.workspace_picker(cx), None, cx),
@@ -444,7 +444,6 @@ impl SecretsPane {
             move |index, _, cx| {
                 if let Some(scope) = RowScope::ALL.get(index) {
                     let _gone = pane.update(cx, |pane, cx| {
-                        pane.delete.clear();
                         pane.state
                             .update(cx, |state, cx| state.set_scope(*scope, cx));
                     });
@@ -461,7 +460,6 @@ impl SecretsPane {
         )];
         rows.extend(secrets.iter().enumerate().map(|(index, secret)| {
             let name = secret.name.clone();
-            let armed = self.delete.is_armed(selected, &name);
             let pane = cx.entity().downgrade();
             row(
                 masked(&secret.name),
@@ -469,22 +467,27 @@ impl SecretsPane {
                 Button::new(SharedString::from(format!("secret-delete-{index}")))
                     .ghost()
                     .small()
-                    .label(if armed {
-                        words::CONFIRM_DELETE
-                    } else {
-                        words::DELETE
-                    })
+                    .label(words::DELETE)
                     .disabled(busy)
-                    .on_click(move |_, _, cx| {
-                        let _gone = pane.update(cx, |pane, cx| {
-                            if pane.delete.confirm(selected, name.clone()) {
-                                pane.state.update(cx, |state, cx| {
-                                    state.delete_row(name.clone(), cx);
+                    .on_click(move |_, window, cx| {
+                        let (pane, doomed) = (pane.clone(), name.clone());
+                        ensemblr_ui::dialog::confirm(
+                            ensemblr_ui::dialog::Question {
+                                title: words::delete_question(&masked(&name)).into(),
+                                description: words::DELETE_LINE.into(),
+                                ok: words::DELETE.into(),
+                                variant: gpui_component::button::ButtonVariant::Danger,
+                            },
+                            move |cx| {
+                                let _gone = pane.update(cx, |pane, cx| {
+                                    pane.state.update(cx, |state, cx| {
+                                        state.delete_row(doomed.clone(), cx);
+                                    });
                                 });
-                            } else {
-                                cx.notify();
-                            }
-                        });
+                            },
+                            window,
+                            cx,
+                        );
                     })
                     .into_any_element(),
                 None,
@@ -597,5 +600,22 @@ const fn scope_line(scope: RowScope) -> &'static str {
         RowScope::App => "Every Project and Workspace on this computer.",
         RowScope::Repository => "Every Workspace in this Project.",
         RowScope::Workspace => "Only the selected Workspace.",
+    }
+}
+
+impl SecretsPane {
+    /// Whether Save link has a project, an environment and its account to
+    /// save.
+    fn can_save(&self, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        self.project_index(state).is_some_and(|project| {
+            self.environment_index(state, project).is_some()
+                && state.projects.get(project).is_some_and(|chosen| {
+                    state
+                        .accounts
+                        .iter()
+                        .any(|account| account.id == chosen.account)
+                })
+        })
     }
 }

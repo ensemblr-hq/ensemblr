@@ -39,6 +39,9 @@ pub(crate) const PASTED_TEXT: &str = "Pasted text.txt";
 
 /// The `#` popup until phase 14 connects a tracker (phase 8 Q11).
 pub(crate) const NO_TRACKER: &str = "No issue tracker connected";
+/// The `#` popup with Linear connected: `#` mentions don't search it yet.
+pub(crate) const NO_ISSUE_MENTIONS: &str =
+    "Issues can't be mentioned with # yet. Start a Workspace from one with Create from…";
 /// The `/` popup with nothing to list.
 pub(crate) const NO_COMMANDS: &str = "No slash commands match";
 /// The `@` popup with nothing to list.

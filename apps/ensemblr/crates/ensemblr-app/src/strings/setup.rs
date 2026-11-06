@@ -305,6 +305,11 @@ pub(crate) const OWNER: &str = "GitHub owner";
 /// The owner picker's note when there is no owner to choose.
 pub(crate) const LOCAL_ONLY: &str = "Stays on this computer: GitHub isn't signed in.";
 
+/// Quick start's line when asking `gh` for the owners failed, saying why.
+pub(crate) fn kept_local(why: &str) -> String {
+    format!("Stays on this computer: {why}")
+}
+
 /// Its confirm button.
 pub(crate) const CREATE: &str = "Create";
 

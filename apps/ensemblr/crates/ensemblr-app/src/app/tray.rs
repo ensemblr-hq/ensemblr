@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use super::window::APP_ID;
 use super::{Ensemblr, quit, show_main};
 use crate::command::{self, CommandId, Ctx};
-use crate::model::tray::{self as tray_model, Entry, Tray};
+use crate::model::tray::{self as tray_model, Entry, Shown, Tray};
 use crate::model::workspaces::Store;
 use crate::runtime::Io;
 use crate::strings;
@@ -40,9 +40,15 @@ fn spec() -> TraySpec {
 /// What the tray shows for `tray`: each entry's label, a Workspace by its
 /// name, and whether `live` says it can run now. A Workspace's item is
 /// always live: the tray opens the window before it shows one.
-pub(crate) fn state(tray: &Tray, store: &Store, live: impl Fn(CommandId) -> bool) -> TrayState {
-    let menu = (0_u32..)
+pub(crate) fn state(
+    tray: &Tray,
+    generation: u16,
+    store: &Store,
+    live: impl Fn(CommandId) -> bool,
+) -> TrayState {
+    let menu = (0_u16..)
         .zip(&tray.entries)
+        .map(|(index, entry)| (Shown::id(generation, index), entry))
         .map(|(id, entry)| match *entry {
             Entry::Separator => TrayItem::Separator,
             Entry::Command(CommandId::OpenWorkspaceById(workspace)) => TrayItem::Action {
@@ -103,9 +109,7 @@ fn on_tray(event: TrayEvent, cx: &mut App) {
             show_main(cx);
         }
         TrayEvent::Picked(index) => {
-            let picked = usize::try_from(index)
-                .ok()
-                .and_then(|index| cx.global::<Ensemblr>().tray.entries.get(index).copied());
+            let picked = cx.global::<Ensemblr>().tray.picked(index);
             if let Some(Entry::Command(id)) = picked {
                 run_command(id, cx);
             }
@@ -138,9 +142,12 @@ pub(super) fn refresh(cx: &mut App) {
     if ensemblr.tray_key == Some(key) {
         return;
     }
-    let ctx = Ctx::of(app, ensemblr.layout.read(cx).saved(), window_open, cx);
     let tray = tray_model::tray(command::COMMANDS, app.store());
-    let next = state(&tray, app.store(), |id| {
+    let generation = cx.global_mut::<Ensemblr>().tray.show(&tray.entries);
+    let ensemblr = cx.global::<Ensemblr>();
+    let app = ensemblr.app.read(cx);
+    let ctx = Ctx::of(app, ensemblr.layout.read(cx).saved(), window_open, cx);
+    let next = state(&tray, generation, app.store(), |id| {
         command::availability(id, &ctx).is_live()
     });
     sender.send_if_modified(|now| {
@@ -150,9 +157,7 @@ pub(super) fn refresh(cx: &mut App) {
         }
         changed
     });
-    let ensemblr = cx.global_mut::<Ensemblr>();
-    ensemblr.tray = tray;
-    ensemblr.tray_key = Some(key);
+    cx.global_mut::<Ensemblr>().tray_key = Some(key);
 }
 
 /// The glyph's coverage in a `size` square with `margin` of it clear on

@@ -27,6 +27,8 @@ use gpui_component::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
 };
 
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+
 use super::{commands, menus, parts};
 use crate::command::review::ReviewCommand;
 use crate::model::review::changes::{self, ChangeRow, Grouping};
@@ -149,7 +151,7 @@ impl ChangesTab {
             .small()
             .label(label)
             .icon(Icon::new(IconName::ChevronDown).size_3p5())
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, _, cx| {
                 let mut menu = menu
                     .item(
                         PopupMenuItem::new(words::ALL_CHANGES)
@@ -173,20 +175,21 @@ impl ChangesTab {
                     }
                 }
                 let discard = discard.clone();
+                let id = crate::command::CommandId::Review(ReviewCommand::DiscardAllUncommitted);
+                let live = crate::command::availability(id, &menus::ctx(&discard, cx)).is_live();
                 menu.separator()
                     .item(
-                        PopupMenuItem::new(crate::strings::commands::label(
-                            crate::command::CommandId::Review(ReviewCommand::DiscardAllUncommitted),
-                        ))
-                        .on_click(move |_, window, cx| {
-                            super::dialogs::discard(
-                                discard.clone(),
-                                DiscardScope::AllUncommitted,
-                                None,
-                                window,
-                                cx,
-                            );
-                        }),
+                        PopupMenuItem::new(crate::strings::commands::label(id))
+                            .disabled(!live)
+                            .on_click(move |_, window, cx| {
+                                super::dialogs::discard(
+                                    discard.clone(),
+                                    DiscardScope::AllUncommitted,
+                                    None,
+                                    window,
+                                    cx,
+                                );
+                            }),
                     )
                     .scrollable(true)
             });
@@ -351,7 +354,8 @@ impl ChangesTab {
             .gap_2()
             .rounded_md()
             .when(selected, |row| row.bg(parts::selected_fill(cx)))
-            .hover(|style| style.bg(parts::hover_fill(cx)))
+            // Hover never hides the selection.
+            .when(!selected, |row| row.hover(|style| style.bg(parts::hover_fill(cx))))
             .cursor_pointer()
             .child(parts::status_letter(&file.status, cx))
             .child(
@@ -415,11 +419,13 @@ impl ChangesTab {
                     this.open_menu(menu.clone(), event, window, cx);
                 }),
             )
+            // Tab reaches it, ↑ ↓ step the list, ↵ opens its diff.
+            .reachable()
             .into_any_element()
     }
 
     /// What shows above the list: a stopped operation, a degraded list.
-    fn notes(list: &ChangeList, cx: &Context<'_, Self>) -> Option<AnyElement> {
+    fn notes(&self, list: &ChangeList, cx: &Context<'_, Self>) -> Option<AnyElement> {
         if let Some(operation) = list.operation {
             return Some(
                 h_flex()
@@ -439,6 +445,7 @@ impl ChangesTab {
                     )))
                     .child(
                         v_flex()
+                            .flex_1()
                             .min_w_0()
                             .child(
                                 div()
@@ -451,6 +458,17 @@ impl ChangesTab {
                                     .child(words::OPERATION_NEXT),
                             ),
                     )
+                    .child({
+                        // The banner's one action: the agent resolves them.
+                        let review = self.review.clone();
+                        Button::new("changes-resolve")
+                            .outline()
+                            .small()
+                            .label(crate::strings::review::checks::RESOLVE)
+                            .on_click(move |_, window, cx| {
+                                commands::run(ReviewCommand::ResolveConflicts, &review, window, cx);
+                            })
+                    })
                     .into_any_element(),
             );
         }
@@ -506,9 +524,10 @@ impl Render for ChangesTab {
             .track_scroll(&self.scroll)
             .flex_1()
             .p_1()
+            .arrow_keys()
             .into_any_element(),
         };
-        let notes = list.as_ref().and_then(|list| Self::notes(list, cx));
+        let notes = list.as_ref().and_then(|list| self.notes(list, cx));
         v_flex()
             .size_full()
             .child(toolbar)

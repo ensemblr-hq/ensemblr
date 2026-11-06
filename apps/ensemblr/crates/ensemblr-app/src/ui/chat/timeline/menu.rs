@@ -4,15 +4,15 @@
 //! Select All, the text under the pointer; and on a prompt, Branch from here
 //! when the Harness can branch. Branching goes through the client.
 
+use ensemblr_client::ClientError;
 use ensemblr_core::SessionId;
 use ensemblr_core::timeline::TimelineSeq;
 use gpui::base::TextSelection;
 use gpui::{App, ClipboardItem, Div, Entity, IntoElement, Stateful, Window};
 use gpui_component::input::{Copy, SelectAll};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenuItem};
-use gpui_component::notification::Notification;
 use gpui_component::text::TextViewState;
-use gpui_component::{Icon, IconName, WindowExt as _};
+use gpui_component::{Icon, IconName};
 
 use super::row;
 use crate::strings::chat::timeline as words;
@@ -60,33 +60,31 @@ pub(super) fn with_menu(
             None => menu,
         };
         match restoring {
-            Some(point) => crate::ui::agent::files::restore_item(menu, point),
+            Some(point) => crate::ui::agent::files::restore_item(menu, point, window, cx),
             None => menu,
         }
     })
 }
 
 /// Branches `session` at its prompt `seq` through the client; a refusal is
-/// said in the window. Offline, nothing happens.
+/// said in the window, as is having no daemon to ask.
 pub(super) fn branch(session: SessionId, seq: TimelineSeq, window: &mut Window, cx: &mut App) {
     let Some(app) = row::app(cx) else {
         return;
     };
     let app = app.read(cx);
+    let window = window.window_handle();
     let (Some(client), Some(io)) = (app.client().cloned(), app.io()) else {
+        crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
         return;
     };
     let running = io.run(async move { client.branch_session(session, seq).await });
-    let window = window.window_handle();
     cx.spawn(async move |cx| {
         let Some(Err(error)) = running.await else {
             return;
         };
         tracing::warn!(%error, "the daemon refused to branch");
-        let text = failures::of(&error);
-        let _closed = window.update(cx, |_, window, cx| {
-            window.push_notification(Notification::error(text), cx);
-        });
+        cx.update(|cx| crate::state::toast::error(window, failures::of(&error), cx));
     })
     .detach();
 }

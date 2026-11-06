@@ -1,9 +1,11 @@
 //! Linear's list/detail surface, account rows and linked-issue label.
 
+mod pickers;
 pub(crate) mod settings;
 
-use ensemblr_client::integrations::{Assignee, IssuePatch, LinearFilter, LinearIssueDetail};
+use ensemblr_client::integrations::{IssuePatch, LinearFilter, LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{IssueState, TrackerIssue};
+use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::settings_parts::note;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -88,41 +90,10 @@ impl LinearView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::ISSUES),
             )
-            .child(filter_button(
-                "linear-account-filter",
-                model.account_label(),
-                &self.app,
-                &self.layout,
-                AppState::step_linear_account,
-            ))
-            .child(filter_button(
-                "linear-team-filter",
-                model.team_label(),
-                &self.app,
-                &self.layout,
-                AppState::step_linear_team,
-            ))
-            .child(filter_button(
-                "linear-scope-filter",
-                model.scope_label(),
-                &self.app,
-                &self.layout,
-                AppState::step_linear_scope,
-            ))
-            .child({
-                let app = self.app.clone();
-                let layout = self.layout.clone();
-                Button::new("linear-assignee")
-                    .ghost()
-                    .xsmall()
-                    .label(model.assignee.label())
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| {
-                            app.step_linear_assignee(cx);
-                        });
-                        keep_filters(&app, &layout, cx);
-                    })
-            })
+            .child(self.account_filter(model))
+            .child(self.team_filter(model))
+            .child(self.scope_filter(model))
+            .child(self.assignee_filter(model))
             .child(div().flex_1())
             .child(
                 Button::new("linear-reset")
@@ -141,6 +112,69 @@ impl LinearView {
                     }),
             )
             .into_any_element()
+    }
+
+    /// Runs `set` on the app, then keeps the filters in the layout.
+    fn setter<T: 'static>(
+        &self,
+        set: fn(&mut AppState, T, &mut Context<'_, AppState>),
+    ) -> impl Fn(T, &mut App) + 'static {
+        let (app, layout) = (self.app.clone(), self.layout.clone());
+        move |value, cx| {
+            app.update(cx, |app, cx| set(app, value, cx));
+            keep_filters(&app, &layout, cx);
+        }
+    }
+
+    fn account_filter(&self, model: &LinearModel) -> impl IntoElement {
+        pickers::picker(
+            "linear-account-filter",
+            model.account_label().to_owned(),
+            model.account_options(),
+            Some(model.filter.account),
+            self.setter(AppState::set_linear_account),
+        )
+    }
+
+    fn team_filter(&self, model: &LinearModel) -> impl IntoElement {
+        pickers::picker(
+            "linear-team-filter",
+            model.team_label().to_owned(),
+            model.team_options(),
+            Some(model.filter.team.clone()),
+            self.setter(AppState::set_linear_team),
+        )
+    }
+
+    fn scope_filter(&self, model: &LinearModel) -> impl IntoElement {
+        let scopes = [
+            LinearScope::Window,
+            LinearScope::Started,
+            LinearScope::Unstarted,
+        ];
+        pickers::picker(
+            "linear-scope-filter",
+            model.scope_label(),
+            scopes
+                .into_iter()
+                .map(|scope| (scope, words::scope(scope).to_owned()))
+                .collect(),
+            Some(model.filter.scope),
+            self.setter(AppState::set_linear_scope),
+        )
+    }
+
+    fn assignee_filter(&self, model: &LinearModel) -> impl IntoElement {
+        pickers::picker(
+            "linear-assignee",
+            model.assignee.label(),
+            AssigneeFilter::ALL
+                .into_iter()
+                .map(|filter| (filter, filter.label().to_owned()))
+                .collect(),
+            Some(model.assignee),
+            self.setter(AppState::set_linear_assignee),
+        )
     }
 
     fn list(&self, model: &LinearModel, cx: &App) -> AnyElement {
@@ -166,6 +200,7 @@ impl LinearView {
                 .collect::<Vec<_>>()
         })
         .size_full()
+        .arrow_keys()
         .into_any_element()
     }
 
@@ -284,62 +319,11 @@ impl LinearView {
             let fields = self.editor_fields(detail, window, cx);
             (fields.title.clone(), fields.description.clone())
         };
-        let current = detail.issue.priority;
-        let next = if current >= 4 { 0 } else { current + 1 };
         let metadata = detail
             .issue
             .account
             .and_then(|account| self.app.read(cx).linear().metadata.get(&account).cloned());
-        let next_state = metadata.as_ref().and_then(|metadata| {
-            let states: Vec<_> = metadata
-                .teams
-                .iter()
-                .flat_map(|team| team.states.iter())
-                .collect();
-            let at = states
-                .iter()
-                .position(|state| state.id == detail.state_id)
-                .unwrap_or(0);
-            states.get((at + 1) % states.len().max(1)).copied().cloned()
-        });
-        let next_assignee = metadata.as_ref().and_then(|metadata| {
-            let current = detail
-                .issue
-                .assignee
-                .as_ref()
-                .map(|person| person.id.as_str());
-            let at = current.and_then(|id| metadata.users.iter().position(|user| user.id == id));
-            match at {
-                None => metadata.users.first().map(|user| {
-                    (
-                        format!("Assign to {}", user.name),
-                        Assignee::User {
-                            id: user.id.clone(),
-                        },
-                    )
-                }),
-                Some(at) => Some(metadata.users.get(at + 1).map_or_else(
-                    || ("Unassign".to_owned(), Assignee::Nobody),
-                    |user| {
-                        (
-                            format!("Assign to {}", user.name),
-                            Assignee::User {
-                                id: user.id.clone(),
-                            },
-                        )
-                    },
-                )),
-            }
-        });
-        let state_id = next_state.as_ref().map(|state| state.id.clone());
-        let state_label = next_state.as_ref().map_or_else(
-            || "No other state".to_owned(),
-            |state| format!("Move to {}", state.name),
-        );
-        let assignee = next_assignee.as_ref().map(|(_, assignee)| assignee.clone());
-        let assignee_label = next_assignee
-            .as_ref()
-            .map_or_else(|| "No assignees".to_owned(), |(label, _)| label.clone());
+        let metadata = metadata.as_ref();
         v_flex()
             .w(px(EDITOR_WIDTH))
             .h_full()
@@ -353,9 +337,21 @@ impl LinearView {
             .child(self.editor_header())
             .child(self.title_editor(&title_field, cx))
             .child(self.description_editor(&description_field, cx))
-            .child(self.state_editor(state_id, state_label, cx))
-            .child(self.assignee_editor(assignee, assignee_label, cx))
-            .child(self.priority_editor(current, next, cx))
+            .child(labelled(
+                words::STATE,
+                pickers::state(&self.app, detail, metadata),
+                cx,
+            ))
+            .child(labelled(
+                words::ASSIGNEE,
+                pickers::assignee(&self.app, detail, metadata),
+                cx,
+            ))
+            .child(labelled(
+                words::PRIORITY,
+                pickers::priority(&self.app, detail.issue.priority),
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -382,13 +378,13 @@ impl LinearView {
         let value = field.clone();
         v_flex()
             .gap_1()
-            .child(note("Title", cx))
+            .child(note(words::TITLE, cx))
             .child(Input::new(field).small())
             .child(
                 Button::new("linear-save-title")
                     .secondary()
                     .xsmall()
-                    .label("Save title")
+                    .label(words::SAVE_TITLE)
                     .on_click(move |_, _, cx| {
                         let title = value.read(cx).value().to_string();
                         app.update(cx, |app, cx| {
@@ -410,100 +406,19 @@ impl LinearView {
         let value = field.clone();
         v_flex()
             .gap_1()
-            .child(note("Description", cx))
+            .child(note(words::DESCRIPTION, cx))
             .child(Textarea::new(field).h(px(92.)))
             .child(
                 Button::new("linear-save-description")
                     .secondary()
                     .xsmall()
-                    .label("Save description")
+                    .label(words::SAVE_DESCRIPTION)
                     .on_click(move |_, _, cx| {
                         let description = value.read(cx).value().to_string();
                         app.update(cx, |app, cx| {
                             app.update_linear_issue(
                                 IssuePatch {
                                     description: Some(description),
-                                    ..IssuePatch::default()
-                                },
-                                cx,
-                            );
-                        });
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn state_editor(&self, state: Option<String>, label: String, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        v_flex()
-            .gap_1()
-            .child(note("State", cx))
-            .child(
-                Button::new("linear-save-state")
-                    .secondary()
-                    .xsmall()
-                    .label(label)
-                    .disabled(state.is_none())
-                    .on_click(move |_, _, cx| {
-                        if let Some(state) = state.clone() {
-                            app.update(cx, |app, cx| {
-                                app.update_linear_issue(
-                                    IssuePatch {
-                                        state: Some(state),
-                                        ..IssuePatch::default()
-                                    },
-                                    cx,
-                                );
-                            });
-                        }
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn assignee_editor(&self, assignee: Option<Assignee>, label: String, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        v_flex()
-            .gap_1()
-            .child(note("Assignee", cx))
-            .child(
-                Button::new("linear-unassign")
-                    .secondary()
-                    .xsmall()
-                    .label(label)
-                    .disabled(assignee.is_none())
-                    .on_click(move |_, _, cx| {
-                        if let Some(assignee) = assignee.clone() {
-                            app.update(cx, |app, cx| {
-                                app.update_linear_issue(
-                                    IssuePatch {
-                                        assignee: Some(assignee),
-                                        ..IssuePatch::default()
-                                    },
-                                    cx,
-                                );
-                            });
-                        }
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn priority_editor(&self, current: u8, next: u8, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        v_flex()
-            .gap_1()
-            .child(note(words::PRIORITY, cx))
-            .child(
-                Button::new("linear-priority")
-                    .secondary()
-                    .small()
-                    .label(format!("{current} → {next}"))
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| {
-                            app.update_linear_issue(
-                                IssuePatch {
-                                    priority: Some(next),
                                     ..IssuePatch::default()
                                 },
                                 cx,
@@ -675,6 +590,7 @@ fn issue_row(
                 app.open_linear_issue(account, identifier, cx);
             });
         })
+        .reachable()
         .into_any_element()
 }
 
@@ -714,23 +630,14 @@ fn keep_filters(app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
     });
 }
 
-fn filter_button(
-    id: &'static str,
-    label: &str,
-    app: &Entity<AppState>,
-    layout: &Entity<Layout>,
-    step: fn(&mut AppState, &mut Context<'_, AppState>),
-) -> Button {
-    let app = app.clone();
-    let layout = layout.clone();
-    Button::new(id)
-        .ghost()
-        .xsmall()
-        .label(label.to_owned())
-        .on_click(move |_, _, cx| {
-            app.update(cx, step);
-            keep_filters(&app, &layout, cx);
-        })
+/// A field's `label` over its `control`.
+fn labelled(label: &'static str, control: impl IntoElement, cx: &App) -> AnyElement {
+    v_flex()
+        .gap_1()
+        .items_start()
+        .child(note(label, cx))
+        .child(control)
+        .into_any_element()
 }
 
 fn section_title(title: &'static str) -> AnyElement {

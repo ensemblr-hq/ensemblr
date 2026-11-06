@@ -511,6 +511,14 @@ pub(crate) const SIGNED_OUT: &str = "Signed out of sync.";
 pub(crate) const ACCOUNT_DELETED: &str =
     "Signed out. The Account was deleted with its last Machine.";
 
+/// The question before removing a Collaborator.
+pub(crate) fn remove_collaborator(email: &str) -> String {
+    format!("Remove {email}?")
+}
+
+pub(crate) const REMOVE_COLLABORATOR_LINE: &str =
+    "They lose access to the Workspaces you share. Invite them again to give it back.";
+
 #[cfg(test)]
 mod tests {
     use ensemblr_client::{Busy, MachineApp, MachineView, SyncFailure};

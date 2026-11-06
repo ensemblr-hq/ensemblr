@@ -10,8 +10,9 @@
 //! with [`chrome`], and reads the time through [`clock`] (phase 7). Both
 //! apps' Settings panes are built from [`settings_parts`] (phase 15), and
 //! both step through an agent's Questions with [`question`] (phase 8). Both
-//! draw a chat's history through [`timeline`] (ADR 0131), and grow their
-//! multi-line fields with [`grow`].
+//! draw a chat's history through [`timeline`] (ADR 0131), grow their
+//! multi-line fields with [`grow`], and open their dialogs and
+//! confirmations through [`dialog`].
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -19,6 +20,7 @@ pub mod assets;
 mod background_blur;
 pub mod chrome;
 pub mod clock;
+pub mod dialog;
 pub mod focus;
 pub mod grow;
 pub mod icon_size;

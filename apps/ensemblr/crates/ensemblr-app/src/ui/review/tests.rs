@@ -109,11 +109,20 @@ fn opening_a_gap_splices_its_rows_in(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_merge_dialog_takes_two_steps_and_the_override_first(cx: &mut TestAppContext) {
+    // Offline, the merge's failure is a toast: the window can show one.
+    cx.update(gpui_component::init);
     let (_, review) = offline(cx);
     let blocked = crate::model::review::merge::testing::preview(vec![Blocker::ChecksFailing {
         names: vec!["test (linux)".to_owned()],
     }]);
-    let (dialog, window) = cx.add_window_view(|_, _| MergeDialog::showing(review, blocked));
+    let made = Rc::new(RefCell::new(None));
+    let kept = Rc::clone(&made);
+    let (_, window) = cx.add_window_view(move |window, cx| {
+        let dialog = cx.new(|_| MergeDialog::showing(review, blocked));
+        *kept.borrow_mut() = Some(dialog.clone());
+        gpui::base::Root::new(dialog, window, cx)
+    });
+    let dialog: Entity<MergeDialog> = made.borrow_mut().take().unwrap();
     // The first step shows the summary; Merge does nothing until the
     // override is ticked.
     window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.confirm(window, cx)));

@@ -9,9 +9,9 @@ use ensemblr_client::{AccountView, MachineApp};
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -49,11 +49,27 @@ pub(crate) fn show_account(
     cx: &mut App,
 ) -> Entity<AccountSheet> {
     let sheet = cx.new(|cx| AccountSheet::new(app.clone(), window, cx));
+    // The first field takes the keyboard, so Enter reaches the sheet.
+    let first = sheet.read(cx).server.clone();
+    first.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
     let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let locked = shown.read(cx).must_stay_open();
         dialog
             .title(words::ACCOUNT_TITLE)
+            // Esc and the backdrop can't close it while the key shows; Enter
+            // still says it was kept.
+            .on_cancel(move |_, _, _| !locked)
+            .overlay_closable(!locked)
+            .close_button(!locked)
+            .on_ok({
+                let sheet = shown.clone();
+                move |_, _, cx| {
+                    sheet.update(cx, AccountSheet::primary);
+                    false
+                }
+            })
             .w(width)
             .p(px(20.))
             .child(shown.clone())
@@ -213,8 +229,8 @@ impl AccountSheet {
                     .small()
                     .icon(Icon::new(IconName::Copy))
                     .tooltip(words::COPY)
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                    .on_click(move |_, window, cx| {
+                        crate::state::toast::copy(window.window_handle(), copied.clone(), cx);
                     }),
             );
         let kept = Button::new("sync-kept-it")
@@ -319,7 +335,11 @@ impl AccountSheet {
 }
 
 impl Render for AccountSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // A step's field went with its step: the sheet keeps the keyboard.
+        if !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
+        }
         let account = self
             .app
             .read(cx)
@@ -342,6 +362,11 @@ impl Render for AccountSheet {
             let at = body.len().saturating_sub(1);
             body.insert(at, failure);
         }
-        v_flex().w_full().gap_4().children(body)
+        v_flex()
+            .id("sync-account")
+            .track_focus(&self.focus)
+            .w_full()
+            .gap_4()
+            .children(body)
     }
 }

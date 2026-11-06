@@ -1,0 +1,131 @@
+//! The dialogs both apps open: one geometry, one footer and one question
+//! before a destructive action.
+//!
+//! - [`Size`] is a dialog's width, 440, 560 or 720, never wider than the
+//!   window allows ([`width`]); [`PADDING`] is its inset.
+//! - [`footer`] is Cancel and the dialog's own button, on the right, for
+//!   gpui-component's `Dialog::footer`.
+//! - [`confirm`] asks a [`Question`] before doing something that can't be
+//!   undone: Enter or its button does it; Cancel, Esc or clicking away does
+//!   nothing.
+
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Window, px,
+};
+use gpui_component::button::{Button, ButtonVariant};
+use gpui_component::{Disableable as _, WindowExt as _, h_flex};
+
+use crate::parts::Dense as _;
+
+/// A dialog's width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Size {
+    /// A question or a single field: 440.
+    Small,
+    /// A form or a short list: 560.
+    Medium,
+    /// A list to pick from, or two panes: 720.
+    Large,
+}
+
+impl Size {
+    /// Its width, unclamped.
+    #[must_use]
+    pub const fn pixels(self) -> f32 {
+        match self {
+            Self::Small => 440.,
+            Self::Medium => 560.,
+            Self::Large => 720.,
+        }
+    }
+}
+
+/// The room a dialog leaves the window on each side, at least.
+pub const SIDE: f32 = 24.;
+
+/// Every dialog's inset.
+pub const PADDING: f32 = 20.;
+
+/// `size`'s width in `window`, narrower when the window is.
+#[must_use]
+pub fn width(size: Size, window: &Window) -> Pixels {
+    clamped(size, window.viewport_size().width)
+}
+
+/// `size`'s width in a window `wide`.
+fn clamped(size: Size, wide: Pixels) -> Pixels {
+    px(size.pixels()).min(wide - px(2. * SIDE)).max(px(0.))
+}
+
+/// `cancel`, then the dialog's own button `confirm`, on the right; while
+/// `busy`, Cancel waits with it.
+pub fn footer(cancel: impl Into<SharedString>, confirm: Button, busy: bool) -> AnyElement {
+    h_flex()
+        .w_full()
+        .justify_end()
+        .gap_2()
+        .child(
+            Button::new("dialog-cancel")
+                .dense()
+                .outline()
+                .label(cancel.into())
+                .disabled(busy)
+                .on_click(|_, window, cx| window.close_dialog(cx)),
+        )
+        .child(confirm)
+        .into_any_element()
+}
+
+/// A question before doing something: what it asks, what follows, and the
+/// button that does it.
+#[derive(Debug)]
+pub struct Question {
+    /// What it asks.
+    pub title: SharedString,
+    /// What follows.
+    pub description: SharedString,
+    /// The button's words.
+    pub ok: SharedString,
+    /// The button's look: `Danger` for what can't be undone.
+    pub variant: ButtonVariant,
+}
+
+/// Asks the user `question` and calls `act` when they choose its button or
+/// press Enter. Cancel, Escape or clicking away does nothing.
+pub fn confirm(
+    question: Question,
+    act: impl Fn(&mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let act = Rc::new(act);
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let act = Rc::clone(&act);
+        alert
+            .confirm()
+            .title(question.title.clone())
+            .description(question.description.clone())
+            .ok_text(question.ok.clone())
+            .ok_variant(question.variant)
+            .on_ok(move |_, _, cx| {
+                act(cx);
+                true
+            })
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::px;
+
+    use super::{Size, clamped};
+
+    #[test]
+    fn a_dialog_keeps_its_width_until_the_window_is_too_narrow() {
+        assert_eq!(clamped(Size::Medium, px(1440.)), px(560.));
+        assert_eq!(clamped(Size::Large, px(600.)), px(552.));
+        assert_eq!(clamped(Size::Small, px(10.)), px(0.));
+    }
+}

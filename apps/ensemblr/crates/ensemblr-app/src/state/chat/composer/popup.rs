@@ -85,7 +85,7 @@ impl ComposerState {
                 kept.unwrap_or_default()
             }
             Sigil::Commands => (self.commands(&trigger.query, cx), None),
-            Sigil::Issues => (vec![PopupItem::Note(words::NO_TRACKER)], None),
+            Sigil::Issues => (vec![PopupItem::Note(self.issues_note(cx))], None),
         };
         self.popup = Some(Popup {
             trigger,
@@ -94,6 +94,23 @@ impl ComposerState {
             index,
         });
         cx.notify();
+    }
+
+    /// What the `#` popup says: that no tracker is connected only while
+    /// none is.
+    fn issues_note(&self, cx: &gpui::App) -> &'static str {
+        let connected = self
+            .app
+            .read(cx)
+            .linear()
+            .info
+            .as_ref()
+            .is_some_and(|info| !info.linear.is_empty());
+        if connected {
+            words::NO_ISSUE_MENTIONS
+        } else {
+            words::NO_TRACKER
+        }
     }
 
     /// Moves the popup's selection `delta` rows, round the ends.

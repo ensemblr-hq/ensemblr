@@ -8,8 +8,10 @@ use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, KeyringState, LinearFilter, LinearIssueDetail,
     LinearMetadata, LinearScope,
 };
-use ensemblr_core::integrations::{LinearAccountId, SignInId, TrackerIssue};
+use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, SignInId, TrackerIssue};
 use serde::{Deserialize, Serialize};
+
+use crate::strings::integrations::linear as words;
 
 /// A selected Workspace's linked issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,21 +49,15 @@ pub(crate) struct LinearSaved {
 }
 
 impl AssigneeFilter {
-    /// The next compact toolbar choice.
-    pub(crate) const fn next(self) -> Self {
-        match self {
-            Self::All => Self::Me,
-            Self::Me => Self::Unassigned,
-            Self::Unassigned => Self::All,
-        }
-    }
+    /// Every choice, in the toolbar's order.
+    pub(crate) const ALL: [Self; 3] = [Self::All, Self::Me, Self::Unassigned];
 
     /// Its toolbar label.
     pub(crate) const fn label(self) -> &'static str {
         match self {
-            Self::All => "Any assignee",
-            Self::Me => "Assigned to me",
-            Self::Unassigned => "Unassigned",
+            Self::All => words::ANY_ASSIGNEE,
+            Self::Me => words::ASSIGNED_TO_ME,
+            Self::Unassigned => words::UNASSIGNED,
         }
     }
 }
@@ -168,43 +164,37 @@ impl LinearModel {
         self.assignee = AssigneeFilter::All;
     }
 
-    /// Advances the organization filter, returning to the merged list
-    /// after the final connected account.
-    pub(crate) fn step_account(&mut self) {
-        let accounts = self
-            .info
-            .as_ref()
-            .map(|info| {
-                info.linear
-                    .iter()
-                    .map(|account| account.id)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        self.filter.account = match self.filter.account {
-            None => accounts.first().copied(),
-            Some(current) => accounts
-                .iter()
-                .position(|id| *id == current)
-                .and_then(|at| accounts.get(at + 1).copied()),
-        };
+    /// The organization filter's choices: every organization, then each
+    /// connected account.
+    pub(crate) fn account_options(&self) -> Vec<(Option<LinearAccountId>, String)> {
+        let accounts = self.info.iter().flat_map(|info| info.linear.iter());
+        std::iter::once((None, words::ALL_ORGANIZATIONS.to_owned()))
+            .chain(accounts.map(|account| (Some(account.id), account.organization_name.clone())))
+            .collect()
+    }
+
+    /// Picks the organization filter; the team filter starts again.
+    pub(crate) fn set_account(&mut self, account: Option<LinearAccountId>) {
+        self.filter.account = account;
         self.filter.team = None;
     }
 
     /// The organization filter's compact label.
     pub(crate) fn account_label(&self) -> &str {
         let Some(selected) = self.filter.account else {
-            return "All organizations";
+            return words::ALL_ORGANIZATIONS;
         };
         self.info
             .as_ref()
             .and_then(|info| info.linear.iter().find(|account| account.id == selected))
-            .map_or("Organization", |account| account.organization_name.as_str())
+            .map_or(words::ORGANIZATION, |account| {
+                account.organization_name.as_str()
+            })
     }
 
-    /// Advances through teams present in the current result, then returns
-    /// to all teams.
-    pub(crate) fn step_team(&mut self) {
+    /// The team filter's choices: every team, then the teams present in
+    /// the current result.
+    pub(crate) fn team_options(&self) -> Vec<(Option<LinearTeamId>, String)> {
         let teams = self
             .issues
             .iter()
@@ -220,43 +210,31 @@ impl LinearModel {
                     .or_insert_with(|| team.key.clone());
                 teams
             });
-        self.filter.team = match self.filter.team.as_ref() {
-            None => teams.keys().next().cloned(),
-            Some(current) => teams
-                .keys()
-                .position(|id| id == current)
-                .and_then(|at| teams.keys().nth(at + 1).cloned()),
-        };
+        std::iter::once((None, words::ALL_TEAMS.to_owned()))
+            .chain(teams.into_iter().map(|(id, key)| (Some(id), key)))
+            .collect()
+    }
+
+    /// Picks the team filter.
+    pub(crate) fn set_team(&mut self, team: Option<LinearTeamId>) {
+        self.filter.team = team;
     }
 
     /// The team filter's compact label.
     pub(crate) fn team_label(&self) -> &str {
         let Some(selected) = self.filter.team.as_ref() else {
-            return "All teams";
+            return words::ALL_TEAMS;
         };
         self.issues
             .iter()
             .filter_map(|issue| issue.team.as_ref())
             .find(|team| team.id == *selected)
-            .map_or("Team", |team| team.key.as_str())
-    }
-
-    /// Advances the daemon-backed issue window.
-    pub(crate) fn step_scope(&mut self) {
-        self.filter.scope = match self.filter.scope {
-            LinearScope::Window => LinearScope::Started,
-            LinearScope::Started => LinearScope::Unstarted,
-            LinearScope::Unstarted => LinearScope::Window,
-        };
+            .map_or(words::TEAM, |team| team.key.as_str())
     }
 
     /// The issue window's compact label.
     pub(crate) const fn scope_label(&self) -> &'static str {
-        match self.filter.scope {
-            LinearScope::Window => "Recent",
-            LinearScope::Started => "Started",
-            LinearScope::Unstarted => "Unstarted",
-        }
+        words::scope(self.filter.scope)
     }
 
     /// Rows after this surface's Assignee choice.
@@ -318,7 +296,7 @@ mod tests {
         TrackerKey,
     };
 
-    use super::{LinearModel, LinearScope};
+    use super::LinearModel;
 
     fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
         TrackerIssue {
@@ -390,17 +368,12 @@ mod tests {
         });
         model.set_list(vec![first, second], Vec::new());
 
-        model.step_team();
-        assert_eq!(model.team_label(), "ENG");
-        model.step_team();
+        let teams = model.team_options();
+        let keys: Vec<_> = teams.iter().map(|(_, key)| key.as_str()).collect();
+        assert_eq!(keys, ["All teams", "ENG", "OPS"]);
+        model.set_team(teams[2].0.clone());
         assert_eq!(model.team_label(), "OPS");
-        model.step_team();
+        model.set_team(None);
         assert_eq!(model.team_label(), "All teams");
-
-        model.step_scope();
-        assert_eq!(model.filter.scope, LinearScope::Started);
-        model.step_scope();
-        model.step_scope();
-        assert_eq!(model.filter.scope, LinearScope::Window);
     }
 }

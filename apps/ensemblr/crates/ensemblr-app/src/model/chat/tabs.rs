@@ -160,5 +160,46 @@ pub(crate) fn after_close(order: &[TabKey], closed: TabKey) -> Option<TabKey> {
         .copied()
 }
 
+/// What closing a tab would lose, which the user is asked about first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CloseLoss {
+    /// A turn still runs, or waits on the user.
+    Turn,
+    /// Messages wait in its queue.
+    Queued(u32),
+    /// Text typed and not sent.
+    Text,
+}
+
+/// What closing a tab loses: its Session in `state` with `queued` messages
+/// waiting (`None` for a draft tab), and `text` typed. Nothing when it is
+/// idle, empty and has nothing queued.
+pub(crate) fn close_loss(
+    state: Option<&SessionState>,
+    queued: u32,
+    text: &str,
+) -> Option<CloseLoss> {
+    use SessionState as S;
+    let running = matches!(
+        state,
+        Some(
+            S::Starting
+                | S::Running
+                | S::AwaitingApproval
+                | S::AwaitingAnswer
+                | S::AwaitingPlanReview
+        )
+    );
+    if running {
+        Some(CloseLoss::Turn)
+    } else if queued > 0 {
+        Some(CloseLoss::Queued(queued))
+    } else if !text.trim().is_empty() {
+        Some(CloseLoss::Text)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests;

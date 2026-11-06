@@ -120,7 +120,7 @@ const fn start_command(start: Start) -> CommandId {
 }
 
 /// One way to add a Project, as a card that runs its command.
-fn start_card(start: Start, ctx: &Ctx, cx: &App) -> impl IntoElement {
+fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
     let command = start_command(start);
     let live = command::availability(command, ctx).is_live();
     let icon = match start {
@@ -128,7 +128,7 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> impl IntoElement {
         Start::Github => IconName::Github,
         Start::New => IconName::Plus,
     };
-    v_flex()
+    let card = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "welcome-{start:?}"
         ))))
@@ -174,7 +174,13 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> impl IntoElement {
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
                 .child(onboarding::start_line(start)),
-        )
+        );
+    // A live card takes the keyboard: Tab reaches it, Enter runs it.
+    if live {
+        ensemblr_ui::focus::Reach::reachable(card).into_any_element()
+    } else {
+        card.into_any_element()
+    }
 }
 
 /// The daemon can't serve the window: what failed, in the block it failed

@@ -166,7 +166,7 @@ impl CodeSurface {
                         .disabled(line.is_none())
                         .on_click({
                             let line = line.clone();
-                            move |_, _, cx| copy(line.clone(), cx)
+                            move |_, window, cx| copy(line.clone(), window, cx)
                         }),
                 )
                 .item(
@@ -174,7 +174,7 @@ impl CodeSurface {
                         .disabled(hunk.is_none())
                         .on_click({
                             let hunk = hunk.clone();
-                            move |_, _, cx| copy(hunk.clone(), cx)
+                            move |_, window, cx| copy(hunk.clone(), window, cx)
                         }),
                 )
             },
@@ -248,19 +248,22 @@ impl CodeSurface {
             };
             let pressed = surface.clone();
             let ring = ring(cx);
+            let code = has_line_menu(&row);
             div()
                 .w_full()
                 .when(cursor, |row| row.shadow(vec![ring]))
                 .child(element)
-                .on_mouse_down(
-                    MouseButton::Right,
-                    move |event: &MouseDownEvent, window, cx| {
-                        let at = event.position;
-                        pressed.update(cx, |surface, cx| {
-                            surface.open_row_menu(index, at, window, cx);
-                        });
-                    },
-                )
+                .when(code, |row| {
+                    row.on_mouse_down(
+                        MouseButton::Right,
+                        move |event: &MouseDownEvent, window, cx| {
+                            let at = event.position;
+                            pressed.update(cx, |surface, cx| {
+                                surface.open_row_menu(index, at, window, cx);
+                            });
+                        },
+                    )
+                })
                 .into_any_element()
         })
         .size_full()
@@ -355,10 +358,10 @@ fn ring(cx: &App) -> gpui::BoxShadow {
     }
 }
 
-/// Copies `text`, when there is any.
-fn copy(text: Option<String>, cx: &mut App) {
+/// Copies `text`, when there is any, and says so.
+fn copy(text: Option<String>, window: &mut Window, cx: &mut App) {
     if let Some(text) = text {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        crate::state::toast::copy(window.window_handle(), text, cx);
     }
 }
 
@@ -458,5 +461,33 @@ impl Render for CodeSurface {
                     .child(self.measure(cx)),
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
+    }
+}
+
+/// Whether a right click on `row` opens the line menu: a thread has its own
+/// menu and the composer its text's, so the line menu is the code's alone.
+fn has_line_menu(row: &DiffRow) -> bool {
+    !matches!(row, DiffRow::Thread(_) | DiffRow::Composer { .. })
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use ensemblr_core::review::anchor::Side;
+
+    use super::{DiffRow, has_line_menu};
+
+    #[test]
+    fn a_right_click_on_a_thread_or_the_composer_never_opens_the_line_menu() {
+        let composer = DiffRow::Composer {
+            side: Side::New,
+            line: Some(3),
+        };
+        let gap = DiffRow::Gap {
+            old: 0..4,
+            new: 0..4,
+            key: 0,
+        };
+        assert!(!has_line_menu(&composer));
+        assert!(has_line_menu(&gap));
     }
 }

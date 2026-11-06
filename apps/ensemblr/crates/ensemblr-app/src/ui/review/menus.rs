@@ -23,6 +23,16 @@ use crate::strings::commands::label;
 /// What an item does when picked.
 type Pick = Rc<dyn Fn(ReviewCommand, &mut Window, &mut App)>;
 
+/// A toggle's item reads what picking it does next: Mark Viewed or Mark
+/// Not Viewed, Resolve or Reopen.
+fn item_label(command: ReviewCommand, on: bool) -> &'static str {
+    match (command, on) {
+        (ReviewCommand::ToggleViewed, true) => crate::strings::review::MARK_NOT_VIEWED,
+        (ReviewCommand::ResolveComment, true) => crate::strings::review::surface::REOPEN,
+        _ => label(CommandId::Review(command)),
+    }
+}
+
 /// `menu` with `place`'s items, each running `pick`; disabled where `ctx`
 /// says so.
 fn items(
@@ -31,6 +41,7 @@ fn items(
     ctx: &Ctx,
     pick: &Pick,
     skip: impl Fn(ReviewCommand) -> bool,
+    on: bool,
 ) -> PopupMenu {
     let mut menu = menu;
     for entry in entries(MenuPlace::Review(place)) {
@@ -38,7 +49,7 @@ fn items(
             Entry::Command(CommandId::Review(command)) if !skip(command) => {
                 let pick = Rc::clone(pick);
                 menu.item(
-                    PopupMenuItem::new(label(CommandId::Review(command)))
+                    PopupMenuItem::new(item_label(command, on))
                         .disabled(!availability(CommandId::Review(command), ctx).is_live())
                         .on_click(move |_, window, cx| pick(command, window, cx)),
                 )
@@ -70,11 +81,12 @@ pub(crate) fn change_row(
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
+    let viewed = viewed(review, &path, cx);
     let review = review.clone();
     let pick: Pick = Rc::new(move |command, window, cx| {
         on_file(command, &review, path.clone(), window, cx);
     });
-    items(menu, ReviewPlace::ChangeRow, &ctx, &pick, |_| false)
+    items(menu, ReviewPlace::ChangeRow, &ctx, &pick, |_| false, viewed)
 }
 
 /// An All files row's menu, for `path`; a folder has no Open.
@@ -86,13 +98,13 @@ pub(crate) fn file_row(
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
+    let viewed = viewed(review, &path, cx);
     let review = review.clone();
     let pick: Pick = Rc::new(move |command, window, cx| {
         on_file(command, &review, path.clone(), window, cx);
     });
-    items(menu, ReviewPlace::FileRow, &ctx, &pick, move |command| {
-        folder && command == ReviewCommand::OpenFile
-    })
+    let skip = move |command| folder && command == ReviewCommand::OpenFile;
+    items(menu, ReviewPlace::FileRow, &ctx, &pick, skip, viewed)
 }
 
 /// A thread's menu: GitHub's has Open on GitHub and Add to chat only;
@@ -105,10 +117,20 @@ pub(crate) fn thread(
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
     let github = matches!(thread, ThreadRef::Github(_));
+    let resolved = match &thread {
+        ThreadRef::Local(id) => review
+            .read(cx)
+            .shown()
+            .review
+            .comments
+            .iter()
+            .any(|view| view.comment.id == *id && view.comment.resolved.is_some()),
+        ThreadRef::Github(_) => false,
+    };
     let review = review.clone();
     let pick: Pick =
         Rc::new(move |command, window, cx| on_thread(command, &review, &thread, window, cx));
-    items(menu, ReviewPlace::Thread, &ctx, &pick, move |command| {
+    let skip = move |command| {
         if github {
             !matches!(
                 command,
@@ -117,5 +139,36 @@ pub(crate) fn thread(
         } else {
             command == ReviewCommand::OpenOnGithub
         }
-    })
+    };
+    items(menu, ReviewPlace::Thread, &ctx, &pick, skip, resolved)
+}
+
+/// Whether `path` is marked viewed.
+fn viewed(review: &Entity<ReviewState>, path: &RepoPath, cx: &App) -> bool {
+    review
+        .read(cx)
+        .shown()
+        .changes
+        .as_ref()
+        .is_some_and(|list| list.viewed.contains(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::item_label;
+    use crate::command::review::ReviewCommand;
+
+    #[test]
+    fn a_toggles_item_reads_what_picking_it_does_next() {
+        assert_eq!(
+            item_label(ReviewCommand::ToggleViewed, false),
+            "Mark Viewed"
+        );
+        assert_eq!(
+            item_label(ReviewCommand::ToggleViewed, true),
+            "Mark Not Viewed"
+        );
+        assert_eq!(item_label(ReviewCommand::ResolveComment, false), "Resolve");
+        assert_eq!(item_label(ReviewCommand::ResolveComment, true), "Reopen");
+    }
 }

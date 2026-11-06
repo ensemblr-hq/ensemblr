@@ -42,6 +42,7 @@ pub(crate) const fn reason(reason: TerminalReason) -> &'static str {
 
 /// What a terminal's selection is called in the composer's tray.
 pub(crate) const SELECTION: &str = "Terminal selection";
+pub(crate) const NOTHING_SELECTED: &str = "Select text in the terminal to attach it.";
 
 /// The Run menu's submenu, one item a run script.
 pub(crate) const RUN_MENU: &str = "Run";

@@ -19,6 +19,8 @@ use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::secrets::SecretsAccounts;
 use crate::strings::integrations::secrets as words;
+use ensemblr_ui::dialog::{Question, confirm};
+use gpui_component::button::ButtonVariant;
 
 #[derive(Default)]
 struct Panels(Vec<(gpui::EntityId, Entity<AccountsPanel>)>);
@@ -137,14 +139,21 @@ impl AccountsPanel {
                     Button::new("accept-weak-secret-store")
                         .outline()
                         .small()
-                        .label(if state.weak_armed {
-                            words::CONFIRM_WEAK
-                        } else {
-                            words::ACCEPT_WEAK
-                        })
+                        .label(words::ACCEPT_WEAK)
                         .disabled(state.busy)
-                        .on_click(move |_, _, cx| {
-                            target.update(cx, SecretsAccounts::accept_weak);
+                        .on_click(move |_, window, cx| {
+                            let target = target.clone();
+                            confirm(
+                                Question {
+                                    title: words::WEAK_QUESTION.into(),
+                                    description: words::WEAK_WARNING.into(),
+                                    ok: words::CONFIRM_WEAK.into(),
+                                    variant: ButtonVariant::Danger,
+                                },
+                                move |cx| target.update(cx, SecretsAccounts::accept_weak),
+                                window,
+                                cx,
+                            );
                         }),
                 )
             })
@@ -178,7 +187,7 @@ impl AccountsPanel {
             row(
                 account.label.clone(),
                 Some(format!("{} · {}", account.site_url, account.client_id).into()),
-                identity_controls(id, state.remove.is_armed(id), state.busy, check, remove),
+                identity_controls(id, account.label.clone(), state.busy, check, remove),
                 Some(note(status, cx).into_any_element()),
                 cx,
             )
@@ -222,7 +231,7 @@ impl AccountsPanel {
 
 fn identity_controls(
     id: ensemblr_core::integrations::InfisicalAccountId,
-    armed: bool,
+    label: String,
     busy: bool,
     check: Entity<SecretsAccounts>,
     remove: Entity<SecretsAccounts>,
@@ -243,13 +252,22 @@ fn identity_controls(
             Button::new(SharedString::from(format!("infisical-remove-{id}")))
                 .ghost()
                 .small()
-                .label(if armed {
-                    words::CONFIRM_REMOVE
-                } else {
-                    words::REMOVE
-                })
+                .label(words::REMOVE)
                 .disabled(busy)
-                .on_click(move |_, _, cx| remove.update(cx, |state, cx| state.remove(id, cx))),
+                .on_click(move |_, window, cx| {
+                    let remove = remove.clone();
+                    confirm(
+                        Question {
+                            title: words::remove_question(&label).into(),
+                            description: words::REMOVE_LINE.into(),
+                            ok: words::REMOVE.into(),
+                            variant: ButtonVariant::Danger,
+                        },
+                        move |cx| remove.update(cx, |state, cx| state.remove(id, cx)),
+                        window,
+                        cx,
+                    );
+                }),
         )
         .into_any_element()
 }
@@ -260,6 +278,22 @@ struct AddIdentity {
     site: Entity<InputState>,
     client_id: Entity<InputState>,
     secret: Entity<InputState>,
+    /// Why the last Add was refused, above the buttons.
+    refused: Option<&'static str>,
+}
+
+/// Why an identity with this `site`, `client_id` and `secret` can't be
+/// added, if it can't.
+fn identity_refusal(site: &str, client_id: &str, secret: &str) -> Option<&'static str> {
+    if !site.starts_with("https://") {
+        Some(words::SITE_NEEDS_HTTPS)
+    } else if client_id.is_empty() {
+        Some(words::NEEDS_CLIENT_ID)
+    } else if secret.trim().is_empty() {
+        Some(words::NEEDS_SECRET)
+    } else {
+        None
+    }
 }
 
 impl AddIdentity {
@@ -281,6 +315,7 @@ impl AddIdentity {
                     .placeholder(words::CLIENT_SECRET)
                     .masked(true)
             }),
+            refused: None,
         }
     }
 
@@ -290,6 +325,11 @@ impl AddIdentity {
         let site = self.site.read(cx).value().trim().to_owned();
         let client_id = self.client_id.read(cx).value().trim().to_owned();
         let secret = self.secret.read(cx).value().to_string();
+        self.refused = identity_refusal(&site, &client_id, &secret);
+        if self.refused.is_some() {
+            cx.notify();
+            return;
+        }
         self.accounts.update(cx, |accounts, cx| {
             accounts.add(label, site, client_id, secret, cx);
         });
@@ -339,6 +379,10 @@ impl Render for AddIdentity {
                 ],
                 cx,
             ))
+            .children(
+                self.refused
+                    .map(|why| div().text_sm().text_color(cx.theme().danger).child(why)),
+            )
             .child(
                 h_flex()
                     .justify_end()
@@ -364,11 +408,17 @@ impl Render for AddIdentity {
 fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     let accounts = panel(app, cx).read(cx).state.clone();
     let form = cx.new(|cx| AddIdentity::new(accounts, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
+        let adding = form.clone();
         dialog
             .title(words::ADD_IDENTITY)
-            .w(gpui::px(560.))
-            .p(gpui::px(20.))
+            .w(ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window))
+            .p(gpui::px(ensemblr_ui::dialog::PADDING))
+            // Enter adds, as the Add button does; a refusal keeps it open.
+            .on_ok(move |_, window, cx| {
+                adding.update(cx, |form, cx| form.add(window, cx));
+                false
+            })
             .child(form.clone())
     });
 }
@@ -382,6 +432,24 @@ mod tests {
     use crate::model::settings::{Pane, Route};
     use crate::model::workspaces::testing::project_id;
     use crate::state::app::AppState;
+
+    #[test]
+    fn an_identity_needs_an_https_site_a_client_id_and_a_secret() {
+        use super::{identity_refusal, words};
+        assert_eq!(
+            identity_refusal("http://x", "id", "s"),
+            Some(words::SITE_NEEDS_HTTPS)
+        );
+        assert_eq!(
+            identity_refusal("https://x", "", "s"),
+            Some(words::NEEDS_CLIENT_ID)
+        );
+        assert_eq!(
+            identity_refusal("https://x", "id", " "),
+            Some(words::NEEDS_SECRET)
+        );
+        assert_eq!(identity_refusal("https://x", "id", "s"), None);
+    }
 
     #[gpui::test]
     fn a_workspace_menu_opens_that_projects_secrets(cx: &mut TestAppContext) {

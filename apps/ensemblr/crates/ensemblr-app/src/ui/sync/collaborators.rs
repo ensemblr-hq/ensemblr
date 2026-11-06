@@ -46,13 +46,25 @@ pub(crate) fn show_collaborators(
     cx: &mut App,
 ) -> Entity<CollaboratorsSheet> {
     let sheet = cx.new(|cx| CollaboratorsSheet::new(app.clone(), workspace, window, cx));
+    // The address takes the keyboard, so Enter invites.
+    let email = sheet.read(cx).email.clone();
+    email.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
     let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
     window.open_dialog(cx, move |dialog, _, _| {
+        let inviting = shown.clone();
         dialog
             .title(words::COLLABORATORS_TITLE)
             .w(width)
             .p(px(20.))
+            .on_ok(move |_, window, cx| {
+                inviting.update(cx, |sheet, cx| {
+                    if !sheet.busy {
+                        sheet.invite(window, cx);
+                    }
+                });
+                false
+            })
             .child(shown.clone())
     });
     sheet
@@ -91,7 +103,23 @@ impl CollaboratorsSheet {
                 .small()
                 .label(words::REMOVE)
                 .disabled(self.busy)
-                .on_click(cx.listener(move |this, _, _, cx| this.remove(account, cx)))
+                .on_click({
+                    let (sheet, email) = (cx.entity(), collaborator.email.as_str().to_owned());
+                    move |_, window, cx| {
+                        let sheet = sheet.clone();
+                        ensemblr_ui::dialog::confirm(
+                            ensemblr_ui::dialog::Question {
+                                title: words::remove_collaborator(&email).into(),
+                                description: words::REMOVE_COLLABORATOR_LINE.into(),
+                                ok: words::REMOVE.into(),
+                                variant: gpui_component::button::ButtonVariant::Danger,
+                            },
+                            move |cx| sheet.update(cx, |this, cx| this.remove(account, cx)),
+                            window,
+                            cx,
+                        );
+                    }
+                })
                 .into_any_element()
         };
         v_flex()

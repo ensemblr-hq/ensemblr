@@ -9,13 +9,11 @@ pub(crate) mod collaborators;
 
 use ensemblr_client::{Client, ClientError, FeedEvent, SyncOverview};
 use gpui::{AnyWindowHandle, App, Context, Entity, SharedString, Subscription, Task, WeakEntity};
-use gpui_component::WindowExt as _;
-use gpui_component::notification::Notification;
-use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::sync::SyncModel;
 use crate::state::app::AppState;
 use crate::strings::failures;
+use tokio::sync::mpsc::UnboundedSender;
 
 /// Follows the daemon's sync overview into `AppState`, from the moment the
 /// app has a client; the client's feed reconnects by itself after that.
@@ -140,12 +138,9 @@ pub(crate) fn said(error: &ClientError) -> SharedString {
 
 /// Says `text` in `window`, as information or as a failure.
 pub(crate) fn toast(window: AnyWindowHandle, text: SharedString, failed: bool, cx: &mut App) {
-    let _closed = window.update(cx, |_, window, cx| {
-        let note = if failed {
-            Notification::error(text)
-        } else {
-            Notification::info(text)
-        };
-        window.push_notification(note, cx);
-    });
+    if failed {
+        crate::state::toast::error(window, text, cx);
+    } else {
+        crate::state::toast::info(window, text, cx);
+    }
 }

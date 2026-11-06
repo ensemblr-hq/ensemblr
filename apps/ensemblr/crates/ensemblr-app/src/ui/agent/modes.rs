@@ -288,13 +288,7 @@ fn open_file(
 
 /// Says `text` in `window`, as a toast.
 fn say(window: AnyWindowHandle, text: &str, cx: &mut App) {
-    use gpui_component::WindowExt as _;
-    let _closed = window.update(cx, |_, window, cx| {
-        window.push_notification(
-            gpui_component::notification::Notification::info(text.to_owned()),
-            cx,
-        );
-    });
+    crate::state::toast::info(window, text.to_owned(), cx);
 }
 
 /// A small icon button with its tooltip, the queue's.

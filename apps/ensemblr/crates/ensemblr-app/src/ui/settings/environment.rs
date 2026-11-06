@@ -90,6 +90,22 @@ fn save(config: &Entity<ConfigModel>, variables: Map<String, Value>, cx: &mut Ap
 }
 
 /// Whether `name` is a variable name (the schema's `^[A-Za-z_][A-Za-z0-9_]*$`).
+/// Why Add refuses `name` beside the `existing` variables, if it does.
+fn refusal(name: &str, existing: &Map<String, Value>) -> Option<&'static str> {
+    if !is_name(name) {
+        Some(words::BAD_NAME)
+    } else if is_secret(name) {
+        Some(words::SECRET_WAITS)
+    } else if RESERVED.contains(&name) {
+        Some(words::RESERVED_NAME)
+    } else if existing.contains_key(name) {
+        // Add never replaces: the variable's own row changes its value.
+        Some(words::ALREADY_SET)
+    } else {
+        None
+    }
+}
+
 fn is_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
@@ -102,11 +118,18 @@ impl EnvironmentPane {
     fn new(config: Entity<ConfigModel>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME));
         let value = cx.new(|cx| InputState::new(window, cx).placeholder(words::VALUE));
-        let add = cx.subscribe_in(&value, window, |this, _, event: &InputEvent, window, cx| {
+        // Enter in either field adds, as Add does.
+        let on_enter = |this: &mut Self,
+                        _: &Entity<InputState>,
+                        event: &InputEvent,
+                        window: &mut Window,
+                        cx: &mut Context<'_, Self>| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.add(window, cx);
             }
-        });
+        };
+        let add = cx.subscribe_in(&value, window, on_enter);
+        let add_from_name = cx.subscribe_in(&name, window, on_enter);
         let follow = cx.observe_in(&config, window, |this, _, window, cx| {
             this.sync(window, cx);
             cx.notify();
@@ -118,7 +141,7 @@ impl EnvironmentPane {
             value,
             documented: false,
             refused: None,
-            _subscriptions: vec![add, follow],
+            _subscriptions: vec![add, add_from_name, follow],
         };
         pane.sync(window, cx);
         pane
@@ -160,17 +183,9 @@ impl EnvironmentPane {
     fn add(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let name = self.name.read(cx).value().trim().to_owned();
         let value = self.value.read(cx).value().to_string();
-        self.refused = if !is_name(&name) {
-            Some(words::BAD_NAME)
-        } else if is_secret(&name) {
-            Some(words::SECRET_WAITS)
-        } else if RESERVED.contains(&name.as_str()) {
-            Some(words::RESERVED_NAME)
-        } else {
-            None
-        };
+        let mut variables = variables(self.form.config(), cx);
+        self.refused = refusal(&name, &variables);
         if self.refused.is_none() {
-            let mut variables = variables(self.form.config(), cx);
             variables.insert(name, Value::String(value));
             save(self.form.config(), variables, cx);
             self.name
@@ -249,10 +264,23 @@ impl EnvironmentPane {
                             .icon(IconName::Close)
                             .tooltip(words::REMOVE)
                             .disabled(off)
-                            .on_click(move |_, _, cx| {
-                                let mut variables = variables(&config, cx);
-                                variables.remove(&key);
-                                save(&config, variables, cx);
+                            .on_click(move |_, window, cx| {
+                                let (config, key) = (config.clone(), key.clone());
+                                ensemblr_ui::dialog::confirm(
+                                    ensemblr_ui::dialog::Question {
+                                        title: words::remove_question(&key).into(),
+                                        description: words::REMOVE_LINE.into(),
+                                        ok: words::REMOVE.into(),
+                                        variant: gpui_component::button::ButtonVariant::Danger,
+                                    },
+                                    move |cx| {
+                                        let mut variables = variables(&config, cx);
+                                        variables.remove(&key);
+                                        save(&config, variables, cx);
+                                    },
+                                    window,
+                                    cx,
+                                );
                             }),
                     )
                     .into_any_element()
@@ -376,8 +404,23 @@ impl Render for EnvironmentPane {
 
 #[cfg(test)]
 mod tests {
-    use super::is_name;
+    use serde_json::{Map, Value, json};
+
+    use super::{is_name, refusal};
     use crate::model::settings::panes::is_secret;
+    use crate::strings::settings_rows::environment as words;
+
+    #[test]
+    fn add_refuses_a_name_already_set_instead_of_replacing_it() {
+        let mut existing = Map::new();
+        existing.insert("DEBUG".to_owned(), json!("1"));
+        assert_eq!(refusal("DEBUG", &existing), Some(words::ALREADY_SET));
+        assert_eq!(refusal("RUST_LOG", &existing), None);
+        assert_eq!(
+            refusal("1X", &Map::<String, Value>::new()),
+            Some(words::BAD_NAME)
+        );
+    }
 
     #[test]
     fn a_name_is_letters_digits_and_underscores() {

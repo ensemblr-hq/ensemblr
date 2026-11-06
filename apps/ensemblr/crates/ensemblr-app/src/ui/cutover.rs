@@ -8,9 +8,9 @@ use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
@@ -30,15 +30,24 @@ const PADDING: f32 = 24.;
 pub(crate) struct CutoverView {
     app: Entity<AppState>,
     scroll: ScrollHandle,
+    /// The review takes the keyboard when it opens, so Esc closes it.
+    focus: gpui::FocusHandle,
     _subscription: Subscription,
 }
 
 impl CutoverView {
-    pub(crate) fn new(app: Entity<AppState>, _: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let subscription = cx.observe(&app, |_, _, cx| cx.notify());
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         Self {
             app,
             scroll: ScrollHandle::new(),
+            focus,
             _subscription: subscription,
         }
     }
@@ -351,9 +360,9 @@ impl CutoverView {
                     .icon(IconName::Copy)
                     .label(words::COPY_REPORT)
                     .disabled(report.is_none())
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, window, cx| {
                         if let Some(report) = report.clone() {
-                            cx.write_to_clipboard(ClipboardItem::new_string(report));
+                            crate::state::toast::copy(window.window_handle(), report, cx);
                         }
                     }),
             )
@@ -442,8 +451,17 @@ impl Render for CutoverView {
                         ),
                     ),
             );
+        let leaving = self.app.clone();
         h_flex()
             .debug_selector(|| "cutover-root".to_owned())
+            .track_focus(&self.focus)
+            // Esc closes the review as Close does; never in the middle of a move.
+            .on_action(move |_: &crate::command::Dismiss, _, cx| {
+                let moving = leaving.read(cx).cutover().stage() == CutoverStage::Applying;
+                if !moving {
+                    leaving.update(cx, AppState::back);
+                }
+            })
             .flex_1()
             .min_h_0()
             .size_full()

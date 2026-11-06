@@ -63,3 +63,38 @@ pub(crate) const PRIORITY: &str = "Priority";
 pub(crate) const ACCOUNTS: &str = "Linear";
 pub(crate) const ACCOUNTS_LINE: &str = "Organizations connected on this machine.";
 pub(crate) const NOT_CONNECTED: &str = "No Linear account is connected.";
+
+pub(crate) const ALL_ORGANIZATIONS: &str = "All organizations";
+pub(crate) const ORGANIZATION: &str = "Organization";
+pub(crate) const ALL_TEAMS: &str = "All teams";
+pub(crate) const TEAM: &str = "Team";
+pub(crate) const ANY_ASSIGNEE: &str = "Any assignee";
+pub(crate) const ASSIGNED_TO_ME: &str = "Assigned to me";
+pub(crate) const UNASSIGNED: &str = "Unassigned";
+pub(crate) const STATE: &str = "State";
+pub(crate) const ASSIGNEE: &str = "Assignee";
+pub(crate) const NO_STATES: &str = "No states known";
+pub(crate) const TITLE: &str = "Title";
+pub(crate) const SAVE_TITLE: &str = "Save title";
+pub(crate) const SAVE_DESCRIPTION: &str = "Save description";
+
+/// The issue window's label.
+pub(crate) const fn scope(scope: ensemblr_client::integrations::LinearScope) -> &'static str {
+    use ensemblr_client::integrations::LinearScope as S;
+    match scope {
+        S::Window => "Recent",
+        S::Started => "Started",
+        S::Unstarted => "Unstarted",
+    }
+}
+
+/// Linear's name for priority `level`, 0 to 4.
+pub(crate) const fn priority(level: u8) -> &'static str {
+    match level {
+        1 => "Urgent",
+        2 => "High",
+        3 => "Medium",
+        4 => "Low",
+        _ => "No priority",
+    }
+}

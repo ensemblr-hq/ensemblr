@@ -153,9 +153,7 @@ fn failure(error: Option<&ClientError>) -> SharedString {
 
 /// Says `text` in `window` as a failure.
 fn say(window: AnyWindowHandle, text: SharedString, cx: &mut AsyncApp) {
-    let _closed = window.update(cx, |_, window, cx| {
-        window.push_notification(Notification::error(text), cx);
-    });
+    cx.update(|cx| crate::state::toast::error(window, text, cx));
 }
 
 /// The linked directories of `composer`'s tab, its Session's or its
@@ -208,10 +206,7 @@ fn set_links(composer: &Entity<ComposerState>, dirs: Vec<PathBuf>, window: &Wind
 
 /// Says `text` in `window` now.
 fn window_say(window: &Window, text: SharedString, cx: &mut App) {
-    let handle = window.window_handle();
-    let _closed = handle.update(cx, |_, window, cx| {
-        window.push_notification(Notification::error(text), cx);
-    });
+    crate::state::toast::error(window.window_handle(), text, cx);
 }
 
 /// Links `dirs` to `composer`'s tab after the ones it has; an offer of
