@@ -11,11 +11,11 @@
 use std::path::Path;
 
 use concierge_client::{Author, ClaudeOptions, EntryKind, TaskState, TaskStatus, Update};
+use ensemblr_ui::snapshots::tables::{BOARDS, FIGURES, MONTHS, QUESTION as BOARDS_QUESTION};
 use gpui::{
     AppContext as _, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, point,
     px, size,
 };
-use ensemblr_ui::snapshots::tables::{BOARDS, FIGURES, MONTHS, QUESTION as BOARDS_QUESTION};
 use gpui_component::{Theme, ThemeMode};
 
 use super::{entry, headless_app, projects, task_id, tasks};
