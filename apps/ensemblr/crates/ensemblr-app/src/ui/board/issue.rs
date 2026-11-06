@@ -90,47 +90,40 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
     v_flex()
         .h(px(CARD_HEIGHT))
         .justify_center()
-        .gap(px(3.))
+        .gap(px(4.))
         .px_3()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().background)
         .text_color(cx.theme().foreground)
+        // The source, the number and what's known about it on one quiet
+        // line; the title gets two lines, as a Workspace card's name does.
         .child(
             h_flex()
                 .min_w_0()
-                .gap_2()
-                .child(
-                    Icon::new(source_icon(&face.issue))
-                        .small()
-                        .text_color(cx.theme().muted_foreground),
-                )
+                .gap_1p5()
+                .text_size(px(12.))
+                .text_color(muted)
+                .child(Icon::new(source_icon(&face.issue)).small())
                 .child(
                     div()
                         .flex_none()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.))
-                        .text_color(cx.theme().link)
                         .child(face.issue.identifier.clone()),
                 )
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .truncate()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(face.issue.title.clone()),
-                ),
+                .child(div().min_w_0().truncate().child(meta)),
         )
         .child(
             div()
+                .h(px(40.))
+                .flex_none()
                 .min_w_0()
-                .truncate()
-                .text_size(px(12.))
-                .text_color(muted)
-                .child(meta),
+                .line_clamp(2)
+                .text_size(px(13.))
+                .line_height(px(20.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(face.issue.title.clone()),
         )
         .child(
             div()

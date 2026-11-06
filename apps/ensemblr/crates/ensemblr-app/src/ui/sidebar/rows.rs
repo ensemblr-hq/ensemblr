@@ -443,6 +443,7 @@ fn workspace_row(
     let targeted = sidebar.menu_for == Some(id);
     let activity = &summary.activity;
     let weight = match status::weight(activity.unread) {
+        _ if selected => FontWeight::SEMIBOLD,
         Weight::Read => FontWeight::MEDIUM,
         Weight::Unread => FontWeight::SEMIBOLD,
     };
@@ -479,7 +480,9 @@ fn workspace_row(
         .rounded_md()
         .cursor_pointer()
         .text_color(cx.theme().sidebar_foreground)
-        .when(selected, |row| row.bg(cx.theme().sidebar_accent))
+        // Where the user is: a fill clearly past hover's, and the name in
+        // semibold.
+        .when(selected, |row| row.bg(selected_fill(cx)))
         .when(!selected && targeted, |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
         .child(
@@ -540,6 +543,16 @@ struct Shown {
     stats: bool,
     /// The pin and menu glyphs: the keyboard is on the row.
     keyboard: bool,
+}
+
+/// The selected row's fill: the sidebar's accent at about twice its
+/// strength, well past hover's 60%.
+fn selected_fill(cx: &App) -> gpui::Hsla {
+    let accent = cx.theme().sidebar_accent;
+    gpui::Hsla {
+        a: (accent.a * 1.8).min(1.),
+        ..accent
+    }
 }
 
 /// A row's second line under its name: `line`, then `trailing`, the change

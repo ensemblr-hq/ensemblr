@@ -88,7 +88,14 @@ pub(crate) fn card(app: &Entity<AppState>, workspace: WorkspaceId, cx: &App) -> 
         .then_some(shown.confirmation.session)
         .flatten()
         .map(|session| words::from_tab(label(state.store().sessions.get(&session))));
-    Some(draw(&confirmations, &shown, asker, from, cx))
+    let target = state.store().workspace(workspace).and_then(|summary| {
+        words::target(
+            &shown.confirmation.kind,
+            summary.branch.as_str(),
+            summary.base.as_ref().map(ensemblr_core::BaseBranch::as_str),
+        )
+    });
+    Some(draw(&confirmations, &shown, asker, (from, target), cx))
 }
 
 /// The card for `shown`.
@@ -96,7 +103,7 @@ fn draw(
     confirmations: &Entity<Confirmations>,
     shown: &Shown<'_>,
     asker: Asker,
-    from: Option<String>,
+    (from, target): (Option<String>, Option<String>),
     cx: &App,
 ) -> AnyElement {
     let confirmation = shown.confirmation;
@@ -157,6 +164,17 @@ fn draw(
             }
         }))
         .children(setting_rows(&confirmation.kind, cx))
+        // What the action reaches, in the code face: a merge's branches.
+        .children(target.map(|target| {
+            div()
+                .px_2p5()
+                .py_2()
+                .rounded_lg()
+                .bg(theme.muted)
+                .font_family(theme.mono_font_family.clone())
+                .text_size(px(12.))
+                .child(target)
+        }))
         .children(failed.then(|| {
             div()
                 .text_sm()

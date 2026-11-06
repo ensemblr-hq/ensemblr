@@ -133,9 +133,24 @@ fn setting_value(id: Option<SettingId>, value: Option<&serde_json::Value>) -> St
     }
 }
 
+/// What an action reaches, where the card can say it: a merge's branch
+/// into its base.
+pub(crate) fn target(kind: &ConfirmationKind, branch: &str, base: Option<&str>) -> Option<String> {
+    match kind {
+        ConfirmationKind::ControlWrite { op } if op == "mergePullRequest" => {
+            Some(base.map_or_else(
+                || format!("{branch} into its base"),
+                |base| format!("{branch} → {base}"),
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// The primary answer: what approving does, where the card can say.
 pub(crate) fn approve(kind: &ConfirmationKind) -> String {
     match kind {
+        ConfirmationKind::ControlWrite { op } if op == "mergePullRequest" => "Merge".to_owned(),
         ConfirmationKind::AppSettings { changes, .. } if changes.len() == 1 => {
             "Change setting".to_owned()
         }
@@ -271,5 +286,21 @@ mod tests {
         assert_eq!(rows[0].1, "Off");
         assert_eq!(rows[1], ("app.made.up".to_owned(), "Default".to_owned()));
         assert_eq!(super::approve(&kind), "Change 2 settings");
+    }
+
+    #[test]
+    fn a_merge_approval_names_its_branches_and_says_merge() {
+        let merge = ConfirmationKind::ControlWrite {
+            op: "mergePullRequest".to_owned(),
+        };
+        assert_eq!(
+            super::target(&merge, "you/fix", Some("main")).as_deref(),
+            Some("you/fix → main")
+        );
+        assert_eq!(super::approve(&merge), "Merge");
+        let other = ConfirmationKind::ControlWrite {
+            op: "setWorkspaceStatus".to_owned(),
+        };
+        assert_eq!(super::target(&other, "you/fix", None), None);
     }
 }
