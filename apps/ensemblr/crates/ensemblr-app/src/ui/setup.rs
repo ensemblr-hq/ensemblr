@@ -108,6 +108,8 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
         .w_full()
         .items_start()
         .gap_2()
+        // On the card's inset, as every other group's rows.
+        .px(px(ensemblr_ui::space::CARD))
         .py_2()
         .child(
             div()
