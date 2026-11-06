@@ -72,9 +72,11 @@ fn rgba8(samples: &[f32], premultiplied: bool) -> Vec<u8> {
         byte
     };
     samples
-        .chunks_exact(4)
-        .flat_map(|pixel| {
-            let alpha = pixel[3].clamp(0., 1.);
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[red, green, blue, alpha]| {
+            let alpha = alpha.clamp(0., 1.);
             let straight = |value: f32| {
                 if premultiplied && alpha > 0. {
                     value / alpha
@@ -83,9 +85,9 @@ fn rgba8(samples: &[f32], premultiplied: bool) -> Vec<u8> {
                 }
             };
             [
-                byte(straight(pixel[0])),
-                byte(straight(pixel[1])),
-                byte(straight(pixel[2])),
+                byte(straight(red)),
+                byte(straight(green)),
+                byte(straight(blue)),
                 byte(alpha),
             ]
         })

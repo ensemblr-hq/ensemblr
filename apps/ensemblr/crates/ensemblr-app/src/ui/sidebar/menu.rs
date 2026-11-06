@@ -134,9 +134,9 @@ mod tests {
                     // An item opened a dialog whose field took the keyboard.
                     field.focus(window, cx);
                 }
-                let menu = opener.read(cx).menu.as_ref().map(|open| open.menu.clone());
-                menu.into_iter()
-                    .for_each(|menu| menu.update(cx, |_, cx| cx.emit(DismissEvent)));
+                if let Some(menu) = opener.read(cx).menu.as_ref().map(|open| open.menu.clone()) {
+                    menu.update(cx, |_, cx| cx.emit(DismissEvent));
+                }
             });
             window.run_until_parked();
             let (back, kept) = window.update(|window, cx| {
