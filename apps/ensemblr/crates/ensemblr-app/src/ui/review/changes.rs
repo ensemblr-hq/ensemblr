@@ -87,10 +87,12 @@ impl ChangesTab {
         self.laid = Some(laid);
     }
 
-    /// Opens a row's menu at `at`.
+    /// Opens a row's menu at `at`: a file's, or a folder's as All files
+    /// gives it.
     fn open_menu(
         &mut self,
         path: RepoPath,
+        folder: bool,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -100,7 +102,13 @@ impl ChangesTab {
             event.position,
             window,
             cx,
-            move |menu, window, cx| menus::change_row(menu, &review, path, window, cx),
+            move |menu, window, cx| {
+                if folder {
+                    menus::file_row(menu, &review, path, true, cx)
+                } else {
+                    menus::change_row(menu, &review, path, window, cx)
+                }
+            },
             |this: &mut Self, cx| {
                 this.menu = None;
                 cx.notify();
@@ -289,6 +297,7 @@ impl ChangesTab {
             .id(ElementId::from(SharedString::from(format!(
                 "change-folder-{path}"
             ))))
+            .probe(format!("change-folder-{path}"))
             .h(px(parts::ROW))
             .w_full()
             .px_2()
@@ -301,6 +310,12 @@ impl ChangesTab {
             .cursor_pointer()
             .child(Icon::new(chevron).size_3p5())
             .child(div().min_w_0().truncate().child(label))
+            .on_mouse_down(MouseButton::Right, {
+                let path = path.clone();
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.open_menu(path.clone(), true, event, window, cx);
+                })
+            })
             .on_click(move |_, _, cx| {
                 if let Some(workspace) = workspace {
                     let path = path.clone();
@@ -415,7 +430,7 @@ impl ChangesTab {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.open_menu(menu.clone(), event, window, cx);
+                    this.open_menu(menu.clone(), false, event, window, cx);
                 }),
             )
             // Tab reaches it, ↑ ↓ step the list, ↵ opens its diff.

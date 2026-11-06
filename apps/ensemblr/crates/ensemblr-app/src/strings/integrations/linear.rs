@@ -1,6 +1,8 @@
 //! Linear's view, account and failure words.
 
-use ensemblr_client::integrations::{IntegrationsFailure, IntegrationsNotice};
+use ensemblr_client::integrations::{
+    AccountFailure, IntegrationsFailure, IntegrationsNotice, LinearProblem,
+};
 
 /// What `failure` says.
 pub(super) fn failure(failure: &IntegrationsFailure) -> String {
@@ -27,12 +29,38 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
     }
 }
 
+/// Why an organization's issues didn't load, as the clause after its
+/// name.
+const fn why(problem: LinearProblem) -> &'static str {
+    match problem {
+        LinearProblem::ReconnectRequired => "sign in again in Settings",
+        LinearProblem::RateLimited { .. } => "Linear is limiting requests",
+        LinearProblem::PermissionDenied => "Linear refused access",
+        LinearProblem::Unreachable => "Linear couldn't be reached",
+    }
+}
+
+/// The strip over the list when some organizations' issues didn't load:
+/// what failed, for whom and why, and that the list is the last one read.
+pub(crate) fn narrowed(failures: &[AccountFailure]) -> String {
+    let who = failures
+        .iter()
+        .map(|failure| format!("{} ({})", failure.organization_name, why(failure.problem)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("Couldn't load new issues from {who}. Showing the issues loaded before.")
+}
+
+/// Loads the list again after some organizations failed.
+pub(crate) const RETRY: &str = "Retry";
+
 /// What `notice` says.
 pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
     use IntegrationsNotice as N;
     match notice {
         N::LinearNarrowed { .. } => {
-            "Some organizations could not be read. Cached issues remain available.".to_owned()
+            "Couldn't load new issues from every organization. Showing the issues loaded before."
+                .to_owned()
         }
         N::LinearRevokeFailed => {
             "The account was removed here, but Linear did not confirm revocation.".to_owned()
@@ -129,4 +157,25 @@ pub(crate) const CANCEL_SIGN_IN: &str = "Cancel sign-in";
 /// An organization's line: who is signed in, and its state.
 pub(crate) fn signed_in_as(viewer: &str, state: &str) -> String {
     format!("Signed in as {viewer} · {state}")
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::integrations::{AccountFailure, LinearProblem};
+
+    use super::narrowed;
+
+    #[test]
+    fn an_organization_that_didnt_load_is_named_with_why() {
+        let failure = AccountFailure {
+            account: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
+            organization_name: "Northstar".to_owned(),
+            problem: LinearProblem::Unreachable,
+        };
+        assert_eq!(
+            narrowed(&[failure]),
+            "Couldn't load new issues from Northstar (Linear couldn't be reached). \
+             Showing the issues loaded before."
+        );
+    }
 }

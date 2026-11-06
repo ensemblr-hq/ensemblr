@@ -5,6 +5,7 @@
 //! of these, old on the left. A gap row opens its lines 20 at a time.
 
 use ensemblr_core::review::anchor::Side;
+use ensemblr_core::review::rows::GAP_STEP;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -299,10 +300,13 @@ pub(super) fn gap(
         .bg(cx.theme().muted)
         .text_small()
         .text_color(cx.theme().muted_foreground)
-        .when(old.start > 0, |row| {
+        // A step shows only when it opens less than the whole gap.
+        .when(hidden > GAP_STEP && old.start > 0, |row| {
             row.child(open("gap-up", words::GAP_UP.into(), Open::Up))
         })
-        .child(open("gap-down", words::GAP_DOWN.into(), Open::Down))
+        .when(hidden > GAP_STEP, |row| {
+            row.child(open("gap-down", words::GAP_DOWN.into(), Open::Down))
+        })
         .child(open("gap-all", words::gap_all(hidden).into(), Open::All))
         .into_any_element()
 }

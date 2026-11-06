@@ -32,6 +32,18 @@ const NEEDS_TINT: f32 = 0.06;
 /// Where the name starts, past the mark.
 const NAME_INDENT: f32 = 12. + 8.;
 
+/// The selected card's edge, inside it so its neighbours can't clip it.
+/// Neutral: blue stays for a card that needs the user.
+pub(super) fn selected_edge(cx: &App) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: cx.theme().foreground.opacity(SELECTED_EDGE),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(2.),
+        inset: true,
+    }]
+}
+
 /// What a card shows, read from the store.
 struct Face {
     name: SharedString,
@@ -155,8 +167,6 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
         from,
         name: face.name.clone(),
     };
-    // The selection is neutral: blue stays for a card that needs the user.
-    let ring = cx.theme().foreground.opacity(SELECTED_EDGE);
     let bounds = view.cursor_bounds.clone();
     let board = cx.entity().downgrade();
     let focus = view.focus.clone();
@@ -171,13 +181,7 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
                 .when(selected, |card| {
                     card.bg(cx.theme().background.blend(cx.theme().sidebar_accent))
                         // Inside the card, so its neighbours can't clip it.
-                        .shadow(vec![BoxShadow {
-                            color: ring,
-                            offset: point(px(0.), px(0.)),
-                            blur_radius: px(0.),
-                            spread_radius: px(2.),
-                            inset: true,
-                        }])
+                        .shadow(selected_edge(cx))
                         .child(
                             canvas(
                                 move |area, _, cx| {
@@ -250,8 +254,6 @@ pub(super) fn compact(
         name: face.name.clone(),
     };
     let (focus, drag_focus) = (view.focus.clone(), view.focus.clone());
-    // The selection is neutral: blue stays for a card that needs the user.
-    let ring = cx.theme().foreground.opacity(SELECTED_EDGE);
     div()
         .h(px(COMPACT_PITCH))
         .child(
@@ -267,13 +269,7 @@ pub(super) fn compact(
                 .text_color(cx.theme().foreground)
                 .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
                 .when(selected, |row| {
-                    row.bg(cx.theme().sidebar_accent).shadow(vec![BoxShadow {
-                        color: ring,
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(2.),
-                        inset: true,
-                    }])
+                    row.bg(cx.theme().sidebar_accent).shadow(selected_edge(cx))
                 })
                 .child(status_mark(face.mark, cx))
                 .child(
@@ -338,22 +334,16 @@ pub(super) fn placeholder(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The lifted card a snapshot draws over its placeholder, a little off it,
-/// as a drag's preview would be.
+/// The drag's chip a snapshot draws over the placeholder, a little off
+/// it, as a real drag's preview is.
 pub(super) fn lifted(view: &BoardView, cx: &App) -> AnyElement {
     let Some(spot) = view.state.over else {
         return div().into_any_element();
     };
-    let Some(face) = face(view, spot.workspace, cx) else {
+    let Some(summary) = view.app.read(cx).store().workspace(spot.workspace) else {
         return div().into_any_element();
     };
-    let width = crate::model::board::COLUMNS
-        .iter()
-        .zip(super::column::widths(view))
-        .find_map(|(kind, width)| (*kind == spot.column).then_some(width))
-        .flatten()
-        .unwrap_or(LIFTED_WIDTH + 2. * INSET)
-        - 2. * INSET;
+    let name = SharedString::from(summary.name.as_str().to_owned());
     let index = f32::from(u16::try_from(spot.index).unwrap_or(u16::MAX));
     let left = super::column::left_of(view, spot.column) + INSET + LIFT.x;
     let top = super::toolbar::height(view, cx) + HEADER + index * PITCH + LIFT.y;
@@ -361,8 +351,7 @@ pub(super) fn lifted(view: &BoardView, cx: &App) -> AnyElement {
         .absolute()
         .left(px(left))
         .top(px(top))
-        .w(px(width))
-        .child(surface(face, cx).shadow_lg())
+        .child(chip(name, cx))
         .into_any_element()
 }
 
@@ -374,18 +363,23 @@ const LIFTED_WIDTH: f32 = 240.;
 
 impl Render for DraggedCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        div()
-            .w(px(LIFTED_WIDTH))
-            .px_3()
-            .py_2()
-            .rounded_lg()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            .shadow_lg()
-            .truncate()
-            .text_body()
-            .font_weight(FontWeight::MEDIUM)
-            .child(self.name.clone())
+        chip(self.name.clone(), cx)
     }
+}
+
+/// A dragged card's preview: its name on a lifted chip.
+fn chip(name: SharedString, cx: &App) -> gpui::Div {
+    div()
+        .w(px(LIFTED_WIDTH))
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .shadow_lg()
+        .truncate()
+        .text_body()
+        .font_weight(FontWeight::MEDIUM)
+        .child(name)
 }

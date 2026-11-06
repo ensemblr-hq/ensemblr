@@ -162,6 +162,11 @@ fn tab_pill(
             }
         }))
         .reachable()
+        // A program's title can run past LABEL_MAX; the tooltip reads it
+        // whole.
+        .when(matches!(tab.label, dock::Label::Title(_)), |tab| {
+            tab.tip(label.clone())
+        })
         .child(
             h_flex()
                 .id(SharedString::from(format!("dock-pill-{at}")))

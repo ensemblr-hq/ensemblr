@@ -8,7 +8,7 @@ use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, KeyringState, LinearFilter, LinearIssueDetail,
     LinearMetadata, LinearScope,
 };
-use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, SignInId, TrackerIssue};
+use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue};
 use serde::{Deserialize, Serialize};
 
 use crate::strings::integrations::linear as words;
@@ -123,6 +123,20 @@ pub(crate) struct LinearModel {
 }
 
 impl LinearModel {
+    /// Who the user is signed in to Linear as, for "assigned to me".
+    /// GitHub's login isn't known on this side, so its issues never match.
+    pub(crate) fn me(&self) -> Vec<Person> {
+        self.info
+            .iter()
+            .flat_map(|info| info.linear.iter())
+            .filter(|account| !account.viewer_id.is_empty())
+            .map(|account| Person {
+                id: account.viewer_id.clone(),
+                name: account.viewer_name.clone(),
+            })
+            .collect()
+    }
+
     /// Whether this build can start OAuth.
     pub(crate) fn has_client_id(&self) -> bool {
         self.info.as_ref().is_some_and(|info| info.linear_client_id)
@@ -264,15 +278,7 @@ impl LinearModel {
 
     /// A merged read's omitted organizations, if any.
     pub(crate) fn narrowed_message(&self) -> Option<String> {
-        (!self.narrowed.is_empty()).then(|| {
-            let names = self
-                .narrowed
-                .iter()
-                .map(|failure| failure.organization_name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("Some organizations could not be read: {names}.")
-        })
+        (!self.narrowed.is_empty()).then(|| words::narrowed(&self.narrowed))
     }
 }
 
@@ -375,5 +381,33 @@ mod tests {
         assert_eq!(model.team_label(), "OPS");
         model.set_team(None);
         assert_eq!(model.team_label(), "All teams");
+    }
+
+    #[test]
+    fn me_is_who_each_linear_account_is_signed_in_as() {
+        use ensemblr_client::integrations::{
+            IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        };
+        let account = |viewer_id: &str| LinearAccountInfo {
+            id: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
+            organization: LinearOrganizationId::new("org"),
+            organization_name: "Acme".to_owned(),
+            url_key: "acme".to_owned(),
+            viewer_id: viewer_id.to_owned(),
+            viewer_name: "Ada".to_owned(),
+            state: LinearAccountState::Connected,
+        };
+        let mut model = LinearModel::default();
+        assert_eq!(model.me(), Vec::new());
+        model.info = Some(IntegrationsInfo {
+            keyring: KeyringState::Memory,
+            linear_client_id: true,
+            // An account from an older daemon has no id and matches no one.
+            linear: vec![account("user-ada"), account("")],
+            infisical: Vec::new(),
+        });
+        let me = model.me();
+        assert_eq!(me.len(), 1);
+        assert_eq!(me[0].id, "user-ada");
     }
 }

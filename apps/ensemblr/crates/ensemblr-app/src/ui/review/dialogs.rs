@@ -365,6 +365,8 @@ impl MergeDialog {
                     .dense()
                     .outline()
                     .label(words::CANCEL)
+                    // A merge sent can't be called back.
+                    .disabled(merging)
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .child(ok)
@@ -623,7 +625,11 @@ impl Render for DiscardDialog {
                         Button::new("discard-confirm")
                             .dense()
                             .with_variant(ButtonVariant::Danger)
-                            .label(words::discard(preview.tracked, preview.untracked))
+                            .label(if self.busy {
+                                words::DISCARDING.to_owned()
+                            } else {
+                                words::discard(preview.tracked, preview.untracked)
+                            })
                             .disabled(nothing || self.busy)
                             .on_click(
                                 cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)),

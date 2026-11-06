@@ -111,7 +111,8 @@ pub(crate) mod testing {
             head: CommitId::from_bytes([7; 20]),
             checks,
             pending: 0,
-            unresolved_comments: 1,
+            // As many as the Checks fixture beside it shows.
+            unresolved_comments: 4,
             open_todos: 2,
             conflicts: blockers
                 .contains(&Blocker::Conflicts)

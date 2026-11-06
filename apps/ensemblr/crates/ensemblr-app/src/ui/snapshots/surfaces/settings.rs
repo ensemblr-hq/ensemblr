@@ -1,7 +1,8 @@
 //! Settings' surfaces: the nav's Repository picker and two panes'
 //! pickers, the Models pane's default model and General's send shortcut,
 //! each opened from its button; and the Sync status popover from the
-//! sidebar's footer.
+//! sidebar's footer; Integrations' Add Machine Identity dialog, and its
+//! refusal.
 
 use super::super::surface::Surface;
 use super::{on, surface};
@@ -28,6 +29,22 @@ pub(super) fn scenes() -> Vec<Surface> {
             on("settings-general"),
             |d| {
                 d.click("app.general.sendShortcut");
+            },
+        ),
+        surface(
+            "surface-settings-add-identity",
+            on("integrations-secrets"),
+            |d| {
+                super::dialog(d, |d| d.click("infisical-add-from-settings"));
+            },
+        ),
+        surface(
+            "surface-settings-add-identity-refused",
+            on("integrations-secrets"),
+            |d| {
+                super::dialog(d, |d| d.click("infisical-add-from-settings"));
+                // Add with no client id: the dialog says why and stays.
+                d.click("infisical-add-confirm");
             },
         ),
         surface("surface-sync-status", on("sync-board"), |d| {

@@ -1,7 +1,8 @@
 //! The review's surfaces: the right-click menus of a Changes row, an All
 //! files row and a Checks thread, the Changes source dropdown, and the
 //! Merge, Discard, Reply and Delete comment dialogs opened from their
-//! buttons and menus.
+//! buttons and menus; a diff line's menu and a
+//! hovered Changes row.
 
 use super::super::surface::{Driver, Surface};
 use super::{dialog, on, surface};
@@ -12,6 +13,13 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-review-change-menu", on("review-changes"), |d| {
             d.right_click("change-README.md");
         }),
+        surface(
+            "surface-review-folder-menu",
+            on("review-changes-folders"),
+            |d| {
+                d.right_click("change-folder-src");
+            },
+        ),
         surface("surface-review-file-menu", on("review-files"), |d| {
             d.right_click("file-changes.rs");
         }),
@@ -22,6 +30,13 @@ pub(super) fn scenes() -> Vec<Surface> {
                 open_thread_menu(d);
             },
         ),
+        surface("surface-review-diff-menu", on("review-diff-unified"), |d| {
+            d.right_click("code-surface");
+        }),
+        surface("hover-review-change-row", on("review-changes"), |d| {
+            // The selected row keeps its fill under the pointer.
+            d.hover("change-README.md");
+        }),
         surface("surface-review-source", on("review-changes"), |d| {
             d.click("changes-source");
         }),

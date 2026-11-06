@@ -315,7 +315,7 @@ fn pick_agent(dock: &Entity<DockView>, window: &mut Window, cx: &mut App) {
     window.open_alert_dialog(cx, move |alert, window, _| {
         let choices = TuiHarness::ALL
             .into_iter()
-            .fold(v_flex().gap_2(), |list, harness| {
+            .fold(v_flex().pt_2().gap_2(), |list, harness| {
                 let dock = dock.clone();
                 list.child(
                     Button::new(SharedString::from(harness.program()))
@@ -335,7 +335,8 @@ fn pick_agent(dock: &Entity<DockView>, window: &mut Window, cx: &mut App) {
                 ensemblr_ui::dialog::Size::Small,
                 window,
             ))
-            .title(words::label(TerminalCommand::LaunchTerminalAgent))
+            // The menu's "…" says a dialog follows; the dialog drops it.
+            .title(words::label(TerminalCommand::LaunchTerminalAgent).trim_end_matches('…'))
             .description(choices)
             .ok_text(crate::strings::sidebar::CANCEL)
             .ok_variant(ButtonVariant::Default)

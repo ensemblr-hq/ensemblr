@@ -32,6 +32,7 @@ impl Row {
             organization: self.organization.clone(),
             organization_name: self.organization_name.clone(),
             url_key: self.url_key.clone(),
+            viewer_id: self.viewer_id.clone(),
             viewer_name: self.viewer_name.clone(),
             state: super::state_of(self.reconnect),
         }

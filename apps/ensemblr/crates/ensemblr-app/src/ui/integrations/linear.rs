@@ -1,9 +1,10 @@
 //! Linear's list/detail surface, account rows and linked-issue label.
 
+mod detail;
 mod pickers;
 pub(crate) mod settings;
 
-use ensemblr_client::integrations::{IssuePatch, LinearFilter, LinearIssueDetail, LinearScope};
+use ensemblr_client::integrations::{LinearFilter, LinearIssueDetail, LinearScope};
 use ensemblr_core::integrations::{IssueState, TrackerIssue};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
@@ -12,14 +13,13 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, img, px, uniform_list,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::text::{TextView, TextViewState};
+use gpui_component::input::{Escape, InputState, TextareaState};
+use gpui_component::text::TextViewState;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -36,7 +36,6 @@ const LIST_WIDTH: f32 = 318.;
 /// The widest the issue reads, as an answer does.
 const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
 
-const EDITOR_WIDTH: f32 = 272.;
 const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// Linear's cached centre-region view.
@@ -44,6 +43,8 @@ pub(crate) struct LinearView {
     app: Entity<AppState>,
     layout: Entity<Layout>,
     fields: Option<EditorFields>,
+    /// The shown description, parsed once per text so a selection holds.
+    body: Option<(String, Entity<TextViewState>)>,
     _app: Subscription,
 }
 
@@ -51,6 +52,8 @@ struct EditorFields {
     identifier: String,
     title: Entity<InputState>,
     description: Entity<TextareaState>,
+    /// Enter in the title saves it.
+    _enter: Subscription,
 }
 
 impl std::fmt::Debug for LinearView {
@@ -73,6 +76,7 @@ impl LinearView {
             app,
             layout,
             fields: None,
+            body: None,
             _app: subscription,
         }
     }
@@ -211,261 +215,6 @@ impl LinearView {
         .arrow_keys()
         .into_any_element()
     }
-
-    fn detail(&self, model: &LinearModel, cx: &mut Context<'_, Self>) -> AnyElement {
-        let Some(detail) = &model.detail else {
-            return quiet(words::PICK, cx);
-        };
-        let description = description_of(detail);
-        let markdown = cx.new(|cx| TextViewState::markdown(description, cx));
-        let app = self.app.clone();
-        v_flex()
-            .id("linear-issue-detail")
-            .size_full()
-            .overflow_y_scrollbar()
-            .px_6()
-            .py_4()
-            .gap_6()
-            // The issue reads in the answers' column, centred in a wide pane.
-            .items_center()
-            .child(
-                v_flex()
-                    .w_full()
-                    .max_w(px(READING))
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(tag(detail.issue.identifier.clone(), cx))
-                            .child(state_name(detail.issue.state)),
-                    )
-                    .child(
-                        div()
-                            .text_title()
-                            .child(detail.issue.title.clone()),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .text_small()
-                            .text_color(ensemblr_ui::ink::meta(cx))
-                            .children(detail.issue.organization_name.clone())
-                            .children(detail.issue.project_name.clone()),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .w_full()
-                    .max_w(px(READING))
-                    .gap_2()
-                    .child(section_title(words::DESCRIPTION))
-                    .child(
-                        div()
-                            .text_reading()
-                            .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Answer)),
-                    )
-                    .when(description.contains("uploads.linear.app"), |body| {
-                        let images = model.assets.values().map(|path| {
-                            img(path.clone())
-                                .w_full()
-                                .max_h(px(360.))
-                                .rounded_lg()
-                                .into_any_element()
-                        });
-                        if model.assets.is_empty() {
-                            body.child(image_placeholder(cx))
-                        } else {
-                            body.children(images)
-                        }
-                    }),
-            )
-            .child(
-                v_flex()
-                    .w_full()
-                    .max_w(px(READING))
-                    .gap_2()
-                    .child(section_title(words::COMMENTS))
-                    .children(detail.comments.iter().map(|comment| {
-                        v_flex()
-                            .gap_1()
-                            .py_2()
-                            .border_t_1()
-                            .border_color(cx.theme().border)
-                            .child(
-                                div().text_small().font_weight(FontWeight::MEDIUM).child(
-                                    comment
-                                        .author
-                                        .clone()
-                                        .unwrap_or_else(|| "Linear".to_owned()),
-                                ),
-                            )
-                            .child(div().text_reading().child(comment.body.clone()))
-                    })),
-            )
-            .child(
-                h_flex().child(
-                    Button::new("linear-edit")
-                        .secondary()
-                        .dense()
-                        .label(words::EDIT)
-                        .on_click(move |_, _, cx| {
-                            app.update(cx, |app, cx| app.edit_linear(true, cx));
-                        }),
-                ),
-            )
-            .into_any_element()
-    }
-
-    fn editor(
-        &mut self,
-        detail: Option<&LinearIssueDetail>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        let Some(detail) = detail else {
-            return div().into_any_element();
-        };
-        let (title_field, description_field) = {
-            let fields = self.editor_fields(detail, window, cx);
-            (fields.title.clone(), fields.description.clone())
-        };
-        let metadata = detail
-            .issue
-            .account
-            .and_then(|account| self.app.read(cx).linear().metadata.get(&account).cloned());
-        let metadata = metadata.as_ref();
-        v_flex()
-            .w(px(EDITOR_WIDTH))
-            .h_full()
-            .flex_none()
-            .border_l_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            .px_4()
-            .py_4()
-            .gap_4()
-            .child(self.editor_header())
-            .child(self.title_editor(&title_field, cx))
-            .child(self.description_editor(&description_field, cx))
-            .child(labelled(
-                words::STATE,
-                pickers::state(&self.app, detail, metadata),
-                cx,
-            ))
-            .child(labelled(
-                words::ASSIGNEE,
-                pickers::assignee(&self.app, detail, metadata),
-                cx,
-            ))
-            .child(labelled(
-                words::PRIORITY,
-                pickers::priority(&self.app, detail.issue.priority),
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    fn editor_header(&self) -> AnyElement {
-        let app = self.app.clone();
-        h_flex()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(words::EDIT))
-            .child(div().flex_1())
-            .child(
-                Button::new("linear-editor-close")
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Close)
-                    .tip(words::CLOSE_EDITOR)
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| app.edit_linear(false, cx));
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn title_editor(&self, field: &Entity<InputState>, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        let value = field.clone();
-        v_flex()
-            .gap_1()
-            .child(note(words::TITLE, cx))
-            .child(Input::new(field).dense())
-            .child(
-                Button::new("linear-save-title")
-                    .secondary()
-                    .dense()
-                    .label(words::SAVE_TITLE)
-                    .on_click(move |_, _, cx| {
-                        let title = value.read(cx).value().to_string();
-                        app.update(cx, |app, cx| {
-                            app.update_linear_issue(
-                                IssuePatch {
-                                    title: Some(title),
-                                    ..IssuePatch::default()
-                                },
-                                cx,
-                            );
-                        });
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn description_editor(&self, field: &Entity<TextareaState>, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        let value = field.clone();
-        v_flex()
-            .gap_1()
-            .child(note(words::DESCRIPTION, cx))
-            .child(Textarea::new(field).h(px(92.)))
-            .child(
-                Button::new("linear-save-description")
-                    .secondary()
-                    .dense()
-                    .label(words::SAVE_DESCRIPTION)
-                    .on_click(move |_, _, cx| {
-                        let description = value.read(cx).value().to_string();
-                        app.update(cx, |app, cx| {
-                            app.update_linear_issue(
-                                IssuePatch {
-                                    description: Some(description),
-                                    ..IssuePatch::default()
-                                },
-                                cx,
-                            );
-                        });
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn editor_fields(
-        &mut self,
-        detail: &LinearIssueDetail,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> &EditorFields {
-        let current = self
-            .fields
-            .as_ref()
-            .is_some_and(|fields| fields.identifier == detail.issue.identifier);
-        if !current {
-            self.fields = None;
-        }
-        self.fields.get_or_insert_with(|| {
-            let title =
-                cx.new(|cx| InputState::new(window, cx).default_value(detail.issue.title.clone()));
-            let description = cx.new(|cx| TextareaState::new(window, cx).submit_on_enter(false));
-            description.update(cx, |input, cx| {
-                input.set_value(detail.description.clone().unwrap_or_default(), window, cx);
-            });
-            EditorFields {
-                identifier: detail.issue.identifier.clone(),
-                title,
-                description,
-            }
-        })
-    }
 }
 
 impl Render for LinearView {
@@ -482,19 +231,33 @@ impl Render for LinearView {
                 .text_body()
                 .child(failure)
         });
+        // What didn't load says so first, with the way to load it again.
+        let narrowed = !model.narrowed.is_empty();
+        let retry = self.app.clone();
         let notice = model
-            .notice
-            .clone()
-            .or_else(|| model.narrowed_message())
+            .narrowed_message()
+            .or_else(|| model.notice.clone())
             .map(|notice| {
-                div()
+                h_flex()
                     .px_3()
-                    .py_2()
+                    .py_1()
+                    .gap_3()
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .bg(cx.theme().secondary.opacity(0.45))
                     .text_body()
-                    .child(notice)
+                    .child(div().flex_1().min_w_0().py_1().child(notice))
+                    .when(narrowed, |strip| {
+                        strip.child(
+                            Button::new("linear-retry")
+                                .outline()
+                                .dense()
+                                .label(words::RETRY)
+                                .on_click(move |_, _, cx| {
+                                    retry.update(cx, AppState::refresh_linear);
+                                }),
+                        )
+                    })
             });
         v_flex()
             .size_full()
@@ -521,10 +284,15 @@ impl Render for LinearView {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .child(self.detail(&model, cx)),
+                            .child(self.detail(&model, window, cx)),
                     )
                     .when(model.editing, |row| {
-                        row.child(self.editor(model.detail.as_ref(), window, cx))
+                        let closing = self.app.clone();
+                        row.child(self.properties(model.detail.as_ref(), cx))
+                            // Esc in a field closes editing, as the ×.
+                            .capture_action(move |_: &Escape, _, cx| {
+                                closing.update(cx, |app, cx| app.edit_linear(false, cx));
+                            })
                     }),
             )
     }

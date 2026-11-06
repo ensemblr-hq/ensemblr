@@ -86,10 +86,16 @@ impl IssuePicker {
             return Vec::new();
         };
         let backlog = &self.app.read(cx).trackers.backlog;
-        trackers::picker(backlog.issues(), project, &self.text, &self.assignee, &[])
-            .into_iter()
-            .filter_map(|index| backlog.issues().get(index).cloned())
-            .collect()
+        trackers::picker(
+            backlog.issues(),
+            project,
+            &self.text,
+            &self.assignee,
+            &self.app.read(cx).linear().me(),
+        )
+        .into_iter()
+        .filter_map(|index| backlog.issues().get(index).cloned())
+        .collect()
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -151,6 +157,7 @@ impl IssuePicker {
     fn project_button(
         projects: Vec<(ProjectId, SharedString)>,
         label: SharedString,
+        current: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let picker = cx.entity().downgrade();
@@ -162,7 +169,8 @@ impl IssuePicker {
             .dropdown_menu(move |menu, _, _| {
                 projects.iter().fold(menu, |menu, (id, name)| {
                     let (id, picker) = (*id, picker.clone());
-                    menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
+                    let item = PopupMenuItem::new(name.clone()).checked(current == Some(id));
+                    menu.item(item.on_click(move |_, _, cx| {
                         let _gone = picker.update(cx, |picker, cx| {
                             picker.project = Some(id);
                             if picker.selected.as_ref().is_some_and(|key| {
@@ -187,6 +195,7 @@ impl IssuePicker {
     fn assignee_button(
         assignees: Vec<ensemblr_core::integrations::Person>,
         label: SharedString,
+        current: AssigneeFilter,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let picker = cx.entity().downgrade();
@@ -196,33 +205,29 @@ impl IssuePicker {
             .label(label)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                let anyone = picker.clone();
-                let menu =
-                    menu.item(PopupMenuItem::new(words::ANYONE).on_click(move |_, _, cx| {
-                        let _gone = anyone.update(cx, |picker, cx| {
-                            picker.assignee = AssigneeFilter::Anyone;
-                            cx.notify();
-                        });
-                    }));
-                let unassigned = picker.clone();
-                let menu = menu.item(PopupMenuItem::new(words::UNASSIGNED).on_click(
-                    move |_, _, cx| {
-                        let _gone = unassigned.update(cx, |picker, cx| {
-                            picker.assignee = AssigneeFilter::Unassigned;
-                            cx.notify();
-                        });
-                    },
-                ));
-                assignees.iter().fold(menu.separator(), |menu, person| {
-                    let (id, name, picker) =
-                        (person.id.clone(), person.name.clone(), picker.clone());
-                    menu.item(PopupMenuItem::new(name).on_click(move |_, _, cx| {
-                        let id = id.clone();
-                        let _gone = picker.update(cx, |picker, cx| {
-                            picker.assignee = AssigneeFilter::Person(id);
-                            cx.notify();
-                        });
-                    }))
+                let item = |label: SharedString, filter: AssigneeFilter| {
+                    let picker = picker.clone();
+                    PopupMenuItem::new(label)
+                        .checked(current == filter)
+                        .on_click(move |_, _, cx| {
+                            let filter = filter.clone();
+                            let _gone = picker.update(cx, |picker, cx| {
+                                picker.assignee = filter;
+                                cx.notify();
+                            });
+                        })
+                };
+                // As the Board's issue view offers them.
+                let menu = menu
+                    .item(item(words::ANYONE.into(), AssigneeFilter::Anyone))
+                    .item(item(words::ME.into(), AssigneeFilter::Me))
+                    .item(item(words::UNASSIGNED.into(), AssigneeFilter::Unassigned))
+                    .separator();
+                assignees.iter().fold(menu, |menu, person| {
+                    menu.item(item(
+                        person.name.clone().into(),
+                        AssigneeFilter::Person(person.id.clone()),
+                    ))
                 })
             })
             .into_any_element()
@@ -298,8 +303,9 @@ impl Render for IssuePicker {
                     .issue(key)
                     .is_some_and(|issue| self.project.is_some_and(|id| issue.takers.contains(&id)))
             });
-        let project_button = Self::project_button(projects, project_name, cx);
-        let assignee_button = Self::assignee_button(assignees, assignee_name, cx);
+        let project_button = Self::project_button(projects, project_name, self.project, cx);
+        let assignee_button =
+            Self::assignee_button(assignees, assignee_name, self.assignee.clone(), cx);
         v_flex()
             .w_full()
             .gap_3()

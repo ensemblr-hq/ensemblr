@@ -57,12 +57,18 @@ pub(crate) fn section(
         );
     }
     if let Some(message) = model.failure.as_ref().or(model.notice.as_ref()) {
+        // A failure reads as one; a notice stays quiet.
+        let ink = if model.failure.is_some() {
+            cx.theme().danger
+        } else {
+            cx.theme().muted_foreground
+        };
         rows.push(
             div()
                 .px_3()
                 .py_2()
                 .text_body()
-                .text_color(cx.theme().muted_foreground)
+                .text_color(ink)
                 .child(message.clone())
                 .into_any_element(),
         );

@@ -67,6 +67,9 @@ pub struct LinearAccountInfo {
     pub organization_name: String,
     /// The organization's `urlKey`.
     pub url_key: String,
+    /// Who it is signed in as: Linear's user id, for "assigned to me".
+    #[serde(default)]
+    pub viewer_id: String,
     /// Who it is signed in as.
     pub viewer_name: String,
     /// Whether it works.

@@ -107,6 +107,7 @@ mod tests {
             organization: LinearOrganizationId::new("org"),
             organization_name: "Acme".to_owned(),
             url_key: "acme".to_owned(),
+            viewer_id: "ada".to_owned(),
             viewer_name: "Ada".to_owned(),
             state: LinearAccountState::ReconnectRequired,
         };

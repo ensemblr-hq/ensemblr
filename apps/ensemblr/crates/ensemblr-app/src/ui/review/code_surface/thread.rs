@@ -236,12 +236,15 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
                 review,
             ))
             .when(shown.own, |row| {
-                row.child(action(
-                    &shown.id,
-                    words::DELETE,
-                    ReviewCommand::DeleteComment,
-                    &shown.thread,
-                    review,
+                row.child(crate::ui::destructive::ghost(
+                    action(
+                        &shown.id,
+                        words::DELETE,
+                        ReviewCommand::DeleteComment,
+                        &shown.thread,
+                        review,
+                    ),
+                    cx,
                 ))
             })
     };

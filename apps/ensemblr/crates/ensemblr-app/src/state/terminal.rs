@@ -291,6 +291,11 @@ impl TerminalModel {
         }
     }
 
+    /// Whether the last frame showed a selection.
+    pub(crate) fn has_selection(&self) -> bool {
+        self.screen.as_ref().is_some_and(Screen::has_selection)
+    }
+
     /// The selected text, once the ops before it have run.
     pub(crate) fn copy(&self) -> impl Future<Output = Option<String>> + use<> {
         let (answer, answered) = oneshot::channel();

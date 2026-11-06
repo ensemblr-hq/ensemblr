@@ -518,6 +518,13 @@ puts the check between the two lines. `apps/concierge/crates/concierge-app/src/u
 leaves `checked` unset and draws the check beside the item's name itself.
 `checked` only draws the icon; it sets nothing for accessibility.
 
+A destructive item (Delete Comment, Delete Repository…) is a
+`PopupMenuItem::element` whose label and icon take the danger ink; a plain
+item's label has no colour of its own. A ghost `Button`'s `.text_color(..)`
+holds at rest but the variant's hover colour replaces it under the pointer,
+so a red inline action takes a `ButtonCustomVariant` with the danger
+foreground. Both live in `apps/ensemblr/crates/ensemblr-app/src/ui/destructive.rs`.
+
 A submenu row (`PopupMenu::submenu_with_icon`) is a plain label and a
 chevron. It takes no second line, no `checked` and no click, so the pick
 happens inside the submenu. It does take an icon, drawn in the check column.

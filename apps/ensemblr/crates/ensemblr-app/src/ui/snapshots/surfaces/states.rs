@@ -51,6 +51,14 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("pressed-dock-tab", super::on("dock-terminal"), |d| {
             d.hold("dock-tab-1");
         }),
+        surface(
+            "surface-dock-run-menu-up",
+            super::on("dock-collapsed"),
+            |d| {
+                // A collapsed dock sits at the window's foot: the menu opens up.
+                d.click("dock-run-more");
+            },
+        ),
         surface("surface-terminal-menu", super::on("dock-terminal"), |d| {
             d.right_click("terminal");
         }),

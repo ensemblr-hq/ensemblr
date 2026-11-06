@@ -2,6 +2,7 @@
 
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, group, note, row, section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -160,9 +161,10 @@ impl AccountsPanel {
                 )
             })
             .into_any_element();
+        // The section above says what the store is for.
         let row = row(
             words::KEYRING,
-            Some(words::KEYRING_LINE.into()),
+            None,
             control,
             weak.then(|| note(words::WEAK_WARNING, cx).into_any_element()),
             cx,
@@ -190,7 +192,14 @@ impl AccountsPanel {
                 account.label.clone(),
                 Some(format!("{} · {}", account.site_url, account.client_id).into()),
                 identity_controls(id, account.label.clone(), state.busy, check, remove),
-                Some(note(status, cx).into_any_element()),
+                Some(
+                    note(status, cx)
+                        // A refused or unreachable identity reads as a failure.
+                        .when(account.problem.is_some(), |note| {
+                            note.text_color(cx.theme().danger)
+                        })
+                        .into_any_element(),
+                ),
                 cx,
             )
         });
@@ -208,6 +217,7 @@ impl AccountsPanel {
             .as_ref()
             .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
         let add = Button::new("infisical-add-from-settings")
+            .probe("infisical-add-from-settings")
             .outline()
             .dense()
             .label(words::ADD_IDENTITY)
@@ -395,6 +405,7 @@ impl Render for AddIdentity {
                     )
                     .child(
                         Button::new("infisical-add-confirm")
+                            .probe("infisical-add-confirm")
                             .primary()
                             .dense()
                             .label(words::ADD)
