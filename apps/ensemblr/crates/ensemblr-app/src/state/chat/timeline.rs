@@ -40,13 +40,13 @@ use gpui::{
 };
 use gpui_component::text::TextViewState;
 
-use super::highlight::HighlightCache;
 use super::render_cache::{self, RenderCache, SYNC_BYTES};
 use crate::model::chat::ToolCalls;
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::live::LiveTail;
 use crate::model::chat::timeline::window::{NEAR, Window};
 use crate::runtime::Io;
+use ensemblr_ui::highlight::HighlightCache;
 
 /// How far past the viewport the list lays rows out, each side.
 pub(crate) const OVERDRAW: f32 = 600.;

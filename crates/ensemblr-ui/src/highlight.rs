@@ -1,21 +1,29 @@
-//! Code highlighted off the UI thread (phase 8, Builder A; ADR 0108; the
-//! plan's §3.4): a `Global` LRU of highlights by language, code and theme,
-//! filled by a worker on the background executor with `gpui-component`'s
-//! tree-sitter highlighter, behind Ensemblr's own
-//! `TextViewDefaults::with_code_block_highlighter`, which answers from the
-//! cache and queues a miss. Installed after every theme change. Phase 10's
-//! diff extends it.
+//! Code in answers, highlighted off the UI thread, for both apps (Ensemblr
+//! phase 8; ADR 0108's plan §3.4; Concierge's climb ledger 42.2): a
+//! `Global` LRU of highlights by language, code and theme, filled by a
+//! worker on the background executor with gpui-component's tree-sitter
+//! highlighter, behind `TextViewDefaults::with_code_block_highlighter`,
+//! which answers from the cache and queues a miss. [`theme::init_with`]
+//! installs it, and it installs itself again after every theme change.
+//! Which languages colour is the `code-grammars` feature's; without it only
+//! Markdown and JSON do.
+//!
+//! Every colour comes from the theme's code highlight, lifted where it
+//! must be to 4.5:1 on the code block's surface, the theme's `muted`
+//! ([`readable`]): a code theme drawn for its own editor background may be
+//! too faint on the answer's.
 //!
 //! A code block keeps the highlights it got while the installed highlighter
 //! is the same `Arc` (gpui-base's `CodeBlock::highlighted_styles`), so a
 //! miss shows the block plain until a fill, and every fill installs the
 //! highlighter again, as a new `Arc`, for the blocks on screen to ask again
 //! and find theirs. Installing it also tells this global's observers, so a
-//! cached view showing code draws again ([`SessionTimeline`] observes it).
-//! The first time a block shows it is plain for a frame; tree-sitter never
-//! runs on the UI thread.
+//! cached view showing code draws again. The first time a block shows it
+//! is plain for a frame; tree-sitter never runs on the UI thread.
 //!
-//! [`SessionTimeline`]: super::timeline::SessionTimeline
+//! [`theme::init_with`]: crate::theme::init_with
+
+mod readable;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -26,7 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use gpui::base::TextViewDefaults;
 use gpui::base::text::CodeBlock;
 use gpui::{
-    App, AppContext as _, BorrowAppContext as _, Global, HighlightStyle, SharedString,
+    App, AppContext as _, BorrowAppContext as _, Global, HighlightStyle, Hsla, SharedString,
     Subscription, Task,
 };
 use gpui_component::Rope;
@@ -35,7 +43,7 @@ use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 /// The most highlighted blocks kept.
-pub(crate) const CAPACITY: usize = 512;
+pub const CAPACITY: usize = 512;
 
 /// One block's highlights.
 type Styles = Arc<[(Range<usize>, HighlightStyle)]>;
@@ -46,6 +54,8 @@ struct Job {
     lang: SharedString,
     code: SharedString,
     theme: Arc<HighlightTheme>,
+    /// The code block's surface, which every colour must read on.
+    surface: Hsla,
 }
 
 /// What the highlighter, the worker and the app share.
@@ -105,7 +115,7 @@ impl Shared {
 }
 
 /// The highlight cache and its worker.
-pub(crate) struct HighlightCache {
+pub struct HighlightCache {
     shared: Arc<Shared>,
     _worker: Task<()>,
     _filled: Task<()>,
@@ -114,21 +124,27 @@ pub(crate) struct HighlightCache {
 
 impl Global for HighlightCache {}
 
+impl std::fmt::Debug for HighlightCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HighlightCache").finish_non_exhaustive()
+    }
+}
+
 /// What the cache counted, for the tests.
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Counts {
+struct Counts {
     /// Blocks found highlighted.
-    pub(crate) hits: u64,
+    hits: u64,
     /// Blocks shown plain and queued.
-    pub(crate) misses: u64,
+    misses: u64,
     /// Blocks the worker highlighted.
-    pub(crate) highlighted: u64,
+    highlighted: u64,
 }
 
 impl HighlightCache {
     /// Installs the cache, its worker and its highlighter, once.
-    pub(crate) fn install(cx: &mut App) {
+    pub fn install(cx: &mut App) {
         if cx.has_global::<Self>() {
             return;
         }
@@ -158,7 +174,7 @@ impl HighlightCache {
 
     /// What it counted.
     #[cfg(test)]
-    pub(crate) fn counts(cx: &App) -> Counts {
+    fn counts(cx: &App) -> Counts {
         let shared = &cx.global::<Self>().shared;
         Counts {
             hits: shared.hits.load(Ordering::Relaxed),
@@ -167,16 +183,15 @@ impl HighlightCache {
         }
     }
 
-    /// Forgets every highlight, for the bench's cold opens.
-    #[cfg(feature = "bench")]
-    pub(crate) fn forget(cx: &mut App) {
+    /// Forgets every highlight, for a bench's cold opens.
+    pub fn forget(cx: &mut App) {
         if let Some(cache) = cx.try_global::<Self>() {
             lock(&cache.shared.styles).clear();
         }
     }
 
     /// The theme changed, which installed gpui-component's highlighter:
-    /// highlights are made again in its colours, by Ensemblr's.
+    /// highlights are made again in its colours, by this one.
     fn theme_changed(cx: &mut App) {
         if let Some(cache) = cx.try_global::<Self>() {
             cache.shared.theme.fetch_add(1, Ordering::Relaxed);
@@ -193,15 +208,14 @@ impl HighlightCache {
         else {
             return;
         };
-        let theme = cx
-            .try_global::<Theme>()
-            .map_or_else(HighlightTheme::default_light, |theme| {
-                Arc::clone(&theme.highlight_theme)
-            });
+        let (theme, surface) = cx.try_global::<Theme>().map_or_else(
+            || (HighlightTheme::default_light(), gpui::white()),
+            |theme| (Arc::clone(&theme.highlight_theme), theme.muted),
+        );
         let generation = shared.theme.load(Ordering::Relaxed);
         TextViewDefaults::global(cx)
             .with_code_block_highlighter(move |block: &CodeBlock| {
-                highlights(&shared, &theme, generation, block)
+                highlights(&shared, (&theme, surface), generation, block)
             })
             .install(cx);
         cx.update_global::<Self, _>(|_, _| {});
@@ -212,7 +226,7 @@ impl HighlightCache {
 /// the cache has them; otherwise nothing, and the block is queued.
 fn highlights(
     shared: &Shared,
-    theme: &Arc<HighlightTheme>,
+    (theme, surface): (&Arc<HighlightTheme>, Hsla),
     generation: u64,
     block: &CodeBlock,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
@@ -231,6 +245,7 @@ fn highlights(
         lang,
         code,
         theme: Arc::clone(theme),
+        surface,
     });
     Vec::new()
 }
@@ -250,7 +265,9 @@ async fn work(shared: Arc<Shared>, mut queue: UnboundedReceiver<Job>, filled: Un
         highlighter.update(None, &rope, None);
         let styles: Styles = highlighter
             .styles(&(0..job.code.len()), job.theme.as_ref())
-            .into();
+            .into_iter()
+            .map(|(range, style)| (range, readable::on(style, job.surface)))
+            .collect();
         shared.fill(job.key, styles);
         shared.highlighted.fetch_add(1, Ordering::Relaxed);
         if filled.send(()).is_err() {
@@ -264,7 +281,12 @@ async fn work(shared: Arc<Shared>, mut queue: UnboundedReceiver<Job>, filled: Un
 async fn refill(mut filled: UnboundedReceiver<()>, cx: &mut gpui::AsyncApp) {
     while filled.recv().await.is_some() {
         while filled.try_recv().is_ok() {}
-        cx.update(HighlightCache::reinstall);
+        cx.update(|cx| {
+            HighlightCache::reinstall(cx);
+            // A view that isn't cached draws again and finds its code; a
+            // cached one observes this global.
+            cx.refresh_windows();
+        });
     }
 }
 
