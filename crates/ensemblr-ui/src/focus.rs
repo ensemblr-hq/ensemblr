@@ -268,7 +268,7 @@ mod tests {
             gpui::base::Root::new(list, window, cx)
         });
         cx.run_until_parked();
-        cx.update(|window, cx| window.focus_next(cx));
+        cx.update(Window::focus_next);
         cx.run_until_parked();
         let first = cx.update(|window, cx| window.focused(cx));
         cx.simulate_keystrokes("down");

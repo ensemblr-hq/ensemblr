@@ -2,7 +2,6 @@
 //! the user says they kept it.
 
 use gpui::{AppContext as _, TestAppContext, VisualTestContext};
-use gpui_component::WindowExt as _;
 
 use super::account::show_account;
 use crate::state::app::AppState;
@@ -24,7 +23,7 @@ fn open_at(step: Step, window: &mut VisualTestContext) {
     window.update(|window, cx| {
         let sheet = show_account(&app, window, cx);
         sheet.update(cx, |sheet, cx| {
-            sheet.showing(step, ["", "", ""], None, window, cx)
+            sheet.showing(step, ["", "", ""], None, window, cx);
         });
     });
     window.run_until_parked();
@@ -41,7 +40,7 @@ fn escape_leaves_the_recovery_key_on_screen(cx: &mut TestAppContext) {
     );
     window.simulate_keystrokes("escape");
     window.run_until_parked();
-    assert!(window.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
 }
 
 #[gpui::test]
@@ -50,7 +49,7 @@ fn escape_closes_the_sheet_at_its_other_steps(cx: &mut TestAppContext) {
     open_at(Step::Start, window);
     window.simulate_keystrokes("escape");
     window.run_until_parked();
-    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(!window.update(gpui_component::WindowExt::has_active_dialog));
 }
 
 #[gpui::test]

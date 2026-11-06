@@ -220,7 +220,7 @@ impl DiagnosticsPane {
                         ok: words::COMPACT_NOW.into(),
                         variant: gpui_component::button::ButtonVariant::Primary,
                     },
-                    move |cx| pane.update(cx, |pane, cx| pane.compact(cx)),
+                    move |cx| pane.update(cx, DiagnosticsPane::compact),
                     window,
                     cx,
                 );

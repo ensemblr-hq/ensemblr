@@ -69,7 +69,7 @@ fn dismiss_esc_closes_the_cutover_review(cx: &mut TestAppContext) {
         cx.add_window_view(|window, cx| MainWindow::new(shown, layout, chrome, window, cx));
     cx.run_until_parked();
     // The keyboard is on the review, as after a click on it.
-    cx.update(|window, cx| window.focus_next(cx));
+    cx.update(gpui::Window::focus_next);
     cx.run_until_parked();
     assert!(
         cx.update(|window, cx| window.focused(cx).is_some()),

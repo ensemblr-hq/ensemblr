@@ -301,6 +301,10 @@ impl ReviewState {
 
     /// Writes `selection` out as documents and hands them to the chat in
     /// front; says when Add all to chat capped at ten.
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "it sends to the chat, and counts the request in flight"
+    )]
     pub(crate) fn to_chat(
         &mut self,
         selection: DocumentSelection,

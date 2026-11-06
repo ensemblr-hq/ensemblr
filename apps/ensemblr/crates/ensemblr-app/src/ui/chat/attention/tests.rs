@@ -42,7 +42,7 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
     });
     window.update(|_, cx| {
         let card = card.read(cx);
-        assert!(card.sent().is_empty());
+        assert_eq!(card.sent().len(), 0);
         assert_eq!(card.answering(), Some("perm-5"));
     });
 }

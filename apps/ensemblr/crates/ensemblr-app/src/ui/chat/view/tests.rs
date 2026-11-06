@@ -375,8 +375,8 @@ fn closing_a_tab_says_how_many_queued_messages_it_dropped(cx: &mut TestAppContex
     // A turn runs: Close Tab asks first, and closes nothing yet.
     run(&chat, ChatTabCommand::CloseTab, cx);
     cx.run_until_parked();
-    assert!(cx.update(|window, cx| gpui_component::WindowExt::has_active_dialog(window, cx)));
-    assert!(fake.requests("close_session").is_empty());
+    assert!(cx.update(gpui_component::WindowExt::has_active_dialog));
+    assert_eq!(fake.requests("close_session").len(), 0);
 
     cx.simulate_keystrokes("enter");
     settle(cx, |_| !told.borrow().is_empty());
