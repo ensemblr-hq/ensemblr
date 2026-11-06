@@ -59,7 +59,7 @@ impl Palette {
     pub(super) const fn hex(self, dark: bool) -> Hex {
         match (self, dark) {
             (Self::Default, false) => Hex {
-                needs: 0x001d_5fbf,
+                needs: 0x0021_60d0,
                 failed: 0x00c4_242a,
                 failed_text: 0x00b3_202a,
                 finished: 0x002b_7a3a,
@@ -147,10 +147,89 @@ impl Palette {
     }
 }
 
+/// `a` mixed toward `b` by `t`, channel by channel, as `0xrrggbb`.
+fn mix(a: u32, b: u32, t: u32) -> u32 {
+    let channel = |shift: u32| {
+        let (x, y) = ((a >> shift) & 0xff, (b >> shift) & 0xff);
+        // Rounded to the nearest; `t` is in hundredths.
+        let mixed = if y >= x {
+            x + ((y - x) * t + 50) / 100
+        } else {
+            x - ((x - y) * t + 50) / 100
+        };
+        mixed << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
+/// Ensemblr's accent keys (ADR 0129) from one palette's needs-you blue,
+/// in light or `dark` mode: `(key, colour, alpha)`, alpha `0xff` for opaque.
+pub(super) fn accent_keys(needs: u32, dark: bool) -> [(&'static str, u32, u32); 15] {
+    let (white, black) = (0x00ff_ffff, 0);
+    let (hover, active, link, link_hover) = if dark {
+        (
+            mix(needs, white, 15),
+            mix(needs, black, 10),
+            mix(needs, white, 20),
+            mix(needs, white, 35),
+        )
+    } else {
+        (mix(needs, black, 10), mix(needs, black, 20), needs, mix(needs, black, 20))
+    };
+    let (selection, tint) = if dark { (0x45, 0x1f) } else { (0x3d, 0x1a) };
+    [
+        ("ring", needs, 0xff),
+        ("caret", needs, 0xff),
+        ("drag.border", needs, 0xff),
+        ("progress.bar.background", needs, 0xff),
+        ("info.background", needs, 0xff),
+        ("primary.background", needs, 0xff),
+        ("primary.hover.background", hover, 0xff),
+        ("primary.active.background", active, 0xff),
+        ("link", link, 0xff),
+        ("link.hover", link_hover, 0xff),
+        ("link.active", needs, 0xff),
+        ("selection.background", needs, selection),
+        ("drop_target.background", needs, 0x1f),
+        ("table.active.background", needs, tint),
+        ("table.active.border", needs, 0x80),
+    ]
+}
+
+impl Palette {
+    /// Gives one of Ensemblr's themes its accent: every accent key from this
+    /// palette's needs-you blue, so the ring, the primary action and the
+    /// selection follow a colour-blind palette as the marks do.
+    pub(super) fn paint_accent(self, colors: &mut Map<String, Value>, dark: bool) {
+        for (key, color, alpha) in accent_keys(self.hex(dark).needs, dark) {
+            let value = if alpha == 0xff {
+                format!("#{color:06x}")
+            } else {
+                format!("#{color:06x}{alpha:02x}")
+            };
+            colors.insert(key.to_owned(), Value::String(value));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{contrast, ensemblr_colors, hex_of};
     use super::{Hex, Palette};
+
+    /// Ensemblr's theme file holds the default palette's accent, so a user
+    /// who never opens Appearance sees what `paint_accent` would paint.
+    #[test]
+    fn the_theme_file_holds_the_default_accent() {
+        for dark in [false, true] {
+            let colors = ensemblr_colors(dark);
+            let mut painted = colors.clone();
+            Palette::Default.paint_accent(&mut painted, dark);
+            for (key, value) in &painted {
+                assert_eq!(colors.get(key), Some(value), "{dark}: {key}");
+            }
+        }
+    }
 
     /// The §2.5 table, row by row, as the design language prints it: needs
     /// you, failed, finished, diff add, diff remove.
@@ -160,7 +239,7 @@ mod tests {
             (
                 Palette::Default,
                 false,
-                ["#1d5fbf", "#c4242a", "#2b7a3a", "#1c6e37", "#b0212e"],
+                ["#2160d0", "#c4242a", "#2b7a3a", "#1c6e37", "#b0212e"],
             ),
             (
                 Palette::Default,

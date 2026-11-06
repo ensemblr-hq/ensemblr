@@ -2,9 +2,10 @@
 //! and the Main window's rounded frame, in Concierge's [`Look`] or
 //! Ensemblr's.
 //!
-//! Concierge has one accent, the amber of the mark, on warm greys.
-//! Ensemblr keeps the greys and puts no colour on its chrome: blue means an
-//! agent needs the user (ADR 0119). The chrome (title bar and sidebar) is
+//! Both looks share the warm greys and every component, and differ in their
+//! one accent (ADR 0129): Concierge's is the amber of its mark, Ensemblr's
+//! a blue (ADR 0133). An agent that needs the user is told apart by the
+//! diamond's shape first. The chrome (title bar and sidebar) is
 //! translucent, so the compositor's blur shows through it where there is
 //! one; what the user reads sits on an opaque panel. Where nothing blurs,
 //! the chrome is opaque too (ADR 0063).
@@ -106,8 +107,8 @@ pub enum Look {
     /// Concierge's palette, its amber accent.
     #[default]
     Concierge,
-    /// Ensemblr's: no brand colour on the chrome, blue only for needs you,
-    /// the chrome's tint floors raised.
+    /// Ensemblr's: its blue accent, which follows the colour-blind palette,
+    /// and the chrome's tint floors raised.
     Ensemblr,
 }
 
@@ -286,16 +287,24 @@ pub fn palette(cx: &App) -> Palette {
 
 /// `look`'s themes with `palette` and `contrast` painted in.
 fn themed(look: Look, palette: Palette, contrast: Contrast) -> serde_json::Result<ThemeSet> {
+    serde_json::from_value(painted(look, palette, contrast)?)
+}
+
+/// [`themed`]'s themes as their JSON, colours still written as hex.
+fn painted(look: Look, palette: Palette, contrast: Contrast) -> serde_json::Result<Value> {
     let mut set: Value = serde_json::from_str(look.themes())?;
     let themes = set.get_mut("themes").and_then(Value::as_array_mut);
     for theme in themes.into_iter().flatten() {
         let dark = theme.get("mode").and_then(Value::as_str) == Some("dark");
         if let Some(colors) = theme.get_mut("colors").and_then(Value::as_object_mut) {
             palette.paint(colors, dark);
+            if look == Look::Ensemblr {
+                palette.paint_accent(colors, dark);
+            }
             contrast.raise(colors, dark);
         }
     }
-    serde_json::from_value(set)
+    Ok(set)
 }
 
 /// `set`'s themes in `font` and `mono`, each with `highlight`'s style for
@@ -540,26 +549,26 @@ mod tests {
         (mix(1) << 16) | (mix(2) << 8) | mix(3)
     }
 
-    /// Concierge's colours in each palette, contrast and mode a user can pick.
-    fn concierge_variants() -> Vec<(String, Map<String, Value>)> {
+    /// Both looks' colours in each palette, contrast and mode a user can
+    /// pick, as `themed` paints them.
+    fn variants() -> Vec<(String, Map<String, Value>)> {
         let mut variants = Vec::new();
-        for palette in [Palette::Default, Palette::ProtanDeutan, Palette::Tritan] {
-            for contrast in [Contrast::Normal, Contrast::Increased] {
-                let set: Value = serde_json::from_str(Look::Concierge.themes()).unwrap();
-                for theme in set["themes"].as_array().unwrap() {
-                    let dark = theme["mode"] == "dark";
-                    let mut colors = theme["colors"].as_object().unwrap().clone();
-                    palette.paint(&mut colors, dark);
-                    contrast.raise(&mut colors, dark);
-                    let name = format!("{palette:?} {contrast:?} {}", theme["mode"]);
-                    variants.push((name, colors));
+        for look in LOOKS {
+            for palette in Palette::ALL {
+                for contrast in [Contrast::Normal, Contrast::Increased] {
+                    let set = super::painted(look, palette, contrast).unwrap();
+                    for theme in set["themes"].as_array().unwrap() {
+                        let colors = theme["colors"].as_object().unwrap().clone();
+                        let name = format!("{look:?} {palette:?} {contrast:?} {}", theme["mode"]);
+                        variants.push((name, colors));
+                    }
                 }
             }
         }
         variants
     }
 
-    /// Every text colour Concierge sets on every surface it sets it on, as
+    /// Every text colour either app sets on every surface it sets it on, as
     /// (text, surface, the surface's own base when it is see-through).
     const TEXT_ON_SURFACES: &[(&str, &str, &str)] = &[
         ("foreground", "background", "background"),
@@ -683,10 +692,10 @@ mod tests {
     ];
 
     /// Every pair in `pairs` whose contrast is under `floor`, in every
-    /// variant of Concierge's theme.
+    /// variant of either look.
     fn under(pairs: &[(&str, &str, &str)], floor: f64) -> Vec<String> {
         let mut misses = Vec::new();
-        for (variant, colors) in concierge_variants() {
+        for (variant, colors) in variants() {
             for &(text, surface, base) in pairs {
                 let color = |key: &str| colors[key].as_str().unwrap().to_owned();
                 let under = over(&color(surface), hex(&color(base)));
@@ -732,19 +741,10 @@ mod tests {
         "drop_target.background",
     ];
 
-    /// What still differs beyond the accent, each with why, until the two
-    /// looks settle on one value: Concierge sets warnings as text where
-    /// Ensemblr fills with them; Ensemblr's dark edges and raised surface
-    /// and its dark labels on status fills wait on Ensemblr's own design
-    /// work.
+    /// What still differs beyond the accent, with why: Ensemblr's dark
+    /// labels on its bright dark-mode status fills read at 4.5:1, where
+    /// Concierge's light ones don't; Concierge's climb takes them up.
     const STILL_APART: &[(&str, &str)] = &[
-        ("light", "warning.background"),
-        ("light", "warning.foreground"),
-        ("dark", "warning.background"),
-        ("dark", "border"),
-        ("dark", "input.border"),
-        ("dark", "status_bar.border"),
-        ("dark", "popover.background"),
         ("dark", "danger.foreground"),
         ("dark", "success.foreground"),
         ("dark", "info.foreground"),

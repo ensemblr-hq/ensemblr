@@ -164,7 +164,7 @@ idle; its last line comes from the session that set the mark.
 | --- | --- | --- | --- | --- | --- |
 | Idle | No turn running, nothing unread | Hollow ring, r 3.5, 1.5 stroke | `#6e6a63` | `#8f8b84` | None |
 | Working | A turn is running | Filled dot r 2.5 plus a 90° arc at r 5 | text | text | Arc turns, 8 fps cap, 1.2 s a turn, synced |
-| Needs you | Approval, question, plan review, PR ready, password prompt | Filled diamond | `#1d5fbf` | `#5c9cf5` | None |
+| Needs you | Approval, question, plan review, PR ready, password prompt | Filled diamond | `#2160d0` | `#5c9cf5` | None |
 | Failed | Last turn failed (rate limit, crash, refusal) | Filled triangle | `#c4242a` | `#f0646c` | None |
 | Finished | Last turn finished and is unread | Check, 1.8 stroke | `#2b7a3a` | `#52bd72` | None; becomes Idle once read |
 
@@ -173,7 +173,7 @@ Concierge's own status hues (`danger` `#d4483e`, `success` `#2f8f52`, `info` `#2
 deeper values above. Its `danger.*`, `success.*` and `info.*` keys take them too.
 
 Pills (Concierge's shape: `rounded_full`, 20 tall, 12/500): tint = status over surface at 10% light,
-16% dark. Light: needs `#e6ecf5` / text `#1d5fbf`, failed `#f6e6e6` / `#b3202a`, finished
+16% dark. Light: needs `#e6ecf5` / text `#2160d0`, failed `#f6e6e6` / `#b3202a`, finished
 `#e7efe8` / `#256b33`, neutral `#efeeed` / secondary. Dark: needs `#252f3c` / `#5c9cf5`, failed
 `#3d2626` / `#ff7a83`, finished `#243427` / `#52bd72`, neutral `#2b2a29` / secondary. All ≥ 4.9:1.
 
@@ -207,7 +207,7 @@ neutrals, shapes, blur and layout stay. Blue means "needs you" in every set.
 
 | Set | Mode | Needs you | Failed (mark / text) | Finished | Diff add | Diff remove |
 | --- | --- | --- | --- | --- | --- | --- |
-| Default | light | `#1d5fbf` | `#c4242a` / `#b3202a` | `#2b7a3a` / `#256b33` | `#1c6e37` | `#b0212e` |
+| Default | light | `#2160d0` | `#c4242a` / `#b3202a` | `#2b7a3a` / `#256b33` | `#1c6e37` | `#b0212e` |
 | Default | dark | `#5c9cf5` | `#f0646c` / `#ff7a83` | `#52bd72` | `#6ccf87` | `#ff8c92` |
 | Protanopia, Deuteranopia | light | `#2b64c3` | `#9a5503` | `#1b575a` | `#2b64c3` | `#9a5503` |
 | Protanopia, Deuteranopia | dark | `#4693f1` / `#5f9df2` | `#e39849` | `#70c0c9` | `#4693f1` | `#e39849` |
@@ -239,7 +239,7 @@ gpui-component's `rename` attributes; `docs/gpui.md` §Theme), name the themes "
 | `drop_target.background` | `#1c1b190d` | `#ffffff0d` |
 | `danger.background` | `#c4242a` | `#f0646c` (foreground `#161514`) |
 | `success.background` | `#2b7a3a` | `#52bd72` (foreground `#161514`) |
-| `info.background` | `#1d5fbf` | `#5c9cf5` (foreground `#161514`) |
+| `info.background` | `#2160d0` | `#5c9cf5` (foreground `#161514`) |
 
 Everything else (font size 15, mono 13, radius 6, radius.lg 10, `shadow: false`, `overlay`
 transparent, `title_bar.*` transparent, primaries, secondaries, popovers, borders, scrollbars)
