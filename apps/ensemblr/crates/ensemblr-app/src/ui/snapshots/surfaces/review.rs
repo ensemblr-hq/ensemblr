@@ -13,6 +13,13 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-review-change-menu", on("review-changes"), |d| {
             d.right_click("change-README.md");
         }),
+        surface(
+            "surface-review-folder-menu",
+            on("review-changes-folders"),
+            |d| {
+                d.right_click("change-folder-src");
+            },
+        ),
         surface("surface-review-file-menu", on("review-files"), |d| {
             d.right_click("file-changes.rs");
         }),

@@ -173,7 +173,7 @@ fn items(menu: PopupMenu, facts: &DockFacts, app: &Entity<AppState>) -> PopupMen
     let menu = facts.scripts.run.iter().fold(menu, |menu, script| {
         let name = script.name.clone();
         menu.item(
-            PopupMenuItem::new(script_label(&script.name))
+            PopupMenuItem::new(words::run_item(&script.name, offered_locally(script)))
                 .icon(Icon::default().path(run_icon(script.icon)))
                 .disabled(!offered_locally(script))
                 .on_click(move |_, window, cx| {

@@ -351,8 +351,11 @@ impl LinearView {
         let metadata = metadata.as_ref();
         let closing = self.app.clone();
         v_flex()
+            .id("linear-editor")
             .w(px(EDITOR_WIDTH))
             .h_full()
+            // A short window would cut the last pickers off.
+            .overflow_y_scrollbar()
             // Esc in either field closes the editor, as its × does.
             .capture_action(move |_: &Escape, _, cx| {
                 closing.update(cx, |app, cx| app.edit_linear(false, cx));
