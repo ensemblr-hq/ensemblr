@@ -55,13 +55,13 @@ so its insides are denser: two-line workspace rows that show each agent's last l
 diff, a terminal dock. Concierge's accent is its amber; Ensemblr has no brand colour on its chrome.
 Its one saturated hue is blue, and blue means one thing: **an agent is waiting for you** (an
 approval, a question, a plan to review, a pull request ready to merge, a password prompt). Status is
-carried by shape first (hollow ring, working dot, diamond, triangle, check), so it is colour-blind
+carried by shape first (an icon per state, ADR 0138), so it is colour-blind
 safe by construction. Nothing moves except what is working, at 8 frames a second, in step, so fifty
 spinners cost one cheap redraw (ADR 0108).
 
 **The idea sentence** (taste skill, app run): *in Ensemblr, the agents that need you become the only
 colour in Concierge's quiet frame.* The signature element is the sidebar's **Needs you** row: a
-count, the blue diamond and ⌘J, which jumps to the oldest waiting session.
+count, the blue bell and ⌘J, which jumps to the oldest waiting session.
 
 **Style.** `draw.mjs --app --kind devtools`, seed 799828888, dealt **achromatic-ledger**; the shell
 was redrawn to **open plane** (ADR 0116 fixes a sidebar). Revision 2 keeps the style's move (no
@@ -157,16 +157,17 @@ dark, primary text 3.8:1 in dark mode over a white window. §6 Q2.
 ### 2.3 Agent states
 
 A workspace row, a chat tab, a board card and a dock tab all show the same 12 px mark. A workspace's
-mark is its most urgent session state: needs you, then failed, then working, then finished, then
-idle; its last line comes from the session that set the mark.
+mark is its most urgent session state: needs you, then working, then failed, then finished, then
+idle; its last line comes from the session that set the mark. At rest (idle or finished) a
+Workspace shows its git state instead. ADR 0138 has the icons, which replace the shapes below.
 
-| State | Daemon meaning | Shape (12 px slot) | Light | Dark | Motion |
+| State | Daemon meaning | Icon (12 px slot) | Light | Dark | Motion |
 | --- | --- | --- | --- | --- | --- |
-| Idle | No turn running, nothing unread | Hollow ring, r 3.5, 1.5 stroke | `#6e6a63` | `#8f8b84` | None |
-| Working | A turn is running | Filled dot r 2.5 plus a 90° arc at r 5 | text | text | Arc turns, 8 fps cap, 1.2 s a turn, synced |
-| Needs you | Approval, question, plan review, PR ready, password prompt | Filled diamond | `#2160d0` | `#5c9cf5` | None |
-| Failed | Last turn failed (rate limit, crash, refusal) | Filled triangle | `#c4242a` | `#f0646c` | None |
-| Finished | Last turn finished and is unread | Check, 1.8 stroke | `#2b7a3a` | `#52bd72` | None; becomes Idle once read |
+| Idle | No turn running, nothing unread | Git state at rest (ADR 0138), dashed circle elsewhere | `#6e6a63` | `#8f8b84` | None |
+| Working | A turn is running | Lucide loader-circle, turning | text | text | Arc turns, 8 fps cap, 1.2 s a turn, synced |
+| Needs you | Approval, question, plan review, PR ready, password prompt | Bell (PR ready: pull request with a check) | `#2160d0` | `#5c9cf5` | None |
+| Failed | Last turn failed (rate limit, crash, refusal) | Crossed circle; stopped: circle with a square, muted | `#c4242a` | `#f0646c` | None |
+| Finished | Last turn finished and is unread | Check, muted | `#6e6a63` | `#8f8b84` | None; becomes Idle once read |
 
 Concierge's own status hues (`danger` `#d4483e`, `success` `#2f8f52`, `info` `#2f78c4`) measure
 2.4 to 2.7:1 on worst-case blurred chrome, under the 3:1 a state mark needs, so Ensemblr keeps the
@@ -437,7 +438,7 @@ Enter opens; the menu key or ⇧F10 opens the card menu. The order inside a colu
 ### 3.5 Sidebar contents
 
 Top, as Concierge's: a raised **New workspace** button (flex, + icon, ⌘N) and a raised search
-button that filters workspaces. Then **Board**, **History**, **Needs you** (diamond, count in needs
+button that filters workspaces. Then **Board**, **History**, **Needs you** (bell, count in needs
 text 600, ⌘J; hidden at 0). Then the Projects, virtualized:
 
 - Project header, 28: chevron, name 13/600, workspace count 12 secondary; + on hover.
