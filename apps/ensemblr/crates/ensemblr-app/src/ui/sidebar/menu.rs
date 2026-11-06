@@ -40,8 +40,12 @@ impl OpenMenu {
         let dismissed = cx.subscribe_in(
             &menu,
             window,
-            move |view, _, _: &DismissEvent, window, cx| {
-                if let Some(back) = &back {
+            move |view, menu, _: &DismissEvent, window, cx| {
+                // An item that gave the keyboard to something else, a
+                // dialog's field say, keeps it there.
+                let kept = window.focused(cx).is_none()
+                    || menu.focus_handle(cx).contains_focused(window, cx);
+                if let Some(back) = back.as_ref().filter(|_| kept) {
                     window.focus(back, cx);
                 }
                 closed(view, cx);
@@ -81,4 +85,67 @@ pub(crate) fn runner(app: Entity<AppState>) -> Run {
             window.defer(cx, move |window, cx| run(id, &app, workspace, window, cx));
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{
+        Context, DismissEvent, FocusHandle, IntoElement, Render, TestAppContext, Window, div,
+        point, px,
+    };
+
+    use super::OpenMenu;
+
+    /// A view that opens a menu with the keyboard in it.
+    struct Opener {
+        focus: FocusHandle,
+        menu: Option<OpenMenu>,
+    }
+
+    impl Render for Opener {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[gpui::test]
+    fn a_menu_gives_the_keyboard_back_unless_an_item_moved_it(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let (opener, window) = cx.add_window_view(|_, cx| Opener {
+            focus: cx.focus_handle(),
+            menu: None,
+        });
+        let field = window.update(|_, cx| cx.focus_handle());
+        for moved in [false, true] {
+            window.update(|window, cx| {
+                opener.update(cx, |opener, cx| {
+                    opener.focus.focus(window, cx);
+                    let menu = OpenMenu::open(
+                        point(px(0.), px(0.)),
+                        window,
+                        cx,
+                        |menu, _, _| menu,
+                        |_, _| {},
+                    );
+                    opener.menu = Some(menu);
+                });
+                if moved {
+                    // An item opened a dialog whose field took the keyboard.
+                    field.focus(window, cx);
+                }
+                let menu = opener.read(cx).menu.as_ref().map(|open| open.menu.clone());
+                menu.into_iter()
+                    .for_each(|menu| menu.update(cx, |_, cx| cx.emit(DismissEvent)));
+            });
+            window.run_until_parked();
+            let (back, kept) = window.update(|window, cx| {
+                (
+                    opener.read(cx).focus.is_focused(window),
+                    field.is_focused(window),
+                )
+            });
+            assert_eq!((back, kept), (!moved, moved), "moved: {moved}");
+        }
+    }
 }
