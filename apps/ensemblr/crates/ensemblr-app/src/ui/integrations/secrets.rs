@@ -160,9 +160,10 @@ impl AccountsPanel {
                 )
             })
             .into_any_element();
+        // The explanation sits by the heading; the card holds the status.
         let row = row(
-            words::KEYRING,
-            Some(words::KEYRING_LINE.into()),
+            words::STORED_IN,
+            None,
             control,
             weak.then(|| note(words::WEAK_WARNING, cx).into_any_element()),
             cx,
@@ -197,7 +198,7 @@ impl AccountsPanel {
         let empty = state.accounts.is_empty().then(|| {
             row(
                 words::NO_IDENTITIES,
-                Some(words::IDENTITIES_LINE.into()),
+                None,
                 div().into_any_element(),
                 None,
                 cx,

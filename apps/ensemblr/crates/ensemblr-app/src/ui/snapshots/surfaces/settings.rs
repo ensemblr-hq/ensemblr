@@ -1,7 +1,7 @@
 //! Settings' surfaces: the nav's Repository picker and two panes'
 //! pickers, the Models pane's default model and General's send shortcut,
 //! each opened from its button; the confirmations the two Remove buttons
-//! ask; Scripts' Writes to picker; and the Sync status
+//! ask; Scripts' Writes to picker and a run script's icon menu; and the Sync status
 //! popover from the sidebar's footer.
 
 use super::super::surface::Surface;
@@ -45,6 +45,10 @@ pub(super) fn scenes() -> Vec<Surface> {
                 dialog(d, |d| d.click("scripts-remove-0"));
             },
         ),
+        surface("surface-settings-script-icon", on("repo-scripts"), |d| {
+            d.scroll_down("scripts-writes-to", 600.);
+            d.click("scripts-icon-0");
+        }),
         surface("surface-settings-writes-to", on("repo-scripts"), |d| {
             d.click("scripts-writes-to")
         }),

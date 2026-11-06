@@ -318,16 +318,14 @@ pub(crate) const RUN_SCRIPTS_LINE: &str = "Commands the dock's Run tab starts.";
 pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts yet.";
 
 /// A run script's line: its icon, and whether it is the default.
-pub(crate) fn run_script_line(
-    icon: &str,
-    default: bool,
-    available_in: Option<&[String]>,
-) -> String {
-    let default = if default { ", the default" } else { "" };
-    let places = available_in.map_or_else(String::new, |places| {
-        format!(", available in {}", places.join(", "))
-    });
-    format!("Icon {icon}{default}{places}")
+pub(crate) fn run_script_line(default: bool, available_in: Option<&[String]>) -> Option<String> {
+    // The icon picker beside it shows the glyph, so the line leaves it out.
+    let places = available_in.map(|places| format!("Available in {}.", places.join(", ")));
+    match (default, places) {
+        (true, Some(places)) => Some(format!("The default script. {places}")),
+        (true, None) => Some("The default script.".to_owned()),
+        (false, places) => places,
+    }
 }
 
 /// The default script's row.
@@ -336,9 +334,14 @@ pub(crate) const DEFAULT_SCRIPT: (&str, &str) = (
     "The one the dock starts first, and Run after setup starts.",
 );
 
-/// The icon picker's name for an icon.
+/// The icon picker's name for an icon: `shield-check` reads "Shield check".
 pub(crate) fn icon(name: &str) -> String {
-    name.to_owned()
+    let spaced = name.replace('-', " ");
+    let mut letters = spaced.chars();
+    letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
 }
 
 /// Remove a run script.
@@ -565,4 +568,23 @@ pub(crate) fn bad_variable(line: usize) -> String {
     format!(
         "Line {line} isn't NAME=value with a name of letters, digits and _, so nothing was saved."
     )
+}
+
+#[cfg(test)]
+mod icon_tests {
+    #[test]
+    fn an_icon_reads_as_words() {
+        assert_eq!(super::icon("shield-check"), "Shield check");
+        assert_eq!(super::icon("play"), "Play");
+        assert_eq!(super::icon(""), "");
+    }
+
+    #[test]
+    fn a_run_scripts_line_says_only_what_the_picker_doesnt() {
+        assert_eq!(super::run_script_line(false, None), None);
+        assert_eq!(
+            super::run_script_line(true, None).as_deref(),
+            Some("The default script.")
+        );
+    }
 }

@@ -6,15 +6,16 @@ use ensemblr_core::layers::Provenance;
 use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{Pick, picker};
+use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, Pick, choice_with_icon, picker};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
-    AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _,
+    Anchor, AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _,
+    Styled as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{Disableable as _, IconName, h_flex};
+use gpui_component::menu::DropdownMenu as _;
+use gpui_component::{Disableable as _, Icon, IconName, h_flex};
 
 use super::super::{field, row_state, switch_picker};
 use super::{COMMAND_WIDTH, ScriptsPane, problem};
@@ -121,30 +122,7 @@ pub(super) fn run_script(
     off: bool,
     cx: &Context<'_, ScriptsPane>,
 ) -> AnyElement {
-    let writer = cx.entity();
-    let icons = picker(
-        icon_id(index),
-        words::icon(&icon_name(script.icon)),
-        off,
-        RunIcon::ALL
-            .iter()
-            .map(|icon| Pick {
-                label: words::icon(&icon_name(*icon)).into(),
-                detail: SharedString::default(),
-                checked: *icon == script.icon,
-            })
-            .collect(),
-        move |chosen, _, cx| {
-            writer.update(cx, |this, cx| {
-                let next = this.scripts(cx).and_then(|scripts| {
-                    RunIcon::ALL
-                        .get(chosen)
-                        .and_then(|icon| with_icon(&scripts, index, *icon))
-                });
-                this.write(next, cx);
-            });
-        },
-    );
+    let icons = icon_picker(index, script.icon, off, cx);
     let remover = cx.entity();
     let remove = Button::new(ElementId::Name(format!("scripts-remove-{index}").into()))
         .probe(format!("scripts-remove-{index}"))
@@ -184,19 +162,21 @@ pub(super) fn run_script(
             Input::new(command).dense().disabled(off),
             COMMAND_WIDTH,
         ))
-        .child(h_flex().w(gpui::px(ICON_WIDTH)).flex_none().child(icons))
+        .child(h_flex().w(px(ICON_WIDTH)).flex_none().child(icons))
         .child(remove)
         .into_any_element();
-    let line = words::run_script_line(
-        &icon_name(script.icon),
-        script.default,
-        script.available_in.as_deref(),
-    );
+    let line = words::run_script_line(script.default, script.available_in.as_deref());
     let state = RowState {
         problem: problem(view, &format!("$.scripts.run.{}", script.name)),
         ..RowState::default()
     };
-    setting_row(script.name.clone(), Some(line.into()), control, &state, cx)
+    setting_row(
+        script.name.clone(),
+        line.map(Into::into),
+        control,
+        &state,
+        cx,
+    )
 }
 
 pub(super) fn default_script(
@@ -244,19 +224,56 @@ pub(super) fn default_script(
     )
 }
 
-/// An icon picker's element id.
-// shortcut: scripts past the eighth share one menu id, so their icon menus
-// clash; give `picker` an `ElementId` when a project commits more.
-fn icon_id(index: usize) -> &'static str {
-    const IDS: [&str; 8] = [
-        "scripts-icon-0",
-        "scripts-icon-1",
-        "scripts-icon-2",
-        "scripts-icon-3",
-        "scripts-icon-4",
-        "scripts-icon-5",
-        "scripts-icon-6",
-        "scripts-icon-7",
-    ];
-    IDS.get(index).copied().unwrap_or("scripts-icon-more")
+/// The glyph `icon` draws in the dock's Run tab.
+fn glyph(icon: RunIcon) -> Icon {
+    Icon::default().path(crate::ui::dock::run_icon(icon))
+}
+
+/// Run script `index`'s icon picker: the glyph and its name on the button
+/// and on every item, as the dock will show it.
+fn icon_picker(
+    index: usize,
+    current: RunIcon,
+    off: bool,
+    cx: &Context<'_, ScriptsPane>,
+) -> AnyElement {
+    let writer = cx.entity();
+    let id = format!("scripts-icon-{index}");
+    Button::new(ElementId::Name(id.clone().into()))
+        .probe(id)
+        .dense()
+        .outline()
+        .icon(glyph(current))
+        .label(words::icon(&icon_name(current)))
+        .dropdown_caret(true)
+        .disabled(off)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            RunIcon::ALL.iter().fold(
+                menu.min_w(px(MENU_WIDTH))
+                    .max_w(px(MENU_WIDTH))
+                    .scrollable(true),
+                |menu, icon| {
+                    let (icon, writer) = (*icon, writer.clone());
+                    menu.item(
+                        choice_with_icon(
+                            MENU_WIDTH,
+                            Some(glyph(icon)),
+                            words::icon(&icon_name(icon)),
+                            "",
+                            icon == current,
+                            false,
+                        )
+                        .on_click(move |_, _, cx| {
+                            writer.update(cx, |this, cx| {
+                                let next = this
+                                    .scripts(cx)
+                                    .and_then(|scripts| with_icon(&scripts, index, icon));
+                                this.write(next, cx);
+                            });
+                        }),
+                    )
+                },
+            )
+        })
+        .into_any_element()
 }
