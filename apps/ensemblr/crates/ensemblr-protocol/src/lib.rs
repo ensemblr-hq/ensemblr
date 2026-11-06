@@ -43,6 +43,7 @@ pub mod handshake;
 mod harness;
 mod info;
 mod integrations;
+mod media;
 mod message;
 mod notice;
 pub mod places;
@@ -87,6 +88,7 @@ pub use integrations::{
     LinearMetadata, LinearNamed, LinearProblem, LinearScope, LinearState, LinearTeam, LinkOrigin,
     SecretRow, SecretValue, SourceFreshness, SourceProblem, TrackerSource,
 };
+pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
 pub use notice::{KeptBecause, Notice, RefreshSkip};
 pub use request::{NewWorkspace, Request, SourceRequest};

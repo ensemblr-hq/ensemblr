@@ -336,6 +336,11 @@
 							"default": "default",
 							"description": "Density of rendered markdown in the timeline."
 						},
+						"loadImagesFromWeb": {
+							"type": "boolean",
+							"default": true,
+							"description": "Show the pictures an agent's answer links to over https, fetched by the daemon from public addresses only. Off, each shows a placeholder with Load image."
+						},
 						"titleBar": {
 							"type": "string",
 							"enum": ["custom", "system"],

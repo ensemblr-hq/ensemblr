@@ -61,6 +61,7 @@ mod integrations;
 mod lease;
 mod links;
 mod live;
+mod media;
 mod metrics;
 mod open_in;
 mod ops;

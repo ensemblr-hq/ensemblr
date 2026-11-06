@@ -17,6 +17,8 @@ pub mod address;
 pub mod cache;
 pub mod fetch;
 pub mod local;
+#[cfg(feature = "test-support")]
+pub mod testing;
 
 /// What went wrong with a picture a daemon tried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

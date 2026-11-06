@@ -116,6 +116,9 @@ settings! {
     CodeLigatures = "app.appearance.codeLigatures",
     /// How Markdown in the timeline is set.
     MarkdownStyle = "app.appearance.markdownStyle",
+    /// The daemon fetches the pictures answers link to over https (new in
+    /// Ensemblr Next, ADR 0132).
+    LoadImagesFromWeb = "app.appearance.loadImagesFromWeb",
     /// The custom title bar or the system's (Linux).
     TitleBar = "app.appearance.titleBar",
     /// The terminal's font.
@@ -403,6 +406,7 @@ pub const SPECS: &[Spec] = &[
         || json!("default"),
         ReadWrite,
     ),
+    spec(S::LoadImagesFromWeb, Bool, ON, ReadWrite),
     spec(
         S::TitleBar,
         Choice(&["custom", "system"]),

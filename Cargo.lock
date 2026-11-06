@@ -2578,6 +2578,7 @@ dependencies = [
  "ensemblr-infisical",
  "ensemblr-linear",
  "ensemblr-log",
+ "ensemblr-media",
  "ensemblr-pi",
  "ensemblr-policy",
  "ensemblr-protocol",
