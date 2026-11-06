@@ -36,6 +36,8 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-settings-add-identity",
             on("integrations-secrets"),
             |d| {
+                // The button sits below the fold at the smaller sizes.
+                d.scroll_into_view("infisical-add-from-settings", "settings-pane");
                 dialog(d, |d| d.click("infisical-add-from-settings"));
             },
         ),
@@ -43,6 +45,8 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-settings-add-identity-refused",
             on("integrations-secrets"),
             |d| {
+                // The button sits below the fold at the smaller sizes.
+                d.scroll_into_view("infisical-add-from-settings", "settings-pane");
                 dialog(d, |d| d.click("infisical-add-from-settings"));
                 // Add with no client id: the dialog says why and stays.
                 d.click("infisical-add-confirm");

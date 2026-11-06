@@ -15,6 +15,7 @@ pub(crate) mod nav;
 mod project_menu;
 pub(crate) mod rows;
 
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -288,6 +289,7 @@ impl Render for Sidebar {
                     .flex_1()
                     .min_h_0()
                     .px_2()
+                    .probe("sidebar-list")
                     .on_key_down(cx.listener(Self::arrow))
                     .child(body.unwrap_or_else(|| {
                         let view = cx.processor(move |this: &mut Self, ix: usize, window, cx| {

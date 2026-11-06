@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use ensemblr_client::settings::FileState;
 use ensemblr_core::ProjectId;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::{chrome, settings_parts};
 use gpui::{
     Action as _, AnyElement, AnyView, App, Context, Entity, FocusHandle, InteractiveElement as _,
@@ -234,7 +235,7 @@ impl SettingsView {
             .then(|| Self::block_error(cx))
             .flatten();
         let line = Some(words::pane_line(route.pane)).filter(|line| !line.is_empty());
-        div()
+        let scrolling = div()
             .id("settings-pane")
             .size_full()
             .overflow_y_scroll()
@@ -245,7 +246,12 @@ impl SettingsView {
                 line.map(IntoElement::into_any_element),
                 settings_parts::sections().children(error).children(pane),
                 cx,
-            ))
+            ));
+        // Probed outside the scroll, so the probe stays where the pane shows.
+        div()
+            .size_full()
+            .probe("settings-pane")
+            .child(scrolling)
             .into_any_element()
     }
 }

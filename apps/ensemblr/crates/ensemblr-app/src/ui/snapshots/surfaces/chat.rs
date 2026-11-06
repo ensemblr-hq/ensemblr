@@ -41,7 +41,9 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-chat-permission-mode",
             super::on("timeline-failures"),
             |d| {
-                // A refusal's Permission mode menu, the mode in force checked.
+                // A refusal's Permission mode menu, the mode in force checked;
+                // at the smaller sizes the refusal sits above the fold.
+                d.scroll_into_view("recovery-menu", "chat-timeline");
                 d.click("recovery-menu");
             },
         ),

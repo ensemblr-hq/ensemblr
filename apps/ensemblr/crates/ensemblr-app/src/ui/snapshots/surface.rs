@@ -153,6 +153,15 @@ impl<'a> Driver<'a> {
     }
 
     fn press_at(&mut self, what: &str, at: Point<Pixels>, button: MouseButton) {
+        let name = self.name;
+        let viewport = self
+            .cx
+            .update_window(self.window, |_, window, _| window.viewport_size())
+            .unwrap_or_else(|error| panic!("{name}: the window is gone: {error}"));
+        assert!(
+            Bounds::new(Point::default(), viewport).contains(&at),
+            "{name}: {what} lands at {at:?}, outside the {viewport:?} window; scroll to it first"
+        );
         self.move_to(at);
         self.changing(what, |driver| {
             driver.down(at, button);
@@ -241,6 +250,37 @@ impl<'a> Driver<'a> {
             modifiers: Modifiers::default(),
             touch_phase: TouchPhase::Moved,
         });
+    }
+
+    /// Turns the wheel over the list probed as `list` until the control
+    /// probed as `name` lies wholly inside it, as a person scrolls to a
+    /// control below or above the fold on a small window; changes nothing
+    /// where it already shows.
+    pub(super) fn scroll_into_view(&mut self, name: &str, list: &str) {
+        // Room kept between the control and the list's edge.
+        const MARGIN: f32 = 16.;
+        for _ in 0..20 {
+            let (area, target) = (self.find(list), self.find(name));
+            let by = if target.top() < area.top() {
+                area.top() - target.top() + px(MARGIN)
+            } else if target.bottom() > area.bottom() {
+                area.bottom() - target.bottom() - px(MARGIN)
+            } else {
+                return;
+            };
+            let at = area.center();
+            self.move_to(at);
+            self.dispatch(ScrollWheelEvent {
+                position: at,
+                delta: ScrollDelta::Pixels(Point::new(px(0.), by)),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+            });
+        }
+        panic!(
+            "{}: scrolling {list:?} never brought {name:?} into view",
+            self.name
+        );
     }
 
     /// Moves the pointer onto the control probed as `name`.
