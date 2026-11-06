@@ -2,6 +2,7 @@
 //! a checkpoint, a failure with only the recoveries it earns, and the line
 //! under a prompt that wasn't sent.
 
+use crate::probe::Probe as _;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
@@ -298,6 +299,7 @@ fn menu(
 ) -> impl IntoElement {
     let (id, choices) = (id.clone(), choices.to_vec());
     button
+        .probe("recovery-menu")
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, _| {
             choices.iter().fold(menu, |menu, choice| {

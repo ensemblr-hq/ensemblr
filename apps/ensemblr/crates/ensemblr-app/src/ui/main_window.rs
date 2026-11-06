@@ -206,6 +206,12 @@ impl MainWindow {
         }
     }
 
+    /// The app's state, for the scenes to set a fixture up further.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
     /// The sidebar, for the bench to type into its filter and the scenes
     /// to open its menus.
     #[cfg(any(test, feature = "bench", feature = "ui-snapshots"))]

@@ -7,6 +7,7 @@
 
 use ensemblr_client::{AccountView, MachineApp};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -305,6 +306,7 @@ impl AccountSheet {
             .collect();
         let app = self.app.clone();
         let sign_out = Button::new("sync-sign-out")
+            .probe("sync-sign-out")
             .outline()
             .dense()
             .label(words::SIGN_OUT)

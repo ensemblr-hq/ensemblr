@@ -5,6 +5,7 @@
 
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::Reach as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement,
@@ -163,6 +164,7 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
                     "issue-{}",
                     face.issue.identifier
                 )))
+                .probe(format!("issue-{}", face.issue.identifier))
                 .cursor_pointer()
                 .hover(|style| style.border_color(cx.theme().input))
                 .when(selected, |card| card.bg(cx.theme().list_active))

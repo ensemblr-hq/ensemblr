@@ -37,6 +37,14 @@ pub(super) fn scenes() -> Vec<Surface> {
             // The last answer's text, just above the composer.
             d.right_click_above_bottom("chat-timeline", 144.);
         }),
+        surface(
+            "surface-chat-permission-mode",
+            super::on("timeline-failures"),
+            |d| {
+                // A refusal's Permission mode menu, the mode in force checked.
+                d.click("recovery-menu");
+            },
+        ),
         surface("surface-composer-model-picker", chat, |d| {
             d.click("composer-picker-button");
         }),

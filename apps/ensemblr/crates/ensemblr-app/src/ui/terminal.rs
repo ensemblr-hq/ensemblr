@@ -19,6 +19,7 @@ mod mouse;
 mod paint;
 pub(crate) mod palette;
 
+use ensemblr_ui::probe::Probe as _;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -328,6 +329,8 @@ impl Render for TerminalView {
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle))
             .on_scroll_wheel(cx.listener(Self::scrolled))
             .on_modifiers_changed(cx.listener(Self::modifiers))
+            // Before the grid: a probe after a full-height child lands below it.
+            .probe("terminal")
             .child(grid)
             .context_menu(self.menu())
     }

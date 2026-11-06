@@ -51,6 +51,37 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("pressed-dock-tab", super::on("dock-terminal"), |d| {
             d.hold("dock-tab-1");
         }),
+        surface("surface-terminal-menu", super::on("dock-terminal"), |d| {
+            d.right_click("terminal");
+        }),
+        surface(
+            "surface-board-issue-menu",
+            super::on("backlog-issues"),
+            |d| {
+                d.right_click("issue-#327");
+            },
+        ),
+        surface(
+            "surface-dock-agent-picker",
+            super::super::terminals::agents_on,
+            |d| {
+                super::dialog(d, |d| {
+                    command(d, Box::new(crate::command::terminals::LaunchTerminalAgent));
+                });
+            },
+        ),
+        surface("surface-sync-map", super::on("sync-board"), |d| {
+            super::dialog(d, |d| {
+                command(d, Box::new(crate::command::sync::MapOrCloneProject));
+            });
+        }),
+        surface(
+            "surface-sync-sign-out",
+            super::on("sync-account-signed-in"),
+            |d| {
+                super::dialog(d, |d| d.click("sync-sign-out"));
+            },
+        ),
         surface("pressed-button", crowded, |d| d.hold("search-workspaces")),
         surface("focus-ring-button", board, |d| {
             // The first tab stop: the Board's filter, then its buttons.
@@ -97,5 +128,15 @@ fn row(n: u128) -> String {
 fn toast(d: &mut Driver<'_>, toast: Notification) {
     d.in_window("a toast", move |window, cx| {
         window.push_notification(toast, cx);
+    });
+}
+
+/// Runs `action` as its menu item or shortcut would, from inside the
+/// window: the keyboard on its first control, so the window's handlers
+/// hear it.
+fn command(d: &mut Driver<'_>, action: Box<dyn gpui::Action>) {
+    d.in_window("a command", move |window, cx| {
+        window.focus_next(cx);
+        window.dispatch_action(action, cx);
     });
 }
