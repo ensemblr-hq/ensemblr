@@ -185,9 +185,7 @@ fn reason(output: &str) -> Option<SharedString> {
     }
     // Cut on a whole word, so the line never ends mid-word ("…usable: ca").
     let head: String = line.chars().take(REASON_CHARS).collect();
-    let whole = head
-        .rsplit_once(' ')
-        .map_or(head.as_str(), |(words, _)| words);
+    let whole = head.rsplit_once(' ').map_or(head.as_str(), |(words, _)| words);
     Some(format!("{}…", whole.trim_end()).into())
 }
 
