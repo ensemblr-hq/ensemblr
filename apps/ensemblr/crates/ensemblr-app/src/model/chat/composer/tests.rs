@@ -128,12 +128,14 @@ fn thinking_cycles_round_its_models_levels() {
 }
 
 #[test]
-fn the_gauge_shows_always_or_past_seventy_percent() {
+fn the_gauge_shows_once_used_always_or_past_seventy_percent() {
     let usage = |used| ContextUsage {
         used,
         window: 100_000,
     };
-    assert!(shows_gauge(None, true));
+    assert!(!shows_gauge(None, true));
+    assert!(!shows_gauge(Some(usage(0)), true));
+    assert!(shows_gauge(Some(usage(1)), true));
     assert!(!shows_gauge(None, false));
     assert!(!shows_gauge(Some(usage(70_000)), false));
     assert!(shows_gauge(Some(usage(70_001)), false));

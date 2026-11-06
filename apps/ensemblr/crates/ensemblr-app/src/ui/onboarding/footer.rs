@@ -2,12 +2,14 @@
 //! Do this later, Check again and the one primary, Continue or what Ready
 //! does. A Continue that is off says why.
 
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
-    Action as _, AnyElement, Entity, IntoElement as _, ParentElement as _, Styled as _, div, px,
+    Action as _, AnyElement, App, Entity, IntoElement as _, ParentElement as _, Styled as _, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{Disableable as _, h_flex};
+use gpui_component::h_flex;
 
 use super::ready;
 use crate::command::settings::RecheckSetup;
@@ -24,6 +26,7 @@ pub(super) fn footer(
     app: &Entity<AppState>,
     entity: &Entity<Onboarding>,
     onboarding: &Onboarding,
+    cx: &App,
 ) -> AnyElement {
     let wizard = onboarding.wizard();
     let step = wizard.step;
@@ -45,7 +48,12 @@ pub(super) fn footer(
                     onboarding.proceed(cx);
                 },
             ));
-            right.push(proceed(entity, wizard.start.is_some(), words::PICK_FIRST));
+            right.push(proceed(
+                entity,
+                wizard.start.is_some(),
+                words::PICK_FIRST,
+                cx,
+            ));
         }
         Step::Harness | Step::Github | Step::Linear => {
             right.push(ghost("do-later", words::LATER, entity, Onboarding::defer));
@@ -62,6 +70,7 @@ pub(super) fn footer(
                 entity,
                 wizard.can_continue(onboarding.report()),
                 words::blocked(step),
+                cx,
             ));
         }
         Step::Ready => {
@@ -117,12 +126,11 @@ fn ghost(
 }
 
 /// Continue: on when `live`, else off with `why` in its tooltip.
-fn proceed(entity: &Entity<Onboarding>, live: bool, why: &'static str) -> AnyElement {
+fn proceed(entity: &Entity<Onboarding>, live: bool, why: &'static str, cx: &App) -> AnyElement {
     let entity = entity.clone();
     let button = Button::new("wizard-continue")
-        .primary()
+        .primary_action(live, cx)
         .label(words::CONTINUE)
-        .disabled(!live)
         .on_click(move |_, _, cx| entity.update(cx, Onboarding::proceed));
     if live {
         button.into_any_element()

@@ -92,6 +92,8 @@ pub(crate) struct TabStrip {
     width: f32,
     /// A tab's menu, while open.
     menu: Option<OpenMenu>,
+    /// Where each chat tab in the strip drew last, for its menu's place.
+    placed: Vec<(TabKey, Bounds<Pixels>)>,
     /// The "N more" menu, while open.
     more: Option<Entity<PopupMenu>>,
     renaming: Option<Renaming>,
@@ -132,6 +134,7 @@ impl TabStrip {
             // Every tab, until the strip has drawn once and knows its width.
             width: f32::MAX,
             menu: None,
+            placed: Vec::new(),
             more: None,
             renaming: None,
             focus: FocusSet::default(),
@@ -328,7 +331,9 @@ impl TabStrip {
         cx.notify();
     }
 
-    /// Opens a tab's own menu at `at`: Rename and Close.
+    /// Opens a tab's own menu under it, left-aligned with it, so it never
+    /// covers the tab it acts on: Rename and Close. `at`, the pointer, is
+    /// the fallback before the strip has drawn.
     fn open_tab_menu(
         &mut self,
         key: TabKey,
@@ -338,7 +343,7 @@ impl TabStrip {
     ) {
         let (tabs, strip) = (self.tabs.clone(), cx.entity().downgrade());
         self.menu = Some(OpenMenu::open(
-            at,
+            menu_place(&self.placed, key, at),
             window,
             cx,
             move |menu, _, _| tab::tab_menu(menu, key, &tabs, &strip),
@@ -378,6 +383,19 @@ impl TabStrip {
     }
 }
 
+/// Where a tab's menu opens: at the tab's bottom-left corner, below the
+/// strip, or at `pointer` for a tab not placed yet.
+fn menu_place(
+    placed: &[(TabKey, Bounds<Pixels>)],
+    key: TabKey,
+    pointer: Point<Pixels>,
+) -> Point<Pixels> {
+    placed
+        .iter()
+        .find(|(placed, _)| *placed == key)
+        .map_or(pointer, |(_, bounds)| bounds.bottom_left())
+}
+
 /// The room the new tab button and the strip's padding take.
 const NEW_TAB_ROOM: f32 = 44.;
 
@@ -389,6 +407,10 @@ impl Render for TabStrip {
         }
         let Fit { shown, more } = self.fit();
         let strip = cx.entity().downgrade();
+        let shown_keys: Vec<TabKey> = shown
+            .iter()
+            .filter_map(|index| self.facts.get(*index).map(|facts| facts.key))
+            .collect();
         self.keep_focus();
         let tabs: Vec<_> = shown
             .into_iter()
@@ -424,7 +446,13 @@ impl Render for TabStrip {
             })
             .collect();
         let measured = cx.entity().downgrade();
+        let placed = cx.entity().downgrade();
         h_flex()
+            // The first child is the measuring canvas; the chat tabs follow.
+            .on_children_prepainted(move |bounds, _, cx| {
+                let at = shown_keys.iter().copied().zip(bounds.into_iter().skip(1));
+                let _gone = placed.update(cx, |this, _| this.placed = at.collect());
+            })
             .id("chat-tab-strip")
             .key_context(crate::command::chat::CHAT_TABS_CONTEXT)
             .role(gpui::Role::TabList)
@@ -492,5 +520,38 @@ impl TabStrip {
     /// Opens the "N more" menu, as a click would, for the snapshots.
     pub(crate) fn show_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.open_more(window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Bounds, point, px, size};
+
+    use super::{TabKey, menu_place};
+
+    #[test]
+    fn a_tab_menu_opens_under_its_tab_left_aligned_not_at_the_pointer() {
+        let (first, second) = (TabKey::Draft(1), TabKey::Draft(2));
+        let placed = [
+            (
+                first,
+                Bounds::new(point(px(300.), px(24.)), size(px(120.), px(36.))),
+            ),
+            (
+                second,
+                Bounds::new(point(px(424.), px(24.)), size(px(96.), px(36.))),
+            ),
+        ];
+        let pointer = point(px(470.), px(42.));
+        assert_eq!(
+            menu_place(&placed, second, pointer),
+            point(px(424.), px(60.))
+        );
+    }
+
+    #[test]
+    fn a_tab_not_drawn_yet_opens_its_menu_at_the_pointer() {
+        let pointer = point(px(470.), px(42.));
+        assert_eq!(menu_place(&[], TabKey::Draft(1), pointer), pointer);
     }
 }

@@ -25,11 +25,11 @@ use std::collections::VecDeque;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyWindowHandle, AppContext as _, Context, Entity, EntityId, Focusable as _,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
     Subscription, Window, div, px,
 };
-use gpui_component::v_flex;
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::chat::Recover;
 use crate::model::View;
@@ -235,7 +235,7 @@ impl ChatTabsView {
     }
 
     /// The open tab's composer state.
-    fn composer_state(&self, cx: &gpui::App) -> Option<Entity<ComposerState>> {
+    fn composer_state(&self, cx: &App) -> Option<Entity<ComposerState>> {
         self.current()?.read(cx).composer().cloned()
     }
 
@@ -596,12 +596,34 @@ impl Render for ChatTabsView {
                     .flex_1()
                     .min_h_0()
                     .child(self.timeline_area(shown, cx))
+                    .child(strip_fade(cx))
                     .when_some(composer, |area, composer| {
                         area.child(div().absolute().inset_0().child(region(composer)))
                     }),
             )
             .when_some(card, |column, card| column.child(card_slot(card)))
     }
+}
+
+/// How far the transcript fades out under the tab strip.
+pub(crate) const STRIP_FADE: f32 = 16.;
+
+/// A fade from the background over the transcript's top edge, so a line
+/// scrolled under the tab strip thins away instead of being cut mid-glyph.
+/// It takes no clicks.
+fn strip_fade(cx: &App) -> impl IntoElement {
+    let background = cx.theme().background;
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(STRIP_FADE))
+        .bg(gpui::linear_gradient(
+            180.,
+            gpui::linear_color_stop(background, 0.),
+            gpui::linear_color_stop(background.opacity(0.), 1.),
+        ))
 }
 
 /// The attention card in the composer's place: its column, its room above

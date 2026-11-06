@@ -336,11 +336,16 @@ fn layer_corners(look: Look, decorations: Decorations, scale: f32) -> Corners<Pi
     }
 }
 
+/// How much black an open dialog lays over a dark window: enough to set the
+/// dialog forward, little enough that the page behind stays legible. At
+/// 0.55 a dark page went almost to black.
+const DARK_DIM: f32 = 0.3;
+
 /// What an open dialog dims the window with: the theme's `ink`, faintly, in
 /// light mode, and black in dark mode, where the ink is light.
 fn dim(dark: bool, ink: Hsla) -> Hsla {
     if dark {
-        hsla(0., 0., 0., 0.55)
+        hsla(0., 0., 0., DARK_DIM)
     } else {
         ink.opacity(0.15)
     }
@@ -623,9 +628,17 @@ mod tests {
     use gpui_component::WindowExt;
 
     use super::{
-        Look, RADIUS, ResizeEdge, SHADOW_INSET, corners, layer_corners, resize_edge,
+        Look, RADIUS, ResizeEdge, SHADOW_INSET, corners, dim, layer_corners, resize_edge,
         see_through_when,
     };
+
+    #[test]
+    fn a_dark_dialog_dim_keeps_the_page_behind_legible() {
+        // The page keeps at least two thirds of its brightness under it.
+        let alpha = dim(true, gpui::white()).a;
+        assert!(alpha <= 1. / 3., "dims by {alpha}");
+        assert!(dim(true, gpui::white()).a > 0., "a dialog still dims");
+    }
 
     /// A view with nothing in it, for a window to frame.
     struct Blank;
