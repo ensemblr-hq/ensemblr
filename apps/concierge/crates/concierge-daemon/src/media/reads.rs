@@ -131,8 +131,7 @@ mod tests {
         keep(&cache, "toolu_1", &image_block(b"what claude saw")).await;
         std::fs::remove_file(&file).unwrap();
 
-        let Media::File { path } = resolve(&cache, (&places, &root), "toolu_1", &file).await
-        else {
+        let Media::File { path } = resolve(&cache, (&places, &root), "toolu_1", &file).await else {
             panic!("not shown");
         };
 
@@ -165,7 +164,13 @@ mod tests {
             blocked("id.png", BlockReason::OutsideFolders)
         );
         assert_eq!(
-            resolve(&cache, (&places, &root), "c", Path::new("/nowhere/gone.png")).await,
+            resolve(
+                &cache,
+                (&places, &root),
+                "c",
+                Path::new("/nowhere/gone.png")
+            )
+            .await,
             blocked("gone.png", BlockReason::Failed(MediaProblem::Missing))
         );
     }

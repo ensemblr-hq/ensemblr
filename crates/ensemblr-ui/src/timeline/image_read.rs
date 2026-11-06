@@ -30,7 +30,9 @@ pub fn is_picture(path: &Path) -> bool {
 /// Whether a result's `output` says the tool returned an image.
 #[must_use]
 pub fn carries_image(output: &str) -> bool {
-    output.lines().any(|line| line.trim_start().starts_with(NOTE))
+    output
+        .lines()
+        .any(|line| line.trim_start().starts_with(NOTE))
 }
 
 /// Whether a call of `tool` on `file`, which returned `output` once it
@@ -48,7 +50,14 @@ mod tests {
 
     #[test]
     fn a_read_of_a_file_called_as_a_picture_is_an_image_read() {
-        for path in ["/w/rewind.jpg", "a.PNG", "shot.webp", "x.heic", "logo.svg", "s.tiff"] {
+        for path in [
+            "/w/rewind.jpg",
+            "a.PNG",
+            "shot.webp",
+            "x.heic",
+            "logo.svg",
+            "s.tiff",
+        ] {
             assert!(is_image_read("Read", Some(Path::new(path)), None), "{path}");
         }
     }
@@ -57,14 +66,26 @@ mod tests {
     fn a_read_whose_result_returned_an_image_is_one_whatever_its_name() {
         let output = "[an image, image/png]";
 
-        assert!(is_image_read("Read", Some(Path::new("/w/scan")), Some(output)));
+        assert!(is_image_read(
+            "Read",
+            Some(Path::new("/w/scan")),
+            Some(output)
+        ));
         assert!(carries_image("Read it.\n[an image, image/jpeg]"));
     }
 
     #[test]
     fn text_reads_writes_and_commands_are_not_image_reads() {
-        assert!(!is_image_read("Read", Some(Path::new("src/main.rs")), Some("fn main() {}")));
-        assert!(!is_image_read("Read", Some(Path::new("notes.jpg.txt")), None));
+        assert!(!is_image_read(
+            "Read",
+            Some(Path::new("src/main.rs")),
+            Some("fn main() {}")
+        ));
+        assert!(!is_image_read(
+            "Read",
+            Some(Path::new("notes.jpg.txt")),
+            None
+        ));
         assert!(!is_image_read("Read", None, None));
         assert!(!is_image_read("Write", Some(Path::new("chart.png")), None));
         assert!(!is_image_read("Bash", None, Some("cat a.png")));

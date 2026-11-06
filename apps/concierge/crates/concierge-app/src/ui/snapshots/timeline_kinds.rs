@@ -6,6 +6,7 @@
 //! `timeline-<scene>-<size>-<mode>.png`.
 
 mod fixtures;
+mod image_reads;
 
 use std::path::Path;
 
@@ -14,8 +15,8 @@ use std::rc::Rc;
 use ensemblr_ui::timeline::actions::{OnChoice, OnLine};
 use ensemblr_ui::timeline::{Actions, CallState, Column, Line, Preset};
 use gpui::{
-    AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
-    px, size,
+    AppContext as _, Context, IntoElement, Modifiers, MouseMoveEvent, ParentElement as _, Point,
+    Render, Styled as _, Window, div, px, size,
 };
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode, v_flex};
 
@@ -96,8 +97,37 @@ fn scenes() -> Vec<(&'static str, Preset, Vec<Line>)> {
         ("notes", concierge, fixtures::notes()),
         ("working-rows", concierge, fixtures::working()),
         ("ensemblr", Preset::ensemblr(), fixtures::ensemblr()),
+        ("image-read", concierge, image_reads::landscape(false)),
+        ("image-read-portrait", concierge, image_reads::portrait()),
+        (
+            "image-read-placeholders",
+            concierge,
+            image_reads::placeholders(),
+        ),
+        (
+            "image-read-ensemblr",
+            Preset::ensemblr(),
+            image_reads::landscape(true),
+        ),
+        ("subagent-table", concierge, image_reads::sub_agent_table()),
+        ("nested-hover", concierge, image_reads::nested(false)),
+        (
+            "nested-hover-ensemblr",
+            Preset::ensemblr(),
+            image_reads::nested(true),
+        ),
     ]
 }
+
+/// Where the pointer rests in a scene that shows a hover: on the second of
+/// a sub-agent card's opened steps, at the column's middle.
+fn hover_of(name: &str, width: f32) -> Option<(f32, f32)> {
+    name.starts_with("nested-hover")
+        .then_some((width / 2., NESTED_STEP_Y))
+}
+
+/// How far down a `nested-*` scene the second step under the card sits.
+const NESTED_STEP_Y: f32 = 78.;
 
 /// Callbacks that do nothing, so every control a line offers shows.
 fn actions() -> Actions {
@@ -109,19 +139,21 @@ fn actions() -> Actions {
         copy_plain: Some(line.clone()),
         branch: Some(line.clone()),
         restore: Some(line.clone()),
-        act: Some(line),
+        act: Some(line.clone()),
+        details: Some(line),
         recover: Some(choice.clone()),
         answer: Some(choice),
         ..Actions::default()
     }
 }
 
-/// Renders `lines` with `preset` at `width` × `height` in `mode` to `path`.
+/// Renders `lines` with `preset` at `width` × `height` in `mode` to `path`,
+/// the pointer at `hover` when the scene shows one.
 fn render(
-    preset: Preset,
-    lines: Vec<Line>,
+    (preset, lines): (Preset, Vec<Line>),
     (width, height): (f32, f32),
     mode: ThemeMode,
+    hover: Option<(f32, f32)>,
     path: &Path,
 ) {
     let mut cx = snapshot_app();
@@ -143,6 +175,25 @@ fn render(
     let _first = cx.capture_screenshot(window.into()).unwrap();
     cx.update(gpui::App::refresh_windows);
     cx.run_until_parked();
+    if let Some((x, y)) = hover {
+        let before = cx.capture_screenshot(window.into()).unwrap();
+        cx.update_window(window.into(), |_, window, cx| {
+            let event = MouseMoveEvent {
+                position: Point::new(px(x), px(y)),
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            };
+            window.dispatch_event(gpui::InputEvent::to_platform_input(event), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let hovered = cx.capture_screenshot(window.into()).unwrap();
+        assert!(
+            hovered != before,
+            "{}: the pointer at ({x}, {y}) lit nothing; has the nested step moved?",
+            path.display()
+        );
+    }
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
 }
@@ -155,11 +206,16 @@ fn render(
 pub(super) fn render_the_timeline_kinds() {
     let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
-    for (name, preset, lines) in scenes() {
+    // `CONCIERGE_TIMELINE=image-read,nested` renders only the scenes
+    // whose names start so.
+    let only = std::env::var("CONCIERGE_TIMELINE").unwrap_or_default();
+    let wanted = |name: &str| only.is_empty() || only.split(',').any(|pick| name.starts_with(pick));
+    for (name, preset, lines) in scenes().into_iter().filter(|(name, ..)| wanted(name)) {
         for (size_name, width, height) in SIZES {
             for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
                 let path = directory.join(format!("timeline-{name}-{size_name}-{suffix}.png"));
-                render(preset, lines.clone(), (width, height), mode, &path);
+                let hover = hover_of(name, width);
+                render((preset, lines.clone()), (width, height), mode, hover, &path);
             }
         }
     }

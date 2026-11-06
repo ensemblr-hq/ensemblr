@@ -41,10 +41,20 @@ pub(super) fn detail(
             path,
             size,
         } => picture_of(column, id, (picture, path), (&image.name, *size), cx),
-        ImageShown::Loading => placeholder(id, &image.name, words::LOADING, gpui::assets::IconName::Image, cx),
-        ImageShown::Unshown { reason } => {
-            placeholder(id, &image.name, reason, gpui::assets::IconName::ImageOff, cx)
-        }
+        ImageShown::Loading => placeholder(
+            id,
+            &image.name,
+            words::LOADING,
+            gpui::assets::IconName::Image,
+            cx,
+        ),
+        ImageShown::Unshown { reason } => placeholder(
+            id,
+            &image.name,
+            reason,
+            gpui::assets::IconName::ImageOff,
+            cx,
+        ),
     };
     v_flex()
         .child(
@@ -81,8 +91,9 @@ fn picture_of(
             div()
                 .id(frame::element_id("read-picture", id))
                 .debug_selector(move || format!("read-picture-{key}"))
-                .w_full()
-                .max_w(px(width))
+                .flex_none()
+                .w(px(width))
+                .h(px(width / ratio))
                 .rounded_lg()
                 .bg(cx.theme().secondary)
                 .when_some(resolver, |preview, resolver| {
@@ -93,8 +104,7 @@ fn picture_of(
                 })
                 .child(
                     img(picture.clone())
-                        .w_full()
-                        .aspect_ratio(ratio)
+                        .size_full()
                         .rounded_lg()
                         .object_fit(ObjectFit::Contain),
                 ),
@@ -112,7 +122,8 @@ fn picture_of(
 
 /// The widest a picture of `size` shows, so it is never wider than the
 /// column or its own width nor taller than [`PREVIEW_HEIGHT`], and its
-/// shape; the column narrows it further when it is narrower.
+/// shape. Sized outright: GPUI's image measured by its aspect ratio alone
+/// reports less height than it draws, and what follows overlaps it.
 pub(crate) fn fitted((width, height): (u32, u32)) -> (f32, f32) {
     #[expect(
         clippy::cast_precision_loss,

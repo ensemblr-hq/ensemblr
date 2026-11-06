@@ -138,10 +138,7 @@ fn tool_output(content: &Value) -> String {
                         .and_then(Value::as_str)
                         .unwrap_or("image"),
                 )),
-                _ => block
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                _ => block.get("text").and_then(Value::as_str).map(str::to_owned),
             })
             .collect::<Vec<_>>()
             .join("\n\n"),

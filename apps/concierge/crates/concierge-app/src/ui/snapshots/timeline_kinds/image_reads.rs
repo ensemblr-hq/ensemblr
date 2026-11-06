@@ -2,15 +2,16 @@
 //! icon, opened to a landscape and a portrait picture, and the quiet
 //! placeholders of a file that is gone and one too large, in Concierge's
 //! words and in Ensemblr's. And ledgers opened under a sub-agent's card
-//! and a turn's work line, for the hovered nested line.
+//! and a turn's work line, for the hovered nested line, and a sub-agent's
+//! Result holding a wide table of prose, which stays inside the card.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_ui::timeline::read_pictures::{NO_FILE, TOO_LARGE};
 use ensemblr_ui::timeline::{
-    CallInput, CallState, Entry, ImageShown, Line, Picture, ReadImage, SubAgent, ToolCall,
-    ToolKind, WorkLine,
+    CallInput, CallState, Entry, ImageShown, Line, Picture, ReadImage, SubAgent, SubAgentResult,
+    ToolCall, ToolKind, WorkLine,
 };
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
@@ -140,21 +141,61 @@ pub(super) fn placeholders() -> Vec<Line> {
     ]
 }
 
-/// A sub-agent's card opened to its steps, and a turn's work line opened
-/// to its ledger: the nested lines the hover scenes point at.
-pub(super) fn nested(technical: bool) -> Vec<Line> {
-    let card = line(
-        "agent",
+/// An opened sub-agent card's `asked`, running or done.
+fn agent(key: &str, asked: &str, state: CallState) -> Line {
+    line(
+        key,
         Entry::SubAgent(SubAgent {
-            asked: "Council r1: Claude member".into(),
+            asked: asked.to_owned().into(),
             kind: Some("general-purpose".into()),
             steps: 40,
             took: Some(Duration::from_secs(298)),
-            state: CallState::Running,
+            state,
             open: true,
             stacked: false,
         }),
+    )
+}
+
+/// The owner's table: four columns, three of them sentences.
+const SCORES: &str = "\
+| Category | Option 1 | Option 2 | References |
+| --- | --- | --- | --- |
+| 1. Period | 6.5: lowercase in the Avant Garde style with sunset slices is true 1978–84. But the even hairline gaps read as a modern scanline filter, and the smooth gradient on the icon is a 2016 look | 5.5: black extended italic with lanes is a period device. But cream type sits apart from small flat bars, and nothing in the emblem touches a letter, so it reads as 2020s esports | 9: emblem and name interlock, with a real CRT grille |
+| 2. Idea | 4: one gradient fuses the three lines into a single outlined e. The sunset says retro, not agents in parallel, and any tool whose name starts with E could wear it | 6: three colours read as three agents, each in its own lane, and they carry from the trails to the icon. A CI runner could still claim parallel lanes | 9 (each for its own subject): every emblem is an object only that subject has |
+| 5. Scale | 4.5: the mid-size wordmark reads struck through. The icon becomes a striped disc at 32 px and a dot at 16 px | 5: the wordmark tiers are right. The icon fails at 32 and 16 px, and the symbolic is a plain solid italic e at every size | n/a |
+";
+
+/// A sub-agent's card opened to its steps and its Result: a wide table of
+/// prose, which must stay inside the card.
+pub(super) fn sub_agent_table() -> Vec<Line> {
+    let mut lines = vec![
+        prompt("p", "Score both logo options"),
+        agent("agent", "Council r1: Claude member", CallState::Done),
+    ];
+    lines.extend(
+        every_kind(&CallState::Done)
+            .into_iter()
+            .take(2)
+            .map(Line::as_step),
     );
+    lines.push(
+        line(
+            "agent",
+            Entry::SubAgentResult(SubAgentResult::Reported {
+                markdown: format!("Scores out of 10.\n\n{SCORES}").into(),
+                state: CallState::Done,
+            }),
+        )
+        .as_step(),
+    );
+    lines
+}
+
+/// A sub-agent's card opened to its steps, and a turn's work line opened
+/// to its ledger: the nested lines the hover scenes point at.
+pub(super) fn nested(technical: bool) -> Vec<Line> {
+    let card = agent("agent", "Council r1: Claude member", CallState::Running);
     let steps = || every_kind(&CallState::Done).into_iter().take(3);
     let mut lines = vec![card];
     lines.extend(steps().map(Line::as_step));

@@ -61,8 +61,8 @@ pub use discovery::{
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
     AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundOutcome,
-    BackgroundStarted, CommandOutput, ContentBlock, Delta, Event, Init, McpServer, Message,
-    IMAGE_NOTE, MessageDelta, PartialMessage, RateLimit, ResultSubtype, StreamEvent, SystemMessage,
+    BackgroundStarted, CommandOutput, ContentBlock, Delta, Event, IMAGE_NOTE, Init, McpServer,
+    Message, MessageDelta, PartialMessage, RateLimit, ResultSubtype, StreamEvent, SystemMessage,
     TurnResult, UserContent, UserMessage, image_note, result_image, starts_subagent,
 };
 pub use ledger::{GroupLedger, Registration};

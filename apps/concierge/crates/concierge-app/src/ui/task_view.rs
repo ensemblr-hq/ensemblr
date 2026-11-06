@@ -20,8 +20,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
-use ensemblr_ui::timeline::ReadPictures;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::timeline::ReadPictures;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -39,8 +39,8 @@ use crate::model::outputs::{self, OutputList, PanelRow};
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::sharing::{removed_line, typing_line};
 use crate::state::connectors::{ConnectorsModel, Target};
-use crate::state::presence::{Flipped, Presence};
 use crate::state::pictures;
+use crate::state::presence::{Flipped, Presence};
 use crate::state::previews::Previews;
 use crate::state::task::{Invited, Sent, TaskModel};
 use crate::state::transcript::Messages;

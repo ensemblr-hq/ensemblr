@@ -26,13 +26,13 @@
 
 mod asks;
 mod build;
+#[cfg(test)]
+mod image_tests;
 mod items;
 mod limits;
 mod shell;
 #[cfg(test)]
 mod steering_tests;
-#[cfg(test)]
-mod image_tests;
 #[cfg(test)]
 mod tests;
 

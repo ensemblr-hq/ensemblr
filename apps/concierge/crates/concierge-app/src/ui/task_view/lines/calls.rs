@@ -77,7 +77,7 @@ fn read_image(view: &Entity<TaskView>, item: usize, open: bool, cx: &mut App) ->
     let Some(Item::Tool(call)) = this.model.read(cx).timeline().items().get(item) else {
         return None;
     };
-    let file = words(call, false, &[]).file?;
+    let file = tool_file(&call.tool, &call.input)?;
     let output = call.result.as_ref().map(|result| result.output.as_str());
     if !image_read::is_image_read(&call.tool, Some(&file), output) {
         return None;

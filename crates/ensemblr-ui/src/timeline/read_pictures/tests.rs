@@ -135,9 +135,13 @@ fn a_read_the_resolver_refused_shows_its_reason(cx: &mut TestAppContext) {
     });
     let pictures = cx.new(|cx| ReadPictures::new(fixed, cx));
 
-    pictures.update(cx, |pictures, cx| pictures.shown("c", "/etc/id_rsa.png", cx));
+    pictures.update(cx, |pictures, cx| {
+        pictures.shown("c", "/etc/id_rsa.png", cx)
+    });
     cx.run_until_parked();
-    let shown = pictures.update(cx, |pictures, cx| pictures.shown("c", "/etc/id_rsa.png", cx));
+    let shown = pictures.update(cx, |pictures, cx| {
+        pictures.shown("c", "/etc/id_rsa.png", cx)
+    });
 
     assert_eq!(reason(&shown), "It's outside this Task's Folders.");
 }

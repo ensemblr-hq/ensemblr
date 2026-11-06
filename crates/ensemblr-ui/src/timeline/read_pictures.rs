@@ -105,8 +105,8 @@ impl ReadPictures {
                 match asked.await {
                     Media::Pending => {
                         cx.background_executor().timer(RETRY).await;
-                        let Ok(again) =
-                            this.update(cx, |this, cx| this.resolver.resolve_read(&call, &path, cx))
+                        let Ok(again) = this
+                            .update(cx, |this, cx| this.resolver.resolve_read(&call, &path, cx))
                         else {
                             return;
                         };
@@ -117,8 +117,7 @@ impl ReadPictures {
             };
             let shown = match media {
                 Media::File { path, .. } => {
-                    cx.background_spawn(async move { read(&path, &svg) })
-                        .await
+                    cx.background_spawn(async move { read(&path, &svg) }).await
                 }
                 Media::Blocked { reason, .. } => ImageShown::Unshown { reason },
                 Media::Pending | Media::Link | Media::LinkCard { .. } => ImageShown::Unshown {
@@ -177,7 +176,9 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'sta
         reader.limits(limits);
         Ok::<_, &'static str>(reader)
     };
-    let (width, height) = reader()?.into_dimensions().map_err(too_large_or_unreadable)?;
+    let (width, height) = reader()?
+        .into_dimensions()
+        .map_err(too_large_or_unreadable)?;
     if width > LONGEST_SIDE || height > LONGEST_SIDE {
         return Err(TOO_LARGE);
     }
@@ -236,7 +237,10 @@ fn too_large_or_unreadable(error: image::ImageError) -> &'static str {
 pub fn file_name(path: &str) -> SharedString {
     Path::new(path)
         .file_name()
-        .map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned())
+        .map_or_else(
+            || path.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
         .into()
 }
 
