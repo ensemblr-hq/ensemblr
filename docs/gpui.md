@@ -377,8 +377,9 @@ text again.
 - The sideways scroll is gpui-base's own recipe: a box with
   `overflow_hidden` and `track_scroll`, and a `ScrollableMask` beside the
   scrolled element, not in it, which takes a sideways swipe or Shift+wheel
-  and leaves a plain wheel to the history. `Scrollbar::horizontal` in
-  `ScrollbarMode::Always` sits in a strip left free under the rows.
+  and leaves a plain wheel to the history. `Scrollbar::horizontal` sits in
+  a strip left free under the rows and hides at rest like every bar; the
+  fade at the right edge says there are more columns.
 - The look comes from the theme: `border`, `table_head` and
   `table_head_foreground`, `semantic_tokens().colors.surface` and
   `radius.md`, the values gpui-component gives its own tables.
@@ -617,6 +618,32 @@ did that and crashed on every click (`ui/dock/bar.rs`). A typed
 dialog or a notification opened inside it panics too; go through
 `AnyWindowHandle::from(handle).update` instead (`say_about` in
 `apps/ensemblr/crates/ensemblr-app/src/app.rs`).
+
+## Scrollbars
+
+Every scrollbar takes its mode from gpui-component's theme, and
+`ensemblr_ui::scrollbars::init` (run by `theme::init_with`) sets it once
+for both apps: `Hover` where the system hides bars, `Always` where it
+doesn't. On macOS `cx.should_auto_hide_scrollbars()` reads
+`NSScroller.preferredScrollerStyle`, which is Overlay for Show scroll
+bars: When scrolling, and for Automatically with no mouse. GPUI reads it
+once and posts no change. On Linux it is always `false`, so Linux bars
+hide whatever it says. gpui-component's own `sync_scrollbar_appearance`
+maps the two styles to `Scrolling` and `Hover`, which would hide a bar a
+Mac is set to keep.
+
+- `Scrolling` shows a bar only while its area scrolls. Pointing at the
+  bar's strip at the edge keeps a shown bar up but doesn't bring a hidden
+  one back. `Hover` does both. Neither mode reacts to the pointer
+  elsewhere in the area.
+- A bar is drawn over the content and takes no room. Its hit target is
+  the 16 px strip at the edge (`Scrollbar::width()`), live whenever the
+  bar shows.
+- gpui-component sets the hold after the last scroll or hover to 2 s, on
+  every theme change (`Theme::sync_base`). `scrollbars` puts its own 1 s
+  back through an observer on `gpui::base::Theme`.
+- A `.mode(...)` on one bar beats the theme. Set one only where something
+  depends on it.
 
 ## Lists
 

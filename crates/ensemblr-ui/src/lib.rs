@@ -24,6 +24,7 @@ pub mod markdown;
 mod model;
 pub mod parts;
 pub mod question;
+pub mod scrollbars;
 pub mod settings_parts;
 #[cfg(feature = "test-support")]
 pub mod snapshots;

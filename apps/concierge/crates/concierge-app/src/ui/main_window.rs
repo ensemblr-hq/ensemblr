@@ -39,7 +39,7 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex,
 };
@@ -561,7 +561,7 @@ impl MainWindow {
                             .into_any_element(),
                     }),
                     )
-                    .child(Scrollbar::vertical(&self.sidebar_scroll).mode(ScrollbarMode::Always)),
+                    .child(Scrollbar::vertical(&self.sidebar_scroll)),
             )
             .child(sidebar_footer(app.connection(), app.settings_open(), cx))
             // The list fades into the footer, so a row running under it

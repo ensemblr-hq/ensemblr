@@ -1,0 +1,117 @@
+//! When every scrollbar in both apps shows. By default they keep out of
+//! the way, as macOS's do: hidden at rest, shown while the area scrolls
+//! and while the pointer is over the bar's edge, where a drag can take
+//! the thumb, and gone again about a second after. On macOS they follow
+//! Show scroll bars in the system's settings: Always, or Automatically
+//! with a mouse plugged in, keeps them shown. Linux has no such setting
+//! GPUI reads, so they hide there.
+//!
+//! A bar is laid over what scrolls and takes no room of its own. Set a
+//! scrollbar's `mode` only where something else depends on it.
+
+use std::time::Duration;
+
+use gpui::base::ScrollbarMode;
+use gpui::{App, Global};
+use gpui_component::Theme;
+
+/// How long a bar stays after the last scroll or hover, before it fades.
+pub const IDLE: Duration = Duration::from_secs(1);
+
+/// The mode for bars that hide when `auto_hide`, and stay otherwise.
+#[must_use]
+pub const fn mode(auto_hide: bool) -> ScrollbarMode {
+    if auto_hide {
+        // Shown while scrolling, and while the pointer is on the bar.
+        ScrollbarMode::Hover
+    } else {
+        ScrollbarMode::Always
+    }
+}
+
+/// Whether the system wants bars hidden at rest.
+fn system_auto_hides(cx: &App) -> bool {
+    !cfg!(target_os = "macos") || cx.should_auto_hide_scrollbars()
+}
+
+/// Sets every scrollbar to follow the system, and keeps its idle at
+/// [`IDLE`] through every later theme change. [`crate::theme::init_with`]
+/// calls it.
+pub fn init(cx: &mut App) {
+    if !cx.has_global::<Watching>() {
+        cx.set_global(Watching);
+        cx.observe_global::<gpui::base::Theme>(keep_idle).detach();
+    }
+    auto_hide(system_auto_hides(cx), cx);
+}
+
+/// Hides every scrollbar at rest when `on`, or keeps them all shown.
+pub fn auto_hide(on: bool, cx: &mut App) {
+    Theme::set_scrollbar_mode(mode(on), cx);
+    keep_idle(cx);
+}
+
+/// Marks that [`keep_idle`] watches the theme.
+struct Watching;
+
+impl Global for Watching {}
+
+/// gpui-component rebuilds the scrollbars' timing, with its own idle, on
+/// every theme change; this puts [`IDLE`] back.
+fn keep_idle(cx: &mut App) {
+    let mut base = gpui::base::Theme::global(cx);
+    let motion = base.scrollbar.motion();
+    if motion.idle() == IDLE {
+        return;
+    }
+    base.scrollbar = base.scrollbar.clone().with_motion(motion.with_idle(IDLE));
+    cx.set_global(base);
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use gpui::base::ScrollbarMode;
+    use gpui_component::{Theme, ThemeMode};
+
+    use super::{IDLE, auto_hide, mode};
+
+    fn shown(cx: &mut TestAppContext) -> (ScrollbarMode, std::time::Duration) {
+        cx.update(|cx| {
+            let bar = gpui::base::Theme::global(cx).scrollbar;
+            (bar.mode(), bar.motion().idle())
+        })
+    }
+
+    #[test]
+    fn bars_hide_at_rest_unless_the_system_keeps_them() {
+        assert_eq!(mode(true), ScrollbarMode::Hover);
+        assert_eq!(mode(false), ScrollbarMode::Always);
+    }
+
+    #[gpui::test]
+    fn hidden_bars_fade_a_second_after_and_stay_so_through_a_theme_change(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            crate::theme::init(cx);
+            auto_hide(true, cx);
+        });
+        assert_eq!(shown(cx), (ScrollbarMode::Hover, IDLE));
+
+        cx.update(|cx| Theme::change(ThemeMode::Dark, None, cx));
+        cx.run_until_parked();
+        assert_eq!(shown(cx), (ScrollbarMode::Hover, IDLE));
+
+        cx.update(|cx| auto_hide(false, cx));
+        assert_eq!(shown(cx).0, ScrollbarMode::Always);
+    }
+
+    #[gpui::test]
+    fn linux_hides_bars_and_macos_asks_the_system(cx: &mut TestAppContext) {
+        cx.update(crate::theme::init);
+        // The test platform says the system doesn't hide them.
+        let expected = mode(!cfg!(target_os = "macos"));
+        assert_eq!(shown(cx).0, expected);
+    }
+}

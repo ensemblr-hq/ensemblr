@@ -30,7 +30,7 @@ use gpui::{
     linear_gradient, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::scroll::{ScrollableMask, Scrollbar, ScrollbarMode};
+use gpui_component::scroll::{ScrollableMask, Scrollbar};
 use gpui_component::text::{MarkdownExtensions, MarkdownNode, TextView};
 use gpui_component::{ActiveTheme as _, IconName};
 
@@ -291,7 +291,7 @@ fn frame(
                 // The mask takes a sideways swipe and Shift+wheel before the
                 // history around the table can, and leaves it a plain wheel.
                 .child(ScrollableMask::new(Axis::Horizontal, scroll).id(("table-mask", key)))
-                .child(Scrollbar::horizontal(scroll).mode(ScrollbarMode::Always))
+                .child(Scrollbar::horizontal(scroll))
         })
         .when(more, |frame| {
             frame.child(

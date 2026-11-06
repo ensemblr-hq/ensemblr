@@ -17,7 +17,7 @@ use gpui::{
     px,
 };
 use gpui_component::button::{Button, ButtonGroup};
-use gpui_component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
     v_flex,
@@ -67,9 +67,7 @@ pub(super) fn scrolling_list(
                 .track_scroll(&scroll)
                 .child(list),
         )
-        // Shown while there is more, so a list cut by the panel's edge says
-        // it goes on.
-        .child(Scrollbar::vertical(&scroll).mode(ScrollbarMode::Always))
+        .child(Scrollbar::vertical(&scroll))
 }
 
 /// What a list says while it has nothing to show yet.
