@@ -34,6 +34,9 @@ pub(super) fn text(
         TextPart::Prompt => TextView::markdown(key, markdown::verbatim(text))
             .selectable(true)
             .style(verbatim_style(cx))
+            // A prompt with a link is a paragraph, not a code block: it
+            // takes the bubble's ink here.
+            .text_color(cx.theme().secondary_foreground)
             .into_any_element(),
         TextPart::Streaming => TextView::markdown(key, text.clone())
             .plugin(column.answers())
@@ -63,7 +66,8 @@ const fn part_name(part: TextPart) -> &'static str {
 
 /// How a prompt is drawn: its text is fenced as a code block so it shows as
 /// typed (`markdown::verbatim`), drawn as the bubble's plain text rather
-/// than as code.
+/// than as code. A prompt with a link is a paragraph instead, and its view
+/// takes the bubble's ink as its text colour.
 #[must_use]
 pub fn verbatim_style(cx: &App) -> TextViewStyle {
     let block = StyleRefinement::default()

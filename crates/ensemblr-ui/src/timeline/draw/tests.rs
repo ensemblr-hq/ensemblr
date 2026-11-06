@@ -240,6 +240,8 @@ impl Render for Tile {
             faded: false,
             tooltip: "/s/picture.png".into(),
             marker: None,
+            change: TileChange::Created,
+            missing: false,
         };
         let (column, picture, size) = (self.column.clone(), self.picture.clone(), self.size);
         super::tiles::picture_tile(

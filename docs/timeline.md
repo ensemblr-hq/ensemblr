@@ -45,7 +45,7 @@ for the work, then the answer.
 
 | Entry | Kept from | Shown |
 | --- | --- | --- |
-| Prompt | Concierge, T3 Code | The user's words verbatim, in a bubble on the sunken step, right-aligned, at most 80% of the column. Stored text sits as small cards above it, and attachments as chips under it (Ensemblr). Past 16 lines it is cut at a line with Show more, which shows only when something is hidden (Ensemblr). Branch from here is a ghost icon at the bubble's top left when the Harness can branch. A prompt not yet recorded says "Sending…" under it, or leaves it to the working row (the preset's `sending`). |
+| Prompt | Concierge, T3 Code | The user's words verbatim, in a bubble on the sunken step, right-aligned, at most 80% of the column. Stored text sits as small cards above it, and attachments as chips under it (Ensemblr). Past 16 lines it is cut at a line with Show more, which shows only when something is hidden (Ensemblr). Branch from here is a ghost icon at the bubble's top left when the Harness can branch. A prompt not yet recorded says "Sending…" under it, or leaves it to the working row (the preset's `sending`). Its links are live (`markdown::links`): `http://` and `https://` addresses, bare `www.` hosts and e-mail addresses, with or without `mailto:`. A trailing `.`, `,`, `;`, `:`, `!`, `?` or quote, and a `)` or `]` the link didn't open, stay outside it. They draw as an answer's links do, open in one click the same way, and wrap inside the bubble; a drag across one selects it and opens nothing, and a copy gives back the text as typed. |
 | Answer | both | Markdown with no frame, in the shared renderer. Tables wrap before they scroll and grow into the gutters. Code blocks carry the language tag and a Copy button. Text a stop cut short ends with "Stopped before it finished." in secondary. |
 | Thinking | Ensemblr | One line: "Thought for 12s". One click opens its text in secondary, indented to the label. While it streams: the working mark and its last sentence. |
 | Tool call | Ensemblr | One 28 px line: the kind's icon, the verb in ink, the target in mono, the duration flush right. Running shows the working mark in the duration's place. Failed shows the triangle and the duration. Done carries no mark. The chevron shows only on hover or while open. One click opens the input and the first 2 KB of output on the sunken step, indented to the verb. The input is the command for a shell call, a compact −/+ diff for an edit or a write, the URL or query for web, and pretty JSON for MCP and anything else. Awaiting approval shows the diamond in the needs colour and "Waiting for you". |
@@ -55,7 +55,7 @@ for the work, then the answer.
 | Approval card | both | The attention card (`rounded_xl`, border, surface, `shadow_sm`, an accent edge): the call in words ("Claude wants to run a command"), why it asks, the call's input in mono on the sunken step, then Details on the left and Deny, the lasting allow and the one-time allow on the right. |
 | Question card | Concierge | The card with its steps, options, Something else…, a note, a preview, then Decline, Back and the button that goes on. The row the keyboard is on takes the ink fill and edge. |
 | Approval or Question, resolved | Ensemblr | One line: the shield or the question mark, the outcome word in ink ("Allowed", "Denied", "Withdrawn"), and the tool and target, or the answer straight after the Question. |
-| Changes | both | What a turn made or changed, under its answer. Concierge shows files as tiles: pictures as thumbnails, the rest as file rows ("Created · CSV · 32 bytes"), each opening in one click. Ensemblr shows a diff summary, files with +/−, each opening its diff. One entry kind with two presentations, file tiles and diff rows. |
+| Changes | both | What a turn made or changed, under its answer. Concierge shows files as tiles: pictures as thumbnails, the rest as file rows ("Created · CSV · 32 bytes"), each opening in one click. Ensemblr shows a diff summary, files with +/−, each opening its diff. One entry kind with two presentations, file tiles and diff rows. Tiles past the grid's first row fold away until the user shows them all (see "A turn's files" below). |
 | Checkpoint | Ensemblr | A notice line with Restore, where the Harness took a checkpoint. Only Ensemblr uses it for now. |
 | Notice | Ensemblr | A centred line of `SMALL` secondary text between two hairlines: context compacted, a message queued, "You stopped the turn". |
 | Failure | Ensemblr | The triangle, one sentence in `BODY` 500, a second line in secondary saying what happens next, and only the recoveries that failure earns, as small outline buttons. A rate limit counts down. It is announced as an alert. A stopped turn is a notice, not a failure. |
@@ -88,6 +88,51 @@ for the work, then the answer.
 - **A turn that ends in a failure** folds like any other. Its work line
   says why it failed, so the failure shows without opening it.
 
+## A turn's files
+
+A turn that made many files would otherwise stretch the timeline by a tile
+row for every three of them. So the grid of tiles under its answer folds to
+its first row (`draw::grid`).
+
+- **Order.** The grid is three runs, each wrapping into rows: the pictures,
+  then the other files, then the files found missing (deleted or moved since
+  the turn made them). In each run the files the turn changed come before
+  those it created, documents (PDF, Word, text, Markdown, HTML, slides,
+  spreadsheets and CSV) before other files, and the newest first. Folded or
+  whole, the grid keeps this order, so showing all only adds rows under the
+  first.
+- **The first row** holds as many tiles as fit side by side in the column,
+  measured as it draws: three pictures in a 720 px column, two in one
+  narrower than 712, at least one. Its tiles are the first of the pictures
+  and the other files, in that order. A missing file never takes a place in
+  it while any other file is there.
+- **Folded.** A grid with more files than its first row starts folded, every
+  turn. Under the first row, 24 px of the next row's tiles show, fading into
+  the history, then a line in the timeline's quiet ink: a chevron and "Show
+  all 106 files". A grid whose files fit its first row shows them all, with
+  no control.
+- **Whole.** Shown whole, the grid ends in "Show fewer". The tally above it
+  ("104 files created, 2 changed") folds and unfolds it too, its chevron
+  saying which way.
+- **Keys.** Both controls are tab stops with the focus ring, take Enter and
+  Space, and carry a tooltip.
+- **Remembered.** The app keeps which turns show whole for as long as the
+  history is open, so scrolling away and back, or a resize, never folds one
+  again. Concierge keeps it with the other things the user opened in its
+  history.
+- **Folding from the end** pulls "Show fewer" up with the rows it hides.
+  When the grid's top has scrolled out of view, Concierge scrolls the
+  history back to it, so the tally, the first row and "Show all" sit at the
+  top of the view and the reader stays on the grid. The history's scroller
+  (gpui-component's `MessageScroller`) scrolls only to a row's top, so the
+  control can't be kept at the very pixel it was at. Folding from the
+  tally moves nothing above it, and at the end of the history the list's
+  tail stays put, so the control there stays where it was.
+- **Ensemblr** draws its own "N files changed" list until climb 4, not
+  through this grid, so it doesn't fold yet. When it moves onto the shared
+  timeline, its diff list gets the same fold with a threshold of its own:
+  past about five rows.
+
 ## The view-model
 
 `ensemblr_ui::timeline` holds plain data and depends on no crate of either
@@ -118,7 +163,9 @@ app. Each app maps its own events into it:
 - `Turn { entries, state: TurnState (Running | Done | Failed | Stopped),
   worked: Duration, calls, failed_calls }`: the components fold a settled
   turn from it.
-- `Changes::Files(Vec<FileTile>) | Changes::Diff(Vec<FileDiff>)`.
+- `Changes::Files { tally, tiles, all } | Changes::Diff(Vec<FileDiff>)`. A
+  `FileTile` says whether the turn created or changed its file (`change`) and
+  whether the file is missing; `all` is whether the user showed every tile.
 - Actions go out as callbacks the app supplies (open, copy, branch, restore,
   recover, answer, allow). The components never call a client.
 
@@ -148,7 +195,7 @@ Drawing Concierge's history through it settled these points:
   (+/−), `rich` (a diff or a test run) and `file` (for the app's file menu)
   are optional. `CallState::Refused` is a call that never ran: quiet, and
   no failure of the agent's.
-- `Changes::Files { tally, tiles }` carries a picture's thumbnail once the
+- `Changes::Files { tally, tiles, all }` carries a picture's thumbnail once the
   app has read it, and a file card's icon and, for a text file, its first
   lines, folded or open; an open Markdown file shows formatted or as its
   source. `Changes::Diff` lists files with their +/−.
@@ -180,8 +227,10 @@ A thin column of ticks in the history's left gutter, one per prompt the user
 wrote, for getting back to an earlier turn without scrolling through its work.
 It is `ensemblr_ui::timeline::rail`, and it is the same in both apps.
 
-- **Ticks.** Each tick is a 2 px line on a 20 px row, which is its hit target.
-  The rail is 24 px wide and starts at the history's edge. It stays inside the
+- **Ticks.** Each tick is a 2 px line on a 12 px row (`space::STACK`), so
+  ticks sit 12 px apart. The rows touch, so each tick's hit target fills the
+  room between it and its neighbours, and hovering anywhere on the rail lands
+  on a tick. The rail is 24 px wide and starts at the history's edge. It stays inside the
   gutter, outside the reading column that tables keep to (ADR 0135), and never
   shifts the column.
   - The tick of the prompt the reader is at is 16 px long, in the strong ink.
@@ -189,14 +238,20 @@ It is `ensemblr_ui::timeline::rail`, and it is the same in both apps.
     with 24 px of slack for the room above a prompt.
   - The others are 9 px long, in the secondary ink at half strength. Under
     increased contrast they take the secondary ink whole, which holds 7:1.
+  - The ticks around the current one are magnified a little, falling off
+    with distance: right beside it, 12 px long and 30% of the way from the
+    resting ink to the strong ink; two away, 10.5 px and 15%. The rest stay
+    at rest. The same rule holds in light, dark and increased contrast,
+    since it starts from whichever resting ink applies.
   - The tick under the pointer grows to 12 px and brightens.
   - The rail has no primary action, selection or focus ring, so it takes no
     accent in either app (ADR 0129).
 - **Spacing.** Ticks are spaced evenly in prompt order and centred on the
   rail's height. Spacing them by scroll position would bunch the ticks of
   short turns together. When more prompts exist than rows fit, the rail shows
-  the run that fits around the current prompt. The three ticks before a cut
-  end fade out, so the reader can tell the conversation goes on.
+  the run that fits around the current prompt: 51 in a 640 px rail. The five
+  ticks before a cut end fade out, about 60 px of rail, so the reader can
+  tell the conversation goes on.
 - **Card.** Hovering a tick shows a card beside it on the popover surface
   with its edge and shadow, 320 px wide. The prompt's first line sits on top,
   in `BODY` at medium weight and cut to one line. Under it, in `BODY`

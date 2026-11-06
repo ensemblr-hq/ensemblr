@@ -65,7 +65,7 @@ fn the_rail_shows_for_two_prompts_with_room_beside_the_column() {
 
 #[test]
 fn few_prompts_all_fit_and_none_fades() {
-    assert_eq!(slots(640.), 30);
+    assert_eq!(slots(640.), 51);
     assert_eq!(span(3, Some(1), slots(640.)), 0..3);
     for index in 0..3 {
         assert!((strength(index, &(0..3), 3) - 1.).abs() < f32::EPSILON);
@@ -75,24 +75,37 @@ fn few_prompts_all_fit_and_none_fades() {
 #[test]
 fn a_long_conversation_shows_the_ticks_around_the_current_one() {
     let slots = slots(640.);
-    assert_eq!(span(300, Some(150), slots), 135..165);
-    assert_eq!(span(300, Some(2), slots), 0..30);
-    assert_eq!(span(300, Some(299), slots), 270..300);
+    assert_eq!(span(300, Some(150), slots), 125..176);
+    assert_eq!(span(300, Some(2), slots), 0..51);
+    assert_eq!(span(300, Some(299), slots), 249..300);
     // Before anything was measured the list sits at its end.
-    assert_eq!(span(300, None, slots), 270..300);
+    assert_eq!(span(300, None, slots), 249..300);
     assert_eq!(slots, span(300, Some(150), slots).len());
 }
 
 #[test]
 fn a_cut_end_fades_and_a_whole_end_does_not() {
-    let shown = 135..165;
-    assert!(strength(135, &shown, 300) < strength(136, &shown, 300));
-    assert!(strength(137, &shown, 300) < 1.);
-    assert!((strength(138, &shown, 300) - 1.).abs() < f32::EPSILON);
-    assert!(strength(164, &shown, 300) < 1.);
+    let shown = 125..176;
+    assert!(strength(125, &shown, 300) < strength(126, &shown, 300));
+    assert!(strength(129, &shown, 300) < 1.);
+    assert!((strength(130, &shown, 300) - 1.).abs() < f32::EPSILON);
+    assert!(strength(175, &shown, 300) < 1.);
     // The first tick of the whole conversation doesn't fade.
-    assert!((strength(0, &(0..30), 300) - 1.).abs() < f32::EPSILON);
-    assert!(strength(29, &(0..30), 300) < 1.);
+    assert!((strength(0, &(0..51), 300) - 1.).abs() < f32::EPSILON);
+    assert!(strength(50, &(0..51), 300) < 1.);
+}
+
+#[test]
+fn the_ticks_beside_the_current_one_are_magnified_and_fall_off() {
+    let (one, one_lift) = falloff(1).unwrap();
+    let (two, two_lift) = falloff(2).unwrap();
+    // Longer and brighter than at rest, less so two away, and never as
+    // long as the current tick or the one under the pointer.
+    assert!(one > two && two > 9.);
+    assert!(one <= 12.);
+    assert!(one_lift > two_lift && two_lift > 0.);
+    assert_eq!(falloff(0), None);
+    assert_eq!(falloff(3), None);
 }
 
 #[test]

@@ -124,12 +124,15 @@ fn fold<'a>(
         open_tools,
         open_lines: &NO_OPEN_LINES,
         source_lines: &NO_OPEN_LINES,
+        all_files: &NO_TURNS,
         gone: &NOTHING_GONE,
     }
 }
 
 /// No Outputs with their first lines opened.
 static NO_OPEN_LINES: LazyLock<HashSet<(usize, PathBuf)>> = LazyLock::new(HashSet::new);
+/// No turns with all their Outputs shown.
+static NO_TURNS: LazyLock<HashSet<usize>> = LazyLock::new(HashSet::new);
 
 /// No Outputs gone.
 static NOTHING_GONE: LazyLock<HashSet<PathBuf>> = LazyLock::new(HashSet::new);
@@ -373,6 +376,7 @@ fn a_turns_outputs_come_together_at_its_end_each_file_once() {
                     gone: false,
                 },
             ],
+            all: false,
         }
     );
     assert_eq!(
@@ -387,6 +391,7 @@ fn a_turns_outputs_come_together_at_its_end_each_file_once() {
                 source: false,
                 gone: false,
             }],
+            all: false,
         }
     );
 }
@@ -405,7 +410,7 @@ fn a_turns_card_leaves_its_work_files_out_of_the_count_and_the_chips() {
     let cards: Vec<(usize, Vec<PathBuf>, String)> = shown(&timeline, false)
         .into_iter()
         .filter_map(|row| match row {
-            Row::Outputs { turn, files } => Some((
+            Row::Outputs { turn, files, .. } => Some((
                 turn,
                 files.iter().map(|file| file.path.clone()).collect(),
                 tally(&files),
@@ -472,7 +477,7 @@ fn a_files_first_lines_open_only_in_the_turn_the_user_opened_them_in() {
     let opened: Vec<(usize, bool)> = rows
         .iter()
         .filter_map(|row| match row {
-            Row::Outputs { turn, files } => Some((*turn, files[0].open)),
+            Row::Outputs { turn, files, .. } => Some((*turn, files[0].open)),
             _ => None,
         })
         .collect();

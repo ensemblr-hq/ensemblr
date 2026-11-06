@@ -145,6 +145,10 @@ impl Block<'_> {
         let view = TextView::new(state)
             .selectable(true)
             .style(verbatim_style(cx))
+            // A prompt with a link is a paragraph, not a code block
+            // (`ensemblr_ui::markdown::verbatim`): it reads at the same size.
+            .text_size(px(READ))
+            .text_color(theme.foreground)
             .when(!expanded, |view| view.max_lines(CLAMP_LINES));
         let more = match (self.seq, expanded, clamped, long) {
             (Some(seq), false, true, _) => Some((words::SHOW_MORE, seq)),

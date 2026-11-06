@@ -17,7 +17,9 @@ pub use self::cards::{
     Answered, Approval, ApprovalCard, ApprovalOutcome, Asked, Choice, ChoiceStyle, Questions, Why,
     WhyTone,
 };
-pub use self::changes::{Changes, DiffLine, DiffSide, FileDiff, FileLines, FileTile, TileKind};
+pub use self::changes::{
+    Changes, DiffLine, DiffSide, FileDiff, FileLines, FileTile, TileChange, TileKind,
+};
 pub use self::tool::{
     CallInput, CallState, ImageShown, OUTPUT_HEAD, ReadImage, RichResult, TestRun, ToolCall,
     ToolKind,

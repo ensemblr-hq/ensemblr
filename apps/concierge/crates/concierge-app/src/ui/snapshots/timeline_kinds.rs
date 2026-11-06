@@ -5,6 +5,7 @@
 //! window's usual size and at its smallest, as
 //! `timeline-<scene>-<size>-<mode>.png`.
 
+mod files;
 mod fixtures;
 mod image_reads;
 mod stacks;
@@ -95,6 +96,11 @@ fn scenes() -> Vec<(&'static str, Preset, Vec<Line>)> {
                 fixtures::tiles(),
             ],
         ),
+        ("files-three", concierge, files::three()),
+        ("files-twelve", concierge, files::twelve(false)),
+        ("files-twelve-all", concierge, files::twelve(true)),
+        ("files-many", concierge, files::many()),
+        ("prompt-links", concierge, files::linked_prompts()),
         ("notes", concierge, fixtures::notes()),
         ("working-rows", concierge, fixtures::working()),
         ("ensemblr", Preset::ensemblr(), fixtures::ensemblr()),
@@ -149,6 +155,9 @@ fn hover_of(name: &str, width: f32) -> Option<(f32, f32)> {
     Some((width / 2., y))
 }
 
+/// The room a scene of a file grid shown whole adds under the window's.
+const TALL: f32 = 720.;
+
 /// How far down a `nested-*` scene the first step under the card sits.
 const NESTED_STEP_Y: f32 = 78.;
 /// The middle of a scene's first card, which starts 24 px down.
@@ -161,6 +170,7 @@ fn actions() -> Actions {
     let line: OnLine = Rc::new(|_, _, _| {});
     let choice: OnChoice = Rc::new(|_, _, _, _| {});
     Actions {
+        files: Some(Rc::new(|_, _, _, _| {})),
         toggle: Some(line.clone()),
         copy: Some(line.clone()),
         copy_plain: Some(line.clone()),
@@ -239,6 +249,12 @@ pub(super) fn render_the_timeline_kinds() {
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|pick| name.starts_with(pick));
     for (name, preset, lines) in scenes().into_iter().filter(|(name, ..)| wanted(name)) {
         for (size_name, width, height) in SIZES {
+            // A grid shown whole runs on past the window: room for its end.
+            let height = if name == "files-twelve-all" {
+                height + TALL
+            } else {
+                height
+            };
             for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
                 let path = directory.join(format!("timeline-{name}-{size_name}-{suffix}.png"));
                 let hover = hover_of(name, width);

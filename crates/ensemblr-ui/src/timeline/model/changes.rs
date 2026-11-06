@@ -10,11 +10,16 @@ use super::Picture;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Changes {
     /// Files as tiles: pictures as thumbnails, the rest as file rows.
+    /// More than fit one row of the grid fold to that row until the user
+    /// shows them all.
     Files {
         /// What the tiles add up to: "2 files created, 1 changed".
         tally: SharedString,
-        /// The files.
+        /// The files, in the order the turn made or changed them, oldest
+        /// first. The grid shows them in its own order (`docs/timeline.md`).
         tiles: Vec<FileTile>,
+        /// Whether the user showed them all. A turn starts folded.
+        all: bool,
     },
     /// A diff summary: each file with its +/−, its diff one click away.
     Diff(Vec<FileDiff>),
@@ -35,10 +40,24 @@ pub struct FileTile {
     pub openable: bool,
     /// Whether it shows faded: gone, or only somewhere else.
     pub faded: bool,
+    /// Whether the turn created it or changed a file that was there.
+    pub change: TileChange,
+    /// Whether it is missing: deleted or moved since the turn made it.
+    pub missing: bool,
     /// The tooltip: the path in full, or where it is.
     pub tooltip: SharedString,
     /// A debug selector of its own, such as `gone-output`.
     pub marker: Option<&'static str>,
+}
+
+/// What a turn did to a file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TileChange {
+    /// It made the file.
+    #[default]
+    Created,
+    /// It changed a file that was there before.
+    Changed,
 }
 
 /// What kind of tile a file gets.

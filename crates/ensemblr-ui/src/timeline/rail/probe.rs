@@ -71,6 +71,17 @@ impl Probe {
             .map(|(index, _)| *index)
     }
 
+    /// Whether the row at `index` starts above the viewport's top, as the
+    /// last frame laid it out. A row the frame didn't lay out doesn't.
+    #[must_use]
+    pub fn starts_above(&self, index: usize) -> bool {
+        let seen = self.0.borrow();
+        let (Some(viewport), Some(start)) = (seen.viewport, seen.rows.get(&index)) else {
+            return false;
+        };
+        *start < f32::from(viewport.origin.y)
+    }
+
     /// The viewport's width and height, in px. `None` before a frame.
     #[must_use]
     pub fn size(&self) -> Option<(f32, f32)> {

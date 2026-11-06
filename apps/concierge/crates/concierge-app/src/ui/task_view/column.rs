@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use concierge_client::{NoticeRemedy, PermissionAnswer};
 use ensemblr_ui::timeline::{
-    Actions, Column, FileAction, FilePlace, Id, Preset, TextPart, verbatim_style,
+    Actions, Column, FileAction, FilePlace, FilesPress, Id, Preset, TextPart, verbatim_style,
 };
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -80,6 +80,7 @@ pub(super) fn history(
         })),
         recover: Some(recover(view.clone())),
         file: Some(file(view.clone())),
+        files: Some(files(view.clone())),
         wrap_file: Some(wrap_file(view.clone())),
         text: Some(text(view.clone())),
         slot: Some(slot(view)),
@@ -165,6 +166,20 @@ fn file(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::OnFile {
                     });
                 }
             }
+        },
+    )
+}
+
+/// A press on a turn's file grid: shows all its files, or folds them.
+fn files(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::OnFiles {
+    Rc::new(
+        move |id: &Id, press: FilesPress, _: &mut Window, cx: &mut App| {
+            let _gone = view.update(cx, |view, cx| {
+                if let Some(Row::Outputs { turn, .. }) = view.shown.get(id.source) {
+                    let turn = *turn;
+                    view.toggle_all_files((turn, id.source), press == FilesPress::End, cx);
+                }
+            });
         },
     )
 }
@@ -260,7 +275,11 @@ fn text(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawText 
             let state = messages.state(item, text, shown, cx);
             let body = TextView::new(&state).selectable(true);
             match part {
-                TextPart::Prompt => body.style(verbatim_style(cx)).into_any_element(),
+                TextPart::Prompt => body
+                    .style(verbatim_style(cx))
+                    // A prompt with a link is a paragraph: the bubble's ink.
+                    .text_color(cx.theme().secondary_foreground)
+                    .into_any_element(),
                 TextPart::Printed | TextPart::Thinking => body
                 .plugin(markdown::Answer)
                 // A style of its own stops the text taking its colour from
@@ -322,6 +341,26 @@ pub(super) fn cards(view: WeakEntity<TaskView>) -> Column {
 }
 
 impl TaskView {
+    /// Shows all the Outputs of the turn whose first item is `turn`, the
+    /// history's row `row`, or folds them to their grid's first row. Folded
+    /// from under the grid with its top scrolled away, the history scrolls
+    /// back to the grid, so what the reader folded stays in view.
+    pub(crate) fn toggle_all_files(
+        &mut self,
+        (turn, row): (usize, usize),
+        from_end: bool,
+        cx: &mut gpui::Context<'_, Self>,
+    ) {
+        let folding = self.lines.all.contains(&turn);
+        let above = self.rail.read(cx).probe().starts_above(row);
+        self.flip_and_lay_out(|view| &mut view.lines.all, turn, cx);
+        if folding && from_end && above {
+            self.rows.update(cx, |rows, cx| {
+                rows.scroll_to_item(row, cx);
+            });
+        }
+    }
+
     /// Follows the link of the notice at `item`: Settings' Network or
     /// Connectors section, or Continue, which picks a stopped turn up again.
     pub(super) fn follow_remedy(&mut self, item: usize, cx: &mut gpui::Context<'_, Self>) {

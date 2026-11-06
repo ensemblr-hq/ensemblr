@@ -5,6 +5,7 @@ mod answer;
 mod approval;
 mod changes;
 mod frame;
+mod grid;
 mod lines;
 mod notes;
 mod prompt;
@@ -17,6 +18,7 @@ mod tool;
 mod tool_detail;
 mod work;
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
@@ -54,6 +56,9 @@ pub struct Column {
     pub preset: Preset,
     /// What the user's actions do.
     pub actions: Rc<Actions>,
+    /// How wide the column drew last, once something measured it: what a
+    /// turn's file grid fits its first row to. Clones share it.
+    width: Rc<Cell<Option<f32>>>,
 }
 
 impl Column {
@@ -63,7 +68,15 @@ impl Column {
         Self {
             preset,
             actions: Rc::new(actions),
+            width: Rc::default(),
         }
+    }
+
+    /// How wide the column is, as it last drew; the widest it gets before
+    /// anything measured it.
+    #[must_use]
+    pub fn width(&self) -> f32 {
+        self.width.get().unwrap_or(READING_WIDTH)
     }
 
     /// The row at `index` of `lines`: its entry, in the reading column,
@@ -107,6 +120,29 @@ impl Column {
                         content
                     }),
             )
+    }
+
+    /// A canvas that notes how wide its parent drew, which fills the
+    /// column, and draws the view again when that changed: a file grid
+    /// that measured a new width fits its first row to it next frame.
+    fn width_probe(&self) -> impl IntoElement + use<> {
+        let width = self.width.clone();
+        gpui::canvas(
+            move |bounds, window, cx| {
+                let now = f32::from(bounds.size.width);
+                if width.get().is_none_or(|was| (was - now).abs() > 0.5) {
+                    width.set(Some(now));
+                    let view = window.current_view();
+                    cx.defer(move |cx| cx.notify(view));
+                }
+            },
+            |_, (), _, _| {},
+        )
+        // Pinned to the corner: unpinned, it would sit after its siblings.
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     /// The Markdown plugin an answer in this column draws with: the rich

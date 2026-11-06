@@ -151,7 +151,8 @@ pub(crate) struct TaskView {
     cards: ensemblr_ui::timeline::Column,
     /// Whether the window folded the Outputs panel away.
     fold: OutputsFold,
-    /// The Outputs whose lines the user opened, and how they show.
+    /// The Outputs whose lines the user opened, and how they show, and the
+    /// turns whose Outputs the user showed all of.
     lines: OpenLines,
     /// The previews of the pictures and files the history shows.
     previews: Entity<Previews>,
@@ -200,6 +201,9 @@ pub(crate) struct TaskView {
 struct OpenLines {
     open: HashSet<(usize, PathBuf)>,
     source: HashSet<(usize, PathBuf)>,
+    /// The turns whose Outputs all show, past their grid's first row, by
+    /// the turn's first item.
+    all: HashSet<usize>,
 }
 
 impl TaskView {
@@ -369,6 +373,7 @@ impl TaskView {
                 open_tools: &self.open_tools,
                 open_lines: &self.lines.open,
                 source_lines: &self.lines.source,
+                all_files: &self.lines.all,
                 gone: self.presence.read(cx).gone(),
             },
         );
