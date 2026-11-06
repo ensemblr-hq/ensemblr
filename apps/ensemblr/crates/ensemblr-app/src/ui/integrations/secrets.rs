@@ -367,7 +367,7 @@ impl Render for AddIdentity {
         let fault =
             |field: IdentityField| refused.and_then(|(at, why)| (at == field).then_some(why));
         let input = |state: &Entity<InputState>, field: IdentityField| {
-            crate::ui::field_fault::field(Input::new(state).dense(), fault(field).is_some(), cx)
+            field_fault::field(Input::new(state).dense(), fault(field).is_some(), cx)
         };
         // Why a field was refused sits right under that field.
         let why = |field: IdentityField| fault(field).map(|why| field_fault::message(why, cx));

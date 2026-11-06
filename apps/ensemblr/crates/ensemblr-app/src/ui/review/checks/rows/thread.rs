@@ -60,7 +60,7 @@ pub(super) fn comment(
         thread: ThreadRef::Local(comment.comment.id),
         path: Some(comment.comment.path.clone()),
     };
-    note_row(tab, review, note, cx)
+    note_row(tab, review, &note, cx)
 }
 
 /// One of GitHub's threads.
@@ -90,7 +90,7 @@ pub(super) fn github(
         thread: ThreadRef::Github(first.url.clone()),
         path: thread.path.clone(),
     };
-    note_row(tab, review, note, cx)
+    note_row(tab, review, &note, cx)
 }
 
 /// What a comment row shows.
@@ -111,7 +111,7 @@ struct Note {
 fn note_row(
     tab: &Entity<ChecksTab>,
     review: &Entity<ReviewState>,
-    note: Note,
+    note: &Note,
     cx: &App,
 ) -> AnyElement {
     let muted = ensemblr_ui::ink::meta(cx);
@@ -127,7 +127,7 @@ fn note_row(
     } else {
         excerpt(&note.body).to_owned()
     };
-    let actions = expanded.then(|| actions(review, &note, cx));
+    let actions = expanded.then(|| actions(review, note, cx));
     v_flex()
         .id(ElementId::from(SharedString::from(note.id.clone())))
         .probe(format!("thread-{}", note.author))
@@ -140,7 +140,7 @@ fn note_row(
         .cursor_pointer()
         .hover(|style| style.bg(parts::hover_fill(cx)))
         .when(expanded, |row| row.py_2().bg(parts::hover_fill(cx)))
-        .child(caption(&note, muted, cx))
+        .child(caption(note, muted, cx))
         .child(
             div()
                 .text_body()
