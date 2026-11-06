@@ -46,9 +46,6 @@ pub(crate) fn show_account(
     cx: &mut App,
 ) -> Entity<AccountSheet> {
     let sheet = cx.new(|cx| AccountSheet::new(app.clone(), window, cx));
-    // The first field takes the keyboard, so Enter reaches the sheet.
-    let first = sheet.read(cx).server.clone();
-    first.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
     let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, cx| {
@@ -71,6 +68,9 @@ pub(crate) fn show_account(
             .p(px(ensemblr_ui::dialog::PADDING))
             .child(shown.clone())
     });
+    // The first field takes the keyboard, so Enter reaches the sheet. It goes after opening: the dialog takes the keyboard as it opens.
+    let first = sheet.read(cx).server.clone();
+    first.update(cx, |field, cx| field.focus(window, cx));
     sheet
 }
 

@@ -17,6 +17,8 @@ use rustix::fs::{AtFlags, Mode, OFlags};
 use rustix::io::Errno;
 
 use super::Found;
+
+mod icon;
 use crate::config::Config;
 use crate::spawn;
 
@@ -122,13 +124,13 @@ fn installed_application(bundle_id: &str) -> Option<PathBuf> {
     Some(PathBuf::from(url.path()?.to_string()))
 }
 
-/// Launch Services' real icon for `bundle`, exported as TIFF because GPUI
-/// doesn't decode an app bundle's ICNS resource.
+/// Launch Services' real icon for `bundle`, through TIFF, because GPUI
+/// doesn't decode an app bundle's ICNS resource, as one small PNG.
 fn workspace_icon(data_dir: &Path, channel: Channel, id: &str, bundle: &Path) -> Option<PathBuf> {
     let image =
         NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(&bundle.to_string_lossy()));
     let tiff = image.TIFFRepresentation()?;
-    cache_icon(data_dir, channel, id, &tiff.to_vec())
+    cache_icon(data_dir, channel, id, &icon::png(&tiff.to_vec())?)
 }
 
 /// A Product channel's icon namespace under its daemon-owned data directory.
@@ -163,7 +165,7 @@ fn cache_icon_with_token(
         return None;
     }
     let directory = open_icon_cache(data_dir, channel).ok()?;
-    let destination_name = format!("{id}.tiff");
+    let destination_name = format!("{id}.png");
     let temporary_name = format!(".{id}-{token}.tmp");
     let written = fill(&directory, &temporary_name, bytes).and_then(|()| {
         rustix::fs::renameat(
@@ -178,6 +180,8 @@ fn cache_icon_with_token(
         let _gone = rustix::fs::unlinkat(&directory, temporary_name.as_str(), AtFlags::empty());
         return None;
     }
+    // The 70 MB TIFF earlier builds cached in its place.
+    let _gone = rustix::fs::unlinkat(&directory, format!("{id}.tiff").as_str(), AtFlags::empty());
     Some(icon_cache_dir(data_dir, channel).join(destination_name))
 }
 
@@ -307,13 +311,17 @@ mod tests {
     }
 
     #[test]
-    fn a_real_icon_is_cached_as_a_renderable_tiff() {
+    fn a_real_icon_is_cached_as_a_png_in_place_of_the_old_tiff() {
         let temp = tempfile::tempdir().unwrap();
-        let bytes = b"a TIFF fixture";
+        let bytes = b"a PNG fixture";
+        let cache = icon_cache_dir(temp.path(), Channel::Dev);
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("com.example.Editor.tiff"), b"old").unwrap();
         let icon = cache_icon(temp.path(), Channel::Dev, "com.example.Editor", bytes).unwrap();
 
-        assert_eq!(icon.extension(), Some(OsStr::new("tiff")));
+        assert_eq!(icon.extension(), Some(OsStr::new("png")));
         assert_eq!(fs::read(icon).unwrap(), bytes);
+        assert!(!cache.join("com.example.Editor.tiff").exists());
     }
 
     #[test]
@@ -357,7 +365,7 @@ mod tests {
         assert_eq!(fs::read(&victim).unwrap(), b"keep");
         assert!(fs::symlink_metadata(hostile).is_err());
 
-        let destination = cache.join("com.example.Editor.tiff");
+        let destination = cache.join("com.example.Editor.png");
         symlink(&victim, &destination).unwrap();
 
         let cached = cache_icon_with_token(

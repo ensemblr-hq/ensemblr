@@ -19,22 +19,20 @@ use crate::state::app::AppState;
 use crate::strings::create_from as from;
 use crate::strings::sidebar as words;
 
-/// Asks for `workspace`'s new name and renames it.
+/// Asks for `workspace`'s new name and renames it. Answers its field, for
+/// the tests.
 pub(crate) fn rename(
     app: Entity<AppState>,
     workspace: &WorkspaceSummary,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> Entity<InputState> {
     let id = workspace.id;
     let was = workspace.name.as_str().to_owned();
     let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-    input.update(cx, |input, cx| {
-        input.focus(window, cx);
-        input.select_all(window, cx);
-    });
+    let shown = input.clone();
     window.open_alert_dialog(cx, move |alert, window, cx| {
-        let (app, input, was) = (app.clone(), input.clone(), was.clone());
+        let (app, input, was) = (app.clone(), shown.clone(), was.clone());
         alert
             .confirm()
             .width(ensemblr_ui::dialog::width(
@@ -61,6 +59,12 @@ pub(crate) fn rename(
                 true
             })
     });
+    // After opening: the dialog takes the keyboard for itself as it opens.
+    input.update(cx, |input, cx| {
+        input.focus(window, cx);
+        input.select_all(window, cx);
+    });
+    input
 }
 
 /// What a confirmation says, in `strings::sidebar`'s words.

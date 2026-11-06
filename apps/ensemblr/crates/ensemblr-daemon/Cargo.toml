@@ -122,6 +122,9 @@ zbus.workspace = true
 keepawake.workspace = true
 objc2-app-kit = { workspace = true, features = ["NSImage", "NSWorkspace"] }
 objc2-foundation = { workspace = true, features = ["NSData", "NSString", "NSURL"] }
+# The app icons Open in shows, from Launch Services' float TIFF to an 8-bit PNG.
+png.workspace = true
+tiff.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

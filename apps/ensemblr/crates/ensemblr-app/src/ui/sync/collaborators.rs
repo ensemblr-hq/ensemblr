@@ -42,9 +42,6 @@ pub(crate) fn show_collaborators(
     cx: &mut App,
 ) -> Entity<CollaboratorsSheet> {
     let sheet = cx.new(|cx| CollaboratorsSheet::new(app.clone(), workspace, window, cx));
-    // The address takes the keyboard, so Enter invites.
-    let email = sheet.read(cx).email.clone();
-    email.update(cx, |field, cx| field.focus(window, cx));
     let shown = sheet.clone();
     let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
     window.open_dialog(cx, move |dialog, _, _| {
@@ -63,6 +60,9 @@ pub(crate) fn show_collaborators(
             })
             .child(shown.clone())
     });
+    // The address takes the keyboard, so Enter invites. It goes after opening: the dialog takes the keyboard as it opens.
+    let email = sheet.read(cx).email.clone();
+    email.update(cx, |field, cx| field.focus(window, cx));
     sheet
 }
 

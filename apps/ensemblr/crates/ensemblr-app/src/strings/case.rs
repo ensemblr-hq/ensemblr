@@ -45,6 +45,8 @@ fn every_command_and_menu_item_is_title_case() {
             project_menu::DELETE_REPOSITORY,
             super::chat::timeline::BRANCH,
             super::agent::files::RESTORE_ITEM,
+            super::open_in::COPY_PATH,
+            super::open_in::REFRESH,
         ]);
     let broken: Vec<String> = labels
         .filter_map(|label| {

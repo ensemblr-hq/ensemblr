@@ -114,7 +114,8 @@ pub(crate) fn button(
         .dense()
         .rounded_l_none()
         .icon(IconName::ChevronDown)
-        .tip(words::MORE)
+        // Its tip would sit over the menu it opened, on the first row's key.
+        .when(menu.is_none(), |more| more.tip(words::MORE))
         .on_click({
             let (app, open_in) = (app.clone(), open_in.clone());
             move |_, window, cx| {
