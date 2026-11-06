@@ -37,9 +37,9 @@ pub(crate) fn progress(number: usize, of: usize) -> String {
     format!("Step {number} of {of}")
 }
 
-/// Ready's progress line: how many gated steps are set up.
-pub(crate) fn set_up(resolved: usize, of: usize) -> String {
-    format!("{resolved} of {of} set up")
+/// Ready's tally, over its summary: how many gated steps are ready.
+pub(crate) fn ready_tally(resolved: usize, of: usize) -> String {
+    format!("{resolved} of {of} ready")
 }
 
 /// A start card's title.

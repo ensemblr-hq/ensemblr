@@ -36,6 +36,10 @@ const FACT_LABEL_WIDTH: f32 = 150.;
 /// squeeze the words into a sliver a letter wide.
 const WORDS_ROOM: f32 = 160.;
 
+/// How wide a row's picker is at least, and a row's text field: a pane's
+/// controls then start in one column, however short a picker's choice.
+pub const CONTROL_WIDTH: f32 = 240.;
+
 /// How wide a Settings page's column is at most, whatever the window:
 /// Linear's preferences keep their cards at 640 px of a 1440 px window,
 /// centred in the room beside the nav.

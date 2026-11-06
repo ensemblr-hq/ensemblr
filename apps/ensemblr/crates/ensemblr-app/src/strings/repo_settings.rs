@@ -81,14 +81,24 @@ pub(crate) fn layers_toggle(count: usize, open: bool) -> String {
     }
 }
 
-/// One layer in that list.
-pub(crate) fn layer_line(provenance: Provenance, value: &str) -> String {
+/// What a row set in several places says as its summary: the value in
+/// effect alone, its source left to the disclosure beside it.
+pub(crate) fn in_effect_alone(value: &str) -> String {
+    format!("In effect: {value}")
+}
+
+/// One layer in that list, `winning` when its value is the one in effect.
+pub(crate) fn layer_line(provenance: Provenance, value: &str, winning: bool) -> String {
     let source = match provenance {
         Provenance::Personal => "Yours",
         Provenance::Committed => "settings.toml",
         other => source(other),
     };
-    format!("{source}: {value}")
+    if winning {
+        format!("{source}: {value}, in effect")
+    } else {
+        format!("{source}: {value}")
+    }
 }
 
 /// `value` of `key` as a line of text says it: text and lists in the code

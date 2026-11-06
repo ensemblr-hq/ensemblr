@@ -169,6 +169,11 @@ fn models_of(harness: HarnessId, provider: &str, names: &[(&str, &str)]) -> Vec<
 
 /// A small catalogue: three providers.
 fn catalogue() -> Catalogue {
+    Catalogue::of(small_models())
+}
+
+/// The small catalogue's models.
+fn small_models() -> Vec<ModelEntry> {
     let mut models = models_of(
         HarnessId::ClaudeCode,
         "anthropic",
@@ -191,10 +196,11 @@ fn catalogue() -> Catalogue {
             ("codestral", "Codestral"),
         ],
     ));
-    Catalogue::of(models)
+    models
 }
 
-/// 240 models over 9 providers, as Pi lists them.
+/// The small catalogue's models, the configured one among them, then 240
+/// models over 9 providers, as Pi lists them.
 fn big_catalogue() -> Catalogue {
     const PROVIDERS: [&str; 9] = [
         "anthropic",
@@ -233,7 +239,7 @@ fn big_catalogue() -> Catalogue {
             context_window: None,
         }
     });
-    Catalogue::of(models)
+    Catalogue::of(small_models().into_iter().chain(models))
 }
 
 /// The Main window on Settings at `pane`, its config `snapshot`, after

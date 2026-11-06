@@ -294,6 +294,7 @@ pub fn picker_marked(
     let button = Button::new(id).dense().outline().probe(probe);
     let button = if warning { button.warning() } else { button };
     button
+        .min_w(px(super::CONTROL_WIDTH))
         .max_w_full()
         .label(shown)
         .dropdown_caret(true)
@@ -334,6 +335,7 @@ pub fn grouped_picker(
         .dense()
         .outline()
         .probe(probe)
+        .min_w(px(super::CONTROL_WIDTH))
         .max_w_full()
         .label(shown)
         .dropdown_caret(true)
@@ -527,9 +529,58 @@ pub fn choice_with_icon(
 
 #[cfg(test)]
 mod tests {
-    use gpui::Keystroke;
+    use gpui::{
+        AppContext as _, Context, InteractiveElement as _, IntoElement, Keystroke,
+        ParentElement as _, Render, Styled as _, TestAppContext, Window, div, px,
+    };
+    use gpui_component::Root;
 
-    use super::{RadioKey, next_choice, radio_key, ring};
+    use super::{RadioKey, next_choice, picker, radio_key, ring};
+
+    /// Two pickers, one with a short choice and one with a long one, each
+    /// in a box the size it takes.
+    struct Pickers;
+
+    impl Render for Pickers {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            gpui_component::v_flex()
+                .items_end()
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "short".to_owned())
+                        .child(picker("short", "On", false, Vec::new(), |_, _, _| {})),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "long".to_owned())
+                        .child(picker(
+                            "long",
+                            "Default (on)",
+                            false,
+                            Vec::new(),
+                            |_, _, _| {},
+                        )),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn pickers_take_the_control_width_whatever_their_choice_so_they_start_in_one_column(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| Pickers);
+            Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        let short = cx.debug_bounds("short").unwrap();
+        let long = cx.debug_bounds("long").unwrap();
+        assert_eq!(short.size.width, px(super::super::CONTROL_WIDTH));
+        assert_eq!(short.origin.x, long.origin.x);
+    }
 
     fn key(text: &str) -> Option<RadioKey> {
         radio_key(&Keystroke::parse(text).unwrap())

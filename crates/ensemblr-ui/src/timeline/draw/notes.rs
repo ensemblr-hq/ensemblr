@@ -17,6 +17,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::{Column, frame, text};
 use crate::parts::Dense as _;
+use crate::settings_parts::choices as pick;
 use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::actions::OnChoice;
 use crate::timeline::actions::TextPart;
@@ -290,8 +291,9 @@ fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery]) -> Div {
         }))
 }
 
-/// `button`, which opens `choices` as a menu, the one in force checked;
-/// each choice goes to `recover`.
+/// `button`, which opens `choices` as a menu, the one in force checked,
+/// each with its detail under it as Settings' pickers set theirs; each
+/// choice goes to `recover`.
 fn menu(
     button: Button,
     id: &Id,
@@ -303,17 +305,30 @@ fn menu(
         .probe("recovery-menu")
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, _| {
+            let detailed = choices.iter().any(|choice| choice.detail.is_some());
+            let width = px(pick::MENU_WIDTH);
+            let menu = if detailed {
+                menu.min_w(width).max_w(width)
+            } else {
+                menu
+            };
             choices.iter().fold(menu, |menu, choice| {
                 let (id, picked, recover) = (id.clone(), choice.id.clone(), recover.clone());
-                menu.item(
-                    PopupMenuItem::new(choice.label.clone())
-                        .checked(choice.checked)
-                        .on_click(move |_, window, cx| {
-                            if let Some(recover) = &recover {
-                                recover(&id, &picked, window, cx);
-                            }
-                        }),
-                )
+                let item = match &choice.detail {
+                    Some(detail) => pick::choice(
+                        pick::MENU_WIDTH,
+                        choice.label.clone(),
+                        detail.clone(),
+                        choice.checked,
+                        false,
+                    ),
+                    None => PopupMenuItem::new(choice.label.clone()).checked(choice.checked),
+                };
+                menu.item(item.on_click(move |_, window, cx| {
+                    if let Some(recover) = &recover {
+                        recover(&id, &picked, window, cx);
+                    }
+                }))
             })
         })
 }

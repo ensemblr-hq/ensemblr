@@ -1,7 +1,6 @@
 //! The shell's words: the title band, History, the empty and error states
 //! (phase 7, Builder A).
 
-use ensemblr_core::permission::PermissionMode;
 use gpui::SharedString;
 
 use crate::model::View;
@@ -49,7 +48,15 @@ pub(crate) const UNREACHABLE_NEXT: &str = "Ensemblr keeps trying every few secon
 
 /// The centre when the daemon speaks another protocol version.
 pub(crate) const INCOMPATIBLE: &str = "The running daemon is from another version of Ensemblr.";
-pub(crate) const INCOMPATIBLE_NEXT: &str = "Quit Ensemblr and stop its daemon, then open it again.";
+pub(crate) const INCOMPATIBLE_NEXT: &str = "Stop it by running this in a terminal, then retry. Ensemblr starts the daemon that matches it.";
+
+/// The command that stops it. The app can't ask it to stop: it refuses
+/// this version's handshake.
+pub(crate) const STOP_OLD_DAEMON: &str = "pkill -x ensemblr-daemon";
+
+/// The button that copies that command, and what it says once it has.
+pub(crate) const COPY_COMMAND: &str = "Copy command";
+pub(crate) const COMMAND_COPIED: &str = "Copied. Run it in a terminal, then retry.";
 
 /// A Workspace's changes against its Base branch: `+412 −38 · 9 files`,
 /// leaving out a side that is zero.
@@ -65,15 +72,6 @@ pub(crate) fn changes(files: u32, added: u64, removed: u64) -> String {
     };
     let noun = if files == 1 { "file" } else { "files" };
     format!("{lines}{files} {noun}")
-}
-
-/// The Permission mode the agents run in.
-pub(crate) const fn permission(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::WorkspaceTrusted => "Free inside the workspace, ask outside it",
-        PermissionMode::ApprovalRequired => "Ask before every write",
-        PermissionMode::ReadOnly => "Read only",
-    }
 }
 
 /// History's title line: how many Workspaces are archived.
@@ -97,7 +95,14 @@ pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet. An archived wor
 
 #[cfg(test)]
 mod tests {
-    use super::changes;
+    use super::{STOP_OLD_DAEMON, changes};
+
+    #[test]
+    fn the_stop_command_names_the_daemon_program_the_app_starts() {
+        let program = ensemblr_client::daemon_program();
+        let name = program.file_name().and_then(|name| name.to_str()).unwrap();
+        assert_eq!(STOP_OLD_DAEMON, format!("pkill -x {name}"));
+    }
 
     #[test]
     fn a_zero_side_of_the_changes_is_left_out() {

@@ -17,7 +17,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::{
-    below, column, follow, key_row, last_failure, layers_button, loaded, row_state, source,
+    below, column, follow, key_row, last_failure, layers_button, loaded, source, summarised_state,
     switch_picker, workspace_branch,
 };
 use crate::model::settings::repo::{KeyRow, patterns, row, text_value};
@@ -191,15 +191,15 @@ impl GitPane {
             label,
             description,
             self.control(&shown, pending),
-            &row_state(&shown, pending),
+            &summarised_state(pending),
             below(&shown, open, toggle, cx),
             cx,
         )
     }
 }
 
-/// How wide a text field is.
-const FIELD_WIDTH: f32 = 240.;
+/// How wide a text field is: as wide as the pickers under it.
+const FIELD_WIDTH: f32 = ensemblr_ui::settings_parts::CONTROL_WIDTH;
 
 /// A switch picker's element id.
 const fn switch_id(key: RepoKey) -> &'static str {

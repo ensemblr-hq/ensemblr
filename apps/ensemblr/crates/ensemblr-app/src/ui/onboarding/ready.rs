@@ -4,8 +4,8 @@
 use ensemblr_ui::settings_parts::group;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, Entity, FontWeight, IntoElement as _, ParentElement as _, PathPromptOptions,
-    Styled as _, Window, div, px,
+    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, PathPromptOptions, Styled as _, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
@@ -17,6 +17,9 @@ use crate::strings::sidebar::harness as harness_name;
 
 /// A summary row's icon column.
 const ICON: f32 = 16.;
+
+/// Where a summary row's words start: its inset, the icon and the gap.
+const TEXT_COLUMN: f32 = 40.;
 
 /// The summary, one row a gated step.
 pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
@@ -68,8 +71,22 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
                 )
                 .into_any_element()
         })
-        .collect();
-    group(rows, cx).into_any_element()
+        .collect::<Vec<_>>();
+    let resolved = Step::GATED
+        .into_iter()
+        .filter(|step| onboarding.wizard().outcome(*step, report) == Outcome::Resolved)
+        .count();
+    // The tally heads the card it counts, on the rows' text column.
+    let tally = div()
+        .debug_selector(|| "ready-tally".to_owned())
+        .py_2()
+        .pl(px(TEXT_COLUMN))
+        .text_small()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .child(words::ready_tally(resolved, Step::GATED.len()))
+        .into_any_element();
+    group(std::iter::once(tally).chain(rows).collect(), cx).into_any_element()
 }
 
 /// Does `start` on the Main window: the GitHub dialog, a folder to open,

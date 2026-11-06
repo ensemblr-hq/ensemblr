@@ -269,6 +269,8 @@ pub struct MenuChoice {
     pub id: SharedString,
     /// Its label.
     pub label: SharedString,
+    /// What it means, on a line under the label, if anything.
+    pub detail: Option<SharedString>,
     /// Whether it is the one in force now: it shows checked.
     pub checked: bool,
 }
