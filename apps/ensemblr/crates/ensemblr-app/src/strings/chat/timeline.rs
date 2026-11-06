@@ -5,7 +5,7 @@
 //! 0115).
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::permission::{ApprovalAnswer, AskReason};
+use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
 use ensemblr_core::timeline::{SessionNotice, TurnFailure};
 
 use crate::model::chat::failure::Recovery;
@@ -177,9 +177,22 @@ pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
     }
 }
 
-/// A tool call refused because the Workspace is Read only.
-pub(crate) fn refused(tool: &str) -> String {
-    format!("{tool} was refused: this workspace is Read only.")
+/// A tool call the daemon refused without asking, and why.
+pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
+    let why = match reason {
+        RefuseReason::ReadOnly => "this workspace is Read only",
+        RefuseReason::PlanMode => "Plan Mode only reads",
+        RefuseReason::Unvouched => "Ensemblr can't vouch for this tool",
+        RefuseReason::Afk => "AFK is on, so nothing can wait for you",
+        RefuseReason::AfkHistory => "AFK is on, and this merges or rewrites history",
+        RefuseReason::ComputeQueue => "heavy commands run through the compute queue",
+        RefuseReason::LinkedDirectory => "linked directories are read only",
+        RefuseReason::NotPlanning => "Plan Mode is off",
+        RefuseReason::PlanEnter => "only you turn Plan Mode on",
+        RefuseReason::Descendant => "only the main agent submits plans or asks you",
+        RefuseReason::Unreachable => "Ensemblr couldn't check it",
+    };
+    format!("{tool} was refused: {why}.")
 }
 
 /// The empty tab's first line.

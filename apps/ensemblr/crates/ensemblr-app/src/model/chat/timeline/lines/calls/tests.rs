@@ -6,7 +6,7 @@ use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_ui::timeline::{CallState, RichResult, ToolKind};
 use serde_json::json;
 
-use super::{Output, Status, call, cut, input_text, partial_input, said};
+use super::{Output, Status, call, cut, input_text, partial_input, reason, said};
 
 fn says(tool: &str, input: &serde_json::Value) -> (ToolKind, String, Option<String>) {
     let said = said(tool, input, Some(Path::new("/work/tree")));
@@ -209,4 +209,13 @@ fn a_failed_call_says_the_line_that_names_its_error() {
             reason: Some("error[E0425]: cannot find value `x`".into())
         }
     );
+}
+
+#[test]
+fn a_long_reason_ends_on_a_whole_word_with_an_ellipsis() {
+    let long = "`cargo test` is a heavy command, and heavy commands run through Ensemblr's \
+                compute queue so the machine stays usable: call `run_queued` instead";
+    let said = reason(long).map(|said| said.to_string()).unwrap_or_default();
+    assert!(said.ends_with("usable:…"), "{said}");
+    assert_eq!(reason("short and whole").as_deref(), Some("short and whole"));
 }

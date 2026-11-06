@@ -266,7 +266,11 @@ impl TabStrip {
                     InputEvent::Change | InputEvent::Focus => {}
                 },
             );
-        input.update(cx, |input, cx| input.focus(window, cx));
+        // The old name selected, so typing replaces it.
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
         self.renaming = Some(Renaming {
             session,
             input,
