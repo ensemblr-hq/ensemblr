@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{PendingApproval, SessionDetail};
 use ensemblr_core::message::Message;
-use ensemblr_core::permission::{ApprovalAnswer, AskReason};
+use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_ui::timeline::{
     Approval, ApprovalOutcome, CallState, Changes, Entry, Line, PromptState,
@@ -381,4 +381,37 @@ fn a_source_comes_back_from_its_id() {
     ] {
         assert_eq!(Source::of(&source.id("k")), Some(source));
     }
+}
+
+#[test]
+fn a_refused_call_says_its_own_reason_and_only_read_only_offers_the_mode_menu() {
+    let refused = |reason| {
+        let rows = [
+            prompt(1, 1, false),
+            row(
+                entry(
+                    2,
+                    1,
+                    EntryKind::ToolRefused {
+                        request: "r1".to_owned(),
+                        tool: "Bash".to_owned(),
+                        reason,
+                    },
+                ),
+                Vec::new(),
+            ),
+        ];
+        let built = lines_of(&rows, None, &idle_detail(), &[]);
+        let Some(Entry::Failure(failure)) = built.lines.last().map(|line| line.entry.clone())
+        else {
+            unreachable!();
+        };
+        (failure.title.to_string(), failure.recoveries.len())
+    };
+    let (read_only, offers) = refused(RefuseReason::ReadOnly);
+    assert!(read_only.contains("Read only"), "{read_only}");
+    assert_eq!(offers, 1);
+    let (queued, offers) = refused(RefuseReason::ComputeQueue);
+    assert!(queued.contains("compute queue"), "{queued}");
+    assert_eq!(offers, 0);
 }

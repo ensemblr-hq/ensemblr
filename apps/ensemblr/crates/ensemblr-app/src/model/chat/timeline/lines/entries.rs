@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::message::Message;
-use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
     EntryKind, QuestionItem, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
 };
@@ -151,7 +151,7 @@ pub(super) fn lines(
             input,
             ..
         } => line(approval(row, (request, tool, input), facts)),
-        EntryKind::ToolRefused { tool, .. } => line(refused(tool, facts)),
+        EntryKind::ToolRefused { tool, reason, .. } => line(refused(tool, *reason, facts)),
         EntryKind::QuestionAsked { request, questions } => {
             line(Entry::Questions(asked(row, request, questions, facts)))
         }
@@ -518,14 +518,15 @@ fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
     })
 }
 
-/// A tool the daemon refused because the Workspace is Read only, with the
+/// A tool the daemon refused, and why; a Read only refusal offers the
 /// Permission mode menu.
-fn refused(tool: &str, facts: &Facts<'_>) -> Entry {
+fn refused(tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
     let mode = facts.detail.map(|detail| detail.mode);
+    let offers = if reason == RefuseReason::ReadOnly { REFUSED } else { &[] };
     Entry::Failure(Failure {
-        title: words::refused(tool).into(),
+        title: words::refused(tool, reason).into(),
         next: None,
-        recoveries: REFUSED
+        recoveries: offers
             .iter()
             .map(|recovery| Recovery {
                 menu: ensemblr_core::permission::PermissionMode::ALL
