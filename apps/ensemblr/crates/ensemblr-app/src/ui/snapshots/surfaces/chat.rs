@@ -49,9 +49,8 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.click("composer-picker-button");
         }),
         surface("surface-composer-thinking", chat, |d| {
-            d.click("composer-picker-button");
-            // The first provider's label, then its first model, with levels.
-            d.hover_item("composer-picker-menu", 1, 0);
+            // The level beside the model opens the levels directly (r6 XB3).
+            d.click("composer-thinking-button");
         }),
         surface("surface-composer-attach", chat, |d| {
             d.click("composer-attach-more-button");

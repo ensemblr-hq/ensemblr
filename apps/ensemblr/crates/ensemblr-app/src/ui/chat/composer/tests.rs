@@ -388,3 +388,55 @@ fn a_popup_with_no_rows_yet_draws_no_frame(cx: &mut TestAppContext) {
     });
     assert!(!drawn, "an empty frame flashed while the search ran");
 }
+
+#[gpui::test]
+fn the_thinking_level_opens_its_own_choices_and_picks_one(cx: &mut TestAppContext) {
+    use ensemblr_core::catalogue::{Catalogue, ModelEntry, ProviderGroup};
+    use ensemblr_core::{HarnessId, ThinkingLevel};
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    let opus = ModelEntry {
+        id: "opus".to_owned(),
+        harness: HarnessId::ClaudeCode,
+        provider: "anthropic".to_owned(),
+        display_name: "Opus".to_owned(),
+        levels: vec![ThinkingLevel::Low, ThinkingLevel::High],
+        default_level: Some(ThinkingLevel::High),
+        is_default: true,
+        context_window: None,
+    };
+    cx.update(|_, cx| {
+        let state = view.read(cx).state().clone();
+        state.update(cx, |state, cx| {
+            state.set_catalogue(Catalogue {
+                groups: vec![ProviderGroup {
+                    provider: "anthropic".to_owned(),
+                    models: vec![opus],
+                }],
+            });
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+
+    let button = ensemblr_ui::probe::bounds("composer-thinking-button")
+        .expect("a model with levels shows its level beside it");
+    cx.simulate_click(button.center(), Modifiers::none());
+    cx.run_until_parked();
+    let open = cx.update(|_, cx| {
+        (
+            view.read(cx).thinking.is_some(),
+            view.read(cx).picker.is_some(),
+        )
+    });
+    assert_eq!(open, (true, false), "the level opened the model menu");
+
+    // Thinking, Low, High: Low is the second row. Keys don't reach a popup
+    // menu in a headless window, so it is clicked where the scenes click.
+    let menu = ensemblr_ui::probe::bounds("composer-thinking-menu").expect("the levels show");
+    let low = gpui::point(menu.origin.x + px(40.), menu.origin.y + px(4. + 28. + 13.));
+    cx.simulate_click(low, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(draft(&app, &chat, cx).thinking, Some(ThinkingLevel::Low));
+}
