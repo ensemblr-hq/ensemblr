@@ -14,6 +14,7 @@ pub(crate) mod chat;
 pub(crate) mod control;
 pub(crate) mod create_from;
 pub(crate) mod cutover;
+pub(crate) mod daemon_down;
 pub(crate) mod dock;
 pub(crate) mod health;
 pub(crate) mod integrations;

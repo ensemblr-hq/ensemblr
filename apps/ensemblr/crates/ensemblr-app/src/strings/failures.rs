@@ -29,6 +29,7 @@ pub(crate) fn of(error: &ClientError) -> String {
         ClientError::Spawn { .. }
         | ClientError::Launchd { .. }
         | ClientError::DaemonFailed { .. }
+        | ClientError::DaemonRefused { .. }
         | ClientError::NotReady { .. } => {
             "Ensemblr couldn't start its daemon. Its log says why.".to_owned()
         }

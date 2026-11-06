@@ -4,6 +4,7 @@ use std::io;
 use std::path::PathBuf;
 
 use ensemblr_protocol::frame::FrameError;
+use ensemblr_protocol::start::StartRefusal;
 use ensemblr_protocol::{Failure, PROTOCOL_VERSION};
 
 /// A call to the daemon that failed.
@@ -68,6 +69,22 @@ pub enum ClientError {
     DaemonFailed {
         /// Its exit status; `None` when a signal ended it.
         status: Option<i32>,
+        /// Where it logs.
+        log: PathBuf,
+    },
+    /// The daemon this client started refused to start, and its exit
+    /// status says why.
+    #[error(
+        "the Ensemblr daemon refused to start ({refusal:?}{}); its log is {}",
+        place.as_ref().map(|place| format!(", {}", place.display())).unwrap_or_default(),
+        log.display()
+    )]
+    DaemonRefused {
+        /// Why.
+        refusal: StartRefusal,
+        /// The place it is about: the other channel's folder, or what sits
+        /// where the socket goes.
+        place: Option<PathBuf>,
         /// Where it logs.
         log: PathBuf,
     },
