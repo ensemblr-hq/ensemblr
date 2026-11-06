@@ -50,6 +50,7 @@ pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
             permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
             activity: ensemblr_core::activity::Activity::default(),
             pr: None,
+            pr_number: None,
         },
         path: PathBuf::from("/nowhere").join(name),
         port: 41_000,

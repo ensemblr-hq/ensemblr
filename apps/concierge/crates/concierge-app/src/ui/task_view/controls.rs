@@ -29,17 +29,15 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
         TaskStatus::Idle => return None,
         TaskStatus::Working => working_mark(cx),
         TaskStatus::AwaitingApproval => {
-            said(Shape::Diamond, Tone::Needs, "Needs you", brand_text(cx))
+            said(Shape::NeedsYou, Tone::Needs, "Needs you", brand_text(cx))
         }
         TaskStatus::AwaitingAnswer => said(
-            Shape::Diamond,
+            Shape::NeedsYou,
             Tone::Needs,
             "Needs your answer",
             brand_text(cx),
         ),
-        TaskStatus::Failed { .. } => {
-            said(Shape::Triangle, Tone::Failed, "Failed", cx.theme().danger)
-        }
+        TaskStatus::Failed { .. } => said(Shape::Failed, Tone::Failed, "Failed", cx.theme().danger),
         TaskStatus::Elsewhere { machine, by } => elsewhere_mark(machine, by.as_deref(), cx),
     })
 }

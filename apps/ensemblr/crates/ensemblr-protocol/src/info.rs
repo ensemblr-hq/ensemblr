@@ -191,6 +191,10 @@ pub struct WorkspaceSummary {
     /// Checks tab agree; `None` with no pull request (phase 10).
     #[serde(default)]
     pub pr: Option<PrPill>,
+    /// Its pull request's number, for the mark's tooltip; `None` with no
+    /// pull request, or from a daemon older than the field.
+    #[serde(default)]
+    pub pr_number: Option<u64>,
 }
 
 /// How a file differs from the merge base.

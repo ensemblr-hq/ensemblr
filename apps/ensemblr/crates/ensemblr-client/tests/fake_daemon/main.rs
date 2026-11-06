@@ -144,6 +144,7 @@ fn summary(name: &str) -> WorkspaceSummary {
         permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
         activity: ensemblr_core::activity::Activity::default(),
         pr: None,
+        pr_number: None,
     }
 }
 

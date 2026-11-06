@@ -6,12 +6,12 @@
 use concierge_client::SignInMethod;
 use concierge_client::claude::sign_in_command;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::InteractiveElement as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, FontWeight, Hsla, IntoElement, ParentElement as _, Styled as _, div,
-    px,
+    AnyElement, App, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
@@ -301,28 +301,14 @@ fn status_row(row: &Row, cx: &App) -> impl IntoElement {
         )
 }
 
-/// A row's mark: a check, a cross, or a hollow ring while it waits.
+/// A row's mark, from the shared set (ADR 0138): a check, a crossed
+/// circle, or a dashed circle while it waits.
 fn mark(mark: Mark, cx: &App) -> AnyElement {
-    let icon = |name: IconName, color: Hsla| {
-        Icon::new(name)
-            .size(px(ROW_MARK_SIZE))
-            .text_color(color)
-            .into_any_element()
+    let (shape, tone) = match mark {
+        Mark::Done => (Shape::Finished, Tone::Finished),
+        Mark::Attention => (Shape::Finished, Tone::Needs),
+        Mark::Problem => (Shape::Failed, Tone::Failed),
+        Mark::Waiting => (Shape::Pending, Tone::Idle),
     };
-    match mark {
-        Mark::Done => icon(IconName::CircleCheck, cx.theme().success),
-        Mark::Attention => icon(IconName::CircleCheck, cx.theme().warning),
-        Mark::Problem => icon(IconName::CircleX, cx.theme().danger),
-        Mark::Waiting => div()
-            .size(px(ROW_MARK_SIZE))
-            .p(px(1.5))
-            .child(
-                div()
-                    .size_full()
-                    .rounded_full()
-                    .border_2()
-                    .border_color(cx.theme().muted_foreground.opacity(0.5)),
-            )
-            .into_any_element(),
-    }
+    marks::glyph(shape, ROW_MARK_SIZE, marks::tone_color(tone, cx))
 }

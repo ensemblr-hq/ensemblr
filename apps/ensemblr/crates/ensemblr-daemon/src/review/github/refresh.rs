@@ -270,13 +270,20 @@ pub(in crate::review) async fn put(
     workspace: WorkspaceId,
     threads_changed: bool,
 ) {
-    let pill = shared.review.github.inner.with(workspace, |watched| {
-        pr::pill(
-            watched.stored.snapshot.as_ref(),
-            watched.checking(facts::now()),
+    let (pill, number) = shared.review.github.inner.with(workspace, |watched| {
+        (
+            pr::pill(
+                watched.stored.snapshot.as_ref(),
+                watched.checking(facts::now()),
+            ),
+            watched
+                .stored
+                .snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.pr.number),
         )
     });
-    shared.live.hub.put_pr(workspace, pill);
+    shared.live.hub.put_pr(workspace, pill, number);
     view::put_checks(shared, workspace).await;
     if threads_changed {
         crate::review::comments::put(shared, workspace).await;

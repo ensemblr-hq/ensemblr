@@ -268,6 +268,7 @@ fn summary() -> WorkspaceSummary {
             waiting: 1,
         },
         pr: Some(PrPill::Checking),
+        pr_number: Some(93),
     }
 }
 
@@ -395,3 +396,12 @@ mod events;
 mod replies;
 #[path = "round_trip/requests.rs"]
 mod requests;
+
+#[test]
+fn a_summary_from_a_daemon_without_the_pull_request_number_still_reads() {
+    let mut json = serde_json::to_value(summary()).unwrap();
+    json.as_object_mut().unwrap().remove("pr_number");
+    let read: WorkspaceSummary = serde_json::from_value(json).unwrap();
+    assert_eq!(read.pr_number, None);
+    assert_eq!(read.pr, summary().pr);
+}

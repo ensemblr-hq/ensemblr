@@ -36,43 +36,39 @@ pub(super) fn callout<E: Styled + InteractiveElement>(element: E, color: Hsla) -
 }
 
 /// What the sidebar shows next to a Task that isn't at rest: the shared
-/// marks (ADR 0119, ADR 0129), a shape per state, so colour is never the
-/// only cue. The Project screen's Tasks carry the same.
+/// marks (ADR 0138, ADR 0129), an icon per state, so colour is never the
+/// only cue, its word in a tooltip. An idle Task shows none. The Project
+/// screen's Tasks carry the same.
 pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
-    let drawn = |shape, tone| marks::mark(shape, tone, cx).into_any_element();
-    match status {
-        TaskStatus::Idle => None,
-        TaskStatus::Elsewhere { machine, by } => {
-            let said = SharedString::from(crate::ui::task_view::elsewhere_label(
-                machine,
-                by.as_deref(),
-            ));
-            Some(
-                div()
-                    .id("elsewhere")
-                    .flex_none()
-                    .tip(said.clone())
-                    .child(drawn(Shape::Working, Tone::Idle))
-                    .into_any_element(),
-            )
-        }
-        TaskStatus::Working => Some(drawn(Shape::Working, Tone::Ink)),
-        TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => {
-            Some(worded(Shape::Diamond, Tone::Needs, "Needs you", cx))
-        }
-        TaskStatus::Failed { .. } => Some(worded(Shape::Triangle, Tone::Failed, "Failed", cx)),
-    }
+    let (shape, tone, word) = look(status)?;
+    let said = match status {
+        TaskStatus::Elsewhere { machine, by } => SharedString::from(
+            crate::ui::task_view::elsewhere_label(machine, by.as_deref()),
+        ),
+        _ => SharedString::from(word),
+    };
+    Some(
+        div()
+            .id(word)
+            .flex_none()
+            .tip(said)
+            .child(marks::mark(shape, tone, cx))
+            .into_any_element(),
+    )
 }
 
-/// `shape` in `tone`, its word in a tooltip: a row has no room for the
-/// word beside its title, and the title bar says it in full.
-fn worded(shape: Shape, tone: Tone, word: &'static str, cx: &App) -> AnyElement {
-    div()
-        .id(word)
-        .flex_none()
-        .tip(word)
-        .child(marks::mark(shape, tone, cx))
-        .into_any_element()
+/// A Task's mark, its colour and the word its tooltip says (or, at work
+/// on another Machine, whose name it says instead); `None` at rest.
+pub(crate) const fn look(status: &TaskStatus) -> Option<(Shape, Tone, &'static str)> {
+    Some(match status {
+        TaskStatus::Idle => return None,
+        TaskStatus::Elsewhere { .. } => (Shape::Working, Tone::Idle, "elsewhere"),
+        TaskStatus::Working => (Shape::Working, Tone::Ink, "Working"),
+        TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => {
+            (Shape::NeedsYou, Tone::Needs, "Needs you")
+        }
+        TaskStatus::Failed { .. } => (Shape::Failed, Tone::Failed, "Failed"),
+    })
 }
 
 /// The warning or error the foot of the sidebar shows while the daemon isn't
@@ -207,4 +203,31 @@ fn remedy_button(
                 Remedy::RestartService => app.restart_service(cx),
             });
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::TaskStatus;
+    use ensemblr_ui::status_mark::{Shape, Tone};
+
+    use super::look;
+
+    #[test]
+    fn each_task_state_has_its_own_icon_and_an_idle_task_shows_none() {
+        let failed = TaskStatus::Failed {
+            message: "It broke.".to_owned(),
+        };
+        assert_eq!(look(&TaskStatus::Idle), None);
+        assert_eq!(
+            look(&TaskStatus::Working),
+            Some((Shape::Working, Tone::Ink, "Working"))
+        );
+        for waiting in [TaskStatus::AwaitingApproval, TaskStatus::AwaitingAnswer] {
+            assert_eq!(
+                look(&waiting),
+                Some((Shape::NeedsYou, Tone::Needs, "Needs you"))
+            );
+        }
+        assert_eq!(look(&failed), Some((Shape::Failed, Tone::Failed, "Failed")));
+    }
 }
