@@ -5,7 +5,7 @@
 use gpui::base::TextSelection;
 use gpui::{
     ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StyleRefinement, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::SelectAll;
 use gpui_component::message_scroller::MessageScroller;
@@ -100,7 +100,7 @@ impl TaskView {
                     // rows', not the list's: the wheel stops short of a
                     // list's padding (docs/gpui.md, "Timeline").
                     div()
-                        .when(index == 0, |row| row.pt_2())
+                        .when(index == 0, Styled::pt_2)
                         .when(index == last, |row| {
                             row.pb_2().debug_selector(|| "history-last".to_owned())
                         })
