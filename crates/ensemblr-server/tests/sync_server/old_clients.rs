@@ -3,7 +3,8 @@
 //! answered it (`tests/fixtures/old_client/`, written by
 //! `recorders::record_old_client_answers`). Such a client says no app, so
 //! it runs Concierge, and nothing it reads changed: `GET /v1/server` names
-//! a newer version and the apps it keeps apart, which it doesn't read.
+//! a newer version, the apps it keeps apart and that it takes moved things
+//! back, which it doesn't read.
 
 #![expect(
     clippy::unwrap_used,
@@ -45,6 +46,7 @@ fn a_concierge_from_before_is_answered_as_a_0_1_server_answered_it() {
             // What a server from here says beyond 0.1's, and nothing else.
             let body = answer["body"].as_object_mut().unwrap();
             assert_eq!(body.remove("apps"), Some(json!(["concierge", "ensemblr"])));
+            assert_eq!(body.remove("takes_back"), Some(json!(true)));
             let version = body.insert("version".to_owned(), json!("0.1.0"));
             assert_eq!(version, Some(json!(env!("CARGO_PKG_VERSION"))));
         }

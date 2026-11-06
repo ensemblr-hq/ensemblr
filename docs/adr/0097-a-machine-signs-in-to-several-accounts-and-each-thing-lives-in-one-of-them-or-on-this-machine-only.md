@@ -1,6 +1,6 @@
 # A Machine signs in to several Accounts, and each thing lives in one of them or on This Machine only
 
-Partly superseded by ADR 0099. The Composer and the Quick panel show the Account chip only once the Machine has two Accounts; with one, a new Chat starts in the Default Account. The text below is kept as the record of the earlier decision.
+Partly superseded by ADR 0099 and ADR 0133. The Composer and the Quick panel show the Account chip only once the Machine has two Accounts; with one, a new Chat starts in the Default Account (ADR 0099). A Task moving into a Project of another Account moves there with it, and a thing can move back into an Account that removed it (ADR 0133). The text below is kept as the record of the earlier decision.
 
 ADR 0065 signed each Machine in to one Account on one Sync server, and ADR 0070 kept that Account in `account.json`. Everything a Machine wrote went to that one server. THE-310 asks for more: a personal server for the user's own Tasks and a work server for working with co-workers, both on the same Machine, with the user deciding what reaches which server and a default for quick Tasks. A Machine numbers its events without gaps, and a server takes them only in that order (ADR 0011, 0073), so a Machine can't hold some of its events back from a server. Where an event goes has to be decided when it is written.
 
@@ -43,3 +43,5 @@ ADR 0065 signed each Machine in to one Account on one Sync server, and ADR 0070 
 - For a moment after a move, a Machine signed in to both Accounts can show the thing twice, until the first server's removal reaches it.
 - ADR 0086's "a Machine that signs out of one Account and into another keeps the events it wrote under the first" no longer holds. Signing out removes them, and the new Account gets a stream of its own.
 - `PROTOCOL_VERSION` and the store's `FOLD_VERSION` go up with this change.
+
+Update (ADR 0133): moving a Task into a Project of another Account, or of This Machine only, moves the Task there in the same transaction. A move back into an Account that removed the thing is no longer refused: the copies go up marked as moved in, the server takes the thing back, and the removal then reaches only the events from before.

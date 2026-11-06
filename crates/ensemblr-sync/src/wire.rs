@@ -72,7 +72,7 @@ pub use blobs::{BLOBS_PATH, BlobList, MISSING_BLOBS_PATH, blob_path, task_blob_p
 pub use events::{
     EVENTS_PATH, EventBatch, EventsStored, Held, MAX_BATCH_BLOBS, MAX_CLOCK_AHEAD, MAX_EVENT_BLOBS,
     MAX_EVENTS_BODY, MAX_KEY_BYTES, MAX_PULL_EVENTS, MAX_SEALED_KEY_BYTES, MAX_SEALED_KEYS,
-    PULL_PATH, PullRequest, Pulled, SealedKeyFor, SharedEvent, WireEvent,
+    PULL_PATH, PullRequest, Pulled, Removed, SealedKeyFor, SharedEvent, WireEvent,
 };
 pub use keys::{
     ACCOUNT_KEY_PATH, AccountKeyReplacement, MAX_REMOVED_SCOPES, NewAccountKeys, REMOVALS_PATH,
@@ -210,6 +210,20 @@ pub struct ServerInfo {
     /// Ensemblr doesn't sync with one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<App>,
+    /// Whether the server takes a thing it removed for good back into the
+    /// Account when a move brings it ([`WireEvent::moved_in`], ADR 0133).
+    /// False from a server from before, which keeps the copies only as
+    /// tombstones: a Machine doesn't move a thing back there.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub takes_back: bool,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` hands the value over by reference"
+)]
+const fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 /// Asks the server to mail a code to `email`.

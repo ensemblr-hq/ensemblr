@@ -76,7 +76,7 @@ impl Store {
             .filter(Original::is_live)
             .collect();
         streams.next.insert(new, 1);
-        let touched = copy::copy_into(&transaction, &mut streams, &unsent, new)?;
+        let touched = copy::copy_into(&transaction, &mut streams, &unsent, new, copy::Copy::Kept)?;
         copy::tombstone_all(&transaction, &unsent)?;
         copy::rebuild_all(&transaction, &touched)?;
         transaction.commit()?;

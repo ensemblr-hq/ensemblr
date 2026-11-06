@@ -15,6 +15,7 @@ use super::moves::ids;
 use crate::error::StoreError;
 use crate::homes;
 use crate::projection::key;
+use crate::removal::{self, Through};
 use crate::scope::Scope;
 use crate::streams::Streams;
 
@@ -55,6 +56,32 @@ impl Store {
         account: AccountId,
         skill_scope: &dyn Fn(&str) -> Uuid,
     ) -> Result<(), StoreError> {
+        self.remove_scope_reaching(scope, account, skill_scope, None)
+    }
+
+    /// [`Store::remove_scope_from`], for a removal the thing came back from
+    /// (ADR 0133), as [`Store::remove_task_from_through`] takes a Task.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::remove_scope_from`].
+    pub fn remove_scope_from_through(
+        &mut self,
+        scope: Uuid,
+        account: AccountId,
+        skill_scope: &dyn Fn(&str) -> Uuid,
+        through: &[(MachineId, u64)],
+    ) -> Result<(), StoreError> {
+        self.remove_scope_reaching(scope, account, skill_scope, Some(through))
+    }
+
+    fn remove_scope_reaching(
+        &mut self,
+        scope: Uuid,
+        account: AccountId,
+        skill_scope: &dyn Fn(&str) -> Uuid,
+        through: Through<'_>,
+    ) -> Result<(), StoreError> {
         let transaction = self.connection.transaction()?;
         // A Skill's scope on the server is made with the Account's key, so
         // the one it stands for here is found by trying each Skill's name.
@@ -68,21 +95,24 @@ impl Store {
             scopes.insert(Scope::Run(run));
         }
         let mut streams = self.streams.clone();
-        keep_own_writes(&transaction, &mut streams, account, &scopes)?;
+        keep_own_writes(&transaction, &mut streams, account, &scopes, through)?;
         let positions = positions_written_by(&transaction, &scopes, account)?;
+        let positions = removal::within(&transaction, positions, through)?;
         let originals = copy::originals(&transaction, &positions)?;
         copy::tombstone_all(&transaction, &originals)?;
         copy::rebuild_all(&transaction, &scopes)?;
-        record_removals(
-            &transaction,
-            account,
-            [
-                Scope::Project(scope),
-                Scope::Automation(scope),
-                Scope::Skill(skill),
-            ],
-        )?;
-        crate::keys::drop_pending_of(&transaction, account, scope)?;
+        if through.is_none() {
+            record_removals(
+                &transaction,
+                account,
+                [
+                    Scope::Project(scope),
+                    Scope::Automation(scope),
+                    Scope::Skill(skill),
+                ],
+            )?;
+        }
+        crate::keys::drop_pending_of(&transaction, account, scope, through)?;
         transaction.commit()?;
         self.streams = streams;
         Ok(())
@@ -101,6 +131,7 @@ pub(super) fn keep_own_writes(
     streams: &mut Streams,
     account: AccountId,
     scopes: &BTreeSet<Scope>,
+    through: Through<'_>,
 ) -> Result<(), StoreError> {
     let Some(own) = streams.of(AccountChoice::Account(account)) else {
         return Ok(());
@@ -113,12 +144,13 @@ pub(super) fn keep_own_writes(
             continue;
         };
         let mut mine = Vec::new();
-        for original in copy::originals(transaction, &written_in(transaction, *scope, own)?)? {
+        let written = removal::within(transaction, written_in(transaction, *scope, own)?, through)?;
+        for original in copy::originals(transaction, &written)? {
             if original.is_live() && !held_twice(transaction, *scope, &original)? {
                 mine.push(original);
             }
         }
-        copy::copy_into(transaction, streams, &mine, to)?;
+        copy::copy_into(transaction, streams, &mine, to, copy::Copy::Kept)?;
     }
     Ok(())
 }

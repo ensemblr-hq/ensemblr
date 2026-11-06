@@ -136,8 +136,7 @@ fn refuse_move_across(
     let (Some(task_home), Some(project_home)) = (task_home, project_home) else {
         return Ok(());
     };
-    let settled = task_home != HERE || started(transaction, task)? != Some(false);
-    if settled && task_home != project_home {
+    if task_home != project_home && settled(transaction, task, task_home)? {
         return Err(StoreError::Unwritable {
             reason: format!(
                 "the Task lives in {task_home} and the Project in {project_home}: \
@@ -146,6 +145,17 @@ fn refuse_move_across(
         });
     }
     Ok(())
+}
+
+/// Whether `task`, which lives in `home`, stays there: it does unless it is
+/// on This Machine only with no message yet, and goes where its Project or
+/// its pick says with its first message.
+pub(super) fn settled(
+    transaction: &Transaction<'_>,
+    task: Uuid,
+    home: AccountChoice,
+) -> Result<bool, StoreError> {
+    Ok(home != HERE || started(transaction, task)? != Some(false))
 }
 
 /// Before `event` starts the conversation of a Task that lives on This
@@ -188,7 +198,7 @@ pub(super) fn settle_if_starting(
             .into_iter()
             .filter(copy::Original::is_live)
             .collect();
-    let mut touched = copy::copy_into(transaction, streams, &originals, to)?;
+    let mut touched = copy::copy_into(transaction, streams, &originals, to, copy::Copy::MovedIn)?;
     copy::tombstone_all(transaction, &originals)?;
     touched.insert(Scope::Task(task));
     copy::rebuild_all(transaction, &touched)
