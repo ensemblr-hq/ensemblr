@@ -164,6 +164,7 @@ impl TimelineView {
             calls_open: timeline.calls_open(),
             flipped: timeline.toggled(),
             turns_flipped: timeline.toggled_turns(),
+            branch: timeline.branch(),
         };
         let built = lines::build(timeline.rows(), &facts);
         let prompts = rail_prompts(timeline.rows());

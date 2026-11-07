@@ -201,6 +201,11 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
             .map(|token| attachment(&token.attachment))
             .collect(),
         can_branch: facts.detail.is_some_and(|detail| detail.can_branch),
+        branch: facts
+            .branch
+            .filter(|(at, _)| *at == row.entry.seq)
+            .map(|(_, state)| state.clone())
+            .unwrap_or_default(),
         expanded: facts.open(row.entry.seq, false),
         note: steered.then(|| words::STEERED.into()),
         ..Prompt::default()

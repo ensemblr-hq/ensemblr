@@ -21,6 +21,7 @@
 //! after an open or an older page, while the window is shorter than
 //! `window::FILL`. `fold` takes in what the feed and the pages bring.
 
+mod branch;
 mod fold;
 mod pump;
 
@@ -148,6 +149,8 @@ pub(crate) struct SessionTimeline {
     /// Counts each change to what the rows show, so a view lays its lines
     /// out again only after one; streamed text alone doesn't count.
     revision: u64,
+    /// The prompt a Session branch was last asked from, and where it is.
+    branch: Option<(TimelineSeq, ensemblr_ui::timeline::BranchState)>,
     /// The view sits at the newest entry, and follows the stream.
     following: bool,
     /// Rows that arrived below the view while it didn't follow.
@@ -285,6 +288,7 @@ impl SessionTimeline {
             toggled: HashSet::new(),
             toggled_turns: HashSet::new(),
             revision: 0,
+            branch: None,
             following: true,
             below: 0,
             window: Window::default(),

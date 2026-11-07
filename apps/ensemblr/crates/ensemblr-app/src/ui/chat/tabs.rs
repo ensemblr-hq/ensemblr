@@ -168,15 +168,26 @@ impl TabStrip {
                     TabKey::Session(session) => store.sessions.get(session),
                     TabKey::Draft(_) => None,
                 };
-                let label = words::label(summary).to_owned();
+                // A branch's tab says so, working, until its summary lands.
+                let branching = matches!(key, TabKey::Draft(draft)
+                    if app.chat().is_branching(tabs.workspace(), *draft));
+                let label = if branching {
+                    words::BRANCHING.to_owned()
+                } else {
+                    words::label(summary).to_owned()
+                };
                 let unread = summary.is_some_and(|summary| summary.unread > 0);
                 TabFacts {
                     key: *key,
                     width: measured_width(&label, unread, cx),
                     label: label.into(),
-                    mark: summary.map_or(Mark::Idle, |summary| {
-                        tabs::mark(summary.state, summary.unread > 0)
-                    }),
+                    mark: if branching {
+                        Mark::Working
+                    } else {
+                        summary.map_or(Mark::Idle, |summary| {
+                            tabs::mark(summary.state, summary.unread > 0)
+                        })
+                    },
                     unread,
                     tooltip: summary.map(|summary| words::tooltip(summary).into()),
                     modes: summary.map_or_else(
