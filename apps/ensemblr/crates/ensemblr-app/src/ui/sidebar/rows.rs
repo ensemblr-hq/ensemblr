@@ -441,9 +441,9 @@ fn reorder_projects(
     });
 }
 
-/// A Workspace's row: its mark, its name (bolder while unread), then its
-/// agent's last line with room for the pin and menu at its end; the change
-/// stats live on the Board and in Changes. A click
+/// A Workspace's row: its mark, its name (the accent's dot after it while
+/// unread), then its agent's last line with room for the pin and menu at
+/// its end; the change stats live on the Board and in Changes. A click
 /// selects it, a right click opens its menu, dragging orders it within its
 /// Project.
 fn workspace_row(
@@ -459,11 +459,15 @@ fn workspace_row(
     // The row a menu is open for keeps the pointer's fill meanwhile.
     let targeted = sidebar.menu_for == Some(id);
     let activity = &summary.activity;
-    let weight = match status::weight(activity.unread) {
-        _ if selected => FontWeight::SEMIBOLD,
-        Weight::Read => FontWeight::MEDIUM,
-        Weight::Unread => FontWeight::SEMIBOLD,
+    // The selected row's name is semibold, where the user is; every other
+    // name is medium. Unread is the accent's dot, as on a chat tab and a
+    // Board card, never a heavier name.
+    let weight = if selected {
+        FontWeight::SEMIBOLD
+    } else {
+        FontWeight::MEDIUM
     };
+    let unread = matches!(status::weight(activity.unread), Weight::Unread);
     let name: SharedString = summary.name.as_str().to_owned().into();
     let (mark, said) = crate::ui::status_mark::of_workspace(summary);
     let group: SharedString = format!("row-{id}").into();
@@ -492,7 +496,8 @@ fn workspace_row(
         .lease(id)
         .and_then(crate::model::sync::line)
         .is_some();
-    let cut = !held_elsewhere && !super::fit::fits(&name, weight, super::fit::room(width), cx);
+    let room = super::fit::room(width) - if unread { super::fit::DOT_ROOM } else { 0. };
+    let cut = !held_elsewhere && !super::fit::fits(&name, weight, room, cx);
     let row = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "workspace-{id}"
@@ -516,7 +521,7 @@ fn workspace_row(
         })
         .when(!selected && targeted, |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
-        .child(title_line(summary, (mark, said), (weight, cut), cx))
+        .child(title_line(summary, (mark, said), (weight, cut, unread), cx))
         .map(|row| {
             if cut {
                 row.child(
@@ -560,7 +565,7 @@ fn workspace_row(
 fn title_line(
     summary: &ensemblr_client::WorkspaceSummary,
     (mark, said): (crate::model::workspace_mark::WorkspaceMark, SharedString),
-    (weight, cut): (FontWeight, bool),
+    (weight, cut, unread): (FontWeight, bool, bool),
     cx: &App,
 ) -> gpui::Div {
     let id = summary.id;
@@ -607,6 +612,17 @@ fn title_line(
                 })
                 .child(name),
         )
+        // On the first line's centre, at the name's end.
+        .when(unread, |line| {
+            line.child(
+                div()
+                    .flex_none()
+                    .h(px(ensemblr_ui::type_ramp::BODY.line))
+                    .flex()
+                    .items_center()
+                    .child(ensemblr_ui::tab_strip::unread_dot(cx)),
+            )
+        })
 }
 
 /// A sidebar row's fill under the pointer, the nav row's, opaque on the

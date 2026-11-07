@@ -1,9 +1,12 @@
 //! A paged Board's column selector: every column's name, its count and,
 //! when a card in it needs the user, the bell, in one row over the wells,
 //! so the columns a narrow Board pages past stay in view. The columns on
-//! the page wear the selected fill; a click pages to show the one picked.
+//! the page wear the selected fill; a click, or Enter on one the keyboard
+//! reached with Tab, pages to show it. A narrow Board has no other edge
+//! control: the picker names every column.
 
 use ensemblr_core::activity::Mark;
+use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::status_mark::{Shape, Tone, mark};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -81,6 +84,8 @@ pub(super) fn selector(
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.reveal_column(kind, cx);
                 }))
+                // A Tab stop each, so the keyboard reaches every column.
+                .reachable()
         })
         .collect();
     h_flex()

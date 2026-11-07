@@ -87,7 +87,7 @@ pub(crate) fn banner(banner: &Banner) -> String {
     };
     let why = match banner.problem {
         SourceProblem::GhMissing => "gh isn't installed",
-        SourceProblem::GhNotAuthenticated => "gh isn't signed in. Run gh auth login",
+        SourceProblem::GhNotAuthenticated => "gh isn't signed in",
         SourceProblem::GhRateLimited => "GitHub is limiting requests. Try again later",
         SourceProblem::GhFailed => "gh failed. Its log says why",
         SourceProblem::Linear { .. } => "Linear didn't answer",
@@ -171,7 +171,7 @@ mod tests {
         };
         assert_eq!(
             banner(&one),
-            "o/r couldn't be read: gh isn't signed in. Run gh auth login. Showing the last issues fetched."
+            "o/r couldn't be read: gh isn't signed in. Showing the last issues fetched."
         );
         let three = Banner {
             sources: vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],

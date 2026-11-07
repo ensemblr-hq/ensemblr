@@ -1,6 +1,6 @@
 //! The Checks tab's rows, one function a kind.
 
-use ensemblr_client::{ChecksView, ReviewView};
+use ensemblr_client::{ChecksView, RefreshProblem, ReviewView};
 use ensemblr_core::activity::Mark;
 use ensemblr_core::review::pr::PrState;
 use ensemblr_core::review::pr::{CheckState, PrSnapshot};
@@ -190,10 +190,26 @@ pub(super) fn pull(
                     },
                     cx,
                 )))
-                .child(div().min_w_0().child(words::refresh_failed(
-                    failure.problem,
-                    &review_words::ago(failure.since, now),
-                )))
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .gap_1()
+                        .child(words::refresh_failed(
+                            failure.problem,
+                            &review_words::ago(failure.since, now),
+                        ))
+                        // gh's sign-in, ready to copy.
+                        .when(
+                            failure.problem == RefreshProblem::GhNotAuthenticated,
+                            |line| {
+                                line.child(ensemblr_ui::parts::command_chip(
+                                    "refresh-failed-command",
+                                    crate::strings::review::GH_SIGN_IN,
+                                    cx,
+                                ))
+                            },
+                        ),
+                )
         }))
         .into_any_element()
 }
@@ -201,17 +217,26 @@ pub(super) fn pull(
 /// Why the merge couldn't be prepared, right under Merge…, with Try again,
 /// which opens the merge again.
 fn merge_failed(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
-    let why = review.read(cx).merge_failure()?.clone();
+    let failure = review.read(cx).merge_failure()?.clone();
     let retry = review.clone();
     let body = h_flex()
         .w_full()
         .items_start()
         .justify_between()
         .gap_2()
-        .child(div().min_w_0().child(format!(
-            "{} {why}",
-            crate::strings::review::dialogs::MERGE_FAILED_LINE
-        )))
+        .child(
+            v_flex()
+                .min_w_0()
+                .gap_1()
+                .child(format!(
+                    "{} {}",
+                    crate::strings::review::dialogs::MERGE_FAILED_LINE,
+                    failure.why
+                ))
+                .children(failure.command.map(|command| {
+                    ensemblr_ui::parts::command_chip("merge-failed-command", command, cx)
+                })),
+        )
         .child(
             Button::new("merge-try-again")
                 .outline()

@@ -100,7 +100,7 @@ pub(crate) const BODY_PLACEHOLDER: &str = "Description";
 pub(crate) fn refresh_failed(problem: RefreshProblem, since: &str) -> String {
     let why = match problem {
         RefreshProblem::GhUnavailable => "GitHub's CLI, gh, isn't installed or won't start",
-        RefreshProblem::GhNotAuthenticated => "gh isn't signed in; run gh auth login",
+        RefreshProblem::GhNotAuthenticated => "gh isn't signed in; run the command below",
         RefreshProblem::GhRateLimited { .. } => "GitHub is limiting requests",
         RefreshProblem::GhFailed => "gh failed, and Ensemblr's log says why",
     };

@@ -32,16 +32,6 @@ pub(crate) const FILTERS: &str = "Filters";
 /// The column navigator's tooltip.
 pub(crate) const COLUMNS_TIP: &str = "Go to a column";
 
-/// A paged Board's rail: how many columns lie past it.
-pub(crate) fn more_columns(count: usize) -> String {
-    format!("+{count}")
-}
-
-/// A paged Board's rail's tooltip: the columns it shows next.
-pub(crate) fn more_columns_tip(names: &[&str]) -> String {
-    format!("Show {}", names.join(", "))
-}
-
 /// The toolbar's filter placeholder.
 pub(crate) const FILTER_PLACEHOLDER: &str = "Filter cards";
 /// The project facet with none chosen.

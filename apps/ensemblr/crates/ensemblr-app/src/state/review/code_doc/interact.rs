@@ -16,7 +16,7 @@ use gpui_component::input::TextareaState;
 use super::{COMPOSER_LINE, CodeDoc, Composer, Content, slot_mut};
 use crate::model::review::diff_rows::{self, DiffRow, Kind, Piece};
 use crate::state::review::actions::toast;
-use crate::strings::{failures, review::surface as words};
+use crate::strings::review::surface as words;
 
 /// How long the scroll rests before the words near it are asked for.
 const WORDS_AFTER: Duration = Duration::from_millis(60);
@@ -154,11 +154,7 @@ impl CodeDoc {
                     if let Some(composer) = doc.composer.as_mut() {
                         composer.sending = false;
                     }
-                    toast(
-                        handle,
-                        gpui_component::notification::Notification::error(failures::of(&error)),
-                        cx,
-                    );
+                    toast(handle, crate::state::toast::refusal(&error), cx);
                     cx.notify();
                 }
             });
