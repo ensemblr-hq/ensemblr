@@ -123,3 +123,110 @@ fn sidebar_rows_draw_the_shared_nav_row() {
     let settings = include_str!("../settings/nav.rs");
     assert!(settings.contains("ensemblr_ui::settings_parts::nav"));
 }
+
+/// The Main window on the crowded fixtures, its sidebar open, at `width`
+/// by `height`, drawn.
+fn crowded_window(
+    cx: &mut TestAppContext,
+    width: f32,
+    height: f32,
+) -> &mut gpui::VisualTestContext {
+    cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
+    let app = cx.new(|_| crate::ui::snapshots::fixtures::crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.open.sidebar = true, cx);
+    });
+    let chrome = ensemblr_ui::title_bar::Chrome::Linux {
+        controls: gpui::WindowControls {
+            fullscreen: true,
+            maximize: true,
+            minimize: true,
+            window_menu: true,
+        },
+        decorated: true,
+    };
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let main =
+            cx.new(|cx| crate::ui::main_window::MainWindow::new(app, layout, chrome, window, cx));
+        gpui::base::Root::new(main, window, cx)
+    });
+    window.update(|window, _| {
+        window.resize(gpui::size(gpui::px(width), gpui::px(height)));
+        window.activate_window();
+    });
+    ensemblr_ui::probe::clear();
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    window
+}
+
+/// Whether `inner` lies wholly inside `outer`, to a hair.
+fn inside(inner: gpui::Bounds<gpui::Pixels>, outer: gpui::Bounds<gpui::Pixels>) -> bool {
+    let hair = gpui::px(0.01);
+    inner.left() >= outer.left() - hair
+        && inner.top() >= outer.top() - hair
+        && inner.right() <= outer.right() + hair
+        && inner.bottom() <= outer.bottom() + hair
+}
+
+/// A row's pin and menu, and a Project header's +, sit inside the row's
+/// fill, so their own hover and pressed fills never poke past its edge;
+/// a Workspace row's sit as far from its right edge as from its bottom.
+#[gpui::test]
+fn row_actions_sit_inside_their_rows(cx: &mut TestAppContext) {
+    for (width, height) in [(960., 600.), (1440., 900.)] {
+        let window = crowded_window(cx, width, height);
+        let names = ensemblr_ui::probe::names();
+        let mut rows = 0;
+        for name in &names {
+            let Some(id) = name.strip_prefix("workspace-") else {
+                continue;
+            };
+            let (Some(row), Some(pin), Some(menu)) = (
+                ensemblr_ui::probe::bounds(name),
+                ensemblr_ui::probe::bounds(&format!("pin-{id}")),
+                ensemblr_ui::probe::bounds(&format!("menu-{id}")),
+            ) else {
+                continue;
+            };
+            rows += 1;
+            for (what, action) in [("pin", pin), ("menu", menu)] {
+                assert!(
+                    inside(action, row),
+                    "at {width}x{height}, row {id}'s {what} {action:?} leaves its row {row:?}"
+                );
+            }
+            let (right, bottom) = (row.right() - menu.right(), row.bottom() - menu.bottom());
+            assert!(
+                (right - bottom).abs() < gpui::px(0.5),
+                "at {width}x{height}, row {id}'s menu is {right:?} from the right, {bottom:?} from the bottom"
+            );
+        }
+        assert!(
+            rows >= 3,
+            "at {width}x{height} only {rows} Workspace rows drew"
+        );
+        let mut headers = 0;
+        for name in &names {
+            let Some(id) = name.strip_prefix("project-add-") else {
+                continue;
+            };
+            let (Some(header), Some(add)) = (
+                ensemblr_ui::probe::bounds(&format!("project-{id}")),
+                ensemblr_ui::probe::bounds(name),
+            ) else {
+                continue;
+            };
+            headers += 1;
+            assert!(
+                inside(add, header),
+                "at {width}x{height}, Project {id}'s + {add:?} leaves its header {header:?}"
+            );
+        }
+        assert!(headers >= 1, "at {width}x{height} no Project header drew");
+        window.update(|window, _| window.remove_window());
+    }
+}
