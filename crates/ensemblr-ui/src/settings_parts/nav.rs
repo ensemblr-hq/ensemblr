@@ -7,11 +7,13 @@
 pub mod icons;
 
 use gpui::prelude::FluentBuilder as _;
+use gpui::base::ScrollbarMode;
 use gpui::{
-    AnyElement, App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, Stateful, Styled, div, px,
+    AnyElement, App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, RenderOnce, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Window, div, px,
 };
-use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
 use crate::focus::{Reach as _, Reachable};
@@ -28,24 +30,77 @@ const HEADING_HEIGHT: f32 = 24.;
 
 /// The nav: `back` pinned at the top, `items` (headings, rows, and
 /// [`gap`]s between groups) scrolling under it at the minimum height,
-/// [`nav_row::GAP`] apart so neighbouring fills never touch.
+/// [`nav_row::GAP`] apart so neighbouring fills never touch. While the
+/// list runs past its foot, as the Repository panes do at 960x600, its
+/// scrollbar stays shown and its foot fades into the chrome, so the panes
+/// below the fold read as there.
 #[must_use]
-pub fn column(back: AnyElement, items: Vec<AnyElement>) -> Stateful<Div> {
-    crate::parts::no_text_selection(v_flex())
-        .id("settings-nav")
-        .size_full()
-        .min_w_0()
-        .child(v_flex().flex_none().px_2().pt_1().pb_1().child(back))
-        .child(
-            nav_row::list()
-                .id("settings-nav-panes")
-                .flex_1()
-                .min_h_0()
-                .px_2()
-                .pb_3()
-                .overflow_y_scrollbar()
-                .children(items),
-        )
+pub fn column(back: AnyElement, items: Vec<AnyElement>) -> Column {
+    Column { back, items }
+}
+
+/// [`column`]'s element.
+#[derive(IntoElement)]
+pub struct Column {
+    back: AnyElement,
+    items: Vec<AnyElement>,
+}
+
+impl std::fmt::Debug for Column {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Column")
+            .field("items", &self.items.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl RenderOnce for Column {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let scroll = window
+            .use_keyed_state(ElementId::from("settings-nav-scroll"), cx, |_, _| {
+                ScrollHandle::new()
+            })
+            .read(cx)
+            .clone();
+        // From the last layout: the list's overflow, and whether more of it
+        // waits below.
+        let more = more_below(scroll.max_offset().y, scroll.offset().y);
+        let chrome = crate::window_frame::see_through(cx.theme().sidebar, cx);
+        crate::parts::no_text_selection(v_flex())
+            .id("settings-nav")
+            .size_full()
+            .min_w_0()
+            .child(v_flex().flex_none().px_2().pt_1().pb_1().child(self.back))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        nav_row::list()
+                            .id("settings-nav-panes")
+                            .size_full()
+                            .px_2()
+                            .pb_3()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .children(self.items),
+                    )
+                    .when(more, |list| {
+                        list.child(crate::chrome::fade_into(chrome).bottom_0())
+                    })
+                    .when(scroll.max_offset().y > px(0.), |list| {
+                        list.child(Scrollbar::vertical(&scroll).mode(ScrollbarMode::Always))
+                    }),
+            )
+    }
+}
+
+/// Whether a list that can scroll `max` has more below its viewport at
+/// `offset` (zero at the top, negative further down); a pixel's slack, so
+/// a list scrolled to its end shows no fade.
+fn more_below(max: Pixels, offset: Pixels) -> bool {
+    max > px(0.) && -offset < max - px(1.)
 }
 
 /// The room between one group and the next heading: with the list's gap
@@ -137,5 +192,17 @@ mod tests {
         let nav = include_str!("nav.rs");
         assert!(nav.contains("nav_row::frame("));
         assert!(nav.contains("nav_row::list()"));
+    }
+
+    /// The foot fades only while panes wait below it: never on a list that
+    /// fits, nor once it is scrolled to its end.
+    #[test]
+    fn the_nav_fades_its_foot_only_while_more_waits_below() {
+        use gpui::px;
+        assert!(!super::more_below(px(0.), px(0.)), "a list that fits");
+        assert!(super::more_below(px(120.), px(0.)), "at the top");
+        assert!(super::more_below(px(120.), px(-60.)), "halfway");
+        assert!(!super::more_below(px(120.), px(-120.)), "at the end");
+        assert!(!super::more_below(px(120.), px(-119.5)), "within a pixel");
     }
 }
