@@ -12,7 +12,9 @@
 //! both step through an agent's Questions with [`question`] (phase 8). Both
 //! draw a chat's history through [`timeline`] (ADR 0131), grow their
 //! multi-line fields with [`grow`], open their dialogs and confirmations
-//! through [`dialog`], and every tooltip through [`tooltip`].
+//! through [`dialog`], and every tooltip through [`tooltip`]. Both
+//! composers show the model through [`model_trigger`] and change it in
+//! [`model_picker`], with the Harnesses' [`harness_mark`]s.
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -23,12 +25,15 @@ pub mod clock;
 pub mod dialog;
 pub mod focus;
 pub mod grow;
+pub mod harness_mark;
 pub mod highlight;
 pub mod icon_size;
 pub mod ink;
 pub mod markdown;
 pub mod menu_fit;
 mod model;
+pub mod model_picker;
+pub mod model_trigger;
 pub mod parts;
 pub mod pill;
 pub mod probe;
