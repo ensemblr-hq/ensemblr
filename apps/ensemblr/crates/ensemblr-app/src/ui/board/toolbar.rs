@@ -28,7 +28,7 @@ use crate::command::integrations::RefreshIssues;
 use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, SourceFacet};
 use crate::strings::board as words;
 use crate::strings::integrations::trackers as said;
-use crate::ui::avatar::project_avatar;
+use crate::ui::avatar::project_mark;
 
 /// The filter's width.
 const FILTER_WIDTH: f32 = 240.;
@@ -107,18 +107,13 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
     let facet = view.facet;
     let chosen = facet.and_then(|facet| projects.iter().find(|(id, ..)| *id == facet));
     let label = match chosen {
-        Some((_, name, remote)) => h_flex()
+        Some((id, name, _)) => h_flex()
             .gap_2()
-            .child(project_avatar(
-                &view.app,
-                remote.as_deref(),
-                px(FACET_MARK),
-                cx,
-            ))
+            .child(project_mark(*id, name, px(FACET_MARK), cx))
             .child(name.clone()),
         None => h_flex().child(words::ALL_PROJECTS),
     };
-    let (board, app) = (cx.entity().downgrade(), view.app.clone());
+    let board = cx.entity().downgrade();
     Button::new("board-facet")
         .outline()
         .dense()
@@ -154,14 +149,14 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
                 )
                 .item(all)
                 .separator(),
-                |menu, (id, name, remote)| {
+                |menu, (id, name, _)| {
                     let (board, id) = (board.clone(), *id);
-                    let (app, name, remote) = (app.clone(), name.clone(), remote.clone());
+                    let name = name.clone();
                     menu.item(
                         PopupMenuItem::element(move |_, cx| {
                             h_flex()
                                 .gap_2()
-                                .child(project_avatar(&app, remote.as_deref(), px(FACET_MARK), cx))
+                                .child(project_mark(id, &name, px(FACET_MARK), cx))
                                 .child(name.clone())
                         })
                         .checked(facet == Some(id))
