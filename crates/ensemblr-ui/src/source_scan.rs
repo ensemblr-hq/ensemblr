@@ -178,8 +178,15 @@ const STATE_CALLS: [&str; 5] = [
 /// Words that name a selected state in a `.when(..)`'s condition.
 const STATE_WORDS: [&str; 6] = ["selected", "active", "picked", "chosen", "current", "lit"];
 
-/// What a fill from [`crate::state`] is written as.
-const TOKENS: [&str; 3] = ["Fill::", "state::", "RowFill::"];
+/// What a fill from [`crate::state`] is written as, with the theme's two
+/// names for its hover and selected fills.
+const TOKENS: [&str; 5] = [
+    "Fill::",
+    "state::",
+    "RowFill::",
+    "theme::selected_fill(",
+    "theme::hover_fill(",
+];
 
 /// What marks an expression as a colour of its own.
 const COLOURS: [&str; 8] = [
