@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use ensemblr_client::{ContextUsage, SlashCommandInfo};
 use ensemblr_core::attachment::{AUTO_CONVERT_CHARS, Attachment};
-use ensemblr_core::catalogue::ModelEntry;
+use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::{HarnessId, ThinkingLevel};
 
@@ -219,6 +219,19 @@ pub(crate) fn next_level(
 /// `pinned`'s Harness once it has sent (`None`: a draft tab, anything).
 pub(crate) fn pickable(entry: &ModelEntry, pinned: Option<HarnessId>) -> bool {
     pinned.is_none_or(|harness| harness == entry.harness)
+}
+
+/// The catalogue's entry for `model`, or its default model for `None`:
+/// the one the picker's button shows.
+pub(crate) fn find_model<'a>(
+    catalogue: &'a Catalogue,
+    model: Option<&str>,
+) -> Option<&'a ModelEntry> {
+    catalogue
+        .groups
+        .iter()
+        .flat_map(|group| &group.models)
+        .find(|entry| model.map_or(entry.is_default, |model| entry.id == model))
 }
 
 /// How full `usage` is, from 0 to 1.

@@ -31,6 +31,7 @@ tag_fn! {
         Request::SendMessage { .. } => "send_message",
         Request::InterruptSession { .. } => "interrupt_session",
         Request::CloseSession { .. } => "close_session",
+        Request::ReopenSession { .. } => "reopen_session",
         Request::BranchSession { .. } => "branch_session",
         Request::SetSessionModel { .. } => "set_session_model",
         Request::SetSessionThinking { .. } => "set_session_thinking",
@@ -171,6 +172,7 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
     check_all(
         &[
             Request::CloseSession { session: session() },
+            Request::ReopenSession { session: session() },
             Request::BranchSession {
                 session: session(),
                 at: TimelineSeq(4),

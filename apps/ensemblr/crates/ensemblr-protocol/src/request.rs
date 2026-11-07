@@ -193,6 +193,13 @@ pub enum Request {
         /// The Session.
         session: SessionId,
     },
+    /// Reopen a closed Session from the Closed tabs list: its tab comes
+    /// back last, and its Harness resumes on its next message → `Session`.
+    /// An open Session answers as it is.
+    ReopenSession {
+        /// The Session.
+        session: SessionId,
+    },
     /// Branch a Session at one of its user prompts: a new Session that
     /// keeps everything before it → `SessionStarted`, or
     /// `branch_unsupported`. The branch's summary lands before its Harness

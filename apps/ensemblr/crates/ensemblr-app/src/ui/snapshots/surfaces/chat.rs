@@ -25,6 +25,14 @@ const MIN: [(&str, f32, f32); 1] = [("min", 960., 600.)];
 /// Every chat surface.
 pub(super) fn scenes() -> Vec<Surface> {
     vec![
+        surface("hover-tabs-closed", super::on("tabs-closed"), |d| {
+            d.hover("chat-tabs-closed-button");
+            // Its tooltip, with ⌘⇧T.
+            d.wait(600);
+        }),
+        surface("surface-chat-tabs-closed", super::on("tabs-closed"), |d| {
+            d.click("chat-tabs-closed-button");
+        }),
         surface("surface-chat-tab-menu", chat, |d| {
             d.right_click("chat-tab-1");
         }),
