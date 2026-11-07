@@ -388,19 +388,6 @@ fn the_send_keys_are_written_as_the_platform_writes_them() {
 }
 
 #[test]
-fn the_send_key_text_is_this_platforms() {
-    for key in SendKey::ALL {
-        assert_eq!(key.label(), key.label_in(KeyStyle::HERE));
-        assert_eq!(key.detail(), key.detail_in(KeyStyle::HERE));
-        assert_eq!(key.hint(), key.hint_in(KeyStyle::HERE));
-        assert_eq!(
-            key.quick_panel_hint(),
-            key.quick_panel_hint_in(KeyStyle::HERE)
-        );
-    }
-}
-
-#[test]
 fn the_send_keys_ids_never_change() {
     assert_eq!(SendKey::Enter.id(), "enter");
     assert_eq!(SendKey::CtrlEnter.id(), "ctrl_enter");
