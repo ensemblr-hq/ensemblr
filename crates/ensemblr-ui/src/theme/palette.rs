@@ -143,7 +143,7 @@ impl Palette {
         let hex = self.hex(dark);
         let color = |hex: u32| -> Hsla { rgb(hex).into() };
         Hues {
-            needs: color(hex.needs),
+            needs: color(self.accent(dark)),
             attention: color(hex.attention),
             attention_text: color(hex.attention_text),
             failed: color(hex.failed),
@@ -186,51 +186,116 @@ fn mix(from: u32, to: u32, percent: u32) -> u32 {
     channel(16) | channel(8) | channel(0)
 }
 
-/// Ensemblr's accent keys (ADR 0129) from one palette's needs-you blue,
-/// in light or `dark` mode: `(key, colour, alpha)`, alpha `0xff` for opaque.
-pub(super) fn accent_keys(needs: u32, dark: bool) -> [(&'static str, u32, u32); 15] {
-    let (white, black) = (0x00ff_ffff, 0);
-    let (hover, active, link, link_hover) = if dark {
-        (
-            mix(needs, white, 15),
-            mix(needs, black, 10),
-            mix(needs, white, 20),
-            mix(needs, white, 35),
-        )
+/// WCAG 2's relative luminance of `0xrrggbb`.
+fn luminance(hex: u32) -> f64 {
+    let channel = |shift: u32| {
+        let value = f64::from((hex >> shift) & 0xff) / 255.;
+        if value <= 0.040_45 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+}
+
+/// The label a primary action takes on `fill`: white where it reads at
+/// 4.5:1, else the near-black of the dark theme's labels.
+fn label_on(fill: u32) -> u32 {
+    const WHITE: u32 = 0x00ff_ffff;
+    const NEAR_BLACK: u32 = 0x0016_1514;
+    // White's contrast is 1.05 / (L + 0.05).
+    if 1.05 / (luminance(fill) + 0.05) >= 4.5 {
+        WHITE
     } else {
-        (
-            mix(needs, black, 10),
-            mix(needs, black, 20),
-            needs,
-            mix(needs, black, 20),
-        )
+        NEAR_BLACK
+    }
+}
+
+/// How far toward white a deep dark-mode fill is lifted to read as text,
+/// in hundredths.
+const TEXT_LIFT: u32 = 30;
+
+/// Ensemblr's accent keys (ADR 0129, 0140) from one palette's accent blue,
+/// in light or `dark` mode: `(key, colour, alpha)`, alpha `0xff` for opaque.
+///
+/// A dark-mode blue deep enough to take a white label fills the primary
+/// action as it is, and a lighter cut of it draws the text, the ring and
+/// the caret, which must read on the dark surfaces; a lighter blue does
+/// both and takes the near-black label.
+pub(super) fn accent_keys(fill: u32, dark: bool) -> [(&'static str, u32, u32); 17] {
+    let (white, black) = (0x00ff_ffff, 0);
+    let label = label_on(fill);
+    let deep = dark && label == white;
+    let (hover, active, text, link, link_hover) = match (dark, deep) {
+        (false, _) => (
+            mix(fill, black, 10),
+            mix(fill, black, 20),
+            fill,
+            fill,
+            mix(fill, black, 20),
+        ),
+        (true, true) => {
+            let text = mix(fill, white, TEXT_LIFT);
+            (
+                mix(fill, white, 6),
+                mix(fill, black, 15),
+                text,
+                text,
+                mix(fill, white, TEXT_LIFT + 15),
+            )
+        }
+        (true, false) => (
+            mix(fill, white, 15),
+            mix(fill, black, 10),
+            fill,
+            mix(fill, white, 20),
+            mix(fill, white, 35),
+        ),
     };
     let (selection, tint) = if dark { (0x45, 0x1f) } else { (0x3d, 0x1a) };
     [
-        ("ring", needs, 0xff),
-        ("caret", needs, 0xff),
-        ("drag.border", needs, 0xff),
-        ("progress.bar.background", needs, 0xff),
-        ("info.background", needs, 0xff),
-        ("primary.background", needs, 0xff),
+        ("ring", text, 0xff),
+        ("caret", text, 0xff),
+        ("drag.border", text, 0xff),
+        ("progress.bar.background", fill, 0xff),
+        // The info pill and the info toast's icon take the text cut: in deep
+        // dark mode it reads on the popovers, with a near-black label, as the
+        // other dark status fills do.
+        ("info.background", text, 0xff),
+        ("info.foreground", label_on(text), 0xff),
+        ("primary.background", fill, 0xff),
         ("primary.hover.background", hover, 0xff),
         ("primary.active.background", active, 0xff),
+        ("primary.foreground", label, 0xff),
         ("link", link, 0xff),
         ("link.hover", link_hover, 0xff),
-        ("link.active", needs, 0xff),
-        ("selection.background", needs, selection),
-        ("drop_target.background", needs, 0x1f),
-        ("table.active.background", needs, tint),
-        ("table.active.border", needs, 0x80),
+        ("link.active", text, 0xff),
+        ("selection.background", fill, selection),
+        ("drop_target.background", fill, 0x1f),
+        ("table.active.background", fill, tint),
+        ("table.active.border", text, 0x80),
     ]
 }
 
 impl Palette {
+    /// Ensemblr's accent in light or `dark` mode: ADR 0140's royal blue
+    /// with the default palette, each colour-blind palette's own blue
+    /// otherwise. The default palette's `needs` stays the shared info blue
+    /// Concierge's toasts and notices draw.
+    pub(super) const fn accent(self, dark: bool) -> u32 {
+        match (self, dark) {
+            (Self::Default, false) => 0x0023_57dc,
+            (Self::Default, true) => 0x0028_62f7,
+            _ => self.hex(dark).needs,
+        }
+    }
+
     /// Gives one of Ensemblr's themes its accent: every accent key from this
-    /// palette's needs-you blue, so the ring, the primary action and the
+    /// palette's accent blue, so the ring, the primary action and the
     /// selection follow a colour-blind palette as the marks do.
     pub(super) fn paint_accent(self, colors: &mut Map<String, Value>, dark: bool) {
-        for (key, color, alpha) in accent_keys(self.hex(dark).needs, dark) {
+        for (key, color, alpha) in accent_keys(self.accent(dark), dark) {
             let value = if alpha == 0xff {
                 format!("#{color:06x}")
             } else {
@@ -445,6 +510,7 @@ mod tests {
             for palette in Palette::ALL {
                 let mut painted = colors.clone();
                 palette.paint(&mut painted, dark);
+                palette.paint_accent(&mut painted, dark);
                 for key in ["danger", "success", "info"] {
                     let fill = hex_of(&painted, &format!("{key}.background"));
                     let label = hex_of(&painted, &format!("{key}.foreground"));
@@ -462,6 +528,7 @@ mod tests {
             let colors = ensemblr_colors(dark);
             let mut painted = colors.clone();
             Palette::Default.paint(&mut painted, dark);
+            Palette::Default.paint_accent(&mut painted, dark);
             assert_eq!(painted, colors, "{dark}");
         }
     }

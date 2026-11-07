@@ -268,13 +268,15 @@ pub fn accent(cx: &App) -> Hsla {
     }
 }
 
-/// [`accent`] for text: a darker cut in light mode, where the fill's would
-/// be too faint to read.
+/// [`accent`] for text and icons: Concierge's darker cut in light mode,
+/// where the fill's would be too faint to read; Ensemblr's text cut, which
+/// in dark mode is lighter than a deep fill (ADR 0140).
 #[must_use]
 pub fn accent_text(cx: &App) -> Hsla {
     match (look(cx), cx.theme().is_dark()) {
         (Look::Concierge, false) => gpui::rgb(0x009a_5218).into(),
-        _ => accent(cx),
+        (Look::Concierge, true) => accent(cx),
+        (Look::Ensemblr, _) => cx.theme().link_active,
     }
 }
 
@@ -710,6 +712,36 @@ mod tests {
         ("success.background", "background", "background"),
     ];
 
+    /// Where Ensemblr's accent text, its links and its ring sit beyond the
+    /// pairs both looks share (ADR 0140): the wells, the hover step, the
+    /// chrome, and the info pill's label.
+    const ENSEMBLR_ACCENT_TEXT: &[(&str, &str, &str)] = &[
+        ("link", "muted.background", "background"),
+        ("link", "secondary.background", "background"),
+        ("link", "secondary.hover.background", "background"),
+        ("link", "sidebar.background", "sidebar.background"),
+        ("link.hover", "background", "background"),
+        ("link.hover", "popover.background", "popover.background"),
+        ("link.active", "background", "background"),
+        ("link.active", "popover.background", "popover.background"),
+        ("link.active", "muted.background", "background"),
+        ("link.active", "secondary.background", "background"),
+        ("link.active", "sidebar.background", "sidebar.background"),
+        ("info.foreground", "info.background", "background"),
+    ];
+
+    /// Ensemblr's ring on the wells, beyond the pairs both looks share.
+    const ENSEMBLR_ACCENT_MARKS: &[(&str, &str, &str)] = &[
+        ("ring", "muted.background", "background"),
+        ("ring", "secondary.background", "background"),
+        ("info.background", "background", "background"),
+        (
+            "info.background",
+            "popover.background",
+            "popover.background",
+        ),
+    ];
+
     /// Every pair in `pairs` whose contrast is under `floor`, in every
     /// variant of either look.
     fn under(pairs: &[(&str, &str, &str)], floor: f64) -> Vec<String> {
@@ -753,6 +785,7 @@ mod tests {
         "link.hover",
         "link.active",
         "info.background",
+        "info.foreground",
         "table.active.background",
         "table.active.border",
         "progress.bar.background",
@@ -766,7 +799,6 @@ mod tests {
     const STILL_APART: &[(&str, &str)] = &[
         ("dark", "danger.foreground"),
         ("dark", "success.foreground"),
-        ("dark", "info.foreground"),
     ];
 
     #[test]
@@ -854,6 +886,46 @@ mod tests {
     #[test]
     fn focus_rings_and_marks_stand_out() {
         let misses = under(MARKS_ON_SURFACES, 3.);
+        assert!(misses.is_empty(), "under 3:1:\n{}", misses.join("\n"));
+    }
+
+    /// Ensemblr's accent text reads at 4.5:1 and its ring at 3:1 on every
+    /// surface they sit on, in every palette, mode and contrast (ADR 0140).
+    #[test]
+    fn ensemblrs_accent_reads_on_every_surface_it_sits_on() {
+        let ensemblr = |misses: Vec<String>| -> Vec<String> {
+            misses
+                .into_iter()
+                .filter(|miss| miss.starts_with("Ensemblr"))
+                .collect()
+        };
+        let mut misses = ensemblr(under(ENSEMBLR_ACCENT_TEXT, 4.5));
+        misses.extend(ensemblr(under(ENSEMBLR_ACCENT_MARKS, 3.)));
+        assert!(misses.is_empty(), "too faint:\n{}", misses.join("\n"));
+    }
+
+    /// A Plan or AFK toggle that is on draws its icon in `link.active` on
+    /// the accent at 14%, 20% hovered and 26% pressed (`agent::modes`); the
+    /// icon reads at 3:1 on each, over every surface the composer sits on.
+    #[test]
+    fn a_lit_toggles_icon_reads_on_its_own_tint() {
+        let mut misses = Vec::new();
+        for (variant, colors) in variants() {
+            if !variant.starts_with("Ensemblr") {
+                continue;
+            }
+            let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+            let accent = color("primary.background");
+            for surface in ["background", "popover.background", "muted.background"] {
+                for alpha in ["24", "33", "42"] {
+                    let tint = over(&format!("{accent}{alpha}"), hex(&color(surface)));
+                    let ratio = contrast(hex(&color("link.active")), tint);
+                    if ratio < 3. {
+                        misses.push(format!("{variant}: on {surface} at {alpha} is {ratio:.2}"));
+                    }
+                }
+            }
+        }
         assert!(misses.is_empty(), "under 3:1:\n{}", misses.join("\n"));
     }
 
