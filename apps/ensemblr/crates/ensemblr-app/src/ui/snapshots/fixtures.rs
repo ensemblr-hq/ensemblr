@@ -266,8 +266,6 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 last_line: workspace.activity.last_line.clone().unwrap_or_default(),
                 queued: 0,
                 context: None,
-                cost_micros: None,
-                plan: None,
                 modes: ensemblr_core::modes::SessionModes::OFF,
             })
         })

@@ -144,7 +144,16 @@ async fn branch_at(
     let prompts = prompts::of(shared, &sessions_of(shared, workspace, false));
     let prompt = prompts.iter().find(|prompt| prompt.checkpoint == turn)?;
     let (session, at): (SessionId, _) = (prompt.session, TimelineSeq(prompt.seq));
-    match crate::sessions::handle(shared, Request::BranchSession { session, at }).await {
+    match crate::sessions::handle(
+        shared,
+        Request::BranchSession {
+            session,
+            at,
+            id: None,
+        },
+    )
+    .await
+    {
         Ok(Response::SessionStarted { summary }) => Some(summary),
         Ok(other) => {
             tracing::warn!(?other, "a restore's branch answered something else");

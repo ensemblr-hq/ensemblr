@@ -377,7 +377,12 @@ fn usage_alone_tells_the_hub_quietly_and_the_state_loudly() {
     hub.put_session(Arc::clone(&feed));
     hub.flush();
 
-    feed.update_summary(&hub, |summary| summary.cost_micros = Some(83_351));
+    feed.update_summary(&hub, |summary| {
+        summary.context = Some(ensemblr_protocol::ContextUsage {
+            used: 83_351,
+            window: 200_000,
+        });
+    });
     let quiet = {
         let state = hub.lock();
         (

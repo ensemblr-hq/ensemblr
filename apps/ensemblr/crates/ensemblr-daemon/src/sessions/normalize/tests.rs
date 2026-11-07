@@ -14,7 +14,7 @@ use ensemblr_harness::{
     BackgroundStarted, ContentBlock, Delta, Event, Init, Message, PermissionRequest,
     PermissionRequestId, RateLimit, StreamEvent, UserContent, UserMessage,
 };
-use ensemblr_protocol::{LiveKind, PlanUsage, PlanWindow, SessionState};
+use ensemblr_protocol::{LiveKind, SessionState};
 use serde_json::{Map, Value, json};
 
 use super::{Change, Normalizer};
@@ -528,17 +528,6 @@ fn a_rate_limit_fails_the_turn_at_its_result_with_the_last_reset() {
     assert_eq!(
         changes,
         [
-            Change::Usage {
-                context: None,
-                cost_micros: None,
-                plan: Some(PlanUsage {
-                    windows: vec![PlanWindow {
-                        window: "five_hour".to_owned(),
-                        percent: Some(100),
-                        resets_at: Some(1_791_472_200_000),
-                    }]
-                }),
-            },
             entry(EntryKind::Failure { failure }, None, None),
             Change::State(SessionState::Failed { failure }),
         ]

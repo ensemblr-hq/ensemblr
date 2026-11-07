@@ -126,6 +126,9 @@ pub(crate) fn close_loss(loss: crate::model::chat::tabs::CloseLoss) -> String {
     }
 }
 
+/// A Session branch's tab until its summary lands, and what it shows.
+pub(crate) const BRANCHING: &str = "Branching…";
+
 #[cfg(test)]
 mod tests {
     use ensemblr_client::{ContextUsage, SessionState, SessionSummary};

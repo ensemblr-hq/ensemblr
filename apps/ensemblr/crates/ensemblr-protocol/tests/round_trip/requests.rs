@@ -174,6 +174,7 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
             Request::BranchSession {
                 session: session(),
                 at: TimelineSeq(4),
+                id: Some(session()),
             },
             Request::SetSessionModel {
                 session: session(),
@@ -254,5 +255,38 @@ fn every_source_of_a_new_workspace_reads_back() {
             serde_json::from_value::<SourceRequest>(json).unwrap(),
             source
         );
+    }
+}
+
+#[test]
+fn a_branch_request_without_an_id_lets_the_daemon_pick_one() {
+    let written = serde_json::to_value(Request::BranchSession {
+        session: session(),
+        at: TimelineSeq(4),
+        id: None,
+    })
+    .unwrap();
+    let mut older = written.clone();
+    let stripped = strip_id(&mut older);
+    assert!(stripped, "the request names its id: {written}");
+    let read: Request = serde_json::from_value(older).unwrap();
+    assert_eq!(
+        read,
+        Request::BranchSession {
+            session: session(),
+            at: TimelineSeq(4),
+            id: None,
+        }
+    );
+}
+
+/// Takes the `id` field out of a request's JSON, wherever its tagging put
+/// the fields; whether there was one.
+fn strip_id(value: &mut serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove("id").is_some() || map.values_mut().any(strip_id)
+        }
+        _ => false,
     }
 }

@@ -1,10 +1,11 @@
-//! What a Session's Harness will load, read from its settings before it
-//! starts (ADR 0145): Claude Code's `.mcp.json` in the worktree and the
-//! user's `~/.claude.json` (their own servers and this directory's), and
-//! Codex's `~/.codex/config.toml`. Only each server's name and how it is
-//! reached are kept: its environment, headers and tokens are skipped by
-//! the parser and never land in a value. A URL is read only for its
-//! host, then dropped.
+//! What a Session's Harness will load, read before it starts (ADR 0145):
+//! the repository's `.mcp.json` in the worktree, for Claude Code. The
+//! user's own settings (`~/.claude.json`, `~/.codex/config.toml`) are
+//! never read: they can hold the Harness's credentials and account. Their
+//! servers arrive with the Harness's own report once the Session starts.
+//! Only each server's name and how it is reached are kept: its
+//! environment, headers and tokens are skipped by the parser and never
+//! land in a value. A URL is read only for its host, then dropped.
 
 use std::path::Path;
 
@@ -38,87 +39,31 @@ struct Servers {
     servers: std::collections::BTreeMap<String, Definition>,
 }
 
-/// `~/.claude.json`: the user's servers, and each directory's.
-#[derive(Debug, Default, Deserialize)]
-struct ClaudeJson {
-    #[serde(default, rename = "mcpServers")]
-    servers: std::collections::BTreeMap<String, Definition>,
-    #[serde(default)]
-    projects: std::collections::BTreeMap<String, Servers>,
-}
-
-/// `~/.codex/config.toml`'s `[mcp_servers.<name>]` tables.
-#[derive(Debug, Default, Deserialize)]
-struct CodexToml {
-    #[serde(default)]
-    mcp_servers: std::collections::BTreeMap<String, Definition>,
-}
-
-/// What `harness` will load for a Session in `worktree`, the user's
-/// settings under `home`. A file that is missing or doesn't parse names
-/// nothing.
-pub(crate) fn listed(harness: HarnessId, worktree: &Path, home: &Path) -> Vec<Listed> {
-    let read = |path: &Path| std::fs::read_to_string(path).ok();
+/// What `harness` will load for a Session in `worktree`, as far as the
+/// repository says. A file that is missing or doesn't parse names nothing.
+pub(crate) fn listed(harness: HarnessId, worktree: &Path) -> Vec<Listed> {
     match harness {
         HarnessId::ClaudeCode | HarnessId::Fake => {
-            let project = read(&worktree.join(".mcp.json"));
-            let user = read(&home.join(".claude.json"));
-            claude(project.as_deref(), user.as_deref(), worktree)
+            std::fs::read_to_string(worktree.join(".mcp.json"))
+                .map(|text| claude(&text))
+                .unwrap_or_default()
         }
-        HarnessId::Codex => read(&home.join(".codex/config.toml"))
-            .map(|text| codex(&text))
-            .unwrap_or_default(),
-        // Pi's servers are the ones Ensemblr hands it; it reads none itself.
-        HarnessId::Pi => Vec::new(),
+        // Codex's servers are in the user's own settings; Pi's are the ones
+        // Ensemblr hands it.
+        HarnessId::Codex | HarnessId::Pi => Vec::new(),
     }
 }
 
-/// Claude Code's servers: `project` is `.mcp.json`'s text, `user`
-/// `~/.claude.json`'s, `worktree` the directory its `projects` key.
-pub(crate) fn claude(project: Option<&str>, user: Option<&str>, worktree: &Path) -> Vec<Listed> {
-    let project: Servers = project
-        .and_then(|text| serde_json::from_str(text).ok())
-        .unwrap_or_default();
-    let user: ClaudeJson = user
-        .and_then(|text| serde_json::from_str(text).ok())
-        .unwrap_or_default();
-    let local = user
-        .projects
-        .into_iter()
-        .find(|(dir, _)| Path::new(dir) == worktree)
-        .map(|(_, servers)| servers.servers)
-        .unwrap_or_default();
-    let mut listed = Vec::new();
-    // Claude Code takes a name from the nearest scope: local, then the
-    // project's, then the user's.
-    for (servers, source) in [
-        (local, ConnectorSource::Local),
-        (project.servers, ConnectorSource::Project),
-        (user.servers, ConnectorSource::User),
-    ] {
-        for (name, definition) in servers {
-            if !listed.iter().any(|known: &Listed| known.name == name) {
-                listed.push(Listed {
-                    kind: kind(&definition),
-                    name,
-                    source,
-                });
-            }
-        }
-    }
-    listed
-}
-
-/// Codex's servers, from `config.toml`'s text.
-pub(crate) fn codex(text: &str) -> Vec<Listed> {
-    let config: CodexToml = toml::from_str(text).unwrap_or_default();
-    config
-        .mcp_servers
+/// Claude Code's servers in the repository's `.mcp.json`, from its text.
+pub(crate) fn claude(project: &str) -> Vec<Listed> {
+    let project: Servers = serde_json::from_str(project).unwrap_or_default();
+    project
+        .servers
         .into_iter()
         .map(|(name, definition)| Listed {
             kind: kind(&definition),
             name,
-            source: ConnectorSource::Codex,
+            source: ConnectorSource::Project,
         })
         .collect()
 }
@@ -146,11 +91,10 @@ pub(crate) fn reached_at(url: &str) -> ConnectorKind {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
+    use ensemblr_core::HarnessId;
     use ensemblr_core::connector::{ConnectorKind, ConnectorSource};
 
-    use super::{Listed, claude, codex};
+    use super::{Listed, claude};
 
     fn names(listed: &[Listed]) -> Vec<(&str, ConnectorSource, ConnectorKind)> {
         listed
@@ -160,37 +104,16 @@ mod tests {
     }
 
     #[test]
-    fn claude_codes_servers_come_from_the_project_the_user_and_this_directory() {
+    fn claude_codes_servers_come_from_the_repositorys_mcp_json_without_their_secrets() {
         let project = r#"{"mcpServers": {
             "docs": {"command": "npx", "args": ["docs-mcp"], "env": {"TOKEN": "secret"}},
-            "broken": {"type": "http", "url": "http://127.0.0.1:9/mcp"}
+            "local": {"type": "http", "url": "http://127.0.0.1:9/mcp"},
+            "linear": {"type": "http", "url": "https://mcp.linear.app/mcp",
+                       "headers": {"Authorization": "Bearer x"}}
         }}"#;
-        let user = r#"{
-            "oauthAccount": {"emailAddress": "a@b.c"},
-            "mcpServers": {
-                "linear": {"type": "http", "url": "https://mcp.linear.app/mcp",
-                           "headers": {"Authorization": "Bearer x"}},
-                "docs": {"command": "other"}
-            },
-            "projects": {
-                "/work/tree": {"mcpServers": {"notes": {"command": "notes-mcp"}}},
-                "/elsewhere": {"mcpServers": {"hidden": {"command": "x"}}}
-            }
-        }"#;
-        let listed = claude(Some(project), Some(user), Path::new("/work/tree"));
         assert_eq!(
-            names(&listed),
+            names(&claude(project)),
             [
-                (
-                    "notes",
-                    ConnectorSource::Local,
-                    ConnectorKind::ProgramOnThisComputer
-                ),
-                (
-                    "broken",
-                    ConnectorSource::Project,
-                    ConnectorKind::AppOnThisComputer
-                ),
                 (
                     "docs",
                     ConnectorSource::Project,
@@ -198,46 +121,33 @@ mod tests {
                 ),
                 (
                     "linear",
-                    ConnectorSource::User,
+                    ConnectorSource::Project,
                     ConnectorKind::OnlineService
+                ),
+                (
+                    "local",
+                    ConnectorSource::Project,
+                    ConnectorKind::AppOnThisComputer
                 ),
             ]
         );
     }
 
     #[test]
-    fn missing_or_broken_settings_name_nothing() {
-        let none: Vec<Listed> = Vec::new();
-        assert_eq!(claude(None, None, Path::new("/w")), none);
-        assert_eq!(claude(Some("{not json"), Some("[]"), Path::new("/w")), none);
-        assert_eq!(codex("not = [toml"), none);
+    fn a_broken_mcp_json_names_nothing() {
+        assert_eq!(claude("{not json"), Vec::<Listed>::new());
+        assert_eq!(claude("[]"), Vec::<Listed>::new());
     }
 
     #[test]
-    fn codexs_servers_come_from_its_config_toml() {
-        let text = r#"
-            model = "gpt-5"
-            [mcp_servers.github]
-            url = "https://api.githubcopilot.com/mcp/"
-            bearer_token_env_var = "GH_TOKEN"
-            [mcp_servers.files]
-            command = "files-mcp"
-            env = { KEY = "secret" }
-        "#;
-        assert_eq!(
-            names(&codex(text)),
-            [
-                (
-                    "files",
-                    ConnectorSource::Codex,
-                    ConnectorKind::ProgramOnThisComputer
-                ),
-                (
-                    "github",
-                    ConnectorSource::Codex,
-                    ConnectorKind::OnlineService
-                ),
-            ]
-        );
+    fn nothing_is_read_from_the_users_own_settings() {
+        let home = tempfile::tempdir().unwrap();
+        let worktree = home.path().join("tree");
+        std::fs::create_dir_all(&worktree).unwrap();
+        // A worktree with no `.mcp.json`: Claude Code's list is empty, and
+        // Codex's and Pi's always are, whatever the user's settings hold.
+        for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+            assert_eq!(super::listed(harness, &worktree), Vec::<Listed>::new());
+        }
     }
 }
