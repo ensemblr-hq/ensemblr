@@ -279,7 +279,7 @@ impl CodeDoc {
     /// The sideways scroll of `side`'s text: in a split diff each column
     /// has its own; unified rows share the first.
     pub(crate) const fn offset(&self, side: Side, split: bool) -> f32 {
-        self.offset[scroll_slot(side, split)]
+        *slot(&self.offset, if split { side } else { Side::Old })
     }
 
     /// `side`'s text.
@@ -350,7 +350,7 @@ impl CodeDoc {
     /// split diff, `side`'s widest.
     pub(crate) fn widest_px(&self, side: Side, split: bool) -> f32 {
         let widest = if split {
-            self.widest_side[scroll_slot(side, true)]
+            *slot(&self.widest_side, side)
         } else {
             self.widest
         };

@@ -8,6 +8,8 @@
 //! [`Voice`], with what each button does as [`Actions`]; nothing here
 //! knows who records or who transcribes.
 
+mod hold;
+
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -25,6 +27,8 @@ use gpui_component::{
 use crate::parts::Dense as _;
 use crate::parts::SmallText as _;
 use crate::tooltip::Tipped as _;
+
+pub use hold::{Hold, Stage};
 
 /// What the composer asks before the first download.
 pub const DOWNLOAD_QUESTION: &str = "Download the 78 MB speech model? It stays on this machine.";

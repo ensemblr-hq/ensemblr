@@ -100,14 +100,48 @@ pub fn framed_scrollers(name: &str, source: &str) -> Vec<String> {
 ///
 /// When `dir` or a file in it can't be read.
 pub fn framed_scrollers_under(dir: &Path) -> std::io::Result<Vec<String>> {
+    scan_under(dir, &[], &[], &framed_scrollers)
+}
+
+/// How many lines of `code` start before `at`: the line a finding names.
+fn line_of(code: &str, at: usize) -> usize {
+    code.get(..at).map_or(0, |before| before.lines().count())
+}
+
+/// Where in `source` (the file `name`) one of `calls` is made:
+/// `name:line: call`. Only the code before the file's own tests counts.
+fn calls_in(name: &str, source: &str, calls: &[&str]) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    calls
+        .iter()
+        .flat_map(|call| {
+            code.match_indices(call)
+                .map(move |(at, _)| format!("{name}:{}: {call}", line_of(code, at)))
+        })
+        .collect()
+}
+
+/// `scan` on every `.rs` file under `dir`, named by its path, but in the
+/// folders ending in one of `skip_dirs` and the files ending in one of
+/// `skip_files`.
+fn scan_under(
+    dir: &Path,
+    skip_dirs: &[&str],
+    skip_files: &[&str],
+    scan: &dyn Fn(&str, &str) -> Vec<String>,
+) -> std::io::Result<Vec<String>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
         if path.is_dir() {
-            found.extend(framed_scrollers_under(&path)?);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            if !skip_dirs.iter().any(|end| path.ends_with(end)) {
+                found.extend(scan_under(&path, skip_dirs, skip_files, scan)?);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !skip_files.iter().any(|end| path.ends_with(end))
+        {
             let source = std::fs::read_to_string(&path)?;
-            found.extend(framed_scrollers(&path.display().to_string(), &source));
+            found.extend(scan(&path.display().to_string(), &source));
         }
     }
     Ok(found)
@@ -126,14 +160,7 @@ const FOREIGN_TOOLTIPS: [&str; 4] = [
 /// own tests counts.
 #[must_use]
 pub fn foreign_tooltips(name: &str, source: &str) -> Vec<String> {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
-    FOREIGN_TOOLTIPS
-        .iter()
-        .flat_map(|call| {
-            code.match_indices(call)
-                .map(move |(at, _)| format!("{name}:{}: {call}", code[..at].lines().count()))
-        })
-        .collect()
+    calls_in(name, source, &FOREIGN_TOOLTIPS)
 }
 
 /// [`foreign_tooltips`] in every `.rs` file under `dir`, but the tooltip
@@ -143,20 +170,16 @@ pub fn foreign_tooltips(name: &str, source: &str) -> Vec<String> {
 ///
 /// When `dir` or a file in it can't be read.
 pub fn foreign_tooltips_under(dir: &Path) -> std::io::Result<Vec<String>> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            found.extend(foreign_tooltips_under(&path)?);
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && !path.ends_with("ensemblr-ui/src/tooltip.rs")
-            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
-        {
-            let source = std::fs::read_to_string(&path)?;
-            found.extend(foreign_tooltips(&path.display().to_string(), &source));
-        }
-    }
-    Ok(found)
+    scan_under(
+        dir,
+        &[],
+        &[
+            "ensemblr-ui/src/tooltip.rs",
+            "ensemblr-ui/src/source_scan.rs",
+            "ensemblr-ui/src/source_scan/tests.rs",
+        ],
+        &foreign_tooltips,
+    )
 }
 
 /// The calls that build a menu item or set a menu's scrolling past
@@ -178,14 +201,7 @@ const FOREIGN_MENUS: [&str; 8] = [
 /// tests counts.
 #[must_use]
 pub fn foreign_menus(name: &str, source: &str) -> Vec<String> {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
-    FOREIGN_MENUS
-        .iter()
-        .flat_map(|call| {
-            code.match_indices(call)
-                .map(move |(at, _)| format!("{name}:{}: {call}", code[..at].lines().count()))
-        })
-        .collect()
+    calls_in(name, source, &FOREIGN_MENUS)
 }
 
 /// [`foreign_menus`] in every `.rs` file under `dir`, but the menu parts
@@ -195,24 +211,17 @@ pub fn foreign_menus(name: &str, source: &str) -> Vec<String> {
 ///
 /// When `dir` or a file in it can't be read.
 pub fn foreign_menus_under(dir: &Path) -> std::io::Result<Vec<String>> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            if !path.ends_with("snapshots") {
-                found.extend(foreign_menus_under(&path)?);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && !path.ends_with("ensemblr-ui/src/menu.rs")
-            && !path.ends_with("ensemblr-ui/src/menu_fit.rs")
-            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
-            && !path.ends_with("tests.rs")
-        {
-            let source = std::fs::read_to_string(&path)?;
-            found.extend(foreign_menus(&path.display().to_string(), &source));
-        }
-    }
-    Ok(found)
+    scan_under(
+        dir,
+        &["snapshots"],
+        &[
+            "ensemblr-ui/src/menu.rs",
+            "ensemblr-ui/src/menu_fit.rs",
+            "ensemblr-ui/src/source_scan.rs",
+            "tests.rs",
+        ],
+        &foreign_menus,
+    )
 }
 
 /// The calls that open a dialog past [`crate::dialog`]'s shell, which sets
@@ -224,14 +233,7 @@ const FOREIGN_DIALOGS: [&str; 3] = [".open_dialog(", ".open_alert_dialog(", ".cl
 /// own tests counts.
 #[must_use]
 pub fn foreign_dialogs(name: &str, source: &str) -> Vec<String> {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
-    FOREIGN_DIALOGS
-        .iter()
-        .flat_map(|call| {
-            code.match_indices(call)
-                .map(move |(at, _)| format!("{name}:{}: {call}", code[..at].lines().count()))
-        })
-        .collect()
+    calls_in(name, source, &FOREIGN_DIALOGS)
 }
 
 /// [`foreign_dialogs`] in every `.rs` file under `dir`, but the shell and
@@ -241,23 +243,16 @@ pub fn foreign_dialogs(name: &str, source: &str) -> Vec<String> {
 ///
 /// When `dir` or a file in it can't be read.
 pub fn foreign_dialogs_under(dir: &Path) -> std::io::Result<Vec<String>> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            if !path.ends_with("snapshots") && !path.ends_with("tests") {
-                found.extend(foreign_dialogs_under(&path)?);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && !path.ends_with("ensemblr-ui/src/dialog.rs")
-            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
-            && !path.ends_with("tests.rs")
-        {
-            let source = std::fs::read_to_string(&path)?;
-            found.extend(foreign_dialogs(&path.display().to_string(), &source));
-        }
-    }
-    Ok(found)
+    scan_under(
+        dir,
+        &["snapshots", "tests"],
+        &[
+            "ensemblr-ui/src/dialog.rs",
+            "ensemblr-ui/src/source_scan.rs",
+            "tests.rs",
+        ],
+        &foreign_dialogs,
+    )
 }
 
 /// Words a button keeps capitalised mid-label in both apps: names of
@@ -473,24 +468,12 @@ pub fn capitalised_buttons_under(
     strings: Option<&Path>,
     proper: &[&str],
 ) -> std::io::Result<Vec<String>> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            if !path.ends_with("snapshots") && !path.ends_with("tests") {
-                found.extend(capitalised_buttons_under(&path, strings, proper)?);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("tests.rs") {
-            let source = std::fs::read_to_string(&path)?;
-            found.extend(capitalised_buttons(
-                &path.display().to_string(),
-                &source,
-                strings,
-                proper,
-            ));
-        }
-    }
-    Ok(found)
+    scan_under(
+        dir,
+        &["snapshots", "tests"],
+        &["tests.rs"],
+        &|name, source| capitalised_buttons(name, source, strings, proper),
+    )
 }
 
 /// Where in `source` (the file `name`) a button with the refresh icon is
@@ -515,19 +498,12 @@ pub fn spinner_refreshes(name: &str, source: &str) -> Vec<String> {
 ///
 /// When `dir` or a file in it can't be read.
 pub fn spinner_refreshes_under(dir: &Path) -> std::io::Result<Vec<String>> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            found.extend(spinner_refreshes_under(&path)?);
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
-        {
-            let source = std::fs::read_to_string(&path)?;
-            found.extend(spinner_refreshes(&path.display().to_string(), &source));
-        }
-    }
-    Ok(found)
+    scan_under(
+        dir,
+        &[],
+        &["ensemblr-ui/src/source_scan.rs"],
+        &spinner_refreshes,
+    )
 }
 
 /// Theme colours that are a state's fill only in someone's view: each
@@ -698,22 +674,12 @@ pub fn ad_hoc_state_fills_under(dir: &Path) -> std::io::Result<Vec<String>> {
         "source_scan.rs",
         "tests.rs",
     ];
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        let skipped = ["snapshots", "tests", "target", "theme"]
-            .iter()
-            .any(|folder| path.ends_with(folder));
-        if path.is_dir() && !skipped {
-            found.extend(ad_hoc_state_fills_under(&path)?);
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && !EXEMPT.iter().any(|end| path.ends_with(end))
-        {
-            let source = std::fs::read_to_string(&path)?;
-            found.extend(ad_hoc_state_fills(&path.display().to_string(), &source));
-        }
-    }
-    Ok(found)
+    scan_under(
+        dir,
+        &["snapshots", "tests", "target", "theme"],
+        &EXEMPT,
+        &ad_hoc_state_fills,
+    )
 }
 
 /// Every string literal in `code`, with the line it starts on: plain and
@@ -722,87 +688,134 @@ pub fn ad_hoc_state_fills_under(dir: &Path) -> std::io::Result<Vec<String>> {
 /// the compiler reads them; other escapes keep their character.
 #[must_use]
 pub fn string_literals(code: &str) -> Vec<(usize, String)> {
-    let chars: Vec<char> = code.chars().collect();
-    let at = |i: usize| chars.get(i).copied().unwrap_or('\0');
-    let ident = |c: char| c.is_alphanumeric() || c == '_';
-    let mut found = Vec::new();
-    let mut line = 1;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\n' {
-            line += 1;
-            i += 1;
-        } else if c == '/' && at(i + 1) == '/' {
-            while i < chars.len() && chars[i] != '\n' {
-                i += 1;
+    let mut scan = Literals {
+        chars: code.chars().collect(),
+        i: 0,
+        line: 1,
+        found: Vec::new(),
+    };
+    while scan.i < scan.chars.len() {
+        scan.step();
+    }
+    scan.found
+}
+
+/// [`string_literals`]' place in the code it reads.
+struct Literals {
+    chars: Vec<char>,
+    i: usize,
+    line: usize,
+    found: Vec<(usize, String)>,
+}
+
+impl Literals {
+    /// The character at `k`, `\0` past the end.
+    fn at(&self, k: usize) -> char {
+        self.chars.get(k).copied().unwrap_or('\0')
+    }
+
+    /// Reads past one character, comment or literal.
+    fn step(&mut self) {
+        let (c, next) = (self.at(self.i), self.at(self.i + 1));
+        let after_ident = self
+            .i
+            .checked_sub(1)
+            .is_some_and(|before| matches!(self.at(before), c if c.is_alphanumeric() || c == '_'));
+        match c {
+            '\n' => {
+                self.line += 1;
+                self.i += 1;
             }
-        } else if c == '/' && at(i + 1) == '*' {
-            i += 2;
-            while i < chars.len() && !(chars[i] == '*' && at(i + 1) == '/') {
-                line += usize::from(chars[i] == '\n');
-                i += 1;
-            }
-            i += 2;
-        } else if c == '\'' {
-            // A char literal is two or three wide unescaped; a lifetime isn't closed.
-            i += match (at(i + 1), at(i + 2)) {
-                ('\\', _) => (i + 2..chars.len())
-                    .find(|&end| chars[end] == '\'')
-                    .map_or(1, |end| end - i + 1),
-                (_, '\'') => 3,
-                _ => 1,
-            };
-        } else if c == 'r' && matches!(at(i + 1), '"' | '#') && (i == 0 || !ident(chars[i - 1])) {
-            let hashes = (i + 1..chars.len())
-                .take_while(|&k| chars[k] == '#')
-                .count();
-            let open = i + 1 + hashes;
-            if at(open) != '"' {
-                i += 1;
-                continue;
-            }
-            let close = (open + 1..chars.len())
-                .find(|&k| chars[k] == '"' && (1..=hashes).all(|h| at(k + h) == '#'));
-            let close = close.unwrap_or(chars.len());
-            let text: String = chars[open + 1..close].iter().collect();
-            let start = line;
-            line += text.matches('\n').count();
-            found.push((start, text));
-            i = close + 1 + hashes;
-        } else if c == '"' {
-            let start = line;
-            let mut text = String::new();
-            i += 1;
-            while i < chars.len() && chars[i] != '"' {
-                if chars[i] == '\\' {
-                    match at(i + 1) {
-                        '\n' => {
-                            line += 1;
-                            i += 2;
-                            while at(i).is_whitespace() {
-                                line += usize::from(at(i) == '\n');
-                                i += 1;
-                            }
-                            continue;
-                        }
-                        'n' => text.push('\n'),
-                        other => text.push(other),
-                    }
-                    i += 2;
-                } else {
-                    line += usize::from(chars[i] == '\n');
-                    text.push(chars[i]);
-                    i += 1;
-                }
-            }
-            found.push((start, text));
-            i += 1;
-        } else {
-            i += 1;
+            '/' if next == '/' => self.line_comment(),
+            '/' if next == '*' => self.block_comment(),
+            '\'' => self.char_or_lifetime(),
+            'r' if matches!(next, '"' | '#') && !after_ident => self.raw_string(),
+            '"' => self.plain_string(),
+            _ => self.i += 1,
         }
     }
-    found
+
+    fn line_comment(&mut self) {
+        while self.i < self.chars.len() && self.at(self.i) != '\n' {
+            self.i += 1;
+        }
+    }
+
+    fn block_comment(&mut self) {
+        self.i += 2;
+        while self.i < self.chars.len() && !(self.at(self.i) == '*' && self.at(self.i + 1) == '/') {
+            self.line += usize::from(self.at(self.i) == '\n');
+            self.i += 1;
+        }
+        self.i += 2;
+    }
+
+    /// A char literal is two or three wide unescaped; a lifetime isn't closed.
+    fn char_or_lifetime(&mut self) {
+        let i = self.i;
+        self.i += match (self.at(i + 1), self.at(i + 2)) {
+            ('\\', _) => (i + 2..self.chars.len())
+                .find(|&end| self.at(end) == '\'')
+                .map_or(1, |end| end - i + 1),
+            (_, '\'') => 3,
+            _ => 1,
+        };
+    }
+
+    fn raw_string(&mut self) {
+        let i = self.i;
+        let hashes = (i + 1..self.chars.len())
+            .take_while(|&k| self.at(k) == '#')
+            .count();
+        let open = i + 1 + hashes;
+        if self.at(open) != '"' {
+            self.i += 1;
+            return;
+        }
+        let close = (open + 1..self.chars.len())
+            .find(|&k| self.at(k) == '"' && (1..=hashes).all(|h| self.at(k + h) == '#'))
+            .unwrap_or(self.chars.len());
+        let text: String = self
+            .chars
+            .get(open + 1..close)
+            .unwrap_or_default()
+            .iter()
+            .collect();
+        self.found.push((self.line, text.clone()));
+        self.line += text.matches('\n').count();
+        self.i = close + 1 + hashes;
+    }
+
+    fn plain_string(&mut self) {
+        let start = self.line;
+        let mut text = String::new();
+        self.i += 1;
+        while self.i < self.chars.len() && self.at(self.i) != '"' {
+            let c = self.at(self.i);
+            if c != '\\' {
+                self.line += usize::from(c == '\n');
+                text.push(c);
+                self.i += 1;
+                continue;
+            }
+            match self.at(self.i + 1) {
+                '\n' => {
+                    self.line += 1;
+                    self.i += 2;
+                    while self.at(self.i).is_whitespace() {
+                        self.line += usize::from(self.at(self.i) == '\n');
+                        self.i += 1;
+                    }
+                    continue;
+                }
+                'n' => text.push('\n'),
+                other => text.push(other),
+            }
+            self.i += 2;
+        }
+        self.found.push((start, text));
+        self.i += 1;
+    }
 }
 
 /// The `terms` (a glossary's, as it capitalises them) that `text` writes in
@@ -838,260 +851,4 @@ pub fn lowercased_terms<'t>(text: &str, terms: &[&'t str]) -> Vec<&'t str> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::{
-        PROPER, ad_hoc_state_fills, ad_hoc_state_fills_under, capitalised_buttons,
-        capitalised_buttons_under, foreign_dialogs, foreign_dialogs_under, foreign_menus,
-        foreign_menus_under, foreign_tooltips, foreign_tooltips_under, framed_scrollers,
-        framed_scrollers_under, glossary_words, spinner_refreshes, spinner_refreshes_under,
-    };
-
-    #[test]
-    fn a_refresh_made_loading_is_found_and_a_loading_save_is_not() {
-        let source = "fn bar() {\n    Button::new(\"save\").icon(IconName::Check).loading(saving);\n    Button::new(\"refresh\")\n        .icon(IconName::RefreshCw)\n        .loading(busy)\n}\n";
-        assert_eq!(spinner_refreshes("bar.rs", source), ["bar.rs:3"]);
-    }
-
-    /// The public side's views; Concierge's run the same scan in its tests.
-    #[test]
-    fn no_refresh_button_swaps_its_icon_for_a_spinner() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut found = Vec::new();
-        for dir in ["crates", "apps/ensemblr/crates"] {
-            found.extend(spinner_refreshes_under(&root.join(dir)).unwrap());
-        }
-        assert!(
-            found.is_empty(),
-            "`.loading(..)` swaps the refresh icon for a spinner; use \
-             ensemblr_ui::refresh::Refresh, which turns the icon:\n{}",
-            found.join("\n")
-        );
-    }
-
-    #[test]
-    fn a_menu_on_the_plain_scroll_flag_is_found() {
-        let source =
-            "fn items(menu: PopupMenu) {\n    menu.min_w(px(200.))\n        .scrollable(true)\n}\n";
-        assert_eq!(foreign_menus("m.rs", source), ["m.rs:3: .scrollable("]);
-    }
-
-    #[test]
-    fn literals_are_read_past_comments_chars_and_lifetimes() {
-        let source = "// \"not this\"\nfn f<'a>(c: char) -> &'a str {\n    let q = '\"';\n    if c == '\\'' { r#\"raw \"one\"\"# } else { \"two \\\n        lines\" }\n}\n";
-        assert_eq!(
-            super::string_literals(source),
-            [(4, "raw \"one\"".to_owned()), (4, "two lines".to_owned())]
-        );
-    }
-
-    #[test]
-    fn a_lowercased_glossary_term_is_found_but_not_inside_a_word_or_path() {
-        let terms = ["Workspace", "Chat tab", "Harness", "Plan Mode"];
-        assert_eq!(
-            super::lowercased_terms("Rename workspace", &terms),
-            ["Workspace"]
-        );
-        assert_eq!(
-            super::lowercased_terms("Two chat tabs and two harnesses.", &terms),
-            ["Chat tab", "Harness"]
-        );
-        assert_eq!(
-            super::lowercased_terms("Open this Workspace in plan mode", &terms),
-            ["Plan Mode"]
-        );
-        for fine in [
-            "{workspace} is busy",
-            "workspaces.json",
-            "~/workspace/x",
-            "--workspace",
-            "Workspace trusted",
-        ] {
-            assert!(super::lowercased_terms(fine, &terms).is_empty(), "{fine}");
-        }
-    }
-
-    #[test]
-    fn a_title_case_button_is_found_and_a_sentence_case_one_is_not() {
-        let source = "fn b() {\n    Button::new(\"add\")\n        .label(\"Add Machine Identity\")\n        .outline();\n    Button::new(\"copy\").label(\"Copy path\");\n    Button::new(\"gh\").label(\"Open in GitHub\");\n}\n";
-        assert_eq!(
-            capitalised_buttons("b.rs", source, None, &PROPER),
-            ["b.rs:2: Add Machine Identity"]
-        );
-    }
-
-    #[test]
-    fn a_label_from_a_strings_module_is_read_through_its_alias() {
-        let modules = super::string_modules(
-            "use crate::strings::review::{checks as checks_words, dialogs as words, said};",
-        );
-        assert!(modules.contains(&(
-            "words".to_owned(),
-            vec!["review".to_owned(), "dialogs".to_owned()]
-        )));
-        assert!(modules.contains(&(
-            "said".to_owned(),
-            vec!["review".to_owned(), "said".to_owned()]
-        )));
-    }
-
-    /// The public side's buttons say what they do in sentence case, as
-    /// Concierge's do in its tests: only a glossary term or a product keeps
-    /// its capitals.
-    #[test]
-    fn every_shared_or_ensemblr_button_is_in_sentence_case() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut proper: Vec<String> = PROPER.iter().map(|word| (*word).to_owned()).collect();
-        proper.extend(glossary_words(&root.join("apps/ensemblr/GLOSSARY.md")).unwrap());
-        proper.extend(glossary_words(&root.join("GLOSSARY.md")).unwrap());
-        let proper: Vec<&str> = proper.iter().map(String::as_str).collect();
-        let app = root.join("apps/ensemblr/crates/ensemblr-app/src");
-        let mut found = capitalised_buttons_under(&root.join("crates"), None, &proper).unwrap();
-        found.extend(capitalised_buttons_under(&app, Some(&app.join("strings")), &proper).unwrap());
-        assert!(
-            found.is_empty(),
-            "buttons are in sentence case; keep a glossary term's capitals:\n{}",
-            found.join("\n")
-        );
-    }
-
-    #[test]
-    fn a_dialog_opened_past_the_shell_is_found() {
-        let source = "fn ask(window: &mut Window) {\n    window.open_dialog(cx, |d, _, _| d)\n}\n";
-        assert_eq!(foreign_dialogs("d.rs", source), ["d.rs:2: .open_dialog("]);
-    }
-
-    /// The public side's dialogs; Concierge's run the same scan in its
-    /// tests.
-    #[test]
-    fn every_shared_or_ensemblr_dialog_opens_through_the_shell() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut found = foreign_dialogs_under(&root.join("crates")).unwrap();
-        found.extend(foreign_dialogs_under(&root.join("apps/ensemblr/crates")).unwrap());
-        assert!(
-            found.is_empty(),
-            "open dialogs through ensemblr_ui::dialog::open or open_alert, which set the \
-             width, inset, surface and the close × by the dialog's kind:\n{}",
-            found.join("\n")
-        );
-    }
-
-    /// The public side's menus; Concierge's run the same scan in its tests.
-    #[test]
-    fn every_shared_or_ensemblr_menu_is_built_from_menu_rows() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut found = foreign_menus_under(&root.join("crates")).unwrap();
-        found.extend(foreign_menus_under(&root.join("apps/ensemblr/crates")).unwrap());
-        assert!(
-            found.is_empty(),
-            "build menus from ensemblr_ui::menu's Row and Menu, which keep the icon slot, \
-             the destructive look and menu_fit's scrolling:\n{}",
-            found.join("\n")
-        );
-    }
-
-    #[test]
-    fn a_hover_fill_of_its_own_is_found() {
-        let source = "fn row() {\n    div()\n        .hover(|style| style.bg(cx.theme().muted.opacity(0.5)))\n}\n";
-        assert_eq!(
-            ad_hoc_state_fills("row.rs", source),
-            ["row.rs:3: cx.theme().muted.opacity(0.5)"]
-        );
-    }
-
-    #[test]
-    fn a_local_hover_fill_of_its_own_is_found() {
-        let source = "fn row() {\n    let (hover, ink) = (theme.secondary, theme.foreground);\n    div().hover(move |style| style.bg(hover))\n}\n";
-        assert_eq!(ad_hoc_state_fills("row.rs", source), ["row.rs:3: hover"]);
-    }
-
-    #[test]
-    fn a_selected_fill_and_a_button_variants_of_their_own_are_found() {
-        let source = "fn row() {\n    div().when(selected, |row| row.bg(cx.theme().secondary))\n}\nfn quiet() {\n    ButtonCustomVariant::new(cx)\n        .hover(theme.muted.opacity(0.5))\n}\nfn list() {\n    div().bg(cx.theme().list_active)\n}\n";
-        assert_eq!(
-            ad_hoc_state_fills("row.rs", source),
-            [
-                "row.rs:2: cx.theme().secondary",
-                "row.rs:6: theme.muted.opacity(0.5)",
-                "row.rs:9: list_active",
-            ]
-        );
-    }
-
-    #[test]
-    fn the_state_tokens_are_not() {
-        let source = "fn row() {\n    let hover = Fill::Hover.color(cx);\n    div()\n        .hover(move |style| style.bg(hover).text_color(ink))\n        .when(selected, |row| row.bg(Fill::Selected.color(cx)))\n        .group_hover(GROUP, |style| style.opacity(1.))\n        .bg(cx.theme().sidebar_accent_foreground)\n}\n";
-        assert_eq!(ad_hoc_state_fills("row.rs", source), Vec::<String>::new());
-    }
-
-    /// The public side's views; Concierge's run the same scan in its tests.
-    #[test]
-    fn every_shared_or_ensemblr_state_fill_is_a_token() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut found = ad_hoc_state_fills_under(&root.join("crates")).unwrap();
-        found.extend(ad_hoc_state_fills_under(&root.join("apps/ensemblr/crates")).unwrap());
-        assert!(
-            found.is_empty(),
-            "a hover, pressed or selected fill of its own drifts from the other app's; \
-             take it from ensemblr_ui::state:\n{}",
-            found.join("\n")
-        );
-    }
-
-    #[test]
-    fn a_buttons_own_tooltip_is_found() {
-        let source = "fn copy() {\n    Button::new(\"copy\")\n        .tooltip(\"Copy\")\n}\n";
-        assert_eq!(
-            foreign_tooltips("copy.rs", source),
-            ["copy.rs:3: .tooltip("]
-        );
-    }
-
-    #[test]
-    fn a_tip_is_not() {
-        let source = "fn copy() {\n    Button::new(\"copy\").tip(\"Copy\")\n}\n";
-        assert_eq!(foreign_tooltips("copy.rs", source), Vec::<String>::new());
-    }
-
-    /// The public side's views; Concierge's run the same scan in its tests.
-    #[test]
-    fn every_shared_or_ensemblr_tooltip_is_a_tip() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut found = foreign_tooltips_under(&root.join("crates")).unwrap();
-        found.extend(foreign_tooltips_under(&root.join("apps/ensemblr/crates")).unwrap());
-        assert!(
-            found.is_empty(),
-            "a tooltip that isn't ensemblr_ui::tooltip's has no width limit and runs off \
-             the window; use `.tip(..)`:\n{}",
-            found.join("\n")
-        );
-    }
-
-    #[test]
-    fn a_border_on_the_scroller_is_found() {
-        let source = "fn list() {\n    div()\n        .id(\"rows\")\n        .overflow_y_scrollbar()\n        .border_1()\n        .child(rows)\n}\n";
-        assert_eq!(framed_scrollers("list.rs", source), ["list.rs:2"]);
-    }
-
-    #[test]
-    fn a_frame_around_the_scroller_is_not() {
-        let source = "fn list() {\n    div()\n        .rounded_lg()\n        .bg(muted)\n        .child(div().id(\"rows\").overflow_y_scrollbar().child(rows))\n}\n";
-        assert_eq!(framed_scrollers("list.rs", source), Vec::<String>::new());
-    }
-
-    /// The public side's views: the shared crates and Ensemblr's own.
-    /// Concierge's views run the same scan in its own tests.
-    #[test]
-    fn no_shared_or_ensemblr_view_frames_a_scroller() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut found = framed_scrollers_under(&root.join("crates")).unwrap();
-        found.extend(framed_scrollers_under(&root.join("apps/ensemblr/crates")).unwrap());
-        assert!(
-            found.is_empty(),
-            "a frame on a gpui-component scroller scrolls away with its content; \
-             put it on a box around the scroller:\n{}",
-            found.join("\n")
-        );
-    }
-}
+mod tests;

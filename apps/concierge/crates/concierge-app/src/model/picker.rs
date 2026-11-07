@@ -71,7 +71,9 @@ pub(crate) fn picker_data(facts: &Facts<'_>) -> (PickerData, Vec<Choice>) {
     let current = choices.iter().position(|choice| {
         choice.harness == facts.harness && is_current_model(&choice.model, facts.model)
     });
-    let current_level = current.and_then(|at| running_level(facts, &choices[at].model));
+    let current_level = current
+        .and_then(|at| choices.get(at))
+        .and_then(|choice| running_level(facts, &choice.model));
     let data = PickerData {
         harnesses: harnesses
             .iter()

@@ -116,9 +116,9 @@ impl PickerData {
     /// mostly empty around a short list.
     #[must_use]
     pub fn longest_list(&self) -> usize {
-        let tabs = (0..self.harnesses.len()).map(|at| {
+        let tabs = self.harnesses.iter().enumerate().map(|(at, harness)| {
             let models = self.models.iter().filter(|model| model.harness == at);
-            models.count() + usize::from(self.harnesses[at].held.is_some())
+            models.count() + usize::from(harness.held.is_some())
         });
         let levels = self.models.iter().map(|model| model.levels.len());
         tabs.chain(levels)
@@ -163,8 +163,12 @@ impl PickerData {
                 .iter()
                 .filter_map(|key| self.models.iter().position(|model| model.key == *key))
                 .collect(),
-            Tab::Harness(harness) => (0..self.models.len())
-                .filter(|&at| self.models[at].harness == harness)
+            Tab::Harness(harness) => self
+                .models
+                .iter()
+                .enumerate()
+                .filter(|(_, model)| model.harness == harness)
+                .map(|(at, _)| at)
                 .collect(),
         }
     }

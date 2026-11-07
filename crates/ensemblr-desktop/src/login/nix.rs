@@ -166,22 +166,24 @@ impl Agent {
         let mut agent = Self::default();
         let mut key: Option<String> = None;
         let mut rest = text;
-        while let Some(open) = rest.find('<') {
-            rest = &rest[open + 1..];
-            let Some(close) = rest.find('>') else { break };
-            let tag = &rest[..close];
-            rest = &rest[close + 1..];
+        while let Some((_, after)) = rest.split_once('<') {
+            let Some((tag, after)) = after.split_once('>') else {
+                break;
+            };
+            rest = after;
             let empty = tag.ends_with('/');
             let name = tag.trim_end_matches('/').trim();
             match name {
                 "key" | "string" => {
-                    let end = if empty {
-                        0
+                    let (text, after) = if empty {
+                        ("", rest)
                     } else {
-                        rest.find("</").unwrap_or(rest.len())
+                        rest.find("</")
+                            .and_then(|end| rest.split_at_checked(end))
+                            .unwrap_or((rest, ""))
                     };
-                    let value = unescape(&rest[..end]);
-                    rest = &rest[end..];
+                    let value = unescape(text);
+                    rest = after;
                     if name == "key" {
                         key = Some(value);
                     } else {
@@ -469,5 +471,16 @@ mod tests {
             program_name(Path::new("/nix/store/abc-ensemblr/bin/ensemblr-app")).as_deref(),
             Some("ensemblr-app")
         );
+    }
+
+    #[test]
+    fn a_plist_with_wide_characters_or_cut_short_parses_without_panicking() {
+        let agent = Agent::parse(
+            "<dict><key>Läbel</key><string>ünïcode — ✓</string>\
+             <key>RunAtLoad</key><true/><string/><key>Cut</key><string>half",
+        );
+        assert_eq!(agent.strings, ["ünïcode — ✓", "", "half"]);
+        assert_eq!(agent.flags, [("RunAtLoad".to_owned(), true)]);
+        assert_eq!(Agent::parse("<dict><key").strings, Vec::<String>::new());
     }
 }

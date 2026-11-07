@@ -55,7 +55,13 @@ pub(super) fn widths(view: &BoardView) -> [Option<f32>; 5] {
 /// for a collapsed well, the narrowest an expanded one gets.
 pub(super) fn card_width(view: &BoardView, column: BoardColumn) -> f32 {
     let well = paged(view).map_or_else(
-        || widths(view)[position(column)].unwrap_or(EXPANDED_MIN),
+        || {
+            widths(view)
+                .get(position(column))
+                .copied()
+                .flatten()
+                .unwrap_or(EXPANDED_MIN)
+        },
         |page| page.width,
     );
     well - 2. * INSET

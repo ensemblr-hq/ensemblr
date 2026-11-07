@@ -34,7 +34,7 @@ use crate::model::review::diff_rows::DiffRow;
 use crate::model::review::language;
 use crate::model::review::text::MAX_COLUMNS;
 use crate::state::review::code_doc::{COMPOSER_LINE, CodeDoc, Content};
-use crate::state::review::{Preview, ReviewState, ThreadRef};
+use crate::state::review::{Prefs, Preview, ReviewState, ThreadRef};
 use crate::strings::review::surface as words;
 use crate::ui::sidebar::menu::OpenMenu;
 use ensemblr_ui::grow::GrowCap;
@@ -463,39 +463,11 @@ impl Render for CodeSurface {
             .on_key_down(cx.listener(Self::key))
             .on_scroll_wheel(move |event: &ScrollWheelEvent, _, cx| {
                 let pointer = event.position.x.as_f32() - left.get();
-                let delta = match event.delta {
-                    ScrollDelta::Pixels(delta) => delta.x.as_f32(),
-                    ScrollDelta::Lines(lines) => lines.x * 20.,
-                };
-                let shift = if event.modifiers.shift {
-                    match event.delta {
-                        ScrollDelta::Pixels(delta) => delta.y.as_f32(),
-                        ScrollDelta::Lines(lines) => lines.y * 20.,
-                    }
-                } else {
-                    0.
-                };
-                let delta = if delta.abs() > f32::EPSILON {
-                    delta
-                } else {
-                    shift
-                };
+                let delta = sideways_delta(event);
                 if delta.abs() > f32::EPSILON {
                     let prefs = scroll_review.read(cx).prefs();
                     scrolled.update(cx, |doc, cx| {
-                        if !prefs.wrap {
-                            let split = prefs.split && doc.can_split();
-                            // A split diff scrolls the column under the pointer.
-                            let side = if split && pointer > doc.width() / 2. {
-                                Side::New
-                            } else {
-                                Side::Old
-                            };
-                            let area = text_area(doc, split);
-                            let widest = doc.widest_px(side, split) + row::RIGHT_GUTTER;
-                            let slot = crate::state::review::code_doc::scroll_slot(side, split);
-                            doc.scroll_x(slot, delta, widest, area, cx);
-                        }
+                        scroll_sideways(doc, prefs, pointer, delta, cx);
                     });
                 }
             })
@@ -511,6 +483,46 @@ impl Render for CodeSurface {
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
     }
+}
+
+/// How far a wheel `event` scrolls the code sideways: its sideways part,
+/// else, with Shift held, its vertical part.
+fn sideways_delta(event: &ScrollWheelEvent) -> f32 {
+    let (x, y) = match event.delta {
+        ScrollDelta::Pixels(delta) => (delta.x.as_f32(), delta.y.as_f32()),
+        ScrollDelta::Lines(lines) => (lines.x * 20., lines.y * 20.),
+    };
+    if x.abs() > f32::EPSILON {
+        x
+    } else if event.modifiers.shift {
+        y
+    } else {
+        0.
+    }
+}
+
+/// Scrolls `doc`'s text sideways by `delta` unless it wraps; a split diff
+/// scrolls the column under `pointer`.
+fn scroll_sideways(
+    doc: &mut CodeDoc,
+    prefs: Prefs,
+    pointer: f32,
+    delta: f32,
+    cx: &mut Context<'_, CodeDoc>,
+) {
+    if prefs.wrap {
+        return;
+    }
+    let split = prefs.split && doc.can_split();
+    let side = if split && pointer > doc.width() / 2. {
+        Side::New
+    } else {
+        Side::Old
+    };
+    let area = text_area(doc, split);
+    let widest = doc.widest_px(side, split) + row::RIGHT_GUTTER;
+    let slot = crate::state::review::code_doc::scroll_slot(side, split);
+    doc.scroll_x(slot, delta, widest, area, cx);
 }
 
 /// Whether a right click on `row` opens the line menu: a thread has its own

@@ -1,6 +1,6 @@
 //! What dictation does the same on Linux and macOS: the model's download
-//! over HTTPS, whisper.cpp on the CPU, and the audio arithmetic both
-//! captures share.
+//! over HTTPS, whisper.cpp on the CPU, and the audio arithmetic and
+//! bookkeeping both captures share.
 
 pub(crate) mod audio;
 mod download;
