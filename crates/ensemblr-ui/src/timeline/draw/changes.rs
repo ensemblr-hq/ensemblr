@@ -15,6 +15,7 @@ use super::tiles::{self, GAP};
 use super::{Column, frame};
 use crate::focus::{Reach as _, Reachable};
 use crate::parts::no_text_selection;
+use crate::state::Fill;
 use crate::timeline::actions::{FileAction, FilesPress};
 use crate::timeline::model::{Changes, FileDiff, FileTile, Id, TileKind};
 use crate::timeline::words;
@@ -210,7 +211,7 @@ fn presses(
     press: FilesPress,
     cx: &App,
 ) -> Reachable {
-    let hover = cx.theme().muted.opacity(0.5);
+    let hover = Fill::Quiet.color(cx);
     let ink = cx.theme().foreground;
     let act = column.actions.files.clone();
     let id = id.clone();
@@ -288,7 +289,7 @@ fn diff_summary(column: &Column, id: &Id, files: &[FileDiff], cx: &App) -> AnyEl
             match column.actions.file.clone() {
                 Some(act) => {
                     let (id, path) = (id.clone(), std::path::PathBuf::from(file.path.as_ref()));
-                    let hover = cx.theme().muted.opacity(0.5);
+                    let hover = Fill::Quiet.color(cx);
                     line.cursor_pointer()
                         .hover(move |style| style.bg(hover))
                         .on_click(move |_, window, cx| {

@@ -15,6 +15,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use crate::parts::no_text_selection;
+use crate::state::{self, Fill};
 
 /// The band's height.
 pub const HEIGHT: f32 = 36.;
@@ -324,10 +325,11 @@ fn control(
     cx: &App,
 ) -> Stateful<Div> {
     let theme = cx.theme();
+    // A window control lights up as far as a selected row.
     let (hover, hover_text): (Hsla, Hsla) = if close {
-        (theme.danger, theme.danger_foreground)
+        state::danger_hover(cx)
     } else {
-        (theme.sidebar_accent, theme.foreground)
+        (Fill::Selected.color(cx), theme.foreground)
     };
     div()
         .id(id)

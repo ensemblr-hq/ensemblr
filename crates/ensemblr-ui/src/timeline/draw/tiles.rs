@@ -19,6 +19,7 @@ use super::Column;
 use crate::focus::{Reach as _, Reachable};
 use crate::markdown;
 use crate::parts::{Dense as _, file_name};
+use crate::state::Fill;
 use crate::timeline::actions::{FileAction, FilePlace};
 use crate::timeline::model::{Attachment, FileLines, FileTile, Id, Picture, TileKind};
 use crate::type_ramp::TypeRamp as _;
@@ -111,7 +112,7 @@ pub(super) fn chip(id: &str, file: &Attachment, cx: &App) -> AnyElement {
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().secondary)
-        .hover(|style| style.bg(cx.theme().secondary_hover))
+        .hover(|style| style.bg(Fill::Quiet.on(cx.theme().secondary, cx)))
         .text_small()
         .text_color(cx.theme().secondary_foreground)
         .child(

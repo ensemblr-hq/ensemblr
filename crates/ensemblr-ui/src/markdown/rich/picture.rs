@@ -23,6 +23,7 @@ use super::media::{Media, Opened, Resolver, is_web, name_of};
 use super::parse::{self, Kind, Reference};
 use super::store;
 use crate::parts::Dense as _;
+use crate::state::Fill;
 use crate::type_ramp::TypeRamp as _;
 
 /// The tallest a picture's preview is.
@@ -373,7 +374,7 @@ fn link_card(
         .border_color(theme.border)
         .bg(theme.background)
         .cursor_pointer()
-        .hover(|card| card.bg(theme.muted))
+        .hover(|card| card.bg(Fill::Hover.on(theme.background, cx)))
         .tip(Tip::code(url.clone()))
         .on_click(move |_, _, cx| resolver.open(Opened::Page(&url), cx))
         .children(thumbnail.map(|thumbnail| {

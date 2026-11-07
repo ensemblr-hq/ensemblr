@@ -14,6 +14,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 use super::Column;
 use crate::focus::{Reach as _, Reachable};
 use crate::parts::no_text_selection;
+use crate::state::Fill;
 use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::model::{CallState, Id, ToolKind};
 use crate::timeline::preset::Durations;
@@ -67,7 +68,7 @@ pub(super) fn line(kind: &'static str, id: &Id, cx: &App) -> Stateful<Div> {
 pub(super) fn toggles(line: Stateful<Div>, column: &Column, id: &Id, cx: &App) -> Reachable {
     let toggle = column.actions.toggle.clone();
     let id = id.clone();
-    let hover = cx.theme().muted.opacity(0.5);
+    let hover = Fill::Quiet.color(cx);
     let ink = cx.theme().foreground;
     line.cursor_pointer()
         .hover(move |style| style.bg(hover).text_color(ink))
