@@ -63,15 +63,7 @@ pub(crate) const fn stand_in_state(state: &CheckState) -> &'static str {
 /// and the wizard.
 pub(crate) const fn problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
-        CheckProblem::Harness { problem } => match problem {
-            HarnessProblem::NotInstalled => "Not installed",
-            HarnessProblem::NotExecutable { .. } => "Can't be run",
-            HarnessProblem::VersionUnreadable => "Version unknown",
-            HarnessProblem::NotSignedIn => "Not signed in",
-            HarnessProblem::NoModels => "No models",
-            HarnessProblem::ProbeTimedOut => "Didn't answer",
-            HarnessProblem::Untested { .. } => UNTESTED,
-        },
+        CheckProblem::Harness { problem } => harness_problem_word(problem),
         CheckProblem::ConfigUnparseable { .. } => "Doesn't read",
         CheckProblem::Root { .. } => "Can't be used",
         CheckProblem::RootShared { .. } => "Folder in use",
@@ -85,6 +77,19 @@ pub(crate) const fn problem_word(problem: &CheckProblem) -> &'static str {
         CheckProblem::LinearReconnect { .. } => "Needs signing in again",
         CheckProblem::TimedOut => "Didn't answer",
         CheckProblem::Exited { .. } => "Failed",
+    }
+}
+
+/// A Harness check's problem in a pill's few words.
+const fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
+    match problem {
+        HarnessProblem::NotInstalled => "Not installed",
+        HarnessProblem::NotExecutable { .. } => "Can't be run",
+        HarnessProblem::VersionUnreadable => "Version unknown",
+        HarnessProblem::NotSignedIn => "Not signed in",
+        HarnessProblem::NoModels => "No models",
+        HarnessProblem::ProbeTimedOut => "Didn't answer",
+        HarnessProblem::Untested { .. } => UNTESTED,
     }
 }
 
