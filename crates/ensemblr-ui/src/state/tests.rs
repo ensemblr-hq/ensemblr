@@ -126,3 +126,14 @@ fn a_quiet_destructive_control_turns_danger_only_under_the_pointer(cx: &mut Test
         }
     }
 }
+
+#[gpui::test]
+fn a_toggle_is_lit_in_the_accent_only_while_on(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::theme::init);
+    cx.update(|cx| {
+        let (fill, ink) = super::toggle_colors(true, cx).expect("on, it is lit");
+        assert_eq!(fill, super::lit(cx));
+        assert_eq!(ink, crate::theme::accent_text(cx));
+        assert_eq!(super::toggle_colors(false, cx), None);
+    });
+}

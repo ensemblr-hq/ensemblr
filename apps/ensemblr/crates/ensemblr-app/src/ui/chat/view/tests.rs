@@ -794,3 +794,37 @@ fn a_preview_tab_is_the_strips_tab_with_its_close_where_a_chat_tabs_is(cx: &mut 
     assert_eq!(preview_close.top(), chat_close.top());
     assert_eq!(preview_close.size, chat_close.size);
 }
+
+#[gpui::test]
+fn the_code_surfaces_icon_toggles_turn_on_and_off(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let review = cx.update(|_, cx| {
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
+    });
+    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    let preview = Preview::Diff {
+        workspace: workspace_id(1),
+        source: ensemblr_core::review::DiffSource::AllChanges,
+        path: ensemblr_core::RepoPath::parse("deny.toml").unwrap(),
+    };
+    cx.update(|_, cx| review.update(cx, |review, cx| review.open(preview, cx)));
+    cx.run_until_parked();
+    cx.update(|window, cx| chat.update(cx, |chat, cx| chat.build_views(window, cx)));
+    cx.run_until_parked();
+    let prefs = |cx: &mut VisualTestContext| cx.update(|_, cx| review.read(cx).prefs());
+    let toggles: [(&'static str, fn(crate::state::review::Prefs) -> bool); 2] = [
+        ("surface-wrap", |prefs| prefs.wrap),
+        ("surface-hidden", |prefs| prefs.hidden),
+    ];
+    for (name, on) in toggles {
+        let was = on(prefs(cx));
+        for flip in [!was, was] {
+            let at = bounds_of(name, cx).center();
+            cx.simulate_click(at, gpui::Modifiers::none());
+            cx.run_until_parked();
+            assert_eq!(on(prefs(cx)), flip, "{name}");
+        }
+    }
+}

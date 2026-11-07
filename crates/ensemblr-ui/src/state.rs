@@ -120,6 +120,37 @@ pub fn lit(cx: &App) -> Hsla {
     theme::accent(cx).opacity(LIT_ALPHA)
 }
 
+/// `button` as a toggle that is `on` or off: pressed to assistive
+/// technology while on, and on, [`lit`], its icon in the accent on the lit
+/// fill, which stays under the pointer and pressed, as a selected row's
+/// does. Plan and AFK in the composer, Wrap and Show hidden on the code
+/// surface.
+#[must_use]
+pub fn toggle(
+    button: gpui_component::button::Button,
+    on: bool,
+    cx: &App,
+) -> gpui_component::button::Button {
+    use gpui_component::button::{ButtonCustomVariant, ButtonVariants as _};
+    let button = button.toggled(on);
+    let Some((fill, ink)) = toggle_colors(on, cx) else {
+        return button;
+    };
+    let variant = ButtonCustomVariant::new(cx)
+        .color(fill)
+        .hover(fill)
+        .active(fill)
+        .foreground(ink);
+    gpui::Styled::bg(button.custom(variant), fill)
+}
+
+/// The fill and the ink of a [`toggle`] that is `on`: [`lit`] and the
+/// accent's text; off, it keeps its own variant's.
+#[must_use]
+pub fn toggle_colors(on: bool, cx: &App) -> Option<(Hsla, Hsla)> {
+    on.then(|| (lit(cx), theme::accent_text(cx)))
+}
+
 /// The ring a control wears while the keyboard is on it: the theme's ring,
 /// which follows the app's accent.
 #[must_use]

@@ -12,47 +12,46 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, Window, div,
-    px,
+    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
+use crate::command::CommandId;
 use crate::command::review::ReviewCommand;
 use crate::model::review::language;
 use crate::state::review::code_doc::{CodeDoc, Content};
 use crate::state::review::{Prefs, ReviewState};
 use crate::strings::review::{self as review_words, surface as words};
 use crate::ui::review::{commands, parts};
+use crate::ui::sidebar::nav::tip_with_keys;
 
 /// The header's height (DL §2.8: the strips are 36).
 pub(super) const HEIGHT: f32 = 36.;
 
-/// A toolbar toggle that runs `command`.
+/// A toolbar toggle that runs `command`: an icon, named by its tooltip,
+/// lit in the accent while on, as Plan and AFK are.
 fn toggle(
     id: &'static str,
-    label: &'static str,
+    icon: impl Into<Icon>,
+    tip: &'static str,
     on: bool,
     command: ReviewCommand,
     review: &Entity<ReviewState>,
     cx: &App,
 ) -> Button {
     let review = review.clone();
-    // On, it is lit in the accent, as Plan and AFK are: the selected
-    // ghost fill alone is too faint to tell on from off.
-    Button::new(id)
+    let button = Button::new(id)
         .ghost()
         .dense()
-        .label(label)
-        .selected(on)
-        .when(on, |button| {
-            button
-                .bg(ensemblr_ui::state::lit(cx))
-                .text_color(ensemblr_ui::theme::accent_text(cx))
-        })
-        .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
+        .icon(icon)
+        .tip(tip_with_keys(tip, CommandId::Review(command)))
+        .debug_selector(move || id.to_owned())
+        .on_click(move |_, window, cx| commands::run(command, &review, window, cx));
+    ensemblr_ui::state::toggle(button, on, cx)
 }
 
 /// A two-way choice as one segmented control: a sunken track, the chosen
@@ -267,11 +266,11 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
             bar.child(view_menu(prefs, diff, !markdown || prefs.source, review))
         })
         .when(!compact && (!markdown || prefs.source), |bar| {
-            bar.child(toggle("surface-wrap", words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review, cx))
-                .child(toggle("surface-hidden", words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review, cx))
+            bar.child(toggle("surface-wrap", Icon::default().path("icons/wrap-text.svg"), words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review, cx))
+                .child(toggle("surface-hidden", IconName::Eye, words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review, cx))
         })
         .when(!compact && diff, |bar| {
-            bar.child(toggle("surface-whole", words::WHOLE, prefs.whole, ReviewCommand::ToggleFileMode, review, cx))
+            bar.child(toggle("surface-whole", Icon::default().path("icons/unfold-vertical.svg"), words::WHOLE, prefs.whole, ReviewCommand::ToggleFileMode, review, cx))
         })
         .children(viewed.map(|viewed| {
             let review = review.clone();
