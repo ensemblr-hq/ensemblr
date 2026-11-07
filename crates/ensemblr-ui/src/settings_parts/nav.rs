@@ -6,8 +6,8 @@
 
 pub mod icons;
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::base::ScrollbarMode;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, RenderOnce, ScrollHandle, SharedString, Stateful,

@@ -16,9 +16,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use crate::state::app::AppState;
 use crate::state::sync::collaborators::CollaboratorsSheet;
@@ -246,9 +244,11 @@ impl Render for CollaboratorsSheet {
             )
             .child(list)
             .child(
-                h_flex().w_full().pt_1().justify_end().child(
-                    super::dismiss("sync-collaborators-done", words::DONE),
-                ),
+                h_flex()
+                    .w_full()
+                    .pt_1()
+                    .justify_end()
+                    .child(super::dismiss("sync-collaborators-done", words::DONE)),
             )
             .into_any_element()
     }

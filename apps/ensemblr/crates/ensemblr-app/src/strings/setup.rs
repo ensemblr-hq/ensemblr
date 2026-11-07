@@ -50,6 +50,15 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
     }
 }
 
+/// The pill of a Harness another one stands in for: its problem in a
+/// pill's few words ("Not installed"), never a generic "Needs fixing".
+pub(crate) const fn stand_in_state(state: &CheckState) -> &'static str {
+    match state {
+        CheckState::Failed(problem) | CheckState::Warning(problem) => problem_word(problem),
+        other => self::state(other),
+    }
+}
+
 /// A check's problem in a pill's few words, the same in Setup, Diagnostics
 /// and the wizard.
 pub(crate) const fn problem_word(problem: &CheckProblem) -> &'static str {
@@ -82,7 +91,6 @@ pub(crate) const fn problem_word(problem: &CheckProblem) -> &'static str {
 /// A Harness that runs on a version Ensemblr wasn't tested with: muted,
 /// the same words in Setup, Diagnostics and Settings › Harnesses.
 pub(crate) const UNTESTED: &str = "Works · untested version";
-
 
 /// What a check that passed found, when it says nothing else.
 pub(crate) const fn passed(id: CheckId) -> &'static str {
@@ -426,5 +434,24 @@ mod tests {
         assert_eq!(bytes(512), "512 bytes");
         assert_eq!(bytes(1536), "1.5 KB");
         assert_eq!(bytes(300 * 1024 * 1024), "300 MB");
+    }
+}
+
+#[cfg(test)]
+mod stand_in_tests {
+    use ensemblr_core::setup::{CheckProblem, CheckState, HarnessProblem};
+
+    #[test]
+    fn a_stand_in_harness_names_its_problem_not_needs_fixing() {
+        let failed = |problem| CheckState::Failed(CheckProblem::Harness { problem });
+        assert_eq!(
+            super::stand_in_state(&failed(HarnessProblem::NotSignedIn)),
+            "Not signed in"
+        );
+        assert_eq!(
+            super::stand_in_state(&failed(HarnessProblem::NotInstalled)),
+            "Not installed"
+        );
+        assert_eq!(super::stand_in_state(&CheckState::Passed), "Ready");
     }
 }

@@ -47,7 +47,10 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
     // A Harness another one stands in for says what it is ("Not
     // installed"), neutral and dimmed, never a vague "Optional".
     let (status, tone) = if dimmed {
-        (words::state(&check.state), Tone::Neutral)
+        (
+            crate::strings::setup::stand_in_state(&check.state),
+            Tone::Neutral,
+        )
     } else {
         let tone = match &check.state {
             CheckState::Passed => Tone::Good,

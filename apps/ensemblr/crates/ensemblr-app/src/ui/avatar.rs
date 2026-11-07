@@ -144,11 +144,9 @@ fn tint(id: ProjectId, dark: bool) -> (Hsla, Hsla) {
 /// `key`'s fill and ink: one of [`HUES`], the same for the same key.
 fn tint_of(key: &str, dark: bool) -> (Hsla, Hsla) {
     // FNV-1a over the key: stable across runs and builds.
-    let hash = key
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
     let at = usize::try_from(hash % HUES.len() as u64).unwrap_or_default();
     let hue = HUES.get(at).copied().unwrap_or_default() / 360.;
     if dark {

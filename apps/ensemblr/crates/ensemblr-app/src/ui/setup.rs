@@ -106,7 +106,7 @@ pub(crate) fn check_row_in_step(check: &Check, cx: &App) -> AnyElement {
 fn row(check: &Check, dimmed: bool, own_retry: bool, cx: &App) -> AnyElement {
     // Optional because another Harness is ready: what it is, neutral.
     let (tone, state) = if dimmed {
-        (PillTone::Neutral, words::state(&check.state))
+        (PillTone::Neutral, words::stand_in_state(&check.state))
     } else {
         let tone = match check.state {
             CheckState::Passed => PillTone::Finished,
@@ -234,7 +234,9 @@ pub(crate) fn retry(check: &Check) -> Option<AnyElement> {
 /// Check all again: every check of `checks` runs again; it spins while any
 /// one runs.
 pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
-    let running = checks.iter().any(|check| check.state == CheckState::Running);
+    let running = checks
+        .iter()
+        .any(|check| check.state == CheckState::Running);
     Button::new("retry-all")
         .ghost()
         .dense()

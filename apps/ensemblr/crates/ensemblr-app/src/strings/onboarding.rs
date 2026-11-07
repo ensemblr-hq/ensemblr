@@ -107,7 +107,6 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
     }
 }
 
-
 /// What a Harness card says when its program isn't there.
 pub(crate) const NO_PROGRAM: &str = "Not found on PATH";
 

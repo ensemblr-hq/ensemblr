@@ -20,8 +20,8 @@ use ensemblr_core::layers::Provenance;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, note, note_with_code, with_code};
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div,

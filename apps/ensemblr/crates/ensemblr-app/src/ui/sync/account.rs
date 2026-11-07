@@ -20,9 +20,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use crate::state::app::AppState;
 use crate::state::sync::account::{AccountSheet, Field, Step};
@@ -358,10 +356,7 @@ impl AccountSheet {
                 cx,
             )
             .into_any_element(),
-            foot(
-                Some(sign_out),
-                vec![close("sync-done", words::DONE)],
-            ),
+            foot(Some(sign_out), vec![close("sync-done", words::DONE)]),
         ]
     }
 }

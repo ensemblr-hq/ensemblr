@@ -166,10 +166,7 @@ pub(super) fn run_script(
     let control = h_flex()
         .gap_2()
         .flex_wrap()
-        .child(field(
-            super::command_input(command, off, cx),
-            COMMAND_WIDTH,
-        ))
+        .child(field(super::command_input(command, off, cx), COMMAND_WIDTH))
         .child(h_flex().w(px(ICON_WIDTH)).flex_none().child(icons))
         .child(remove)
         .into_any_element();

@@ -21,8 +21,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_fle
 
 use super::{
     below, column, empty_with_action, field, follow, key_row, last_failure, layered_control,
-    layers_button,
-    live_targets, loaded, on_left, refused, source, summarised_state, target_picker,
+    layers_button, live_targets, loaded, on_left, refused, source, summarised_state, target_picker,
     workspace_branch,
 };
 use crate::model::settings::repo::{

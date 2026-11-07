@@ -239,16 +239,20 @@ impl Render for LinearView {
             )
         });
         // While editing, the editor's foot says it instead.
-        let failure = model.failure.clone().filter(|_| !model.editing).map(|failure| {
-            div()
-                .px_3()
-                .py_2()
-                .border_b_1()
-                .border_color(cx.theme().danger.opacity(0.3))
-                .bg(cx.theme().danger.opacity(0.08))
-                .text_body()
-                .child(failure)
-        });
+        let failure = model
+            .failure
+            .clone()
+            .filter(|_| !model.editing)
+            .map(|failure| {
+                div()
+                    .px_3()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(cx.theme().danger.opacity(0.3))
+                    .bg(cx.theme().danger.opacity(0.08))
+                    .text_body()
+                    .child(failure)
+            });
         // What didn't load says so first, with the way to load it again.
         let narrowed = !model.narrowed.is_empty();
         let retry = self.app.clone();

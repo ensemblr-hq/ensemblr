@@ -491,7 +491,9 @@ impl Render for CutoverView {
                     .child(
                         h_flex()
                             .w_full()
-                            .when(stateful, |row| row.min_h_full())
+                            // The column takes the window's height, so the
+                            // header stays on top and the stage centres under it.
+                            .when(stateful, |row| row.min_h_full().items_stretch())
                             .justify_center()
                             .child(
                             v_flex()
@@ -501,7 +503,6 @@ impl Render for CutoverView {
                                 .pt(px(28.))
                                 .pb(px(LEDGER_FADE + 8.))
                                 .gap(px(28.))
-                                .when(stateful, |column| column.min_h_full())
                                 .child(self.header())
                                 .child(if stateful {
                                     self.state_block(model, cx)

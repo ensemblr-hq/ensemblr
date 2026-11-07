@@ -56,8 +56,7 @@ pub(crate) fn archive_title(name: &str) -> String {
     format!("Archive {name}?")
 }
 /// Its body.
-pub(crate) const ARCHIVE_BODY: &str =
-    "Its worktree is removed; History keeps its work to restore.";
+pub(crate) const ARCHIVE_BODY: &str = "Its worktree is removed; History keeps its work to restore.";
 /// Its button.
 pub(crate) const ARCHIVE: &str = "Archive";
 /// The delete dialog's title.

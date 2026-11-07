@@ -20,9 +20,7 @@ use gpui::{
     div,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use crate::state::app::AppState;
 use crate::state::sync::{ask, said, toast};
@@ -164,9 +162,11 @@ impl Render for OrphanedList {
 
 /// Done, at the right.
 fn done_row() -> impl IntoElement {
-    h_flex().w_full().pt_1().justify_end().child(
-        super::dismiss("sync-dialog-done", words::DONE),
-    )
+    h_flex()
+        .w_full()
+        .pt_1()
+        .justify_end()
+        .child(super::dismiss("sync-dialog-done", words::DONE))
 }
 
 /// The Projects other Machines opened, that this one hasn't.
