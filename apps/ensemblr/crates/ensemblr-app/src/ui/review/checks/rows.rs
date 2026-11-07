@@ -215,8 +215,6 @@ fn merge_summary(
         base: pr.pr.base.as_str(),
         checks: tally(&pr.checks),
         conflicts: conflicts.in_progress.len() + conflicts.against_base.len(),
-        uncommitted: checks.git.uncommitted,
-        unpushed: checks.git.unpushed,
         open_todos: shown.todos.iter().filter(|todo| !todo.done).count(),
         unresolved: crate::model::review::checks::unresolved(shown),
     };
