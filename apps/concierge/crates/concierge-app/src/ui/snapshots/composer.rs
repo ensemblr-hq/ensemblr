@@ -20,16 +20,13 @@ use gpui::{
     AnyWindowHandle, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Window, div, px, size,
 };
-use gpui_component::menu::PopupMenu;
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode, ThemeStyled as _, h_flex};
 
 use super::{entry, headless_app, history, projects, task_id, tasks};
-use crate::state::composer::ComposerState;
 use crate::state::dictation::{self, DictationModel, Phase, Progress};
 use crate::state::task::TaskFeed;
 use crate::ui::composer::Composer;
 use crate::ui::composer::context_window_meter::panel;
-use crate::ui::composer::model_menu::{Running, level_menu, model_menu};
 use crate::ui::main_window::MainWindow;
 
 /// What the composer shows.
@@ -59,6 +56,8 @@ enum Scene {
     ContextWindowFull,
     /// The meter's panel, with room left and mostly full, side by side.
     ContextWindowPanel,
+    /// The model picker open, in one of its states (ADR 0144).
+    Picker(PickerScene),
     /// Another Machine runs a turn in the Task: its mark in the header and
     /// under the history, and a message held for it.
     Elsewhere,
@@ -79,6 +78,129 @@ enum Scene {
     /// A prompt longer than the field's room: the field grown to two
     /// fifths of the window and scrolled to the caret at its end.
     Long,
+}
+
+/// The model picker's states the scenes show.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PickerScene {
+    /// The Task's Harness, its model checked.
+    Harness,
+    /// Favorites with nothing starred.
+    FavoritesEmpty,
+    /// Favorites across the three Harnesses.
+    Favorites,
+    /// A search that finds models of two Harnesses.
+    Search,
+    /// A search that finds nothing.
+    SearchNone,
+    /// The keyboard in the levels column.
+    Levels,
+    /// The highlight moved down the list by the keyboard.
+    Keyboard,
+    /// The Task has sent: Codex's tab, its models held.
+    Held,
+    /// The Access level's list open over the footer.
+    Footer,
+    /// Fast on, given to the picker by the scene: no Harness has it yet.
+    Fast,
+}
+
+impl PickerScene {
+    /// Every state, by the name its files take.
+    const ALL: [(Self, &'static str); 10] = [
+        (Self::Harness, "harness"),
+        (Self::FavoritesEmpty, "favorites-empty"),
+        (Self::Favorites, "favorites"),
+        (Self::Search, "search"),
+        (Self::SearchNone, "search-none"),
+        (Self::Levels, "levels"),
+        (Self::Keyboard, "keyboard"),
+        (Self::Held, "held"),
+        (Self::Footer, "footer"),
+        (Self::Fast, "fast"),
+    ];
+
+    /// Puts `picker` in this state.
+    fn drive(
+        self,
+        picker: &mut ensemblr_ui::model_picker::ModelPicker,
+        window: &mut Window,
+        cx: &mut Context<'_, ensemblr_ui::model_picker::ModelPicker>,
+    ) {
+        use ensemblr_ui::model_picker::Tab;
+        match self {
+            Self::Harness => {}
+            Self::FavoritesEmpty | Self::Favorites => picker.select_tab(Tab::Favorites, window, cx),
+            Self::Search => picker.search("5", window, cx),
+            Self::SearchNone => picker.search("llama", window, cx),
+            Self::Levels => {
+                picker.cross(true, cx);
+                picker.step(1, window, cx);
+            }
+            Self::Keyboard => picker.step(2, window, cx),
+            Self::Held => picker.select_tab(Tab::Harness(1), window, cx),
+            Self::Footer => picker.toggle_footer(0, cx),
+            Self::Fast => {
+                let mut data = picker.data().clone();
+                data.fast = Some(true);
+                picker.set_data(data, cx);
+            }
+        }
+    }
+}
+
+/// The models each installed Harness offered, and the stars, for the
+/// picker's scenes.
+fn model_lists(scene: PickerScene) -> crate::model::harness::ModelLists {
+    let other = |value: &str, name: &str, levels: bool| ModelOption {
+        value: value.to_owned(),
+        display_name: name.to_owned(),
+        description: String::new(),
+        thinking_levels: levels.then(|| {
+            vec![
+                ThinkingLevel::Low,
+                ThinkingLevel::Medium,
+                ThinkingLevel::High,
+            ]
+        }),
+        is_default: false,
+        default_level: levels.then_some(ThinkingLevel::Medium),
+    };
+    crate::model::harness::ModelLists {
+        starred: if scene == PickerScene::Favorites {
+            vec![
+                "claude-code/sonnet".to_owned(),
+                "codex/gpt-6-codex".to_owned(),
+                "pi/openrouter/qwen3-coder-480b".to_owned(),
+            ]
+        } else {
+            Vec::new()
+        },
+        harnesses: vec![
+            concierge_client::HarnessModels {
+                harness: Harness::ClaudeCode,
+                models: options().models,
+            },
+            concierge_client::HarnessModels {
+                harness: Harness::Codex,
+                models: vec![
+                    other("gpt-6", "GPT-6", true),
+                    other("gpt-6-codex", "GPT-6 Codex", true),
+                ],
+            },
+            concierge_client::HarnessModels {
+                harness: Harness::Pi,
+                models: vec![
+                    other(
+                        "openrouter/qwen3-coder-480b",
+                        "Qwen3 Coder 480B A35B Instruct Turbo",
+                        true,
+                    ),
+                    other("google/gemini-3-pro", "Gemini 3 Pro", false),
+                ],
+            },
+        ],
+    }
 }
 
 /// The prompt in the [`Scene::Long`] scenes.
@@ -241,7 +363,7 @@ fn scene_history(scene: Scene) -> Vec<Entry> {
 
 /// The Task the scene's composer belongs to.
 fn scene_task(scene: Scene) -> TaskInfo {
-    let on_model = matches!(scene, Scene::Model | Scene::ModelMenu);
+    let on_model = matches!(scene, Scene::Model | Scene::ModelMenu | Scene::Picker(_));
     let mut info = tasks().remove(0);
     match scene {
         Scene::Elsewhere => {
@@ -256,6 +378,7 @@ fn scene_task(scene: Scene) -> TaskInfo {
                 by: Some(COLLABORATOR.to_owned()),
             };
         }
+        Scene::Picker(picker) => info.can_change_harness = picker != PickerScene::Held,
         Scene::NewTaskAccount => {
             info.can_change_harness = true;
             info.can_change_account = true;
@@ -397,7 +520,8 @@ fn stage(
         | Scene::Elsewhere
         | Scene::Shared
         | Scene::NewTaskAccount
-        | Scene::Unmapped => {}
+        | Scene::Unmapped
+        | Scene::Picker(_) => {}
         Scene::Long => {
             cx.update_window(window, |_, window, cx| {
                 composer.update(cx, |composer, cx| {
@@ -420,7 +544,7 @@ fn stage(
     }
 }
 
-fn render(scene: Scene, mode: ThemeMode, path: &Path) {
+fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
     let dictation = cx.update(|cx| dictation::install(models.path(), cx));
@@ -431,12 +555,16 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 app.take_in_accounts(&super::accounts::entries(), cx);
                 app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
             }
+            if let Scene::Picker(picker) = scene {
+                app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
+                app.set_model_lists(model_lists(picker), cx);
+            }
             app.select(Some(task_id(1)), cx);
         });
     });
     let mut main = None;
     let window = cx
-        .open_window(size(px(1280.), px(820.)), |window, cx| {
+        .open_window(size(px(window_size.0), px(window_size.1)), |window, cx| {
             let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
             main = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -470,9 +598,19 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     });
     stage(scene, &mut cx, window.into(), &composer, &dictation);
     let shot: AnyWindowHandle = match scene {
-        Scene::ModelMenu | Scene::DefaultsMenu => {
-            let state = cx.update(|cx| composer.read(cx).state().clone());
-            menus_window(&mut cx, &state, scene)
+        Scene::ModelMenu | Scene::DefaultsMenu | Scene::Picker(_) => {
+            let state = match scene {
+                Scene::Picker(state) => state,
+                _ => PickerScene::Harness,
+            };
+            cx.update_window(window.into(), |_, window, cx| {
+                composer.update(cx, |composer, cx| composer.open_picker(window, cx));
+                if let Some(picker) = composer.read(cx).picker().cloned() {
+                    picker.update(cx, |picker, cx| state.drive(picker, window, cx));
+                }
+            })
+            .unwrap();
+            window.into()
         }
         Scene::ContextWindowPanel => panels_window(&mut cx),
         _ => window.into(),
@@ -480,63 +618,6 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.run_until_parked();
     let image = cx.capture_screenshot(shot).unwrap();
     image.save(path).unwrap();
-}
-
-/// The model picker's menu and Opus's submenu, side by side.
-struct ModelMenus {
-    models: Entity<PopupMenu>,
-    levels: Entity<PopupMenu>,
-}
-
-impl Render for ModelMenus {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        h_flex()
-            .size_full()
-            .items_start()
-            .gap_2()
-            .p_6()
-            .bg(cx.theme().background)
-            .child(self.models.clone())
-            .child(self.levels.clone())
-    }
-}
-
-/// A window with the menus `state`'s model picker drops down, and the
-/// submenu of the model the Task runs on in `scene`.
-fn menus_window(
-    cx: &mut gpui::HeadlessAppContext,
-    state: &Entity<ComposerState>,
-    scene: Scene,
-) -> AnyWindowHandle {
-    let (value, running) = match scene {
-        Scene::DefaultsMenu => ("default", Running(None)),
-        _ => (MODEL, Running(Some(LEVEL))),
-    };
-    let opus = options()
-        .models
-        .into_iter()
-        .find(|model| model.value == value)
-        .unwrap();
-    cx.open_window(size(px(680.), px(460.)), |window, cx| {
-        let models = PopupMenu::build(window, cx, |menu, window, cx| {
-            model_menu(menu, state, window, cx)
-        });
-        let levels = PopupMenu::build(window, cx, |menu, window, cx| {
-            level_menu(
-                menu,
-                &opus,
-                Harness::ClaudeCode,
-                Some(running),
-                state,
-                window,
-                cx,
-            )
-        });
-        let view = cx.new(|_| ModelMenus { models, levels });
-        cx.new(|cx| gpui::base::Root::new(view, window, cx))
-    })
-    .unwrap()
-    .into()
 }
 
 /// The context window meter's panel, as it opens over the composer, with
@@ -607,7 +688,25 @@ pub(super) fn render_the_composer() {
         (Scene::Long, "composer-long"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+            render(
+                scene,
+                mode,
+                &directory.join(format!("{name}-{suffix}.png")),
+                (1280., 820.),
+            );
+        }
+    }
+    // The model picker's states at 1440×900 and the window's smallest.
+    for (picker, name) in PickerScene::ALL {
+        for (size, width, height) in [("1440", 1440., 900.), ("min", 760., 520.)] {
+            for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+                render(
+                    Scene::Picker(picker),
+                    mode,
+                    &directory.join(format!("composer-picker-{name}-{size}-{suffix}.png")),
+                    (width, height),
+                );
+            }
         }
     }
 }

@@ -38,6 +38,7 @@ pub mod menu_fit;
 mod model;
 pub mod model_picker;
 pub mod model_trigger;
+pub mod nav_row;
 pub mod nested_scroll;
 pub mod parts;
 pub mod pill;

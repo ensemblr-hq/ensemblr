@@ -782,8 +782,7 @@ fn section(
     rows: Vec<AnyElement>,
     cx: &App,
 ) -> impl IntoElement {
-    v_flex()
-        .gap_1()
+    ensemblr_ui::nav_row::list()
         .child(
             h_flex()
                 // Room for a dense button where there is one, no more.

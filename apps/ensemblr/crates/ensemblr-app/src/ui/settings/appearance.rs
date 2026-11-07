@@ -400,9 +400,9 @@ fn cut(family: CodeTheme, dark: bool, cx: &App) -> AnyElement {
         );
     v_flex()
         .debug_selector(move || format!("code-preview-cut-{}", if dark { "dark" } else { "light" }))
-        // Two cuts side by side from twice this width; one shrinks to a
-        // column narrower than it.
         .flex_1()
+        // Two cuts sit side by side down to this width, then stack; one
+        // alone still shrinks with a narrower column.
         .flex_basis(px(CUT_MIN_WIDTH))
         .min_w_0()
         .overflow_hidden()

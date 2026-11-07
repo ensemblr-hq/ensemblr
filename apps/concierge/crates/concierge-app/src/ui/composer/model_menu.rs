@@ -1,75 +1,53 @@
-//! The model picker and its menu: the models Claude offers, each with a
-//! submenu of the thinking levels it offers, which the right arrow opens
-//! too. A model without levels is picked as it is.
+//! The composer's model control and the picker it opens, both shared with
+//! Ensemblr (`ensemblr_ui::model_trigger`, `ensemblr_ui::model_picker`,
+//! ADR 0144): the Harness's mark once the Harness is settled, then the
+//! model and its level; in the picker, Favorites and each installed
+//! Harness, the levels beside the list, and the Task's Access level and
+//! Approval mode in the footer.
 
-use concierge_client::ModelOption;
-use concierge_core::{Harness, ThinkingLevel};
-use ensemblr_ui::parts::SmallText as _;
+use std::rc::Rc;
+
+use concierge_core::{AccessLevel, ApprovalMode, StarredModels};
+use ensemblr_ui::model_picker::{FooterMenu, FooterOption, ModelPicker, OnPick, Pick};
+use ensemblr_ui::model_trigger::model_trigger;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    Anchor, App, AppContext as _, Context, DismissEvent, Entity, Focusable as _, IntoElement,
+    ParentElement as _, Styled as _, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName};
+use gpui_component::popover::Popover;
 
-use crate::model::composer::{
-    is_current_model, model_choice, offered_levels, picker_label, shown_level, shown_name,
-};
-use crate::model::defaults::models::THINKING_ROWS;
+use super::Composer;
+use crate::model::composer::{model_choice, offered_levels, picker_label};
+use crate::model::grants::{LEVELS, access_items, hold_back_levels};
+use crate::model::picker::{Choice, Facts, mark, picker_data};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
-use crate::ui::access::{MENU_WIDTH, choice, choice_extra};
-use crate::ui::harness_mark::harness_mark;
-use ensemblr_ui::menu::Menu;
-use ensemblr_ui::settings_parts::choices::brief_choice;
+use crate::ui::never_ask::confirm_never_ask;
+use crate::ui::task_view::reach::approval_brief;
 
-/// How wide the list of models is: their names, with each one's details
-/// in its submenu.
-const MODELS_WIDTH: f32 = 240.;
-
-/// How far a [`choice`]'s name sits from the menu's edge: its check column
-/// and the gap after it. The note lines up with the names.
-const NAME_INDENT: f32 = 20.;
-
-/// The thinking level the Task runs at, `None` inside for its Harness's
-/// default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Running(pub(crate) Option<ThinkingLevel>);
-
-/// What the Task runs on now, as the menu checks it.
-#[derive(Debug, Clone, Default)]
-struct Current {
-    /// The Task's model, `None` for its Harness's default.
-    model: Option<String>,
-    /// The Task's thinking level, `None` for its Harness's default.
-    level: Option<ThinkingLevel>,
-}
-
-/// The model and thinking level `task` runs on, after its Harness's mark
-/// when `mark`, and the menu that changes them.
-pub(crate) fn model_picker(
-    task: &Entity<TaskModel>,
-    state: &Entity<ComposerState>,
-    mark: bool,
-    cx: &App,
-) -> impl IntoElement {
-    let task = task.read(cx);
-    let models = &task.options().models;
-    let current = task.info().and_then(|info| info.model.as_deref());
-    let level = task.info().and_then(|info| info.thinking_level);
-    let empty = models.is_empty();
-    let state = state.clone();
-    Button::new("model")
-        .ghost()
-        .when(mark, |button| button.icon(harness_mark(task.harness())))
-        .label(picker_label(models, current, level))
-        .dropdown_caret(true)
+impl Composer {
+    /// The model and thinking level the Task runs on, after its Harness's
+    /// mark when `mark`, in the popover that opens the picker.
+    pub(super) fn model_control(
+        &self,
+        mark_shown: bool,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let task = self.task.read(cx);
+        let models = &task.options().models;
+        let current = task.info().and_then(|info| info.model.as_deref());
+        let level = task.info().and_then(|info| info.thinking_level);
+        let empty = models.is_empty();
+        let trigger = model_trigger(
+            "model",
+            mark_shown.then(|| mark(task.harness())),
+            picker_label(models, current, level),
+        )
         .loading(task.is_changing_model())
-        // Never greyed out: before the Harness starts, the menu says when
-        // the models come, so "Default" doesn't read as broken.
+        // Never greyed out: before the Harness starts, the picker says
+        // when the models come, so "Default" doesn't read as broken.
         .tip(if empty {
             format!(
                 "The models show up once {} has started",
@@ -77,172 +55,174 @@ pub(crate) fn model_picker(
             )
         } else {
             "The model and thinking level this Task runs on, from its next message".to_owned()
-        })
-        .dropdown_menu(move |menu, window, cx| model_menu(menu, &state, window, cx))
-}
-
-/// The models Claude offers, the current one checked.
-pub(crate) fn model_menu(
-    menu: PopupMenu,
-    state: &Entity<ComposerState>,
-    window: &mut Window,
-    cx: &mut Context<'_, PopupMenu>,
-) -> PopupMenu {
-    let task = state.read(cx).task().read(cx);
-    let current = task.info().map_or_else(Current::default, |info| Current {
-        model: info.model.clone(),
-        level: info.thinking_level,
-    });
-    let harness = task.info().map_or(Harness::ClaudeCode, |info| info.harness);
-    let models = task.options().models.clone();
-    if models.is_empty() {
-        let agent = harness.agent();
-        let text = format!("The models show up once {agent} has started.");
-        let extra = choice_extra(MENU_WIDTH, 0., &text);
-        return Menu::new().tall_item(note(text.into()), extra).build(
-            menu.min_w(px(MODELS_WIDTH)),
-            window,
-            cx,
-        );
+        });
+        let open = self.picker.clone();
+        Popover::new("model-picker")
+            .anchor(Anchor::BottomLeft)
+            .p_0()
+            .trigger(trigger)
+            .open(open.is_some())
+            .on_open_change(cx.listener(|this, open: &bool, window, cx| {
+                if *open {
+                    this.open_picker(window, cx);
+                } else if this.picker.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .when_some(open, |popover, picker| {
+                popover.content(move |_, _, _| div().child(picker.clone()))
+            })
     }
-    // The level each row is checked at: the Task's, as it runs on the
-    // current model.
-    let running = shown_level(&models, current.model.as_deref(), current.level);
-    // Pi offers dozens of models: past half the window, the list scrolls.
-    models
-        .into_iter()
-        .fold(Menu::new(), |rows, model| {
-            let checked = is_current_model(&model, current.model.as_deref());
-            if offered_levels(&model).is_empty() {
-                return rows.item_with_icon(model_item(&model, checked, state));
-            }
-            // Every row keeps the check's column, checked or not.
-            let icon = if checked {
-                Icon::new(IconName::Check)
-            } else {
-                Icon::empty()
-            };
-            let name = shown_name(&model).to_owned();
-            let levels = level_rows(&model, harness, checked.then_some(Running(running)), state);
-            rows.submenu(name, Some(icon), window, cx, |_| levels)
+
+    /// Opens the picker on the Task's models, every installed Harness's
+    /// and the stars, the keyboard in its search.
+    pub(crate) fn open_picker(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let task = self.task.read(cx);
+        let lists = task.app().read(cx).model_lists().clone();
+        let can_change =
+            task.info().is_some_and(|info| info.can_change_harness) && task.can_write();
+        let facts = Facts {
+            harness: task.harness(),
+            can_change,
+            offered: &task.options().models,
+            model: task.info().and_then(|info| info.model.as_deref()),
+            level: task.info().and_then(|info| info.thinking_level),
+            lists: &lists,
+            footer: footer(task, cx),
+        };
+        let (data, choices) = picker_data(&facts);
+        let on_pick = on_pick(&self.task, &self.state, choices);
+        let picker = cx.new(|cx| ModelPicker::new(data, on_pick, window, cx));
+        cx.subscribe_in(&picker, window, |this, _, _: &DismissEvent, window, cx| {
+            this.picker = None;
+            this.focus(window, cx);
+            cx.notify();
         })
-        .build(
-            menu.min_w(px(MODELS_WIDTH)).max_w(px(MODELS_WIDTH)),
-            window,
-            cx,
-        )
+        .detach();
+        picker.focus_handle(cx).focus(window, cx);
+        self.picker = Some(picker);
+        cx.notify();
+    }
+
+    /// The picker, while open, for the scenes to drive.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn picker(&self) -> Option<&Entity<ModelPicker>> {
+        self.picker.as_ref()
+    }
 }
 
-/// A model without thinking levels: picking it keeps the Task's level,
-/// which its `claude` then starts without. An element, not a plain item:
-/// once the menu scrolls, a plain item shrinks to its text and the
-/// submenu rows around it don't.
-fn model_item(model: &ModelOption, checked: bool, state: &Entity<ComposerState>) -> PopupMenuItem {
-    let picked = model_choice(model);
+/// The footer's two controls: the Task's Access level and Approval mode,
+/// as its header's menus offer them. None for a Task the user can't
+/// change.
+fn footer(task: &TaskModel, cx: &App) -> Vec<FooterMenu> {
+    let Some(info) = task.info() else {
+        return Vec::new();
+    };
+    if !task.can_write() {
+        return Vec::new();
+    }
+    let held_back = task.held_back(cx);
+    let mut levels = access_items(info.access, &info.grants);
+    if held_back {
+        levels = hold_back_levels(levels);
+    }
+    let access = FooterMenu {
+        heading: "Access level".into(),
+        icon: "icons/shield.svg".into(),
+        label: info.access.to_string().into(),
+        options: levels
+            .iter()
+            .map(|item| FooterOption {
+                label: item.level.to_string().into(),
+                detail: Some(item.detail().into()),
+                checked: item.current,
+                disabled: item.held_back.then(|| item.detail().into()),
+            })
+            .collect(),
+    };
+    let current = info.approval_mode;
+    let approval = FooterMenu {
+        heading: "Approval mode".into(),
+        icon: "icons/message-circle-question-mark.svg".into(),
+        label: current.to_string().into(),
+        options: ApprovalMode::ALL
+            .into_iter()
+            .map(|mode| FooterOption {
+                label: mode.to_string().into(),
+                detail: Some(capitalised(approval_brief(mode)).into()),
+                checked: mode == current,
+                disabled: (held_back && crate::model::grants::widens_approval(current, mode))
+                    .then(|| crate::model::grants::HELD_BACK.into()),
+            })
+            .collect(),
+    };
+    vec![access, approval]
+}
+
+/// `text` with its first letter capitalised, as a line under a choice.
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// What each pick does: a model of the Task's Harness through the Task, one
+/// of another Harness by moving the Task there first (before its first
+/// message), a star through the app, the footer's choices as the header's.
+fn on_pick(
+    task: &Entity<TaskModel>,
+    state: &Entity<ComposerState>,
+    choices: Vec<Choice>,
+) -> OnPick {
+    let task = task.clone();
     let state = state.clone();
-    let name = SharedString::from(shown_name(model).to_owned());
-    let item = PopupMenuItem::element(move |_, _| {
-        div()
-            .debug_selector(|| format!("model-{name}"))
-            .child(name.clone())
-    });
-    let item = if checked {
-        item.checked(true)
-    } else {
-        item.icon(Icon::empty())
-    };
-    item.on_click(move |_, _, cx| {
-        if !checked {
-            let picked = picked.clone();
-            state.update(cx, |state, cx| state.set_model(picked, cx));
-        }
-    })
-}
-
-/// What `model` says about itself, then `harness`'s default and the
-/// levels `model` offers, as Settings words them. `running` is the level
-/// the Task runs at when `model` is its model; picking a row picks the
-/// model and the level together.
-#[cfg(any(test, feature = "ui-snapshots"))]
-pub(crate) fn level_menu(
-    menu: PopupMenu,
-    model: &ModelOption,
-    harness: Harness,
-    running: Option<Running>,
-    state: &Entity<ComposerState>,
-    window: &Window,
-    cx: &App,
-) -> PopupMenu {
-    level_rows(model, harness, running, state).build(
-        menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)),
-        window,
-        cx,
-    )
-}
-
-/// The rows of a model's submenu of thinking levels.
-fn level_rows(
-    model: &ModelOption,
-    harness: Harness,
-    running: Option<Running>,
-    state: &Entity<ComposerState>,
-) -> Menu {
-    let offered = offered_levels(model);
-    let rows = if model.description.is_empty() {
-        Menu::new()
-    } else {
-        let extra = choice_extra(MENU_WIDTH, 0., &model.description);
-        Menu::new()
-            .tall_item(note(model.description.clone().into()), extra)
-            .separator()
-    };
-    THINKING_ROWS
-        .iter()
-        .filter(|row| row.level.is_none_or(|level| offered.contains(&level)))
-        .fold(rows, |rows, row| {
-            let checked = running == Some(Running(row.level));
-            let picked = model_choice(model);
-            let level = row.level;
-            let state = state.clone();
-            let (label, detail) = row.texts_for(harness, model.default_level);
-            // A level's word fits on its line; the Harness's default says a
-            // sentence under its own.
-            let (item, extra) = if level.is_some() {
-                let extra = choice_extra(MENU_WIDTH, 0., "");
-                (
-                    brief_choice(MENU_WIDTH, label, detail, checked, false),
-                    extra,
-                )
-            } else {
-                let extra = choice_extra(MENU_WIDTH, 0., &detail);
-                (choice(MENU_WIDTH, label, detail, checked, false), extra)
+    Rc::new(move |pick, window, cx| match pick {
+        Pick::Model { model, level } => {
+            let Some(choice) = choices.get(model) else {
+                return;
             };
-            rows.tall_item(
-                item.on_click(move |_, _, cx| {
-                    if !checked {
-                        let picked = picked.clone();
-                        state.update(cx, |state, cx| {
-                            state.set_model_and_level(picked, level, cx);
-                        });
-                    }
-                }),
-                extra,
-            )
-        })
-}
-
-/// A line of small print at the top of a submenu, which can't be picked.
-fn note(text: SharedString) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, cx| {
-        div()
-            .ml(px(NAME_INDENT))
-            .w(px(MENU_WIDTH - 40. - NAME_INDENT))
-            .text_small()
-            .text_color(cx.theme().muted_foreground)
-            .child(text.clone())
+            let level = level.and_then(|at| offered_levels(&choice.model).get(at).copied());
+            let picked = model_choice(&choice.model);
+            let harness = choice.harness;
+            if harness != task.read(cx).harness() {
+                task.update(cx, |task, cx| task.move_to(harness, picked, level, cx));
+            } else if level.is_some() {
+                state.update(cx, |state, cx| state.set_model_and_level(picked, level, cx));
+            } else {
+                state.update(cx, |state, cx| state.set_model(picked, cx));
+            }
+        }
+        Pick::Star { model, starred } => {
+            let Some(choice) = choices.get(model) else {
+                return;
+            };
+            let key = StarredModels::key(choice.harness, &choice.model.value);
+            let app = task.read(cx).app().clone();
+            app.update(cx, |app, cx| app.star_model(key, starred, cx));
+        }
+        Pick::Footer { menu: 0, option } => {
+            if let Some(level) = LEVELS.get(option).copied() {
+                set_access(&task, level, cx);
+            }
+        }
+        Pick::Footer { option, .. } => {
+            let Some(mode) = ApprovalMode::ALL.get(option).copied() else {
+                return;
+            };
+            let asked = task.update(cx, |task, cx| task.pick_approval_mode(mode, cx));
+            if let Some(question) = asked {
+                let task = task.clone();
+                confirm_never_ask(question, window, cx, move |cx| {
+                    task.update(cx, |task, cx| task.set_approval_mode(mode, cx));
+                });
+            }
+        }
+        Pick::Fast(_) => {}
     })
-    .disabled(true)
 }
 
-#[cfg(test)]
-mod tests;
+/// Moves `task` to `level`, as the header's menu does.
+fn set_access(task: &Entity<TaskModel>, level: AccessLevel, cx: &mut App) {
+    task.update(cx, |task, cx| task.set_access_level(level, cx));
+}

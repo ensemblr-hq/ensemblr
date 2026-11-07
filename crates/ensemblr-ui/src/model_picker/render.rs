@@ -15,7 +15,8 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use super::{
     Column, DEFAULT, FAST, FAVORITES, ModelPicker, NO_FAVORITES, NO_FAVORITES_LINE, NO_LEVELS,
-    SHORTCUTS, STANDARD, STAR, THINKING, Tab, UNSTAR, no_match, shortcut_label,
+    PickRow1, PickRow2, PickRow3, PickRow4, PickRow5, PickRow6, PickRow7, PickRow8, PickRow9,
+    SHORTCUTS, STANDARD, STAR, THINKING, Tab, UNSTAR, no_match, no_models, shortcut_label,
 };
 use crate::parts::{keycap, picked_segment};
 use crate::row_fill::RowFill;
@@ -48,7 +49,7 @@ const FOOTER_LIST: f32 = 280.;
 const EDGE: f32 = 2.;
 const EDGE_HEIGHT: f32 = 16.;
 /// How much of the window's height the list may take.
-const LIST_SHARE: f32 = 0.55;
+const LIST_SHARE: f32 = 0.4;
 
 impl Render for ModelPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -77,7 +78,15 @@ impl Render for ModelPicker {
             .capture_action(cx.listener(Self::on_right))
             .capture_action(cx.listener(Self::on_enter))
             .capture_action(cx.listener(Self::on_escape))
-            .capture_key_down(cx.listener(Self::on_key_down))
+            .on_action(cx.listener(|this, _: &PickRow1, window, cx| this.shortcut(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow2, window, cx| this.shortcut(2, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow3, window, cx| this.shortcut(3, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow4, window, cx| this.shortcut(4, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow5, window, cx| this.shortcut(5, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow6, window, cx| this.shortcut(6, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow7, window, cx| this.shortcut(7, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow8, window, cx| this.shortcut(8, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow9, window, cx| this.shortcut(9, window, cx)))
             .child(
                 h_flex()
                     .items_start()
@@ -107,7 +116,7 @@ impl Render for ModelPicker {
                     .child(div().h(px(1.)).w_full().bg(border))
                     .child(self.footer(cx))
             })
-            .children(self.footer_list(cx))
+            .children(self.footer_list(body, cx))
     }
 }
 
@@ -293,6 +302,11 @@ impl ModelPicker {
                     NO_FAVORITES.into(),
                     Some(NO_FAVORITES_LINE.into()),
                 )
+            } else if let Some(harness) = match self.tab {
+                Tab::Harness(at) => self.data.harnesses.get(at),
+                Tab::Favorites => None,
+            } {
+                (None, no_models(&harness.name).into(), None)
             } else {
                 (None, self.data.empty.clone().unwrap_or_default(), None)
             };
@@ -406,7 +420,7 @@ impl ModelPicker {
             .flex()
             .items_center()
             .justify_center()
-            .size(px(rows::DENSE - space::INLINE))
+            .size(px(rows::DENSE))
             .rounded(theme.radius)
             .hover(|style| style.bg(theme.secondary_hover))
             .child(
@@ -579,7 +593,7 @@ impl ModelPicker {
             |id: &'static str, on: bool, icon: Option<&'static str>, label: &'static str| {
                 h_flex()
                     .id(id)
-                    .h(px(rows::DENSE - space::TIGHT))
+                    .h(px(rows::DENSE))
                     .px_2()
                     .gap_1()
                     .rounded(theme.radius)
@@ -636,12 +650,16 @@ impl ModelPicker {
             .child(control.label.clone())
             .child(Icon::new(IconName::ChevronUp).xsmall())
             .tip(control.heading.clone())
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle_footer(menu, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.keep_keys(window, cx);
+                this.toggle_footer(menu, cx);
+            }))
             .into_any_element()
     }
 
-    /// The open footer control's list, over the picker's bottom right.
-    fn footer_list(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+    /// The open footer control's list, over the picker's bottom right, no
+    /// taller than the picker above the footer: it scrolls past that.
+    fn footer_list(&self, height: f32, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let menu = self.footer_open?;
         let control = self.data.footer.get(menu)?;
         let theme = cx.theme();
@@ -699,7 +717,10 @@ impl ModelPicker {
                 .right(px(space::INLINE))
                 .bottom(px(FOOTER + space::TIGHT))
                 .w(px(FOOTER_LIST))
+                .max_h(px(height - space::TIGHT))
+                .overflow_y_scroll()
                 .p_1()
+                .gap_1()
                 .rounded(theme.radius_lg)
                 .border_1()
                 .border_color(theme.border)

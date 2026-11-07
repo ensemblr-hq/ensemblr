@@ -97,6 +97,48 @@ impl TaskModel {
         );
     }
 
+    /// Moves the Task to `harness`, then onto its `model` at `level`, from
+    /// the model picker while the Task has had no message (ADR 0088, 0144).
+    pub(crate) fn move_to(
+        &mut self,
+        harness: Harness,
+        model: Option<String>,
+        level: Option<ThinkingLevel>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.changing_harness || self.changing_model {
+            return;
+        }
+        self.changing_harness = true;
+        self.changing_model = true;
+        let task = self.id;
+        self.request_with(
+            cx,
+            None,
+            move |client| async move {
+                client
+                    .set_harness(task, harness)
+                    .await
+                    .map_err(|error| Failed(HARNESS_FAILED, error))?;
+                client
+                    .set_model(task, model)
+                    .await
+                    .map_err(|error| Failed(MODEL_FAILED, error))?;
+                if level.is_some() {
+                    client
+                        .set_thinking_level(task, level)
+                        .await
+                        .map_err(|error| Failed(LEVEL_FAILED, error))?;
+                }
+                Ok::<(), Failed>(())
+            },
+            |this, _, _| {
+                this.changing_harness = false;
+                this.changing_model = false;
+            },
+        );
+    }
+
     /// Picks the Account the Task's first message takes it to (ADR 0097).
     /// The daemon reports the Task again with it; after the first message,
     /// or in a Project, it refuses, and the refusal shows under the history.

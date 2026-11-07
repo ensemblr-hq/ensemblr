@@ -85,14 +85,16 @@ pub(super) fn nav(
 
 /// A pane's row: its icon and name, the selection's fill when it shows.
 fn pane_row(pane: Pane, active: bool, enabled: bool, cx: &App) -> AnyElement {
+    let name = format!("settings-nav-{pane:?}");
     let row = shared::item(
-        ElementId::from(SharedString::from(format!("settings-nav-{pane:?}"))),
+        ElementId::from(SharedString::from(name.clone())),
         icon(pane),
         names::pane_name(pane),
         active,
         enabled,
         cx,
-    );
+    )
+    .probe(name);
     if enabled {
         row.on_click(move |_, window, cx| {
             window.dispatch_action(OpenSettingsPane { pane }.boxed_clone(), cx);
