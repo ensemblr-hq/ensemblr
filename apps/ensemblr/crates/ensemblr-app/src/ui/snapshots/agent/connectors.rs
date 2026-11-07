@@ -1,0 +1,170 @@
+//! The composer's Connectors panel (ADR 0145): closed with its count,
+//! open with mixed statuses and settings, open with servers that failed,
+//! and a Codex Session's, read-only. At the minimum and 1440x900.
+
+use ensemblr_client::{McpServerInfo, SessionState, SessionSummary, WorkspacesEvent};
+use ensemblr_core::HarnessId;
+use ensemblr_core::connector::{
+    ConnectorKind, ConnectorLock, ConnectorSetting, ConnectorSource, ConnectorStatus,
+};
+use ensemblr_core::modes::SessionModes;
+use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, Window};
+
+use super::super::chat::fixtures;
+use super::super::{Chromes, Scene};
+use super::modes::{app, planning, shown};
+use crate::model::chat::TabKey;
+use crate::state::app::Feed;
+
+/// The minimum and 1440x900.
+static PANEL_SIZES: [(&str, f32, f32); 2] = [SIZES[0], SIZES[2]];
+
+/// Every Connectors scene.
+pub(super) fn scenes() -> Vec<Scene> {
+    let scene = |name, build| Scene {
+        name,
+        sizes: &PANEL_SIZES,
+        chromes: Chromes::Both,
+        build,
+    };
+    vec![
+        scene("connectors-closed", closed),
+        scene("connectors-open", open),
+        scene("connectors-failed", failed),
+        scene("connectors-read-only", read_only),
+    ]
+}
+
+/// One Connector.
+fn server(
+    name: &str,
+    source: ConnectorSource,
+    kind: ConnectorKind,
+    state: ConnectorStatus,
+    tools: Option<u32>,
+) -> McpServerInfo {
+    McpServerInfo {
+        state,
+        tools,
+        source,
+        kind,
+        ..McpServerInfo::named(name, "connected")
+    }
+}
+
+/// A Session's mixed list: one of each status, Ask first and Off among
+/// them.
+fn mixed() -> Vec<McpServerInfo> {
+    use ConnectorKind::{AppOnThisComputer, OnlineService, ProgramOnThisComputer};
+    use ConnectorSource::{ClaudeAi, Plugin, Project, User};
+    use ConnectorStatus::{Connected, Failed, NeedsAuth, Pending};
+    vec![
+        McpServerInfo {
+            error: Some("connect ECONNREFUSED 127.0.0.1:8931".to_owned()),
+            ..server("browser", Project, AppOnThisComputer, Failed, None)
+        },
+        server("docs", Project, ProgramOnThisComputer, Connected, Some(6)),
+        McpServerInfo {
+            setting: ConnectorSetting::AskFirst,
+            ..server("linear", User, OnlineService, Connected, Some(23))
+        },
+        McpServerInfo {
+            setting: ConnectorSetting::Off,
+            ..server("postgres", User, ProgramOnThisComputer, Connected, Some(4))
+        },
+        server("plugin:hm:sentry", Plugin, OnlineService, NeedsAuth, None),
+        server("claude.ai Slack", ClaudeAi, OnlineService, Pending, None),
+    ]
+}
+
+/// The composer of a Session whose detail lists `servers`, on `harness`,
+/// the panel open when `open`.
+fn with(
+    servers: Vec<McpServerInfo>,
+    harness: HarnessId,
+    open: bool,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let mut app = app(SessionState::Idle, SessionModes::default(), &[]);
+    if let Some(summary) = app.store().sessions.get(&fixtures::session()).cloned() {
+        let summary = SessionSummary { harness, ..summary };
+        app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])));
+    }
+    let mut detail = fixtures::idle_detail();
+    detail.mcp_servers = Some(servers);
+    if open {
+        crate::ui::agent::connectors::open_for(TabKey::Session(fixtures::session()), cx);
+    }
+    let rows = planning().into_iter().take(2).collect();
+    shown(app, rows, detail, &[], chrome, window, cx)
+}
+
+/// The trigger closed, its count leaving out the Off one.
+fn closed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    with(mixed(), HarnessId::ClaudeCode, false, chrome, window, cx)
+}
+
+/// The panel open on the mixed list.
+fn open(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    with(mixed(), HarnessId::ClaudeCode, true, chrome, window, cx)
+}
+
+/// Every server of the repository failed, one with a long reason.
+fn failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let servers = vec![
+        McpServerInfo {
+            error: Some(
+                "MCP error -32000: Connection closed. The server exited with code 1 before \
+                 it answered initialize."
+                    .to_owned(),
+            ),
+            ..server(
+                "playwright",
+                ConnectorSource::Project,
+                ConnectorKind::ProgramOnThisComputer,
+                ConnectorStatus::Failed,
+                None,
+            )
+        },
+        McpServerInfo {
+            error: Some("spawn uvx ENOENT".to_owned()),
+            ..server(
+                "search",
+                ConnectorSource::Project,
+                ConnectorKind::ProgramOnThisComputer,
+                ConnectorStatus::Failed,
+                None,
+            )
+        },
+    ];
+    with(servers, HarnessId::ClaudeCode, true, chrome, window, cx)
+}
+
+/// A Codex Session's Connectors: listed, their settings locked.
+fn read_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let lock = |info: McpServerInfo| McpServerInfo {
+        lock: Some(ConnectorLock::HarnessSkipsGate),
+        ..info
+    };
+    let servers = vec![
+        lock(server(
+            "github",
+            ConnectorSource::Codex,
+            ConnectorKind::OnlineService,
+            ConnectorStatus::Connected,
+            Some(41),
+        )),
+        lock(server(
+            "files",
+            ConnectorSource::Codex,
+            ConnectorKind::ProgramOnThisComputer,
+            ConnectorStatus::Connected,
+            Some(3),
+        )),
+    ];
+    with(servers, HarnessId::Codex, true, chrome, window, cx)
+}

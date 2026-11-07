@@ -191,6 +191,7 @@ pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
         RefuseReason::PlanEnter => "only you turn Plan Mode on",
         RefuseReason::Descendant => "only the main agent submits plans or asks you",
         RefuseReason::Unreachable => "Ensemblr couldn't check it",
+        RefuseReason::ConnectorOff => "you turned its Connector off for this Session",
     };
     format!("{tool} was refused: {why}.")
 }
@@ -216,6 +217,7 @@ pub(crate) const fn why(reason: AskReason) -> &'static str {
     match reason {
         AskReason::ApprovalRequired => "This workspace asks before a tool writes.",
         AskReason::OutsideWorkspace => "It would write outside the workspace.",
+        AskReason::ConnectorAskFirst => "You set this Connector to Ask first.",
     }
 }
 

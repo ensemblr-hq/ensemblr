@@ -170,10 +170,7 @@ fn session_detail() -> SessionDetail {
             description: "Review the diff".to_owned(),
         }],
         tools: Some(vec!["Read".to_owned()]),
-        mcp_servers: Some(vec![McpServerInfo {
-            name: "ensemblr".to_owned(),
-            status: "connected".to_owned(),
-        }]),
+        mcp_servers: Some(vec![McpServerInfo::named("ensemblr", "connected")]),
         mode: PermissionMode::ApprovalRequired,
         branch_of: Some(BranchOrigin {
             session: session(),

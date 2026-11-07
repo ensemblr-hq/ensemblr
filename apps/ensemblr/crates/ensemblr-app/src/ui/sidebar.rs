@@ -15,12 +15,15 @@ pub(crate) mod nav;
 mod project_menu;
 pub(crate) mod rows;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ListAlignment, ListState, ParentElement as _, Pixels, Point, Render, Styled as _, Subscription,
-    Window, div, list, px,
+    Window, canvas, div, list, point, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
@@ -33,6 +36,12 @@ use crate::ui::sidebar::menu::OpenMenu;
 
 /// How far the list draws past its edges, so a fast scroll shows rows.
 const OVERDRAW: f32 = 200.;
+
+/// The list's inset each side, `px_2`: a row's margin from the sidebar.
+const ROW_INSET: f32 = 8.;
+
+/// Between a row's right edge and the menu it opens.
+const MENU_GAP: f32 = 4.;
 
 /// The sidebar's view.
 pub(crate) struct Sidebar {
@@ -64,6 +73,9 @@ pub(crate) struct Sidebar {
     subscriptions: Vec<Subscription>,
     /// The compute queue's panel above the footer (phase 11, Builder A).
     queue: Entity<crate::ui::agent::modes::QueuePanel>,
+    /// The list's right edge in the window, measured each frame: where a
+    /// row's menu opens, from the mouse or the keyboard alike.
+    list_right: Rc<Cell<Option<Pixels>>>,
 }
 
 impl Sidebar {
@@ -98,6 +110,7 @@ impl Sidebar {
         let queue = cx.new(|cx| crate::ui::agent::modes::QueuePanel::new(app.clone(), cx));
         let mut sidebar = Self {
             queue,
+            list_right: Rc::default(),
             app,
             layout,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
@@ -198,6 +211,16 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// Where a row's menu opens for a press at `at`: beside the row, its
+    /// left edge [`MENU_GAP`] past the row's right, level with the press.
+    /// The same from a right-click, the row's … button or the keyboard.
+    fn beside_row(&self, at: Point<Pixels>) -> Point<Pixels> {
+        self.list_right
+            .get()
+            // The list's own inset, `px_2`, is the row's right margin.
+            .map_or(at, |right| point(right - px(ROW_INSET) + px(MENU_GAP), at.y))
+    }
+
     /// Opens `workspace`'s menu at `at`.
     pub(crate) fn open_menu(
         &mut self,
@@ -218,7 +241,7 @@ impl Sidebar {
         let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
         let app = self.app.clone();
         self.menu = Some(OpenMenu::open(
-            at,
+            self.beside_row(at),
             window,
             cx,
             move |menu, window, cx| {
@@ -248,7 +271,7 @@ impl Sidebar {
     ) {
         let app = self.app.clone();
         self.menu = Some(OpenMenu::open(
-            at,
+            self.beside_row(at),
             window,
             cx,
             move |menu, window, cx| project_menu::items(menu, &app, project, window, cx),
@@ -291,10 +314,22 @@ impl Render for Sidebar {
             .child(nav::nav(app, cx))
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .px_2()
+                    .px(px(ROW_INSET))
                     .probe("sidebar-list")
+                    .child({
+                        let right = self.list_right.clone();
+                        canvas(
+                            move |bounds, _, _| right.set(Some(bounds.right())),
+                            |_, (), _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                    })
                     .on_key_down(cx.listener(Self::arrow))
                     .child(body.unwrap_or_else(|| {
                         let view = cx.processor(move |this: &mut Self, ix: usize, window, cx| {

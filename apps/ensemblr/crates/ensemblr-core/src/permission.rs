@@ -103,6 +103,9 @@ pub enum AskReason {
     ApprovalRequired,
     /// The call writes outside the Workspace.
     OutsideWorkspace,
+    /// The user set the tool's Connector to Ask first for this Session
+    /// (ADR 0145): asked in every Permission mode.
+    ConnectorAskFirst,
 }
 
 /// Why a call was refused without asking: the Permission mode's own, and
@@ -136,6 +139,9 @@ pub enum RefuseReason {
     Descendant,
     /// The gate couldn't judge the call, so it was blocked.
     Unreachable,
+    /// The user turned the tool's Connector Off for this Session (ADR
+    /// 0145).
+    ConnectorOff,
 }
 
 /// The user's answer to a permission request.

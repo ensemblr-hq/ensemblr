@@ -791,30 +791,49 @@ pub(crate) fn read_only_detail() -> SessionDetail {
 
 /// T5: far into a long session, older entries still loading above.
 pub(crate) fn long() -> Vec<Row> {
+    const ASKS: [(&str, &str); 4] = [
+        (
+            "Profile the Workspace switch again with the new fold.",
+            "The switch now spends **41 ms** in the fold and 6 ms in the list. The fold \
+             rebuilds every row's text on each switch; caching it by sequence should halve that.",
+        ),
+        (
+            "Cache the rows' text by sequence and measure it once more.",
+            "Cached. The fold drops to 19 ms and the switch to 27 ms in all, under the \
+             50 ms budget at every window size.",
+        ),
+        (
+            "Does the cache survive a resubscribe after the daemon restarts?",
+            "It does: the cache is keyed by sequence, which a resubscribe keeps, so only \
+             the rows that changed are folded again. A test now covers the restart.",
+        ),
+        (
+            "Run the bench's soak and tell me if memory grows.",
+            "The soak ran for 36 minutes. The app's memory settled at 212 MB after warm-up \
+             and stayed within 1% of it; the daemon's within 2%.",
+        ),
+    ];
     let mut rows = vec![Row::LoadingOlder];
-    // Enough rows to overflow the largest window, so Home leaves the bottom.
-    for n in 0..60_u64 {
-        let seq = 9_400 + n * 3;
-        rows.push(match n % 5 {
-            0 => text(
-                seq,
-                812,
-                "Reading the next window of the log: the switch spends most of its time \
-                 in the fold, not in the list.",
-            ),
-            1 | 3 => timed_call(
-                (seq, 812),
-                "Read",
-                json!({"file_path": format!("apps/ensemblr/crates/ensemblr-app/src/state/chat/part_{n}.rs")}),
-                (120 + i64::try_from(n).unwrap_or_default() * 7, "", false),
-            ),
-            _ => timed_call(
-                (seq, 812),
-                "Bash",
-                json!({"command": format!("cargo nextest run -p ensemblr-app window_{n}")}),
-                (8_400 + i64::try_from(n).unwrap_or_default() * 310, "", false),
-            ),
-        });
+    // Twelve whole turns, older than the newest by thousands of entries:
+    // enough rows to overflow the largest window, so Home leaves the bottom.
+    for n in 0..12_u32 {
+        let turn = 800 + n;
+        let seq = 9_400 + u64::from(n) * 10;
+        let (ask, answer) = ASKS[usize::try_from(n).unwrap_or_default() % ASKS.len()];
+        rows.push(prompt(seq, turn, ask));
+        rows.push(timed_call(
+            (seq + 1, turn),
+            "Read",
+            json!({"file_path": format!("apps/ensemblr/crates/ensemblr-app/src/state/chat/part_{n}.rs")}),
+            (120 + i64::from(n) * 7, "", false),
+        ));
+        rows.push(timed_call(
+            (seq + 3, turn),
+            "Bash",
+            json!({"command": format!("cargo nextest run -p ensemblr-app window_{n}")}),
+            (8_400 + i64::from(n) * 310, "", false),
+        ));
+        rows.push(text(seq + 5, turn, answer));
     }
     rows
 }

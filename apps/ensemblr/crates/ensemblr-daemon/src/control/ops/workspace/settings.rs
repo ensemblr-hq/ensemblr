@@ -244,6 +244,7 @@ pub(super) fn check_plan_mode_tool(
                     queue: shared.agent.queue.ops_served().then_some(&facts.queue),
                     linked: &facts.linked,
                     worktree: &worktree,
+                    connectors: &facts.connectors,
                 };
                 ensemblr_policy::gate(&moment, &call)
             },
@@ -261,6 +262,10 @@ pub(super) fn check_plan_mode_tool(
         Gate::Refuse(refusal) => json!({
             "allowed": false,
             "reason": refusal.message,
+        }),
+        Gate::AskFirst { server } => json!({
+            "allowed": true,
+            "reason": format!("The user set `{server}` to Ask first, so they approve each call."),
         }),
     }
 }
@@ -293,6 +298,7 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
         queue: shared.agent.queue.ops_served().then_some(&queue),
         linked: &[],
         worktree,
+        connectors: &[],
     };
     ensemblr_policy::gate(&moment, call)
 }

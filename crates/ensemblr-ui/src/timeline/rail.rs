@@ -1,6 +1,9 @@
 //! The timeline's rail: a thin column of ticks in the history's left
 //! gutter, one per prompt the user wrote, to jump between them. The tick
-//! of the prompt the reader is at is longer and in the strong ink.
+//! of the prompt the reader is at is longer and in the strong ink. At rest
+//! the ticks are hidden, so the gutter stays empty: they show while the
+//! pointer is on the rail's strip ([`Rail::wake`]) and while a jump from
+//! the keyboard shows its card.
 //! Hovering a tick previews its prompt and the start of its reply in a
 //! floating card; clicking it scrolls that prompt to the top. Previous and
 //! next prompt go the same way from the keyboard, and show the card for a
@@ -63,6 +66,8 @@ pub struct Rail {
     on_jump: OnJump,
     /// The prompt whose tick the pointer is on.
     hovered: Option<usize>,
+    /// Whether the pointer is on the rail's strip.
+    awake: bool,
     /// The prompt a jump from the keyboard landed on, while its card shows.
     previewed: Option<usize>,
     clearing: Option<Task<()>>,
@@ -95,6 +100,7 @@ impl Rail {
             probe: Probe::default(),
             on_jump: Rc::new(on_jump),
             hovered: None,
+            awake: false,
             previewed: None,
             clearing: None,
             drawn: Drawn {
@@ -181,6 +187,22 @@ impl Rail {
             self.previewed = None;
             cx.notify();
         }
+    }
+
+    /// The pointer came onto the rail's strip, or left it: its ticks show
+    /// while it is there. Scenes call it to draw the rail awake.
+    pub fn wake(&mut self, awake: bool, cx: &mut Context<'_, Self>) {
+        if awake != self.awake {
+            self.awake = awake;
+            cx.notify();
+        }
+    }
+
+    /// Whether its ticks show: the pointer is on the strip or a tick, or a
+    /// jump from the keyboard is showing its card.
+    #[must_use]
+    pub const fn visible(&self) -> bool {
+        self.awake || self.hovered.is_some() || self.previewed.is_some()
     }
 
     /// The prompt whose card shows.

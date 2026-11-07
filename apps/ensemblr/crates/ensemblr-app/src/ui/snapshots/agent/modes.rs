@@ -104,7 +104,7 @@ fn row(seq: u64, turn: u32, kind: EntryKind) -> Row {
 }
 
 /// A planning turn: the prompt, what the agent read, the plan's card.
-fn planning() -> Vec<Row> {
+pub(super) fn planning() -> Vec<Row> {
     vec![
         fixtures::prompt(
             1,
@@ -173,7 +173,7 @@ pub(super) fn catalogue() -> Catalogue {
 
 /// The timeline scenes' app with its open Session in `state` with
 /// `modes`; `more` changes the other two tabs.
-fn app(
+pub(super) fn app(
     state: SessionState,
     modes: SessionModes,
     more: &[(usize, SessionState, SessionModes)],
@@ -203,7 +203,7 @@ fn app(
 
 /// The Main window on `app` in `chrome`, its open tab showing `rows` with
 /// `detail`, the rows in `open` toggled open.
-fn shown(
+pub(super) fn shown(
     app: AppState,
     rows: Vec<Row>,
     detail: SessionDetail,

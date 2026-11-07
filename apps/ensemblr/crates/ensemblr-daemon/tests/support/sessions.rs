@@ -22,7 +22,7 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The scripts the Session tests play besides the bench's. Each asking one
 /// waits long for its answer, so only the daemon's answer moves it on.
-const SCRIPTS: [(&str, &str); 9] = [
+const SCRIPTS: [(&str, &str); 10] = [
     (
         "ask-read",
         r#"{"step":"tool","name":"Read","input":{"file_path":"src/lib.rs"},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
@@ -57,6 +57,12 @@ const SCRIPTS: [(&str, &str); 9] = [
         r#"{"step":"tool","name":"Bash","input":{"command":"printf 'demo, edited\n' > README.md && printf 'uncommitted\n' > notes.txt"},"result":"ok"}"#,
     ),
     ("hello", r#"{"step":"text","literal":"Hello."}"#),
+    // An MCP call only the gate's hook hears of, as Claude Code makes one
+    // the user allowed in its own settings.
+    (
+        "mcp",
+        r#"{"step":"tool","name":"mcp__notes__write","input":{"text":"x"},"result":"ok"}"#,
+    ),
 ];
 
 /// The bench's scripts and [`SCRIPTS`], at `rate`.

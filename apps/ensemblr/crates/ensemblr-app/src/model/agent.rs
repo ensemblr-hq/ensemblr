@@ -3,6 +3,7 @@
 //! facts, the queue's rows) is in `modes`, Builder C's (chips of every
 //! kind, the linked row, the checkpoint picker's rows) in `files`.
 
+pub(crate) mod connectors;
 pub(crate) mod files;
 pub(crate) mod modes;
 

@@ -178,10 +178,14 @@ const LOCAL_V10: &str = crate::sync::local::LOCAL;
 /// reads them.
 const LOCAL_V11: &str = crate::integrations::local::LOCAL;
 
+/// Each chat's Connector settings (ADR 0145), kept beside the code that
+/// reads them.
+const LOCAL_V12: &str = crate::connectors::LOCAL;
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 12] = [
+const MIGRATIONS: [&str; 13] = [
     LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7, LOCAL_V8,
-    LOCAL_V9, LOCAL_V10, LOCAL_V11,
+    LOCAL_V9, LOCAL_V10, LOCAL_V11, LOCAL_V12,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never

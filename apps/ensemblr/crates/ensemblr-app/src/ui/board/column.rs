@@ -12,16 +12,18 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, DragMoveEvent, ElementId, FontWeight, InteractiveElement as _,
     IntoElement, ListState, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, UniformListScrollHandle, div, list, px, uniform_list,
+    Styled as _, UniformListScrollHandle, div, linear_color_stop, linear_gradient, list, px,
+    uniform_list,
 };
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::BoardView;
 use super::issue::DraggedIssue;
 use super::{card, issue};
 use crate::model::board::{
-    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, GAP, PADDING, drop_index, expanded,
-    expanded_width, is_expanded,
+    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, GAP, PADDING, content_width, drop_index,
+    expanded, expanded_width, is_expanded,
 };
 use crate::state::board::DraggedCard;
 use crate::strings::board as words;
@@ -60,26 +62,81 @@ pub(super) fn left_of(view: &BoardView, column: BoardColumn) -> f32 {
         + PADDING
 }
 
+/// How wide the fade is at an edge the wells run past.
+const EDGE_FADE: f32 = 48.;
+
+/// Whether the wells run past the Board's edges: more to the left, more to
+/// the right.
+pub(super) fn overflow(view: &BoardView) -> (bool, bool) {
+    if content_width(&widths(view)) <= view.width.get() + 0.5 {
+        return (false, false);
+    }
+    let scroll = &view.columns_scroll;
+    let start = -scroll.offset().x;
+    let max = scroll.max_offset().x;
+    // Before the first layout the handle knows no end: the right runs on.
+    let right = max <= px(0.) || start < max - px(1.);
+    (start > px(1.), right)
+}
+
 /// The five wells, side by side, scrolling sideways when even three
-/// expanded ones don't fit.
+/// expanded ones don't fit; a fade at each edge they run past, and a
+/// scrollbar under them, says so.
 pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
     let widths = widths(view);
-    h_flex()
-        .id("board-columns")
+    let (left, right) = overflow(view);
+    let ground = cx.theme().background;
+    let fade = |toward_right: bool| {
+        let (from, to) = if toward_right {
+            (ground.opacity(0.), ground)
+        } else {
+            (ground, ground.opacity(0.))
+        };
+        div()
+            .absolute()
+            .top_0()
+            .bottom(px(PADDING))
+            .w(px(EDGE_FADE))
+            .map(|edge| {
+                if toward_right {
+                    edge.right_0()
+                } else {
+                    edge.left_0()
+                }
+            })
+            .bg(linear_gradient(
+                90.,
+                linear_color_stop(from, 0.),
+                linear_color_stop(to, 1.),
+            ))
+    };
+    div()
+        .relative()
         .flex_1()
         .min_h_0()
-        .items_start()
-        .gap(px(GAP))
-        .px(px(PADDING))
-        .pb(px(PADDING))
-        .overflow_x_scroll()
-        .children(
-            view.columns
-                .iter()
-                .zip(view.scrolls.iter().zip(&view.lists))
-                .zip(widths)
-                .map(|((column, handles), width)| well(view, column, handles, width, cx)),
+        .child(
+            h_flex()
+                .id("board-columns")
+                .size_full()
+                .items_start()
+                .gap(px(GAP))
+                .px(px(PADDING))
+                .pb(px(PADDING))
+                .overflow_x_scroll()
+                .track_scroll(&view.columns_scroll)
+                .children(
+                    view.columns
+                        .iter()
+                        .zip(view.scrolls.iter().zip(&view.lists))
+                        .zip(widths)
+                        .map(|((column, handles), width)| well(view, column, handles, width, cx)),
+                ),
         )
+        .when(left, |area| area.child(fade(false)))
+        .when(right, |area| area.child(fade(true)))
+        .when(left || right, |area| {
+            area.child(Scrollbar::horizontal(&view.columns_scroll).id("board-columns-bar"))
+        })
 }
 
 /// One well: expanded at `width`, or collapsed.

@@ -45,7 +45,11 @@ fn shape_of(tip: &Tip, viewport_width: f32) -> Shape {
 /// `tip` placed for `pointer` in a window `viewport` big, as bounds.
 fn placed(shape: Shape, pointer: Point<Pixels>, viewport: Size<Pixels>) -> Bounds<Pixels> {
     let size = shape.size();
-    Bounds::new(place(pointer, size, viewport, Edges::all(px(MARGIN))), size)
+    let band = px(crate::title_bar::HEIGHT);
+    Bounds::new(
+        place(pointer, size, viewport, Edges::all(px(MARGIN)), band),
+        size,
+    )
 }
 
 fn assert_inside(bounds: Bounds<Pixels>, viewport: Size<Pixels>, case: &str) {
@@ -161,11 +165,31 @@ fn a_really_long_command_stops_at_the_line_limit() {
 }
 
 #[test]
+fn a_tip_on_the_title_band_hangs_under_the_band_centred_on_the_pointer() {
+    let viewport = size(px(1440.), px(900.));
+    let shape = shape_of(&Tip::new("Toggle Sidebar"), 1440.);
+    let pointer = point(px(38.), px(24.));
+    let tip = placed(shape, pointer, viewport);
+    // Clear of the band's bottom edge, not flush on what is under it.
+    assert_eq!(tip.top(), px(crate::title_bar::HEIGHT + MARGIN));
+    assert_inside(tip, viewport, "the toggle at the window's left");
+    // Away from the edges, centred under the pointer.
+    let pointer = point(px(700.), px(20.));
+    let tip = placed(shape, pointer, viewport);
+    assert!((tip.center().x - pointer.x).abs() < px(1.));
+    // At the right edge it shifts in, still under the band.
+    let pointer = point(px(1430.), px(20.));
+    let tip = placed(shape, pointer, viewport);
+    assert_inside(tip, viewport, "the right edge");
+    assert_eq!(tip.top(), px(crate::title_bar::HEIGHT + MARGIN));
+}
+
+#[test]
 fn a_tip_keeps_clear_of_an_untiled_client_inset() {
     let viewport = size(px(1280.), px(800.));
     let clear = Edges::all(px(20. + MARGIN));
     let tip = size(px(MAX_WIDTH), px(100.));
-    let origin = place(point(px(1270.), px(790.)), tip, viewport, clear);
+    let origin = place(point(px(1270.), px(790.)), tip, viewport, clear, px(56.));
     assert_eq!(origin.x, px(1280. - 28. - MAX_WIDTH));
     assert!(origin.y + tip.height <= px(800. - 28.));
 }

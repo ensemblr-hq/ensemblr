@@ -434,10 +434,10 @@ impl Normalizer {
 /// its MCP servers too, none included.
 fn offered(init: Init) -> Change {
     let says_servers = !init.tools.is_empty() || !init.mcp_servers.is_empty();
-    let mcp_servers = init.mcp_servers.into_iter().map(|server| McpServerInfo {
-        name: server.name,
-        status: server.status,
-    });
+    let mcp_servers = init
+        .mcp_servers
+        .into_iter()
+        .map(|server| McpServerInfo::named(server.name, server.status));
     Change::Offered {
         model: (!init.model.is_empty()).then_some(init.model),
         mcp_servers: says_servers.then(|| mcp_servers.collect()),

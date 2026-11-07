@@ -6,13 +6,14 @@ use std::fmt;
 use std::path::PathBuf;
 
 use ensemblr_core::checkpoint::TurnId;
+use ensemblr_core::connector::ConnectorSetting;
 use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::plan::PlanRecord;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview, JobView,
-    PlanAnswer, Request, Response, SessionSummary, Update,
+    McpServerInfo, PlanAnswer, Request, Response, SessionSummary, Update,
 };
 
 use crate::client::Client;
@@ -175,6 +176,32 @@ impl Client {
             .await?
         {
             AgentResponse::Linked { dirs, pending } => Ok(Linked { dirs, pending }),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Sets one of `session`'s Connectors for the Session alone (ADR 0145),
+    /// answering its Connectors as they are now.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, as
+    /// `connector_locked` for one whose setting can't change.
+    pub async fn set_session_connector(
+        &self,
+        session: SessionId,
+        server: String,
+        setting: ConnectorSetting,
+    ) -> Result<Vec<McpServerInfo>, ClientError> {
+        match self
+            .agent(AgentRequest::SetSessionConnector {
+                session,
+                server,
+                setting,
+            })
+            .await?
+        {
+            AgentResponse::Connectors { servers } => Ok(servers),
             _ => Err(ClientError::Unexpected),
         }
     }

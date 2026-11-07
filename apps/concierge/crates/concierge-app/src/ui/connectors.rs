@@ -8,21 +8,12 @@ mod popover;
 mod project;
 
 use concierge_core::{ConnectorKind, ConnectorSetting};
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
-};
+use gpui::{AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, Styled as _, div};
 use gpui_component::button::{Button, ButtonGroup};
-use gpui_component::scroll::Scrollbar;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
-    v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, v_flex};
 
 pub(crate) use self::list::{ConnectorList, Place};
 pub(crate) use self::popover::connectors_popover;
@@ -35,41 +26,7 @@ use crate::state::connectors::ConnectorsModel;
 use crate::ui::parts::muted;
 use crate::ui::settings::parts::{Waiting, alert, waiting};
 
-/// How wide a status dot is.
-const DOT_SIZE: f32 = 6.;
-
-/// `list` in a box at most `most` tall that scrolls with the wheel and a
-/// scrollbar. The box can't be `overflow_y_scrollbar`: that wraps the
-/// scrolled area in a `size_full` one, which an auto-height parent
-/// doesn't bound, so the list was clipped at `most` and never scrolled.
-/// The box draws the border, so its edges stay put while the rows move
-/// under them; the list inside draws only the rules between its rows.
-/// `id` keeps the scroll position across frames.
-pub(super) fn scrolling_list(
-    id: &'static str,
-    most: Pixels,
-    list: AnyElement,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement {
-    let scroll = window.use_keyed_state(ElementId::from(id), cx, |_, _| ScrollHandle::new());
-    let scroll = scroll.read(cx).clone();
-    div()
-        .relative()
-        .rounded_lg()
-        .border_1()
-        .border_color(cx.theme().border)
-        .overflow_hidden()
-        .child(
-            div()
-                .id(id)
-                .max_h(most)
-                .overflow_y_scroll()
-                .track_scroll(&scroll)
-                .child(list),
-        )
-        .child(Scrollbar::vertical(&scroll))
-}
+pub(super) use ensemblr_ui::connectors::scrolling_list;
 
 /// What a list says while it has nothing to show yet.
 const WAITING: Waiting = Waiting {
@@ -90,21 +47,21 @@ pub(crate) fn kind_icon(kind: ConnectorKind) -> Icon {
 
 /// The glyph of the Task header's Connectors button. Its SVG must be one
 /// `crate::ui::assets` serves, or the icon draws nothing.
-pub(crate) const CONNECTORS_GLYPH: Lucide = Lucide::Plug;
+pub(crate) const CONNECTORS_GLYPH: Lucide = ensemblr_ui::connectors::GLYPH;
 
-/// A dot in `tone`'s colour, for a status.
-pub(crate) fn status_dot(tone: Tone, cx: &App) -> Div {
-    let color = match tone {
+/// `tone`'s colour, for a status.
+pub(crate) fn tone_color(tone: Tone, cx: &App) -> gpui::Hsla {
+    match tone {
         Tone::Good => cx.theme().success,
         Tone::Warning => cx.theme().warning,
         Tone::Danger => cx.theme().danger,
         Tone::Muted => cx.theme().muted_foreground,
-    };
-    div()
-        .size(px(DOT_SIZE))
-        .flex_none()
-        .rounded_full()
-        .bg(color)
+    }
+}
+
+/// A dot in `tone`'s colour, for a status.
+pub(crate) fn status_dot(tone: Tone, cx: &App) -> Div {
+    ensemblr_ui::connectors::status_dot(tone_color(tone, cx))
 }
 
 /// One choice of a segmented switch: its label and its tooltip.
@@ -163,29 +120,9 @@ pub(crate) fn setting_index(setting: ConnectorSetting) -> Option<usize> {
 }
 
 /// The line a Program on this computer, or the Ensemblr Connector, that
-/// isn't Off carries: `text` after a warning sign, on a faint warning
-/// tint, so what it can reach stands apart from the muted lines around it.
+/// isn't Off carries.
 pub(crate) fn warning_line(text: &'static str, cx: &App) -> AnyElement {
-    h_flex()
-        .items_start()
-        .gap_2()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .bg(cx.theme().warning.opacity(0.08))
-        .text_small()
-        // What a Connector can do to the user's files reads in the body's
-        // ink, above the muted technical lines around it.
-        .text_color(cx.theme().foreground)
-        .child(
-            div().pt_px().child(
-                Icon::new(IconName::TriangleAlert)
-                    .xsmall()
-                    .text_color(cx.theme().warning),
-            ),
-        )
-        .child(div().flex_1().min_w_0().child(text))
-        .into_any_element()
+    ensemblr_ui::connectors::warning_line(text, cx)
 }
 
 /// What a list shows while `model` has no Connectors to show: that the

@@ -38,6 +38,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-failures", failures),
         scene("timeline-empty", empty_tab),
         scene("timeline-long", long),
+        scene("timeline-rail-awake", rail_awake),
         scene("timeline-expanded-all", expanded_all),
         scene("timeline-subagents", subagents),
         scene("timeline-prompt-clamped", clamped),
@@ -237,6 +238,33 @@ fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             if let Some(timeline) = tabs.and_then(|tabs| tabs.read(cx).timeline().cloned()) {
                 // Home, as the user would: the view stops following.
                 timeline.update(cx, SessionTimeline::scroll_to_top);
+            }
+        },
+    )
+}
+
+/// Twelve turns at their end, the pointer on the rail's strip: its ticks
+/// show, the last prompt's longest.
+fn rail_awake(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::long(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(
+        SessionState::Idle,
+        chrome,
+        window,
+        cx,
+        make,
+        |chat, _, cx| {
+            if let Some(view) = chat.read(cx).timeline_view().cloned() {
+                let rail = view.read(cx).rail().clone();
+                rail.update(cx, |rail, cx| rail.wake(true, cx));
             }
         },
     )

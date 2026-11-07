@@ -2,5 +2,6 @@
 //! Builder C's in `files` (the checkpoint picker's and the restore
 //! dialog's).
 
+pub(crate) mod connectors;
 pub(crate) mod files;
 pub(crate) mod modes;

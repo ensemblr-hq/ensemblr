@@ -59,6 +59,17 @@ const READ_ONLY: &str =
 const DENIED: &str = "The user denied this call.";
 /// The tool every Harness asks its Questions under.
 const QUESTIONS: &str = "AskUserQuestion";
+/// What an Ask first approval's key starts with: never an allowance.
+const ASK_FIRST: &str = "ask-first:";
+
+/// The key of an Ask first approval for `request`: its call's id.
+pub(super) fn ask_first_key(request: &PermissionRequest) -> String {
+    let call = request
+        .tool_use_id
+        .as_deref()
+        .unwrap_or(request.id.as_str());
+    format!("{ASK_FIRST}{call}")
+}
 
 /// A Session's permission state.
 #[derive(Debug)]
@@ -80,6 +91,10 @@ pub(super) struct Gate {
     /// Its tab was closed while a turn ran (phase 12's `close_tab`): it
     /// shows closed, and stops once the turn ends.
     pub(super) closing: bool,
+    /// The calls of Ask first Connectors the user allowed on Claude Code's
+    /// hook, by key, so its permission request that may follow doesn't
+    /// ask again (ADR 0145).
+    approved_first: BTreeSet<String>,
 }
 
 impl Drop for Gate {
@@ -160,6 +175,7 @@ impl Gate {
             context: worktree.join(".context"),
             worktree,
             closing: false,
+            approved_first: BTreeSet::new(),
         }
     }
 
@@ -226,6 +242,12 @@ impl Gate {
         }
     }
 
+    /// Whether the user allowed `request`'s call already, on the hook;
+    /// forgotten once used.
+    fn approved_first(&mut self, request: &PermissionRequest) -> bool {
+        self.approved_first.remove(&ask_first_key(request))
+    }
+
     fn position(&self, request: &str) -> Option<usize> {
         self.pending
             .iter()
@@ -245,6 +267,11 @@ impl Actor {
             Verdict::SubmitPlan { title, plan } => {
                 return self.submit_plan(request, title, plan, parent_call).await;
             }
+            // Asked once: the hook asked already, and the user said yes.
+            Verdict::AskFirst { .. } if self.gate.approved_first(&request) => {
+                return self.answer(&request.id, PermissionDecision::allow()).await;
+            }
+            Verdict::AskFirst { .. } => return self.ask_first(request, parent_call).await,
         }
         // The control layer judges its own tools (phase 12): asking here
         // too would ask twice.
@@ -305,7 +332,7 @@ impl Actor {
             .is_some_and(|op| !op.is_empty())
     }
 
-    async fn ask_approval(
+    pub(super) async fn ask_approval(
         &mut self,
         request: PermissionRequest,
         reason: AskReason,
@@ -428,7 +455,10 @@ impl Actor {
         let Pending::Approval { id, key, .. } = self.gate.pending.remove(index) else {
             return Err(unknown());
         };
-        if answer == ApprovalAnswer::AllowForSession {
+        let first = key.starts_with(ASK_FIRST);
+        if first && answer != ApprovalAnswer::Deny {
+            self.gate.approved_first.insert(key);
+        } else if answer == ApprovalAnswer::AllowForSession {
             self.allow(key);
         }
         let decision = match answer {
