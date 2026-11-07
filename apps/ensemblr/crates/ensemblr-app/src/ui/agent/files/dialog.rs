@@ -457,10 +457,10 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
 /// `path` cut in its middle when it runs out of room: the folders give way
 /// and the file's name stays whole.
 fn middle_cut(path: &SharedString, font: SharedString) -> gpui::Div {
-    let (folders, name) = match path.rfind('/') {
-        Some(at) => (&path[..=at], &path[at + 1..]),
-        None => ("", path.as_ref()),
-    };
+    let (folders, name) = path
+        .rfind('/')
+        .and_then(|at| path.split_at_checked(at + 1))
+        .unwrap_or(("", path.as_ref()));
     h_flex()
         .flex_1()
         .min_w_0()
