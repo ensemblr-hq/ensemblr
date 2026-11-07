@@ -3,23 +3,30 @@
 //! cards above it, pictures as thumbnails and other files as chips under
 //! it. Past [`PROMPT_LINES`](crate::timeline::model::PROMPT_LINES) lines or [`PROMPT_CHARS`](crate::timeline::model::PROMPT_CHARS) characters it is cut
 //! with Show more.
-//! Branch from here is a ghost icon at the bubble's top left. A prompt on
-//! its way says "Sending…" under it; a held one is faded with what it waits
-//! for; a refused one says why, with its recoveries.
+//! Branch from here is a ghost icon at the bubble's top left, shown while
+//! the pointer is on the prompt's row or the keyboard on the icon, as an
+//! earlier answer's Copy is; while its branch is on its way it spins and
+//! takes no second press, and a branch that failed says why under the
+//! prompt with Try again. A prompt on its way says "Sending…" under it; a
+//! held one is faded with what it waits for; a refused one says why, with
+//! its recoveries.
 
 use crate::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px, relative,
+    StatefulInteractiveElement as _, Styled as _, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 
-use super::{Column, frame, notes, text, tiles};
+use super::{Column, ROW_GROUP, frame, notes, text, tiles};
 use crate::parts::Dense as _;
+use crate::probe::Probe as _;
 use crate::timeline::actions::{FilePlace, TextPart};
-use crate::timeline::model::{Attachment, Id, Prompt, PromptState, Stored, cut_prompt};
+use crate::timeline::model::{
+    Attachment, BranchState, Id, Prompt, PromptState, Stored, cut_prompt,
+};
 use crate::timeline::preset::Sending;
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
@@ -89,6 +96,10 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
                     .children(chips),
             )
         });
+    let content = match &prompt.branch {
+        BranchState::Failed(reason) => content.child(branch_failed(column, id, reason, cx)),
+        BranchState::Idle | BranchState::Pending => content,
+    };
     let shown = state_under(column, id, prompt, content, cx);
     match prompt.note.clone() {
         Some(note) => v_flex()
@@ -121,6 +132,7 @@ fn bubble(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> Option<Any
     };
     let words = text::text(column, id, TextPart::Prompt, &shown, cx);
     let more = long.then(|| show_more(column, id, prompt.expanded, cx));
+    let pending = prompt.branch == BranchState::Pending;
     let branch = column
         .actions
         .branch
@@ -128,12 +140,40 @@ fn bubble(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> Option<Any
         .filter(|_| prompt.can_branch)
         .map(|branch| {
             let id = id.clone();
-            Button::new(frame::element_id("branch", &id))
+            let button = Button::new(frame::element_id("branch", &id))
                 .ghost()
                 .dense()
-                .icon(frame::Drawn::GitBranch)
-                .tip(words::BRANCH)
-                .on_click(move |_, window, cx| branch(&id, window, cx))
+                // On its way, the marks' spinner in the icon's place.
+                .map(|button| {
+                    if pending {
+                        button.child(crate::status_mark::spinner(
+                            crate::icon_size::INLINE,
+                            cx.theme().muted_foreground,
+                        ))
+                    } else {
+                        button.icon(frame::Drawn::GitBranch)
+                    }
+                })
+                .disabled(pending)
+                .tip(words::BRANCH_TIP)
+                // At rest it waits for the pointer on the row or the
+                // keyboard on it; on its way it shows.
+                .when(!pending, |button| {
+                    button
+                        .opacity(0.)
+                        .group_hover(ROW_GROUP, |style| style.opacity(1.))
+                        .focus(|style| style.opacity(1.))
+                })
+                .on_click({
+                    let id = id.clone();
+                    move |_, window, cx| branch(&id, window, cx)
+                });
+            div()
+                .id(frame::element_id("branch-slot", &id))
+                .flex_none()
+                .aria_label(words::BRANCH)
+                .aria_description(words::BRANCH_DESCRIPTION)
+                .child(button)
         });
     let key = id.key.clone();
     Some(
@@ -147,6 +187,7 @@ fn bubble(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> Option<Any
             .children(branch)
             .child(
                 v_flex()
+                    .probe(format!("prompt-{key}"))
                     .debug_selector(move || format!("user-message-{key}"))
                     .min_w_0()
                     .max_w(relative(BUBBLE))
@@ -159,6 +200,37 @@ fn bubble(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> Option<Any
             )
             .into_any_element(),
     )
+}
+
+/// Why the last Session branch from this prompt failed, with Try again,
+/// under the bubble.
+fn branch_failed(column: &Column, id: &Id, reason: &SharedString, cx: &App) -> AnyElement {
+    let retry = column.actions.branch.clone().map(|branch| {
+        let id = id.clone();
+        Button::new(frame::element_id("branch-retry", &id))
+            .link()
+            .dense()
+            .label(words::TRY_AGAIN)
+            .on_click(move |_, window, cx| branch(&id, window, cx))
+    });
+    let key = id.key.clone();
+    h_flex()
+        .debug_selector(move || format!("branch-failed-{key}"))
+        .max_w(relative(BUBBLE))
+        .flex_wrap()
+        .justify_end()
+        .gap_2()
+        .text_small()
+        .child(
+            div()
+                .text_color(cx.theme().danger)
+                .child(SharedString::from(format!(
+                    "{}: {reason}",
+                    words::BRANCH_FAILED
+                ))),
+        )
+        .children(retry)
+        .into_any_element()
 }
 
 /// Show more under a cut prompt, or Show less under an expanded one.

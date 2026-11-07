@@ -157,11 +157,25 @@ pub struct Prompt {
     pub state: PromptState,
     /// Whether the Harness can branch the chat from here.
     pub can_branch: bool,
+    /// A Session branch from here on its way, or why the last one failed.
+    pub branch: BranchState,
     /// Whether the whole of a long prompt shows: past [`PROMPT_LINES`] lines
     /// it is cut at a line, with Show more.
     pub expanded: bool,
     /// A small line under it, such as "Sent while the agent worked".
     pub note: Option<SharedString>,
+}
+
+/// Where a Session branch from a prompt is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum BranchState {
+    /// None asked for, or the last one opened.
+    #[default]
+    Idle,
+    /// Asked for: Branch from here spins and takes no second press.
+    Pending,
+    /// Refused, with why: said under the prompt with Try again.
+    Failed(SharedString),
 }
 
 /// How many lines a prompt shows before Show more.
