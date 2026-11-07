@@ -312,7 +312,7 @@ fn failure(
                             .child(next),
                     )
                     .children(shown)
-                    .children(toggle.map(|toggle| div().child(toggle)))
+                    .children(toggle.map(|toggle| h_flex().w_full().justify_start().child(toggle)))
                     .children(tail)
                     .child(
                         h_flex()
