@@ -42,11 +42,15 @@ pub(super) fn work(column: &Column, id: &Id, work: &WorkLine, cx: &App) -> AnyEl
                 // The headline gives way only once what follows it has
                 // nothing left.
                 .child(div().min_w_0().truncate().child(words::worked(work)))
+                // "· ⊗ 1 failed": the crossed circle with the red, so the
+                // count never rests on colour alone.
                 .children(words::failed_calls(work).map(|failed_calls| {
-                    div()
+                    h_flex()
                         .flex_none()
-                        .text_color(failed)
-                        .child(format!("· {failed_calls}"))
+                        .gap_1()
+                        .child("·")
+                        .child(marks::mark(Shape::Failed, Tone::Failed, cx))
+                        .child(div().text_color(failed).child(failed_calls))
                 })),
         );
     let line = frame::toggles(line, column, id, cx);
@@ -61,7 +65,9 @@ pub(super) fn work(column: &Column, id: &Id, work: &WorkLine, cx: &App) -> AnyEl
                     .pl(px(frame::INDENT))
                     .pb_1()
                     .text_body()
-                    .text_color(failed)
+                    // The reason in the text's own ink: the red stays on
+                    // the mark and the count above it.
+                    .text_color(cx.theme().foreground)
                     .child(failure),
             )
             .into_any_element(),

@@ -182,7 +182,7 @@ pub(super) fn subagent_end(
         None if state == SubagentState::Stopped => {
             SubAgentResult::Nothing("Stopped before it reported anything.".into())
         }
-        None => SubAgentResult::Nothing("Nothing to show yet.".into()),
+        None => SubAgentResult::Nothing("No result yet.".into()),
         Some(result) => SubAgentResult::Reported {
             state: ended(&result),
             markdown: result.output.into(),

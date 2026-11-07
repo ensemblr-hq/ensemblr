@@ -32,8 +32,8 @@ use crate::type_ramp::TypeRamp as _;
 const NOTICE_RULE: f32 = 24.;
 
 /// Thinking: one line, "Thought for 12s", that opens to its text in
-/// secondary, indented to the label. While it streams, the working mark
-/// and its last sentence.
+/// secondary, indented to the label. While it streams, its last
+/// sentence.
 pub(super) fn thinking(column: &Column, id: &Id, thinking: &Thinking, cx: &mut App) -> AnyElement {
     let label: SharedString = if thinking.streaming {
         last_sentence(&thinking.text).into()
@@ -43,12 +43,9 @@ pub(super) fn thinking(column: &Column, id: &Id, thinking: &Thinking, cx: &mut A
     let line = frame::line("thinking", id, cx)
         .child(frame::icon(frame::Drawn::Brain, cx))
         .child(div().flex_1().min_w_0().truncate().child(label))
-        // The mark in the column every line's marks end in, the chevron's
-        // place kept after it.
-        .when(thinking.streaming, |line| {
-            line.child(marks::mark(Shape::Working, Tone::Ink, cx))
-                .child(frame::chevron_slot())
-        })
+        // No spinner of its own: the working row below says Thinking. The
+        // chevron's place is kept, so the line ends where the others do.
+        .when(thinking.streaming, |line| line.child(frame::chevron_slot()))
         .when(!thinking.streaming, |line| {
             line.child(frame::chevron(thinking.open, cx))
         });
@@ -212,11 +209,45 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
                         .clone()
                         .map(|next| div().text_color(cx.theme().muted_foreground).child(next)),
                 )
+                .children(
+                    failure
+                        .command
+                        .clone()
+                        .map(|command| command_chip(id, command, cx)),
+                )
                 .when(!failure.recoveries.is_empty(), |column_| {
                     column_.child(recoveries(column, id, &failure.recoveries).pt_1())
                 }),
         )
         .into_any_element()
+}
+
+/// A command to run, as inline code on the sunken step with its Copy at
+/// the end.
+fn command_chip(id: &Id, command: SharedString, cx: &App) -> AnyElement {
+    let chip = h_flex()
+        .flex_none()
+        .max_w_full()
+        .gap_1()
+        .pl_2()
+        .pr_1()
+        .rounded_md()
+        .bg(cx.theme().muted)
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_small()
+                .text_color(cx.theme().foreground)
+                .child(command.clone()),
+        )
+        .child(
+            gpui_component::clipboard::Clipboard::new(frame::element_id("failure-copy", id))
+                .value(command),
+        );
+    // In a row of its own, so the column's stretch doesn't widen the chip.
+    h_flex().child(chip).into_any_element()
 }
 
 /// The line under a prompt that wasn't sent: why, and the buttons that get

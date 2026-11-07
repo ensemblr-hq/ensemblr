@@ -75,8 +75,10 @@ pub struct Row {
     pub warning: Option<AnyElement>,
 }
 
-/// `row`, laid out: the icon, the title and its status line, the control
-/// at the end, and the warning under them, past the icon.
+/// `row`, laid out: the kind's icon, the title and the setting's control
+/// on one line, centred on the control; the status under them, full
+/// width past the icon, so a long reason wraps across the panel and not
+/// in a column beside the control; the warning last.
 #[must_use]
 pub fn row(row: Row, cx: &App) -> AnyElement {
     let Row {
@@ -103,27 +105,22 @@ pub fn row(row: Row, cx: &App) -> AnyElement {
                         .tip(kind)
                         .child(icon.small().text_color(cx.theme().muted_foreground)),
                 )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
-                        .child(title_line(title, origin, cx))
-                        .when_some(status, |text, (color, word)| {
-                            // A long reason wraps beside the dot, which
-                            // stays on its first line.
-                            text.child(
-                                h_flex()
-                                    .items_start()
-                                    .gap_2()
-                                    .child(h_flex().h(px(SMALL.line)).child(status_dot(color)))
-                                    .child(note(word, cx).flex_1().min_w_0()),
-                            )
-                        }),
-                )
+                .child(div().flex_1().min_w_0().child(title_line(title, origin, cx)))
                 // The choice at the row's end, as a Setting's picker is.
                 .child(div().flex_none().child(control)),
         )
+        .when_some(status, |row, (color, word)| {
+            // A long reason wraps beside the dot, which stays on its first
+            // line.
+            row.child(
+                h_flex()
+                    .pl(px(WARNING_INDENT))
+                    .items_start()
+                    .gap_2()
+                    .child(h_flex().h(px(SMALL.line)).child(status_dot(color)))
+                    .child(note(word, cx).flex_1().min_w_0()),
+            )
+        })
         .children(warning.map(|warning| div().pl(px(WARNING_INDENT)).child(warning)))
         .into_any_element()
 }
@@ -195,13 +192,35 @@ pub fn scrolling_list(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
+    scroll_box(id, most, list, true, window, cx)
+}
+
+/// [`scrolling_list`]'s box, `bordered` in a dialog; bare inside the
+/// panel's popover, whose own edge already frames it.
+fn scroll_box(
+    id: &'static str,
+    most: Pixels,
+    list: AnyElement,
+    bordered: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<> {
     let scroll = window.use_keyed_state(ElementId::from(id), cx, |_, _| ScrollHandle::new());
     let scroll = scroll.read(cx).clone();
     div()
         .relative()
-        .rounded_lg()
-        .border_1()
-        .border_color(cx.theme().border)
+        .map(|frame| {
+            if bordered {
+                frame
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(cx.theme().border)
+            } else {
+                // Bare, the rows' own inset reaches out to the panel's,
+                // so their icons line up under the heading.
+                frame.mx(px(-crate::space::STACK))
+            }
+        })
         .overflow_hidden()
         .child(
             div()
@@ -257,7 +276,7 @@ pub fn panel(
                 )
                 .child(note(about, cx)),
         )
-        .child(scrolling_list(id, most, list, window, cx))
+        .child(scroll_box(id, most, list, false, window, cx))
 }
 
 /// The panel's popover: `trigger`, the app's own button, opens `content`

@@ -132,6 +132,9 @@ pub(crate) struct Paging {
 pub(crate) struct SessionTimeline {
     session: SessionId,
     summary: Option<SessionSummary>,
+    /// Where the Session was when the app last heard, until the feed's
+    /// first view brings its summary.
+    known: Option<SessionState>,
     detail: Option<SessionDetail>,
     rows: Vec<Row>,
     list: ListState,
@@ -195,9 +198,12 @@ impl std::fmt::Debug for SessionTimeline {
 
 impl SessionTimeline {
     /// Follows `session` through `client` on `io`: subscribes, and shows
-    /// its newest entries.
+    /// its newest entries. `known` is the Session's summary as the app
+    /// last heard it: a turn that runs shows its working row at once, not
+    /// only once the feed's first view comes.
     pub(crate) fn new(
         session: SessionId,
+        known: Option<SessionSummary>,
         client: Client,
         io: &Io,
         tool_calls: ToolCalls,
@@ -211,8 +217,10 @@ impl SessionTimeline {
             io: Some(io.clone()),
             _highlights: Some(highlights),
             media: Some(media),
+            known: known.map(|summary| summary.state),
             ..Self::empty(session, Vec::new(), Vec::new(), None, tool_calls)
         };
+        timeline.settle();
         timeline.watch_scrolling(cx);
         timeline.subscribe(cx);
         timeline
@@ -237,7 +245,22 @@ impl SessionTimeline {
     /// pages it asks for are the test's to give.
     #[cfg(test)]
     pub(crate) fn offline(session: SessionId, cx: &mut Context<'_, Self>) -> Self {
-        let timeline = Self::empty(session, Vec::new(), Vec::new(), None, ToolCalls::default());
+        Self::offline_known(session, None, cx)
+    }
+
+    /// [`Self::offline`] where the app knew the Session was `known`, as
+    /// [`Self::new`] starts.
+    #[cfg(test)]
+    pub(crate) fn offline_known(
+        session: SessionId,
+        known: Option<SessionState>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let mut timeline = Self {
+            known,
+            ..Self::empty(session, Vec::new(), Vec::new(), None, ToolCalls::default())
+        };
+        timeline.settle();
         timeline.watch_scrolling(cx);
         timeline
     }
@@ -253,6 +276,7 @@ impl SessionTimeline {
         Self {
             session,
             summary: None,
+            known: None,
             detail,
             rows,
             list,
@@ -375,15 +399,19 @@ impl SessionTimeline {
 
     /// Whether the Session works or waits for the user: its turn runs.
     pub(crate) fn at_work(&self) -> bool {
-        self.summary.as_ref().is_some_and(|summary| {
-            matches!(
-                summary.state,
-                SessionState::Starting
-                    | SessionState::Running
-                    | SessionState::AwaitingApproval
-                    | SessionState::AwaitingAnswer
-            )
-        })
+        self.summary
+            .as_ref()
+            .map(|summary| summary.state)
+            .or(self.known)
+            .is_some_and(|state| {
+                matches!(
+                    state,
+                    SessionState::Starting
+                        | SessionState::Running
+                        | SessionState::AwaitingApproval
+                        | SessionState::AwaitingAnswer
+                )
+            })
     }
 
     /// Opens or folds the work line of the settled turn `turn`.

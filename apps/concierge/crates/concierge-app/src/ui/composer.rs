@@ -603,13 +603,6 @@ pub(crate) struct ComposerOverlay(pub(crate) f32);
 impl gpui::EventEmitter<ComposerOverlay> for Composer {}
 
 impl Composer {
-    /// A lift for a popup opened from under the composer, such as the
-    /// context line's Connectors: it rises above the composer as the
-    /// composer's own popups do.
-    pub(crate) fn sibling_lift(&self) -> ensemblr_ui::model_picker::Lift {
-        self.lift.sibling()
-    }
-
     /// Whether a popup is open over the history: the "/" "@" list, the
     /// model picker or the meter's panel.
     fn overlay_open(&self, cx: &App) -> bool {
