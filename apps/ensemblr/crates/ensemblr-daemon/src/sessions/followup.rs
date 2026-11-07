@@ -230,16 +230,14 @@ pub(super) fn edit(
 /// Each of `queue`'s prompt ids: the first message of `before` equal to it
 /// and not taken yet keeps its own; a new one has none.
 fn kept_ids(before: &[QueuedMessage], queue: &[Message]) -> Vec<Option<PromptId>> {
-    let mut taken = vec![false; before.len()];
+    let mut left: Vec<Option<&QueuedMessage>> = before.iter().map(Some).collect();
     queue
         .iter()
         .map(|message| {
-            let at = before
-                .iter()
-                .enumerate()
-                .position(|(at, queued)| !taken[at] && queued.message == *message)?;
-            taken[at] = true;
-            before[at].prompt_id
+            let slot = left
+                .iter_mut()
+                .find(|slot| slot.is_some_and(|queued| queued.message == *message))?;
+            slot.take().and_then(|queued| queued.prompt_id)
         })
         .collect()
 }

@@ -22,6 +22,7 @@
 //! `window::FILL`. `fold` takes in what the feed and the pages bring.
 
 mod branch;
+mod echoes;
 mod fold;
 mod pump;
 
@@ -34,7 +35,7 @@ use ensemblr_client::{
     SessionView, TimelinePage,
 };
 use ensemblr_core::SessionId;
-use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::{Answers, Resolver};
 use ensemblr_ui::timeline::Preset;
@@ -237,16 +238,6 @@ impl SessionTimeline {
         timeline.settle();
         timeline.watch_scrolling(cx);
         timeline.subscribe(cx);
-        timeline
-    }
-
-    /// A draft tab's timeline, following nothing: it shows the tab's
-    /// first prompt on its way to `session`, which doesn't exist yet,
-    /// until the tab becomes its Session's.
-    pub(crate) fn echoes_only(session: SessionId, cx: &mut Context<'_, Self>) -> Self {
-        let mut timeline = Self::empty(session, Vec::new(), Vec::new(), None, ToolCalls::default());
-        timeline.settle();
-        timeline.watch_scrolling(cx);
         timeline
     }
 
@@ -587,60 +578,6 @@ impl SessionTimeline {
                 _ => None,
             }
         })
-    }
-
-    /// The kind of the file at `path` a prompt it shows carries, recorded
-    /// or still on its way.
-    pub(crate) fn attachment_kind(
-        &self,
-        path: &std::path::Path,
-    ) -> Option<ensemblr_core::attachment::AttachmentKind> {
-        self.rows.iter().find_map(|row| {
-            let tokens = match row {
-                Row::Entry(entry) => match &entry.entry.kind {
-                    EntryKind::UserPrompt { tokens, .. } => tokens,
-                    _ => return None,
-                },
-                Row::Pending { message, .. } => &message.tokens,
-                Row::LoadingOlder | Row::Live => return None,
-            };
-            tokens
-                .iter()
-                .find(|token| token.attachment.path == path)
-                .map(|token| token.attachment.kind)
-        })
-    }
-
-    /// Shows its tab's prompts sent and not yet recorded, `echoes`, at
-    /// the end, as `AppState` keeps them. A new one brings the view to the
-    /// newest entries, as Send does.
-    pub(crate) fn set_echoes(&mut self, echoes: &[Echo], cx: &mut Context<'_, Self>) {
-        if self.echoes == echoes {
-            return;
-        }
-        let sent = echoes
-            .iter()
-            .any(|echo| !self.echoes.iter().any(|known| known.id == echo.id));
-        self.echoes = echoes.to_vec();
-        if sent {
-            self.jump_to_latest(cx);
-        }
-        self.settle();
-        cx.notify();
-    }
-
-    /// The echoes its rows show: a queued one only once it left the queue.
-    fn shown_echoes(&self) -> impl Iterator<Item = &Echo> {
-        let queued: Vec<PromptId> = self
-            .detail
-            .iter()
-            .flat_map(|detail| &detail.queue)
-            .filter_map(|queued| queued.prompt_id)
-            .collect();
-        let at_work = self.at_work();
-        self.echoes
-            .iter()
-            .filter(move |echo| echo.shows(&queued, at_work))
     }
 
     /// Its tab went off screen while its Workspace stays in the recent
