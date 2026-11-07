@@ -65,7 +65,11 @@ impl Dictations {
             }
         } else {
             let download = self.download();
-            match (&download.running, download.failed, self.dictation.model_state()) {
+            match (
+                &download.running,
+                download.failed,
+                self.dictation.model_state(),
+            ) {
                 (_, _, ModelState::Ready) => SpeechModel::Ready,
                 (Some(progress), _, _) => SpeechModel::Downloading {
                     downloaded: progress.downloaded.load(Ordering::Relaxed),
@@ -85,8 +89,7 @@ impl Dictations {
 
     /// Starts the download unless one runs or the model is there.
     fn start_download(self: &Arc<Self>) {
-        if Dictation::check_support().is_err()
-            || self.dictation.model_state() == ModelState::Ready
+        if Dictation::check_support().is_err() || self.dictation.model_state() == ModelState::Ready
         {
             return;
         }
@@ -251,7 +254,12 @@ mod tests {
     fn the_model_is_kept_under_the_data_directory() {
         let data = tempfile::tempdir().unwrap();
         let dictations = Dictations::new(data.path());
-        assert!(dictations.dictation.model_path().starts_with(data.path().join("models")));
+        assert!(
+            dictations
+                .dictation
+                .model_path()
+                .starts_with(data.path().join("models"))
+        );
     }
 
     #[test]

@@ -15,7 +15,10 @@ const SILENCE_WINDOW_MS: u32 = 30;
 /// Appends the mono mix of `bytes`, interleaved little-endian 32-bit floats
 /// in `channels` channels, to `out`. A trailing partial frame is dropped;
 /// `PipeWire` never splits one.
-#[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "Linux only"))]
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "Linux only; its tests run everywhere")
+)]
 pub(crate) fn append_mono(bytes: &[u8], channels: usize, out: &mut Vec<f32>) {
     let channels = channels.max(1);
     let frame_bytes = channels * size_of::<f32>();

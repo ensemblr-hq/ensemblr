@@ -85,7 +85,6 @@ pub use ensemblr_protocol::{
     WorkspaceDetail, WorkspaceSummary, places,
 };
 pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
-pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
 pub use ensemblr_protocol::{
     ChangeList, ChangesProblem, ChecksView, CommentView, CommitInfo, ConflictDiff, ConflictKind,
     ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview, DiscardScope,
@@ -101,6 +100,7 @@ pub use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
     CutoverScanProblem,
 };
+pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
 pub use error::ClientError;
 pub use review::{

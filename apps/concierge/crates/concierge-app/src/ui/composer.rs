@@ -320,7 +320,8 @@ impl Composer {
             return;
         }
         let input = self.input.read(cx);
-        let words = ensemblr_ui::dictation::spaced_insert(&input.value(), input.cursor(), &dictated.text);
+        let words =
+            ensemblr_ui::dictation::spaced_insert(&input.value(), input.cursor(), &dictated.text);
         self.input.update(cx, |input, cx| {
             input.insert(words, window, cx);
             input.focus(window, cx);

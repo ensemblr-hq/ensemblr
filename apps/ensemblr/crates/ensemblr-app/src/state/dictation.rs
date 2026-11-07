@@ -480,8 +480,7 @@ impl DictationModel {
         if !matches!(self.phase, Phase::Recording(_)) {
             return;
         }
-        let Phase::Recording(take) = std::mem::replace(&mut self.phase, Phase::Transcribing)
-        else {
+        let Phase::Recording(take) = std::mem::replace(&mut self.phase, Phase::Transcribing) else {
             return;
         };
         self.ticking = None;

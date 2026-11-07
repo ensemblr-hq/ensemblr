@@ -31,8 +31,6 @@ use gpui::{
     ScrollHandle, Styled as _, Subscription, Window, canvas, div, px,
 };
 use gpui_component::input::{InputEvent, Position, Textarea, TextareaState};
-use gpui_component::menu::PopupMenu;
-use gpui_component::text::TextViewState;
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::chat::COMPOSER_CONTEXT;
@@ -64,6 +62,10 @@ pub(crate) struct ComposerHeight(pub(crate) f32);
 /// What the composer shows from the summaries, the preferences and the
 /// timeline.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts the toolbar reads, not one state"
+)]
 struct Facts {
     /// A turn runs or waits for the user: Stop shows.
     running: bool,
@@ -556,8 +558,13 @@ impl Render for ComposerView {
             )
             .flex()
             .flex_col()
-            .when(centred, |root| root.justify_center())
-            .when(!centred, |root| root.justify_end())
+            .map(|root| {
+                if centred {
+                    root.justify_center()
+                } else {
+                    root.justify_end()
+                }
+            })
             .items_center()
             .when_some(heading, |root, heading| {
                 root.child(

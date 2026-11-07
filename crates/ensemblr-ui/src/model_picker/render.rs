@@ -398,12 +398,7 @@ impl ModelPicker {
     }
 
     /// A row's star: outlined to add, filled to take off.
-    fn star(
-        row: usize,
-        model: usize,
-        starred: bool,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
+    fn star(row: usize, model: usize, starred: bool, cx: &mut Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
         div()
             .id(("model-picker-star", row))

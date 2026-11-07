@@ -8,8 +8,8 @@ use super::pane::PaneContext;
 use super::row::form::{Form, pane_view, stack};
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
-use crate::state::dictation::DictationModel;
 use crate::state::app::AppState;
+use crate::state::dictation::DictationModel;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {

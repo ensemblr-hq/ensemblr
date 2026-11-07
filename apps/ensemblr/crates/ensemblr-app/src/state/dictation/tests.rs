@@ -7,6 +7,10 @@ use crate::state::app::AppState;
 
 const SIZE: u64 = 81_781_811;
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "every caller hands it on as the daemon's Option"
+)]
 fn status(model: SpeechModel) -> Option<DictationStatus> {
     Some(DictationStatus { model, size: SIZE })
 }
@@ -138,12 +142,18 @@ fn the_words_go_to_the_composer_that_asked(cx: &mut TestAppContext) {
     let seen = heard.clone();
     cx.update(|cx| {
         cx.subscribe(&dictation, move |_, dictated: &super::Dictated, _| {
-            seen.borrow_mut().push((dictated.owner, dictated.text.clone()));
+            seen.borrow_mut()
+                .push((dictated.owner, dictated.text.clone()));
         })
         .detach();
     });
     dictation.update(cx, |d, cx| {
-        d.stage(Phase::Transcribing, Some(one), status(SpeechModel::Ready), cx);
+        d.stage(
+            Phase::Transcribing,
+            Some(one),
+            status(SpeechModel::Ready),
+            cx,
+        );
         d.transcribed(Some(Ok("hello there".to_owned())), cx);
     });
     cx.run_until_parked();
