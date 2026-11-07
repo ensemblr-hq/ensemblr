@@ -180,7 +180,7 @@ fn dock_on(
         cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
     let state = window.update(|_, cx| dock.read(cx).state().clone());
     state.update(window, |state, cx| {
-        state.show_offline(facts, Vec::new(), cx)
+        state.show_offline(facts, Vec::new(), cx);
     });
     window.run_until_parked();
     window

@@ -144,7 +144,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 .text_small()
                 .text_color(ensemblr_ui::ink::meta(cx))
                 .child(div().max_w_full().truncate().child(face.project.clone()))
-                .children(face.stats.map(|stats| stats.flex_none())),
+                .children(face.stats.map(gpui::Styled::flex_none)),
         )
 }
 
