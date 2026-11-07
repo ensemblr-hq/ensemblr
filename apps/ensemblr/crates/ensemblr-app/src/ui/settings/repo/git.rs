@@ -17,8 +17,8 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::{
-    below, column, follow, key_row, last_failure, layers_button, loaded, source, summarised_state,
-    switch_picker, workspace_branch,
+    below, column, follow, key_row, last_failure, layered_control, layers_button, loaded, source,
+    summarised_state, switch_picker, workspace_branch,
 };
 use crate::model::settings::repo::{KeyRow, patterns, row, text_value};
 use crate::state::repo_settings::RepoSettings;
@@ -190,7 +190,7 @@ impl GitPane {
         key_row(
             label,
             description,
-            self.control(&shown, pending),
+            layered_control(&shown, self.control(&shown, pending), FIELD_WIDTH, cx),
             &summarised_state(pending),
             below(&shown, open, toggle, cx),
             cx,

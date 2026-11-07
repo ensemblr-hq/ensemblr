@@ -300,12 +300,10 @@ const OPTIONS: &[(S, &str, &str)] = &[
     (S::CodeTheme, "solarized-dark", "Solarized"),
     (S::MarkdownStyle, "compact", "Compact"),
     (S::MarkdownStyle, "prose", "Prose"),
-    (
-        S::PermissionMode,
-        "workspace-trusted",
-        "Trusted in the Workspace",
-    ),
-    (S::PermissionMode, "approval-required", "Ask before acting"),
+    // The glossary's names, as Repository → Security and the composer say
+    // them.
+    (S::PermissionMode, "workspace-trusted", "Workspace trusted"),
+    (S::PermissionMode, "approval-required", "Approval required"),
     (S::PermissionMode, "read-only", "Read only"),
 ];
 

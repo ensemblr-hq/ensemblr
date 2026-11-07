@@ -27,7 +27,7 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 use serde_json::{Value, json};
 
-use super::{Off, RowState, heading, setting_row_over};
+use super::{Badge, Off, RowState, heading, setting_row_over};
 use crate::model::settings::Pane;
 use crate::model::settings::panes::{self, GroupId};
 use crate::model::settings::rows::{self, Facts, RowModel};
@@ -225,6 +225,12 @@ impl Form {
             let body = group(vec![self.setting(row, window, cx)], cx);
             return section(words::group(id), line, body, cx).into_any_element();
         }
+        // A locked one has no choice to offer: one row with its value and
+        // Locked beside it, as a locked switch's is.
+        if state.badge == Some(Badge::Locked) {
+            let body = group(vec![self.locked_radios(row, cx)], cx);
+            return section(words::group(id), line, body, cx).into_any_element();
+        }
         let head = heading(words::group(id), line, true, &state, cx);
         let inert = false;
         v_flex()
@@ -324,7 +330,9 @@ impl Form {
             Control::Stepper => self.stepper(row, off, cx),
             Control::Field => self.field(row, off),
             Control::List => list(row, cx),
-            Control::Radios | Control::Pane => div().into_any_element(),
+            // Drawn as a row only while locked: the choice in effect.
+            Control::Radios => chosen(row, cx),
+            Control::Pane => div().into_any_element(),
         }
     }
 
@@ -434,6 +442,9 @@ impl Form {
         let id = row.id;
         let state = self.state(row, cx);
         let inert = state.off == Some(Off::Inert);
+        if state.badge == Some(Badge::Locked) {
+            return group(vec![self.setting(row, window, cx)], cx).into_any_element();
+        }
         let head = heading(words::label(id), words::description(id), false, &state, cx);
         v_flex()
             .gap_2()
@@ -444,6 +455,19 @@ impl Form {
                 block.child(problem_note(problem, cx))
             })
             .into_any_element()
+    }
+
+    /// A locked radio setting under its group's title, whose line already
+    /// says what it is: its label, then its choice and Locked.
+    fn locked_radios(&self, row: &RowModel, cx: &App) -> AnyElement {
+        setting_row_over(
+            words::label(row.id),
+            None,
+            chosen(row, cx),
+            &self.state(row, cx),
+            None,
+            cx,
+        )
     }
 
     /// `row`'s radios in their box.
@@ -639,4 +663,18 @@ pub(crate) fn stack(sections: Vec<AnyElement>) -> gpui::Div {
     v_flex()
         .gap(px(ensemblr_ui::settings_parts::SECTION_GAP))
         .children(sections)
+}
+
+/// The name of `row`'s choice in effect, as a locked row shows it.
+fn chosen(row: &RowModel, cx: &App) -> AnyElement {
+    let value = row.text().unwrap_or_default();
+    let name = match words::option(row.id, value) {
+        "" => value.to_owned(),
+        name => name.to_owned(),
+    };
+    div()
+        .text_body()
+        .text_color(cx.theme().muted_foreground)
+        .child(name)
+        .into_any_element()
 }

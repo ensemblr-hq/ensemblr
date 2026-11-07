@@ -107,9 +107,6 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
     }
 }
 
-/// The pill of a Harness that isn't needed because another is ready.
-pub(crate) const OPTIONAL: &str = "Optional";
-
 /// What a Harness card says when its program isn't there.
 pub(crate) const NO_PROGRAM: &str = "Not found on PATH";
 

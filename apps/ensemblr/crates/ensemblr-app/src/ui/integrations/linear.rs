@@ -238,16 +238,21 @@ impl Render for LinearView {
                     .on_click(move |_, _, cx| app.update(cx, AppState::close_linear_issue)),
             )
         });
-        let failure = model.failure.clone().map(|failure| {
-            div()
-                .px_3()
-                .py_2()
-                .border_b_1()
-                .border_color(cx.theme().danger.opacity(0.3))
-                .bg(cx.theme().danger.opacity(0.08))
-                .text_body()
-                .child(failure)
-        });
+        // While editing, the editor's foot says it instead.
+        let failure = model
+            .failure
+            .clone()
+            .filter(|_| !model.editing)
+            .map(|failure| {
+                div()
+                    .px_3()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(cx.theme().danger.opacity(0.3))
+                    .bg(cx.theme().danger.opacity(0.08))
+                    .text_body()
+                    .child(failure)
+            });
         // What didn't load says so first, with the way to load it again.
         let narrowed = !model.narrowed.is_empty();
         let retry = self.app.clone();
@@ -466,7 +471,8 @@ fn labelled(label: &'static str, control: impl IntoElement, cx: &App) -> AnyElem
         .gap_1()
         .items_start()
         .child(note(label, cx))
-        .child(control)
+        // The ghost picker's words, not its padding, sit under the label.
+        .child(div().ml(px(-ensemblr_ui::space::INLINE)).child(control))
         .into_any_element()
 }
 

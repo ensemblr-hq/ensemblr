@@ -204,16 +204,6 @@ impl AccountsPanel {
                 cx,
             )
         });
-        // Muted on the card's inset, as Linear's empty line.
-        let empty = state.accounts.is_empty().then(|| {
-            div()
-                .px(px(ensemblr_ui::space::CARD))
-                .py_2()
-                .text_body()
-                .text_color(cx.theme().muted_foreground)
-                .child(words::NO_IDENTITIES)
-                .into_any_element()
-        });
         let failure = state
             .failure
             .as_ref()
@@ -229,14 +219,32 @@ impl AccountsPanel {
                     cx,
                 );
             });
-        ensemblr_ui::settings_parts::section_with_action(
+        // Inside the card, as Linear's Connect is: on the empty line while
+        // there is none, else the list's last row.
+        let empty = state.accounts.is_empty();
+        let add_row = h_flex()
+            .px(px(ensemblr_ui::space::CARD))
+            .py_2()
+            .gap_4()
+            .when(empty, |line| {
+                line.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_body()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(words::NO_IDENTITIES),
+                )
+            })
+            .child(add)
+            .into_any_element();
+        section(
             words::IDENTITIES,
             Some(words::IDENTITIES_LINE),
-            add.into_any_element(),
             v_flex()
                 .gap_2()
                 .children(failure)
-                .child(group(empty.into_iter().chain(rows).collect(), cx)),
+                .child(group(rows.chain(std::iter::once(add_row)).collect(), cx)),
             cx,
         )
         .into_any_element()
@@ -263,7 +271,7 @@ fn identity_controls(
                 .on_click(move |_, _, cx| check.update(cx, |state, cx| state.check(id, cx))),
         )
         .child(
-            crate::ui::destructive::ghost(
+            crate::ui::destructive::quiet_ghost(
                 Button::new(SharedString::from(format!("infisical-remove-{id}"))),
                 cx,
             )
