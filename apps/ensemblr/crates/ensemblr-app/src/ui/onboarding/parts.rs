@@ -17,7 +17,7 @@ const PILL: f32 = 20.;
 pub(super) const MARK: f32 = 20.;
 
 /// A card: the surface, a hairline edge, `rounded_lg`; picked, it takes
-/// the 7% ink and an ink edge.
+/// the selected fill and the accent's edge, as a picked choice does.
 pub(super) fn card(id: impl Into<ElementId>, picked: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id.into())
@@ -27,7 +27,7 @@ pub(super) fn card(id: impl Into<ElementId>, picked: bool, cx: &App) -> gpui::St
         .rounded_lg()
         .border_1()
         .border_color(if picked {
-            cx.theme().foreground
+            ensemblr_ui::theme::accent(cx)
         } else {
             cx.theme().border
         })
