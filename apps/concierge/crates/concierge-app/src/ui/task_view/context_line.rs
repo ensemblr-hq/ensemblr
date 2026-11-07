@@ -84,6 +84,7 @@ impl TaskView {
         let popover = connectors_popover(
             &self.connectors,
             &self.connector_list,
+            &self.connector_others,
             self.model.read(cx).harness(),
             self.connectors_open,
             move |open, _, cx| {

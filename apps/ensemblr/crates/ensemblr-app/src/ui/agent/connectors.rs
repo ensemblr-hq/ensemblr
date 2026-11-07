@@ -98,6 +98,7 @@ fn content(
         None,
         about,
         ("composer-connectors-list", list),
+        None,
         above,
         window,
         cx,
