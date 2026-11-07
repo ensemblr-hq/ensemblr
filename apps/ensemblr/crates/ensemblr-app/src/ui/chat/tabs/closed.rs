@@ -5,18 +5,15 @@
 //! to the front (`TabsModel::reopen`); Reopen Closed Tab (⌘⇧T) reopens the
 //! newest.
 
-use ensemblr_ui::icon_size;
 use ensemblr_ui::menu::Menu;
-use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::nested::Inner;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use ensemblr_ui::{icon_size, tab_strip};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Context, DismissEvent, Entity, Focusable as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, h_flex};
@@ -30,8 +27,9 @@ use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
 use crate::ui::sidebar::nav::tip_with_keys;
 
-/// The room the button takes after the tabs, its gap included.
-pub(super) const ROOM: f32 = 28.;
+/// The room the button takes after the tabs: the strip controls' gap and
+/// box.
+pub(super) const ROOM: f32 = tab_strip::CONTROL_GAP + tab_strip::CONTROL;
 
 /// The widest a closed tab's name gets before it is cut short.
 const NAME_MAX: f32 = 220.;
@@ -47,23 +45,26 @@ fn restore_icon() -> Icon {
 }
 
 impl TabStrip {
-    /// The Closed tabs button, its list dropping under it, right-aligned.
+    /// The Closed tabs button, a strip control as + and "N more" are, its
+    /// list dropping under it below the strip, right-aligned.
     pub(super) fn closed_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let open = self.closed_menu.clone();
-        Popover::new("chat-tabs-closed")
+        let popover = Popover::new("chat-tabs-closed")
             .appearance(false)
             .overlay_closable(false)
             .anchor(Anchor::TopRight)
+            .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
             .trigger(
-                Button::new("chat-tabs-closed-button")
-                    .ghost()
-                    .dense()
-                    .icon(history_icon())
-                    .probe("chat-tabs-closed-button")
-                    .tip(tip_with_keys(
-                        words::CLOSED_TABS,
-                        CommandId::ChatTab(ChatTabCommand::ReopenClosedTab),
-                    )),
+                Inner::icon(
+                    "chat-tabs-closed-button",
+                    history_icon(),
+                    tab_strip::CONTROL,
+                )
+                .selector("chat-tabs-closed-button")
+                .tip(tip_with_keys(
+                    words::CLOSED_TABS,
+                    CommandId::ChatTab(ChatTabCommand::ReopenClosedTab),
+                )),
             )
             .open(open.is_some())
             .on_open_change(cx.listener(|this, open: &bool, window, cx| {
@@ -75,7 +76,8 @@ impl TabStrip {
             }))
             .when_some(open, |popover, menu| {
                 popover.content(move |_, _, _| menu.clone())
-            })
+            });
+        tab_strip::control_slot().child(popover)
     }
 
     /// Opens the Closed tabs list under its button.
