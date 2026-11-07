@@ -153,9 +153,22 @@ fn list(facts: &Connectors, composer: &Entity<ComposerState>, cx: &App) -> AnyEl
             .child(ensemblr_ui::parts::muted(words::none(facts.harness), cx))
             .into_any_element();
     }
+    // Read from the repository only: the Harness adds the user's own.
+    let provisional = facts
+        .servers
+        .iter()
+        .any(|server| server.state == ConnectorStatus::Unknown);
     v_flex()
         .w_full()
         .child(rules(groups, cx))
+        .when(provisional, |list| {
+            list.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .child(ensemblr_ui::parts::muted(words::REST_LATER, cx)),
+            )
+        })
         .into_any_element()
 }
 

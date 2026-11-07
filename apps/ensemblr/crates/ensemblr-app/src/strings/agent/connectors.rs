@@ -20,7 +20,11 @@ pub(crate) fn none(agent: HarnessId) -> String {
 }
 
 /// The list before the daemon said which Connectors the Session gets.
-pub(crate) const LISTING: &str = "Listing this Session's Connectors\u{2026}";
+pub(crate) const LISTING: &str = "This Session's Connectors show once it starts.";
+
+/// Under a list read from the repository, before the Harness reported.
+pub(crate) const REST_LATER: &str =
+    "Connectors from your own settings show once the Session starts.";
 
 /// The trigger's tooltip: how many the Session gets, once listed.
 pub(crate) fn count_tip(count: Option<usize>) -> String {
