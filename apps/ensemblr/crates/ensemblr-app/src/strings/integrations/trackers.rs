@@ -9,7 +9,7 @@ use crate::model::trackers::{Banner, Sort, SourceFacet};
 /// What `failure` says.
 pub(super) fn failure(failure: &IntegrationsFailure) -> String {
     match failure {
-        IntegrationsFailure::NoLinkedIssue => "This workspace wasn't created from an issue.".to_owned(),
+        IntegrationsFailure::NoLinkedIssue => "This Workspace wasn't created from an issue.".to_owned(),
         IntegrationsFailure::IssueNotTaken { .. } => {
             "That repository's [linear] teams don't include this issue's team. Pick another repository, or add the team in .ensemblr/settings.toml.".to_owned()
         }
@@ -36,7 +36,7 @@ pub(crate) const DISMISSED: &str = "Issue hidden from this computer's Backlog.";
 /// The source facet's choices.
 pub(crate) const fn source(facet: SourceFacet) -> &'static str {
     match facet {
-        SourceFacet::All => "All Issues",
+        SourceFacet::All => "All issues",
         SourceFacet::Linear => "Linear",
         SourceFacet::Github => "GitHub",
     }
@@ -46,7 +46,7 @@ pub(crate) const fn source(facet: SourceFacet) -> &'static str {
 pub(crate) const fn sort(sort: Sort) -> &'static str {
     match sort {
         Sort::Priority => "Priority",
-        Sort::Updated => "Last Updated",
+        Sort::Updated => "Last updated",
     }
 }
 
@@ -124,7 +124,7 @@ pub(crate) const CREATE_WORKSPACE: &str = "Create Workspace from Issue…";
 /// The card menu's.
 pub(crate) const DISMISS: &str = "Dismiss from Backlog";
 /// A card waiting for its Workspace.
-pub(crate) const CREATING: &str = "Creating workspace…";
+pub(crate) const CREATING: &str = "Creating Workspace…";
 
 /// The repository choice's title.
 pub(crate) const CHOOSE_REPOSITORY: &str = "Which repository is this for?";
@@ -132,13 +132,13 @@ pub(crate) const CHOOSE_REPOSITORY: &str = "Which repository is this for?";
 pub(crate) const CHOOSE_REPOSITORY_WHY: &str = "More than one repository takes this issue.";
 
 /// The Issues dialog's title.
-pub(crate) const PICKER_TITLE: &str = "New workspace from issue";
+pub(crate) const PICKER_TITLE: &str = "New Workspace from issue";
 /// Its search field's placeholder.
 pub(crate) const PICKER_SEARCH: &str = "Search issues";
 /// Its repository picker's label.
 pub(crate) const PICKER_REPOSITORY: &str = "Repository";
 /// Its button.
-pub(crate) const PICKER_CREATE: &str = "Create workspace";
+pub(crate) const PICKER_CREATE: &str = "Create Workspace";
 /// Its cancel button.
 pub(crate) const PICKER_CANCEL: &str = "Cancel";
 /// Its list with nothing in it.
@@ -146,7 +146,7 @@ pub(crate) const PICKER_EMPTY: &str = "No open issues for this repository.";
 /// Its list when the search matches nothing.
 pub(crate) const PICKER_NO_MATCH: &str = "No issues match.";
 /// Its list with no Project yet.
-pub(crate) const PICKER_NO_PROJECT: &str = "Open a project first.";
+pub(crate) const PICKER_NO_PROJECT: &str = "Open a Project first.";
 
 /// How many issues the picker lists.
 pub(crate) fn picker_count(count: usize) -> String {

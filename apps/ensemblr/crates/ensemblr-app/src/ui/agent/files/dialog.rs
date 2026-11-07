@@ -368,15 +368,7 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
                                     .h(px(FILE_ROW))
                                     .px_3()
                                     .gap_3()
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .font_family(mono.clone())
-                                            .text_small()
-                                            .child(path.clone()),
-                                    )
+                                    .child(middle_cut(path, mono.clone()))
                                     .child(
                                         div()
                                             .flex_none()
@@ -391,4 +383,22 @@ fn files(preview: &CheckpointPreview, cx: &App) -> impl IntoElement + use<> {
                 ),
             )
         })
+}
+
+/// `path` cut in its middle when it runs out of room: the folders give way
+/// and the file's name stays whole.
+fn middle_cut(path: &SharedString, font: SharedString) -> gpui::Div {
+    let (folders, name) = match path.rfind('/') {
+        Some(at) => (&path[..=at], &path[at + 1..]),
+        None => ("", path.as_ref()),
+    };
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .font_family(font)
+        .text_small()
+        .when(!folders.is_empty(), |row| {
+            row.child(div().min_w_0().truncate().child(folders.to_owned()))
+        })
+        .child(div().flex_none().child(name.to_owned()))
 }

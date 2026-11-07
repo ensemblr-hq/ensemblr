@@ -278,7 +278,6 @@ mod tests {
                 SettingId::DelegationInitiative,
                 SettingId::RoleAssignments,
                 SettingId::ClaudeSubagentMode,
-                SettingId::TitleBar,
             ]
         );
     }

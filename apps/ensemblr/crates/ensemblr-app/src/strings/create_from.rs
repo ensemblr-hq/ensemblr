@@ -38,12 +38,12 @@ pub(crate) const fn nothing(tab: Tab, typed: bool) -> &'static str {
 
 /// The Pull requests tab of a Project with no GitHub remote.
 pub(crate) const NOT_ON_GITHUB: &str =
-    "This project has no GitHub remote, so it has no pull requests here.";
+    "This Project has no GitHub remote, so it has no pull requests here.";
 
 /// The Issues tab of a Project with no GitHub remote, with no Linear issue
 /// either: Linear's are the only ones it can take.
 pub(crate) const NO_ISSUES_OFF_GITHUB: &str =
-    "This project has no GitHub remote, so only its Linear issues can show here.";
+    "This Project has no GitHub remote, so only its Linear issues can show here.";
 
 /// The button that cuts a new branch.
 pub(crate) const CREATE: &str = "Create";
@@ -86,8 +86,8 @@ pub(crate) fn delete_title(project: &str) -> String {
 pub(crate) fn delete_body(path: &str, archived: usize) -> String {
     let archived = match archived {
         0 => String::new(),
-        1 => " and its archived workspace".to_owned(),
-        n => format!(" and its {n} archived workspaces"),
+        1 => " and its archived Workspace".to_owned(),
+        n => format!(" and its {n} archived Workspaces"),
     };
     format!(
         "Ensemblr forgets the repository{archived}. The folder {path} and everything in it stay on disk."
@@ -103,8 +103,8 @@ pub(crate) fn delete_blocked_title(project: &str) -> String {
 /// Why a Project with live Workspaces can't be deleted yet.
 pub(crate) fn delete_blocked(live: usize) -> String {
     match live {
-        1 => "Archive its workspace first. Ensemblr deletes a repository only when no workspace is left in it.".to_owned(),
-        n => format!("Archive its {n} workspaces first. Ensemblr deletes a repository only when no workspace is left in it."),
+        1 => "Archive its Workspace first. Ensemblr deletes a repository only when no Workspace is left in it.".to_owned(),
+        n => format!("Archive its {n} Workspaces first. Ensemblr deletes a repository only when no Workspace is left in it."),
     }
 }
 

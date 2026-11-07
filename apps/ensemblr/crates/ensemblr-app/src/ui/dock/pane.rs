@@ -71,7 +71,7 @@ pub(super) fn pane(
     };
     let column = match shown {
         Shown::Setup if facts.scripts.setup.is_none() => {
-            column.child(empty(&ctx, facts, body, words::NO_SETUP_SCRIPT, cx))
+            column.child(empty(&ctx, body, words::NO_SETUP_SCRIPT, cx))
         }
         Shown::Setup => column
             .child(setup_header(&ctx, facts, info, cx))
@@ -80,7 +80,7 @@ pub(super) fn pane(
                 None => sentence(body, words::SETUP_NOT_RUN_BODY, cx),
             }),
         Shown::Run => match dock::run_actions(facts) {
-            RunActions::SetUp => column.child(empty(&ctx, facts, body, words::NO_RUN_SCRIPTS, cx)),
+            RunActions::SetUp => column.child(empty(&ctx, body, words::NO_RUN_SCRIPTS, cx)),
             actions => column
                 .child(run_header(&ctx, facts, info, &actions, cx))
                 .child(match (info, &actions) {
@@ -276,10 +276,9 @@ fn open_port(port: u16) -> Button {
 
 /// An empty pane: one sentence naming the settings file in the code face,
 /// and the action that would fill it, the Repository's Scripts pane
-/// (phase 15), unless the bar already offers it.
-fn empty(ctx: &Pane<'_>, facts: &DockFacts, body: Div, said: &'static str, cx: &App) -> Div {
+/// (phase 15), as a button under the message; the bar then leaves it out.
+fn empty(ctx: &Pane<'_>, body: Div, said: &'static str, cx: &App) -> Div {
     let (app, workspace) = (ctx.app.clone(), ctx.workspace);
-    let offered = dock::empty_pane_offers_set_up(facts);
     body.child(
         v_flex()
             .items_start()
@@ -301,22 +300,20 @@ fn empty(ctx: &Pane<'_>, facts: &DockFacts, body: Div, said: &'static str, cx: &
                             .child(format!("{}.", words::SETTINGS_FILE)),
                     ),
             )
-            .when(offered, |pane| {
-                pane.child(
-                    Button::new("set-up-scripts")
-                        .debug_selector(|| "set-up-scripts".to_owned())
-                        .outline()
-                        .dense()
-                        .icon(IconName::Settings)
-                        .label(words::SET_UP_SCRIPTS)
-                        .on_click(move |_, window, cx| {
-                            let app = app.clone();
-                            window.defer(cx, move |_, cx| {
-                                open_repo(&app, workspace, SettingsPane::RepoScripts, cx);
-                            });
-                        }),
-                )
-            }),
+            .child(
+                Button::new("set-up-scripts")
+                    .debug_selector(|| "set-up-scripts".to_owned())
+                    .outline()
+                    .dense()
+                    .icon(IconName::Settings)
+                    .label(words::SET_UP_SCRIPTS)
+                    .on_click(move |_, window, cx| {
+                        let app = app.clone();
+                        window.defer(cx, move |_, cx| {
+                            open_repo(&app, workspace, SettingsPane::RepoScripts, cx);
+                        });
+                    }),
+            ),
     )
 }
 

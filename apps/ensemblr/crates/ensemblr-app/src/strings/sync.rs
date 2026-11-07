@@ -190,23 +190,38 @@ pub(crate) const BANNER_ELSEWHERE_HINT: &str =
 
 /// The composer's banner while this Machine waits, with what keeps the
 /// holder busy when it is known.
+/// "brahms is busy: a turn and dev are running."
 pub(crate) fn banner_waiting(machine: &str, busy: &[Busy]) -> String {
-    let reasons: Vec<String> = busy.iter().map(busy_reason).collect();
-    if reasons.is_empty() {
-        format!("Waiting for {machine} to finish")
-    } else {
-        format!("Waiting for {machine} ({})", reasons.join(" · "))
-    }
-}
-
-/// One thing that keeps a holder busy.
-fn busy_reason(busy: &Busy) -> String {
-    match busy {
-        Busy::Turn { .. } => "a turn is running".to_owned(),
-        Busy::RunScript { name } => format!("{name} is running"),
-        Busy::Setup => "setup is running".to_owned(),
-        Busy::Queued { count: 1 } => "a message is queued".to_owned(),
-        Busy::Queued { count } => format!("{count} messages are queued"),
+    let running: Vec<String> = busy
+        .iter()
+        .filter_map(|busy| match busy {
+            Busy::Turn { .. } => Some("a turn".to_owned()),
+            Busy::RunScript { name } => Some(name.clone()),
+            Busy::Setup => Some("setup".to_owned()),
+            Busy::Queued { .. } => None,
+        })
+        .collect();
+    let queued: u32 = busy
+        .iter()
+        .map(|busy| match busy {
+            Busy::Queued { count } => *count,
+            _ => 0,
+        })
+        .sum();
+    let running = match running.as_slice() {
+        [] => None,
+        [one] => Some(format!("{one} is running")),
+        [rest @ .., last] => Some(format!("{} and {last} are running", rest.join(", "))),
+    };
+    let queued = match queued {
+        0 => None,
+        1 => Some("a message is queued".to_owned()),
+        count => Some(format!("{count} messages are queued")),
+    };
+    match (running, queued) {
+        (None, None) => format!("Waiting for {machine} to finish"),
+        (Some(why), None) | (None, Some(why)) => format!("{machine} is busy: {why}."),
+        (Some(running), Some(queued)) => format!("{machine} is busy: {running} and {queued}."),
     }
 }
 
@@ -549,7 +564,19 @@ mod tests {
                     Busy::Setup
                 ]
             ),
-            "Waiting for brahms (dev is running · setup is running)"
+            "brahms is busy: dev and setup are running."
+        );
+        assert_eq!(
+            banner_waiting(
+                "brahms",
+                &[
+                    Busy::RunScript {
+                        name: "dev".to_owned()
+                    },
+                    Busy::Queued { count: 2 },
+                ]
+            ),
+            "brahms is busy: dev is running and 2 messages are queued."
         );
     }
 }

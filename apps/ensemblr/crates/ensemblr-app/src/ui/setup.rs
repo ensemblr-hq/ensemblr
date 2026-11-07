@@ -94,6 +94,16 @@ fn command_block(command: &str, cx: &App) -> AnyElement {
 /// One check's row; `dimmed` for a Harness that is optional because another
 /// is ready. Only its mark and name dim: its buttons still work, and look it.
 pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
+    row(check, dimmed, true, cx)
+}
+
+/// [`check_row`] without its own Check again: for a page whose footer
+/// checks every row at once, as the wizard's does.
+pub(crate) fn check_row_in_step(check: &Check, cx: &App) -> AnyElement {
+    row(check, false, false, cx)
+}
+
+fn row(check: &Check, dimmed: bool, own_retry: bool, cx: &App) -> AnyElement {
     let (tone, state) = if dimmed {
         (PillTone::Neutral, words::OPTIONAL)
     } else {
@@ -147,7 +157,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
                 )
                 .child(what_next(check, cx)),
         )
-        .children(retry(check))
+        .when(own_retry, |row| row.children(retry(check)))
         .into_any_element()
 }
 

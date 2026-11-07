@@ -135,7 +135,7 @@ pub(crate) const fn priority(level: u8) -> &'static str {
 pub(crate) const NO_DESCRIPTION: &str = "No description.";
 
 /// An issue in no Linear project.
-pub(crate) const NO_PROJECT: &str = "No project";
+pub(crate) const NO_PROJECT: &str = "No Linear project";
 
 /// Why Connect Linear is off with no OAuth app.
 pub(crate) const NO_CLIENT_ID: &str = "This build has no Linear app to sign in with. Add your Linear OAuth app's client ID as app.linear.clientId in config.json.";

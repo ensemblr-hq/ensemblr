@@ -17,9 +17,9 @@ pub(crate) const fn tab(tab: PanelTab) -> &'static str {
 }
 
 /// The source menu's first two items.
-pub(crate) const ALL_CHANGES: &str = "All Changes";
+pub(crate) const ALL_CHANGES: &str = "All changes";
 /// The uncommitted changes, as the source menu names them.
-pub(crate) const UNCOMMITTED: &str = "Uncommitted Changes";
+pub(crate) const UNCOMMITTED: &str = "Uncommitted changes";
 /// The source menu's group of commits.
 pub(crate) const COMMITS: &str = "Commits";
 
@@ -143,7 +143,7 @@ pub(crate) fn search_hint() -> String {
 }
 
 /// The panel with nothing to show: no Workspace.
-pub(crate) const NO_WORKSPACE: &str = "Select a workspace to review its changes.";
+pub(crate) const NO_WORKSPACE: &str = "Select a Workspace to review its changes.";
 
 #[cfg(test)]
 mod tests {

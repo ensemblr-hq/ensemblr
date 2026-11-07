@@ -79,8 +79,8 @@ fn lease_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> Option<gp
     )
 }
 
-/// `band` with the shown Workspace's lease pill, and Move here where it
-/// can move, before the band's other trailing controls.
+/// `band` with the shown Workspace's lease pill before its other trailing
+/// controls. Move here is the banner's, once.
 pub(crate) fn title_band(band: TitleBar, app: &Entity<AppState>, cx: &App) -> TitleBar {
     let app = app.read(cx);
     if app.connection() != Connection::Ready || app.view() != View::Workspace {
@@ -103,21 +103,7 @@ pub(crate) fn title_band(band: TitleBar, app: &Entity<AppState>, cx: &App) -> Ti
                     .gap_1()
                     .child(status_pill(PillTone::Neutral, shown.words, cx)),
             );
-    let band = band.trailing(tag);
-    if !shown.move_here {
-        return band;
-    }
-    band.trailing(
-        ensemblr_ui::chrome::raised(
-            Button::new("sync-move-here")
-                .dense()
-                .h(px(30.))
-                .icon(machine_icon())
-                .label(words::MOVE_HERE),
-            cx,
-        )
-        .on_click(|_, window, cx| window.dispatch_action(MoveWorkspaceHere.boxed_clone(), cx)),
-    )
+    band.trailing(tag)
 }
 
 /// The Orphaned refs each Workspace's notice was dismissed at, on this
