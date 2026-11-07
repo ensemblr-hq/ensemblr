@@ -12,7 +12,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
@@ -44,37 +44,40 @@ pub(crate) fn show_collaborators(
 ) -> Entity<CollaboratorsSheet> {
     let sheet = cx.new(|cx| CollaboratorsSheet::new(app.clone(), workspace, window, cx));
     let shown = sheet.clone();
-    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let inviting = shown.clone();
-        let backing = shown.clone();
-        // Asking to remove someone, the sheet is that question alone.
-        let title = shown.read(cx).removing.as_ref().map_or_else(
-            || SharedString::from(words::COLLABORATORS_TITLE),
-            |(_, email)| words::remove_collaborator(email).into(),
-        );
-        dialog
-            .title(title)
-            .w(width)
-            .p(px(ensemblr_ui::dialog::PADDING))
-            .on_cancel(move |_, window, cx| {
-                if backing.read(cx).removing.is_some() {
-                    backing.update(cx, |sheet, cx| sheet.keep(window, cx));
-                    return false;
-                }
-                true
-            })
-            .on_ok(move |_, window, cx| {
-                inviting.update(cx, |sheet, cx| {
-                    // Enter never removes someone; it invites.
-                    if !sheet.busy && sheet.removing.is_none() {
-                        sheet.invite(window, cx);
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Form,
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            let inviting = shown.clone();
+            let backing = shown.clone();
+            // Asking to remove someone, the sheet is that question alone.
+            let title = shown.read(cx).removing.as_ref().map_or_else(
+                || SharedString::from(words::COLLABORATORS_TITLE),
+                |(_, email)| words::remove_collaborator(email).into(),
+            );
+            let dialog = dialog
+                .on_cancel(move |_, window, cx| {
+                    if backing.read(cx).removing.is_some() {
+                        backing.update(cx, |sheet, cx| sheet.keep(window, cx));
+                        return false;
                     }
-                });
-                false
-            })
-            .child(shown.clone())
-    });
+                    true
+                })
+                .on_ok(move |_, window, cx| {
+                    inviting.update(cx, |sheet, cx| {
+                        // Enter never removes someone; it invites.
+                        if !sheet.busy && sheet.removing.is_none() {
+                            sheet.invite(window, cx);
+                        }
+                    });
+                    false
+                })
+                .child(shown.clone());
+            (title, dialog)
+        },
+    );
     // The address takes the keyboard, so Enter invites. The dialog takes the keyboard as it opens, and the button that opened it
     // may take it back as its click ends: the field takes it once both are done.
     let email = sheet.read(cx).email.clone();

@@ -10,13 +10,14 @@ use std::collections::BTreeMap;
 
 use ensemblr_client::{ClientError, Failure, OrphanedRef, SyncFailure};
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_ui::dialog::{Kind, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
-    div, px,
+    div,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::{
@@ -57,13 +58,8 @@ pub(crate) fn show_orphaned(
         workspace,
     });
     let shown = list.clone();
-    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(words::ORPHANED_TITLE)
-            .w(width)
-            .p(px(ensemblr_ui::dialog::PADDING))
-            .child(shown.clone())
+    ensemblr_ui::dialog::open(Kind::Info, Size::Medium, window, cx, move |dialog, _, _| {
+        (words::ORPHANED_TITLE.into(), dialog.child(shown.clone()))
     });
     list
 }
@@ -175,13 +171,8 @@ pub(super) fn open_projects(app: &Entity<AppState>, window: &mut Window, cx: &mu
         app: app.clone(),
         working: std::collections::BTreeSet::new(),
     });
-    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(words::MAP_TITLE)
-            .w(width)
-            .p(px(ensemblr_ui::dialog::PADDING))
-            .child(list.clone())
+    ensemblr_ui::dialog::open(Kind::Info, Size::Medium, window, cx, move |dialog, _, _| {
+        (words::MAP_TITLE.into(), dialog.child(list.clone()))
     });
 }
 
@@ -355,17 +346,13 @@ pub(crate) fn confirm_sign_out(
         .and_then(|overview| overview.account.as_ref())
         .is_some_and(|account| account.machines.len() <= 1);
     let app = app.clone();
-    window.open_alert_dialog(cx, move |alert, window, _| {
+    ensemblr_ui::dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let app = app.clone();
         let mut line = words::SIGN_OUT_LINE.to_owned();
         if last {
             line = format!("{line} {}", words::LAST_MACHINE_LINE);
         }
         alert
-            .width(ensemblr_ui::dialog::width(
-                ensemblr_ui::dialog::Size::Small,
-                window,
-            ))
             .title(words::SIGN_OUT_TITLE)
             .description(SharedString::from(line))
             .show_cancel(true)

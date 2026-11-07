@@ -47,17 +47,24 @@ pub(crate) fn show_account(
 ) -> Entity<AccountSheet> {
     let sheet = cx.new(|cx| AccountSheet::new(app.clone(), window, cx));
     let shown = sheet.clone();
-    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let locked = shown.read(cx).must_stay_open();
-        let asking = shown.read(cx).signing_out();
-        dialog
+    // No ×: the shell's × closes whatever the sheet says, and the sheet
+    // must stay open while the recovery key shows. Esc and the backdrop
+    // close it otherwise.
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Confirm,
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            let locked = shown.read(cx).must_stay_open();
+            let asking = shown.read(cx).signing_out();
             // Asking about signing out, the sheet is that question alone.
-            .title(if asking {
+            let title = if asking {
                 words::SIGN_OUT_TITLE
             } else {
                 words::ACCOUNT_TITLE
-            })
+            };
+            let dialog = dialog
             // Esc and the backdrop can't close it while the key shows; Enter
             // still says it was kept. Asking about signing out, Esc goes
             // back to the Account.
@@ -72,7 +79,6 @@ pub(crate) fn show_account(
                 }
             })
             .overlay_closable(!locked)
-            .close_button(!locked)
             .on_ok({
                 let sheet = shown.clone();
                 move |_, _, cx| {
@@ -80,10 +86,10 @@ pub(crate) fn show_account(
                     false
                 }
             })
-            .w(width)
-            .p(px(ensemblr_ui::dialog::PADDING))
-            .child(shown.clone())
-    });
+            .child(shown.clone());
+            (title.into(), dialog)
+        },
+    );
     // The first field takes the keyboard, so Enter reaches the sheet. The dialog takes the keyboard as it opens, and the button that opened it
     // may take it back as its click ends: the field takes it once both are done.
     let first = sheet.read(cx).server.clone();

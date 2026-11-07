@@ -81,24 +81,29 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_dialog(cx, move |dialog, window, cx| {
-        let (config, path) = (config.clone(), confirm.path.clone());
-        let usable = confirm.usable();
-        let verdict = verdict(&confirm, cx);
-        let footer = ensemblr_ui::dialog::footer(
-            words::CANCEL,
-            Button::new("root-use")
-                .dense()
-                .primary()
-                .label(words::ROOT_USE)
-                .disabled(!usable)
-                .on_click({
-                    let (config, path) = (config.clone(), path.clone());
-                    move |_, window, cx| use_root(&config, &path, window, cx)
-                }),
-            false,
-        );
-        dialog
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Confirm,
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            let (config, path) = (config.clone(), confirm.path.clone());
+            let usable = confirm.usable();
+            let verdict = verdict(&confirm, cx);
+            let footer = ensemblr_ui::dialog::footer(
+                words::CANCEL,
+                Button::new("root-use")
+                    .dense()
+                    .primary()
+                    .label(words::ROOT_USE)
+                    .disabled(!usable)
+                    .on_click({
+                        let (config, path) = (config.clone(), path.clone());
+                        move |_, window, cx| use_root(&config, &path, window, cx)
+                    }),
+                false,
+            );
+            let dialog = dialog
             // Enter uses the root, as the button does, while the verdict allows.
             .on_ok(move |_, window, cx| {
                 if usable {
@@ -106,20 +111,16 @@ pub(crate) fn open(
                 }
                 false
             })
-            .width(ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window))
-            .title(
-                div()
-                    .text_heading()
-                    .child(words::root_title(&confirm.shown)),
-            )
             .child(
                 v_flex()
                     .gap_3()
                     .child(div().text_body().child(words::ROOT_BODY))
                     .children(verdict),
             )
-            .footer(footer)
-    });
+            .footer(footer);
+            (words::root_title(&confirm.shown).into(), dialog)
+        },
+    );
 }
 
 /// What the daemon said of the folder, as a line under the body: a refusal

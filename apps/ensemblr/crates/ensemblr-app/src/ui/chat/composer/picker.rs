@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Choose, MENU_WIDTH, Pick, PickGroup, pick_menu};
@@ -19,7 +20,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::h_flex;
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenu;
 use gpui_component::popover::Popover;
 
 use super::ComposerView;
@@ -151,13 +152,13 @@ impl ComposerView {
             }
         });
         let groups = picks.groups;
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             if groups.is_empty() {
-                return menu
-                    .min_w(gpui::px(MENU_WIDTH))
-                    .item(PopupMenuItem::label(words::NO_MODELS));
+                return Menu::new()
+                    .row(Row::new(words::NO_MODELS).disabled(true))
+                    .build(menu.min_w(gpui::px(MENU_WIDTH)), window, cx);
             }
-            pick_menu(menu, MENU_WIDTH, &groups, &choose)
+            pick_menu(menu, MENU_WIDTH, &groups, &choose, window, cx)
         });
         self.picker = Some(Self::opened(&menu, window, cx, |this| this.picker = None));
     }
@@ -194,8 +195,15 @@ impl ComposerView {
                 state.update(cx, |state, cx| state.pick_model(&entry, Some(offered), cx));
             }
         });
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            pick_menu(menu, THINKING_WIDTH, std::slice::from_ref(&group), &choose)
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            pick_menu(
+                menu,
+                THINKING_WIDTH,
+                std::slice::from_ref(&group),
+                &choose,
+                window,
+                cx,
+            )
         });
         self.thinking = Some(Self::opened(&menu, window, cx, |this| this.thinking = None));
     }

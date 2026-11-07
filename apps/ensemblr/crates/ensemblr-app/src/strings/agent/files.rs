@@ -48,6 +48,9 @@ pub(crate) const fn blocked(blocked: Blocked) -> &'static str {
     }
 }
 
+/// The restore dialog's title once the restore failed.
+pub(crate) const RESTORE_FAILED: &str = "Couldn't restore files";
+
 /// The picker's title.
 pub(crate) const PICKER_TITLE: &str = "Restore a checkpoint";
 /// The picker's line under its title.

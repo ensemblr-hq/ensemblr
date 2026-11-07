@@ -84,7 +84,7 @@ impl ChecksTab {
             at,
             window,
             cx,
-            move |menu, _, cx| menus::thread(menu, &review, thread, cx),
+            move |menu, window, cx| menus::thread(menu, &review, thread, window, cx),
             |this: &mut Self, cx| {
                 this.menu = None;
                 cx.notify();

@@ -30,7 +30,7 @@ use gpui::{
     App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window,
 };
-use gpui_component::button::{Button, ButtonVariant};
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, WindowExt as _, v_flex};
 
 use crate::command::handlers::on;
@@ -312,33 +312,32 @@ fn open(dock: &Entity<DockView>, start: StartTerminal, cx: &mut App) {
 /// Asks which Terminal agent to launch, then launches it.
 fn pick_agent(dock: &Entity<DockView>, window: &mut Window, cx: &mut App) {
     let dock = dock.clone();
-    window.open_alert_dialog(cx, move |alert, window, _| {
-        let choices = TuiHarness::ALL
-            .into_iter()
-            .fold(v_flex().pt_2().gap_2(), |list, harness| {
-                let dock = dock.clone();
-                list.child(
-                    Button::new(SharedString::from(harness.program()))
-                        .outline()
-                        .dense()
-                        .w_full()
-                        .label(words::agent(harness))
-                        .on_click(move |_, window, cx| {
-                            open(&dock, StartTerminal::Agent { harness }, cx);
-                            window.close_dialog(cx);
-                        }),
-                )
-            });
-        // Its one button only closes it: each choice launches.
-        alert
-            .width(ensemblr_ui::dialog::width(
-                ensemblr_ui::dialog::Size::Small,
-                window,
-            ))
+    // Something to pick from: its × closes it, and each choice launches.
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Info,
+        ensemblr_ui::dialog::Size::Small,
+        window,
+        cx,
+        move |dialog, _, _| {
+            let choices = TuiHarness::ALL
+                .into_iter()
+                .fold(v_flex().gap_2(), |list, harness| {
+                    let dock = dock.clone();
+                    list.child(
+                        Button::new(SharedString::from(harness.program()))
+                            .outline()
+                            .dense()
+                            .w_full()
+                            .label(words::agent(harness))
+                            .on_click(move |_, window, cx| {
+                                open(&dock, StartTerminal::Agent { harness }, cx);
+                                window.close_dialog(cx);
+                            }),
+                    )
+                });
             // The menu's "…" says a dialog follows; the dialog drops it.
-            .title(words::label(TerminalCommand::LaunchTerminalAgent).trim_end_matches('…'))
-            .description(choices)
-            .ok_text(crate::strings::sidebar::CANCEL)
-            .ok_variant(ButtonVariant::Default)
-    });
+            let title = words::label(TerminalCommand::LaunchTerminalAgent).trim_end_matches('…');
+            (title.into(), dialog.child(choices))
+        },
+    );
 }

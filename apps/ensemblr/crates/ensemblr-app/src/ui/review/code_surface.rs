@@ -16,6 +16,7 @@ mod runs;
 mod thread;
 
 use ensemblr_core::review::anchor::Side;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -25,11 +26,10 @@ use gpui::{
     Subscription, Window, canvas, div, list, px, relative,
 };
 use gpui_component::ActiveTheme as _;
-use gpui_component::menu::PopupMenuItem;
-use gpui_component::v_flex;
+use gpui_component::{Icon, IconName, v_flex};
 
 use super::{markdown_preview, menus, parts};
-use crate::command::review::CODE_SURFACE_CONTEXT;
+use crate::command::review::{CODE_SURFACE_CONTEXT, ReviewCommand};
 use crate::model::review::diff_rows::DiffRow;
 use crate::model::review::language;
 use crate::model::review::text::MAX_COLUMNS;
@@ -130,7 +130,7 @@ impl CodeSurface {
             at,
             window,
             cx,
-            move |menu, _, cx| menus::thread(menu, &review, thread, cx),
+            move |menu, window, cx| menus::thread(menu, &review, thread, window, cx),
             close_menu,
         ));
         cx.notify();
@@ -151,33 +151,40 @@ impl CodeSurface {
             at,
             window,
             cx,
-            move |menu, _, _| {
+            move |menu, window, cx| {
                 let surface = surface.clone();
-                menu.item(
-                    PopupMenuItem::new(words::COMMENT_HERE)
-                        .disabled(place.is_none())
-                        .on_click(move |_, window, cx| {
-                            let _gone = surface
-                                .update(cx, |surface, cx| surface.comment_at(place, window, cx));
-                        }),
-                )
-                .separator()
-                .item(
-                    PopupMenuItem::new(words::COPY_LINE)
-                        .disabled(line.is_none())
-                        .on_click({
-                            let line = line.clone();
-                            move |_, window, cx| copy(line.clone(), window, cx)
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(words::COPY_HUNK)
-                        .disabled(hunk.is_none())
-                        .on_click({
-                            let hunk = hunk.clone();
-                            move |_, window, cx| copy(hunk.clone(), window, cx)
-                        }),
-                )
+                let add = crate::command::CommandId::Review(ReviewCommand::AddComment);
+                Menu::new()
+                    .row(
+                        Row::new(words::COMMENT_HERE)
+                            .icon(Icon::default().path("icons/message-square.svg"))
+                            .shortcut(crate::command::action(add))
+                            .disabled(place.is_none())
+                            .on_click(move |_, window, cx| {
+                                let _gone = surface.update(cx, |surface, cx| {
+                                    surface.comment_at(place, window, cx);
+                                });
+                            }),
+                    )
+                    .separator()
+                    .row(
+                        Row::new(words::COPY_LINE)
+                            .icon(IconName::Copy)
+                            .disabled(line.is_none())
+                            .on_click({
+                                let line = line.clone();
+                                move |_, window, cx| copy(line.clone(), window, cx)
+                            }),
+                    )
+                    .row(
+                        Row::new(words::COPY_HUNK)
+                            .disabled(hunk.is_none())
+                            .on_click({
+                                let hunk = hunk.clone();
+                                move |_, window, cx| copy(hunk.clone(), window, cx)
+                            }),
+                    )
+                    .build(menu, window, cx)
             },
             close_menu,
         ));

@@ -13,6 +13,7 @@ use std::ops::Range;
 use ensemblr_client::{ChangeList, ChangesProblem, DiscardScope};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::{ChangeStatus, DiffSource};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
@@ -24,7 +25,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, h_flex, v_flex};
 
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
@@ -104,7 +105,7 @@ impl ChangesTab {
             cx,
             move |menu, window, cx| {
                 if folder {
-                    menus::file_row(menu, &review, path, true, cx)
+                    menus::file_row(menu, &review, path, true, window, cx)
                 } else {
                     menus::change_row(menu, &review, path, window, cx)
                 }
@@ -159,24 +160,24 @@ impl ChangesTab {
             .dense()
             .label(label)
             .icon(Icon::new(IconName::ChevronDown).size_3p5())
-            .dropdown_menu(move |menu, _, cx| {
-                let mut menu = menu
-                    .item(
-                        PopupMenuItem::new(words::ALL_CHANGES)
+            .dropdown_menu(move |menu, window, cx| {
+                let mut rows = Menu::new()
+                    .row(
+                        Row::new(words::ALL_CHANGES)
                             .checked(source == DiffSource::AllChanges)
                             .on_click(set(DiffSource::AllChanges)),
                     )
-                    .item(
-                        PopupMenuItem::new(words::UNCOMMITTED)
+                    .row(
+                        Row::new(words::UNCOMMITTED)
                             .checked(source == DiffSource::Uncommitted)
                             .on_click(set(DiffSource::Uncommitted)),
                     );
                 if !commits.is_empty() {
-                    menu = menu.separator().label(words::COMMITS);
+                    rows = rows.heading(words::COMMITS);
                     for info in &commits {
                         let commit = DiffSource::Commit { commit: info.id };
-                        menu = menu.item(
-                            PopupMenuItem::new(words::commit(info))
+                        rows = rows.row(
+                            Row::new(words::commit(info))
                                 .checked(source == commit)
                                 .on_click(set(commit)),
                         );
@@ -185,21 +186,21 @@ impl ChangesTab {
                 let discard = discard.clone();
                 let id = crate::command::CommandId::Review(ReviewCommand::DiscardAllUncommitted);
                 let live = crate::command::availability(id, &menus::ctx(&discard, cx)).is_live();
-                menu.separator()
-                    .item(
-                        crate::ui::destructive::menu_item(crate::strings::commands::label(id), cx)
-                            .disabled(!live)
-                            .on_click(move |_, window, cx| {
-                                super::dialogs::discard(
-                                    discard.clone(),
-                                    DiscardScope::AllUncommitted,
-                                    None,
-                                    window,
-                                    cx,
-                                );
-                            }),
-                    )
-                    .scrollable(true)
+                rows.row(crate::ui::destructive::menu_row(
+                    Row::new(crate::strings::commands::label(id))
+                        .shortcut(crate::command::action(id))
+                        .disabled(!live)
+                        .on_click(move |_, window, cx| {
+                            super::dialogs::discard(
+                                discard.clone(),
+                                DiscardScope::AllUncommitted,
+                                None,
+                                window,
+                                cx,
+                            );
+                        }),
+                ))
+                .build(menu, window, cx)
             });
         let viewed = list.map(changes::viewed).filter(|(_, of)| *of > 0);
         parts::hairline_bottom(h_flex(), window, cx)

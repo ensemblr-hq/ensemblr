@@ -4,9 +4,12 @@
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
+use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, Pick, choice_with_icon, picker};
+use ensemblr_ui::settings_parts::choices::{
+    MENU_WIDTH, Pick, choice_extra, choice_with_icon, picker,
+};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     Anchor, AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _,
@@ -22,6 +25,10 @@ use super::{COMMAND_WIDTH, ScriptsPane, problem};
 use crate::model::settings::repo::{built_in, icon_name, row, with_default, with_icon, without};
 use crate::strings::repo_settings as words;
 use crate::ui::settings::row::{RowState, setting_row};
+
+/// A script icon choice's glyph column before its name: a small icon and
+/// its gap.
+const ICON_LEAD: f32 = 14. + 8.;
 
 /// How wide an icon picker's place is, so every row's command lines up.
 const ICON_WIDTH: f32 = 150.;
@@ -247,14 +254,12 @@ fn icon_picker(
         .label(words::icon(&icon_name(current)))
         .dropdown_caret(true)
         .disabled(off)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            RunIcon::ALL.iter().fold(
-                menu.min_w(px(MENU_WIDTH))
-                    .max_w(px(MENU_WIDTH))
-                    .scrollable(true),
-                |menu, icon| {
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+            RunIcon::ALL
+                .iter()
+                .fold(Menu::new(), |rows, icon| {
                     let (icon, writer) = (*icon, writer.clone());
-                    menu.item(
+                    rows.tall_item(
                         choice_with_icon(
                             MENU_WIDTH,
                             Some(glyph(icon)),
@@ -271,9 +276,10 @@ fn icon_picker(
                                 this.write(next, cx);
                             });
                         }),
+                        choice_extra(MENU_WIDTH, ICON_LEAD, ""),
                     )
-                },
-            )
+                })
+                .build(menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)), window, cx)
         })
         .into_any_element()
 }

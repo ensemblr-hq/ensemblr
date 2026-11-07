@@ -28,7 +28,7 @@ use crate::model::review::checks::tally;
 use crate::model::review::merge::{Confirm, confirm, methods};
 use crate::state::review::ReviewState;
 use crate::state::review::actions::toast;
-use ensemblr_ui::dialog::{self as dialog_kit, Size};
+use ensemblr_ui::dialog::{self as dialog_kit, Kind, Size};
 
 use crate::strings::failures;
 use crate::strings::review::{checks as checks_words, dialogs as words, said, surface};
@@ -57,20 +57,36 @@ pub(crate) struct MergeDialog {
 /// Opens the merge dialog: its summary first, from a fresh refresh.
 pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| MergeDialog::new(review, cx));
-    window.open_dialog(cx, move |dialog, window, cx| {
-        // Read each draw: the number arrives with the summary.
-        let number = view.read(cx).number();
-        let confirming = view.clone();
-        dialog
-            .width(dialog_kit::width(Size::Medium, window))
-            .title(number.map_or_else(|| words::MERGE.to_owned(), words::merge_title))
-            // Enter takes the dialog's next step, as its button does.
-            .on_ok(move |_, window, cx| {
-                confirming.update(cx, |dialog, cx| dialog.confirm(window, cx));
-                false
-            })
-            .child(view.clone())
-    });
+    dialog_kit::open(
+        Kind::Form,
+        Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            // Read each draw: the number arrives with the summary, and a summary
+            // that couldn't be made retitles the dialog to say so.
+            let shown = view.read(cx);
+            let title: SharedString = if matches!(shown.step, MergeStep::Failed(_)) {
+                words::MERGE_FAILED.into()
+            } else {
+                shown
+                    .number()
+                    .map_or_else(|| words::MERGE.to_owned(), words::merge_title)
+                    .into()
+            };
+            let confirming = view.clone();
+            (
+                title,
+                dialog
+                // Enter takes the dialog's next step, as its button does.
+                .on_ok(move |_, window, cx| {
+                    confirming.update(cx, |dialog, cx| dialog.confirm(window, cx));
+                    false
+                })
+                .child(view.clone()),
+            )
+        },
+    );
 }
 
 impl MergeDialog {
@@ -477,15 +493,30 @@ pub(crate) fn discard(
 ) {
     let title = words::discard_title(file);
     let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
-    window.open_dialog(cx, move |dialog, window, _| {
-        dialog
-            .width(dialog_kit::width(Size::Small, window))
-            .title(title.clone())
-            // Enter never discards: what goes can't come back, so only the
-            // dialog's button does it.
-            .on_ok(|_, _, _| false)
-            .child(view.clone())
-    });
+    dialog_kit::open(
+        Kind::Confirm,
+        Size::Small,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            // A preview that failed, the daemon gone say, can't be acted on:
+            // the dialog says so instead of asking.
+            let failed = matches!(view.read(cx).preview, Some(Err(_)));
+            let title: SharedString = if failed {
+                words::DISCARD_FAILED.into()
+            } else {
+                title.clone().into()
+            };
+            (
+                title,
+                dialog
+                // Enter never discards: what goes can't come back, so only
+                // the dialog's button does it.
+                .on_ok(|_, _, _| false)
+                .child(view.clone()),
+            )
+        },
+    );
 }
 
 impl DiscardDialog {
@@ -676,44 +707,39 @@ pub(crate) fn reply(
             })
             .detach();
     }
-    let field = input.clone();
-    window.open_dialog(cx, move |dialog, window, cx| {
-        let (review, input) = (review.clone(), input.clone());
-        // It grows with the reply to two fifths of the window, then scrolls.
-        let mut grow = cap.get();
-        grow.fit(&input, REPLY_LINE, window, cx);
-        cap.set(grow);
-        dialog
-            .width(dialog_kit::width(Size::Medium, window))
-            .title(surface::REPLY)
-            .children(
-                quoted
-                    .as_ref()
-                    .map(|(place, body)| quote_block(place, body, cx)),
-            )
-            .child(div().text_reading().child(Textarea::new(&input)))
-            .footer(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(
-                        Button::new("reply-cancel")
-                            .dense()
-                            .outline()
-                            .label(surface::CANCEL)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
+    let (field, shown) = (input.clone(), input.clone());
+    dialog_kit::open(
+        Kind::Form,
+        Size::Medium,
+        window,
+        cx,
+        move |dialog, window, cx| {
+            let (review, input) = (review.clone(), input.clone());
+            // It grows with the reply to two fifths of the window, then scrolls.
+            let mut grow = cap.get();
+            grow.fit(&input, REPLY_LINE, window, cx);
+            cap.set(grow);
+            let send = Button::new("reply-send")
+                .dense()
+                .primary()
+                .label(surface::REPLY)
+                .on_click(move |_, window, cx| {
+                    send_reply(&review, comment, &input, window, cx);
+                });
+            let field = Textarea::new(&shown);
+            (
+                surface::REPLY.into(),
+                dialog
+                    .children(
+                        quoted
+                            .as_ref()
+                            .map(|(place, body)| quote_block(place, body, cx)),
                     )
-                    .child(
-                        Button::new("reply-send")
-                            .dense()
-                            .primary()
-                            .label(surface::REPLY)
-                            .on_click(move |_, window, cx| {
-                                send_reply(&review, comment, &input, window, cx);
-                            }),
-                    ),
+                    .child(div().text_reading().child(field))
+                    .footer(dialog_kit::footer(surface::CANCEL, send, false)),
             )
-    });
+        },
+    );
     // The dialog takes the keyboard as it opens, and a menu it came from
     // gives it back as it closes: the field takes it once both are done.
     window.defer(cx, move |window, cx| {
@@ -799,11 +825,10 @@ pub(crate) fn delete_comment(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_alert_dialog(cx, move |alert, window, _| {
+    dialog_kit::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let review = review.clone();
         alert
             .confirm()
-            .width(dialog_kit::width(Size::Small, window))
             .title(words::DELETE_COMMENT_TITLE)
             .description(words::DELETE_COMMENT_BODY)
             .ok_text(surface::DELETE)

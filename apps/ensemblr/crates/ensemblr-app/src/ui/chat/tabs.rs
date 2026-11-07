@@ -295,8 +295,8 @@ impl TabStrip {
     /// Opens the "N more" menu under its button: the tabs that didn't fit.
     fn open_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let (more, tabs) = (self.overflow(), self.tabs.clone());
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            tab::more_menu(menu, &more, &tabs)
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            tab::more_menu(menu, &more, &tabs, window, cx)
         });
         cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
             this.more = None;
@@ -327,8 +327,8 @@ impl TabStrip {
         if let Some(menu) = self.more.clone() {
             let (more, tabs) = (self.overflow(), self.tabs.clone());
             menu.update(cx, |menu, cx| {
-                menu.rebuild(window, cx, move |menu, _, _| {
-                    tab::more_menu(menu, &more, &tabs)
+                menu.rebuild(window, cx, move |menu, window, cx| {
+                    tab::more_menu(menu, &more, &tabs, window, cx)
                 });
             });
         }
@@ -350,7 +350,7 @@ impl TabStrip {
             menu_place(&self.placed, key, at),
             window,
             cx,
-            move |menu, _, _| tab::tab_menu(menu, key, &tabs, &strip),
+            move |menu, window, cx| tab::tab_menu(menu, key, &tabs, &strip, window, cx),
             |this, cx| {
                 this.menu = None;
                 cx.notify();

@@ -10,6 +10,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
@@ -19,7 +20,7 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenu;
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
@@ -93,7 +94,9 @@ pub(crate) fn attach_button(composer: &Entity<ComposerState>, cx: &App) -> Optio
 pub(crate) fn open_menu(composer: &Entity<ComposerState>, window: &mut Window, cx: &mut App) {
     let menu = {
         let composer = composer.clone();
-        PopupMenu::build(window, cx, move |menu, _, cx| items(menu, &composer, cx))
+        PopupMenu::build(window, cx, move |menu, window, cx| {
+            items(menu, &composer, window, cx)
+        })
     };
     {
         let composer = composer.clone();
@@ -117,7 +120,9 @@ pub(crate) fn open_menu(composer: &Entity<ComposerState>, window: &mut Window, c
         };
         let _closed = handle.update(cx, |_, window, cx| {
             menu.update(cx, |menu, cx| {
-                menu.rebuild(window, cx, |menu, _, cx| items(menu, &composer, cx));
+                menu.rebuild(window, cx, |menu, window, cx| {
+                    items(menu, &composer, window, cx)
+                });
             });
         });
     });
@@ -125,45 +130,50 @@ pub(crate) fn open_menu(composer: &Entity<ComposerState>, window: &mut Window, c
 
 /// The attach menu's items: the two pickers, then the recent directories,
 /// each ticked while the tab links it; picking one links or unlinks it.
-fn items(menu: PopupMenu, composer: &Entity<ComposerState>, cx: &App) -> PopupMenu {
+fn items(
+    menu: PopupMenu,
+    composer: &Entity<ComposerState>,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
     let (attach, pick_link) = (composer.clone(), composer.clone());
     let recents = files(cx)
         .map(|files| files.recents().to_vec())
         .unwrap_or_default();
     let (linked, _) = linked_of(composer.read(cx), cx);
-    let menu = menu
-        .min_w(px(MENU_MIN))
-        .max_w(px(MENU_MAX))
-        .item(
-            PopupMenuItem::new(label(AgentCommand::AttachFolder))
+    let command = |id| crate::command::action(crate::command::CommandId::Agent(id));
+    let rows = Menu::new()
+        .row(
+            Row::new(label(AgentCommand::AttachFolder))
                 .icon(Icon::new(IconName::Folder))
+                .shortcut(command(AgentCommand::AttachFolder))
                 .on_click(move |_, window, cx| pick_to_attach(&attach, window, cx)),
         )
-        .item(
-            PopupMenuItem::new(label(AgentCommand::LinkDirectory))
+        .row(
+            Row::new(label(AgentCommand::LinkDirectory))
                 .icon(Icon::new(gpui::assets::IconName::FolderInput))
+                .shortcut(command(AgentCommand::LinkDirectory))
                 .on_click(move |_, window, cx| pick_to_link(&pick_link, window, cx)),
         )
-        .separator()
-        .label(words::RECENT);
-    if recents.is_empty() {
-        return menu.item(PopupMenuItem::new(words::NO_RECENT).disabled(true));
-    }
-    recents.into_iter().fold(menu, |menu, dir| {
-        let linked = linked.contains(&dir);
-        let composer = composer.clone();
-        menu.item(
-            PopupMenuItem::new(shown_path(&dir, home()))
-                .checked(linked)
-                .on_click(move |_, window, cx| {
+        .heading(words::RECENT);
+    let rows = if recents.is_empty() {
+        rows.row(Row::new(words::NO_RECENT).disabled(true))
+    } else {
+        recents.into_iter().fold(rows, |rows, dir| {
+            let linked = linked.contains(&dir);
+            let composer = composer.clone();
+            rows.row(Row::new(shown_path(&dir, home())).checked(linked).on_click(
+                move |_, window, cx| {
                     if linked {
                         unlink(&composer, &dir, window, cx);
                     } else {
                         link(&composer, vec![dir.clone()], window, cx);
                     }
-                }),
-        )
-    })
+                },
+            ))
+        })
+    };
+    rows.build(menu.min_w(px(MENU_MIN)).max_w(px(MENU_MAX)), window, cx)
 }
 
 /// The labelled row of the open tab's linked directories under the chips

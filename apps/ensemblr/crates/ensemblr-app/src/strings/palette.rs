@@ -6,6 +6,9 @@ use crate::command::settings::SettingsCommand;
 use crate::model::palette::Group;
 use crate::strings::{commands, settings};
 
+/// The palette's title.
+pub(crate) const TITLE: &str = "Command palette";
+
 /// What the empty field says.
 pub(crate) const PLACEHOLDER: &str = "Search commands, workspaces, chats and files";
 

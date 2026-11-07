@@ -3,6 +3,7 @@
 //! and Needs you, the one row with colour (the design language, §3.5).
 
 use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -59,22 +60,24 @@ pub(super) fn top(
             .w_full()
             .icon(IconName::Plus)
             .label(words::NEW_PROJECT)
-            .dropdown_menu(|menu, _, _| {
-                menu.menu_with_icon(
-                    words::OPEN_PROJECT,
-                    IconName::FolderOpen,
-                    OpenProject.boxed_clone(),
-                )
-                .menu_with_icon(
-                    words::OPEN_GITHUB_PROJECT,
-                    IconName::Github,
-                    OpenGithubProject.boxed_clone(),
-                )
-                .menu_with_icon(
-                    words::QUICK_START,
-                    Icon::default().path("icons/folder-plus.svg"),
-                    QuickStartProject.boxed_clone(),
-                )
+            .dropdown_menu(|menu, window, cx| {
+                Menu::new()
+                    .row(
+                        Row::new(words::OPEN_PROJECT_ITEM)
+                            .icon(IconName::FolderOpen)
+                            .shortcut(OpenProject.boxed_clone()),
+                    )
+                    .row(
+                        Row::new(words::OPEN_GITHUB_PROJECT)
+                            .icon(IconName::Github)
+                            .shortcut(OpenGithubProject.boxed_clone()),
+                    )
+                    .row(
+                        Row::new(words::QUICK_START)
+                            .icon(Icon::default().path("icons/folder-plus.svg"))
+                            .shortcut(QuickStartProject.boxed_clone()),
+                    )
+                    .build(menu, window, cx)
             }),
     );
     let search = ensemblr_ui::chrome::raised(Button::new("search-workspaces"), cx)

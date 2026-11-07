@@ -7,6 +7,7 @@
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{offered_locally, script_label};
+use ensemblr_ui::menu::{Mark, Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -17,7 +18,7 @@ use gpui::{
     anchored, deferred, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenu;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::{DockView, run_icon};
@@ -126,7 +127,7 @@ fn menu_at(menu: &RunMenu, open: bool) -> impl IntoElement {
         deferred(
             anchored()
                 .anchor(anchor)
-                .snap_to_window_with_margin(px(8.))
+                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
                 .child(div().my_1().child(menu.menu.clone())),
         )
         .with_priority(POPUP),
@@ -145,8 +146,8 @@ impl DockView {
         };
         let app = self.app.clone();
         let back = window.focused(cx);
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            items(menu.min_w(px(MENU_WIDTH)), &facts, &app)
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            items(menu.min_w(px(MENU_WIDTH)), &facts, &app, window, cx)
         });
         let dismissed = cx.subscribe_in(
             &menu,
@@ -169,38 +170,54 @@ impl DockView {
 }
 
 /// Every run script with its icon, then Configure.
-/// The daemon runs one run script at a time, so while one runs every item
-/// waits and says why.
-fn items(menu: PopupMenu, facts: &DockFacts, app: &Entity<AppState>) -> PopupMenu {
+/// The daemon runs one run script at a time, so while one runs, its row
+/// shows the running dot and every other waits and says why.
+fn items(
+    menu: PopupMenu,
+    facts: &DockFacts,
+    app: &Entity<AppState>,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
     let running = match dock::run_actions(facts) {
         dock::RunActions::Running { script, .. } => Some(script),
         _ => None,
     };
-    let menu = facts.scripts.run.iter().fold(menu, |menu, script| {
+    let rows = facts.scripts.run.iter().fold(Menu::new(), |rows, script| {
         let name = script.name.clone();
         let offered = offered_locally(script);
-        menu.item(
-            PopupMenuItem::new(words::run_item(&script.name, offered, running.as_deref()))
-                .icon(Icon::default().path(run_icon(script.icon)))
-                .checked(running.as_deref() == Some(script.name.as_str()))
-                .disabled(!offered || running.is_some())
-                .on_click(move |_, window, cx| {
-                    let run = RunScript {
-                        script: name.clone(),
-                    };
-                    // Once the menu has closed and given the keyboard back.
-                    window.defer(cx, move |window, cx| {
-                        window.dispatch_action(Box::new(run), cx);
-                    });
-                }),
+        let row = Row::new(script_label(&script.name))
+            .icon(Icon::default().path(run_icon(script.icon)))
+            .disabled(running.is_some())
+            .on_click(move |_, window, cx| {
+                let run = RunScript {
+                    script: name.clone(),
+                };
+                // Once the menu has closed and given the keyboard back.
+                window.defer(cx, move |window, cx| {
+                    window.dispatch_action(Box::new(run), cx);
+                });
+            });
+        let row = if running.as_deref() == Some(script.name.as_str()) {
+            row.mark(Mark::Running)
+        } else {
+            row
+        };
+        rows.row(
+            match words::run_unavailable(&script.name, offered, running.as_deref()) {
+                Some(reason) => row.unavailable(reason),
+                None => row,
+            },
         )
     });
     let (app, workspace) = (app.clone(), facts.workspace);
-    menu.separator().item(
-        PopupMenuItem::new(words::CONFIGURE)
-            .icon(IconName::Settings)
-            .on_click(move |_, window, cx| configure(&app, workspace, window, cx)),
-    )
+    rows.separator()
+        .row(
+            Row::new(words::CONFIGURE)
+                .icon(IconName::Settings)
+                .on_click(move |_, window, cx| configure(&app, workspace, window, cx)),
+        )
+        .build(menu, window, cx)
 }
 
 /// Shows the Repository's Scripts pane for `workspace`'s Project.

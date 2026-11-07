@@ -17,9 +17,9 @@ pub(crate) const fn tab(tab: PanelTab) -> &'static str {
 }
 
 /// The source menu's first two items.
-pub(crate) const ALL_CHANGES: &str = "All changes";
+pub(crate) const ALL_CHANGES: &str = "All Changes";
 /// The uncommitted changes, as the source menu names them.
-pub(crate) const UNCOMMITTED: &str = "Uncommitted changes";
+pub(crate) const UNCOMMITTED: &str = "Uncommitted Changes";
 /// The source menu's group of commits.
 pub(crate) const COMMITS: &str = "Commits";
 
@@ -125,6 +125,9 @@ pub(crate) const LARGE: &str = "Large folder. Click to list it.";
 pub(crate) const LISTING: &str = "Listing…";
 /// An empty worktree.
 pub(crate) const EMPTY_WORKTREE: &str = "This worktree is empty.";
+
+/// Go to File's title.
+pub(crate) const SEARCH_TITLE: &str = "Go to file";
 
 /// Go to File's field.
 pub(crate) const SEARCH_PLACEHOLDER: &str = "Go to file";

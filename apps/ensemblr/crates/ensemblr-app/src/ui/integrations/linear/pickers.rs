@@ -5,11 +5,12 @@
 use std::rc::Rc;
 
 use ensemblr_client::integrations::{Assignee, IssuePatch, LinearIssueDetail, LinearMetadata};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use gpui::{App, Entity, IntoElement, SharedString};
 use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 
 use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
@@ -34,18 +35,23 @@ pub(super) fn picker<T: Clone + PartialEq + 'static>(
         .label(label.into())
         .dropdown_caret(true)
         .disabled(choices.is_empty())
-        .dropdown_menu(move |menu, _, _| {
-            choices.iter().fold(menu, |menu, (value, words)| {
-                let ticked = current.as_ref() == Some(value);
-                let (pick, value) = (Rc::clone(&pick), value.clone());
-                menu.item(PopupMenuItem::new(words.clone()).checked(ticked).on_click(
-                    move |_, _, cx| {
-                        if !ticked {
-                            pick(value.clone(), cx);
-                        }
-                    },
-                ))
-            })
+        .dropdown_menu(move |menu, window, cx| {
+            choices
+                .iter()
+                .fold(Menu::new(), |rows, (value, words)| {
+                    let ticked = current.as_ref() == Some(value);
+                    let (pick, value) = (Rc::clone(&pick), value.clone());
+                    rows.row(
+                        Row::new(words.clone())
+                            .checked(ticked)
+                            .on_click(move |_, _, cx| {
+                                if !ticked {
+                                    pick(value.clone(), cx);
+                                }
+                            }),
+                    )
+                })
+                .build(menu, window, cx)
         })
 }
 

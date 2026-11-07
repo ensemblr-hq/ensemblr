@@ -10,6 +10,7 @@ use std::ops::Range;
 use ensemblr_client::{CheckpointInfo, CheckpointPreview, SessionSummary};
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -19,7 +20,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::dialog::Dialog;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
@@ -40,17 +40,6 @@ const FILE_ROW: f32 = ensemblr_ui::space::rows::DENSE;
 /// The most file rows that show before the list scrolls.
 const FILE_ROWS: usize = 8;
 
-/// `dialog` as both of these draw: 560 wide, padded, no ×.
-fn frame(dialog: Dialog, window: &Window) -> Dialog {
-    dialog
-        .width(ensemblr_ui::dialog::width(
-            ensemblr_ui::dialog::Size::Medium,
-            window,
-        ))
-        .p(px(ensemblr_ui::dialog::PADDING))
-        .close_button(false)
-}
-
 /// Opens `workspace`'s checkpoint picker, its list asked for now.
 pub(super) fn open_picker(
     app: Entity<AppState>,
@@ -65,9 +54,14 @@ pub(super) fn open_picker(
 
 /// Opens `picker` as a dialog.
 pub(crate) fn show_picker(picker: Entity<Picker>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, window, _| {
-        frame(dialog, window).child(picker.clone())
-    });
+    // A list to pick from, with Cancel: no ×.
+    dialog::open(
+        Kind::Confirm,
+        Size::Medium,
+        window,
+        cx,
+        move |dialog, _, _| (words::PICKER_TITLE.into(), dialog.child(picker.clone())),
+    );
 }
 
 /// Opens the restore dialog of `point`, its preview asked for now.
@@ -85,20 +79,31 @@ pub(super) fn open_restore(
 
 /// Opens `restore` as a dialog.
 pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, window, cx| {
-        // Mid-restore it stays up: its answer closes the dialog on top,
-        // which must still be this one.
-        let restoring = restore.read(cx).restoring;
-        frame(dialog, window)
-            .keyboard(!restoring)
-            .overlay_closable(!restoring)
-            .child(restore.clone())
-    });
-}
-
-/// A dialog's title, at the heading step.
-fn title(text: impl Into<SharedString>) -> impl IntoElement {
-    div().text_heading().child(text.into())
+    dialog::open(
+        Kind::Confirm,
+        Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            // Mid-restore it stays up: its answer closes the dialog on top,
+            // which must still be this one.
+            let state = restore.read(cx);
+            let restoring = state.restoring;
+            // A restore that failed says so in the title, the reason below.
+            let title: SharedString = if state.failure.is_some() {
+                words::RESTORE_FAILED.into()
+            } else {
+                words::restore_title(state.prompt.as_deref()).into()
+            };
+            (
+                title,
+                dialog
+                    .keyboard(!restoring)
+                    .overlay_closable(!restoring)
+                    .child(restore.clone()),
+            )
+        },
+    );
 }
 
 /// A line of secondary text.
@@ -185,7 +190,6 @@ impl Render for Picker {
         };
         v_flex()
             .gap_3()
-            .child(title(words::PICKER_TITLE))
             .child(note(words::PICKER_NOTE, cx))
             .child(body)
             .child(h_flex().justify_end().child(cancel()))
@@ -297,7 +301,6 @@ impl Render for Restore {
         let can = self.can_restore();
         v_flex()
             .gap_3()
-            .child(title(words::restore_title(self.prompt.as_deref())))
             .child(body)
             .child(note(words::BACKUP_NOTE, cx))
             .when(commits > 0, |column| {

@@ -7,7 +7,7 @@
 
 use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
-use ensemblr_ui::menu_fit;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -125,7 +125,7 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
         .child(label)
         .dropdown_caret(true)
         .probe("board-facet")
-        .dropdown_menu(move |menu, window, _| {
+        .dropdown_menu(move |menu, window, cx| {
             let all = {
                 let board = board.clone();
                 PopupMenuItem::element(|_, cx| {
@@ -143,34 +143,34 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
                     let _gone = board.update(cx, |board, cx| board.set_facet(None, cx));
                 })
             };
-            projects.iter().fold(
-                menu_fit::fit(
-                    menu,
-                    menu_fit::Rows {
-                        items: 1 + projects.len(),
-                        separators: usize::from(!projects.is_empty()),
+            projects
+                .iter()
+                .fold(
+                    Menu::new().item_with_icon(all).separator(),
+                    |rows, (id, name, remote)| {
+                        let (board, id) = (board.clone(), *id);
+                        let (app, name, remote) = (app.clone(), name.clone(), remote.clone());
+                        rows.item_with_icon(
+                            PopupMenuItem::element(move |_, cx| {
+                                h_flex()
+                                    .gap_2()
+                                    .child(project_avatar(
+                                        &app,
+                                        remote.as_deref(),
+                                        px(FACET_MARK),
+                                        cx,
+                                    ))
+                                    .child(name.clone())
+                            })
+                            .checked(facet == Some(id))
+                            .on_click(move |_, _, cx| {
+                                let _gone =
+                                    board.update(cx, |board, cx| board.set_facet(Some(id), cx));
+                            }),
+                        )
                     },
-                    window,
                 )
-                .item(all)
-                .separator(),
-                |menu, (id, name, remote)| {
-                    let (board, id) = (board.clone(), *id);
-                    let (app, name, remote) = (app.clone(), name.clone(), remote.clone());
-                    menu.item(
-                        PopupMenuItem::element(move |_, cx| {
-                            h_flex()
-                                .gap_2()
-                                .child(project_avatar(&app, remote.as_deref(), px(FACET_MARK), cx))
-                                .child(name.clone())
-                        })
-                        .checked(facet == Some(id))
-                        .on_click(move |_, _, cx| {
-                            let _gone = board.update(cx, |board, cx| board.set_facet(Some(id), cx));
-                        }),
-                    )
-                },
-            )
+                .build(menu, window, cx)
         })
 }
 
@@ -196,48 +196,42 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
         .label(said::source(filters.source))
         .dropdown_caret(true)
         .probe("board-issue-view")
-        .dropdown_menu(move |menu, window, _| {
-            issue_view_menu(menu, &filters, &people, &board, window)
+        .dropdown_menu(move |menu, window, cx| {
+            issue_view_menu(menu, &filters, &people, &board, window, cx)
         })
 }
 
-/// The issue view's menu: a section each for source, Assignee and sort.
+/// The issue view's menu: a section each for source, Assignee and sort,
+/// each under its heading.
 fn issue_view_menu(
     menu: PopupMenu,
     filters: &Filters,
     people: &[ensemblr_core::integrations::Person],
     board: &gpui::WeakEntity<BoardView>,
     window: &Window,
+    cx: &App,
 ) -> PopupMenu {
-    let item = |label: SharedString, checked: bool, change: Filters| {
+    let row = |label: SharedString, checked: bool, change: Filters| {
         let board = board.clone();
-        PopupMenuItem::new(label)
-            .checked(checked)
-            .on_click(move |_, _, cx| {
-                let change = change.clone();
-                let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
-            })
+        Row::new(label).checked(checked).on_click(move |_, _, cx| {
+            let change = change.clone();
+            let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
+        })
     };
     let with = |change: &dyn Fn(&mut Filters)| {
         let mut next = filters.clone();
         change(&mut next);
         next
     };
-    // Three sources, the Assignee label, three fixed assignees, the people
-    // and two sorts, between two separators.
-    let rows = menu_fit::Rows {
-        items: 9 + people.len(),
-        separators: 2,
-    };
-    let mut menu = menu_fit::fit(menu, rows, window);
+    let mut rows = Menu::new().heading(said::SOURCE);
     for facet in [SourceFacet::All, SourceFacet::Linear, SourceFacet::Github] {
-        menu = menu.item(item(
+        rows = rows.row(row(
             said::source(facet).into(),
             filters.source == facet,
             with(&|next| next.source = facet),
         ));
     }
-    menu = menu.separator().label(said::ASSIGNEE);
+    rows = rows.heading(said::ASSIGNEE);
     let fixed = [
         (said::ANYONE, AssigneeFilter::Anyone),
         (said::ME, AssigneeFilter::Me),
@@ -245,7 +239,7 @@ fn issue_view_menu(
     ];
     for (label, assignee) in fixed {
         let checked = filters.assignee == assignee;
-        menu = menu.item(item(
+        rows = rows.row(row(
             label.into(),
             checked,
             with(&|next| next.assignee = assignee.clone()),
@@ -254,21 +248,21 @@ fn issue_view_menu(
     for person in people {
         let assignee = AssigneeFilter::Person(person.id.clone());
         let checked = filters.assignee == assignee;
-        menu = menu.item(item(
+        rows = rows.row(row(
             person.name.clone().into(),
             checked,
             with(&|next| next.assignee = assignee.clone()),
         ));
     }
-    menu = menu.separator();
+    rows = rows.heading(said::SORT_BY);
     for sort in [Sort::Priority, Sort::Updated] {
-        menu = menu.item(item(
+        rows = rows.row(row(
             said::sort(sort).into(),
             filters.sort == sort,
             with(&|next| next.sort = sort),
         ));
     }
-    menu
+    rows.build(menu, window, cx)
 }
 
 /// "Updated 4 min ago", tinted when a source's rows are stale: on a wide

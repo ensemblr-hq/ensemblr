@@ -246,7 +246,7 @@ impl Sidebar {
             at,
             window,
             cx,
-            move |menu, _, cx| project_menu::items(menu, &app, project, cx),
+            move |menu, window, cx| project_menu::items(menu, &app, project, window, cx),
             |this: &mut Self, cx| {
                 this.menu = None;
                 this.project_menu_for = None;

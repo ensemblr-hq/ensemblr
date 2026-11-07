@@ -6,8 +6,9 @@
 //! act on the selected Project, not this one.
 
 use ensemblr_core::ProjectId;
+use ensemblr_ui::menu::{Menu, Row};
 use gpui::{App, Entity, Window};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenu;
 use gpui_component::{Icon, IconName};
 
 use crate::state::app::AppState;
@@ -21,6 +22,7 @@ pub(super) fn items(
     menu: PopupMenu,
     app: &Entity<AppState>,
     project: ProjectId,
+    window: &Window,
     cx: &App,
 ) -> PopupMenu {
     let run = |act: Act| {
@@ -30,28 +32,31 @@ pub(super) fn items(
             window.defer(cx, move |window, cx| act(&app, project, window, cx));
         }
     };
-    menu.item(
-        PopupMenuItem::new(words::NEW_WORKSPACE)
-            .icon(IconName::Plus)
-            .on_click(run(new_workspace)),
-    )
-    .item(
-        PopupMenuItem::new(words::CREATE_FROM)
-            .icon(Icon::default().path("icons/git-branch.svg"))
-            .on_click(run(create_from)),
-    )
-    .item(
-        PopupMenuItem::new(words::WORKSPACE_ARCHIVE)
-            .icon(Icon::default().path("icons/archive.svg"))
-            .on_click(run(archive)),
-    )
-    .item(
-        PopupMenuItem::new(words::REPOSITORY_SETTINGS)
-            .icon(IconName::Settings)
-            .on_click(run(settings)),
-    )
-    .separator()
-    .item(crate::ui::destructive::menu_item(words::DELETE_REPOSITORY, cx).on_click(run(delete)))
+    Menu::new()
+        .row(
+            Row::new(words::NEW_WORKSPACE)
+                .icon(IconName::Plus)
+                .on_click(run(new_workspace)),
+        )
+        .row(
+            Row::new(words::CREATE_FROM)
+                .icon(Icon::default().path("icons/git-branch.svg"))
+                .on_click(run(create_from)),
+        )
+        .row(
+            Row::new(words::WORKSPACE_ARCHIVE)
+                .icon(Icon::default().path("icons/archive.svg"))
+                .on_click(run(archive)),
+        )
+        .row(
+            Row::new(words::REPOSITORY_SETTINGS)
+                .icon(IconName::Settings)
+                .on_click(run(settings)),
+        )
+        .row(crate::ui::destructive::menu_row(
+            Row::new(words::DELETE_REPOSITORY).on_click(run(delete)),
+        ))
+        .build(menu, window, cx)
 }
 
 fn new_workspace(app: &Entity<AppState>, project: ProjectId, window: &mut Window, cx: &mut App) {
