@@ -124,7 +124,7 @@
 
         "muted.background": "#f3f2ef",
         "muted.foreground": "#524f4a",
-        "accent.background": "#dddcd9",
+        "accent.background": "#f0efec",
         "accent.foreground": "#1c1b19",
         "secondary.background": "#f0efec",
         "secondary.hover.background": "#e9e7e3",
@@ -339,7 +339,7 @@
 
         "muted.background": "#242321",
         "muted.foreground": "#b8b4ae",
-        "accent.background": "#454442",
+        "accent.background": "#2a2927",
         "accent.foreground": "#ebeae7",
         "secondary.background": "#282725",
         "secondary.hover.background": "#2f2d2b",

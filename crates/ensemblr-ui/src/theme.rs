@@ -28,6 +28,7 @@ mod charts;
 mod code;
 mod contrast;
 mod palette;
+mod states;
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -169,7 +170,8 @@ pub fn init_with(look: Look, cx: &mut App) {
     }
     let applied = cx.try_global::<Applied>().copied().unwrap_or_default();
     cx.set_global(Applied { look, ..applied });
-    match serde_json::from_str::<ThemeSet>(look.themes()) {
+    // Painted as `apply` paints them, so the state fills are set here too.
+    match themed(look, Palette::Default, Contrast::Normal) {
         Ok(set) => install(set, look.mono(), fonts.is_ok(), cx),
         Err(error) => tracing::error!(%error, ?look, "couldn't read the themes"),
     }
@@ -321,6 +323,7 @@ pub(crate) fn painted(
                 palette.paint_accent(colors, dark);
             }
             contrast.raise(colors, dark);
+            states::paint(colors, dark);
         }
     }
     Ok(set)

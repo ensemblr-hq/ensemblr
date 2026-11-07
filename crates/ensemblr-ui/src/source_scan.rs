@@ -209,12 +209,57 @@ pub fn foreign_menus_under(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(found)
 }
 
+/// The calls that open a dialog past [`crate::dialog`]'s shell, which sets
+/// its width, inset, surface and close × by its kind.
+const FOREIGN_DIALOGS: [&str; 3] = [".open_dialog(", ".open_alert_dialog(", ".close_button("];
+
+/// Where in `source` (the file `name`) a dialog opens past
+/// [`crate::dialog`]: `name:line: call`. Only the code before the file's
+/// own tests counts.
+#[must_use]
+pub fn foreign_dialogs(name: &str, source: &str) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    FOREIGN_DIALOGS
+        .iter()
+        .flat_map(|call| {
+            code.match_indices(call)
+                .map(move |(at, _)| format!("{name}:{}: {call}", code[..at].lines().count()))
+        })
+        .collect()
+}
+
+/// [`foreign_dialogs`] in every `.rs` file under `dir`, but the shell and
+/// this scan, which name the calls, and snapshot scenes and tests.
+///
+/// # Errors
+///
+/// When `dir` or a file in it can't be read.
+pub fn foreign_dialogs_under(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if !path.ends_with("snapshots") && !path.ends_with("tests") {
+                found.extend(foreign_dialogs_under(&path)?);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !path.ends_with("ensemblr-ui/src/dialog.rs")
+            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
+            && !path.ends_with("tests.rs")
+        {
+            let source = std::fs::read_to_string(&path)?;
+            found.extend(foreign_dialogs(&path.display().to_string(), &source));
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use super::{
-        foreign_menus, foreign_menus_under, foreign_tooltips, foreign_tooltips_under,
+        foreign_dialogs, foreign_dialogs_under, foreign_menus, foreign_menus_under, foreign_tooltips, foreign_tooltips_under,
         framed_scrollers, framed_scrollers_under,
     };
 
@@ -222,6 +267,27 @@ mod tests {
     fn a_menu_on_the_plain_scroll_flag_is_found() {
         let source = "fn items(menu: PopupMenu) {\n    menu.min_w(px(200.))\n        .scrollable(true)\n}\n";
         assert_eq!(foreign_menus("m.rs", source), ["m.rs:3: .scrollable("]);
+    }
+
+    #[test]
+    fn a_dialog_opened_past_the_shell_is_found() {
+        let source = "fn ask(window: &mut Window) {\n    window.open_dialog(cx, |d, _, _| d)\n}\n";
+        assert_eq!(foreign_dialogs("d.rs", source), ["d.rs:2: .open_dialog("]);
+    }
+
+    /// The public side's dialogs; Concierge's run the same scan in its
+    /// tests.
+    #[test]
+    fn every_shared_or_ensemblr_dialog_opens_through_the_shell() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut found = foreign_dialogs_under(&root.join("crates")).unwrap();
+        found.extend(foreign_dialogs_under(&root.join("apps/ensemblr/crates")).unwrap());
+        assert!(
+            found.is_empty(),
+            "open dialogs through ensemblr_ui::dialog::open or open_alert, which set the \
+             width, inset, surface and the close × by the dialog's kind:\n{}",
+            found.join("\n")
+        );
     }
 
     /// The public side's menus; Concierge's run the same scan in its tests.

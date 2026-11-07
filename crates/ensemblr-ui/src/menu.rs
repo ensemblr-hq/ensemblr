@@ -10,8 +10,9 @@
 //! above every destructive row, none first, last or doubled, group
 //! [`Menu::heading`]s in one caption style, and scrolling only when the
 //! rows outgrow the window ([`crate::menu_fit`]). Rows are gpui-component's
-//! own, so every menu has one row height, one padding and one highlight
-//! (the theme's `accent`, at the sidebar's selected-row strength).
+//! own, so every menu has one row height, one padding and one highlight:
+//! the theme's `accent.background`, which `theme::states` sets from the
+//! selected-row fill. The inks a row reads are named once, in [`Ink`].
 //!
 //! Menus the app anchors itself keep [`EDGE`] from the window's edges.
 
@@ -34,6 +35,28 @@ pub const EDGE: f32 = 12.;
 
 /// The running dot's size.
 const DOT: f32 = 6.;
+
+/// The inks a row's looks read, named once so they follow the theme's
+/// state tokens. The highlight and the disabled label are gpui-component's
+/// own, from the theme (`accent.background`, `muted.foreground`).
+struct Ink;
+
+impl Ink {
+    /// A destructive row's label and icon.
+    fn danger(cx: &App) -> gpui::Hsla {
+        cx.theme().danger
+    }
+
+    /// An unavailable row's reason, and a group's heading.
+    fn secondary(cx: &App) -> gpui::Hsla {
+        cx.theme().muted_foreground
+    }
+
+    /// A running row's dot.
+    fn running(cx: &App) -> gpui::Hsla {
+        crate::theme::accent(cx)
+    }
+}
 
 /// What a row shows on its right besides its shortcut.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -128,14 +151,6 @@ impl Row {
         self
     }
 
-    /// Says something beside the label in the muted ink, a version or a
-    /// path, while the row can still be picked.
-    #[must_use]
-    pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
-        self.reason = Some(detail.into());
-        self
-    }
-
     /// Checked when `checked`.
     #[must_use]
     pub fn checked(mut self, checked: bool) -> Self {
@@ -183,7 +198,6 @@ impl Row {
         } else {
             let (label, reason, danger, mark) = (self.label, self.reason, self.danger, self.mark);
             PopupMenuItem::element(move |_, cx| {
-                let theme = cx.theme();
                 h_flex()
                     .w_full()
                     .min_w_0()
@@ -196,7 +210,7 @@ impl Row {
                             .child(
                                 div()
                                     .flex_none()
-                                    .when(danger, |this| this.text_color(theme.danger))
+                                    .when(danger, |this| this.text_color(Ink::danger(cx)))
                                     .child(label.clone()),
                             )
                             .when_some(reason.clone(), |this, reason| {
@@ -205,7 +219,7 @@ impl Row {
                                         .min_w_0()
                                         .truncate()
                                         .text_small()
-                                        .text_color(theme.muted_foreground)
+                                        .text_color(Ink::secondary(cx))
                                         .child(reason),
                                 )
                             }),
@@ -216,7 +230,7 @@ impl Row {
                                 .flex_none()
                                 .size(px(DOT))
                                 .rounded_full()
-                                .bg(crate::theme::accent(cx)),
+                                .bg(Ink::running(cx)),
                         )
                     })
             })
@@ -228,7 +242,7 @@ impl Row {
             _ => Icon::empty(),
         };
         let icon = if self.danger {
-            icon.text_color(cx.theme().danger)
+            icon.text_color(Ink::danger(cx))
         } else {
             icon
         };
@@ -419,7 +433,7 @@ fn heading(text: SharedString) -> PopupMenuItem {
         div()
             .text_small()
             .font_weight(FontWeight::MEDIUM)
-            .text_color(cx.theme().muted_foreground)
+            .text_color(Ink::secondary(cx))
             .child(text.clone())
             .into_any_element()
     })
