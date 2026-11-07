@@ -110,6 +110,23 @@ impl PickerData {
             .is_some_and(|model| self.starred.contains(&model.key))
     }
 
+    /// How many rows the picker's longest list has: any tab's models (a
+    /// held Harness's note counts as a row) or any model's levels. The
+    /// picker sizes to it, so it neither jumps between tabs nor stands
+    /// mostly empty around a short list.
+    #[must_use]
+    pub fn longest_list(&self) -> usize {
+        let tabs = (0..self.harnesses.len()).map(|at| {
+            let models = self.models.iter().filter(|model| model.harness == at);
+            models.count() + usize::from(self.harnesses[at].held.is_some())
+        });
+        let levels = self.models.iter().map(|model| model.levels.len());
+        tabs.chain(levels)
+            .chain([self.starred.len()])
+            .max()
+            .unwrap_or_default()
+    }
+
     /// Why the model at `model` can't be picked, `None` when it can.
     #[must_use]
     pub fn held(&self, model: usize) -> Option<&SharedString> {

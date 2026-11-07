@@ -398,14 +398,7 @@ fn searching(
                 .update(cx, |input, cx| input.set_value(query, window, cx));
             search.receive(matches, IndexState::Ready, cx);
         });
-        let top = window.viewport_size().height * 0.15;
-        window.open_dialog(cx, move |modal, _, _| {
-            modal
-                .width(px(640.))
-                .margin_top(top)
-                .close_button(false)
-                .child(search.clone())
-        });
+        crate::ui::review::file_search::show(search, window, cx);
     });
     main.into()
 }

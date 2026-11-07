@@ -24,9 +24,6 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-/// A key cap's height.
-const CAP_HEIGHT: f32 = 20.;
-
 /// How wide a fact's label column is.
 const FACT_LABEL_WIDTH: f32 = 150.;
 
@@ -104,10 +101,15 @@ pub fn page_sized(
     )
 }
 
+/// The room between two of a page's sections: a section step and a line's
+/// more, so each heading starts a group of its own and the page doesn't
+/// read as one flat list.
+pub const SECTION_GAP: f32 = space::SECTION + space::INLINE;
+
 /// A page's sections, one under the other.
 #[must_use]
 pub fn sections() -> Div {
-    v_flex().w_full().gap(px(space::SECTION))
+    v_flex().w_full().gap(px(SECTION_GAP))
 }
 
 /// A section: its heading and an optional muted line under it, over
@@ -120,6 +122,36 @@ pub fn section(
     cx: &App,
 ) -> Div {
     headed(div().child(title), line, body, cx)
+}
+
+/// A [`section`] with `action`, the button that adds to it, at the right of
+/// its heading row, so it belongs to the section rather than floating
+/// under its last row.
+pub fn section_with_action(
+    title: &'static str,
+    line: Option<&'static str>,
+    action: AnyElement,
+    body: impl IntoElement,
+    cx: &App,
+) -> Div {
+    v_flex()
+        .gap_3()
+        .child(
+            h_flex()
+                .items_end()
+                .gap_4()
+                .px(px(space::CARD))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(div().text_section().child(title))
+                        .children(line.map(|line| note(line, cx))),
+                )
+                .child(div().flex_none().child(action)),
+        )
+        .child(body)
 }
 
 fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &App) -> Div {
@@ -206,14 +238,60 @@ pub fn dimmable_row(
     enabled: bool,
     cx: &App,
 ) -> AnyElement {
-    let label = div()
+    marked_row(label, None, description, control, below, enabled, cx)
+}
+
+/// A [`dimmable_row`] with `mark` right after its label: a small muted
+/// sign of where the value comes from, such as [`file_mark`], so it stays
+/// with the words and never competes with the control.
+pub fn marked_row(
+    label: impl Into<SharedString>,
+    mark: Option<AnyElement>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    below: Option<AnyElement>,
+    enabled: bool,
+    cx: &App,
+) -> AnyElement {
+    let text = div()
         .text_body()
         .font_weight(FontWeight::MEDIUM)
         .when(!enabled, |label| {
             label.text_color(cx.theme().muted_foreground)
         })
         .child(label.into());
+    let label = match mark {
+        Some(mark) => div().child(
+            h_flex()
+                .gap(px(space::TIGHT))
+                .items_center()
+                .child(text)
+                .child(mark),
+        ),
+        None => text,
+    };
     row_of(label, description, control, below, cx)
+}
+
+/// A small muted file icon that names, in its tooltip, the file a value
+/// is set in: "Set in config.json".
+pub fn file_mark(
+    id: impl Into<SharedString>,
+    tip: impl Into<SharedString>,
+    cx: &App,
+) -> AnyElement {
+    use crate::tooltip::Tipped as _;
+    div()
+        .id(gpui::ElementId::Name(id.into()))
+        .flex_none()
+        .child(
+            // META, beside the label's small step.
+            Icon::new(IconName::FileText)
+                .xsmall()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .tip(tip.into())
+        .into_any_element()
 }
 
 /// A [`row`] whose label is one line, cut short with an ellipsis rather
@@ -417,23 +495,21 @@ pub fn chips(items: &[String], cx: &App) -> Div {
         }))
 }
 
-/// One cap per key, as on the keyboard: `[Ctrl] [Shift] [N]`.
-pub fn key_caps(caps: Vec<String>, cx: &App) -> Div {
-    h_flex().gap_1().children(caps.into_iter().map(|cap| {
-        h_flex()
-            .h(px(CAP_HEIGHT))
-            .min_w(px(CAP_HEIGHT))
-            .px_2()
-            .justify_center()
-            .rounded(cx.theme().radius * 0.5)
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().secondary)
-            .text_small()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(cx.theme().secondary_foreground)
-            .child(cap)
-    }))
+/// A chord's keys, `["Ctrl", "Shift", "N"]` or `["⌘", "N"]`, as one
+/// [`crate::parts::keycap`]: `Ctrl+Shift+N`, `⌘N`, as the sidebar and the
+/// menus write it.
+pub fn key_caps(caps: &[String], cx: &App) -> Div {
+    crate::parts::keycap(chord_text(caps), cx)
+}
+
+/// A chord's keys as one line: the Mac's symbols run together, the words
+/// joined with `+`.
+#[must_use]
+pub fn chord_text(caps: &[String]) -> String {
+    let mac = caps
+        .iter()
+        .any(|cap| cap.chars().count() == 1 && cap.starts_with(MAC_MODIFIERS));
+    caps.join(if mac { "" } else { "+" })
 }
 
 /// The caps of a global shortcut's keys as the desktop describes them,
@@ -459,3 +535,17 @@ pub fn caps_of_trigger(keys: &str) -> Vec<String> {
 
 /// The symbols macOS writes modifier keys with.
 const MAC_MODIFIERS: [char; 4] = ['⌃', '⌥', '⇧', '⌘'];
+
+#[cfg(test)]
+mod tests {
+    use super::chord_text;
+
+    #[test]
+    fn a_chord_reads_as_its_platform_writes_it_in_one_cap() {
+        let caps = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+        assert_eq!(chord_text(&caps(&["⌘", ","])), "⌘,");
+        assert_eq!(chord_text(&caps(&["⌥", "⌘", "↓"])), "⌥⌘↓");
+        assert_eq!(chord_text(&caps(&["Ctrl", ","])), "Ctrl+,");
+        assert_eq!(chord_text(&caps(&["Esc"])), "Esc");
+    }
+}

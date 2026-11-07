@@ -21,9 +21,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, InputState, TextareaState};
 use gpui_component::text::TextViewState;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::model::View;
@@ -467,24 +465,6 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
         .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text)
-        .into_any_element()
-}
-
-fn image_placeholder(cx: &App) -> AnyElement {
-    h_flex()
-        .h(px(116.))
-        .w_full()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .rounded_lg()
-        .border_1()
-        .border_dashed()
-        .border_color(cx.theme().input)
-        .text_body()
-        .text_color(cx.theme().muted_foreground)
-        .child(Icon::new(IconName::File).small())
-        .child(words::IMAGE)
         .into_any_element()
 }
 

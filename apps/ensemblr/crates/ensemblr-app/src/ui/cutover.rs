@@ -27,6 +27,8 @@ use crate::strings::cutover as words;
 
 const COLUMN: f32 = 920.;
 const PADDING: f32 = 24.;
+/// How tall the band is that fades the ledger into the footer.
+const LEDGER_FADE: f32 = 24.;
 
 /// The full-window review. It is cached for one visit so the scroll offset
 /// survives streamed app notifications.
@@ -178,7 +180,7 @@ impl CutoverView {
             .into_any_element()
     }
 
-    fn counts(counts: CutoverCounts, cx: &App) -> AnyElement {
+    fn counts(counts: CutoverCounts, moved: bool, cx: &App) -> AnyElement {
         h_flex()
             .w_full()
             .flex_wrap()
@@ -200,15 +202,15 @@ impl CutoverView {
                     counts.sessions.to_string(),
                     cx,
                 ),
-                count(words::ADOPT, counts.adopt.to_string(), cx),
+                count(words::adopt_count(moved), counts.adopt.to_string(), cx),
                 count(
-                    words::ALREADY_PRESENT,
+                    words::ALREADY_PRESENT_COUNT,
                     counts.already_present.to_string(),
                     cx,
                 ),
-                count(words::SKIPPED, counts.skipped.to_string(), cx),
+                count(words::SKIPPED_COUNT, counts.skipped.to_string(), cx),
                 count(
-                    words::NOT_MIGRATED,
+                    words::NOT_MIGRATED_COUNT,
                     counts.not_migrated_known.to_string(),
                     cx,
                 ),
@@ -223,14 +225,14 @@ impl CutoverView {
             .into_any_element()
     }
 
-    fn ledger(plan: &CutoverPlan, cx: &App) -> AnyElement {
+    fn ledger(plan: &CutoverPlan, moved: bool, cx: &App) -> AnyElement {
         let projects = plan.facts.projects.iter().enumerate().map(|(index, item)| {
             path_row(
                 format!("cutover-project-{index}"),
                 &item.name,
                 item.source.as_str(),
                 Some(item.destination.as_str()),
-                words::verdict(&item.verdict),
+                words::verdict(&item.verdict, moved),
                 matches!(item.verdict, CutoverVerdict::Skip { .. }),
                 cx,
             )
@@ -246,7 +248,7 @@ impl CutoverView {
                     &format!("{} / {}", item.project, item.name),
                     item.source.as_str(),
                     Some(item.destination.as_str()),
-                    words::verdict(&item.verdict),
+                    words::verdict(&item.verdict, moved),
                     matches!(item.verdict, CutoverVerdict::Skip { .. }),
                     cx,
                 )
@@ -261,7 +263,7 @@ impl CutoverView {
                     item.harness_session
                 ),
                 None,
-                words::verdict(&item.verdict),
+                words::verdict(&item.verdict, moved),
                 matches!(item.verdict, CutoverVerdict::Skip { .. }),
                 cx,
             )
@@ -305,16 +307,18 @@ impl CutoverView {
     }
 
     fn body(model: &CutoverModel, cx: &App) -> AnyElement {
+        // After a run the rows and counts say what happened, not the plan.
+        let moved = model.ran();
         v_flex()
             .w_full()
             .gap_6()
             .child(Self::verdict(model, cx))
             .when_some(model.plan(), |body, plan| {
                 body.child(Self::places(plan, cx))
-                    .child(Self::counts(model.counts(), cx))
+                    .child(Self::counts(model.counts(), moved, cx))
                     .when(
                         !model.empty() || !plan.facts.not_migrated.is_empty(),
-                        |body| body.child(Self::ledger(plan, cx)),
+                        |body| body.child(Self::ledger(plan, moved, cx)),
                     )
             })
             .into_any_element()
@@ -410,14 +414,15 @@ impl Render for CutoverView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let shown = self.app.read(cx);
         let model = shown.cutover();
+        let background = cx.theme().background;
         let content = v_flex()
             .size_full()
             .min_h_0()
             .child(
+                div().relative().flex_1().min_h_0().child(
                 div()
                     .id("cutover-ledger-scroll")
-                    .flex_1()
-                    .min_h_0()
+                    .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .child(
@@ -427,12 +432,29 @@ impl Render for CutoverView {
                                 .max_w(px(COLUMN + 2. * PADDING))
                                 .px(px(PADDING))
                                 .pt(px(28.))
-                                .pb(px(32.))
+                                .pb(px(LEDGER_FADE + 8.))
                                 .gap(px(28.))
                                 .child(self.header())
                                 .child(Self::body(model, cx)),
                         ),
                     ),
+                )
+                // Rows fade out into the footer's rule instead of being cut
+                // by it. At the end the column's bottom padding, taller than
+                // the band, sits under it, so the last row reads whole.
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(LEDGER_FADE))
+                        .bg(gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(background.opacity(0.), 0.),
+                            gpui::linear_color_stop(background, 1.),
+                        )),
+                ),
             )
             .child(
                 div()

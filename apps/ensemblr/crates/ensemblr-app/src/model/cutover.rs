@@ -239,9 +239,15 @@ impl CutoverModel {
         true
     }
 
+    /// Whether cutover ran, so rows and counts speak of what happened.
+    pub(crate) fn ran(&self) -> bool {
+        matches!(self.stage, CutoverStage::Applied | CutoverStage::Repeated)
+    }
+
     /// A plain-text record of every reviewed item.
     pub(crate) fn report(&self) -> Option<String> {
         let plan = self.plan.as_ref()?;
+        let ran = self.ran();
         let mut report = String::new();
         let places = &plan.facts.places;
         let _ = writeln!(report, "Ensemblr 0.2 cutover plan");
@@ -253,7 +259,7 @@ impl CutoverModel {
                 report,
                 "Project: {} | {} | {} -> {}",
                 project.name,
-                words::verdict(&project.verdict),
+                words::verdict(&project.verdict, ran),
                 project.source.as_str(),
                 project.destination.as_str()
             );
@@ -264,7 +270,7 @@ impl CutoverModel {
                 "Workspace: {}/{} | {} | {} -> {}",
                 workspace.project,
                 workspace.name,
-                words::verdict(&workspace.verdict),
+                words::verdict(&workspace.verdict, ran),
                 workspace.source.as_str(),
                 workspace.destination.as_str()
             );
@@ -277,7 +283,7 @@ impl CutoverModel {
                 session.workspace,
                 words::harness(session.harness),
                 session.harness_session,
-                words::verdict(&session.verdict)
+                words::verdict(&session.verdict, ran)
             );
         }
         for skipped in &plan.facts.skips {

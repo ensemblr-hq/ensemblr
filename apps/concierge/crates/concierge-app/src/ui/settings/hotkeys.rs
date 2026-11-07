@@ -316,7 +316,7 @@ impl HotkeysPane {
                     .ghost()
                     .pr_0()
                     .tip(format!("Change the shortcut for {}", command.label()))
-                    .child(key_caps(shortcuts.keys(command).caps(), cx))
+                    .child(key_caps(&shortcuts.keys(command).caps(), cx))
             }
         });
         let control = h_flex()
@@ -384,7 +384,7 @@ fn global_row(
             let shown = if keys.is_empty() {
                 muted(NOT_SET, cx).into_any_element()
             } else {
-                key_caps(caps_of_trigger(keys), cx).into_any_element()
+                key_caps(&caps_of_trigger(keys), cx).into_any_element()
             };
             let can_change = *configurable && failure.is_none();
             let control = h_flex()

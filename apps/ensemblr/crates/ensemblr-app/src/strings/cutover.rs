@@ -35,7 +35,19 @@ pub(crate) const SESSIONS: &str = "Resumable sessions";
 pub(crate) const SKIPPED: &str = "Left in Ensemblr 0.2";
 pub(crate) const NOT_MIGRATED: &str = "Not moved";
 pub(crate) const ADOPT: &str = "Will move";
+/// A row's verdict once cutover ran.
+pub(crate) const ADOPTED: &str = "Moved";
 pub(crate) const ALREADY_PRESENT: &str = "Already present";
+/// The summary's labels, read after their number: "3 will move".
+pub(crate) const ALREADY_PRESENT_COUNT: &str = "already present";
+pub(crate) const SKIPPED_COUNT: &str = "left in Ensemblr 0.2";
+pub(crate) const NOT_MIGRATED_COUNT: &str = "not moved";
+
+/// The summary's label for the items cutover moves, in the plan's tense
+/// before a run and the result's after it.
+pub(crate) const fn adopt_count(moved: bool) -> &'static str {
+    if moved { "moved" } else { "will move" }
+}
 
 pub(crate) const fn project_count(count: usize) -> &'static str {
     if count == 1 { "project" } else { "projects" }
@@ -109,8 +121,10 @@ pub(crate) const fn skip(reason: &CutoverSkipReason) -> &'static str {
     }
 }
 
-pub(crate) const fn verdict(verdict: &CutoverVerdict) -> &'static str {
+/// A row's verdict: the plan before a run, what happened after one.
+pub(crate) const fn verdict(verdict: &CutoverVerdict, moved: bool) -> &'static str {
     match verdict {
+        CutoverVerdict::Adopt if moved => ADOPTED,
         CutoverVerdict::Adopt => ADOPT,
         CutoverVerdict::AlreadyPresent => ALREADY_PRESENT,
         CutoverVerdict::Skip { reason } => skip(reason),
@@ -151,6 +165,19 @@ mod tests {
         assert_eq!(super::workspace_count(2), "workspaces");
         assert_eq!(super::session_count(1), "resumable session");
         assert_eq!(super::session_count(2), "resumable sessions");
+    }
+
+    #[test]
+    fn verdicts_use_the_result_tense_once_cutover_ran() {
+        use ensemblr_core::cutover::CutoverVerdict;
+        assert_eq!(super::verdict(&CutoverVerdict::Adopt, false), "Will move");
+        assert_eq!(super::verdict(&CutoverVerdict::Adopt, true), "Moved");
+        assert_eq!(
+            super::verdict(&CutoverVerdict::AlreadyPresent, true),
+            "Already present"
+        );
+        assert_eq!(super::adopt_count(false), "will move");
+        assert_eq!(super::adopt_count(true), "moved");
     }
 
     #[test]

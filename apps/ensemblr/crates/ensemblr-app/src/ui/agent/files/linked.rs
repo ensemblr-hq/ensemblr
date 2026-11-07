@@ -56,33 +56,42 @@ fn home() -> Option<&'static Path> {
     clippy::unnecessary_wraps,
     reason = "step 0's seam answers an Option, None until drawn"
 )]
-pub(crate) fn attach_button(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
+pub(crate) fn attach_button(
+    composer: &Entity<ComposerState>,
+    lift: &ensemblr_ui::model_picker::Lift,
+    cx: &App,
+) -> Option<AnyElement> {
     let tab = composer.read(cx).tab();
     let open = files(cx).and_then(|files| files.menu(tab)).cloned();
     let composer = composer.clone();
+    let popover = Popover::new("composer-attach-more")
+        .appearance(false)
+        .overlay_closable(false)
+        .anchor(Anchor::BottomLeft)
+        .offset(lift.offset())
+        .trigger(
+            Button::new("composer-attach-more-button")
+                .ghost()
+                .icon(Icon::new(gpui::assets::IconName::FolderPlus))
+                .tip(words::MENU)
+                .probe("composer-attach-more-button"),
+        )
+        .open(open.is_some())
+        .on_open_change(move |open: &bool, window, cx| {
+            if *open {
+                open_menu(&composer, window, cx);
+            } else {
+                menu_closed(&composer, cx);
+            }
+        })
+        .when_some(open, |popover, menu| {
+            popover.content(move |_, _, _| menu.clone())
+        });
     Some(
-        Popover::new("composer-attach-more")
-            .appearance(false)
-            .overlay_closable(false)
-            .anchor(Anchor::BottomLeft)
-            .trigger(
-                Button::new("composer-attach-more-button")
-                    .ghost()
-                    .icon(Icon::new(gpui::assets::IconName::FolderPlus))
-                    .tip(words::MENU)
-                    .probe("composer-attach-more-button"),
-            )
-            .open(open.is_some())
-            .on_open_change(move |open: &bool, window, cx| {
-                if *open {
-                    open_menu(&composer, window, cx);
-                } else {
-                    menu_closed(&composer, cx);
-                }
-            })
-            .when_some(open, |popover, menu| {
-                popover.content(move |_, _, _| menu.clone())
-            })
+        div()
+            .relative()
+            .child(popover)
+            .child(lift.trigger())
             .into_any_element(),
     )
 }

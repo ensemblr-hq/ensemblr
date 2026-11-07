@@ -200,6 +200,14 @@ pub(super) fn unified(
         .into_any_element()
 }
 
+/// A split side with no line: a neutral filler tint, also across from a
+/// card on the other side.
+pub(super) fn empty_side(cx: &App) -> Div {
+    // Dark's muted sits close to the surface: it needs more to show.
+    let strength = if cx.theme().is_dark() { 0.8 } else { 0.35 };
+    div().bg(cx.theme().muted.opacity(strength))
+}
+
 /// A split row: old on the left, new on the right, a hairline between.
 pub(super) fn split(
     paint: &Paint<'_>,
@@ -210,11 +218,7 @@ pub(super) fn split(
 ) -> AnyElement {
     let half = |side: Side, piece: Option<&Piece>, cx: &App| {
         let Some(piece) = piece else {
-            return div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .bg(cx.theme().muted.opacity(0.35));
+            return empty_side(cx).flex_1().min_w_0().h_full();
         };
         let gutter = h_flex()
             .h_full()

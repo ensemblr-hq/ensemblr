@@ -175,6 +175,16 @@ impl<'a> Driver<'a> {
         self.press_at(&format!("a click on {name:?}"), at, MouseButton::Left);
     }
 
+    /// Gives the keyboard to the element probed as `name` by a click on
+    /// it, which may change nothing on screen: a card that holds the
+    /// keyboard without a ring of its own.
+    pub(super) fn focus_by_click(&mut self, name: &str) {
+        let at = self.centre(name);
+        self.move_to(at);
+        self.down(at, MouseButton::Left);
+        self.up(at, MouseButton::Left);
+    }
+
     /// Right-clicks the control probed as `name`.
     pub(super) fn right_click(&mut self, name: &str) {
         let at = self.centre(name);

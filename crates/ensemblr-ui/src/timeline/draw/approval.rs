@@ -271,7 +271,8 @@ fn quoted(trigger: SharedString, cx: &App) -> AnyElement {
         .px_2()
         .py_2()
         .rounded_md()
-        .bg(cx.theme().muted.opacity(0.5))
+        // A half-strength fill vanished on the dark card.
+        .bg(crate::parts::sunken(cx))
         .font_family(cx.theme().mono_font_family.clone())
         .text_small()
         .overflow_hidden()

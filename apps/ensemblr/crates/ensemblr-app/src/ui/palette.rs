@@ -338,22 +338,20 @@ impl Render for PaletteView {
 /// The keys at the foot: ↑↓ move, ↵ open, esc close.
 fn hints(cx: &App) -> impl IntoElement {
     let mac = crate::ui::shortcuts::mac(cx);
-    let pair = |keys: Vec<String>, what: &'static str| {
-        h_flex()
-            .gap_1()
-            .child(ensemblr_ui::settings_parts::key_caps(keys, cx))
-            .child(what)
+    let cap = |chord: &str| {
+        ensemblr_ui::settings_parts::key_caps(&crate::strings::shortcuts::caps(chord, mac), cx)
     };
-    let cap = |chord: &str| crate::strings::shortcuts::caps(chord, mac);
+    let pair =
+        |keys: Vec<gpui::Div>, what: &'static str| h_flex().gap_1().children(keys).child(what);
     h_flex()
         .h(px(32.))
         .px_3()
         .gap_4()
         .text_small()
         .text_color(cx.theme().muted_foreground)
-        .child(pair([cap("up"), cap("down")].concat(), words::HINT_MOVE))
-        .child(pair(cap("enter"), words::HINT_OPEN))
-        .child(pair(cap("escape"), words::HINT_CLOSE))
+        .child(pair(vec![cap("up"), cap("down")], words::HINT_MOVE))
+        .child(pair(vec![cap("enter")], words::HINT_OPEN))
+        .child(pair(vec![cap("escape")], words::HINT_CLOSE))
 }
 
 /// One line of the list.
@@ -475,7 +473,7 @@ fn row_view(
                     div()
                         .flex_none()
                         .child(ensemblr_ui::settings_parts::key_caps(
-                            crate::strings::shortcuts::caps(keys, crate::ui::shortcuts::mac(cx)),
+                            &crate::strings::shortcuts::caps(keys, crate::ui::shortcuts::mac(cx)),
                             cx,
                         )),
                 )

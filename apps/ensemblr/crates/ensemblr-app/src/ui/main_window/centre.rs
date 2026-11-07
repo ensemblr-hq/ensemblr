@@ -6,6 +6,7 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -17,9 +18,7 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::notification::Notification;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
 use super::{MainWindow, region};
 use crate::command::settings::SettingsCommand;
@@ -40,16 +39,22 @@ impl MainWindow {
         match app.connection() {
             Connection::Connecting => skeleton(cx).into_any_element(),
             Connection::Unreachable => {
-                let words = shell::down(app.daemon_down());
+                let tail = app.daemon_log_tail();
+                let log = app.daemon_down().log().map(std::path::Path::to_path_buf);
+                let words = shell::down(app.daemon_down(), tail);
+                let report = shell::diagnostics(&words, log.as_deref(), tail);
                 let path = words.path.map(|path| Shown {
+                    // The log's own path needs no Copy path: Open log and
+                    // Copy diagnostics carry it.
+                    copy: (Some(&path) != log.as_ref()).then_some(shell::COPY_PATH),
                     text: path.display().to_string().into(),
-                    copy: shell::COPY_PATH,
                     copied: shell::PATH_COPIED,
                 });
                 failure(
                     (words.what.into(), words.next.into()),
                     path,
-                    app.daemon_log_tail(),
+                    tail,
+                    log_actions(log, report),
                     ctx,
                     cx,
                 )
@@ -59,10 +64,11 @@ impl MainWindow {
                 (shell::INCOMPATIBLE.into(), shell::INCOMPATIBLE_NEXT.into()),
                 Some(Shown {
                     text: shell::STOP_OLD_DAEMON.into(),
-                    copy: shell::COPY_COMMAND,
+                    copy: Some(shell::COPY_COMMAND),
                     copied: shell::COMMAND_COPIED,
                 }),
                 &[],
+                Vec::new(),
                 ctx,
                 cx,
             )
@@ -217,6 +223,7 @@ fn failure(
     (what, next): (SharedString, SharedString),
     recovery: Option<Shown>,
     log: &[String],
+    actions: Vec<AnyElement>,
     ctx: &Ctx,
     cx: &App,
 ) -> impl IntoElement {
@@ -251,16 +258,19 @@ fn failure(
             .border_color(cx.theme().border)
             .child(ensemblr_ui::settings_parts::code(recovery.text.clone(), cx))
     });
-    let copy = recovery.map(|recovery| {
+    let copy = recovery.and_then(|recovery| {
         let Shown { text, copy, copied } = recovery;
-        Button::new("copy-recovery-command")
-            .outline()
-            .label(copy)
-            .tip(Tip::code(text.clone()))
-            .on_click(move |_, window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-                window.push_notification(Notification::info(copied), cx);
-            })
+        let copy = copy?;
+        Some(
+            Button::new("copy-recovery-command")
+                .outline()
+                .label(copy)
+                .tip(Tip::code(text.clone()))
+                .on_click(move |_, window, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+                    window.push_notification(Notification::info(copied), cx);
+                }),
+        )
     });
     middle().child(
         h_flex()
@@ -296,15 +306,20 @@ fn failure(
                     .children(shown)
                     .children(tail)
                     .child(
-                        h_flex().pt_1().gap_2().children(copy).child(
-                            Button::new("retry-connecting")
-                                .outline()
-                                .label(shell::RETRY)
-                                .disabled(!live)
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(command::action(CommandId::Retry), cx);
-                                }),
-                        ),
+                        h_flex()
+                            .pt_1()
+                            .gap_2()
+                            .children(copy)
+                            .children(actions)
+                            .child(
+                                Button::new("retry-connecting")
+                                    .primary_action(live, cx)
+                                    .label(shell::RETRY)
+                                    .on_click(|_, window, cx| {
+                                        window
+                                            .dispatch_action(command::action(CommandId::Retry), cx);
+                                    }),
+                            ),
                     ),
             ),
     )
@@ -314,11 +329,34 @@ fn failure(
 const FAILURE_MAX: f32 = 560.;
 
 /// A command or path a failure shows in a code box, with the button that
-/// copies it.
+/// copies it, when it needs one of its own.
 struct Shown {
     text: SharedString,
-    copy: &'static str,
+    copy: Option<&'static str>,
     copied: &'static str,
+}
+
+/// Open log and Copy diagnostics, when the daemon left a log.
+fn log_actions(log: Option<std::path::PathBuf>, report: String) -> Vec<AnyElement> {
+    let Some(log) = log else {
+        return Vec::new();
+    };
+    vec![
+        Button::new("open-daemon-log")
+            .outline()
+            .label(shell::OPEN_LOG)
+            .tip(Tip::code(log.display().to_string()))
+            .on_click(move |_, _, cx| cx.open_with_system(&log))
+            .into_any_element(),
+        Button::new("copy-diagnostics")
+            .outline()
+            .label(shell::COPY_DIAGNOSTICS)
+            .on_click(move |_, window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(report.clone()));
+                window.push_notification(Notification::info(shell::DIAGNOSTICS_COPIED), cx);
+            })
+            .into_any_element(),
+    ]
 }
 
 /// The centre while the app connects: the chat tabs' frame, a strip with

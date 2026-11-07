@@ -343,6 +343,7 @@ fn render_part_b_scenes() {
                         chrome,
                     };
                     shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
+                        super::keys_follow(chrome, cx);
                         let view = (scene.build)(chrome, window, cx);
                         cx.new(|_| super::Shown(view))
                     });

@@ -439,13 +439,16 @@ pub(crate) const fn off(off: Off) -> &'static str {
         Off::Unparseable => "config.json doesn't parse, so changes can't be saved.",
         Off::Disconnected => "Ensemblr isn't connected to its daemon.",
         Off::Locked => "Your organisation manages this setting.",
-        Off::Inert => "No effect in this version.",
+        Off::Inert => "Ensemblr doesn't use this setting yet. Its value in config.json is kept.",
         Off::NeedsAnother => "Turn on the setting above first.",
     }
 }
 
-/// The inert mark beside a row's label.
-pub(crate) const INERT: &str = "No effect yet";
+/// The tooltip of the mark after a label whose value config.json sets.
+pub(crate) const SET_IN_CONFIG: &str = "Set in config.json";
+
+/// What an inert setting shows in place of its control.
+pub(crate) const INERT: &str = "Not available yet";
 /// The tooltips on a number's − and + buttons.
 pub(crate) const LESS: &str = "Decrease";
 pub(crate) const MORE: &str = "Increase";

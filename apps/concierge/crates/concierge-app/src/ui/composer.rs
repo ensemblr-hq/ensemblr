@@ -41,7 +41,6 @@ use crate::state::dictation::{self, Dictated, DictationModel};
 use crate::state::shortcuts::{self, send_key};
 use crate::state::task::{Sent, TaskModel};
 use crate::ui::attachments::{ChipAction, attachment_chip};
-use crate::ui::parts::brand;
 use crate::ui::paste::PasteCatcher;
 
 pub(crate) mod account_menu;
@@ -78,6 +77,8 @@ pub(crate) struct Composer {
     max_rows: GrowCap,
     /// The model picker, while open (ADR 0144).
     picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
+    /// Where the picker opens: above the composer, clear of its field.
+    lift: ensemblr_ui::model_picker::Lift,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -170,6 +171,7 @@ impl Composer {
             popup_scroll: ScrollHandle::new(),
             max_rows: GrowCap::new(START_ROWS),
             picker: None,
+            lift: ensemblr_ui::model_picker::Lift::default(),
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
@@ -448,10 +450,6 @@ impl Composer {
             .and_then(|dictation| voice::status(dictation, owner, cx));
         ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
-            .drag_over::<ExternalPaths>({
-                let accent = brand(cx);
-                move |style, _, _, _| style.border_color(accent)
-            })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
                 this.state
@@ -472,6 +470,9 @@ impl Composer {
             }))
             .children(voice)
             .child(self.buttons(cx))
+            .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(
+                false, cx,
+            ))
     }
 }
 
@@ -612,6 +613,7 @@ impl Render for Composer {
             .children(warning)
             .children(reach)
             .child(self.field_box(cx))
+            .child(self.lift.field())
     }
 }
 
