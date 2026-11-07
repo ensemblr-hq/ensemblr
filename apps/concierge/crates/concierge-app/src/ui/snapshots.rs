@@ -24,6 +24,7 @@ use concierge_client::{
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
 };
+use ensemblr_ui::snapshots::runner;
 use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
 use gpui_component::{Theme, ThemeMode};
 
@@ -128,50 +129,78 @@ const SCENES: [(&str, fn()); 30] = [
 /// scratch directory and then into `target/ui-snapshots/`, and the two
 /// passes byte for byte the same. `CONCIERGE_SCENES=composer,timeline`
 /// renders only the renderers it names; `ensemblr-connector` names the
-/// Ensemblr Connector's scenes at every size.
+/// Ensemblr Connector's scenes at every size. `ensemblr_ui::snapshots::runner`
+/// adds rendering once (no first pass), shards, which split the renderers,
+/// and a list of the renderers that failed, the rest rendered regardless.
 ///
 /// # Panics
 ///
-/// When a scene renders differently the second time, or a file can't be
-/// read or written.
+/// When a renderer failed or rendered differently the second time, or the
+/// first pass's directory can't be read or written.
 pub(crate) fn render_all() {
+    if runner::fan_out() {
+        return;
+    }
     crate::state::freeze_now();
     let only = std::env::var("CONCIERGE_SCENES").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|pick| pick == name);
     let root = directory();
-    let first = root.join("first-pass");
-    let _ = fs::remove_dir_all(&first);
-    fs::create_dir_all(&first).unwrap();
-    for pass in [Some(first.clone()), None] {
+    let once = runner::once();
+    // Each shard compares its own first pass.
+    let first = root.join(match runner::shard() {
+        Some(shard) => format!("first-pass-{}", shard.index),
+        None => "first-pass".to_owned(),
+    });
+    if !once {
+        let _ = fs::remove_dir_all(&first);
+        fs::create_dir_all(&first).unwrap();
+    }
+    let passes = if once {
+        vec![None]
+    } else {
+        vec![Some(first.clone()), None]
+    };
+    for pass in passes {
         *FIRST_PASS.lock().unwrap() = pass;
-        for (name, scene) in SCENES {
-            if wanted(name) {
-                scene();
+        for (position, (name, scene)) in SCENES.into_iter().enumerate() {
+            if wanted(name) && runner::wanted(position, name) {
+                runner::attempt(name, scene);
             }
         }
     }
     if wanted("ensemblr-connector") {
-        connectors::ensemblr::render_the_ensemblr_connector_scenes();
+        runner::attempt(
+            "ensemblr-connector",
+            connectors::ensemblr::render_the_ensemblr_connector_scenes,
+        );
     }
-    let mut differ = Vec::new();
-    let mut taken = 0_usize;
-    for file in fs::read_dir(&first).unwrap() {
-        let name = file.unwrap().file_name();
-        taken += 1;
-        if fs::read(first.join(&name)).ok() != fs::read(root.join(&name)).ok() {
-            differ.push(name.to_string_lossy().into_owned());
+    if once {
+        // A shard leaves the run's one line to the process that started it.
+        if runner::shard().is_none() {
+            println!(
+                "Concierge snapshots, each rendered once, in {}",
+                root.display()
+            );
         }
+    } else {
+        let mut taken = 0_usize;
+        for file in fs::read_dir(&first).unwrap() {
+            let name = file.unwrap().file_name();
+            taken += 1;
+            if fs::read(first.join(&name)).ok() != fs::read(root.join(&name)).ok() {
+                runner::fail(
+                    &name.to_string_lossy(),
+                    "two renders differ, so something in this scene isn't fixed".to_owned(),
+                );
+            }
+        }
+        fs::remove_dir_all(&first).unwrap();
+        println!(
+            "{taken} Concierge snapshots, each rendered twice, in {}",
+            root.display()
+        );
     }
-    fs::remove_dir_all(&first).unwrap();
-    println!(
-        "{taken} Concierge snapshots, each rendered twice, in {}",
-        root.display()
-    );
-    assert!(
-        differ.is_empty(),
-        "two renders differ, so something in these scenes isn't fixed: {}",
-        differ.join(", ")
-    );
+    runner::finish();
 }
 
 #[test]
@@ -356,7 +385,10 @@ fn history() -> Vec<Entry> {
     let invoices = fixture_dir("Invoices/2026-03");
     let totals = invoices.join("totals.csv");
     fs::create_dir_all(&invoices).unwrap();
-    fs::write(&totals, "vendor,amount\nACME GmbH,1240.00\n").unwrap();
+    // Whole or not at all: shards running at once read it while one writes.
+    let partial = invoices.join(format!("totals.csv.{}", std::process::id()));
+    fs::write(&partial, "vendor,amount\nACME GmbH,1240.00\n").unwrap();
+    fs::rename(&partial, &totals).unwrap();
     let tool = |sequence, call: &str, tool: &str, input: &str| {
         entry(
             sequence,
