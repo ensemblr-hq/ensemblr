@@ -50,7 +50,7 @@ pub(crate) fn harness_section(
             v_flex()
                 .px_4()
                 .gap_1()
-                .child(title.text_heading())
+                .child(title.text_section())
                 .children(line.map(|line| note(line, cx))),
         )
         .child(body)
