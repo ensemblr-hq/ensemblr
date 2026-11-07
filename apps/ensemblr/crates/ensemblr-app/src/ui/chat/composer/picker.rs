@@ -53,7 +53,7 @@ impl ComposerView {
             .catalogue()
             .and_then(|catalogue| find(catalogue, model.as_deref()));
         let open = self.picker.clone();
-        let popover = Popover::new("composer-picker")
+        let popover = ensemblr_ui::chrome::overlay(Popover::new("composer-picker"), cx)
             .anchor(Anchor::BottomLeft)
             .offset(self.lift.offset())
             .p_0()

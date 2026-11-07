@@ -170,7 +170,7 @@ impl ComposerView {
                         .size(px(RING)),
                 )
             });
-        Popover::new("composer-gauge")
+        ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
             .anchor(Anchor::BottomRight)
             .trigger(
                 Button::new("composer-gauge-button")

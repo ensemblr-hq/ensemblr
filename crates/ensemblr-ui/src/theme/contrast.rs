@@ -19,7 +19,7 @@ pub enum Contrast {
 /// The edge of a control under increased contrast: the design language's
 /// disabled grey, the lightest of its warm greys that holds 3:1 on sunken
 /// surfaces (light) and the darkest that does (dark).
-const fn edge(dark: bool) -> &'static str {
+pub(super) const fn edge(dark: bool) -> &'static str {
     if dark { "#77736c" } else { "#8a867f" }
 }
 
