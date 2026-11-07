@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use concierge_client::{CommandOption, FileMatch};
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -106,10 +107,10 @@ fn item(
         .py_1()
         .rounded_md()
         .cursor_pointer()
-        .hover(|style| style.bg(cx.theme().list_hover))
+        .when(!selected, |row| row.hover(|style| style.bg(Fill::Hover.color(cx))))
         // The picked row in the selection's neutral, as the sidebar's open
         // Task is: the accent stays for focus and for what needs the user.
-        .when(selected, |row| row.bg(cx.theme().list_active))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();

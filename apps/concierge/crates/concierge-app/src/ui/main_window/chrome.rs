@@ -8,6 +8,7 @@ use crate::ui::parts::no_text_selection;
 use concierge_client::TaskStatus;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -105,7 +106,7 @@ pub(super) fn sidebar_footer(
                 .dense()
                 .ghost()
                 .icon(IconName::Settings)
-                .when(settings_open, |button| button.bg(cx.theme().sidebar_accent))
+                .when(settings_open, |button| button.bg(Fill::Selected.color(cx)))
                 .tip(format!(
                     "Settings ({})",
                     shortcuts::keys(Command::OpenSettings, cx)

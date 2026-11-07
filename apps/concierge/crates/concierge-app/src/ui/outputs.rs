@@ -5,6 +5,7 @@
 //! Claude kept for itself, the same way. The header's button shows or hides
 //! the panel.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use std::path::{Path, PathBuf};
 
@@ -206,7 +207,7 @@ fn work_files_toggle(
                 .cursor_pointer()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .hover(|style| style.bg(cx.theme().muted))
+                .hover(|style| style.bg(Fill::Quiet.color(cx)))
                 .tip(work_files_tooltip(harness))
                 .on_click(move |_, _, cx| {
                     let _gone = view.update(cx, TaskView::toggle_work_files);
@@ -239,7 +240,7 @@ fn file_row(
         .rounded_md()
         .when(machine.is_none(), |row| {
             row.cursor_pointer()
-                .hover(|style| style.bg(cx.theme().muted))
+                .hover(|style| style.bg(Fill::Quiet.color(cx)))
         })
         .tip(Tip::code(full_path.clone()))
         .child(

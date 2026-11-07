@@ -13,6 +13,7 @@
 //! does what the system setting says: zoom, minimize, or nothing.
 
 // The band's geometry, shared with Ensemblr (ADR 0119).
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::title_bar::HEIGHT;
 #[cfg(target_os = "macos")]
 use ensemblr_ui::title_bar::LEADING_RESERVE;
@@ -264,9 +265,10 @@ fn control(
 ) -> Reachable {
     let theme = cx.theme();
     let (hover, hover_text) = if close {
-        (theme.danger, theme.danger_foreground)
+        ensemblr_ui::state::danger_hover(cx)
     } else {
-        (theme.sidebar_accent, theme.foreground)
+        // A window control lights up as far as a selected row.
+        (Fill::Selected.color(cx), theme.foreground)
     };
     div()
         .id(id).reachable()

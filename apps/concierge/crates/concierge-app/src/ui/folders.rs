@@ -4,6 +4,7 @@
 //! file manager, with a menu of every place the Task reaches beside it.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use std::path::Path;
@@ -323,7 +324,7 @@ impl Chip<'_> {
             .when(missing.is_some(), |chip| {
                 chip.border_1().border_color(cx.theme().warning.opacity(0.5))
             })
-            .hover(|chip| chip.bg(cx.theme().muted.opacity(0.5)))
+            .hover(|chip| chip.bg(Fill::Quiet.color(cx)))
             .text_small()
             .text_color(cx.theme().muted_foreground)
             .tip(tooltip.clone())

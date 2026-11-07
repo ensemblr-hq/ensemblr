@@ -6,6 +6,7 @@
 
 use concierge_core::Share;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
@@ -336,8 +337,10 @@ impl SharePicker {
                     .py_2()
                     .rounded_md()
                     .cursor_pointer()
-                    .when(index == selected, |item| item.bg(cx.theme().accent))
-                    .hover(|style| style.bg(cx.theme().list_hover))
+                    .when(index == selected, |item| item.bg(Fill::Selected.color(cx)))
+                    .when(index != selected, |item| {
+                        item.hover(|style| style.bg(Fill::Hover.color(cx)))
+                    })
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         cx.stop_propagation();
                         window.prevent_default();

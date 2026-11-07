@@ -4,6 +4,7 @@
 
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -183,7 +184,7 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
         return div().into_any_element();
     };
     let theme = cx.theme();
-    let (hover, muted) = (theme.secondary, theme.muted_foreground);
+    let (hover, muted) = (Fill::Quiet.color(cx), theme.muted_foreground);
     let notes = form
         .draft(index)
         .map(|draft| draft.notes().trim().to_owned())

@@ -9,6 +9,7 @@ use concierge_client::{ConnectorInfo, ConnectorTool, EnsemblrBridge};
 use concierge_core::ConnectorSetting;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -70,7 +71,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
             .px_4()
             .py_2()
             .cursor_pointer()
-            .hover(|row| row.bg(theme.muted.opacity(0.6)))
+            .hover(|row| row.bg(Fill::Quiet.color(cx)))
             .on_click(move |_, _, cx| {
                 let _gone = toggled.update(cx, |model, cx| model.toggle(&name, cx));
             }),

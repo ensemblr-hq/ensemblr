@@ -3,6 +3,7 @@
 //! file manager, the box a Task is renamed in, and dragging a Task to pin
 //! it, order a list or move it into a Project.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
@@ -358,7 +359,8 @@ impl MainWindow {
 
 /// `element` lit up while a dragged Task is over it.
 fn drop_target<E: Styled + gpui::InteractiveElement>(element: E, cx: &App) -> E {
-    let lit = cx.theme().sidebar_accent.opacity(0.3);
+    // The hover fill, as the Task list's rows say a drop shows.
+    let lit = Fill::Hover.color(cx);
     element
         .rounded_md()
         .drag_over::<DraggedTask>(move |style, _, _, _| style.bg(lit))

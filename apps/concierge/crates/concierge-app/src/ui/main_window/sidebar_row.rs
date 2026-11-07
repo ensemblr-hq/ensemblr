@@ -34,13 +34,9 @@ const ICON_SLOT: f32 = icon_size::ROW;
 /// The leading slot and the gap after it: where a row's title starts.
 const TITLE_LEAD: f32 = ICON_SLOT + space::INLINE;
 
-/// How strong the selected fill is under the pointer, or under a dragged
-/// row that would drop there.
-const HOVER_ALPHA: f32 = 0.6;
-
 /// The fill under the pointer, and under a dragged row that would drop.
 pub(super) fn hover_fill(cx: &App) -> Hsla {
-    cx.theme().sidebar_accent.opacity(HOVER_ALPHA)
+    ensemblr_ui::theme::hover_fill(cx)
 }
 
 /// A sidebar row being put together. [`SidebarRow::render`] makes it a
@@ -168,7 +164,9 @@ impl SidebarRow {
             .rounded_md()
             .text_body()
             .text_color(ink)
-            .when(self.selected, |row| row.bg(theme.sidebar_accent))
+            .when(self.selected, |row| {
+                row.bg(ensemblr_ui::theme::selected_fill(cx))
+            })
             .child(
                 h_flex()
                     .flex_none()

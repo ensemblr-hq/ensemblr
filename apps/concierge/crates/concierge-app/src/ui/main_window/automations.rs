@@ -265,7 +265,10 @@ impl MainWindow {
                         this.app.update(cx, AppState::start_new_automation);
                     }))
                 })
-                .when(!connected, |row| row.opacity(0.5).cursor_default())
+                .when(!connected, |row| {
+                    row.opacity(ensemblr_ui::state::DISABLED_OPACITY)
+                        .cursor_default()
+                })
                 .into_any_element(),
         );
         section("Automations", None, rows, cx).into_any_element()

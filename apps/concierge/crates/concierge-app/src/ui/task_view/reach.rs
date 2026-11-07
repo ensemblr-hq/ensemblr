@@ -5,6 +5,7 @@
 use concierge_client::TaskInfo;
 use concierge_core::{ApprovalMode, Grant};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{Anchor, App, Context, Entity, InteractiveElement as _, IntoElement, Window, px};
@@ -78,8 +79,8 @@ fn warning_variant(cx: &App) -> ButtonCustomVariant {
     let theme = cx.theme();
     ButtonCustomVariant::new(cx)
         .foreground(theme.warning)
-        .hover(theme.muted.opacity(0.5))
-        .active(theme.muted)
+        .hover(Fill::Quiet.color(cx))
+        .active(Fill::QuietPressed.color(cx))
 }
 
 /// The three rows, each opening its choices. The menu shows the Task's

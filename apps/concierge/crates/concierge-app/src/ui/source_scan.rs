@@ -215,6 +215,20 @@ fn every_tooltip_is_a_tip() {
     );
 }
 
+/// Every hover, pressed, drag and selected fill comes from
+/// `ensemblr_ui::state`, which Ensemblr draws too, so the apps can't drift.
+#[test]
+fn every_state_fill_is_a_token() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let found = ensemblr_ui::source_scan::ad_hoc_state_fills_under(&manifest.join("src")).unwrap();
+    assert!(
+        found.is_empty(),
+        "a hover, pressed or selected fill of its own drifts from Ensemblr's; take it \
+         from ensemblr_ui::state:\n{}",
+        found.join("\n")
+    );
+}
+
 /// The icons only a state mark draws (ADR 0138): a view that wants one
 /// takes `ensemblr_ui::status_mark`, so no view draws a mark of its own.
 const STATE_GLYPHS: [&str; 9] = [

@@ -20,6 +20,7 @@ pub(crate) use keys::key_binding;
 #[cfg(target_os = "macos")]
 pub(crate) use title_bar::TRAFFIC_LIGHTS;
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use std::time::Duration;
 
@@ -643,7 +644,7 @@ impl MainWindow {
                     .py_2()
                     .rounded_md()
                     .cursor_pointer()
-                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+                    .hover(|style| style.bg(Fill::Hover.color(cx)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.app.update(cx, |app, cx| app.select(Some(task), cx));
                     }))

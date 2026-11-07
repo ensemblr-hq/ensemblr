@@ -8,6 +8,7 @@ use std::path::Path;
 pub(crate) use ensemblr_ui::parts::{
     attention_card, file_name, heading, keycap, muted, no_answer, no_text_selection,
 };
+use ensemblr_ui::state::Fill;
 use gpui::assets::IconName as Lucide;
 use gpui::{
     App, Bounds, Hsla, IntoElement, PathBuilder, Pixels, Styled as _, canvas, hsla, point, px,
@@ -104,8 +105,8 @@ pub(crate) fn quiet(button: Button, cx: &App) -> Button {
     button.custom(
         ButtonCustomVariant::new(cx)
             .foreground(theme.muted_foreground)
-            .hover(theme.muted.opacity(0.5))
-            .active(theme.muted),
+            .hover(Fill::Quiet.color(cx))
+            .active(Fill::QuietPressed.color(cx)),
     )
 }
 
