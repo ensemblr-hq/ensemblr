@@ -10,6 +10,12 @@
 //!   the page and the dimmed window behind it are close.
 //! - [`Size`] is a dialog's width, 440, 560 or 720, never wider than the
 //!   window allows ([`width`]); [`PADDING`] is its inset.
+//! - Its body keeps [`RING_ROOM`] above its first control and below its
+//!   last, inside the part gpui-component clips, so a focused field's ring
+//!   shows whole; a [`Kind::Search`] takes that room out of its inset, so
+//!   its field sits where it did.
+//! - [`list`] frames a list of results: [`LIST_INSET`] above its first row
+//!   and below its last, [`list_height`] whole rows, never a sliced one.
 //! - [`footer`] is Cancel and the dialog's own button, on the right, for
 //!   gpui-component's `Dialog::footer`.
 //! - [`confirm`] asks a [`Question`] before doing something that can't be
@@ -19,8 +25,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Hsla, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _,
-    Window, div, px,
+    AnyElement, App, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant};
 use gpui_component::dialog::{AlertDialog, Dialog};
@@ -111,6 +117,12 @@ pub fn open(
     build: impl Fn(Dialog, &mut Window, &mut App) -> (SharedString, Dialog) + 'static,
 ) {
     open_with(size, window, cx, move |dialog, window, cx| {
+        // No title above the field: the ring's room comes out of the inset.
+        let dialog = if kind == Kind::Search {
+            dialog.pt(px(SEARCH_PADDING)).pb(px(SEARCH_PADDING))
+        } else {
+            dialog
+        };
         let (title, dialog) = build(dialog, window, cx);
         (title, kind, dialog)
     });
@@ -132,8 +144,10 @@ pub fn open_with(
             .p(px(PADDING))
             .bg(surface(cx))
             .border_color(edge(cx))
-            .close_button(false);
+            .close_button(false)
+            .child(room(BODY_TOP));
         let (text, kind, dialog) = build(dialog, window, cx);
+        let dialog = dialog.child(room(BODY_FOOT));
         if kind == Kind::Search {
             dialog
         } else {
@@ -189,6 +203,62 @@ pub const SIDE: f32 = 24.;
 
 /// Every dialog's inset.
 pub const PADDING: f32 = 20.;
+
+/// The room a focused field's ring takes outside its border: the ring's 3
+/// px and the 1 px border. gpui-component clips a dialog's body at its
+/// edges, so the body keeps this much above its first control and below
+/// its last.
+pub const RING_ROOM: f32 = 4.;
+
+/// [`PADDING`] less [`RING_ROOM`]: a [`Kind::Search`] dialog's own inset,
+/// so its field sits [`PADDING`] in with its ring whole. A dialog that
+/// runs its parts edge to edge sets its own.
+pub const SEARCH_PADDING: f32 = PADDING - RING_ROOM;
+
+/// The room above a list's first row and below its last ([`list`]).
+pub const LIST_INSET: f32 = crate::space::INLINE;
+
+/// The debug selectors of the ring room above a dialog's body and below
+/// it, where the body's clip begins and ends.
+pub const BODY_TOP: &str = "dialog-body-top";
+/// See [`BODY_TOP`].
+pub const BODY_FOOT: &str = "dialog-body-foot";
+
+/// [`RING_ROOM`] of empty height, inside the body's clip.
+fn room(selector: &'static str) -> Div {
+    div()
+        .flex_none()
+        .h(px(RING_ROOM))
+        .debug_selector(move || selector.to_owned())
+}
+
+/// `list` as a dialog's results under a rule, running to the dialog's
+/// foot: [`LIST_INSET`] above its first row, and below its last to the
+/// dialog's edge, the body's [`RING_ROOM`] counted. The dialog sets no
+/// bottom inset of its own ([`at_foot`]). The list clips its rows at its
+/// own edges, so a row scrolled half out is cut there, inside the inset;
+/// give it [`list_height`].
+pub fn list(list: impl IntoElement) -> Div {
+    div()
+        .w_full()
+        .pt(px(LIST_INSET))
+        .pb(px(LIST_INSET - RING_ROOM))
+        .child(list)
+}
+
+/// `dialog` with no bottom inset, for a [`list`] that runs to its foot.
+#[must_use]
+pub fn at_foot(dialog: Dialog) -> Dialog {
+    dialog.pb(px(0.))
+}
+
+/// A list's height: `count` rows `row` tall, at most `most` of them, so it
+/// shows whole rows and never a sliced one.
+#[must_use]
+pub fn list_height(count: usize, row: f32, most: usize) -> Pixels {
+    let rows = u16::try_from(count.min(most)).unwrap_or(u16::MAX);
+    px(row * f32::from(rows))
+}
 
 /// `size`'s width in `window`, narrower when the window is.
 #[must_use]

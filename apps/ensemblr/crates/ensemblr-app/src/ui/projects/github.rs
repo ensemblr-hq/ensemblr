@@ -35,9 +35,8 @@ use crate::ui::setup::{PillTone, pill};
 /// A repository's row.
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
-/// The list's tallest: four rows, and a little of the fifth when the
-/// window has room.
-const LIST_MAX: f32 = ROW * 4.5;
+/// The most rows the list shows, each whole, when the window has room.
+const VISIBLE: f32 = 4.;
 
 /// The avatar in a row.
 const AVATAR: f32 = 28.;
@@ -400,8 +399,16 @@ impl GithubDialog {
         let shown = Rc::clone(&self.shown);
         let count = shown.len();
         let log = if self.log.is_empty() { 0. } else { LOG_HEIGHT };
-        let room = (window.viewport_size().height.as_f32() - 460. - log).clamp(ROW * 2., LIST_MAX);
-        let list_height = (ROW * f32::from(u16::try_from(count).unwrap_or(u16::MAX))).min(room);
+        // Whole rows only: a sliced one reads as a clipping fault.
+        let fits = ((window.viewport_size().height.as_f32() - 460. - log) / ROW)
+            .floor()
+            .clamp(2., VISIBLE);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a whole count between 2 and VISIBLE"
+        )]
+        let list_height = ensemblr_ui::dialog::list_height(count, ROW, fits as usize);
         let repositories: Rc<Vec<GhRepo>> = Rc::new(match &self.repositories {
             Loaded::Ready(repositories) => repositories.clone(),
             _ => Vec::new(),
@@ -448,7 +455,7 @@ impl GithubDialog {
                     })
                     .collect()
             })
-            .h(px(list_height))
+            .h(list_height)
             .track_scroll(&self.scroll)
             .into_any_element(),
         };
