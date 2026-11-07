@@ -263,9 +263,32 @@ pub fn foreign_dialogs_under(dir: &Path) -> std::io::Result<Vec<String>> {
 /// Words a button keeps capitalised mid-label in both apps: names of
 /// products, platforms and keys. Each app adds its glossary's terms.
 pub const PROPER: [&str; 26] = [
-    "AFK", "Anthropic", "Claude", "Code", "Codex", "Concierge", "Console", "Ctrl", "Diagnostics",
-    "Ensemblr", "Enter", "Esc", "Finder", "Git", "GitHub", "Infisical", "Linear", "Linux", "Mac",
-    "Markdown", "Mode", "OK", "Pi", "Plan", "Sync", "Terminal",
+    "AFK",
+    "Anthropic",
+    "Claude",
+    "Code",
+    "Codex",
+    "Concierge",
+    "Console",
+    "Ctrl",
+    "Diagnostics",
+    "Ensemblr",
+    "Enter",
+    "Esc",
+    "Finder",
+    "Git",
+    "GitHub",
+    "Infisical",
+    "Linear",
+    "Linux",
+    "Mac",
+    "Markdown",
+    "Mode",
+    "OK",
+    "Pi",
+    "Plan",
+    "Sync",
+    "Terminal",
 ];
 
 /// The words of every term `glossary` (a `GLOSSARY.md`) defines, as it
@@ -380,7 +403,9 @@ fn string_modules(code: &str) -> Vec<(String, Vec<String>)> {
 
 /// The text of the `&str` constant `name` in the strings module `path`.
 fn constant(strings: &Path, path: &[String], name: &str) -> Option<String> {
-    let file = path.iter().fold(strings.to_path_buf(), |dir, segment| dir.join(segment));
+    let file = path
+        .iter()
+        .fold(strings.to_path_buf(), |dir, segment| dir.join(segment));
     let text = std::fs::read_to_string(file.with_extension("rs"))
         .or_else(|_| std::fs::read_to_string(file.join("mod.rs")))
         .ok()?;
@@ -510,9 +535,10 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        PROPER, capitalised_buttons, capitalised_buttons_under, glossary_words,
-        foreign_dialogs, foreign_dialogs_under, foreign_menus, foreign_menus_under, foreign_tooltips, foreign_tooltips_under,
-        framed_scrollers, framed_scrollers_under, spinner_refreshes, spinner_refreshes_under,
+        PROPER, capitalised_buttons, capitalised_buttons_under, foreign_dialogs,
+        foreign_dialogs_under, foreign_menus, foreign_menus_under, foreign_tooltips,
+        foreign_tooltips_under, framed_scrollers, framed_scrollers_under, glossary_words,
+        spinner_refreshes, spinner_refreshes_under,
     };
 
     #[test]
@@ -539,7 +565,8 @@ mod tests {
 
     #[test]
     fn a_menu_on_the_plain_scroll_flag_is_found() {
-        let source = "fn items(menu: PopupMenu) {\n    menu.min_w(px(200.))\n        .scrollable(true)\n}\n";
+        let source =
+            "fn items(menu: PopupMenu) {\n    menu.min_w(px(200.))\n        .scrollable(true)\n}\n";
         assert_eq!(foreign_menus("m.rs", source), ["m.rs:3: .scrollable("]);
     }
 
@@ -557,8 +584,14 @@ mod tests {
         let modules = super::string_modules(
             "use crate::strings::review::{checks as checks_words, dialogs as words, said};",
         );
-        assert!(modules.contains(&("words".to_owned(), vec!["review".to_owned(), "dialogs".to_owned()])));
-        assert!(modules.contains(&("said".to_owned(), vec!["review".to_owned(), "said".to_owned()])));
+        assert!(modules.contains(&(
+            "words".to_owned(),
+            vec!["review".to_owned(), "dialogs".to_owned()]
+        )));
+        assert!(modules.contains(&(
+            "said".to_owned(),
+            vec!["review".to_owned(), "said".to_owned()]
+        )));
     }
 
     /// The public side's buttons say what they do in sentence case, as

@@ -20,8 +20,8 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, App, ClickEvent, FontWeight, IntoElement as _, ParentElement as _,
-    SharedString, Styled as _, Window, div, px,
+    Action, App, ClickEvent, FontWeight, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, Window, div, px,
 };
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, h_flex};
@@ -267,10 +267,7 @@ enum Line {
 
 /// A menu's lines, laid out by [`Menu::build`].
 #[derive(Default)]
-#[expect(
-    missing_debug_implementations,
-    reason = "its rows hold closures"
-)]
+#[expect(missing_debug_implementations, reason = "its rows hold closures")]
 pub struct Menu {
     lines: Vec<Line>,
 }
@@ -322,7 +319,9 @@ impl Menu {
         build: impl FnOnce(Self) -> Self,
     ) -> Self {
         let rows = build(Self::new());
-        let menu = PopupMenu::build(window, cx, move |menu, window, cx| rows.build(menu, window, cx));
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            rows.build(menu, window, cx)
+        });
         self.lines.push(Line::Item(
             PopupMenuItem::submenu(label, menu).icon(icon.unwrap_or_else(Icon::empty)),
             0,
@@ -415,14 +414,12 @@ impl Menu {
                 })
                 .sum(),
         };
-        let menu = lines
-            .into_iter()
-            .fold(menu, |menu, line| match line {
-                Line::Row(row) => menu.item(row.into_item(cx)),
-                Line::Heading(text) => menu.item(heading(text)),
-                Line::Separator => menu.separator(),
-                Line::Item(item, _) => menu.item(item),
-            });
+        let menu = lines.into_iter().fold(menu, |menu, line| match line {
+            Line::Row(row) => menu.item(row.into_item(cx)),
+            Line::Heading(text) => menu.item(heading(text)),
+            Line::Separator => menu.separator(),
+            Line::Item(item, _) => menu.item(item),
+        });
         menu_fit::fit(menu, rows, window)
     }
 }

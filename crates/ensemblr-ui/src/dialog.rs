@@ -24,9 +24,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant};
 use gpui_component::dialog::{AlertDialog, Dialog};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex};
 
 use crate::parts::Dense as _;
 use crate::tooltip::Tipped as _;

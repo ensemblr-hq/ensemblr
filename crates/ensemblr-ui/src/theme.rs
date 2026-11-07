@@ -647,7 +647,11 @@ mod tests {
         ),
         ("accent.foreground", "accent.background", "background"),
         // A menu row's reason, under the highlight.
-        ("muted.foreground", "accent.background", "popover.background"),
+        (
+            "muted.foreground",
+            "accent.background",
+            "popover.background",
+        ),
         ("primary.foreground", "primary.background", "background"),
         (
             "primary.foreground",
@@ -1008,7 +1012,11 @@ mod tests {
                 misses.push(format!("{variant}: no highlight"));
             }
         }
-        assert!(misses.is_empty(), "the menu highlight:\n{}", misses.join("\n"));
+        assert!(
+            misses.is_empty(),
+            "the menu highlight:\n{}",
+            misses.join("\n")
+        );
     }
 
     #[test]

@@ -71,7 +71,12 @@ fn hex(color: Rgb) -> String {
         reason = "0 to 255"
     )]
     let byte = |value: f64| (value.clamp(0., 1.) * 255.).round() as u8;
-    format!("#{:02x}{:02x}{:02x}", byte(color[0]), byte(color[1]), byte(color[2]))
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        byte(color[0]),
+        byte(color[1]),
+        byte(color[2])
+    )
 }
 
 /// WCAG relative luminance.
