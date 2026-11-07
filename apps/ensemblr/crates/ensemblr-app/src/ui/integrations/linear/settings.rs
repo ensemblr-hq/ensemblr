@@ -141,7 +141,7 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         Button::new(SharedString::from(format!("linear-account-{id}")))
             .when_else(
                 reconnect,
-                ButtonVariants::outline,
+                <Button as ButtonVariants>::outline,
                 |button| crate::ui::destructive::ghost(button, cx),
             )
             .dense()

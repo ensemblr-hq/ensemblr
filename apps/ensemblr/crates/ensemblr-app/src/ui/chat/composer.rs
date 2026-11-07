@@ -31,8 +31,6 @@ use gpui::{
     ScrollHandle, Styled as _, Subscription, Window, canvas, div, px,
 };
 use gpui_component::input::{InputEvent, Position, Textarea, TextareaState};
-use gpui_component::menu::PopupMenu;
-use gpui_component::text::TextViewState;
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::chat::COMPOSER_CONTEXT;

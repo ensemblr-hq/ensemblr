@@ -13,7 +13,7 @@ use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::changes::ChangesTab;
 use super::checks::ChecksTab;
