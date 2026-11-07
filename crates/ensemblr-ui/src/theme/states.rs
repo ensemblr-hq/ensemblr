@@ -7,7 +7,8 @@
 //! ([`crate::row_fill::RowFill::Selected`]) laid on the menu's surface,
 //! opaque, so arrowing through a menu reads like selecting in the sidebar.
 //! Where that would leave a choice's secondary line under 4.5:1, the fill
-//! eases off until it holds.
+//! eases off until it holds. In Ensemblr's look it is a neutral grey, as
+//! its opaque fills are ([`crate::state::laid`]).
 
 use serde_json::{Map, Value};
 
@@ -26,8 +27,8 @@ const DARK_MENU_BOOST: f32 = 1.6;
 /// 4.5:1, so rounding never lands it under.
 const FLOOR: f64 = 4.6;
 
-/// Sets one theme's `colors`' state fills.
-pub(super) fn paint(colors: &mut Map<String, Value>, dark: bool) {
+/// Sets one theme's `colors`' state fills, neutral grey when `neutral`.
+pub(super) fn paint(colors: &mut Map<String, Value>, dark: bool, neutral: bool) {
     let color = |key: &str| colors.get(key).and_then(Value::as_str).and_then(parse);
     let (Some(fill), Some(surface), Some(secondary)) = (
         color("sidebar.accent.background"),
@@ -40,6 +41,7 @@ pub(super) fn paint(colors: &mut Map<String, Value>, dark: bool) {
     let mut strength = MENU_HIGHLIGHT.strength(dark) * boost;
     let highlight = loop {
         let laid = over(fill, strength, surface);
+        let laid = if neutral { grey(laid) } else { laid };
         if strength <= 1. || contrast(secondary, laid) >= FLOOR {
             break laid;
         }
@@ -68,6 +70,15 @@ fn parse(text: &str) -> Option<(Rgb, f64)> {
 fn over((color, alpha): (Rgb, f64), strength: f32, (base, _): (Rgb, f64)) -> Rgb {
     let a = (alpha * f64::from(strength)).min(1.);
     [0, 1, 2].map(|i| base[i] * (1. - a) + color[i] * a)
+}
+
+/// `color`'s grey: no hue, the same HSL lightness, as
+/// [`crate::state::laid`] draws Ensemblr's.
+fn grey(color: Rgb) -> Rgb {
+    let (max, min) = color
+        .iter()
+        .fold((0_f64, 1_f64), |(max, min), &c| (max.max(c), min.min(c)));
+    [(max + min) / 2.; 3]
 }
 
 /// `color` as `#rrggbb`.
@@ -107,7 +118,7 @@ fn contrast(text: (Rgb, f64), base: Rgb) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{contrast, hex, over, parse};
+    use super::{contrast, grey, hex, over, parse};
 
     #[test]
     fn a_fill_laid_on_a_surface_blends_by_its_alpha() {
@@ -115,6 +126,12 @@ mod tests {
         let white = parse("#ffffff").unwrap();
         assert_eq!(hex(over(fill, 1., white)), "#7f7f7f");
         assert_eq!(hex(over(fill, 4., white)), "#000000");
+    }
+
+    #[test]
+    fn a_grey_keeps_its_lightness_and_drops_its_hue() {
+        let warm = parse("#41403e").unwrap().0;
+        assert_eq!(hex(grey(warm)), "#404040");
     }
 
     #[test]
