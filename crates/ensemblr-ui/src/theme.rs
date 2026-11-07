@@ -1004,9 +1004,19 @@ mod tests {
             );
             let highlight = over(&color("accent.background"), menu);
             let (want, shown) = (contrast(selected, menu), contrast(highlight, menu));
-            let eased = contrast(hex(&color("muted.foreground")), highlight) < 4.7;
-            if shown + 0.01 < want && !eased {
-                misses.push(format!("{variant}: {shown:.3} against {want:.3}"));
+            // Eased: within one of `states`' 0.1 steps of the secondary
+            // text's 4.6:1, which a full-strength fill would break.
+            let eased = contrast(hex(&color("muted.foreground")), highlight) < 5.;
+            // 2%: one level of grey, which rounding the fill's alpha to a
+            // byte here, and the blend to hex there, can part by.
+            if shown * 1.02 < want && !eased {
+                misses.push(format!(
+                    "{variant}: {shown:.3} against {want:.3} ({} {} {} {})",
+                    color("accent.background"),
+                    color("sidebar.accent.background"),
+                    color("popover.background"),
+                    color("muted.foreground")
+                ));
             }
             if shown <= 1. {
                 misses.push(format!("{variant}: no highlight"));
