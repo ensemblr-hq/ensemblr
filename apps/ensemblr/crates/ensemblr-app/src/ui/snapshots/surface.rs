@@ -291,6 +291,18 @@ impl<'a> Driver<'a> {
         });
     }
 
+    /// Turns the wheel over `area` by its own height, toward its top.
+    fn page_up(&mut self, area: Bounds<Pixels>) {
+        let at = area.center();
+        self.move_to(at);
+        self.dispatch(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(Point::new(px(0.), area.size.height)),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+
     /// Turns the wheel over the list probed as `list` until the control
     /// probed as `name` lies wholly inside it, as a person scrolls to a
     /// control below or above the fold on a small window; changes nothing
@@ -299,7 +311,13 @@ impl<'a> Driver<'a> {
         // Room kept between the control and the list's edge.
         const MARGIN: f32 = 16.;
         for _ in 0..20 {
-            let (area, target) = (self.find(list), self.find(name));
+            let area = self.find(list);
+            // A list lays out only the rows it shows, so a control far above
+            // the fold isn't drawn yet: page upward until it is.
+            let Some(target) = probe::bounds(name) else {
+                self.page_up(area);
+                continue;
+            };
             let by = if target.top() < area.top() {
                 area.top() - target.top() + px(MARGIN)
             } else if target.bottom() > area.bottom() {
