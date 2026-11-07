@@ -97,6 +97,22 @@ fn rows(timeline: &Entity<SessionTimeline>, cx: &TestAppContext) -> Vec<String> 
 }
 
 #[gpui::test]
+fn a_running_session_shows_its_working_row_before_the_feed_opens(cx: &mut TestAppContext) {
+    let running =
+        cx.new(|cx| SessionTimeline::offline_known(session(), Some(SessionState::Running), cx));
+    assert_eq!(rows(&running, cx), ["live"], "the working row, at once");
+    let idle = cx.new(|cx| SessionTimeline::offline_known(session(), Some(SessionState::Idle), cx));
+    assert_eq!(
+        rows(&idle, cx),
+        Vec::<String>::new(),
+        "an idle Session waits"
+    );
+    // The feed's own summary wins once it comes: this one is idle.
+    feed(&running, view(Vec::new(), Vec::new(), false), cx);
+    assert_eq!(rows(&running, cx), Vec::<String>::new());
+}
+
+#[gpui::test]
 fn opening_on_the_tail_asks_for_the_page_above_and_takes_it(cx: &mut TestAppContext) {
     let timeline = timeline(cx);
     feed(
