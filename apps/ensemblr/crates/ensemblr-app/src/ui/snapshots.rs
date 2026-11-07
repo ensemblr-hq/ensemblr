@@ -36,7 +36,7 @@ mod tray;
 
 use std::path::Path;
 
-use ensemblr_ui::snapshots::{Shot, read_manifest, shoot_with};
+use ensemblr_ui::snapshots::{Shot, runner, shoot_with};
 use ensemblr_ui::theme::Look;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{
@@ -159,18 +159,21 @@ impl Render for Shown {
 /// (the minimum, 2560x1440 and 1440x900 on Linux, in dark).
 /// `ENSEMBLR_PACK=review` renders the sizes a change is checked at: the
 /// minimum, 1440x900 and 2560x1440 on the Mac, light and dark.
+/// `ensemblr_ui::snapshots::runner` adds rendering once, shards and a list
+/// of the shots that failed.
 pub(crate) fn run() {
+    if runner::fan_out() {
+        return;
+    }
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
-    let before = read_manifest(&dir);
     let only = std::env::var("ENSEMBLR_SCENES").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|p| name.starts_with(p));
     let pack = std::env::var("ENSEMBLR_PACK").unwrap_or_default();
-    let mut files: Vec<(String, String)> = all()
-        .into_iter()
-        .filter(|scene| wanted(scene.name))
-        .flat_map(|scene| render_scene(&dir, &scene, &pack))
-        .collect();
+    // The runner keeps the files and hashes for its summary.
+    for scene in all().into_iter().filter(|scene| wanted(scene.name)) {
+        render_scene(&dir, &scene, &pack);
+    }
     // The scenes that act on the window after it opens render themselves.
     let acted: [(&str, RenderSelf); 3] = [
         (settings_scrolled::NAME, settings_scrolled::render),
@@ -178,17 +181,9 @@ pub(crate) fn run() {
         (chat::code::NAME, chat::code::render),
     ];
     for (_, render) in acted.into_iter().filter(|(name, _)| wanted(name)) {
-        files.extend(render(&dir));
+        render(&dir);
     }
-    let changed = files
-        .iter()
-        .filter(|(file, hash)| before.get(file) != Some(hash))
-        .count();
-    println!(
-        "{} snapshots in {}; {changed} changed since the last run",
-        files.len(),
-        dir.display()
-    );
+    runner::finish();
 }
 
 /// `scene`'s shots in `pack`, into `dir`: each file's name and hash.
