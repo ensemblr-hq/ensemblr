@@ -96,6 +96,10 @@ impl<'a> Driver<'a> {
     }
 
     /// Whether a control probed as `name` is on screen.
+    #[expect(
+        clippy::unused_self,
+        reason = "asked of the driver, as its other probes are, though the probes are global"
+    )]
     pub(super) fn has(&self, name: &str) -> bool {
         probe::bounds(name).is_some()
     }
