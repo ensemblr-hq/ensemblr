@@ -72,6 +72,9 @@ fn states() -> Vec<Surface> {
         surface("pressed-chat-tab", super::on("timeline-kinds"), |d| {
             d.hold("chat-tab-1");
         }),
+        surface("hover-chat-tab", super::on("timeline-kinds"), |d| {
+            d.hover("chat-tab-1");
+        }),
         surface("pressed-dock-tab", super::on("dock-terminal"), |d| {
             d.hold("dock-tab-1");
         }),

@@ -59,19 +59,6 @@ impl AutomationTab {
         Self::ALL.into_iter().find(|tab| tab.id() == id)
     }
 
-    /// Where it sits in the bar, from 0.
-    pub(crate) fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|tab| *tab == self)
-            .unwrap_or_default()
-    }
-
-    /// The tab at `index` in the bar.
-    pub(crate) fn at(index: usize) -> Option<Self> {
-        Self::ALL.get(index).copied()
-    }
-
     /// The fields of the form the tab holds. The name is in the header,
     /// above every tab.
     const fn fields(self) -> &'static [Field] {
@@ -245,13 +232,9 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_is_found_by_its_place_and_by_its_id() {
-        assert_eq!(AutomationTab::at(0), Some(AutomationTab::Prompt));
-        assert_eq!(AutomationTab::at(3), Some(AutomationTab::Runs));
-        assert_eq!(AutomationTab::at(4), None);
+    fn a_tab_is_found_by_its_id() {
         for tab in AutomationTab::ALL {
             assert_eq!(AutomationTab::from_id(tab.id()), Some(tab));
-            assert_eq!(AutomationTab::at(tab.index()), Some(tab));
         }
         assert_eq!(AutomationTab::from_id("history"), None);
     }

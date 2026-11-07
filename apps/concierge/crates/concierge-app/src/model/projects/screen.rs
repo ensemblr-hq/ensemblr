@@ -59,19 +59,6 @@ impl ProjectTab {
             Self::Connectors => "Connectors",
         }
     }
-
-    /// Where it sits in the bar, from 0.
-    pub(crate) fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|tab| *tab == self)
-            .unwrap_or_default()
-    }
-
-    /// The tab at `index` in the bar.
-    pub(crate) fn at(index: usize) -> Option<Self> {
-        Self::ALL.get(index).copied()
-    }
 }
 
 /// The Tasks in `project`, the most recently active first. Archived ones

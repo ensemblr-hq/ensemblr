@@ -279,7 +279,9 @@ mod tests {
             matches: Vec::new(),
             state: IndexState::Building,
         });
-        assert!(matches!(items.as_slice(), [PopupItem::Note(note)] if *note == words::INDEXING_NONE));
+        assert!(
+            matches!(items.as_slice(), [PopupItem::Note(note)] if *note == words::INDEXING_NONE)
+        );
         assert_eq!(index, None);
         let (items, index) = files_found(FileMatches {
             matches: Vec::new(),

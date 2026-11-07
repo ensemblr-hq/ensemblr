@@ -17,15 +17,16 @@ use concierge_client::ProjectInfo;
 use concierge_core::{Name, ProjectId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tab_strip;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    Stateful, Styled as _, Subscription, Window, actions, div, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::projects::screen::ProjectTab;
 use crate::state::app::AppState;

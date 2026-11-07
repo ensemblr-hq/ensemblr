@@ -14,12 +14,12 @@ use gpui_component::text::{TextView, TextViewStyle};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{Column, frame};
+use crate::markdown;
 use crate::status_mark::{self as marks, Tone};
 use crate::timeline::model::{
     CallInput, CallState, DiffLine, DiffSide, Id, RichResult, TestRun, ToolCall,
 };
 use crate::timeline::preset::{InputShown, RichResults};
-use crate::markdown;
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
 
@@ -121,7 +121,11 @@ fn input(id: &Id, input: &CallInput, cx: &App) -> Option<AnyElement> {
 /// `text` in mono, at most [`SHOWN_LINES`] lines of it, selectable as
 /// the history's text is (ledger R.3), keyed by `name` on the line `id`.
 fn text_block(id: &Id, name: &'static str, text: &SharedString, cx: &App) -> Div {
-    let shown = text.lines().take(SHOWN_LINES).collect::<Vec<_>>().join("\n");
+    let shown = text
+        .lines()
+        .take(SHOWN_LINES)
+        .collect::<Vec<_>>()
+        .join("\n");
     let block = StyleRefinement::default()
         .p_0()
         .bg(transparent_black())
