@@ -278,7 +278,10 @@ fn diff_summary(column: &Column, id: &Id, files: &[FileDiff], cx: &App) -> AnyEl
                 &Id::new(format!("{}-{n}", id.key), id.source),
                 cx,
             )
-            .child(frame::icon(IconName::FileText, cx))
+            .child(frame::icon(
+                crate::file_icon::file_at(std::path::Path::new(file.path.as_ref())),
+                cx,
+            ))
             .child(
                 frame::mono(file.path.clone(), cx)
                     .flex_1()

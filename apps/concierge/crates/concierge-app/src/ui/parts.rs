@@ -17,7 +17,6 @@ use gpui_component::{ActiveTheme as _, Icon, IconName};
 
 use crate::mark;
 use crate::model::automations::TriggerKind;
-use crate::model::files::FileKind;
 
 /// Concierge's accent: the warm orange of the mark's amber disc.
 pub(crate) fn brand(cx: &App) -> Hsla {
@@ -117,35 +116,15 @@ pub(crate) const SIDEBAR_GLYPH: Lucide = Lucide::PanelLeft;
 /// SVG must be one `crate::ui::assets` serves, or the icon draws nothing.
 pub(crate) const OUTPUTS_GLYPH: Lucide = Lucide::PanelRight;
 
-/// The icon for the file at `path`: one glyph per kind of file, as Zed's
-/// file icons have, drawn from the Lucide set Zed's icons come from.
+/// The icon for the file at `path`, from `ensemblr_ui::file_icon`, which
+/// Ensemblr's views draw too.
 pub(crate) fn file_icon(path: &Path) -> Icon {
     Icon::new(file_glyph_of(path))
 }
 
-/// The glyph of the file at `path`'s kind.
+/// The glyph of the file at `path`.
 pub(crate) fn file_glyph_of(path: &Path) -> Lucide {
-    file_glyph(FileKind::of(path))
-}
-
-/// The glyph for `kind`. Its SVG must be one `crate::ui::assets` serves, or
-/// the icon draws nothing.
-const fn file_glyph(kind: FileKind) -> Lucide {
-    match kind {
-        FileKind::Image => Lucide::FileImage,
-        FileKind::Audio => Lucide::FileMusic,
-        FileKind::Video => Lucide::FileVideoCamera,
-        FileKind::Pdf => Lucide::FileScan,
-        FileKind::Document => Lucide::FilePen,
-        FileKind::Spreadsheet => Lucide::FileSpreadsheet,
-        FileKind::Presentation => Lucide::Presentation,
-        FileKind::Archive => Lucide::FileArchive,
-        FileKind::Code => Lucide::FileCode,
-        FileKind::Data => Lucide::FileBraces,
-        FileKind::Font => Lucide::FileType,
-        FileKind::Text => Lucide::FileText,
-        FileKind::Other => Lucide::File,
-    }
+    ensemblr_ui::file_icon::file_at(path)
 }
 
 /// The icon an Automation shows for what starts its Runs.
@@ -165,8 +144,7 @@ pub(crate) use crate::state::now_ms;
 mod tests {
     use gpui::AssetSource as _;
 
-    use super::{OUTPUTS_GLYPH, SIDEBAR_GLYPH, file_glyph};
-    use crate::model::files::FileKind;
+    use super::{OUTPUTS_GLYPH, SIDEBAR_GLYPH};
     use crate::ui::assets::Assets;
 
     #[test]
@@ -174,31 +152,6 @@ mod tests {
         for glyph in [SIDEBAR_GLYPH, OUTPUTS_GLYPH] {
             let path = glyph.path();
             assert!(Assets.load(&path).is_ok_and(|svg| svg.is_some()), "{path}");
-        }
-    }
-
-    #[test]
-    fn every_kind_of_file_has_an_icon_the_app_serves() {
-        for kind in [
-            FileKind::Image,
-            FileKind::Audio,
-            FileKind::Video,
-            FileKind::Pdf,
-            FileKind::Document,
-            FileKind::Spreadsheet,
-            FileKind::Presentation,
-            FileKind::Archive,
-            FileKind::Code,
-            FileKind::Data,
-            FileKind::Font,
-            FileKind::Text,
-            FileKind::Other,
-        ] {
-            let path = file_glyph(kind).path();
-            assert!(
-                Assets.load(&path).is_ok_and(|svg| svg.is_some()),
-                "{kind:?}: {path}"
-            );
         }
     }
 }

@@ -390,6 +390,67 @@ pub(crate) fn listings() -> Vec<DirListing> {
     ]
 }
 
+/// A root like this repository's, with one of each kind of file the
+/// icons tell apart, and `.github` and `src` open.
+pub(crate) fn mixed_listings() -> Vec<DirListing> {
+    let dir = DirEntryKind::Directory;
+    let file = DirEntryKind::File;
+    let root = [
+        (".cargo", dir, false),
+        (".context", dir, true),
+        (".github", dir, false),
+        ("apps", dir, false),
+        ("nix", dir, false),
+        ("src", dir, false),
+        ("tests", dir, false),
+        (".editorconfig", file, false),
+        (".envrc", file, false),
+        (".gitignore", file, false),
+        ("AGENTS.md", file, false),
+        ("Cargo.lock", file, false),
+        ("Cargo.toml", file, false),
+        ("Dockerfile", file, false),
+        ("GLOSSARY.md", file, false),
+        ("LICENSE-APACHE", file, false),
+        ("README.md", file, false),
+        ("deny.toml", file, false),
+        ("flake.lock", file, false),
+        ("flake.nix", file, false),
+        ("justfile", file, false),
+        ("logo.svg", file, false),
+        ("package.json", file, false),
+        ("rust-toolchain.toml", file, false),
+    ];
+    vec![
+        DirListing {
+            dir: None,
+            entries: root
+                .iter()
+                .map(|(name, kind, ignored)| entry(name, *kind, *ignored))
+                .collect(),
+            more: 0,
+        },
+        DirListing {
+            dir: Some(path(".github")),
+            entries: vec![entry(".github/workflows", dir, false)],
+            more: 0,
+        },
+        DirListing {
+            dir: Some(path("src")),
+            entries: [
+                "src/lib.rs",
+                "src/app.tsx",
+                "src/build.sh",
+                "src/schema.json",
+            ]
+            .iter()
+            .map(|name| entry(name, file, false))
+            .collect(),
+            more: 0,
+        },
+    ]
+}
+
 /// The diff's old side.
 const OLD: &str = r"//! The review side of the Main window: the shown Workspace's feeds.
 

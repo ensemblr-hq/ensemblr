@@ -1,8 +1,8 @@
-//! What kind of file an Output is, from its name, for the icon it shows.
+//! What kind of file an Output is, from its name, for how it previews.
 
 use std::path::Path;
 
-/// The kinds of file the views tell apart, the way Zed's file icons do.
+/// The kinds of file the previews tell apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileKind {
     Image,
