@@ -170,6 +170,11 @@ impl ComposerState {
         this
     }
 
+    /// Its tab's Workspace.
+    pub(crate) const fn workspace(&self) -> WorkspaceId {
+        self.workspace
+    }
+
     /// Its tab.
     pub(crate) const fn tab(&self) -> TabKey {
         self.tab
