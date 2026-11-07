@@ -28,7 +28,17 @@ pub(crate) const fn empty(column: BoardColumn) -> &'static str {
 /// The column navigator, shown where the columns don't all fit.
 pub(crate) const COLUMNS: &str = "Columns";
 /// The column navigator's tooltip.
-pub(crate) const COLUMNS_TIP: &str = "Scroll to a column";
+pub(crate) const COLUMNS_TIP: &str = "Go to a column";
+
+/// A paged Board's rail: how many columns lie past it.
+pub(crate) fn more_columns(count: usize) -> String {
+    format!("+{count}")
+}
+
+/// A paged Board's rail's tooltip: the columns it shows next.
+pub(crate) fn more_columns_tip(names: &[&str]) -> String {
+    format!("Show {}", names.join(", "))
+}
 
 /// The toolbar's filter placeholder.
 pub(crate) const FILTER_PLACEHOLDER: &str = "Filter cards";

@@ -133,17 +133,22 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
         )
         // One line of status: the name leads, and the card stays compact.
         .child(face.second.pl(px(NAME_INDENT)))
-        // The Project and the stats share a line when they fit; else the
-        // stats wrap under the Project, which then shows whole.
+        // The Project and the stats share one line at every width: the
+        // stats keep their own column on the right, the Project truncates.
         .child(
             h_flex()
-                .flex_wrap()
                 .justify_between()
                 .gap_x_2()
                 .pl(px(NAME_INDENT))
                 .text_small()
                 .text_color(ensemblr_ui::ink::meta(cx))
-                .child(div().max_w_full().truncate().child(face.project.clone()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(face.project.clone()),
+                )
                 .children(face.stats.map(gpui::Styled::flex_none)),
         )
 }

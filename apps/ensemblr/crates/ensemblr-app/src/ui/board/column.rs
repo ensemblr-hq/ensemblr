@@ -7,6 +7,7 @@
 
 use ensemblr_core::BoardColumn;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -22,8 +23,8 @@ use super::BoardView;
 use super::issue::DraggedIssue;
 use super::{card, issue};
 use crate::model::board::{
-    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, GAP, PADDING, content_width, drop_index,
-    expanded, expanded_width, is_expanded,
+    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, GAP, PADDING, Page, RAIL, content_width,
+    drop_index, expanded, expanded_width, is_expanded,
 };
 use crate::state::board::DraggedCard;
 use crate::strings::board as words;
@@ -36,6 +37,11 @@ pub(super) const INSET: f32 = 8.;
 
 /// An empty well's dashed box.
 const EMPTY_HEIGHT: f32 = 38.;
+
+/// The page a Board too narrow for its five wells shows, or `None`.
+pub(super) fn paged(view: &BoardView) -> Option<Page> {
+    crate::model::board::page(view.width.get(), view.first)
+}
 
 /// How wide each well is: `None` collapsed.
 pub(super) fn widths(view: &BoardView) -> [Option<f32>; 5] {
@@ -68,6 +74,10 @@ const EDGE_FADE: f32 = 48.;
 /// Whether the wells run past the Board's edges: more to the left, more to
 /// the right.
 pub(super) fn overflow(view: &BoardView) -> (bool, bool) {
+    if let Some(page) = paged(view) {
+        let (left, right) = page.hidden();
+        return (left > 0, right > 0);
+    }
     if content_width(&widths(view)) <= view.width.get() + 0.5 {
         return (false, false);
     }
@@ -82,7 +92,10 @@ pub(super) fn overflow(view: &BoardView) -> (bool, bool) {
 /// The five wells, side by side, scrolling sideways when even three
 /// expanded ones don't fit; a fade at each edge they run past, and a
 /// scrollbar under them, says so.
-pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
+pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> AnyElement {
+    if let Some(page) = paged(view) {
+        return paged_columns(view, page, cx);
+    }
     let widths = widths(view);
     let (left, right) = overflow(view);
     let ground = cx.theme().background;
@@ -137,6 +150,95 @@ pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Int
         .when(left || right, |area| {
             area.child(Scrollbar::horizontal(&view.columns_scroll).id("board-columns-bar"))
         })
+        .into_any_element()
+}
+
+/// A paged Board: whole wells only, and a rail at each edge with columns
+/// past it, so no well is ever cut through its cards.
+fn paged_columns(view: &BoardView, page: Page, cx: &Context<'_, BoardView>) -> AnyElement {
+    let (left, right) = page.hidden();
+    let wells = view
+        .columns
+        .iter()
+        .zip(view.scrolls.iter().zip(&view.lists))
+        .enumerate()
+        .filter(|(at, _)| page.shows(*at))
+        .map(|(_, (column, handles))| well(view, column, handles, Some(page.width), cx));
+    h_flex()
+        .id("board-columns")
+        .flex_1()
+        .min_h_0()
+        .items_start()
+        .gap(px(GAP))
+        .px(px(PADDING))
+        .pb(px(PADDING))
+        .when(left > 0, |row| {
+            row.child(rail(
+                &COLUMNS[..page.first],
+                page.first.saturating_sub(page.count),
+                false,
+                cx,
+            ))
+        })
+        .children(wells)
+        .when(right > 0, |row| {
+            row.child(rail(
+                &COLUMNS[page.first + page.count..],
+                page.first + page.count,
+                true,
+                cx,
+            ))
+        })
+        .into_any_element()
+}
+
+/// A paged Board's edge: a sunken strip as tall as the wells, with a
+/// chevron and how many columns lie past it; a click shows them.
+fn rail(
+    past: &[BoardColumn],
+    first: usize,
+    toward_right: bool,
+    cx: &Context<'_, BoardView>,
+) -> impl IntoElement {
+    let names: Vec<&str> = past.iter().map(|kind| words::column(*kind)).collect();
+    let chevron = if toward_right {
+        IconName::ChevronRight
+    } else {
+        IconName::ChevronLeft
+    };
+    v_flex()
+        .id(if toward_right {
+            "board-rail-right"
+        } else {
+            "board-rail-left"
+        })
+        .flex_none()
+        .w(px(RAIL))
+        .h_full()
+        .items_center()
+        .gap_1()
+        .rounded(cx.theme().radius_lg)
+        .bg(cx.theme().muted)
+        .cursor_pointer()
+        .hover(|style| style.bg(Fill::Hover.color(cx)))
+        .active(|style| style.bg(Fill::Pressed.color(cx)))
+        .tip(words::more_columns_tip(&names))
+        .on_click(cx.listener(move |this, _, _, cx| this.show_page(first, cx)))
+        .child(
+            div()
+                .flex_none()
+                .h(px(HEADER))
+                .flex()
+                .items_center()
+                .child(Icon::new(chevron).small().text_color(cx.theme().foreground)),
+        )
+        .child(
+            div()
+                .text_small()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ensemblr_ui::ink::meta(cx))
+                .child(words::more_columns(past.len())),
+        )
 }
 
 /// One well: expanded at `width`, or collapsed.
