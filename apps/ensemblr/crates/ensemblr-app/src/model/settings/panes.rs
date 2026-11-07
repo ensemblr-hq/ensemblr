@@ -38,7 +38,6 @@ pub(crate) enum GroupId {
     Colour,
     Motion,
     Code,
-    Window,
     Terminal,
     Dictation,
     SetupWizard,
@@ -163,7 +162,6 @@ const APPEARANCE: &[Group] = &[
             S::TerminalScrollbackMb,
         ],
     ),
-    group(GroupId::Window, &[S::TitleBar]),
 ];
 
 const INTEGRATIONS: &[Group] = &[group(GroupId::Dictation, &[S::DictationEnabled])];

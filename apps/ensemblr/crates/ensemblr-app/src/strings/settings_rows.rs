@@ -64,7 +64,6 @@ const GROUPS: &[(GroupId, &str)] = &[
     (GroupId::Colour, "Colour"),
     (GroupId::Motion, "Motion"),
     (GroupId::Code, "Code"),
-    (GroupId::Window, "Window"),
     (GroupId::Terminal, "Terminal"),
     (GroupId::Dictation, "Dictation"),
     (GroupId::SetupWizard, "Setup wizard"),
@@ -143,7 +142,6 @@ const LABELS: &[(S, &str)] = &[
     (S::CodeLigatures, "Ligatures"),
     (S::MarkdownStyle, "Markdown"),
     (S::LoadImagesFromWeb, "Load images from the web"),
-    (S::TitleBar, "Title bar"),
     (S::TerminalFont, "Font"),
     (S::TerminalFontSize, "Size"),
     (S::TerminalScrollbackMb, "Scrollback"),
@@ -306,8 +304,6 @@ const OPTIONS: &[(S, &str, &str)] = &[
     (S::CodeTheme, "solarized-dark", "Solarized"),
     (S::MarkdownStyle, "compact", "Compact"),
     (S::MarkdownStyle, "prose", "Prose"),
-    (S::TitleBar, "custom", "Ensemblr's"),
-    (S::TitleBar, "system", "The system's"),
     (
         S::PermissionMode,
         "workspace-trusted",
@@ -409,7 +405,6 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
         "native",
         "Claude Code runs them inside its Session.",
     ),
-    (S::TitleBar, "system", "Takes effect after a relaunch."),
 ];
 
 /// The line under a choice, where it needs one.

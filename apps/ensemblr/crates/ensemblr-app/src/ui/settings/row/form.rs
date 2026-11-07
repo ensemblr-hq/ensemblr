@@ -66,7 +66,6 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         | S::PermissionMode
         | S::BranchPrefixSource
         | S::MarkdownStyle
-        | S::TitleBar
         | S::DelegationInitiative
         | S::ClaudeSubagentMode => Control::Radios,
         S::Theme | S::IncreaseContrast | S::ReduceMotion => Control::Segmented,
