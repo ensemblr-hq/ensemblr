@@ -212,16 +212,14 @@ impl ModelPicker {
     /// Shows `data` in place of what it showed, keeping the tab, the
     /// search and the highlighted model where they still exist.
     pub fn set_data(&mut self, data: PickerData, cx: &mut Context<'_, Self>) {
-        let highlighted = self
-            .highlighted()
-            .map(|model| self.data.models[model].key.clone());
+        let highlighted = self.highlighted_model().map(|model| model.key.clone());
         self.data = data;
         self.rows = self.data.rows(self.tab, &self.query_text(cx));
         self.row = highlighted
             .and_then(|key| {
                 self.rows
                     .iter()
-                    .position(|&model| self.data.models[model].key == key)
+                    .position(|&model| self.data.models.get(model).is_some_and(|it| it.key == key))
             })
             .or_else(|| (!self.rows.is_empty()).then_some(0));
         self.level = self.level_of_row();
@@ -250,6 +248,12 @@ impl ModelPicker {
     #[must_use]
     pub fn highlighted(&self) -> Option<usize> {
         self.rows.get(self.row?).copied()
+    }
+
+    /// The highlighted model itself.
+    fn highlighted_model(&self) -> Option<&PickerModel> {
+        self.highlighted()
+            .and_then(|model| self.data.models.get(model))
     }
 
     /// The highlighted level of the highlighted model.
@@ -320,7 +324,7 @@ impl ModelPicker {
     /// runs at when it is the current model, else its default.
     fn level_of_row(&self) -> Option<usize> {
         let model = self.highlighted()?;
-        let levels = &self.data.models[model].levels;
+        let levels = &self.data.models.get(model)?.levels;
         if self.data.current == Some(model)
             && let Some(level) = self.data.current_level.filter(|&at| at < levels.len())
         {
@@ -353,13 +357,15 @@ impl ModelPicker {
     /// Moves the highlight `delta` steps in the column with the keyboard,
     /// stopping at the ends.
     pub fn step(&mut self, delta: isize, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let moved = |at: usize, count: usize| at.saturating_add_signed(delta).min(count - 1);
+        let moved =
+            |at: usize, count: usize| at.saturating_add_signed(delta).min(count.saturating_sub(1));
         match self.column {
             Column::Rail => {
                 let tabs = self.tabs();
                 let at = tabs.iter().position(|tab| *tab == self.tab).unwrap_or(0);
-                let tab = tabs[moved(at, tabs.len())];
-                if tab != self.tab {
+                if let Some(&tab) = tabs.get(moved(at, tabs.len()))
+                    && tab != self.tab
+                {
                     self.select_tab(tab, window, cx);
                 }
             }
@@ -374,8 +380,8 @@ impl ModelPicker {
             }
             Column::Levels => {
                 let count = self
-                    .highlighted()
-                    .map_or(0, |model| self.data.models[model].levels.len());
+                    .highlighted_model()
+                    .map_or(0, |model| model.levels.len());
                 if count > 0 {
                     self.level = Some(self.level.map_or(0, |level| moved(level, count)));
                 }
@@ -388,8 +394,8 @@ impl ModelPicker {
     /// levels only for a model that has them. Whether it moved.
     pub fn cross(&mut self, right: bool, cx: &mut Context<'_, Self>) -> bool {
         let has_levels = self
-            .highlighted()
-            .is_some_and(|model| !self.data.models[model].levels.is_empty());
+            .highlighted_model()
+            .is_some_and(|model| !model.levels.is_empty());
         let next = match (self.column, right) {
             (Column::Rail, true) | (Column::Levels, false) => Column::List,
             (Column::List, true) if has_levels => Column::Levels,

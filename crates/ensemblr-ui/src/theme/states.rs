@@ -69,7 +69,9 @@ fn parse(text: &str) -> Option<(Rgb, f64)> {
 /// `color` at `strength` times its alpha, laid on the opaque `base`.
 fn over((color, alpha): (Rgb, f64), strength: f32, (base, _): (Rgb, f64)) -> Rgb {
     let a = (alpha * f64::from(strength)).min(1.);
-    [0, 1, 2].map(|i| base[i] * (1. - a) + color[i] * a)
+    let mix = |base: f64, color: f64| base * (1. - a) + color * a;
+    let ([br, bg, bb], [cr, cg, cb]) = (base, color);
+    [mix(br, cr), mix(bg, cg), mix(bb, cb)]
 }
 
 /// `color`'s grey: no hue, the same HSL lightness, as

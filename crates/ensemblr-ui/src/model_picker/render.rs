@@ -2,23 +2,26 @@
 //! column (a strip under the list where the picker is narrow), the
 //! footer, and a footer control's list over the picker.
 
+mod footer;
+mod levels;
+
 use std::ops::Range;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, Focusable as _, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px, uniform_list,
+    AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    uniform_list,
 };
 use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{
-    Column, DEFAULT, FAST, FAVORITES, ModelPicker, NO_FAVORITES, NO_FAVORITES_LINE, NO_LEVELS,
-    PickRow1, PickRow2, PickRow3, PickRow4, PickRow5, PickRow6, PickRow7, PickRow8, PickRow9,
-    SHORTCUTS, STANDARD, STAR, THINKING, Tab, UNSTAR, no_match, no_models, shortcut_label,
+    Column, FAVORITES, ModelPicker, NO_FAVORITES, NO_FAVORITES_LINE, PickRow1, PickRow2, PickRow3,
+    PickRow4, PickRow5, PickRow6, PickRow7, PickRow8, PickRow9, SHORTCUTS, STAR, Tab, UNSTAR,
+    no_match, no_models, shortcut_label,
 };
-use crate::parts::{keycap, picked_segment};
+use crate::parts::keycap;
 use crate::row_fill::RowFill;
 use crate::space::{self, rows};
 use crate::state::Fill;
@@ -344,10 +347,13 @@ impl ModelPicker {
     /// One model's row: its mark, name and detail, a check when current,
     /// its star and its shortcut.
     fn row_view(&self, row: usize, cx: &mut Context<'_, Self>) -> AnyElement {
-        let Some(&model) = self.rows.get(row) else {
+        let Some((model, entry)) = self
+            .rows
+            .get(row)
+            .and_then(|&model| Some((model, self.data.models.get(model)?)))
+        else {
             return div().into_any_element();
         };
-        let entry = &self.data.models[model];
         let theme = cx.theme();
         let (muted, foreground) = (theme.muted_foreground, theme.foreground);
         let held = self.data.held(model).cloned();
@@ -454,306 +460,6 @@ impl ModelPicker {
                 this.toggle_star(model, window, cx);
             }))
             .into_any_element()
-    }
-
-    /// The levels column: its heading with the model's name on the line
-    /// under it, so a long name has the column's width, then its levels.
-    fn levels(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let model = self.highlighted();
-        let name = model.map(|model| self.data.models[model].name.clone());
-        v_flex()
-            .flex_none()
-            .w(px(LEVELS))
-            .h_full()
-            .child(
-                v_flex()
-                    .debug_selector(|| "model-picker-levels-heading".to_owned())
-                    .h(px(HEADER))
-                    .px_3()
-                    .justify_center()
-                    .child(
-                        div()
-                            .text_body()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(muted)
-                            .child(THINKING),
-                    )
-                    .children(name.map(|name| {
-                        div()
-                            .debug_selector(|| "model-picker-levels-model".to_owned())
-                            .min_w_0()
-                            .truncate()
-                            .text_small()
-                            .text_color(muted)
-                            .child(name)
-                    })),
-            )
-            .child(div().h(px(1.)).w_full().bg(cx.theme().border))
-            .child(v_flex().px_1().py_1().children(self.level_rows(cx)))
-    }
-
-    /// The highlighted model's levels as rows, or the note that it has
-    /// none.
-    fn level_rows(&self, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
-        let Some(model) = self.highlighted() else {
-            return Vec::new();
-        };
-        let entry = &self.data.models[model];
-        let theme = cx.theme();
-        let (muted, foreground) = (theme.muted_foreground, theme.foreground);
-        if entry.levels.is_empty() {
-            return vec![
-                div()
-                    .px_2()
-                    .py_2()
-                    .text_small()
-                    .text_color(muted)
-                    .child(NO_LEVELS)
-                    .into_any_element(),
-            ];
-        }
-        let held = self.data.held(model).is_some();
-        entry
-            .levels
-            .iter()
-            .enumerate()
-            .map(|(at, level)| {
-                let current =
-                    self.data.current == Some(model) && self.data.current_level == Some(at);
-                let highlighted = self.column == Column::Levels && self.level == Some(at);
-                h_flex()
-                    .id(("model-picker-level", at))
-                    .h(px(rows::ROW))
-                    .px_2()
-                    .gap_2()
-                    .rounded(theme.radius)
-                    .when(highlighted, |row| row.bg(RowFill::Selected.color(cx)))
-                    .when(!highlighted && !held, |row| {
-                        row.hover(|style| style.bg(RowFill::Hover.color(cx)))
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_body()
-                            .text_color(if held { muted } else { foreground })
-                            .child(level.label.clone()),
-                    )
-                    .when(level.default, |row| {
-                        row.child(
-                            div()
-                                .flex_none()
-                                .text_small()
-                                .text_color(muted)
-                                .child(DEFAULT),
-                        )
-                    })
-                    .when(current, |row| {
-                        row.child(Icon::new(IconName::Check).small().text_color(foreground))
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.choose(model, Some(at), window, cx);
-                    }))
-                    .into_any_element()
-            })
-            .collect()
-    }
-
-    /// The levels under the list, where the picker is narrow: a row of
-    /// segments.
-    fn level_strip(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        h_flex()
-            .min_h(px(HEADER))
-            .px_3()
-            .gap_2()
-            .flex_wrap()
-            .child(
-                div()
-                    .flex_none()
-                    .text_small()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(THINKING),
-            )
-            .children(self.level_rows(cx))
-    }
-
-    /// Fast on the left where the Harness has it; the app's controls on
-    /// the right.
-    fn footer(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        h_flex()
-            .h(px(FOOTER))
-            .px_2()
-            .gap_2()
-            .justify_between()
-            .child(h_flex().children(self.data.fast.map(|fast| Self::speed(fast, cx))))
-            .child(
-                h_flex()
-                    .gap_1()
-                    .children((0..self.data.footer.len()).map(|menu| self.footer_button(menu, cx))),
-            )
-    }
-
-    /// Standard and Fast as two segments.
-    fn speed(fast: bool, cx: &mut Context<'_, Self>) -> AnyElement {
-        let theme = cx.theme();
-        let (picked_fill, picked_ink) = picked_segment(cx);
-        let segment =
-            |id: &'static str, on: bool, icon: Option<&'static str>, label: &'static str| {
-                h_flex()
-                    .id(id)
-                    .h(px(rows::DENSE))
-                    .px_2()
-                    .gap_1()
-                    .rounded(theme.radius)
-                    .text_body()
-                    .when(on, |segment| segment.bg(picked_fill).text_color(picked_ink))
-                    .when(!on, |segment| {
-                        segment
-                            .text_color(theme.muted_foreground)
-                            .hover(|style| style.text_color(theme.foreground))
-                    })
-                    .children(icon.map(|path| Icon::default().path(path).xsmall()))
-                    .child(label)
-            };
-        h_flex()
-            .p_1()
-            .gap_1()
-            .rounded_lg()
-            .bg(theme.muted)
-            .child(
-                segment("model-picker-standard", !fast, None, STANDARD)
-                    .on_click(cx.listener(|this, _, window, cx| this.set_fast(false, window, cx))),
-            )
-            .child(
-                segment("model-picker-fast", fast, Some("icons/zap.svg"), FAST)
-                    .on_click(cx.listener(|this, _, window, cx| this.set_fast(true, window, cx))),
-            )
-            .into_any_element()
-    }
-
-    /// A footer control: its icon, the choice in effect and a caret up.
-    fn footer_button(&self, menu: usize, cx: &mut Context<'_, Self>) -> AnyElement {
-        let theme = cx.theme();
-        let control = &self.data.footer[menu];
-        let open = self.footer_open == Some(menu);
-        h_flex()
-            .id(("model-picker-footer", menu))
-            .h(px(rows::DENSE))
-            .px_2()
-            .gap_1()
-            .rounded(theme.radius)
-            .text_body()
-            .text_color(if open {
-                theme.foreground
-            } else {
-                theme.muted_foreground
-            })
-            .when(open, |button| button.bg(RowFill::Selected.color(cx)))
-            .hover(|style| {
-                style
-                    .text_color(theme.foreground)
-                    .bg(RowFill::Hover.color(cx))
-            })
-            .child(Icon::default().path(control.icon.clone()).small())
-            .child(control.label.clone())
-            .child(Icon::new(IconName::ChevronUp).xsmall())
-            .tip(control.heading.clone())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.keep_keys(window, cx);
-                this.toggle_footer(menu, cx);
-            }))
-            .into_any_element()
-    }
-
-    /// The open footer control's list, over the picker's bottom right, no
-    /// taller than the picker above the footer: it scrolls past that.
-    fn footer_list(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
-        let menu = self.footer_open?;
-        let control = self.data.footer.get(menu)?;
-        let theme = cx.theme();
-        let (muted, foreground) = (theme.muted_foreground, theme.foreground);
-        let options = control.options.iter().enumerate().map(|(at, option)| {
-            let disabled = option.disabled.clone();
-            let note = disabled.clone().or_else(|| option.detail.clone());
-            h_flex()
-                .id(("model-picker-footer-option", at))
-                .items_start()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .rounded(theme.radius)
-                .when(disabled.is_none(), |row| {
-                    row.hover(|style| style.bg(RowFill::Hover.color(cx)))
-                })
-                .child(
-                    div()
-                        .flex_none()
-                        .pt(px(
-                            (crate::type_ramp::BODY.line - crate::icon_size::INLINE) / 2.
-                        ))
-                        .w(px(crate::icon_size::INLINE))
-                        .when(option.checked, |check| {
-                            check.child(Icon::new(IconName::Check).small().text_color(foreground))
-                        }),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_body()
-                                .text_color(if disabled.is_some() {
-                                    muted
-                                } else {
-                                    foreground
-                                })
-                                .child(option.label.clone()),
-                        )
-                        .children(
-                            note.map(|note| div().text_small().text_color(muted).child(note)),
-                        ),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.choose_footer(menu, at, window, cx);
-                }))
-        });
-        Some(
-            v_flex()
-                .id("model-picker-footer-list")
-                .absolute()
-                .right(px(space::INLINE))
-                // The picker's whole body, from its top edge to the footer:
-                // the list covers the search and Thinking headings whole
-                // instead of slicing them, and never leaves the picker.
-                .top(px(space::TIGHT))
-                .bottom(px(FOOTER + space::TIGHT))
-                .w(px(FOOTER_LIST))
-                .overflow_y_scroll()
-                .p_1()
-                .gap_1()
-                .rounded(theme.radius_lg)
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.popover)
-                .shadow_md()
-                .occlude()
-                .child(
-                    div()
-                        .px_2()
-                        .pt_1()
-                        .pb_1()
-                        .text_small()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(muted)
-                        .child(control.heading.clone()),
-                )
-                .children(options)
-                .into_any_element(),
-        )
     }
 }
 
