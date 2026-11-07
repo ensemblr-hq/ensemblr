@@ -155,7 +155,13 @@ pub const OVERLAY_FADE: f32 = crate::space::CARD;
 /// clicks.
 #[must_use]
 pub fn overlay_fade(cx: &App) -> gpui::Div {
-    let background = cx.theme().background;
+    fade_into(cx.theme().background)
+}
+
+/// [`overlay_fade`] into `background`: for a list that ends on another surface,
+/// such as the sidebar's chrome, above whatever covers its foot.
+#[must_use]
+pub fn fade_into(background: Hsla) -> gpui::Div {
     div()
         .absolute()
         .left_0()

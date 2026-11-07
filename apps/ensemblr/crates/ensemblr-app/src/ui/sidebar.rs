@@ -26,7 +26,7 @@ use gpui::{
     Window, canvas, div, list, point, px,
 };
 use gpui_component::input::{InputEvent, InputState};
-use gpui_component::v_flex;
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::{Ctx, SIDEBAR_CONTEXT};
 use crate::model::sidebar::{self, Row};
@@ -76,6 +76,11 @@ pub(crate) struct Sidebar {
     /// The list's right edge in the window, measured each frame: where a
     /// row's menu opens, from the mouse or the keyboard alike.
     list_right: Rc<Cell<Option<Pixels>>>,
+    /// The sidebar's bottom edge in the window, measured each frame.
+    bottom: Rc<Cell<Option<Pixels>>>,
+    /// The open health popover's top edge in the window, as it last
+    /// painted: where the rows it covers are hidden from.
+    popover_top: Option<Pixels>,
 }
 
 impl Sidebar {
@@ -111,6 +116,8 @@ impl Sidebar {
         let mut sidebar = Self {
             queue,
             list_right: Rc::default(),
+            bottom: Rc::default(),
+            popover_top: None,
             app,
             layout,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
@@ -286,6 +293,36 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// The health popover painted with its top at `top`.
+    fn popover_painted(&mut self, top: Pixels, cx: &mut Context<'_, Self>) {
+        if self.popover_top != Some(top) {
+            self.popover_top = Some(top);
+            cx.notify();
+        }
+    }
+
+    /// What hides the rows under the open health popover, so none shows
+    /// half drawn above it or peeks out below it: a fade above the
+    /// popover's top, then the sidebar's chrome down to the footer.
+    fn under_popover(&self, cx: &Context<'_, Self>) -> Option<gpui::Div> {
+        let (top, bottom) = (self.popover_top?, self.bottom.get()?);
+        if !self.health_open {
+            return None;
+        }
+        let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
+        let fade = px(ensemblr_ui::chrome::OVERLAY_FADE);
+        Some(
+            v_flex()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(footer::HEIGHT))
+                .h((bottom - top + fade - px(footer::HEIGHT)).max(px(0.)))
+                .child(ensemblr_ui::chrome::fade_into(chrome).relative())
+                .child(div().flex_1().bg(chrome)),
+        )
+    }
+
     /// Opens or closes the health popover.
     pub(crate) fn set_health_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
         if self.health_open != open {
@@ -303,13 +340,27 @@ impl Render for Sidebar {
         }
         let app = self.app.read(cx);
         let body = rows::body(self, app, cx);
+        let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
+        let under_popover = self.under_popover(cx);
         // No background of its own: the sidebar is the frame's chrome.
         ensemblr_ui::parts::no_text_selection(v_flex())
             .id("sidebar")
+            .relative()
             .key_context(SIDEBAR_CONTEXT)
             .track_focus(&self.focus)
             .size_full()
             .min_w_0()
+            .child({
+                let bottom = self.bottom.clone();
+                canvas(
+                    move |bounds, _, _| bottom.set(Some(bounds.bottom())),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+            })
             .child(nav::top(self, &filter, cx))
             .child(nav::nav(app, cx))
             .child(
@@ -336,9 +387,13 @@ impl Render for Sidebar {
                             rows::row(this, ix, window, cx)
                         });
                         list(self.list.clone(), view).size_full().into_any_element()
-                    })),
+                    }))
+                    // The list ends above the queue or the footer in a
+                    // fade, never on a row cut in half.
+                    .child(ensemblr_ui::chrome::fade_into(chrome).bottom_0()),
             )
             .child(self.queue.clone())
+            .children(under_popover)
             .child(footer::footer(self, app, cx))
             .when_some(self.menu.as_ref(), |sidebar, menu| {
                 sidebar.child(menu.render())

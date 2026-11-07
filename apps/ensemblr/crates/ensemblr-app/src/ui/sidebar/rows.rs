@@ -136,7 +136,7 @@ pub(super) fn row(
     window: &mut Window,
     cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
-    match sidebar.rows.get(ix).copied() {
+    let row = match sidebar.rows.get(ix).copied() {
         Some(Row::PinnedHeader) => pinned_header(cx),
         Some(Row::ProjectHeader {
             id,
@@ -174,6 +174,16 @@ pub(super) fn row(
             }
         }
         None => div().into_any_element(),
+    };
+    // The last row keeps clear of the fade the list ends in, so scrolled
+    // to the end it shows whole.
+    if ix + 1 == sidebar.rows.len() {
+        div()
+            .pb(px(ensemblr_ui::chrome::OVERLAY_FADE))
+            .child(row)
+            .into_any_element()
+    } else {
+        row
     }
 }
 
