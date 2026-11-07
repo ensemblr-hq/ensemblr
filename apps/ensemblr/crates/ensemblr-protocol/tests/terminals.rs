@@ -465,8 +465,8 @@ fn a_detail_carries_its_dock_and_each_terminal_state_reads_back() {
 
     let written = round_trip(&dock);
 
-    assert_eq!(written["terminals"][1]["state"]["state"], "failed");
-    assert_eq!(written["terminals"][2]["kind"]["kind"], "run");
+    assert_eq!(written["terminals"][0]["state"]["state"], "failed");
+    assert_eq!(written["terminals"][1]["kind"]["kind"], "run");
 }
 
 #[test]
