@@ -107,7 +107,7 @@ impl Render for ModelPicker {
                     .child(div().h(px(1.)).w_full().bg(border))
                     .child(self.footer(cx))
             })
-            .children(self.footer_list(cx))
+            .children(self.footer_list(body, cx))
     }
 }
 
@@ -640,8 +640,9 @@ impl ModelPicker {
             .into_any_element()
     }
 
-    /// The open footer control's list, over the picker's bottom right.
-    fn footer_list(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+    /// The open footer control's list, over the picker's bottom right, no
+    /// taller than the picker above the footer: it scrolls past that.
+    fn footer_list(&self, height: f32, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let menu = self.footer_open?;
         let control = self.data.footer.get(menu)?;
         let theme = cx.theme();
@@ -699,6 +700,8 @@ impl ModelPicker {
                 .right(px(space::INLINE))
                 .bottom(px(FOOTER + space::TIGHT))
                 .w(px(FOOTER_LIST))
+                .max_h(px(height - space::TIGHT))
+                .overflow_y_scroll()
                 .p_1()
                 .gap_1()
                 .rounded(theme.radius_lg)
