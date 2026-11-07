@@ -186,6 +186,31 @@ ui-snapshots:
             -E 'test(render_the_concierge_app) | test(render_the_ensemblr_app)'
     fi
 
+# `ui-snapshots`, faster: each shot rendered once (no determinism check), the
+# run split across UI_SNAPSHOTS_JOBS processes of one build (default: half the
+# cores). `app` is concierge, ensemblr or all. Takes ENSEMBLR_SCENES,
+# ENSEMBLR_PACK, CONCIERGE_SCENES and UI_SNAPSHOTS_ONLY; a shot that fails is
+# listed at the end, the rest rendered regardless.
+ui-snapshots-fast app="all":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{ app }}" in
+        all) apps=(concierge ensemblr) ;;
+        concierge | ensemblr) apps=("{{ app }}") ;;
+        *) echo "app is concierge, ensemblr or all, not {{ app }}" >&2; exit 2 ;;
+    esac
+    # One build per app, as `cargo run -p` makes it: built together, their
+    # features would unify and change what each binary draws.
+    for app in "${apps[@]}"; do
+        cargo build -p "$app-app" --locked --features ui-snapshots
+    done
+    export UI_SNAPSHOTS_ONCE="${UI_SNAPSHOTS_ONCE:-1}" UI_SNAPSHOTS_JOBS="${UI_SNAPSHOTS_JOBS:-auto}"
+    status=0
+    for app in "${apps[@]}"; do
+        "${CARGO_TARGET_DIR:-target}/debug/$app-app" --ui-snapshots || status=$?
+    done
+    exit "$status"
+
 # --- Rust -------------------------------------------------------------------
 
 # Rust formatting, lints, rust-doctor, cargo-deny and tests.
