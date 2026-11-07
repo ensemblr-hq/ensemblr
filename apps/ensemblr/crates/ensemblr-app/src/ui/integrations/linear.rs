@@ -39,12 +39,9 @@ const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
 /// "Back to issues" control brings back; the list and the issue side by
 /// side would leave the issue a narrow third column.
 const SIDE_BY_SIDE: f32 = 1100.;
-/// Below this width the editor's properties column takes the list's room.
-const EDITOR_BESIDE_LIST: f32 = 1280.;
-
 /// Whether the issue list shows beside the detail pane at `width`.
-fn list_shown(width: f32, open: bool, editing: bool) -> bool {
-    !(open && (width < SIDE_BY_SIDE || (editing && width < EDITOR_BESIDE_LIST)))
+fn list_shown(width: f32, open: bool) -> bool {
+    !(open && width < SIDE_BY_SIDE)
 }
 
 const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
@@ -228,7 +225,7 @@ impl Render for LinearView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.app.read(cx).linear().clone();
         let width = window.viewport_size().width.as_f32();
-        let shows_list = list_shown(width, model.detail.is_some(), model.editing);
+        let shows_list = list_shown(width, model.detail.is_some());
         // Only a narrow window hides the list to read; it offers the way back.
         let back = (model.detail.is_some() && width < SIDE_BY_SIDE).then(|| {
             let app = self.app.clone();
@@ -309,11 +306,10 @@ impl Render for LinearView {
                     )
                     .when(model.editing, |row| {
                         let closing = self.app.clone();
-                        row.child(self.properties(model.detail.as_ref(), cx))
-                            // Esc in a field closes editing, as the ×.
-                            .capture_action(move |_: &Escape, _, cx| {
-                                closing.update(cx, |app, cx| app.edit_linear(false, cx));
-                            })
+                        // Esc in a field closes editing, as Cancel.
+                        row.capture_action(move |_: &Escape, _, cx| {
+                            closing.update(cx, |app, cx| app.edit_linear(false, cx));
+                        })
                     }),
             )
     }
@@ -567,15 +563,9 @@ mod tests {
 
     #[test]
     fn a_narrow_window_reads_the_open_issue_in_place_of_the_list() {
-        assert!(!list_shown(960., true, false));
-        assert!(list_shown(960., false, false));
-        assert!(list_shown(1440., true, false));
-    }
-
-    #[test]
-    fn editing_hides_the_list_below_the_editor_width_only() {
-        assert!(!list_shown(1200., true, true));
-        assert!(list_shown(1200., true, false));
-        assert!(list_shown(1440., true, true));
+        assert!(!list_shown(960., true));
+        assert!(list_shown(960., false));
+        assert!(list_shown(1200., true));
+        assert!(list_shown(1440., true));
     }
 }

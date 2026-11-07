@@ -85,7 +85,6 @@ pub(crate) const DISCONNECT_BODY: &str =
 pub(crate) const CONFIRM_DISCONNECT: &str = "Confirm disconnect";
 pub(crate) const RECONNECT: &str = "Reconnect";
 pub(crate) const EDIT: &str = "Edit";
-pub(crate) const CLOSE_EDITOR: &str = "Close editor";
 pub(crate) const LOADING: &str = "Loading Linear issues…";
 pub(crate) const EMPTY: &str = "No Linear issues match these filters.";
 /// Above the open issue when it replaces the list in a narrow window.
@@ -109,8 +108,10 @@ pub(crate) const STATE: &str = "State";
 pub(crate) const ASSIGNEE: &str = "Assignee";
 pub(crate) const NO_STATES: &str = "No states known";
 pub(crate) const TITLE: &str = "Title";
-pub(crate) const SAVE_TITLE: &str = "Save title";
-pub(crate) const SAVE_DESCRIPTION: &str = "Save description";
+/// Writes the title and the description, then leaves editing.
+pub(crate) const SAVE: &str = "Save";
+/// Leaves editing, dropping what wasn't saved.
+pub(crate) const CANCEL: &str = "Cancel";
 
 /// The issue window's label.
 pub(crate) const fn scope(scope: ensemblr_client::integrations::LinearScope) -> &'static str {

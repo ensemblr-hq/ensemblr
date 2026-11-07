@@ -1,10 +1,11 @@
 //! The open issue. Its reading pane edits the title and description in
-//! place, at the width they read at; while editing, a properties column
-//! beside it holds State, Assignee and Priority.
+//! place, at the width they read at; while editing, State, Assignee and
+//! Priority sit in a row under the title, and one Save at the editor's
+//! foot writes what changed.
 
 use ensemblr_client::integrations::{IssuePatch, LinearIssueDetail};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -15,7 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::{TextView, TextViewState};
-use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{
     EditorFields, LinearView, READING, description_of, labelled, pickers, quiet, section_title,
@@ -23,9 +24,6 @@ use super::{
 };
 use crate::model::linear::LinearModel;
 use crate::strings::integrations::linear as words;
-
-/// The properties column's width while editing.
-pub(super) const PROPERTIES_WIDTH: f32 = 240.;
 
 /// How tall the description's editor starts: it edits at reading length.
 const DESCRIPTION_EDITOR: f32 = 220.;
@@ -47,14 +45,14 @@ impl LinearView {
             (fields.title.clone(), fields.description.clone())
         });
         let title = match &fields {
-            Some((title, _)) => self.title_editor(title, cx),
+            Some((title, _)) => Self::title_editor(title),
             None => div()
                 .text_title()
                 .child(detail.issue.title.clone())
                 .into_any_element(),
         };
         let description = match &fields {
-            Some((_, description)) => self.description_editor(description, cx),
+            Some((_, description)) => Self::description_editor(description),
             None => self.description_view(model, detail, cx),
         };
         let app = self.app.clone();
@@ -93,13 +91,20 @@ impl LinearView {
                             .text_color(ensemblr_ui::ink::meta(cx))
                             .children(detail.issue.organization_name.clone())
                             .children(detail.issue.project_name.clone()),
-                    ),
+                    )
+                    .when(model.editing, |head| {
+                        head.child(self.properties(detail, cx))
+                    }),
             )
             .child(
                 column()
                     .gap_2()
                     .child(section_title(words::DESCRIPTION))
-                    .child(description),
+                    .child(description)
+                    .when_some(fields.clone(), |body, (title, description)| {
+                        let was = Original::of(detail);
+                        body.child(self.editor_foot(title, description, was, cx))
+                    }),
             )
             .child(comments(detail, cx))
             .when(!model.editing, |pane| {
@@ -156,35 +161,21 @@ impl LinearView {
             .into_any_element()
     }
 
-    /// The column beside the reading pane while editing: State, Assignee
-    /// and Priority, each a picker that writes on choosing.
-    pub(super) fn properties(
-        &self,
-        detail: Option<&LinearIssueDetail>,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        let Some(detail) = detail else {
-            return div().into_any_element();
-        };
+    /// The row under the title while editing: State, Assignee and
+    /// Priority, each a picker that writes on choosing. It wraps in a
+    /// narrow pane.
+    fn properties(&self, detail: &LinearIssueDetail, cx: &mut Context<'_, Self>) -> AnyElement {
         let metadata = detail
             .issue
             .account
             .and_then(|account| self.app.read(cx).linear().metadata.get(&account).cloned());
         let metadata = metadata.as_ref();
-        v_flex()
-            .id("linear-properties")
-            .w(px(PROPERTIES_WIDTH))
-            .h_full()
-            // A short window would cut the last pickers off.
-            .overflow_y_scrollbar()
-            .flex_none()
-            .border_l_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            .px_4()
-            .py_4()
-            .gap_4()
-            .child(self.editor_header())
+        h_flex()
+            .debug_selector(|| "linear-properties".to_owned())
+            .pt_3()
+            .flex_wrap()
+            .gap_x_6()
+            .gap_y_3()
             .child(labelled(
                 words::STATE,
                 pickers::state(&self.app, detail, metadata),
@@ -203,73 +194,50 @@ impl LinearView {
             .into_any_element()
     }
 
-    fn editor_header(&self) -> AnyElement {
-        let app = self.app.clone();
+    /// The editor's foot, under the description: Cancel, which leaves
+    /// editing, and Save, which writes what changed and leaves it.
+    fn editor_foot(
+        &self,
+        title: Entity<InputState>,
+        description: Entity<TextareaState>,
+        was: Original,
+        cx: &App,
+    ) -> AnyElement {
+        let (cancel_app, save_app) = (self.app.clone(), self.app.clone());
         h_flex()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(words::EDIT))
-            .child(div().flex_1())
+            .pt_1()
+            .gap_2()
+            .justify_end()
             .child(
-                Button::new("linear-editor-close")
+                Button::new("linear-editor-cancel")
                     .ghost()
                     .dense()
-                    .icon(IconName::Close)
-                    .tip(words::CLOSE_EDITOR)
+                    .label(words::CANCEL)
                     .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| app.edit_linear(false, cx));
+                        cancel_app.update(cx, |app, cx| app.edit_linear(false, cx));
+                    }),
+            )
+            .child(
+                Button::new("linear-editor-save")
+                    .primary_action(true, cx)
+                    .dense()
+                    .label(words::SAVE)
+                    .on_click(move |_, _, cx| {
+                        save_edits(&save_app, &title, &description, &was, cx);
                     }),
             )
             .into_any_element()
     }
 
-    /// The title as a field where it reads; Enter or Save title writes it.
-    fn title_editor(&self, field: &Entity<InputState>, _: &App) -> AnyElement {
-        let app = self.app.clone();
-        let value = field.clone();
-        v_flex()
-            .gap_2()
-            .py_1()
-            .child(Input::new(field))
-            .child(
-                h_flex().child(
-                    Button::new("linear-save-title")
-                        .secondary()
-                        .dense()
-                        .label(words::SAVE_TITLE)
-                        .on_click(move |_, _, cx| {
-                            let title = value.read(cx).value().to_string();
-                            save(&app, title_patch(title), cx);
-                        }),
-                ),
-            )
-            .into_any_element()
+    /// The title as a field where it reads; Enter saves, as Save does.
+    fn title_editor(field: &Entity<InputState>) -> AnyElement {
+        div().py_1().child(Input::new(field)).into_any_element()
     }
 
     /// The description's Markdown as a field at reading width.
-    fn description_editor(&self, field: &Entity<TextareaState>, _: &App) -> AnyElement {
-        let app = self.app.clone();
-        let value = field.clone();
-        v_flex()
-            .gap_2()
-            .child(Textarea::new(field).h(px(DESCRIPTION_EDITOR)))
-            .child(
-                h_flex().child(
-                    Button::new("linear-save-description")
-                        .secondary()
-                        .dense()
-                        .label(words::SAVE_DESCRIPTION)
-                        .on_click(move |_, _, cx| {
-                            let description = value.read(cx).value().to_string();
-                            save(
-                                &app,
-                                IssuePatch {
-                                    description: Some(description),
-                                    ..IssuePatch::default()
-                                },
-                                cx,
-                            );
-                        }),
-                ),
-            )
+    fn description_editor(field: &Entity<TextareaState>) -> AnyElement {
+        Textarea::new(field)
+            .h(px(DESCRIPTION_EDITOR))
             .into_any_element()
     }
 
@@ -298,10 +266,10 @@ impl LinearView {
             description.update(cx, |input, cx| {
                 input.set_value(detail.description.clone().unwrap_or_default(), window, cx);
             });
+            let (body, was) = (description.clone(), Original::of(detail));
             let enter = cx.subscribe(&title, move |_, field, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
-                    let title = field.read(cx).value().to_string();
-                    save(&app, title_patch(title), cx);
+                    save_edits(&app, &field, &body, &was, cx);
                 }
             });
             EditorFields {
@@ -314,15 +282,52 @@ impl LinearView {
     }
 }
 
-fn title_patch(title: String) -> IssuePatch {
-    IssuePatch {
-        title: Some(title),
-        ..IssuePatch::default()
+/// The title and the description as the issue held them when editing
+/// began: what Save compares the fields with.
+#[derive(Clone, Debug)]
+struct Original {
+    title: String,
+    description: String,
+}
+
+impl Original {
+    fn of(detail: &LinearIssueDetail) -> Self {
+        Self {
+            title: detail.issue.title.clone(),
+            description: detail.description.clone().unwrap_or_default(),
+        }
     }
 }
 
-fn save(app: &Entity<crate::state::app::AppState>, patch: IssuePatch, cx: &mut App) {
-    app.update(cx, |app, cx| app.update_linear_issue(patch, cx));
+/// What to write for `title` and `description` against `was`: only the
+/// fields that changed, and nothing when neither did.
+fn edits(was: &Original, title: String, description: String) -> Option<IssuePatch> {
+    let title = (title.trim() != was.title.trim()).then_some(title);
+    let description = (description != was.description).then_some(description);
+    (title.is_some() || description.is_some()).then(|| IssuePatch {
+        title,
+        description,
+        ..IssuePatch::default()
+    })
+}
+
+/// Save: writes what changed in the fields, then leaves editing.
+fn save_edits(
+    app: &Entity<crate::state::app::AppState>,
+    title: &Entity<InputState>,
+    description: &Entity<TextareaState>,
+    was: &Original,
+    cx: &mut App,
+) {
+    let title = title.read(cx).value().to_string();
+    let description = description.read(cx).value().to_string();
+    let patch = edits(was, title, description);
+    app.update(cx, |app, cx| {
+        if let Some(patch) = patch {
+            app.update_linear_issue(patch, cx);
+        }
+        app.edit_linear(false, cx);
+    });
 }
 
 /// The issue's comments under its description.
@@ -349,4 +354,34 @@ fn comments(detail: &LinearIssueDetail, cx: &App) -> AnyElement {
                 .child(div().text_reading().child(comment.body.clone()))
         }))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Original, edits};
+
+    fn was() -> Original {
+        Original {
+            title: "Install Ensemblr".to_owned(),
+            description: "## Goal".to_owned(),
+        }
+    }
+
+    #[test]
+    fn save_writes_only_the_fields_that_changed() {
+        let patch = edits(&was(), "Install it".to_owned(), "## Goal".to_owned());
+        let patch = patch.expect("the title changed");
+        assert_eq!(patch.title.as_deref(), Some("Install it"));
+        assert_eq!(patch.description, None);
+
+        let patch = edits(&was(), "Install Ensemblr".to_owned(), "## Aim".to_owned());
+        let patch = patch.expect("the description changed");
+        assert_eq!(patch.title, None);
+        assert_eq!(patch.description.as_deref(), Some("## Aim"));
+    }
+
+    #[test]
+    fn save_with_nothing_changed_writes_nothing() {
+        assert!(edits(&was(), "Install Ensemblr ".to_owned(), "## Goal".to_owned()).is_none());
+    }
 }
