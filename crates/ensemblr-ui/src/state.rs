@@ -1,0 +1,127 @@
+//! The colours a control takes as the user reaches it, in both apps: under
+//! the pointer, pressed, selected, selected under the pointer, on the
+//! keyboard, turned off, and about to destroy something. Concierge's
+//! controls set them (the owner's reference); Ensemblr's draw the same, so
+//! the two apps can't drift apart.
+//!
+//! Every fill is [`theme::selected_fill`], the sidebar's see-through ink, at
+//! a [`Fill::strength`]. Laid over any surface (the chrome, the panel, a
+//! card, a popover, the composer) it is the same step off that surface,
+//! where an opaque grey would vanish on one and shout on another:
+//!
+//! - [`Fill::Quiet`]: the hover of what is never selected, such as a
+//!   disclosure line, a link row, a card that opens something, a chip or a
+//!   quiet ghost control. Concierge's timeline lines and Settings rows.
+//! - [`Fill::Hover`]: the hover of what can be selected, such as a nav row,
+//!   a list or menu row, a tab or a Board card. Concierge's Task list.
+//! - [`Fill::Selected`]: the one selected, which keeps it under the
+//!   pointer ([`Fill::SelectedHover`]), as Concierge's Task list does.
+//! - [`Fill::Pressed`]: what can be selected, held down. Concierge's rows
+//!   have no press of their own; it takes the selected strength, the step
+//!   past hover the Task list makes.
+//! - [`Fill::QuietPressed`]: a quiet control held down, Concierge's quiet
+//!   ghost button's press.
+//!
+//! A toggle that is on is [`lit`] in the accent. The keyboard's ring is
+//! [`focus_ring`], from the accent. A control that
+//! can't act now is drawn at [`DISABLED_OPACITY`]. A control that closes or
+//! destroys turns [`danger_hover`] under the pointer; a ghost one in the
+//! danger ink keeps the neutral fills, as Concierge's Never ask button keeps
+//! them in the warning ink.
+//!
+//! gpui-component's own buttons, switches, checkboxes, radios, inputs and
+//! segmented controls take their states from the theme's keys, which both
+//! looks share; nothing here redraws them.
+
+use gpui::{App, Hsla};
+use gpui_component::ActiveTheme as _;
+
+use crate::theme;
+
+/// What a control is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fill {
+    /// Under the pointer, on what is never selected.
+    Quiet,
+    /// A quiet control held down.
+    QuietPressed,
+    /// Under the pointer, on what can be selected.
+    Hover,
+    /// Held down, on what can be selected.
+    Pressed,
+    /// The selected one.
+    Selected,
+    /// The selected one under the pointer: unchanged.
+    SelectedHover,
+}
+
+/// How strong [`Fill::Quiet`] is, as a share of the selected fill: on the
+/// panel it draws what Concierge's half-strength muted fill drew.
+pub const QUIET_ALPHA: f32 = 0.28;
+
+impl Fill {
+    /// Every state, quietest first.
+    pub const ALL: [Self; 6] = [
+        Self::Quiet,
+        Self::QuietPressed,
+        Self::Hover,
+        Self::Pressed,
+        Self::Selected,
+        Self::SelectedHover,
+    ];
+
+    /// How much of [`theme::selected_fill`] the fill takes.
+    #[must_use]
+    pub const fn strength(self) -> f32 {
+        match self {
+            Self::Quiet => QUIET_ALPHA,
+            Self::QuietPressed | Self::Hover => theme::HOVER_ALPHA,
+            Self::Pressed | Self::Selected | Self::SelectedHover => 1.,
+        }
+    }
+
+    /// The fill, see-through, for any surface.
+    #[must_use]
+    pub fn color(self, cx: &App) -> Hsla {
+        theme::selected_fill(cx).opacity(self.strength())
+    }
+
+    /// The fill laid on `base` as one opaque colour, for a part that must
+    /// not show what is behind it, or that replaces a fill of its own.
+    #[must_use]
+    pub fn on(self, base: Hsla, cx: &App) -> Hsla {
+        Hsla { a: 1., ..base }.blend(self.color(cx))
+    }
+}
+
+/// How strong the accent is behind a toggle that is on, such as Plan and
+/// AFK, and behind a tag that needs the user: Concierge's attention tag's.
+pub const LIT_ALPHA: f32 = 0.14;
+
+/// The fill of a toggle that is on: the app's accent at [`LIT_ALPHA`]. It
+/// stays under the pointer and pressed, as a selected row's does.
+#[must_use]
+pub fn lit(cx: &App) -> Hsla {
+    theme::accent(cx).opacity(LIT_ALPHA)
+}
+
+/// The ring a control wears while the keyboard is on it: the theme's ring,
+/// which follows the app's accent.
+#[must_use]
+pub fn focus_ring(cx: &App) -> Hsla {
+    cx.theme().ring
+}
+
+/// How opaque a control that can't act now is drawn: Concierge's
+/// unconnected Automation rows'.
+pub const DISABLED_OPACITY: f32 = 0.5;
+
+/// The fill and the ink of a control that closes or destroys, under the
+/// pointer: the danger fill, as the window's Close takes it.
+#[must_use]
+pub fn danger_hover(cx: &App) -> (Hsla, Hsla) {
+    (cx.theme().danger, cx.theme().danger_foreground)
+}
+
+#[cfg(test)]
+mod tests;

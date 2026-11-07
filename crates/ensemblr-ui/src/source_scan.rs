@@ -153,13 +153,241 @@ pub fn foreign_tooltips_under(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(found)
 }
 
+/// Theme colours that are a state's fill only in someone's view: each
+/// state comes from [`crate::state`] instead. The sidebar's accent counts
+/// but its foreground doesn't.
+const AD_HOC_FILLS: [&str; 6] = [
+    "list_hover",
+    "list_active",
+    "secondary_hover",
+    "table_hover",
+    "table_active",
+    "sidebar_accent",
+];
+
+/// The calls whose argument is a state's look: what an element shows under
+/// the pointer, pressed, under a drag, and while it is selected.
+const STATE_CALLS: [&str; 5] = [
+    ".hover(",
+    ".active(",
+    ".group_hover(",
+    ".group_active(",
+    ".drag_over",
+];
+
+/// Words that name a selected state in a `.when(..)`'s condition.
+const STATE_WORDS: [&str; 6] = ["selected", "active", "picked", "chosen", "current", "lit"];
+
+/// What a fill from [`crate::state`] is written as.
+const TOKENS: [&str; 3] = ["Fill::", "state::", "RowFill::"];
+
+/// What marks an expression as a colour of its own.
+const COLOURS: [&str; 8] = [
+    "theme", "tokens", "opacity(", "blend(", "hsla(", "Hsla {", "rgb(", "rgba(",
+];
+
+/// The end of the call whose `(` is at `open`: the index of its `)`.
+fn close_of(code: &str, open: usize) -> usize {
+    let mut depth = 0usize;
+    for (at, byte) in code.bytes().enumerate().skip(open) {
+        match byte {
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return at;
+                }
+            }
+            _ => {}
+        }
+    }
+    code.len()
+}
+
+/// The arguments of every `.bg(..)` in `region`.
+fn fills_in(region: &str) -> Vec<&str> {
+    region
+        .match_indices(".bg(")
+        .map(|(at, call)| {
+            let open = at + call.len() - 1;
+            region[open + 1..close_of(region, open)].trim()
+        })
+        .collect()
+}
+
+/// Whether `fill`, an expression in `code`, comes from [`crate::state`]: a
+/// token, a local bound to one, or no colour of its own (a parameter). An
+/// ink drawn as a mark, such as a checked box's accent or a tab's
+/// underline, is no state's fill.
+fn from_tokens(fill: &str, code: &str) -> bool {
+    if TOKENS.iter().any(|token| fill.contains(token)) {
+        return true;
+    }
+    if [".primary", ".foreground"]
+        .iter()
+        .any(|ink| fill.ends_with(ink))
+    {
+        return true;
+    }
+    let bare = !fill.is_empty() && fill.chars().all(|c| c.is_alphanumeric() || c == '_');
+    if bare {
+        let bound = code.match_indices("let ").find_map(|(at, _)| {
+            let statement = &code[at..code[at..].find(';').map_or(code.len(), |end| at + end)];
+            let names = statement.split('=').next().unwrap_or_default();
+            names
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .any(|name| name == fill)
+                .then_some(statement)
+        });
+        return bound.is_none_or(|statement| {
+            TOKENS.iter().any(|token| statement.contains(token))
+                || !COLOURS.iter().any(|colour| statement.contains(colour))
+        });
+    }
+    !COLOURS.iter().any(|colour| fill.contains(colour))
+}
+
+/// Where in `source` (the file `name`) a control takes a hover, pressed,
+/// drag or selected fill from anything but [`crate::state`]: `name:line:
+/// what`. Only the code before the file's own tests counts.
+#[must_use]
+pub fn ad_hoc_state_fills(name: &str, source: &str) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let line = |at: usize| code[..at].lines().count().max(1);
+    let mut found = std::collections::BTreeMap::new();
+    for fill in AD_HOC_FILLS {
+        for (at, _) in code.match_indices(fill) {
+            let joined =
+                code[at + fill.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_');
+            if !joined {
+                found.entry(line(at)).or_insert_with(|| fill.to_owned());
+            }
+        }
+    }
+    let whens = code.match_indices(".when(").filter(|(at, _)| {
+        let condition = &code[at + 6..];
+        let condition = &condition[..condition.find(',').unwrap_or(condition.len())];
+        STATE_WORDS.iter().any(|word| condition.contains(word))
+    });
+    let calls = STATE_CALLS
+        .iter()
+        .flat_map(|call| code.match_indices(call))
+        .chain(whens);
+    for (at, _) in calls {
+        let Some(open) = code[at..].find('(').map(|open| at + open) else {
+            continue;
+        };
+        let argument = &code[open + 1..close_of(code, open)];
+        let closure = argument.trim_start().starts_with('|') || argument.contains("move |");
+        let mut fills = fills_in(argument);
+        if !closure && !argument.contains(',') {
+            fills.push(argument.trim());
+        }
+        for fill in fills {
+            if !from_tokens(fill, code) {
+                found.entry(line(at)).or_insert_with(|| fill.to_owned());
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|(line, what)| format!("{name}:{line}: {what}"))
+        .collect()
+}
+
+/// [`ad_hoc_state_fills`] in every `.rs` file under `dir`, but those that
+/// define the fills, the raised control (a step of its own fill, as the
+/// search box it matches takes one), the dock's grip (its ink darkens, it
+/// takes no fill), the scans, and the snapshot scenes and tests, which may
+/// draw a state by hand to show it.
+///
+/// # Errors
+///
+/// When `dir` or a file in it can't be read.
+pub fn ad_hoc_state_fills_under(dir: &Path) -> std::io::Result<Vec<String>> {
+    const EXEMPT: [&str; 7] = [
+        "ensemblr-ui/src/state.rs",
+        "ensemblr-ui/src/theme.rs",
+        "ensemblr-ui/src/row_fill.rs",
+        "ensemblr-ui/src/chrome.rs",
+        "ensemblr-app/src/ui/main_window/panels.rs",
+        "source_scan.rs",
+        "tests.rs",
+    ];
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let skipped = ["snapshots", "tests", "target", "theme"]
+            .iter()
+            .any(|folder| path.ends_with(folder));
+        if path.is_dir() && !skipped {
+            found.extend(ad_hoc_state_fills_under(&path)?);
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !EXEMPT.iter().any(|end| path.ends_with(end))
+        {
+            let source = std::fs::read_to_string(&path)?;
+            found.extend(ad_hoc_state_fills(&path.display().to_string(), &source));
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use super::{
-        foreign_tooltips, foreign_tooltips_under, framed_scrollers, framed_scrollers_under,
+        ad_hoc_state_fills, ad_hoc_state_fills_under, foreign_tooltips, foreign_tooltips_under,
+        framed_scrollers, framed_scrollers_under,
     };
+
+    #[test]
+    fn a_hover_fill_of_its_own_is_found() {
+        let source = "fn row() {\n    div()\n        .hover(|style| style.bg(cx.theme().muted.opacity(0.5)))\n}\n";
+        assert_eq!(
+            ad_hoc_state_fills("row.rs", source),
+            ["row.rs:3: cx.theme().muted.opacity(0.5)"]
+        );
+    }
+
+    #[test]
+    fn a_local_hover_fill_of_its_own_is_found() {
+        let source = "fn row() {\n    let (hover, ink) = (theme.secondary, theme.foreground);\n    div().hover(move |style| style.bg(hover))\n}\n";
+        assert_eq!(ad_hoc_state_fills("row.rs", source), ["row.rs:3: hover"]);
+    }
+
+    #[test]
+    fn a_selected_fill_and_a_button_variants_of_their_own_are_found() {
+        let source = "fn row() {\n    div().when(selected, |row| row.bg(cx.theme().secondary))\n}\nfn quiet() {\n    ButtonCustomVariant::new(cx)\n        .hover(theme.muted.opacity(0.5))\n}\nfn list() {\n    div().bg(cx.theme().list_active)\n}\n";
+        assert_eq!(
+            ad_hoc_state_fills("row.rs", source),
+            [
+                "row.rs:2: cx.theme().secondary",
+                "row.rs:6: theme.muted.opacity(0.5)",
+                "row.rs:9: list_active",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_state_tokens_are_not() {
+        let source = "fn row() {\n    let hover = Fill::Hover.color(cx);\n    div()\n        .hover(move |style| style.bg(hover).text_color(ink))\n        .when(selected, |row| row.bg(Fill::Selected.color(cx)))\n        .group_hover(GROUP, |style| style.opacity(1.))\n        .bg(cx.theme().sidebar_accent_foreground)\n}\n";
+        assert_eq!(ad_hoc_state_fills("row.rs", source), Vec::<String>::new());
+    }
+
+    /// The public side's views; Concierge's run the same scan in its tests.
+    #[test]
+    fn every_shared_or_ensemblr_state_fill_is_a_token() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut found = ad_hoc_state_fills_under(&root.join("crates")).unwrap();
+        found.extend(ad_hoc_state_fills_under(&root.join("apps/ensemblr/crates")).unwrap());
+        assert!(
+            found.is_empty(),
+            "a hover, pressed or selected fill of its own drifts from the other app's; \
+             take it from ensemblr_ui::state:\n{}",
+            found.join("\n")
+        );
+    }
 
     #[test]
     fn a_buttons_own_tooltip_is_found() {

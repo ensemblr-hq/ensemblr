@@ -278,6 +278,24 @@ pub fn accent_text(cx: &App) -> Hsla {
     }
 }
 
+/// How strong [`selected_fill`] is under the pointer: [`hover_fill`] is
+/// this much of it.
+pub const HOVER_ALPHA: f32 = 0.6;
+
+/// The fill a selected item takes: the sidebar's accent, see-through.
+/// Concierge's Task list set it; every nav row draws it.
+#[must_use]
+pub fn selected_fill(cx: &App) -> Hsla {
+    cx.theme().sidebar_accent
+}
+
+/// The fill under the pointer, and under a dragged item that would drop:
+/// [`HOVER_ALPHA`] of [`selected_fill`].
+#[must_use]
+pub fn hover_fill(cx: &App) -> Hsla {
+    selected_fill(cx).opacity(HOVER_ALPHA)
+}
+
 /// The edge a control needs to be seen as one, at 3:1 on every surface
 /// (WCAG 1.4.11): an unpicked radio's ring. Increased contrast already
 /// draws every edge this way.
@@ -701,6 +719,8 @@ mod tests {
         ("ring", "background", "background"),
         ("ring", "sidebar.background", "sidebar.background"),
         ("ring", "popover.background", "popover.background"),
+        ("ring", "muted.background", "background"),
+        ("ring", "secondary.background", "background"),
         ("primary.background", "background", "background"),
         (
             "primary.background",
@@ -872,33 +892,83 @@ mod tests {
         format!("#{}{byte:02x}", &digits[..6])
     }
 
-    /// Hover and the selection stand out over the sidebar at its darkest:
-    /// laid on black, the darkest backing its blur can have, and painted
-    /// opaque, as the renders and Increased contrast draw it. Selected is a
-    /// clear step past hover.
+    /// The surfaces a state's fill sits on, as (surface, the surface's own
+    /// base when it is see-through): the panel, the chrome, a popover, a
+    /// sunken well, the composer and a raised control, and a card.
+    const STATE_SURFACES: [(&str, &str); 6] = [
+        ("background", "background"),
+        ("sidebar.background", "sidebar.background"),
+        ("popover.background", "popover.background"),
+        ("muted.background", "background"),
+        ("secondary.background", "background"),
+        ("group_box.background", "background"),
+    ];
+
+    /// Concierge's state ink, which every state fill is a strength of: 7%
+    /// of the text colour in light, 7% white in dark.
     #[test]
-    fn row_fills_show_over_the_sidebar() {
-        use crate::row_fill::RowFill;
+    fn the_state_ink_is_concierges() {
+        for look in LOOKS {
+            for dark in [false, true] {
+                let set = super::painted(look, Palette::Default, Contrast::Normal).unwrap();
+                let mode = if dark { "dark" } else { "light" };
+                let theme = set["themes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|theme| theme["mode"] == mode)
+                    .unwrap();
+                let ink = theme["colors"]["sidebar.accent.background"].as_str();
+                let concierge = if dark { "#ffffff12" } else { "#1c1b1912" };
+                assert_eq!(ink, Some(concierge), "{look:?} {mode}");
+            }
+        }
+    }
+
+    /// Quiet, hover and selected each step off every surface they sit on
+    /// and off each other, in every look, palette, contrast and mode: the
+    /// chrome both laid on black, the darkest backing its blur can have,
+    /// and opaque. They keep Concierge's strengths, so the steps are small
+    /// on purpose (the owner's reference); they only must not vanish.
+    #[test]
+    fn state_fills_step_off_every_surface_and_each_other() {
+        use crate::state::Fill;
         let mut misses = Vec::new();
         for (variant, colors) in variants() {
-            let dark = variant.ends_with("\"dark\"");
             let color = |key: &str| colors[key].as_str().unwrap().to_owned();
-            let (sidebar, accent) = (
-                color("sidebar.background"),
-                color("sidebar.accent.background"),
-            );
-            for (backing, base) in [("black", over(&sidebar, 0)), ("opaque", hex(&sidebar))] {
-                let fill = |state: RowFill| over(&stronger(&accent, state.strength(dark)), base);
-                let (hover, selected) = (fill(RowFill::Hover), fill(RowFill::Selected));
-                let (shown, step) = (contrast(hover, base), contrast(selected, hover));
-                if shown < 1.2 || step < 1.15 {
-                    misses.push(format!(
-                        "{variant} on {backing}: hover {shown:.2}, selected past hover {step:.2}"
-                    ));
+            let ink = color("sidebar.accent.background");
+            for (surface, own) in STATE_SURFACES {
+                let mut bases = vec![("opaque", over(&color(surface), hex(&color(own))))];
+                if surface == "sidebar.background" {
+                    bases.push(("black", over(&color(surface), 0)));
+                }
+                for (backing, base) in bases {
+                    let fill = |state: Fill| over(&stronger(&ink, state.strength()), base);
+                    let steps = [
+                        ("quiet off the surface", base, fill(Fill::Quiet)),
+                        ("hover past quiet", fill(Fill::Quiet), fill(Fill::Hover)),
+                        (
+                            "selected past hover",
+                            fill(Fill::Hover),
+                            fill(Fill::Selected),
+                        ),
+                    ];
+                    for (what, from, to) in steps {
+                        let ratio = contrast(from, to);
+                        if ratio <= 1. {
+                            misses.push(format!(
+                                "{variant} on {surface} ({backing}): {what} is {ratio:.3}"
+                            ));
+                        }
+                    }
                 }
             }
         }
-        assert!(misses.is_empty(), "faint row fills:\n{}", misses.join("\n"));
+        assert!(
+            misses.is_empty(),
+            "a state vanishes:\n{}",
+            misses.join("\n")
+        );
     }
 
     #[test]
