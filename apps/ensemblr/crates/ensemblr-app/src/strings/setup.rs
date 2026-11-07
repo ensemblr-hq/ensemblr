@@ -208,6 +208,8 @@ pub(crate) const COPIED: &str = "Copied. Run it in a terminal, then check again.
 
 /// Runs one check again.
 pub(crate) const RETRY: &str = "Check again";
+/// Diagnostics' one button that runs every check again.
+pub(crate) const CHECK_ALL: &str = "Check all again";
 
 /// Under a command a fix offers.
 pub(crate) const RUN_THEN_CHECK: &str = "Run it in a terminal, then choose Check again.";

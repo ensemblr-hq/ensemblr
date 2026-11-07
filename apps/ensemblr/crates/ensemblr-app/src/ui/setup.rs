@@ -23,7 +23,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 
 use crate::command::settings::OpenSettingsPane;
 use crate::state::prefs::Prefs;
@@ -144,36 +144,54 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, cx: &App) -> AnyElement {
                 .child(
                     h_flex()
                         .gap_2()
-                        .when(dimmed, |name| name.opacity(DIMMED))
                         .child(
-                            div()
+                            h_flex()
+                                .flex_1()
                                 .min_w_0()
-                                .truncate()
-                                .text_body()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(words::name(id)),
+                                .gap_2()
+                                .when(dimmed, |name| name.opacity(DIMMED))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_body()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(words::name(id)),
+                                )
+                                .child(pill(tone, state, cx)),
                         )
-                        .child(pill(tone, state, cx)),
+                        // On the name's line, so the column under it, the
+                        // command well included, runs the row's full width;
+                        // a Ready row has nothing to check again for.
+                        .when(own_retry && check.state != CheckState::Passed, |head| {
+                            head.children(retry(check))
+                        }),
                 )
-                .child(what_next(check, cx)),
+                .child(what_next(check, None, cx)),
         )
-        .when(own_retry, |row| row.children(retry(check)))
         .into_any_element()
 }
 
 /// A check's line under its name, the command a fix offers and the fixes'
 /// buttons: what to do about it.
-fn what_next(check: &Check, cx: &App) -> gpui::Div {
+fn what_next(check: &Check, heading: Option<&str>, cx: &App) -> gpui::Div {
     let failing = matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_));
     let (id, key) = (check.id, format!("{:?}", check.id));
+    let line = line(check);
+    // A line that only repeats the heading's pill ("Not signed in.") says
+    // nothing more.
+    let repeats = heading.is_some_and(|heading| line.trim_end_matches('.') == heading);
     v_flex()
+        .w_full()
         .gap_1()
-        .child(
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(line(check)),
-        )
+        .when(!repeats && !line.is_empty(), |column| {
+            column.child(
+                div()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(line),
+            )
+        })
         // A command to run shows itself, with what to do after.
         .when(failing, |column| {
             column.children(check.fixes.iter().find_map(|fix| match fix {
@@ -195,7 +213,7 @@ fn what_next(check: &Check, cx: &App) -> gpui::Div {
 }
 
 /// A check's Check again, once it has run.
-fn retry(check: &Check) -> Option<AnyElement> {
+pub(crate) fn retry(check: &Check) -> Option<AnyElement> {
     let id = check.id;
     (!matches!(check.state, CheckState::Pending)).then(|| {
         div()
@@ -212,16 +230,28 @@ fn retry(check: &Check) -> Option<AnyElement> {
     })
 }
 
-/// What to do about `check` without its name and state: for a card whose
-/// heading already says them.
-pub(crate) fn check_recovery(check: &Check, cx: &App) -> AnyElement {
-    h_flex()
-        .w_full()
-        .items_start()
-        .gap_2()
-        .child(div().flex_1().min_w_0().child(what_next(check, cx)))
-        .children(retry(check))
+/// Check all again: every check of `checks` runs again; it spins while any
+/// one runs.
+pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
+    let running = checks.iter().any(|check| check.state == CheckState::Running);
+    Button::new("retry-all")
+        .ghost()
+        .dense()
+        .label(words::CHECK_ALL)
+        .loading(running)
+        .disabled(running)
+        .on_click(|_, _, cx| {
+            if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
+                setup.update(cx, |setup, cx| setup.recheck(None, cx));
+            }
+        })
         .into_any_element()
+}
+
+/// What to do about `check` without its name, state and Check again: for
+/// a card whose heading already says them, its pill reading `heading`.
+pub(crate) fn check_recovery(check: &Check, heading: &str, cx: &App) -> AnyElement {
+    what_next(check, Some(heading), cx).into_any_element()
 }
 
 /// A fix's button: it copies, opens or asks, and runs nothing.
