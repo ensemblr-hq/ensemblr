@@ -1,5 +1,8 @@
 //! macOS: the app's login item, `SMAppService.mainApp` (ADR 0067). Only
-//! the app started from its bundle has one.
+//! the app started from its bundle has one. A Nix configuration's launchd
+//! agent that starts the app decides instead (ADR 0143).
+
+use ensemblr_desktop::login::nix::NixAutostart;
 
 use super::LoginItems;
 use crate::app_service::{SystemService, from_bundle};
@@ -15,8 +18,21 @@ const UNBUNDLED: OpenAtLogin = OpenAtLogin {
 /// The app's login item.
 pub(super) struct System;
 
+/// What a Nix configuration's launchd agent decides, if one starts the app.
+fn nix() -> Option<OpenAtLogin> {
+    NixAutostart::new("concierge-ui.service")
+        .read()
+        .map(|on| OpenAtLogin {
+            on,
+            decided_by: DecidedBy::Nix,
+        })
+}
+
 impl LoginItems for System {
     fn read(&self) -> Result<OpenAtLogin, String> {
+        if let Some(nix) = nix() {
+            return Ok(nix);
+        }
         if !from_bundle() {
             return Ok(UNBUNDLED);
         }
@@ -24,6 +40,9 @@ impl LoginItems for System {
     }
 
     fn set(&self, on: bool) -> Result<OpenAtLogin, String> {
+        if let Some(nix) = nix() {
+            return Ok(nix);
+        }
         if !from_bundle() {
             return Ok(UNBUNDLED);
         }

@@ -1,8 +1,9 @@
 //! The General pane of Settings: whether the app opens at login (ADR 0081).
 //! The switch shows what the system's own list of what starts at login
-//! says. Where something else decides, System Settings, home-manager or
-//! another installation, it is greyed out and a note says where to change
-//! it instead.
+//! says. Where something else decides, System Settings or another
+//! installation, it is greyed out and a note says where to change it
+//! instead. Where a Nix configuration decides (ADR 0143), the row shows
+//! what it is behind a lock, with no switch at all.
 
 use ensemblr_ui::parts::Dense as _;
 use gpui::{
@@ -15,8 +16,10 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 
 use super::parts::sections;
 use super::parts::{alert, dimmable_row, group, note_with_code, section};
+use crate::model::open_at_login::{DecidedBy, MANAGED_BY_NIX};
 use crate::state::open_at_login::OpenAtLoginModel;
 use crate::ui::parts::muted;
+use ensemblr_ui::settings_parts::locked_value;
 
 /// What the Open at login row says.
 const OPEN_AT_LOGIN: &str = "Start Concierge when you log in.";
@@ -57,22 +60,33 @@ impl GeneralPane {
                 None => muted(CHECKING, cx).into_any_element(),
             };
         };
+        let by_nix = shown.decided_by == DecidedBy::Nix;
         let switchable = shown.switchable();
-        let entity = self.model.clone();
-        let switch = Switch::new("open-at-login")
-            .checked(shown.on)
-            .disabled(!switchable || model.changing())
-            .on_click(move |on, _, cx| entity.update(cx, |model, cx| model.set(*on, cx)));
+        let control = if by_nix {
+            locked_value(if shown.on { "On" } else { "Off" }, cx)
+        } else {
+            let entity = self.model.clone();
+            Switch::new("open-at-login")
+                .checked(shown.on)
+                .disabled(!switchable || model.changing())
+                .on_click(move |on, _, cx| entity.update(cx, |model, cx| model.set(*on, cx)))
+                .into_any_element()
+        };
+        let description = if by_nix {
+            MANAGED_BY_NIX
+        } else {
+            OPEN_AT_LOGIN
+        };
         let elsewhere = shown
             .elsewhere()
             .map(|text| note_with_code(&text, cx).into_any_element());
         group(
             vec![dimmable_row(
                 "Open at login",
-                Some(OPEN_AT_LOGIN.into()),
-                switch.into_any_element(),
+                Some(description.into()),
+                control,
                 elsewhere,
-                switchable,
+                switchable || by_nix,
                 cx,
             )],
             cx,

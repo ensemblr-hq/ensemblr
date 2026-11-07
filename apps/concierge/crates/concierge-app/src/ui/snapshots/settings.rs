@@ -52,7 +52,10 @@ use account::{open_signing_out, show_account};
 /// What the window shows.
 #[derive(Clone, Copy)]
 pub(super) enum Scene {
+    /// General, where Settings' switch decides.
     General,
+    /// General, where a Nix configuration decides (ADR 0143).
+    GeneralNix,
     Hotkeys,
     Defaults,
     /// Defaults, asking before every new Task starts at Full access.
@@ -139,7 +142,7 @@ pub(super) enum Scene {
 impl Scene {
     const fn section(self) -> SettingsSection {
         match self {
-            Self::General => SettingsSection::General,
+            Self::General | Self::GeneralNix => SettingsSection::General,
             Self::Hotkeys => SettingsSection::Hotkeys,
             Self::Defaults | Self::Confirming | Self::ModelGone => SettingsSection::Defaults,
             Self::Account
@@ -204,7 +207,7 @@ impl Scene {
             Self::Hotkeys => 1180.,
             Self::Diagnostics => 1720.,
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
-            Self::General => 400.,
+            Self::General | Self::GeneralNix => 400.,
             Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
             Self::NetworkInvalid | Self::StorageEmpty => 760.,
@@ -552,6 +555,15 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 /// Opens Settings on `scene`, with what the daemon would have said and the
 /// dialog the scene asks in, if any.
 pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
+    use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
+    let login = match scene {
+        Scene::GeneralNix => OpenAtLogin {
+            on: true,
+            decided_by: DecidedBy::Nix,
+        },
+        _ => OpenAtLogin::OFF,
+    };
+    crate::open_at_login::scene::SHOWN.set(Some(login));
     let (mut cx, app, runtime) = headless_app();
     cx.update(|cx| {
         shortcuts::start(None, key_binding, cx);
@@ -648,6 +660,7 @@ pub(super) fn render_settings() {
     super::render_scenes(
         &[
             (Scene::General, "settings-screen-general"),
+            (Scene::GeneralNix, "settings-screen-general-nix"),
             (Scene::Hotkeys, "settings-screen-hotkeys"),
             (Scene::Defaults, "settings-screen-defaults"),
             (Scene::Confirming, "settings-screen-defaults-confirm"),
