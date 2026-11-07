@@ -338,14 +338,12 @@ fn button(control: Control, shown: Shown, id: SharedString, cx: &App) -> AnyElem
     };
     let custom = |fill: Hsla, ink: Hsla| ButtonCustomVariant::new(cx).color(fill).foreground(ink);
     let button = match (control, shown) {
-        (Control::Primary, Shown::Hover) => base.custom(custom(
-            theme.primary_hover,
-            theme.primary_foreground,
-        )),
-        (Control::Primary, Shown::Pressed) => base.custom(custom(
-            theme.primary_active,
-            theme.primary_foreground,
-        )),
+        (Control::Primary, Shown::Hover) => {
+            base.custom(custom(theme.primary_hover, theme.primary_foreground))
+        }
+        (Control::Primary, Shown::Pressed) => {
+            base.custom(custom(theme.primary_active, theme.primary_foreground))
+        }
         (Control::Primary, _) => base.primary(),
         (Control::DangerGhost, Shown::Hover) => {
             base.custom(custom(Fill::Quiet.color(cx), theme.danger))
