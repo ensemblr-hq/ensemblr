@@ -19,7 +19,7 @@ use gpui::{
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, WindowExt as _, h_flex, v_flex};
 
 use super::{commands, parts};
 use crate::command::review::ReviewCommand;
@@ -193,9 +193,9 @@ impl FileSearch {
             .map(|(_, (byte, character))| (byte..byte + character.len_utf8(), bold))
             .collect();
         let icon = if found.dir {
-            IconName::Folder
+            ensemblr_ui::file_icon::folder_at(&found.path, false)
         } else {
-            IconName::File
+            ensemblr_ui::file_icon::file_at(&found.path)
         };
         h_flex()
             .id(ElementId::from(SharedString::from(format!("found-{text}"))))

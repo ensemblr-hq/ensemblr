@@ -86,7 +86,13 @@ pub(super) fn token_renderer(
         );
         let icon = attachment.as_ref().map_or_else(
             || Icon::new(IconName::File),
-            |attachment| kind_icon(attachment.kind),
+            |attachment| match attachment.kind {
+                AttachmentKind::File => Icon::new(ensemblr_ui::file_icon::file(&attachment.name)),
+                AttachmentKind::Folder => {
+                    Icon::new(ensemblr_ui::file_icon::folder(&attachment.name, false))
+                }
+                kind => kind_icon(kind),
+            },
         );
         let input = input.clone();
         let remove = id.clone();
@@ -502,9 +508,9 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
             })
             .child(
                 Icon::new(if found.dir {
-                    IconName::Folder
+                    ensemblr_ui::file_icon::folder_at(&found.path, false)
                 } else {
-                    IconName::File
+                    ensemblr_ui::file_icon::file_at(&found.path)
                 })
                 .size(px(14.))
                 .text_color(cx.theme().muted_foreground),

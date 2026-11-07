@@ -92,6 +92,7 @@ pub(super) fn header(
         Content::File { answer, .. } => (None, None, answer.outside),
         Content::Loading | Content::Failed(_) => (None, None, false),
     };
+    let glyph = ensemblr_ui::file_icon::file(&name);
     parts::hairline_bottom(h_flex(), window, cx)
         .h(px(HEIGHT))
         .flex_none()
@@ -106,6 +107,12 @@ pub(super) fn header(
             h_flex()
                 .min_w_0()
                 .gap_2()
+                .child(
+                    gpui_component::Icon::new(glyph)
+                        .size_3p5()
+                        .flex_none()
+                        .text_color(cx.theme().muted_foreground),
+                )
                 .child(
                     div()
                         .flex_none()
