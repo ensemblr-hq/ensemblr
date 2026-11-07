@@ -92,10 +92,10 @@ fn actions(dictation: &Entity<DictationModel>, owner: EntityId) -> Actions {
         action
     };
     Actions {
-        not_now: on(crate::state::dictation::DictationModel::cancel),
+        not_now: on(DictationModel::cancel),
         download: on(|d, _, cx| d.download(cx)),
         cancel_download: on(|d, _, cx| d.cancel_download(cx)),
         retry: on(|d, _, cx| d.retry(cx)),
-        dismiss: on(crate::state::dictation::DictationModel::cancel),
+        dismiss: on(DictationModel::cancel),
     }
 }

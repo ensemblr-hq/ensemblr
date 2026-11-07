@@ -9,12 +9,12 @@ use crate::agent::AgentResponse;
 use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
 use crate::cutover::CutoverResponse;
+use crate::dictation::DictationStatus;
 use crate::harness::HarnessInfo;
 use crate::info::{
     BranchInfo, DaemonStatus, ProjectInfo, PullRequestInfo, WorkspaceDetail, WorkspaceSummary,
 };
 use crate::integrations::IntegrationsResponse;
-use crate::dictation::DictationStatus;
 use crate::media::Media;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;

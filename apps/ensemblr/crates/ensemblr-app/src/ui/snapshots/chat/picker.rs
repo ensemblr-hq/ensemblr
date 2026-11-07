@@ -249,7 +249,7 @@ fn held(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// The Permission mode's list open over the footer.
 fn footer(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     picker_scene(chrome, window, cx, |picker, _, cx| {
-        picker.toggle_footer(0, cx)
+        picker.toggle_footer(0, cx);
     })
 }
 

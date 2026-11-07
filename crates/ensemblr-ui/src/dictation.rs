@@ -130,8 +130,7 @@ pub fn microphone(voice: &Voice, owner: Owner, toggle: Action, cx: &App) -> AnyE
     };
     // A loading button takes no clicks, and the click is how a composer
     // takes over a download whose composer closed.
-    let busy =
-        owner.owns && matches!(voice, Voice::Downloading { .. } | Voice::Transcribing);
+    let busy = owner.owns && matches!(voice, Voice::Downloading { .. } | Voice::Transcribing);
     let tooltip = if !owner.answers {
         "Dictation is in use in another composer"
     } else if level.is_some() {
@@ -272,13 +271,22 @@ pub fn spaced_insert(text: &str, cursor: usize, words: &str) -> String {
 /// A line with a spinner: the microphone starting, or the words coming.
 fn busy_line(line: Div, text: &'static str, cx: &App) -> AnyElement {
     line.text_color(cx.theme().muted_foreground)
-        .child(crate::status_mark::spinner(12., cx.theme().muted_foreground))
+        .child(crate::status_mark::spinner(
+            12.,
+            cx.theme().muted_foreground,
+        ))
         .child(text)
         .into_any_element()
 }
 
 /// The download's progress, with a button that stops it.
-fn downloading(line: Div, downloaded: u64, total: u64, ours: bool, actions: &Actions) -> AnyElement {
+fn downloading(
+    line: Div,
+    downloaded: u64,
+    total: u64,
+    ours: bool,
+    actions: &Actions,
+) -> AnyElement {
     let what = if ours {
         "Downloading the speech model"
     } else {
@@ -292,14 +300,13 @@ fn downloading(line: Div, downloaded: u64, total: u64, ours: bool, actions: &Act
     v_flex()
         .gap_1()
         .child(
-            line.child(words(label)).child(
-                h_flex().flex_none().child(action(
+            line.child(words(label))
+                .child(h_flex().flex_none().child(action(
                     "dictation-cancel-download",
                     "Cancel",
                     false,
                     &actions.cancel_download,
-                )),
-            ),
+                ))),
         )
         .child(
             div().px_2().pb_1().child(

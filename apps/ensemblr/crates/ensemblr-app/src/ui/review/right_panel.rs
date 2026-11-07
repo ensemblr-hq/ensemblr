@@ -135,9 +135,14 @@ impl Render for RightPanel {
             .child(
                 tab_strip::strip("right-panel-tabs", cx)
                     .children(tabs)
-                    .children(
-                        tools.map(|tools| h_flex().flex_1().min_w_0().justify_end().pr_2().child(tools)),
-                    ),
+                    .children(tools.map(|tools| {
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .justify_end()
+                            .pr_2()
+                            .child(tools)
+                    })),
             )
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()

@@ -64,9 +64,9 @@ pub(crate) const fn recovery(trouble: Trouble) -> Recovery {
         Trouble::Daemon(DictationProblem::ModelMissing) => Recovery::Download,
         Trouble::Daemon(DictationProblem::ModelUnreadable) => Recovery::Redownload,
         Trouble::Daemon(DictationProblem::NothingHeard) => Recovery::Notice,
-        Trouble::Daemon(
-            DictationProblem::Unsupported | DictationProblem::UnsupportedProcessor,
-        ) => Recovery::Hide,
+        Trouble::Daemon(DictationProblem::Unsupported | DictationProblem::UnsupportedProcessor) => {
+            Recovery::Hide
+        }
         _ => Recovery::Retry,
     }
 }

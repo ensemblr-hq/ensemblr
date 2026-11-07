@@ -82,7 +82,12 @@ type Dismissals = Rc<RefCell<u32>>;
 fn open(
     data: PickerData,
     cx: &mut TestAppContext,
-) -> (Entity<ModelPicker>, Picks, Dismissals, &mut VisualTestContext) {
+) -> (
+    Entity<ModelPicker>,
+    Picks,
+    Dismissals,
+    &mut VisualTestContext,
+) {
     cx.update(|cx| {
         gpui_component::init(cx);
         crate::theme::init(cx);

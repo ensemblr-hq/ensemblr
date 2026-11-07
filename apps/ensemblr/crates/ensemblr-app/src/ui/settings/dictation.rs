@@ -60,10 +60,7 @@ fn model_row(dictation: &Entity<DictationModel>, cx: &App) -> AnyElement {
         },
         Some(status) => shown(status.model, status.size, dictation, cx),
     };
-    let control = div()
-        .flex_none()
-        .children(shown.button)
-        .into_any_element();
+    let control = div().flex_none().children(shown.button).into_any_element();
     row(
         words::MODEL,
         Some(shown.line.into()),
@@ -82,12 +79,22 @@ fn shown(model: SpeechModel, size: u64, dictation: &Entity<DictationModel>, cx: 
         },
         SpeechModel::Missing => Shown {
             line: words::missing(size),
-            button: Some(button("dictation-model-download", words::DOWNLOAD, true, dictation)),
+            button: Some(button(
+                "dictation-model-download",
+                words::DOWNLOAD,
+                true,
+                dictation,
+            )),
             below: None,
         },
         SpeechModel::Partial { downloaded } => Shown {
             line: words::partial(downloaded, size),
-            button: Some(button("dictation-model-resume", words::RESUME, true, dictation)),
+            button: Some(button(
+                "dictation-model-resume",
+                words::RESUME,
+                true,
+                dictation,
+            )),
             below: None,
         },
         SpeechModel::Downloading { downloaded } => Shown {
@@ -108,7 +115,12 @@ fn shown(model: SpeechModel, size: u64, dictation: &Entity<DictationModel>, cx: 
             } else {
                 words::missing(size)
             },
-            button: Some(button("dictation-model-retry", words::TRY_AGAIN, false, dictation)),
+            button: Some(button(
+                "dictation-model-retry",
+                words::TRY_AGAIN,
+                false,
+                dictation,
+            )),
             below: Some(alert(
                 IconName::CircleAlert,
                 cx.theme().danger,
@@ -135,7 +147,13 @@ fn button(
     Button::new(id)
         .dense()
         .label(label)
-        .map(|button| if primary { button.primary() } else { button.outline() })
+        .map(|button| {
+            if primary {
+                button.primary()
+            } else {
+                button.outline()
+            }
+        })
         .on_click(move |_, _, cx| dictation.update(cx, DictationModel::download))
 }
 

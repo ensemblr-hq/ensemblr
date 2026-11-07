@@ -55,9 +55,15 @@ pub(super) fn scenes() -> Vec<Scene> {
 pub(super) fn install(cx: &mut App) {
     let app = cx.new(|_| AppState::offline());
     let dictation = crate::state::dictation::offline(&app, cx);
-    dictation.update(cx, |d, cx| d.stage(Phase::Idle, None, status(SpeechModel::Missing), cx));
+    dictation.update(cx, |d, cx| {
+        d.stage(Phase::Idle, None, status(SpeechModel::Missing), cx)
+    });
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "every caller hands it on as the daemon's Option"
+)]
 fn status(model: SpeechModel) -> Option<DictationStatus> {
     Some(DictationStatus { model, size: SIZE })
 }
