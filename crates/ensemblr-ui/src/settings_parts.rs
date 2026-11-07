@@ -89,7 +89,7 @@ pub fn page_sized(
                 v_flex()
                     .px(px(space::CARD))
                     .gap_1()
-                    .child(div().text_title().child(title.into()))
+                    .child(div().text_page_title().child(title.into()))
                     .children(line.map(|line| {
                         div()
                             .text_body()
