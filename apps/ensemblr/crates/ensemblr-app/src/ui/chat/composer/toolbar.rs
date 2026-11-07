@@ -4,6 +4,7 @@
 //! Send, whose tooltip says what a plain click does now.
 
 use ensemblr_core::followup::SendHow;
+use ensemblr_ui::composer_frame::{CONTROL_GAP, GROUP_GAP};
 use ensemblr_ui::parts::{Dense as _, PrimaryAction as _};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -24,6 +25,13 @@ use crate::model::chat::composer::fullness;
 use crate::state::chat::composer::ComposerState;
 use crate::strings::chat::composer as words;
 
+/// The Connectors trigger's place, after the attachments: the connectors
+/// work (`ui-climb/e95-connectors`) puts its trigger here, at the toolbar's
+/// button size.
+fn connectors_slot() -> Option<gpui::AnyElement> {
+    None
+}
+
 /// The gauge's ring.
 const RING: f32 = 15.;
 
@@ -31,39 +39,43 @@ const RING: f32 = 15.;
 const GAUGE_WIDTH: f32 = 260.;
 
 impl ComposerView {
-    /// The row of buttons.
+    /// The row of buttons, Concierge's sizes and spacing: what goes in
+    /// (attachments, linked folders, Connectors), how it runs (Plan and
+    /// AFK, then the model), and, at the right, the gauge, Stop and Send.
     pub(super) fn toolbar(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let _ = window;
         h_flex()
             .w_full()
             .flex_wrap()
-            .gap_x_1()
-            .gap_y_1()
-            // Three groups apart: what goes in (attachments), how it runs
-            // (model and modes), and sending.
+            .gap_x(px(CONTROL_GAP))
+            .gap_y(px(CONTROL_GAP))
             .child(
                 h_flex()
                     .min_w_0()
-                    .gap_3()
+                    .flex_wrap()
+                    .gap_x(px(GROUP_GAP))
+                    .gap_y(px(CONTROL_GAP))
                     .child(
                         h_flex()
-                            .gap_1()
+                            .flex_none()
+                            .gap(px(CONTROL_GAP))
                             .child(
-                        Button::new("composer-attach")
-                            .ghost()
-                            .dense()
-                            .icon(Icon::new(gpui::assets::IconName::Paperclip))
-                            .tip(words::ATTACH)
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(AttachFile), cx);
-                            }),
+                                Button::new("composer-attach")
+                                    .ghost()
+                                    .icon(Icon::new(gpui::assets::IconName::Paperclip))
+                                    .tip(words::ATTACH)
+                                    .on_click(|_, window, cx| {
+                                        window.dispatch_action(Box::new(AttachFile), cx);
+                                    }),
+                            )
+                            .children(crate::ui::agent::files::attach_button(&self.state, cx))
+                            .children(connectors_slot()),
                     )
-                    .children(crate::ui::agent::files::attach_button(&self.state, cx))
-                            .children(crate::ui::agent::modes::toggles(&self.state, cx)),
-                    )
+                    .children(crate::ui::agent::modes::toggles(&self.state, cx))
                     .child(
                         h_flex()
-                            .gap_1()
+                            .flex_none()
+                            .gap(px(CONTROL_GAP))
                             .child(self.picker_buttons(cx)),
                     ),
             )
@@ -71,7 +83,7 @@ impl ComposerView {
                 h_flex()
                     .flex_none()
                     .ml_auto()
-                    .gap_1()
+                    .gap(px(CONTROL_GAP))
                     .when_some(self.facts.gauge.clone(), |row, gauge| {
                         row.child(self.gauge(gauge, cx))
                     })
@@ -95,8 +107,6 @@ impl ComposerView {
                         let stopping = self.state.clone();
                         row.child(
                             Button::new("composer-stop")
-                                .ml_2()
-                                .dense()
                                 .outline()
                                 .icon(IconName::Square)
                                 .label(words::STOP)
@@ -120,9 +130,6 @@ impl ComposerView {
             .disposition
             .unwrap_or(ensemblr_core::followup::Disposition::Start);
         Button::new("composer-send")
-            // Sending sits apart from the utilities.
-            .when(!self.facts.running, gpui::Styled::ml_2)
-            .dense()
             .primary_action(can_send, cx)
             .icon(IconName::ArrowUp)
             .label(words::SEND)

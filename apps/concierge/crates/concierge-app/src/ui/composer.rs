@@ -431,16 +431,8 @@ impl Composer {
             .dictation
             .as_ref()
             .and_then(|dictation| voice::status(dictation, owner, cx));
-        v_flex()
+        ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
-            .rounded_xl()
-            .border_1()
-            .border_color(cx.theme().input)
-            // The raised surface, as the cards that ask above it.
-            .bg(cx.theme().popover)
-            .shadow_sm()
-            .p_2()
-            .gap_1()
             .drag_over::<ExternalPaths>({
                 let accent = brand(cx);
                 move |style, _, _, _| style.border_color(accent)
