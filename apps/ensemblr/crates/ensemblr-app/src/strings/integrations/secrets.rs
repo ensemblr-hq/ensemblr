@@ -82,7 +82,7 @@ pub(crate) const WEAK_WARNING: &str = "The file is encrypted, but its key is sto
 pub(crate) const IDENTITIES: &str = "Infisical machine identities";
 pub(crate) const IDENTITIES_LINE: &str = "Each identity is local to this computer and can read only the Infisical projects it was granted.";
 pub(crate) const ADD_IDENTITY: &str = "Add machine identity";
-pub(crate) const RECHECK: &str = "Re-check";
+pub(crate) const RECHECK: &str = "Check again";
 pub(crate) const REMOVE: &str = "Remove";
 pub(crate) const REMOVE_LINE: &str =
     "Projects linked through it stop getting their secrets until you add it again.";

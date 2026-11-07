@@ -87,8 +87,10 @@ struct Confirm {
     title: fn(&str) -> String,
     /// What follows.
     body: &'static str,
-    /// Its red button.
+    /// Its button.
     ok: &'static str,
+    /// The button's look: red only when the work goes for good.
+    variant: ButtonVariant,
 }
 
 /// The request a confirmed dialog sends.
@@ -106,6 +108,8 @@ pub(crate) fn archive(
         title: words::archive_title,
         body: words::ARCHIVE_BODY,
         ok: words::ARCHIVE,
+        // The work is kept and History restores it, so nothing here is red.
+        variant: ButtonVariant::Primary,
     };
     confirm(app, workspace, &asks, AppState::archive, window, cx);
 }
@@ -121,11 +125,12 @@ pub(crate) fn delete(
         title: words::delete_title,
         body: words::DELETE_BODY,
         ok: words::DELETE,
+        variant: ButtonVariant::Danger,
     };
     confirm(app, workspace, &asks, AppState::delete, window, cx);
 }
 
-/// Asks what `asks` says about `workspace`, its button red, and sends
+/// Asks what `asks` says about `workspace`, its button in `asks`'s look, and sends
 /// `request` once the user confirms.
 fn confirm(
     app: Entity<AppState>,
@@ -137,7 +142,7 @@ fn confirm(
 ) {
     let id = workspace.id;
     let title = (asks.title)(workspace.name.as_str());
-    let (body, ok) = (asks.body, asks.ok);
+    let (body, ok, variant) = (asks.body, asks.ok, asks.variant);
     dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let app = app.clone();
         alert
@@ -145,7 +150,7 @@ fn confirm(
             .title(title.clone())
             .description(body)
             .ok_text(ok)
-            .ok_variant(ButtonVariant::Danger)
+            .ok_variant(variant)
             .cancel_text(words::CANCEL)
             .on_ok(move |_, window, cx| {
                 let handle = Some(window.window_handle());

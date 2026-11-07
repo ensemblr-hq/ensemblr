@@ -138,12 +138,13 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         organization.to_owned(),
         Some(words::account_line(viewer, state_label, blocked).into()),
         // Reconnect is what the row asks for, so it looks like a button;
-        // Disconnect destroys the token, so it reads as destructive.
+        // Disconnect destroys the token: neutral at rest, the danger tint
+        // under the pointer.
         Button::new(SharedString::from(format!("linear-account-{id}")))
             .when_else(
                 reconnect,
                 |button: Button| button.outline(),
-                |button| crate::ui::destructive::ghost(button, cx),
+                |button| crate::ui::destructive::quiet_ghost(button, cx),
             )
             .dense()
             .label(label)
