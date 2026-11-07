@@ -229,14 +229,14 @@ impl AccountsPanel {
                     cx,
                 );
             });
-        section(
+        ensemblr_ui::settings_parts::section_with_action(
             words::IDENTITIES,
             Some(words::IDENTITIES_LINE),
+            add.into_any_element(),
             v_flex()
                 .gap_2()
                 .children(failure)
-                .child(group(empty.into_iter().chain(rows).collect(), cx))
-                .child(h_flex().justify_end().child(add)),
+                .child(group(empty.into_iter().chain(rows).collect(), cx)),
             cx,
         )
         .into_any_element()

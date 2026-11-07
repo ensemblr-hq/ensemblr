@@ -185,59 +185,9 @@ pub(crate) fn name_keys_for_mac(mac: bool) {
 }
 
 /// A chord as the keyboard in front of the user names it: `⌥⌘↓` on macOS,
-/// `Ctrl+Alt+Down` on Linux.
+/// `Ctrl+Alt+Down` on Linux. The caps are [`super::shortcuts::caps`]'s, so
+/// every place a chord shows names it one way.
 pub(crate) fn chord(chord: &str) -> String {
     let mac = MAC_KEYS.load(std::sync::atomic::Ordering::Relaxed);
-    let mut parts: Vec<&str> = chord.split('-').collect();
-    let key = key_name(parts.pop().unwrap_or_default(), mac);
-    // macOS's order is Control, Option, Shift, Command; Linux's the same.
-    let order = ["ctrl", "alt", "shift", "secondary", "cmd"];
-    let held: Vec<&str> = order
-        .iter()
-        .filter(|modifier| parts.contains(modifier))
-        .map(|modifier| modifier_name(modifier, mac))
-        .collect();
-    if mac {
-        held.concat() + &key
-    } else {
-        held.into_iter()
-            .map(str::to_owned)
-            .chain(std::iter::once(key))
-            .collect::<Vec<_>>()
-            .join("+")
-    }
-}
-
-/// A modifier's name or glyph.
-const fn modifier_name(modifier: &str, mac: bool) -> &'static str {
-    match (modifier.as_bytes(), mac) {
-        (b"ctrl", true) => "\u{2303}",
-        (b"alt", true) => "\u{2325}",
-        (b"shift", true) => "\u{21e7}",
-        (b"secondary" | b"cmd", true) => "\u{2318}",
-        (b"ctrl" | b"secondary", false) => "Ctrl",
-        (b"alt", false) => "Alt",
-        (b"shift", false) => "Shift",
-        _ => "Super",
-    }
-}
-
-/// A key's name or glyph.
-fn key_name(key: &str, mac: bool) -> String {
-    let named = match (key, mac) {
-        ("up", true) => "\u{2191}",
-        ("down", true) => "\u{2193}",
-        ("left", true) => "\u{2190}",
-        ("right", true) => "\u{2192}",
-        ("enter", true) => "\u{21a9}",
-        ("escape", true) => "\u{238b}",
-        ("up", false) => "Up",
-        ("down", false) => "Down",
-        ("left", false) => "Left",
-        ("right", false) => "Right",
-        ("enter", false) => "Enter",
-        ("escape", false) => "Esc",
-        _ => return key.to_uppercase(),
-    };
-    named.to_owned()
+    super::shortcuts::caps(chord, mac).join(if mac { "" } else { "+" })
 }

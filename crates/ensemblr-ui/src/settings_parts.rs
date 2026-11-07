@@ -24,9 +24,6 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-/// A key cap's height.
-const CAP_HEIGHT: f32 = 20.;
-
 /// How wide a fact's label column is.
 const FACT_LABEL_WIDTH: f32 = 150.;
 
@@ -125,6 +122,36 @@ pub fn section(
     cx: &App,
 ) -> Div {
     headed(div().child(title), line, body, cx)
+}
+
+/// A [`section`] with `action`, the button that adds to it, at the right of
+/// its heading row, so it belongs to the section rather than floating
+/// under its last row.
+pub fn section_with_action(
+    title: &'static str,
+    line: Option<&'static str>,
+    action: AnyElement,
+    body: impl IntoElement,
+    cx: &App,
+) -> Div {
+    v_flex()
+        .gap_3()
+        .child(
+            h_flex()
+                .items_end()
+                .gap_4()
+                .px(px(space::CARD))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(div().text_section().child(title))
+                        .children(line.map(|line| note(line, cx))),
+                )
+                .child(div().flex_none().child(action)),
+        )
+        .child(body)
 }
 
 fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &App) -> Div {
@@ -467,23 +494,21 @@ pub fn chips(items: &[String], cx: &App) -> Div {
         }))
 }
 
-/// One cap per key, as on the keyboard: `[Ctrl] [Shift] [N]`.
+/// A chord's keys, `["Ctrl", "Shift", "N"]` or `["⌘", "N"]`, as one
+/// [`crate::parts::keycap`]: `Ctrl+Shift+N`, `⌘N`, as the sidebar and the
+/// menus write it.
 pub fn key_caps(caps: Vec<String>, cx: &App) -> Div {
-    h_flex().gap_1().children(caps.into_iter().map(|cap| {
-        h_flex()
-            .h(px(CAP_HEIGHT))
-            .min_w(px(CAP_HEIGHT))
-            .px_2()
-            .justify_center()
-            .rounded(cx.theme().radius * 0.5)
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().secondary)
-            .text_small()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(cx.theme().secondary_foreground)
-            .child(cap)
-    }))
+    crate::parts::keycap(chord_text(&caps), cx)
+}
+
+/// A chord's keys as one line: the Mac's symbols run together, the words
+/// joined with `+`.
+#[must_use]
+pub fn chord_text(caps: &[String]) -> String {
+    let mac = caps
+        .iter()
+        .any(|cap| cap.chars().count() == 1 && cap.starts_with(MAC_MODIFIERS));
+    caps.join(if mac { "" } else { "+" })
 }
 
 /// The caps of a global shortcut's keys as the desktop describes them,
@@ -509,3 +534,17 @@ pub fn caps_of_trigger(keys: &str) -> Vec<String> {
 
 /// The symbols macOS writes modifier keys with.
 const MAC_MODIFIERS: [char; 4] = ['⌃', '⌥', '⇧', '⌘'];
+
+#[cfg(test)]
+mod tests {
+    use super::chord_text;
+
+    #[test]
+    fn a_chord_reads_as_its_platform_writes_it_in_one_cap() {
+        let caps = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+        assert_eq!(chord_text(&caps(&["⌘", ","])), "⌘,");
+        assert_eq!(chord_text(&caps(&["⌥", "⌘", "↓"])), "⌥⌘↓");
+        assert_eq!(chord_text(&caps(&["Ctrl", ","])), "Ctrl+,");
+        assert_eq!(chord_text(&caps(&["Esc"])), "Esc");
+    }
+}

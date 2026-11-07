@@ -361,10 +361,28 @@ impl QuickStartDialog {
     }
 }
 
+impl QuickStartDialog {
+    /// Whether the daemon is there to make the Project: Create waits for it.
+    fn online(&self, cx: &App) -> bool {
+        let app = self.app.read(cx);
+        app.client().is_some() && app.io().is_some()
+    }
+}
+
 impl Render for QuickStartDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let online = self.online(cx);
         let owner = match self.choice() {
+            // Without the daemon nothing can be made, local or not: the
+            // cause leads, and Create waits.
+            _ if !online => Some(
+                div()
+                    .text_body()
+                    .text_color(muted)
+                    .child(failures::of(&ClientError::Disconnected))
+                    .into_any_element(),
+            ),
             OwnerChoice::Picker { selected, .. } => {
                 Some(field(words::OWNER, self.owner_select(selected, cx)).into_any_element())
             }
@@ -426,6 +444,7 @@ impl QuickStartDialog {
     pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
         let this = view.read(cx);
         let named = !this.name.read(cx).value().trim().is_empty();
+        let online = this.online(cx);
         let view = view.clone();
         footer(
             confirm(
@@ -433,7 +452,7 @@ impl QuickStartDialog {
                 words::CREATE,
                 this.creating.then_some(words::CREATING),
             )
-            .disabled(!named && !this.creating)
+            .disabled(!(named && online) && !this.creating)
             .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| this.create(window, cx));
             }),

@@ -382,6 +382,7 @@ fn render_the_modes_scenes() {
                         chrome,
                     };
                     shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
+                        super::super::keys_follow(chrome, cx);
                         let view = (scene.build)(chrome, window, cx);
                         cx.new(|_| super::super::Shown(view))
                     });

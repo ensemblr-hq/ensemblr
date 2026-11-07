@@ -91,7 +91,6 @@ pub(crate) const EMPTY: &str = "No Linear issues match these filters.";
 pub(crate) const PICK: &str = "Choose an issue to read its details.";
 pub(crate) const COMMENTS: &str = "Comments";
 pub(crate) const DESCRIPTION: &str = "Description";
-pub(crate) const IMAGE: &str = "Linear image";
 pub(crate) const PRIORITY: &str = "Priority";
 pub(crate) const ACCOUNTS: &str = "Linear";
 pub(crate) const ACCOUNTS_LINE: &str = "Organizations connected on this machine.";
