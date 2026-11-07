@@ -30,6 +30,11 @@ impl Global for DictationGlobal {}
 /// Sets dictation up for the app, unless this machine can't dictate, in
 /// which case the composer shows no microphone.
 pub(crate) fn start(cx: &mut App) {
+    // On macOS Concierge leaves dictation to the system's own, in every
+    // text field (ADR 0063), though the crate records there for Ensemblr.
+    if cfg!(target_os = "macos") {
+        return;
+    }
     let dictation = Dictation::check_support().and_then(|()| Dictation::from_env());
     match dictation {
         Ok(dictation) => {
