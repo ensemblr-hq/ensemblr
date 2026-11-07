@@ -164,10 +164,11 @@ impl FilesTab {
 
     fn entry(entry: &DirEntry, depth: u16, open: bool, cx: &mut Context<'_, Self>) -> AnyElement {
         let folder = entry.kind == DirEntryKind::Directory;
-        let icon = match (folder, open) {
-            (true, true) => IconName::FolderOpen,
-            (true, false) => IconName::Folder,
-            (false, _) => IconName::File,
+        let name = entry.path.file_name();
+        let icon = if folder {
+            ensemblr_ui::file_icon::folder(name, open)
+        } else {
+            ensemblr_ui::file_icon::file(name)
         };
         let chevron = folder.then_some(if open {
             IconName::ChevronDown
@@ -175,7 +176,7 @@ impl FilesTab {
             IconName::ChevronRight
         });
         let muted = cx.theme().muted_foreground;
-        let text = if entry.ignored {
+        let text = if entry.ignored || name.starts_with('.') {
             muted
         } else {
             cx.theme().foreground
