@@ -7,12 +7,13 @@ use ensemblr_ui::type_ramp::BODY;
 use gpui::{App, FontWeight, px};
 use gpui_component::ActiveTheme as _;
 
-use super::rows::SLOT;
+use super::rows::{GUTTER, SLOT};
 
 /// The room a name has on its line in a sidebar `width` wide: the list's
-/// inset and the row's on each side, the mark's slot and the gap after it.
+/// inset and the row's on each side, the mark's slot and the gap after it,
+/// and the pin and menu's gutter, which both lines leave.
 pub(super) fn room(width: f32) -> f32 {
-    width - 2. * super::ROW_INSET - 2. * ensemblr_ui::nav_row::INSET - SLOT - GAP
+    width - 2. * super::ROW_INSET - 2. * ensemblr_ui::nav_row::INSET - SLOT - GAP - GUTTER
 }
 
 /// The gap between the mark and the name, `gap_2`.
@@ -47,8 +48,9 @@ mod tests {
     use super::room;
 
     #[test]
-    fn a_name_has_the_row_less_its_insets_and_mark() {
-        // 300 less the list's and the row's insets, the mark and its gap.
-        assert!((room(300.) - (300. - 16. - 16. - 14. - 8.)).abs() < f32::EPSILON);
+    fn a_name_has_the_row_less_its_insets_mark_and_actions() {
+        // 300 less the list's and the row's insets, the mark and its gap,
+        // and the pin and menu with the gap between them.
+        assert!((room(300.) - (300. - 16. - 16. - 14. - 8. - 60.)).abs() < f32::EPSILON);
     }
 }
