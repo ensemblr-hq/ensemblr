@@ -435,3 +435,37 @@ fn a_permission_of_no_kind_heads_with_the_bell_and_a_known_one_with_its_icon(
         assert_eq!(cx.debug_bounds("permission-bell").is_some(), bell);
     }
 }
+
+#[gpui::test]
+fn a_refused_branch_says_why_under_its_prompt_with_try_again(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let asked: Rc<RefCell<Vec<Id>>> = Rc::default();
+    let seen = Rc::clone(&asked);
+    let actions = Actions {
+        branch: Some(Rc::new(move |id, _, _| seen.borrow_mut().push(id.clone()))),
+        ..Actions::default()
+    };
+    let prompt = Prompt {
+        text: "Fix the login redirect".into(),
+        can_branch: true,
+        branch: BranchState::Failed("The agent didn't start".into()),
+        ..Prompt::default()
+    };
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Rows {
+            column: Column::new(Preset::ensemblr(), actions),
+            lines: vec![line("p", Entry::Prompt(prompt))],
+        });
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+
+    let failed = cx
+        .debug_bounds("branch-failed-p")
+        .expect("the refusal shows under the prompt");
+    // Try again sits at the note's right end.
+    let retry = gpui::point(failed.right() - gpui::px(8.), failed.center().y);
+    cx.simulate_click(retry, Modifiers::none());
+
+    assert_eq!(asked.borrow().len(), 1, "Try again asked for the branch");
+}

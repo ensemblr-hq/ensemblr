@@ -16,6 +16,7 @@
 //! is saved on every keystroke without a notify, so typing redraws nothing
 //! but the composer.
 
+pub(crate) mod branch;
 pub(crate) mod composer;
 pub(crate) mod draft;
 pub(crate) mod failure;

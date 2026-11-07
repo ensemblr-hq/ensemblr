@@ -38,6 +38,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-working-empty", working_empty),
         scene("timeline-failures", failures),
         scene("timeline-empty", empty_tab),
+        scene("timeline-branching", branching),
         scene("timeline-long", long),
         scene("timeline-rail-awake", rail_awake),
         scene("timeline-expanded-all", expanded_all),
@@ -228,6 +229,16 @@ fn empty_tab(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .or_default();
     tabs.drafts.push(1);
     tabs.active = Some(TabKey::Draft(1));
+    timeline_window(app, None, chrome, window, cx, |_, _, _, _| {})
+}
+
+/// A Session branch just asked for: its tab in front, "Branching…" with
+/// the spinner, no composer, until its summary lands.
+fn branching(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut app = app(SessionState::Idle);
+    let branch = ensemblr_core::SessionId::from_uuid(uuid::Uuid::from_u128(0xb1));
+    app.chat_mut()
+        .branching(workspace_id(app_fixtures::SELECTED), 1, branch);
     timeline_window(app, None, chrome, window, cx, |_, _, _, _| {})
 }
 

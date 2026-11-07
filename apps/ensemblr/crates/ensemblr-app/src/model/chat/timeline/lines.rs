@@ -105,6 +105,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) flipped: &'a HashSet<TimelineSeq>,
     /// The settled turns whose work line the user toggled.
     pub(crate) turns_flipped: &'a HashSet<u32>,
+    /// The prompt a Session branch was last asked from, and where it is.
+    pub(crate) branch: Option<(TimelineSeq, &'a ensemblr_ui::timeline::BranchState)>,
 }
 
 impl Facts<'_> {
