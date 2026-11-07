@@ -120,11 +120,12 @@ pub(super) fn card(
                 .children(more_below(&scroll, cx)),
         )
         .children(card.failed.then(|| {
-            div()
-                .flex_none()
-                .text_body()
-                .text_color(cx.theme().danger)
-                .child(words::NOT_SENT)
+            div().flex_none().child(ensemblr_ui::settings_parts::alert(
+                gpui_component::IconName::CircleX,
+                ensemblr_ui::theme::hues(cx).failed,
+                words::NOT_SENT,
+                cx,
+            ))
         }))
         .child(div().flex_none().child(footer(card, &form, engaged, cx)))
         .into_any_element()
