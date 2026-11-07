@@ -285,8 +285,9 @@ pub fn file_mark(
         .id(gpui::ElementId::Name(id.into()))
         .flex_none()
         .child(
+            // META, beside the label's small step.
             Icon::new(IconName::FileText)
-                .size(px(crate::icon_size::META))
+                .xsmall()
                 .text_color(cx.theme().muted_foreground),
         )
         .tip(tip.into())
@@ -497,8 +498,8 @@ pub fn chips(items: &[String], cx: &App) -> Div {
 /// A chord's keys, `["Ctrl", "Shift", "N"]` or `["⌘", "N"]`, as one
 /// [`crate::parts::keycap`]: `Ctrl+Shift+N`, `⌘N`, as the sidebar and the
 /// menus write it.
-pub fn key_caps(caps: Vec<String>, cx: &App) -> Div {
-    crate::parts::keycap(chord_text(&caps), cx)
+pub fn key_caps(caps: &[String], cx: &App) -> Div {
+    crate::parts::keycap(chord_text(caps), cx)
 }
 
 /// A chord's keys as one line: the Mac's symbols run together, the words

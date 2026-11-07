@@ -452,7 +452,7 @@ impl QuickStartDialog {
                 words::CREATE,
                 this.creating.then_some(words::CREATING),
             )
-            .disabled(!(named && online) && !this.creating)
+            .disabled((!named || !online) && !this.creating)
             .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| this.create(window, cx));
             }),

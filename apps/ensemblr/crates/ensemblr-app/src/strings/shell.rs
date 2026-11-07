@@ -88,15 +88,14 @@ pub(crate) fn diagnostics(
     log: Option<&std::path::Path>,
     tail: &[String],
 ) -> String {
-    let mut text = format!("{}\n{}\n", words.what, words.next);
-    if let Some(log) = log {
-        text.push_str(&format!("Log: {}\n", log.display()));
-    }
-    for line in tail {
-        text.push_str(line);
-        text.push('\n');
-    }
-    text
+    let log = log.map(|log| format!("Log: {}\n", log.display()));
+    let tail = tail.join("\n");
+    format!(
+        "{}\n{}\n{}{tail}\n",
+        words.what,
+        words.next,
+        log.unwrap_or_default()
+    )
 }
 
 /// The words for why the daemon can't be reached; `tail`, the log's last

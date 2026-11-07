@@ -94,7 +94,7 @@ pub fn keycap(key: impl Into<SharedString>, cx: &App) -> gpui::Div {
         .flex_none()
         .h(px(KEYCAP_HEIGHT))
         .min_w(px(KEYCAP_HEIGHT))
-        .px_1p5()
+        .px_2()
         .justify_center()
         .rounded(cx.theme().radius * 0.5)
         .border_1()

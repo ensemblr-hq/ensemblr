@@ -338,7 +338,7 @@ impl Render for PaletteView {
 fn hints(cx: &App) -> impl IntoElement {
     let mac = crate::ui::shortcuts::mac(cx);
     let cap = |chord: &str| {
-        ensemblr_ui::settings_parts::key_caps(crate::strings::shortcuts::caps(chord, mac), cx)
+        ensemblr_ui::settings_parts::key_caps(&crate::strings::shortcuts::caps(chord, mac), cx)
     };
     let pair =
         |keys: Vec<gpui::Div>, what: &'static str| h_flex().gap_1().children(keys).child(what);
@@ -472,7 +472,7 @@ fn row_view(
                     div()
                         .flex_none()
                         .child(ensemblr_ui::settings_parts::key_caps(
-                            crate::strings::shortcuts::caps(keys, crate::ui::shortcuts::mac(cx)),
+                            &crate::strings::shortcuts::caps(keys, crate::ui::shortcuts::mac(cx)),
                             cx,
                         )),
                 )
