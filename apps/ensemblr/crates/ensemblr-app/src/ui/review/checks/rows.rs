@@ -175,6 +175,7 @@ pub(super) fn pull(
         .child(head)
         .children(merge_summary(review, checks, cx))
         .child(actions(review, checks, cx))
+        .children(merge_failed(review, cx))
         .children(checks.failure.map(|failure| {
             let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
             h_flex()
@@ -194,6 +195,37 @@ pub(super) fn pull(
                 )))
         }))
         .into_any_element()
+}
+
+/// Why the merge couldn't be prepared, right under Merge…, with Try again,
+/// which opens the merge again.
+fn merge_failed(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
+    let why = review.read(cx).merge_failure()?.clone();
+    let retry = review.clone();
+    let body = h_flex()
+        .w_full()
+        .items_start()
+        .justify_between()
+        .gap_2()
+        .child(div().min_w_0().child(format!(
+            "{} {why}",
+            crate::strings::review::dialogs::MERGE_FAILED_LINE
+        )))
+        .child(
+            Button::new("merge-try-again")
+                .outline()
+                .dense()
+                .label(crate::strings::review::surface::TRY_AGAIN)
+                .on_click(move |_, window, cx| {
+                    crate::ui::review::dialogs::merge(retry.clone(), window, cx);
+                }),
+        );
+    Some(ensemblr_ui::settings_parts::alert_of(
+        IconName::CircleX,
+        ensemblr_ui::theme::hues(cx).failed,
+        body,
+        cx,
+    ))
 }
 
 /// What blocks the merge or what it merges, then what it leaves open,

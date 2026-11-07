@@ -172,6 +172,8 @@ pub(crate) const DISCARD_FAILED: &str = "Couldn't discard changes";
 
 /// The merge dialog's title once its summary couldn't be made.
 pub(crate) const MERGE_FAILED: &str = "Couldn't prepare the merge";
+/// The same, leading the reason under Merge… in Checks.
+pub(crate) const MERGE_FAILED_LINE: &str = "Couldn't prepare the merge.";
 
 /// The discard dialog's title, for one file or every uncommitted change.
 pub(crate) fn discard_title(file: Option<&str>) -> String {
