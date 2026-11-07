@@ -4,7 +4,8 @@
 //!
 //! - A [`Kind::Confirm`] asks before acting and has Cancel, so it has no
 //!   close ×; a [`Kind::Form`] or [`Kind::Info`] keeps one, drawn as a
-//!   button beside its title.
+//!   button beside its title; a [`Kind::Search`] (the command palette) has
+//!   neither title nor ×.
 //! - Its surface is the page's in light and a step above it in dark, where
 //!   the page and the dimmed window behind it are close.
 //! - [`Size`] is a dialog's width, 440, 560 or 720, never wider than the
@@ -39,13 +40,16 @@ pub enum Kind {
     Form,
     /// Shows something to read or pick from: a ×.
     Info,
+    /// A search field over results, as the command palette: no title and
+    /// no ×, the field says what it is and Esc closes it.
+    Search,
 }
 
 impl Kind {
     /// Whether the dialog has a close × beside its title.
     #[must_use]
     pub const fn has_close(self) -> bool {
-        !matches!(self, Self::Confirm)
+        matches!(self, Self::Form | Self::Info)
     }
 }
 
@@ -120,7 +124,11 @@ pub fn open_with(
             .bg(surface(cx))
             .close_button(false);
         let (text, kind, dialog) = build(dialog, window, cx);
-        dialog.title(title(text, kind))
+        if kind == Kind::Search {
+            dialog
+        } else {
+            dialog.title(title(text, kind))
+        }
     });
 }
 

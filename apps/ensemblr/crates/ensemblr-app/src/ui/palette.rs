@@ -536,14 +536,15 @@ pub(crate) fn show(
         cx.new(|cx| PaletteView::new(app.clone(), layout.clone(), palette.clone(), window, cx));
     let top = window.viewport_size().height * TOP;
     let shown = view.clone();
+    // A search over results: its field says what it is, Esc closes it.
     ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Info,
+        ensemblr_ui::dialog::Kind::Search,
         ensemblr_ui::dialog::Size::Medium,
         window,
         cx,
         move |dialog, _, _| {
             (
-                words::TITLE.into(),
+                SharedString::default(),
                 dialog.margin_top(top).child(shown.clone()),
             )
         },

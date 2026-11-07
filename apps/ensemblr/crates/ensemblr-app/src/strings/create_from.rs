@@ -3,9 +3,6 @@
 
 use crate::model::create_from::Tab;
 
-/// The dialog's title.
-pub(crate) const TITLE: &str = "Create from";
-
 /// A tab's name.
 pub(crate) const fn tab(tab: Tab) -> &'static str {
     match tab {

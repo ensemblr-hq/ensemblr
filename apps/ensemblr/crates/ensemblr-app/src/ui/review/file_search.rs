@@ -52,14 +52,15 @@ pub(crate) fn open(review: Entity<ReviewState>, window: &mut Window, cx: &mut Ap
     let view = cx.new(|cx| FileSearch::new(review, window, cx));
     let top = window.viewport_size().height * 0.15;
     let input = view.read(cx).input.clone();
+    // A search over results: its field says what it is, Esc closes it.
     ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Info,
+        ensemblr_ui::dialog::Kind::Search,
         ensemblr_ui::dialog::Size::Medium,
         window,
         cx,
         move |dialog, _, _| {
             (
-                words::SEARCH_TITLE.into(),
+                SharedString::default(),
                 dialog.margin_top(top).child(view.clone()),
             )
         },

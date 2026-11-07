@@ -126,8 +126,6 @@ pub(crate) const LISTING: &str = "Listing…";
 /// An empty worktree.
 pub(crate) const EMPTY_WORKTREE: &str = "This worktree is empty.";
 
-/// Go to File's title.
-pub(crate) const SEARCH_TITLE: &str = "Go to file";
 
 /// Go to File's field.
 pub(crate) const SEARCH_PLACEHOLDER: &str = "Go to file";

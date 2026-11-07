@@ -98,12 +98,13 @@ pub(crate) fn open(
 ) -> Entity<CreateFrom> {
     let view = cx.new(|cx| CreateFrom::new(app.clone(), project, window, cx));
     let shown = view.clone();
+    // A search over results: its field says what it is, Esc closes it.
     ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Info,
+        ensemblr_ui::dialog::Kind::Search,
         ensemblr_ui::dialog::Size::Large,
         window,
         cx,
-        move |dialog, _, _| (words::TITLE.into(), dialog.child(shown.clone())),
+        move |dialog, _, _| (SharedString::default(), dialog.child(shown.clone())),
     );
     // The dialog takes focus as it opens, and a menu it came from gives it
     // back to what it interrupted as it closes, after this step: the
