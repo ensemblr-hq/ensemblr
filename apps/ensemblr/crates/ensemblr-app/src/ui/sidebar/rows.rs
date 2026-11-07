@@ -487,8 +487,12 @@ fn workspace_row(
     // A name that would be cut takes both lines; its status moves to the
     // name's tooltip. Another Machine's lease always keeps its line.
     let width = sidebar.layout.read(cx).saved().sidebar_width;
-    let cut = app.sync().lease(id).is_none()
-        && !super::fit::fits(&name, weight, super::fit::room(width), cx);
+    let held_elsewhere = app
+        .sync()
+        .lease(id)
+        .and_then(crate::model::sync::line)
+        .is_some();
+    let cut = !held_elsewhere && !super::fit::fits(&name, weight, super::fit::room(width), cx);
     let row = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "workspace-{id}"
