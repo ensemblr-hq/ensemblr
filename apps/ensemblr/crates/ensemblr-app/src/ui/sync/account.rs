@@ -21,7 +21,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex,
 };
 
 use crate::state::app::AppState;
@@ -144,11 +144,7 @@ fn foot(leading: Option<Button>, trailing: Vec<Button>) -> AnyElement {
 
 /// Closes the dialog.
 fn close(id: &'static str, label: &'static str) -> Button {
-    Button::new(id)
-        .ghost()
-        .dense()
-        .label(label)
-        .on_click(|_, window, cx| window.close_dialog(cx))
+    super::dismiss(id, label)
 }
 
 impl AccountSheet {
@@ -364,7 +360,7 @@ impl AccountSheet {
             .into_any_element(),
             foot(
                 Some(sign_out),
-                vec![close("sync-done", words::DONE).primary()],
+                vec![close("sync-done", words::DONE)],
             ),
         ]
     }

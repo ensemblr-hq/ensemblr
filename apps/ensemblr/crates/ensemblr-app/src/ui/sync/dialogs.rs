@@ -21,7 +21,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex,
 };
 
 use crate::state::app::AppState;
@@ -64,6 +64,19 @@ pub(crate) fn show_orphaned(
     list
 }
 
+/// How many of a ref's last characters stay when its command is cut.
+const KEPT_TAIL: usize = 8;
+
+/// `text` split before its last `kept` characters.
+fn split_tail(text: &str, kept: usize) -> (&str, &str) {
+    let at = text
+        .char_indices()
+        .rev()
+        .nth(kept.saturating_sub(1))
+        .map_or(0, |(at, _)| at);
+    text.split_at(at)
+}
+
 /// One Orphaned ref: where it came from, its name, and the command that
 /// shows its changes with Copy.
 fn orphan_row(orphan: &OrphanedRef, now: i64, index: usize, cx: &App) -> AnyElement {
@@ -87,14 +100,19 @@ fn orphan_row(orphan: &OrphanedRef, now: i64, index: usize, cx: &App) -> AnyElem
             h_flex()
                 .gap_2()
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_small()
-                        .text_color(muted)
-                        .child(SharedString::from(command)),
+                    // Cut in its middle, keeping the ref's last characters,
+                    // so two refs from one Machine never read the same.
+                    {
+                        let (head, tail) = split_tail(&command, KEPT_TAIL);
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_small()
+                            .text_color(muted)
+                            .child(div().min_w_0().truncate().child(head.to_owned()))
+                            .child(div().flex_none().child(tail.to_owned()))
+                    },
                 )
                 .child(
                     Button::new(SharedString::from(format!("sync-orphan-copy-{index}")))
@@ -147,11 +165,7 @@ impl Render for OrphanedList {
 /// Done, at the right.
 fn done_row() -> impl IntoElement {
     h_flex().w_full().pt_1().justify_end().child(
-        Button::new("sync-dialog-done")
-            .ghost()
-            .dense()
-            .label(words::DONE)
-            .on_click(|_, window, cx| window.close_dialog(cx)),
+        super::dismiss("sync-dialog-done", words::DONE),
     )
 }
 
@@ -399,4 +413,17 @@ fn sign_out(app: &Entity<AppState>, anyway: bool, window: &Window, cx: &mut App)
             Err(error) => toast(handle, said(&error), true, cx),
         },
     );
+}
+
+#[cfg(test)]
+mod split_tests {
+    #[test]
+    fn a_cut_ref_keeps_its_last_eight_characters() {
+        assert_eq!(
+            super::split_tail("git log refs/orphaned/0123456789abcdef", 8),
+            ("git log refs/orphaned/01234567", "89abcdef")
+        );
+        assert_eq!(super::split_tail("short", 8), ("", "short"));
+        assert_eq!(super::split_tail("ünïcödé✓x", 3), ("ünïcöd", "é✓x"));
+    }
 }
