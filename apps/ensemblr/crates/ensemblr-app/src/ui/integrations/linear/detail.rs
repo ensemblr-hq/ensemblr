@@ -77,7 +77,7 @@ impl LinearView {
                             .child(tag(detail.issue.identifier.clone(), cx))
                             .child(
                                 h_flex()
-                                    .gap_1p5()
+                                    .gap_2()
                                     .child(ensemblr_ui::status_mark::issue_mark(
                                         state_shape(detail.issue.state),
                                         cx,

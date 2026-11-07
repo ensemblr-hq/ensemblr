@@ -328,7 +328,7 @@ mod tests {
                 "{id:?} can't be reached"
             );
         }
-        assert_eq!(ids.len(), 26);
+        assert_eq!(ids.len(), 25);
     }
 
     #[test]

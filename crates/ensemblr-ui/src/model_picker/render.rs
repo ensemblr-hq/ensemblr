@@ -700,7 +700,7 @@ impl ModelPicker {
                 .bottom(px(FOOTER + space::TIGHT))
                 .w(px(FOOTER_LIST))
                 .p_1()
-                .gap(px(2.))
+                .gap_1()
                 .rounded(theme.radius_lg)
                 .border_1()
                 .border_color(theme.border)

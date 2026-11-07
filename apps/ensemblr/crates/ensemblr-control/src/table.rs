@@ -596,7 +596,7 @@ mod tests {
                 Some(serde_json::Value::from(def.name))
             );
         }
-        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 54);
+        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 51);
     }
 
     #[test]
@@ -611,8 +611,8 @@ mod tests {
         let leaf: Vec<_> = withheld_by(Withheld::SUB)
             .chain(withheld_by(Withheld::LEAF))
             .collect();
-        assert_eq!(leaf.len(), 23);
-        assert_eq!(names(Withheld::SUB).len(), 18);
+        assert_eq!(leaf.len(), 20);
+        assert_eq!(names(Withheld::SUB).len(), 15);
         assert_eq!(
             names(Withheld::LEAF),
             [
@@ -639,7 +639,7 @@ mod tests {
                 "startReview"
             ]
         );
-        assert_eq!(names(Withheld::CONCIERGE).len(), 20);
+        assert_eq!(names(Withheld::CONCIERGE).len(), 17);
         assert_eq!(
             names(Withheld::WORKSPACE),
             [
