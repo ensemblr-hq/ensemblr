@@ -265,6 +265,7 @@ fn failure(
         h_flex()
             .items_start()
             .gap_2()
+            .w_full()
             .max_w(px(FAILURE_MAX))
             .child(div().flex_none().mt(px(4.)).child(status_mark(
                 Mark::Failed {
@@ -273,7 +274,11 @@ fn failure(
                 cx,
             )))
             .child(
+                // It shrinks to the block, so a long path or log line wraps
+                // instead of running off the window.
                 v_flex()
+                    .flex_1()
+                    .min_w_0()
                     .gap_1()
                     .child(
                         div()
