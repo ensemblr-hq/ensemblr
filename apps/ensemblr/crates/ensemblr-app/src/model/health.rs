@@ -1,12 +1,14 @@
 //! The sidebar footer's one phrase: the worst of the daemon connection
 //! and each Harness's readiness (phase 7, Builder B).
 //!
-//! One usable Harness is enough: while one runs, the others (not
-//! installed, signed out, or broken) are quiet lines in the popover, never
-//! a warning. Only no usable Harness at all, or the daemon, warns.
+//! One usable Harness is enough (ADR 0139): while one runs, the others
+//! (not installed, signed out, or broken) are quiet lines in the popover,
+//! never a warning. Only no usable Harness at all, the daemon, or a setup
+//! check that breaks work (git, `gh`, a needed check) warns.
 
 use ensemblr_client::{HarnessInfo, Readiness};
 use ensemblr_core::HarnessId;
+use ensemblr_core::setup::CheckId;
 
 use crate::model::Connection;
 
@@ -45,6 +47,8 @@ pub(crate) enum Phrase {
     NoAgent,
     /// A Harness has a problem.
     Harness(HarnessId, Problem),
+    /// A setup check that breaks work failed: git, `gh`, or a needed one.
+    Setup(CheckId),
 }
 
 /// How the footer's mark shows a phrase.
@@ -66,7 +70,7 @@ const fn severity(phrase: Phrase) -> u8 {
         Phrase::Ready => 0,
         Phrase::Checking => 1,
         Phrase::Harness(_, Problem::NotInstalled) => 2,
-        Phrase::Harness(..) => 3,
+        Phrase::Harness(..) | Phrase::Setup(_) => 3,
         Phrase::NoAgent => 4,
         Phrase::Connecting => 5,
         Phrase::Unreachable | Phrase::Incompatible => 6,
@@ -79,9 +83,11 @@ pub(crate) const fn tone(phrase: Phrase) -> Tone {
         Phrase::Ready => Tone::Fine,
         Phrase::Checking | Phrase::Connecting => Tone::Busy,
         Phrase::Harness(_, Problem::NotInstalled) => Tone::Absent,
-        Phrase::Unreachable | Phrase::Incompatible | Phrase::NoAgent | Phrase::Harness(..) => {
-            Tone::Problem
-        }
+        Phrase::Unreachable
+        | Phrase::Incompatible
+        | Phrase::NoAgent
+        | Phrase::Harness(..)
+        | Phrase::Setup(_) => Tone::Problem,
     }
 }
 
@@ -145,6 +151,16 @@ pub(crate) fn worst(connection: Connection, harnesses: &[HarnessInfo]) -> Phrase
         .unwrap_or(Phrase::Ready)
 }
 
+/// The footer's phrase once the setup checks are in: a `broken` check
+/// turns Ready into its warning, so the footer never says Ready over a
+/// popover that lists it as needing a fix. Any worse phrase stands.
+pub(crate) const fn with_setup(phrase: Phrase, broken: Option<CheckId>) -> Phrase {
+    match (phrase, broken) {
+        (Phrase::Ready, Some(check)) => Phrase::Setup(check),
+        _ => phrase,
+    }
+}
+
 /// The popover's lines, each with its mark's tone: the daemon, then each
 /// Harness. While one Harness runs, the others' lines are quiet.
 pub(crate) fn lines(
@@ -179,7 +195,9 @@ mod tests {
     use ensemblr_client::{HarnessInfo, Readiness};
     use ensemblr_core::HarnessId;
 
-    use super::{Line, Phrase, Problem, Tone, lines, worst};
+    use ensemblr_core::setup::CheckId;
+
+    use super::{Line, Phrase, Problem, Tone, lines, with_setup, worst};
     use crate::model::Connection;
 
     fn info(harness: HarnessId, readiness: Readiness) -> HarnessInfo {
@@ -290,6 +308,23 @@ mod tests {
                 Line::Harness(HarnessId::ClaudeCode),
                 Line::Harness(HarnessId::Codex)
             ]
+        );
+    }
+
+    #[test]
+    fn a_broken_setup_check_turns_ready_into_its_warning() {
+        let phrase = with_setup(Phrase::Ready, Some(CheckId::GhSignedIn));
+        assert_eq!(phrase, Phrase::Setup(CheckId::GhSignedIn));
+        // The popover lists it as Needs fixing, in red: so does the mark.
+        assert_eq!(super::tone(phrase), Tone::Problem);
+        assert_eq!(with_setup(Phrase::Ready, None), Phrase::Ready);
+    }
+
+    #[test]
+    fn a_worse_phrase_outranks_a_broken_setup_check() {
+        assert_eq!(
+            with_setup(Phrase::Unreachable, Some(CheckId::Git)),
+            Phrase::Unreachable
         );
     }
 }

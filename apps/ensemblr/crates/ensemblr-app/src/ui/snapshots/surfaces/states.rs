@@ -45,7 +45,11 @@ fn states() -> Vec<Surface> {
             // A Project header on the keyboard shows its fold chevron.
             d.tab_to(&format!("project-{}", project_id(1)));
         }),
-        surface("hover-sidebar-row", crowded, |d| d.hover(&row(6))),
+        surface("hover-sidebar-row", crowded, |d| {
+            // Below the fold at the minimum size, as for the ring.
+            d.scroll_into_view(&row(6), "sidebar-list");
+            d.hover(&row(6));
+        }),
         surface("focus-ring-approval", super::on("approval-pending"), |d| {
             d.tab_to("approval");
         }),

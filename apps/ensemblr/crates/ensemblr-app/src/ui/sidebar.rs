@@ -90,6 +90,11 @@ impl Sidebar {
                 }
             }),
         ];
+        let mut subscriptions = subscriptions;
+        // The footer's phrase reads the setup checks too.
+        if let Some(setup) = crate::state::prefs::Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
+            subscriptions.push(cx.observe(&setup, |_, _, cx| cx.notify()));
+        }
         let queue = cx.new(|cx| crate::ui::agent::modes::QueuePanel::new(app.clone(), cx));
         let mut sidebar = Self {
             queue,

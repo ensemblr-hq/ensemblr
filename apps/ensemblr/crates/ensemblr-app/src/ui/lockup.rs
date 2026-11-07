@@ -1,12 +1,15 @@
-//! Ensemblr's wordmark, from the 2026-11 brand (ADR 0137), in the theme's
-//! colours. The brand never sets the e mark beside the name, so the
-//! welcome screen and onboarding show the wordmark alone. The kit sets it
-//! in a face the app doesn't ship, so it is the kit's render, one per
+//! Ensemblr's wordmark and its coloured e, from the 2026-11 brand (ADR
+//! 0137), in the theme's colours. The brand never sets the e mark beside
+//! the name, so the welcome screen and onboarding show the wordmark alone.
+//! The kit sets the word in a face the app doesn't ship, and the e in three
+//! blues `svg()` can't paint, so both are the kit's renders, one per
 //! display scale, each drawn at exactly its size so no pixel is resampled.
 
 use std::sync::{Arc, LazyLock};
 
-use gpui::{Context, Image, ImageFormat, IntoElement, Render, Styled as _, Window, img, px};
+use gpui::{
+    AnyElement, App, Context, Image, ImageFormat, IntoElement, Render, Styled as _, Window, img, px,
+};
 use gpui_component::ActiveTheme as _;
 
 /// The wordmark's width over its height, as the kit draws it.
@@ -30,6 +33,38 @@ const SOURCES: [&[u8]; 6] = [
 static PICTURES: LazyLock<[Arc<Image>; 6]> = LazyLock::new(|| {
     SOURCES.map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())))
 });
+
+/// The coloured e's side in the title band: the kit's `mark.svg` (dark)
+/// and `mark-light.svg` (light), whose e fills about nine tenths of its
+/// box, so it stands a little taller than the name beside it.
+pub(crate) const MARK: f32 = 18.;
+
+/// The e's renders, for dark then light, at 1x, 2x and 3x of [`MARK`].
+const MARK_SOURCES: [&[u8]; 6] = [
+    include_bytes!("../../assets/brand/mark-dark@1x.png"),
+    include_bytes!("../../assets/brand/mark-dark@2x.png"),
+    include_bytes!("../../assets/brand/mark-dark@3x.png"),
+    include_bytes!("../../assets/brand/mark-light@1x.png"),
+    include_bytes!("../../assets/brand/mark-light@2x.png"),
+    include_bytes!("../../assets/brand/mark-light@3x.png"),
+];
+
+/// The e's renders as images, made once.
+static MARKS: LazyLock<[Arc<Image>; 6]> = LazyLock::new(|| {
+    MARK_SOURCES.map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())))
+});
+
+/// The coloured e for this theme and display, [`MARK`] square. Never set
+/// it beside the name "Ensemblr": the caller checks.
+pub(crate) fn mark(window: &Window, cx: &App) -> AnyElement {
+    match MARKS
+        .get(source(cx.theme().is_dark(), window.scale_factor()))
+        .cloned()
+    {
+        Some(mark) => img(mark).flex_none().size(px(MARK)).into_any_element(),
+        None => gpui::Empty.into_any_element(),
+    }
+}
 
 /// Where in [`SOURCES`] the render for a `dark` theme at display `scale`
 /// sits: the smallest at or above the scale, 3x at most.
@@ -76,7 +111,7 @@ impl Render for Lockup {
 
 #[cfg(test)]
 mod tests {
-    use super::{SOURCES, WORD_ASPECT, WORD_HEIGHT, extent, source};
+    use super::{MARK, MARK_SOURCES, SOURCES, WORD_ASPECT, WORD_HEIGHT, extent, source};
 
     /// A PNG's width and height, from its header.
     fn size(png: &[u8]) -> (u32, u32) {
@@ -92,6 +127,17 @@ mod tests {
                 let (w, h) = size(SOURCES[source(dark, scale)]);
                 assert!((f64::from(h) - word_height * step).abs() < 0.5);
                 assert!((f64::from(w) - word_height * aspect * step).abs() <= 1.);
+            }
+        }
+    }
+
+    #[test]
+    fn each_mark_is_drawn_at_exactly_its_scale() {
+        for dark in [true, false] {
+            for scale in [1., 2., 3.] {
+                let (w, h) = size(MARK_SOURCES[source(dark, scale)]);
+                let side = f64::from(MARK * scale);
+                assert!((f64::from(w) - side).abs() < 0.5 && (f64::from(h) - side).abs() < 0.5);
             }
         }
     }

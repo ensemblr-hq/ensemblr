@@ -405,6 +405,8 @@ mod tests {
         };
 
         assert_eq!(super::state(&untested), "Works · untested version");
+        let linear = CheckState::Warning(CheckProblem::LinearNotConnected);
+        assert_eq!(super::state(&linear), "Not connected");
         assert_eq!(
             crate::strings::onboarding::state(&untested),
             super::UNTESTED
