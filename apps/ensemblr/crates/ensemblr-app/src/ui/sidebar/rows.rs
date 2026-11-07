@@ -583,22 +583,6 @@ fn second_row(line: gpui::Div, glyphs: impl IntoElement) -> gpui::Div {
         .child(glyphs)
 }
 
-/// A card's second line: the agent's last line, or, before an agent has
-/// said anything, the branch, in the code face.
-pub(crate) fn second_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
-    let line = div()
-        .w_full()
-        .truncate()
-        .text_small()
-        .text_color(cx.theme().muted_foreground);
-    match &summary.activity.last_line {
-        Some(said) => line.child(preview_line(said)),
-        None => line
-            .font_family(cx.theme().mono_font_family.clone())
-            .child(summary.branch.as_str().to_owned()),
-    }
-}
-
 /// A sidebar row's second line: always a status in the UI face, the
 /// agent's last line or, before it has said anything, its mark's name. The
 /// branch is the row's tooltip.

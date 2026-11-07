@@ -96,8 +96,16 @@ pub(crate) const RESOLVE: &str = "Resolve";
 pub(crate) const REOPEN: &str = "Reopen";
 /// Answer it.
 pub(crate) const REPLY: &str = "Reply";
+/// The reply field, empty.
+pub(crate) const REPLY_PLACEHOLDER: &str = "Write a reply…";
+/// The reply dialog's title, naming whom it answers.
+pub(crate) fn reply_to(author: &str) -> String {
+    format!("Reply to {author}")
+}
 /// To the chat.
 pub(crate) const TO_CHAT: &str = "Add to chat";
+/// The file's diff, from a thread.
+pub(crate) const OPEN_DIFF: &str = "Open diff";
 /// Gone.
 pub(crate) const DELETE: &str = "Delete";
 /// On GitHub.

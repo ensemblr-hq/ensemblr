@@ -158,6 +158,7 @@ impl ChecksTab {
         match fold {
             checks::Fold::Passed(_) => self.opened.passed = !self.opened.passed,
             checks::Fold::Resolved(_) => self.opened.resolved = !self.opened.resolved,
+            checks::Fold::Details { .. } => self.opened.details = !self.opened.details,
         }
         self.laid = None;
         cx.notify();
@@ -168,6 +169,7 @@ impl ChecksTab {
         match fold {
             checks::Fold::Passed(_) => self.opened.passed,
             checks::Fold::Resolved(_) => self.opened.resolved,
+            checks::Fold::Details { .. } => self.opened.details,
         }
     }
 
