@@ -616,14 +616,11 @@ fn glyphs(
     let pin_app = sidebar.app.clone();
     // The fade ends in what the row shows beneath: its selected or hover
     // fill, which are opaque, so the fade matches them on any backdrop. A
-    // row with neither shows the sidebar; the fade then fades from it.
+    // row with neither fades from the nav row's sidebar colour.
     let rest = if selected {
         selected_fill(cx)
     } else {
-        gpui::Hsla {
-            a: 1.,
-            ..cx.theme().sidebar
-        }
+        ensemblr_ui::nav_row::sidebar_bg(cx)
     };
     let hovered = if selected { rest } else { hover_fill(cx) };
     let solid = GLYPH_FADE / (GLYPH_FADE + 2. * ensemblr_ui::parts::DENSE_CONTROL + 4.);

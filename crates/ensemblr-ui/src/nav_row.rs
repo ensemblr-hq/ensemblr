@@ -40,18 +40,23 @@ pub fn ink(selected: bool, cx: &App) -> Hsla {
     }
 }
 
-/// `fill` laid on the sidebar's own colour, painted as one opaque colour.
-/// Over the translucent sidebar a see-through fill shows only as much as
-/// the blur behind lets it: on macOS in Dark the selected and hovered rows
-/// read the same as the sidebar. Opaque, the fill shows as set. Offscreen
-/// the chrome is the opaque sidebar colour already, so renders don't change.
+/// What a row's opaque fill is laid on: the sidebar as the chrome paints it.
+/// Offscreen, where nothing blurs and with Increased contrast that is the
+/// sidebar's colour, opaque. Over a blur the chrome is see-through, and in
+/// a real macOS Dark window it shows well above its own colour (about
+/// rgb(48,46,46) for #1c1b1a); see-through fills on it didn't show at all
+/// in either app. So the chrome is laid on white, the lightest the blur can
+/// show through, and a Dark row's fill reads above the sidebar, never under.
+#[must_use]
+pub fn sidebar_bg(cx: &App) -> Hsla {
+    gpui::white().blend(crate::window_frame::see_through(cx.theme().sidebar, cx))
+}
+
+/// `fill` laid on [`sidebar_bg`] and painted as one opaque colour, which a
+/// translucent sidebar can't swallow.
 #[must_use]
 pub fn on_sidebar(fill: Hsla, cx: &App) -> Hsla {
-    Hsla {
-        a: 1.,
-        ..cx.theme().sidebar
-    }
-    .blend(fill)
+    sidebar_bg(cx).blend(fill)
 }
 
 /// The selected row's fill, opaque on the sidebar.
@@ -93,7 +98,7 @@ mod tests {
     use gpui::TestAppContext;
     use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 
-    use super::{GAP, HEIGHT, INSET, hover_bg, selected_bg};
+    use super::{GAP, HEIGHT, INSET, hover_bg, selected_bg, sidebar_bg};
     use crate::theme::{HOVER_ALPHA, Look, hover_fill, selected_fill};
 
     #[test]
@@ -119,10 +124,8 @@ mod tests {
                     assert!(hover_fill(cx).a > 0. && hover_fill(cx).a < accent.a);
                     // Laid on the sidebar opaque, so a translucent sidebar
                     // can't swallow them.
-                    let sidebar = gpui::Hsla {
-                        a: 1.,
-                        ..cx.theme().sidebar
-                    };
+                    let sidebar = sidebar_bg(cx);
+                    assert!((sidebar.a - 1.).abs() < f32::EPSILON);
                     let (hover, selected) = (hover_bg(cx), selected_bg(cx));
                     assert_eq!((hover.a, selected.a), (1., 1.));
                     assert!(hover != sidebar && selected != sidebar && hover != selected);
