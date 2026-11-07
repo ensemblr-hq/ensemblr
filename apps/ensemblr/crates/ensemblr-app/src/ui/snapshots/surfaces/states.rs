@@ -22,7 +22,11 @@ const TOOLTIP_WAIT: u64 = 1_000;
 
 /// Every forced state, tooltip and toast.
 pub(super) fn scenes() -> Vec<Surface> {
-    states().into_iter().chain(toasts()).collect()
+    states()
+        .into_iter()
+        .chain(beside_selected())
+        .chain(toasts())
+        .collect()
 }
 
 /// Every forced state and tooltip.
@@ -37,7 +41,7 @@ fn states() -> Vec<Surface> {
             // keyboard to the next row, which wears the ring and shows its
             // pin and menu. The row sits below the fold at the smaller
             // sizes.
-            d.scroll_into_view(&row(6), "sidebar-list");
+            reveal(d, 6);
             d.click(&row(6));
             d.keys("down");
         }),
@@ -45,7 +49,10 @@ fn states() -> Vec<Surface> {
             // A Project header on the keyboard shows its fold chevron.
             d.tab_to(&format!("project-{}", project_id(1)));
         }),
-        surface("hover-sidebar-row", crowded, |d| d.hover(&row(6))),
+        surface("hover-sidebar-row", crowded, |d| {
+            reveal(d, 6);
+            d.hover(&row(6));
+        }),
         surface("focus-ring-approval", super::on("approval-pending"), |d| {
             d.tab_to("approval");
         }),
@@ -148,6 +155,26 @@ fn toasts() -> Vec<Surface> {
     ]
 }
 
+/// A hovered row beside the selected one, in the sidebar's Workspaces,
+/// its Board and History, and Settings' nav: the fills keep a gap.
+fn beside_selected() -> Vec<Surface> {
+    vec![
+        surface("hover-sidebar-row-beside-selected", crowded, |d| {
+            reveal(d, 7);
+            d.click(&row(6));
+            d.hover(&row(7));
+        }),
+        surface("hover-sidebar-nav-beside-selected", board, |d| {
+            d.hover("nav-history");
+        }),
+        surface(
+            "hover-settings-nav-beside-selected",
+            super::on("settings-appearance"),
+            |d| d.hover("settings-nav-Integrations"),
+        ),
+    ]
+}
+
 /// The crowded sidebar, nothing open.
 fn crowded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_window(chrome, window, cx).into()
@@ -161,6 +188,19 @@ fn board(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// Workspace `n`'s row.
 fn row(n: u128) -> String {
     format!("workspace-{}", workspace_id(n))
+}
+
+/// Brings Workspace `n`'s row into the sidebar's view. The list lays out
+/// only the rows it shows, so on a short window the wheel turns until the
+/// row exists, then until it shows whole.
+fn reveal(d: &mut Driver<'_>, n: u128) {
+    for _ in 0..20 {
+        if ensemblr_ui::probe::bounds(&row(n)).is_some() {
+            break;
+        }
+        d.scroll_down("sidebar-list", 40.);
+    }
+    d.scroll_into_view(&row(n), "sidebar-list");
 }
 
 /// Raises `toast` as the app does, through the window.
