@@ -101,7 +101,6 @@ fn skeleton(cx: &App) -> AnyElement {
 fn empty(cx: &Context<'_, Sidebar>) -> AnyElement {
     v_flex()
         .gap_1()
-        .px_2()
         .pt_2()
         .text_body()
         .text_color(cx.theme().muted_foreground)

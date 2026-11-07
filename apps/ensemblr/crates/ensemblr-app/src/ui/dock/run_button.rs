@@ -142,7 +142,14 @@ impl DockView {
         };
         let app = self.app.clone();
         let back = window.focused(cx);
+        // The keyboard's place before the menu opened, so the menu finds the
+        // chord the run button's command is bound to there.
+        let context = back.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            let menu = match &context {
+                Some(focus) => menu.action_context(focus.clone()),
+                None => menu,
+            };
             items(menu.min_w(px(MENU_WIDTH)), &facts, &app, window, cx)
         });
         let dismissed = cx.subscribe_in(
