@@ -35,6 +35,12 @@ pub(crate) fn preview(name: &str, kept: bool) -> String {
     }
 }
 
+/// A preview tab's tooltip: its file, and that the next file takes its
+/// place until it is kept, which its italic name says too.
+pub(crate) fn preview_tip(path: &str) -> String {
+    format!("{path}\nPreview: the next file opened takes its place. Double-click to keep it.")
+}
+
 /// The overflow menu's button.
 pub(crate) fn more(count: usize) -> String {
     format!("{count} more")

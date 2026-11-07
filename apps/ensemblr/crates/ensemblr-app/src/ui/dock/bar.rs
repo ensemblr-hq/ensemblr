@@ -1,15 +1,17 @@
 //! The dock's tab bar (the design language, §3.1 and §4.1; Ensemblr 0.2's
-//! dock): 28 px, the dock's toggle at its start, then each tab, a 24 px
-//! pill with its 14 px icon (Setup's wrench, the run script's own, a
-//! terminal), which turns into a spinner while it works and a glyph in the
-//! needs or failed hue when it waits or failed, and a Shell's close on
-//! hover; the open tab's label in ink over the shared strip's 2 px accent
-//! underline. New
-//! Terminal and the run button at its end.
+//! dock): every control at the tab pill's height on one centre line, with
+//! even room above and below (`ensemblr_ui::nested`). The dock's toggle at
+//! its start, then each tab, a pill with its 14 px icon (Setup's wrench,
+//! the run script's own, a terminal), which turns into a spinner while it
+//! works and a glyph in the needs or failed hue when it waits or failed,
+//! and a Shell's × laid over its end, on the open tab always and on the
+//! others under the pointer; the open tab's label in ink over the shared
+//! strip's 2 px accent underline. New Terminal and the run button at its
+//! end.
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::focus::Reach as _;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tab_strip;
@@ -17,10 +19,9 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::{BAR, DockView, run_button, run_icon};
@@ -31,14 +32,16 @@ use crate::state::dock::{select, stop};
 use crate::state::layout::Region;
 use crate::strings::commands::chord;
 use crate::strings::terminals as words;
-use crate::ui::reveal::Reveal;
 use crate::ui::status_mark::tab_icon;
 
-/// A tab's pill.
-const TAB: f32 = 24.;
+/// A tab's pill: every control in the bar is this tall.
+const TAB: f32 = nested::BAR_CONTROL;
 
-/// A tab's padding.
-const TAB_PAD: f32 = 8.;
+/// A tab's padding: where its icon's ink reads as far in as its ×'s.
+const TAB_PAD: f32 = nested::PILL_PAD;
+
+/// The room the open tab keeps for its ×.
+const CLOSE_ROOM: f32 = tab_strip::close_room(TAB, TAB_PAD);
 
 /// The widest a tab's label runs before it is cut short.
 const LABEL_MAX: f32 = 220.;
@@ -65,26 +68,30 @@ pub(super) fn bar(
     let theme = cx.theme();
     let toggle_label = words::toggle(open);
     h_flex()
+        .debug_selector(|| "dock-bar".to_owned())
         .h(px(BAR))
         .flex_none()
         .w_full()
         .px_1()
         .gap_1()
+        .items_center()
         .child(
-            Button::new("dock-toggle")
-                .ghost()
-                .dense()
-                .icon(if open {
+            Inner::icon(
+                "dock-toggle",
+                if open {
                     IconName::ChevronDown
                 } else {
                     IconName::ChevronUp
-                })
-                .tip(with_chord(toggle_label, CommandId::ToggleDock))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let width = window.viewport_size().width;
-                    this.layout
-                        .update(cx, |layout, cx| layout.toggle(Region::Dock, width, cx));
-                })),
+                },
+                TAB,
+            )
+            .selector("dock-toggle")
+            .tip(with_chord(toggle_label, CommandId::ToggleDock))
+            .on_click(cx.listener(|this, _, window, cx| {
+                let width = window.viewport_size().width;
+                this.layout
+                    .update(cx, |layout, cx| layout.toggle(Region::Dock, width, cx));
+            })),
         )
         .children(tabs.into_iter().enumerate().map(|(at, tab)| {
             let current = Some(tab.shown) == selected;
@@ -93,11 +100,8 @@ pub(super) fn bar(
         .child(div().flex_1())
         .when_some(workspace, |row, workspace| {
             row.child(
-                Button::new("dock-new-terminal")
-                    .debug_selector(|| "dock-new-terminal".to_owned())
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Plus)
+                Inner::icon("dock-new-terminal", IconName::Plus, TAB)
+                    .selector("dock-new-terminal")
                     .tip(with_chord(
                         words::label(TerminalCommand::NewTerminal),
                         CommandId::Terminal(TerminalCommand::NewTerminal),
@@ -149,6 +153,7 @@ fn tab_pill(
     } else {
         theme.muted_foreground
     };
+    let radius = theme.radius;
     div()
         .id(group.clone())
         .probe(group.clone())
@@ -173,10 +178,20 @@ fn tab_pill(
         .child(
             h_flex()
                 .id(SharedString::from(format!("dock-pill-{at}")))
+                .debug_selector({
+                    let name = format!("dock-pill-{at}");
+                    move || name
+                })
+                .relative()
                 .h(px(TAB))
                 .px(px(TAB_PAD))
+                // The open tab's × always shows: it keeps room for it after
+                // the label. Another's lies over its label under the pointer.
+                .when(close.is_some() && current && open, |pill| {
+                    pill.pr(px(TAB_PAD + CLOSE_ROOM))
+                })
                 .gap_2()
-                .rounded_md()
+                .rounded(radius)
                 .group_hover(group.clone(), |pill| pill.bg(Fill::Hover.color(cx)))
                 .group_active(group.clone(), |pill| pill.bg(Fill::Pressed.color(cx)))
                 .child(tab_icon(identity(tab.icon), tab.mark, ink, cx))
@@ -192,28 +207,23 @@ fn tab_pill(
                 )
                 .when_some(close, |pill, terminal| {
                     let app = view.app.clone();
-                    // The open tab's shows while the dock is open; the others'
-                    // on hover, or while the keyboard is on it.
-                    let button = div()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(
-                            Button::new(SharedString::from(format!("dock-close-{at}")))
-                                .ghost()
-                                .dense()
-                                .icon(IconName::Close)
-                                .tip(words::label(TerminalCommand::CloseTerminal))
-                                .on_click(move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    stop(&app, terminal, true, window.window_handle(), cx);
-                                }),
-                        );
+                    // The open tab's shows while the dock is open; the
+                    // others' under the pointer, or while the keyboard is
+                    // on it.
                     pill.child(
-                        Reveal::new(
-                            SharedString::from(format!("dock-close-slot-{at}")),
+                        tab_strip::Close::new(
+                            SharedString::from(format!("dock-close-{at}")),
                             group.clone(),
-                            button,
+                            tab_strip::Under::pill(theme.background, cx),
+                            words::label(TerminalCommand::CloseTerminal),
+                            move |_, window, cx| {
+                                stop(&app, terminal, true, window.window_handle(), cx);
+                            },
                         )
-                        .always(current && open),
+                        .parent(TAB)
+                        .corner(radius)
+                        .shown(current && open)
+                        .when(current && open, tab_strip::Close::in_room),
                     )
                 }),
         )

@@ -67,7 +67,7 @@ fn fit_keeps_the_open_tab() {
 
 #[test]
 fn a_tab_is_as_wide_as_its_label_within_bounds() {
-    assert!((tab_width("ab") - 96.).abs() < f32::EPSILON);
+    assert!((tab_width("ab") - TAB_MIN).abs() < f32::EPSILON);
     assert!((tab_width(&"x".repeat(80)) - 220.).abs() < f32::EPSILON);
     let middle = tab_width("Fix the dock height");
     assert!(middle > 96. && middle < 220., "{middle}");

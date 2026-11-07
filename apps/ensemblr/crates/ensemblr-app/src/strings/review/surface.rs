@@ -11,12 +11,12 @@ pub(crate) const SPLIT: &str = "Split";
 /// Why split is off.
 pub(crate) const SPLIT_NARROW: &str =
     "Split needs 900 px of width. Widen the window or close a panel.";
-/// Long lines wrap.
-pub(crate) const WRAP: &str = "Wrap";
-/// Hidden characters show.
-pub(crate) const HIDDEN: &str = "Show hidden";
-/// The whole file around the changes.
-pub(crate) const WHOLE: &str = "Whole file";
+/// The wrap toggle's tooltip: long lines wrap.
+pub(crate) const WRAP: &str = "Wrap long lines";
+/// The hidden characters toggle's tooltip.
+pub(crate) const HIDDEN: &str = "Show hidden characters";
+/// The whole file toggle's tooltip: the whole file around the changes.
+pub(crate) const WHOLE: &str = "Show the whole file";
 /// The file is viewed.
 pub(crate) const VIEWED: &str = "Viewed";
 /// The menu that holds wrap, hidden characters and whole file on a narrow

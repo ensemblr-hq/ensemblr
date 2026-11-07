@@ -231,3 +231,43 @@ fn command(d: &mut Driver<'_>, action: Box<dyn gpui::Action>) {
         window.dispatch_action(action, cx);
     });
 }
+
+/// The nested controls (round 12): each control inside a control hovered,
+/// its box inside its parent with one inset on every side.
+pub(super) fn nested() -> Vec<Surface> {
+    vec![
+        surface("hover-chat-tab-close", super::on("timeline-kinds"), |d| {
+            d.hover("chat-tab-1");
+            d.hover("chat-tab-close-1-box");
+        }),
+        surface("hover-dock-tab-close", super::on("dock-terminal"), |d| {
+            d.hover("dock-close-2-box");
+        }),
+        surface("hover-dock-toggle", super::on("dock-terminal"), |d| {
+            d.hover("dock-toggle");
+        }),
+        surface("hover-dock-new-terminal", super::on("dock-terminal"), |d| {
+            d.hover("dock-new-terminal");
+        }),
+        surface("hover-chat-tabs-new", super::on("tabs-overflow"), |d| {
+            d.hover("chat-tabs-new");
+        }),
+        surface(
+            "hover-composer-chip-remove",
+            super::on("composer-attachments"),
+            |d| {
+                d.hover("composer-chip-remove");
+            },
+        ),
+        surface(
+            "hover-composer-linked-remove",
+            super::on("composer-linked-recents"),
+            |d| {
+                d.hover("composer-unlink");
+            },
+        ),
+        surface("hover-sidebar-project-add", crowded, |d| {
+            d.hover(&format!("project-add-{}", project_id(1)));
+        }),
+    ]
+}

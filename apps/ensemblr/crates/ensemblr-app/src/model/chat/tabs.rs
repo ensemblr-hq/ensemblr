@@ -13,8 +13,8 @@ use super::draft::Draft;
 use super::{ChatTabs, TabKey};
 use crate::model::workspaces::Store;
 
-/// The narrowest a tab gets.
-pub(crate) const TAB_MIN: f32 = 96.;
+/// The narrowest a tab gets: its chrome and a short word.
+pub(crate) const TAB_MIN: f32 = 64.;
 
 /// The widest a tab gets; a longer label is cut short.
 pub(crate) const TAB_MAX: f32 = 220.;
@@ -22,9 +22,12 @@ pub(crate) const TAB_MAX: f32 = 220.;
 /// The "N more" button's width, kept free once tabs overflow.
 pub(crate) const MORE_WIDTH: f32 = 96.;
 
-/// What a tab spends besides its label: padding, the mark, two gaps and
-/// the close button, with a little slack for SF Pro (DL §2.7).
-const TAB_CHROME: f32 = 12. + 12. + 16. + 24. + 4. + 6.;
+/// What a tab spends besides its label: its padding on both sides, its
+/// mark and the gap after it. Its × lies over its end and takes no room
+/// (`ensemblr_ui::tab_strip::Close`).
+const TAB_CHROME: f32 = 2. * ensemblr_ui::tab_strip::TAB_PAD
+    + crate::ui::status_mark::TAB_ICON
+    + ensemblr_ui::space::INLINE;
 
 /// An average character's width in the tab's 13 px label, at 600.
 const CHAR_WIDTH: f32 = 7.4;

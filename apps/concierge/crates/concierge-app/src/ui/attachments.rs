@@ -5,13 +5,12 @@
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use std::path::Path;
 
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
 
 use crate::ui::parts::{file_icon, file_name};
@@ -69,13 +68,12 @@ pub(crate) fn attachment_chip(
                 .child(file_name(path)),
         );
     match action {
+        // The × one inset from every edge of the chip, its hit target still
+        // the floor (`ensemblr_ui::nested`).
         ChipAction::Remove(remove) => chip
-            .pr(px(2.))
+            .pr(px(nested::inset(CHIP_HEIGHT)))
             .child(
-                Button::new("remove")
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Close)
+                Inner::icon("remove", IconName::Close, nested::size(CHIP_HEIGHT))
                     .tip("Remove this Attachment")
                     .on_click(remove),
             )

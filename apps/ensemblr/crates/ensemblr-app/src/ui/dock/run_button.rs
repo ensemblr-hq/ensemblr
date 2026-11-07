@@ -8,15 +8,15 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{offered_locally, script_label};
 use ensemblr_ui::menu::{Mark, Menu, Row};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::nested::InBar as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::split_button::split_button;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::split_button::{self, Half};
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, Context, DismissEvent, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
-    anchored, deferred, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, anchored, deferred, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::PopupMenu;
@@ -41,6 +41,18 @@ pub(super) struct RunMenu {
     _dismissed: Subscription,
 }
 
+/// `text`, with the chord the run button's command is bound to muted at
+/// its right: the button is too short for its keycap (`ensemblr_ui::nested`).
+fn with_keys(text: String) -> Tip {
+    let keys = find(CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript))
+        .and_then(|command| command.keys.global())
+        .map(chord);
+    match keys {
+        Some(keys) => Tip::new(text).shortcut(keys),
+        None => Tip::new(text),
+    }
+}
+
 /// The run button of the dock on screen, `open` or collapsed.
 pub(super) fn run_button(
     view: &DockView,
@@ -49,44 +61,64 @@ pub(super) fn run_button(
     cx: &Context<'_, DockView>,
 ) -> AnyElement {
     let workspace = facts.workspace;
-    let main = match dock::run_button(facts) {
+    let (main, offered) = match dock::run_button(facts) {
         RunButton::SetUp => {
             let app = view.app.clone();
-            return Button::new("dock-set-up-scripts")
-                .ghost()
-                .dense()
-                .icon(IconName::Settings)
-                .label(words::SET_UP_SCRIPTS)
-                .on_click(move |_, window, cx| configure(&app, workspace, window, cx))
-                .into_any_element();
+            // 24 px like every control in the bar; its hit target the floor.
+            return ensemblr_ui::nested::hit_zone(
+                "dock-set-up-scripts-zone",
+                ensemblr_ui::nested::BAR_CONTROL,
+            )
+            .on_click(move |_, window, cx| configure(&app, workspace, window, cx))
+            .child(
+                Button::new("dock-set-up-scripts")
+                    .ghost()
+                    .in_bar()
+                    .icon(IconName::Settings)
+                    .label(words::SET_UP_SCRIPTS),
+            )
+            .into_any_element();
         }
-        RunButton::Stop { script } => Button::new("dock-run")
-            .icon(IconName::Square)
-            .label(words::STOP)
-            .tip(words::stop_script(&script)),
-        RunButton::Run { script, offered } => Button::new("dock-run")
-            .icon(Icon::default().path(run_icon(script.icon)))
-            .label(script_label(&script.name))
-            .disabled(!offered)
-            .when(!offered, |button| button.tip(words::NOT_AVAILABLE_HERE)),
+        RunButton::Stop { script } => (
+            Button::new("dock-run")
+                .icon(IconName::Square)
+                .label(words::STOP)
+                .tip(with_keys(words::stop_script(&script))),
+            true,
+        ),
+        RunButton::Run { script, offered } => {
+            let name = script_label(&script.name);
+            let button = Button::new("dock-run")
+                .icon(Icon::default().path(run_icon(script.icon)))
+                .label(name.clone())
+                .disabled(!offered)
+                .tip(if offered {
+                    with_keys(words::run_script(&name))
+                } else {
+                    Tip::new(words::NOT_AVAILABLE_HERE)
+                });
+            (button, offered)
+        }
     };
-    let keys = find(CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript))
-        .and_then(|command| command.keys.global())
-        .map(chord);
     let main = main
         .outline()
         .probe("dock-run")
-        // The chord in the sidebar's key chip, apart from the name.
-        .when_some(keys, |button, keys| {
-            button.child(div().pl_1().child(ensemblr_ui::parts::keycap(keys, cx)))
-        })
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(RunOrStopDefaultScript), cx));
+        .debug_selector(|| "dock-run".to_owned());
+    // Each half's click is on its zone, which reaches the 28 px floor round
+    // the 24 px button (`ensemblr_ui::split_button::compact_half`).
+    let main =
+        split_button::compact_half("dock-run-zone", main, Half::Main).when(offered, |zone| {
+            zone.on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(RunOrStopDefaultScript), cx);
+            })
+        });
     let more = Button::new("dock-run-more")
         .outline()
         .icon(IconName::ChevronDown)
         .tip(words::RUN_SCRIPTS)
         .debug_selector(|| "dock-run-more".to_owned())
-        .probe("dock-run-more")
+        .probe("dock-run-more");
+    let more = split_button::compact_half("dock-run-more-zone", more, Half::More)
         // The open menu closes itself on this press, before the click
         // lands: note that it was open, so the click closes it rather than
         // reopening.
@@ -104,7 +136,7 @@ pub(super) fn run_button(
     div()
         .relative()
         .flex_none()
-        .child(split_button(main, more))
+        .child(split_button::compact(main, more))
         .when_some(view.run_menu.as_ref(), |button, menu| {
             button.child(menu_at(menu, open))
         })
