@@ -7,6 +7,7 @@
 
 use ensemblr_client::{AccountView, MachineApp};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -150,11 +151,10 @@ impl AccountSheet {
     /// Signed out: the server and the address.
     fn start_step(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let send = Button::new("sync-send-code")
-            .primary()
+            .primary_action(!self.busy, cx)
             .dense()
             .label(words::SEND_CODE)
             .loading(self.busy)
-            .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.send_code(cx)));
         vec![
             note(words::SIGN_IN_LINE, cx).text_body().into_any_element(),
@@ -202,11 +202,10 @@ impl AccountSheet {
             ));
         }
         let sign_in = Button::new("sync-sign-in-confirm")
-            .primary()
+            .primary_action(!self.busy, cx)
             .dense()
             .label(words::SIGN_IN_BUTTON)
             .loading(self.busy)
-            .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)));
         // Back leads to asking for a code again, so it says so.
         let back = Button::new("sync-back")

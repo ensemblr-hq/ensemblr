@@ -8,6 +8,7 @@ use ensemblr_core::review::CommentId;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -354,7 +355,7 @@ impl MergeDialog {
                 if check.danger() {
                     button.with_variant(ButtonVariant::Danger)
                 } else {
-                    button.primary()
+                    button.primary_action(!merging && check.allowed(), cx)
                 }
             })
             .on_click(cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)));

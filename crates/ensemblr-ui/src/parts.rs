@@ -33,30 +33,28 @@ impl Dense for gpui_component::button::Button {}
 impl Dense for gpui_component::input::Input {}
 
 /// A primary action that can be off, as Send is with nothing to send.
-/// gpui-component draws an off primary as the accent at 15%, which on a
-/// dark page reads as a muddy navy rather than as off; there it takes a
-/// plain button's neutral off fill and ink instead.
+/// Off, it takes [`crate::state::disabled_primary`]'s neutral fill and
+/// 3:1 grey ink in both modes, instead of gpui-component's pale accent
+/// with a faded label, which reads as a broken primary. A disabled button
+/// replays the caller's own fill and ink, so setting them here holds.
 pub trait PrimaryAction:
-    gpui_component::button::ButtonVariants + gpui_component::Disableable + Sized
+    gpui_component::button::ButtonVariants + gpui_component::Disableable + Styled + Sized
 {
     /// The primary look, and on only while `on`.
     #[must_use]
     fn primary_action(self, on: bool, cx: &App) -> Self {
-        let button = self.disabled(!on);
-        if neutral_when_off(on, cx.theme().is_dark()) {
-            button
-        } else {
-            button.primary()
+        if on {
+            return self.primary();
         }
+        let (fill, ink) = crate::state::disabled_primary(cx);
+        self.disabled(true)
+            .bg(fill)
+            .border_color(fill)
+            .text_color(ink)
     }
 }
 
 impl PrimaryAction for gpui_component::button::Button {}
-
-/// Whether an off primary action drops the accent: in dark only.
-const fn neutral_when_off(on: bool, dark: bool) -> bool {
-    !on && dark
-}
 
 /// The fill and the ink of a segmented control's picked segment: a raised
 /// neutral, not the accent, which stays for primary actions, focus and an
@@ -216,15 +214,7 @@ mod tests {
     use gpui_component::text::{TextView, TextViewState};
     use gpui_component::v_flex;
 
-    use super::{neutral_when_off, no_text_selection};
-
-    #[test]
-    fn an_off_primary_action_drops_the_accent_in_dark_only() {
-        assert!(neutral_when_off(false, true));
-        assert!(!neutral_when_off(false, false));
-        assert!(!neutral_when_off(true, true));
-        assert!(!neutral_when_off(true, false));
-    }
+    use super::no_text_selection;
 
     /// Two dense buttons, one with a label and one with only an icon, each
     /// in a box the size it takes.

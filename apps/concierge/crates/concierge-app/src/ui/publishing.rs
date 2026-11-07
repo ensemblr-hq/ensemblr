@@ -5,6 +5,7 @@
 
 use concierge_client::PublishedCopy;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::assets::IconName as Lucide;
@@ -43,7 +44,7 @@ pub(crate) fn publish_button(
         .icon(Lucide::Globe);
     let count = badge(model.read(cx).published_copies());
     let model = model.clone();
-    let popover = Popover::new("task-publish")
+    let popover = ensemblr_ui::chrome::overlay(Popover::new("task-publish"), cx)
         .anchor(Anchor::TopRight)
         .open(open)
         .on_open_change(on_open_change)
@@ -110,10 +111,9 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
         } else {
             Button::new("publish-now")
                 .dense()
-                .primary()
+                .primary_action(!busy, cx)
                 .label(publish_label(copies))
                 .loading(busy)
-                .disabled(busy)
                 .on_click(move |_, _, cx| {
                     publish_model.update(cx, TaskModel::publish);
                 })

@@ -7,6 +7,7 @@
 use ensemblr_client::settings::{DiffLine, DiffLineKind, MergePreview};
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::settings_parts::{alert_of, code, group, note_with_code, section, with_code};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -135,9 +136,8 @@ impl SettingsFilePane {
                 let workspace = name(*workspace);
                 let publish = Button::new("settings-file-publish")
                     .dense()
-                    .primary()
+                    .primary_action(!pending, cx)
                     .label(words::publish(&workspace))
-                    .disabled(pending)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.update(cx, RepoSettings::publish);
                     }));

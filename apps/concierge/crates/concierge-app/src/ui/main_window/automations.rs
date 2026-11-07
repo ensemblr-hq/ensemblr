@@ -3,6 +3,7 @@
 //! renamed in, dragging one to order them, and the button that starts a
 //! new one.
 
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
 
@@ -131,11 +132,10 @@ impl MainWindow {
                 .child(
                     Button::new("save-edits")
                         .dense()
-                        .primary()
+                        .primary_action(!saving && can_save, cx)
                         .label("Save")
                         .when(held_back, |button| button.tip(HELD_BACK))
                         .loading(saving)
-                        .disabled(saving || !can_save)
                         .on_click(cx.listener(|this, _, _, cx| this.save_before_leaving(cx))),
                 )
                 .into_any_element(),

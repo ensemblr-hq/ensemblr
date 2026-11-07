@@ -130,6 +130,17 @@ pub fn focus_ring(cx: &App) -> Hsla {
 /// unconnected Automation rows'.
 pub const DISABLED_OPACITY: f32 = 0.5;
 
+/// The fill and the ink of a primary action that can't act now, such as
+/// Send with nothing to send, in both looks and both modes: a neutral
+/// fill, the plain button's `secondary`, and the 3:1 control grey
+/// ([`theme::control_edge`]) for its label and icon. gpui-component's own
+/// off primary is the accent at 15% with a faded label, which reads as a
+/// broken primary rather than as off.
+#[must_use]
+pub fn disabled_primary(cx: &App) -> (Hsla, Hsla) {
+    (cx.theme().secondary, theme::control_edge(cx))
+}
+
 /// The fill and the ink of a control that closes or destroys, under the
 /// pointer: the danger fill, as the window's Close takes it.
 #[must_use]
