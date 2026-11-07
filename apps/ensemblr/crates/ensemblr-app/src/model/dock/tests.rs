@@ -85,7 +85,7 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
     assert_eq!(all[0].mark, Mark::Working);
     assert_eq!(all[1].mark, Mark::Working);
     assert_eq!(all[2].mark, Mark::Idle);
-    assert_eq!(all[4].mark, Mark::Idle);
+    assert_eq!(all[3].mark, Mark::Idle);
 }
 
 #[test]
