@@ -734,6 +734,12 @@ mod tests {
     const ENSEMBLR_ACCENT_MARKS: &[(&str, &str, &str)] = &[
         ("ring", "muted.background", "background"),
         ("ring", "secondary.background", "background"),
+        ("info.background", "background", "background"),
+        (
+            "info.background",
+            "popover.background",
+            "popover.background",
+        ),
     ];
 
     /// Every pair in `pairs` whose contrast is under `floor`, in every

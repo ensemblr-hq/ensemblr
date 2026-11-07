@@ -4,15 +4,15 @@ ADR 0136 made Ensemblr's accent one blue that follows the colour-blind palette: 
 
 ## Decision
 
-**The default palette's accent is `#2357dc` in light and `#2862f7` in dark** (OKLCH 0.51 0.21 264 and 0.555 0.23 264). Both sit in hue between the mark's accent `#5c9cf5` and its ultramarine `#3f5ee8`, so the primary action reads as the same family as the app icon.
+**With the default palette, Ensemblr's accent is `#2357dc` in light and `#2862f7` in dark** (OKLCH 0.51 0.21 264 and 0.555 0.23 264). Both sit in hue between the mark's accent `#5c9cf5` and its ultramarine `#3f5ee8`, so the primary action reads as the same family as the app icon.
 
-**A dark-mode accent deep enough to take a white label is drawn in two cuts.** `Palette::paint_accent` checks the fill: when white reads on it at 4.5:1, the fill carries the primary action, the info pill, the selection and the tints, and a cut 30% toward white draws the text, the ring, the caret, the drag border and the links, which have to read on the dark surfaces. A lighter blue, such as the colour-blind palettes' dark ones, keeps ADR 0136's single cut and the near-black label. The label is chosen per fill, so `primary.foreground` and `info.foreground` are now accent keys.
+**A dark-mode accent deep enough to take a white label is drawn in two cuts.** `Palette::paint_accent` checks the fill: when white reads on it at 4.5:1, the fill carries the primary action, the selection and the tints, and a cut 30% toward white draws the text, the ring, the caret, the drag border, the links and the info colour, which have to read on the dark surfaces. The info pill then takes a near-black label, as Ensemblr's other dark status fills do, and the info toast's icon reads at 5.1:1 on a popover instead of 3.05:1. A lighter blue, such as the colour-blind palettes' dark ones, keeps ADR 0136's single cut and the near-black label. The label is chosen per fill, so `primary.foreground` and `info.foreground` are now accent keys.
 
 **Accent text is `link.active`.** `theme::accent_text` returns it for Ensemblr, so the icon of a lit Plan or AFK toggle uses the text cut on the fill's tint.
 
 **The steps are derived as before.** Light: hover and pressed 10% and 20% toward black, link hover 20% toward black. Deep dark: hover 6% toward white, so the white label still reads, pressed 15% toward black, link hover 45% toward white.
 
-**The colour-blind palettes keep their own blues** (ADR 0136); only the default palette's change. They pass every floor below with the label chosen per fill.
+**Only Ensemblr's default accent changes.** The colour-blind palettes keep their own blues (ADR 0136) and pass every floor below with the label chosen per fill. The default palette's shared blue, `#2160d0` and `#5c9cf5`, stays as the info colour Concierge's toasts and notices draw; `Palette::accent` holds Ensemblr's value apart from it.
 
 | | Light | Dark |
 | --- | --- | --- |
@@ -32,6 +32,6 @@ ADR 0136 made Ensemblr's accent one blue that follows the colour-blind palette: 
 
 ## Consequences
 
-- Every Ensemblr snapshot with an accent changes. Concierge's amber doesn't.
+- Every Ensemblr snapshot with an accent changes. Nothing in Concierge does.
 - The contrast tests now also check Ensemblr's links and ring on the wells, the hover step and the chrome, the info pill's label, and the lit toggle's icon on its 14%, 20% and 26% tints, in both modes, every palette and both contrast levels.
-- ADR 0136 stands except for its default palette's two values and its single-cut rule for dark mode.
+- ADR 0136 stands, except that Ensemblr's default accent is no longer the palette's needs-you blue and a deep dark accent takes two cuts.

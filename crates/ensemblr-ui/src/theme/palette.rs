@@ -67,10 +67,8 @@ impl Palette {
     /// Its hues in light or `dark` mode, as the §2.5 table has them.
     pub(super) const fn hex(self, dark: bool) -> Hex {
         match (self, dark) {
-            // The accent is ADR 0140's royal blue, deep enough in dark mode
-            // to take a white label.
             (Self::Default, false) => Hex {
-                needs: 0x0023_57dc,
+                needs: 0x0021_60d0,
                 attention: 0x008a_6a00,
                 attention_text: 0x006b_5200,
                 failed: 0x00c4_242a,
@@ -81,7 +79,7 @@ impl Palette {
                 diff_remove: 0x00b0_212e,
             },
             (Self::Default, true) => Hex {
-                needs: 0x0028_62f7,
+                needs: 0x005c_9cf5,
                 attention: 0x00f2_c230,
                 attention_text: 0x00f2_c230,
                 failed: 0x00f0_646c,
@@ -261,8 +259,11 @@ pub(super) fn accent_keys(fill: u32, dark: bool) -> [(&'static str, u32, u32); 1
         ("caret", text, 0xff),
         ("drag.border", text, 0xff),
         ("progress.bar.background", fill, 0xff),
-        ("info.background", fill, 0xff),
-        ("info.foreground", label, 0xff),
+        // The info pill and the info toast's icon take the text cut: in deep
+        // dark mode it reads on the popovers, with a near-black label, as the
+        // other dark status fills do.
+        ("info.background", text, 0xff),
+        ("info.foreground", label_on(text), 0xff),
         ("primary.background", fill, 0xff),
         ("primary.hover.background", hover, 0xff),
         ("primary.active.background", active, 0xff),
@@ -278,9 +279,16 @@ pub(super) fn accent_keys(fill: u32, dark: bool) -> [(&'static str, u32, u32); 1
 }
 
 impl Palette {
-    /// This palette's accent blue in light or `dark` mode.
+    /// Ensemblr's accent in light or `dark` mode: ADR 0140's royal blue
+    /// with the default palette, each colour-blind palette's own blue
+    /// otherwise. The default palette's `needs` stays the shared info blue
+    /// Concierge's toasts and notices draw.
     pub(super) const fn accent(self, dark: bool) -> u32 {
-        self.hex(dark).needs
+        match (self, dark) {
+            (Self::Default, false) => 0x0023_57dc,
+            (Self::Default, true) => 0x0028_62f7,
+            _ => self.hex(dark).needs,
+        }
     }
 
     /// Gives one of Ensemblr's themes its accent: every accent key from this
@@ -325,12 +333,12 @@ mod tests {
             (
                 Palette::Default,
                 false,
-                ["#2357dc", "#c4242a", "#2b7a3a", "#1c6e37", "#b0212e"],
+                ["#2160d0", "#c4242a", "#2b7a3a", "#1c6e37", "#b0212e"],
             ),
             (
                 Palette::Default,
                 true,
-                ["#2862f7", "#f0646c", "#52bd72", "#6ccf87", "#ff8c92"],
+                ["#5c9cf5", "#f0646c", "#52bd72", "#6ccf87", "#ff8c92"],
             ),
             (
                 Palette::ProtanDeutan,
@@ -520,6 +528,7 @@ mod tests {
             let colors = ensemblr_colors(dark);
             let mut painted = colors.clone();
             Palette::Default.paint(&mut painted, dark);
+            Palette::Default.paint_accent(&mut painted, dark);
             assert_eq!(painted, colors, "{dark}");
         }
     }
