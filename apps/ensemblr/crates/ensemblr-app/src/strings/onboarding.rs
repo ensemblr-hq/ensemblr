@@ -1,6 +1,6 @@
 //! The wizard's words (phase 15, Builder C).
 
-use ensemblr_core::setup::{CheckProblem, CheckState, Fix, HarnessProblem};
+use ensemblr_core::setup::{CheckState, Fix};
 
 use crate::model::onboarding::{Consequence, Start, Step};
 
