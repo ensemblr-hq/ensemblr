@@ -230,6 +230,19 @@ impl<'a> Driver<'a> {
         self.press_by_bottom(name, -rise, MouseButton::Right);
     }
 
+    /// Right-clicks `drop` px below the top edge of the control probed as
+    /// `name`, at its middle: a line near a list's start, where a short
+    /// list on a tall window leaves its middle empty.
+    pub(super) fn right_click_below_top(&mut self, name: &str, drop: f32) {
+        let bounds = self.find(name);
+        let at = Point::new(bounds.center().x, bounds.top() + px(drop));
+        self.press_at(
+            &format!("a right click near the top of {name:?}"),
+            at,
+            MouseButton::Right,
+        );
+    }
+
     /// Presses `button` `down` px below the bottom edge of the control
     /// probed as `name` (above it when negative), at its middle.
     fn press_by_bottom(&mut self, name: &str, down: f32, button: MouseButton) {

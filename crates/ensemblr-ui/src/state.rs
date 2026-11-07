@@ -97,15 +97,14 @@ impl Fill {
         Hsla { a: 1., ..base }.blend(self.color(cx))
     }
 
-    /// The fill laid on the sidebar's own colour, opaque: what every fill
-    /// on the chrome paints. Over the translucent sidebar a see-through
-    /// fill shows only as much as the blur behind lets it, and in a real
-    /// Dark window on macOS the selected and hovered rows read the same as
-    /// the sidebar. Offscreen the chrome is that opaque colour already, so
-    /// renders don't change.
+    /// The fill laid on the sidebar as the chrome paints it, opaque: what
+    /// every fill on the chrome paints, since the translucent sidebar can
+    /// swallow a see-through one ([`crate::nav_row::on_sidebar`], which
+    /// lays a see-through chrome on white so a Dark fill reads above the
+    /// blur). Offscreen the chrome is opaque, so renders don't change.
     #[must_use]
     pub fn on_sidebar(self, cx: &App) -> Hsla {
-        self.on(cx.theme().sidebar, cx)
+        crate::nav_row::on_sidebar(self.color(cx), cx)
     }
 }
 

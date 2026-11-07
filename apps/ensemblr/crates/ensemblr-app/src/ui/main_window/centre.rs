@@ -227,7 +227,7 @@ fn failure(
             .debug_selector(|| "failure-log".to_owned())
             .mt_1()
             .px_2()
-            .py_1p5()
+            .py_2()
             .gap_1()
             .rounded_md()
             .bg(cx.theme().secondary)

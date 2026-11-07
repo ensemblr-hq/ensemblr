@@ -64,7 +64,7 @@ mod menu;
 mod panel;
 mod permission;
 mod rail;
-mod reach;
+pub(crate) mod reach;
 #[cfg(test)]
 mod tests;
 mod transcript;

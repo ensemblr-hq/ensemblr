@@ -6,7 +6,6 @@ use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
@@ -25,9 +24,6 @@ use crate::state::app::AppState;
 use crate::strings::commands::chord;
 use crate::strings::sidebar as words;
 use crate::ui::status_mark::status_mark;
-
-/// A nav row's height (Concierge's `ROW_HEIGHT`).
-pub(crate) const NAV_HEIGHT: f32 = ensemblr_ui::space::rows::DENSE;
 
 /// Lucide's `history`, which gpui-kit's bundle leaves out (ISC licence).
 const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>"##;
@@ -121,7 +117,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
     let view = app.view();
     let waiting = app.store().needs_you();
     let history = Icon::default().data(HISTORY_ICON);
-    v_flex()
+    ensemblr_ui::nav_row::list()
         .flex_none()
         .px_2()
         .pb_2()
@@ -187,25 +183,23 @@ fn needs_you(count: u32, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A nav row's frame, which dispatches `action` when clicked.
+/// A nav row's frame, the shared `nav_row`'s, which dispatches `action`
+/// when clicked.
 fn row(
     id: &'static str,
     active: bool,
     action: Box<dyn Action>,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
-    h_flex()
+    let hover = ensemblr_ui::nav_row::hover_bg(cx);
+    ensemblr_ui::nav_row::frame(active, cx)
         .id(ElementId::from(id))
-        .h(px(NAV_HEIGHT))
-        .gap_2()
-        .px_2()
-        .rounded_md()
+        .probe(id)
+        .flex_none()
         .cursor_pointer()
-        .text_body()
-        .text_color(cx.theme().sidebar_foreground)
-        .when(active, |row| row.bg(super::rows::selected_fill(cx)))
-        .when(!active, |row| {
-            row.hover(|style| style.bg(super::rows::hover_fill(cx)))
+        .when(active, |row| {
+            row.font_weight(ensemblr_ui::nav_row::SELECTED_WEIGHT)
         })
+        .when(!active, |row| row.hover(move |style| style.bg(hover)))
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
 }

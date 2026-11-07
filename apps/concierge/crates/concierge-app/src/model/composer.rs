@@ -194,16 +194,24 @@ pub(crate) fn picker_label(
     current: Option<&str>,
     level: Option<ThinkingLevel>,
 ) -> String {
+    let (model, level) = picker_parts(models, current, level);
+    ensemblr_ui::model_trigger::trigger_label(&model, level.as_deref())
+}
+
+/// [`picker_label`]'s two parts: the model, and the level when it shows.
+fn picker_parts(
+    models: &[ModelOption],
+    current: Option<&str>,
+    level: Option<ThinkingLevel>,
+) -> (String, Option<String>) {
     let model = model_label(models, current);
     if let Some(level) = shown_level(models, current, level) {
-        return format!("{model} · {level}");
+        return (model, Some(level.to_string()));
     }
     let running = running_model(models, current)
         .filter(|running| level.is_none() && !offered_levels(running).is_empty());
-    match running {
-        Some(running) => format!("{model} · {}", default_level_label(running)),
-        None => model,
-    }
+    let level = running.map(default_level_label);
+    (model, level)
 }
 
 /// What the picker calls the level the Harness runs `model` at when the

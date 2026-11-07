@@ -176,7 +176,7 @@ fn approval_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Pop
 
 /// When `mode` stops to ask, in a few words; Settings and the Automation
 /// picker say it in full.
-const fn approval_brief(mode: ApprovalMode) -> &'static str {
+pub(crate) const fn approval_brief(mode: ApprovalMode) -> &'static str {
     match mode {
         ApprovalMode::Ask => "asks before acting",
         ApprovalMode::Auto => "asks before deleting for good",

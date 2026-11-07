@@ -19,7 +19,7 @@ use gpui::{
 };
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 
 use super::confirm::confirm_delete_task;
 use super::projects::same_account;
@@ -256,7 +256,7 @@ impl MainWindow {
                 if headed {
                     target.child(section("Tasks", None, rows, cx))
                 } else {
-                    target.child(v_flex().gap_1().children(rows))
+                    target.child(ensemblr_ui::nav_row::list().children(rows))
                 }
             })
             .into_any_element()

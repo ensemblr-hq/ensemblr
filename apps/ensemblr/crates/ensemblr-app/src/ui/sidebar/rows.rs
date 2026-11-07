@@ -167,7 +167,7 @@ pub(super) fn row(
                 // A gap above each row, so neighbours' fills never touch;
                 // a Project's header keeps its larger gap above.
                 Some(row) => div()
-                    .pt(px(ensemblr_ui::space::TIGHT))
+                    .pt(px(ensemblr_ui::nav_row::GAP))
                     .child(row.reachable_by(&focus).taking_focus())
                     .into_any_element(),
                 None => div().h(px(ROW_HEIGHT)).into_any_element(),
@@ -486,7 +486,7 @@ fn workspace_row(
         .h(px(ROW_HEIGHT))
         .justify_center()
         .gap_1()
-        .px_2()
+        .px(px(ensemblr_ui::nav_row::INSET))
         .rounded_md()
         .cursor_pointer()
         .text_color(cx.theme().sidebar_foreground)
@@ -548,15 +548,15 @@ fn workspace_row(
     Some(row)
 }
 
-/// A sidebar row's fill under the pointer, opaque on the sidebar: what
-/// the row's glyphs fade from, too.
+/// A sidebar row's fill under the pointer, the nav row's, opaque on the
+/// sidebar.
 pub(super) fn hover_fill(cx: &App) -> gpui::Hsla {
-    Fill::Hover.on_sidebar(cx)
+    ensemblr_ui::nav_row::hover_bg(cx)
 }
 
-/// The selected row's fill, opaque on the sidebar.
+/// The selected row's fill, the nav row's, opaque on the sidebar.
 pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
-    Fill::Selected.on_sidebar(cx)
+    ensemblr_ui::nav_row::selected_bg(cx)
 }
 
 /// The room the pin and menu take at a second line's end: two dense

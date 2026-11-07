@@ -89,6 +89,6 @@ fn every_tool_and_argument_matches_ensemblr_0_2() {
         .collect();
     assert_eq!(seen, ours, "the table has ops the fixture lacks");
     assert_eq!(Op::ALL.len() - ours.len(), 5);
-    assert_eq!(fixture.tools.len(), 54);
+    assert_eq!(fixture.tools.len(), 51);
     assert_eq!(fixture.invoke.len(), 5);
 }

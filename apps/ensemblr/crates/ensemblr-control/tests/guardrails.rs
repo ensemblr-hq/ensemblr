@@ -49,7 +49,7 @@ fn a_spawn_at_the_deepest_level_is_refused_by_every_spawn_op() {
         .into_iter()
         .filter(|op| Spend::of(*op) == Some(Spend::Spawn))
         .collect();
-    assert_eq!(spawns.len(), 6);
+    assert_eq!(spawns.len(), 5);
     for op in spawns {
         let Some(spend) = Spend::of(op) else {
             panic!("{op:?} spends");

@@ -1043,6 +1043,37 @@ mod tests {
         );
     }
 
+    /// [`hover_fill`](super::hover_fill) and
+    /// [`selected_fill`](super::selected_fill), Concierge's Task list's,
+    /// each differ from the
+    /// sidebar and from each other, on black and opaque, in every look,
+    /// palette and contrast. They are deliberately quieter than
+    /// [`RowFill`](crate::row_fill::RowFill)'s floor: the owner picked
+    /// Concierge's Task list as the reference.
+    #[test]
+    fn nav_row_fills_differ_from_the_sidebar_and_each_other() {
+        use super::HOVER_ALPHA;
+        let mut misses = Vec::new();
+        for (variant, colors) in variants() {
+            let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+            let (sidebar, accent) = (
+                color("sidebar.background"),
+                color("sidebar.accent.background"),
+            );
+            for (backing, base) in [("black", over(&sidebar, 0)), ("opaque", hex(&sidebar))] {
+                let hover = over(&stronger(&accent, HOVER_ALPHA), base);
+                let selected = over(&stronger(&accent, 1.), base);
+                let (shown, step) = (contrast(hover, base), contrast(selected, hover));
+                if shown < 1.04 || step < 1.03 {
+                    misses.push(format!(
+                        "{variant} on {backing}: hover {shown:.2}, selected past hover {step:.2}"
+                    ));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "nav row fills:\n{}", misses.join("\n"));
+    }
+
     #[test]
     fn ensemblr_keeps_concierges_keys() {
         let keys = |look: Look| {

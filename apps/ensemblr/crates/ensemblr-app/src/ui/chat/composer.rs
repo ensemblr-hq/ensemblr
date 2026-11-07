@@ -31,7 +31,6 @@ use gpui::{
     ScrollHandle, Styled as _, Subscription, Window, canvas, div, px,
 };
 use gpui_component::input::{InputEvent, Position, Textarea, TextareaState};
-use gpui_component::menu::PopupMenu;
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::chat::COMPOSER_CONTEXT;
@@ -63,6 +62,10 @@ pub(crate) struct ComposerHeight(pub(crate) f32);
 /// What the composer shows from the summaries, the preferences and the
 /// timeline.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts the toolbar reads, not one state"
+)]
 struct Facts {
     /// A turn runs or waits for the user: Stop shows.
     running: bool,
@@ -98,9 +101,7 @@ pub(crate) struct ComposerView {
     sync_banner: Entity<crate::ui::sync::BannerView>,
     facts: Facts,
     /// The model picker, while open.
-    picker: Option<Entity<PopupMenu>>,
-    /// The Thinking picker, while open.
-    thinking: Option<Entity<PopupMenu>>,
+    picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
     /// The gauge's popover is open.
     gauge_open: bool,
     /// Where the caret was when the field last told the state.
@@ -172,7 +173,6 @@ impl ComposerView {
             sync_banner,
             facts: Facts::default(),
             picker: None,
-            thinking: None,
             gauge_open: false,
             caret: 0,
             height: 0.,
@@ -558,8 +558,13 @@ impl Render for ComposerView {
             )
             .flex()
             .flex_col()
-            .when(centred, |root| root.justify_center())
-            .when(!centred, |root| root.justify_end())
+            .map(|root| {
+                if centred {
+                    root.justify_center()
+                } else {
+                    root.justify_end()
+                }
+            })
             .items_center()
             .when_some(heading, |root, heading| {
                 root.child(

@@ -21,6 +21,7 @@ use crate::store::StoreHandle;
 
 pub(crate) mod account;
 pub(crate) mod model;
+pub(crate) mod starred;
 
 /// The meta key of the default Access level.
 const ACCESS_KEY: &str = "new_task_access";

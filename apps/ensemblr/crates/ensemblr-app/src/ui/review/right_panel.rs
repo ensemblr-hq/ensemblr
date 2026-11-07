@@ -13,7 +13,7 @@ use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::changes::ChangesTab;
 use super::checks::ChecksTab;
@@ -135,9 +135,14 @@ impl Render for RightPanel {
             .child(
                 tab_strip::strip("right-panel-tabs", cx)
                     .children(tabs)
-                    .children(
-                        tools.map(|tools| h_flex().flex_1().min_w_0().justify_end().pr_2().child(tools)),
-                    ),
+                    .children(tools.map(|tools| {
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .justify_end()
+                            .pr_2()
+                            .child(tools)
+                    })),
             )
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()

@@ -192,3 +192,29 @@ fn a_diagnostics_path_finds_its_value() {
     assert_eq!(value_at(&raw, "$"), Some(&raw));
     assert_eq!(value_at(&raw, "$.nothing.here"), None);
 }
+
+#[test]
+fn starred_models_round_trip_through_a_patch() {
+    let starred = json!(["claude-opus-5-5", "gpt-6"]);
+    let raw = super::super::patch::apply(
+        &json!({ "app": { "models": { "hiddenModels": ["x"] } } }),
+        &[super::super::patch::ConfigChange {
+            id: SettingId::StarredModels,
+            value: Some(starred.clone()),
+        }],
+        &|_| false,
+    )
+    .unwrap();
+
+    assert_eq!(raw["app"]["models"]["hiddenModels"], json!(["x"]));
+    let resolved = of(&raw, SettingId::StarredModels);
+    assert_eq!(resolved.value, starred);
+    assert_eq!(resolved.source, Source::Config);
+}
+
+#[test]
+fn a_file_from_before_starred_models_reads_as_none_starred() {
+    let raw = json!({ "app": { "models": { "defaultModel": "opus", "hiddenModels": [] } } });
+
+    assert_eq!(of(&raw, SettingId::StarredModels).value, json!([]));
+}

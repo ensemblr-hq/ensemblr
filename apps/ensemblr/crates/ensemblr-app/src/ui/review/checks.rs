@@ -18,6 +18,7 @@ pub(crate) use rows::tools;
 use std::cell::Cell;
 use std::rc::Rc;
 
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, ListAlignment, ListState, ParentElement as _,
     Pixels, Point, Render, Styled as _, Subscription, Window, list, px,
@@ -70,11 +71,16 @@ impl ChecksTab {
         let scrolled = Rc::new(Cell::new(false));
         let (tab, seen, watched) = (cx.entity().downgrade(), scrolled.clone(), list.clone());
         list.set_scroll_handler(move |_, _, cx| {
-            let top = watched.logical_scroll_top();
-            let now = top.item_ix > 0 || top.offset_in_item > px(0.);
-            if seen.replace(now) != now {
-                let _gone = tab.update(cx, |_, cx| cx.notify());
-            }
+            // The list holds its own state while it calls this, so its
+            // offset is read once it lets go.
+            let (tab, seen, watched) = (tab.clone(), seen.clone(), watched.clone());
+            cx.defer(move |cx| {
+                let top = watched.logical_scroll_top();
+                let now = top.item_ix > 0 || top.offset_in_item > px(0.);
+                if seen.replace(now) != now {
+                    let _gone = tab.update(cx, |_, cx| cx.notify());
+                }
+            });
         });
         parts::tab(review, Self::relayout, cx, |review, subscriptions| Self {
             review,
@@ -319,25 +325,31 @@ impl Render for ChecksTab {
                 }
             })
             .child(
-                list(self.list.clone(), move |index, window, cx| {
-                    let (Some(row), Some(tab)) = (rows.get(index), tab.upgrade()) else {
-                        return gpui::Empty.into_any_element();
-                    };
-                    let inputs = rows::Inputs {
-                        title: &title,
-                        body: &body,
-                        todo: &todo,
-                    };
-                    // A list lays a row out at its own width: rows span the tab.
-                    gpui::div()
-                        .w_full()
-                        .child(rows::row(&tab, row, &inputs, window, cx))
-                        .into_any_element()
-                })
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .pb_3(),
+                // A wrapper, which a probe can mark: the scenes scroll it.
+                gpui::div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .probe("checks-list")
+                    .child(
+                        list(self.list.clone(), move |index, window, cx| {
+                            let (Some(row), Some(tab)) = (rows.get(index), tab.upgrade()) else {
+                                return gpui::Empty.into_any_element();
+                            };
+                            let inputs = rows::Inputs {
+                                title: &title,
+                                body: &body,
+                                todo: &todo,
+                            };
+                            // A list lays a row out at its own width: rows span the tab.
+                            gpui::div()
+                                .w_full()
+                                .child(rows::row(&tab, row, &inputs, window, cx))
+                                .into_any_element()
+                        })
+                        .size_full()
+                        .pb_3(),
+                    ),
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
     }

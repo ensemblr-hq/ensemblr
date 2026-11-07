@@ -55,6 +55,7 @@ mod schedule;
 mod share;
 mod skill;
 mod slug;
+mod starred;
 mod task;
 
 pub use account::AccountChoice;
@@ -96,4 +97,5 @@ pub use skill::{
     SkillName,
 };
 pub use slug::{InvalidSlug, Slug};
+pub use starred::StarredModels;
 pub use task::{AccessLevelChange, Restart, Task, TaskKind, WorkingDirectory, WrongProject};

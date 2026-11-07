@@ -25,9 +25,9 @@ use pw::spa::pod::{Object, Pod, Value};
 use pw::spa::utils::{Direction, SpaTypes};
 use pw::stream::{StreamFlags, StreamRc, StreamState};
 
+use crate::DictationError;
 use crate::engine::audio::{WHISPER_RATE, append_mono, resample};
 use crate::engine::level::Meter;
-use crate::DictationError;
 
 /// How long [`Capture::start`] waits for audio to flow. A stream with no
 /// source to link to never starts, which is how a missing microphone shows.

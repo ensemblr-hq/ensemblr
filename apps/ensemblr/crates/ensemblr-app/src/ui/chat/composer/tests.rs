@@ -390,7 +390,7 @@ fn a_popup_with_no_rows_yet_draws_no_frame(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_thinking_level_opens_its_own_choices_and_picks_one(cx: &mut TestAppContext) {
+fn the_model_control_opens_the_picker_where_a_level_is_picked(cx: &mut TestAppContext) {
     use ensemblr_core::catalogue::{Catalogue, ModelEntry, ProviderGroup};
     use ensemblr_core::{HarnessId, ThinkingLevel};
     let app = offline(Vec::new(), cx);
@@ -420,23 +420,22 @@ fn the_thinking_level_opens_its_own_choices_and_picks_one(cx: &mut TestAppContex
     });
     cx.run_until_parked();
 
-    let button = ensemblr_ui::probe::bounds("composer-thinking-button")
-        .expect("a model with levels shows its level beside it");
+    let button =
+        ensemblr_ui::probe::bounds("composer-picker-button").expect("the model control shows");
     cx.simulate_click(button.center(), Modifiers::none());
     cx.run_until_parked();
-    let open = cx.update(|_, cx| {
-        (
-            view.read(cx).thinking.is_some(),
-            view.read(cx).picker.is_some(),
-        )
+    let picker = cx
+        .update(|_, cx| view.read(cx).picker().cloned())
+        .expect("the control opened the picker");
+    let (highlighted, level) = cx.update(|_, cx| {
+        let picker = picker.read(cx);
+        (picker.highlighted(), picker.highlighted_level())
     });
-    assert_eq!(open, (true, false), "the level opened the model menu");
+    assert_eq!(highlighted, Some(0), "the model the tab runs on");
+    assert_eq!(level, Some(1), "its default level, High");
 
-    // Thinking, Low, High: Low is the second row. Keys don't reach a popup
-    // menu in a headless window, so it is clicked where the scenes click.
-    let menu = ensemblr_ui::probe::bounds("composer-thinking-menu").expect("the levels show");
-    let low = gpui::point(menu.origin.x + px(40.), menu.origin.y + px(4. + 28. + 13.));
-    cx.simulate_click(low, Modifiers::none());
-    cx.run_until_parked();
+    // The levels column, Low, then pick: the picker closes.
+    cx.simulate_keystrokes("right up enter");
     assert_eq!(draft(&app, &chat, cx).thinking, Some(ThinkingLevel::Low));
+    assert!(cx.update(|_, cx| view.read(cx).picker().is_none()));
 }

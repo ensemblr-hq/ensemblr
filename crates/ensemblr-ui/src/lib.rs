@@ -14,8 +14,10 @@
 //! multi-line fields with [`grow`], open their dialogs and confirmations
 //! through [`dialog`], every tooltip through [`tooltip`], every split
 //! button through [`split_button`], and a composer's dictation through
-//! [`dictation`]. Every control's hover, pressed, selected, focus and
-//! disabled look comes from [`state`].
+//! [`dictation`]. Both composers show the model through [`model_trigger`]
+//! and change it in [`model_picker`], with the Harnesses' [`harness_mark`]s.
+//! Every control's hover, pressed, selected, focus and disabled look comes
+//! from [`state`].
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -28,12 +30,16 @@ pub mod dialog;
 pub mod dictation;
 pub mod focus;
 pub mod grow;
+pub mod harness_mark;
 pub mod highlight;
 pub mod icon_size;
 pub mod ink;
 pub mod markdown;
 pub mod menu_fit;
 mod model;
+pub mod model_picker;
+pub mod model_trigger;
+pub mod nav_row;
 pub mod nested_scroll;
 pub mod parts;
 pub mod pill;

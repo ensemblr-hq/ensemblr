@@ -313,7 +313,7 @@ mod tests {
         let mut recorded = Recorded::new(16_000, 1, Duration::from_secs(1));
         recorded.fail("unplugged".to_owned());
         recorded.take_in(&[0.5; 10]);
-        assert!(recorded.samples.is_empty());
+        assert_eq!(recorded.samples, [] as [f32; 0]);
         assert_eq!(recorded.failed.as_deref(), Some("unplugged"));
     }
 }

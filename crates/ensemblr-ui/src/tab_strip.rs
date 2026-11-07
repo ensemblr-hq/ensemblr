@@ -117,6 +117,6 @@ mod tests {
     #[test]
     fn a_tab_keeps_its_content_off_both_edges_on_the_spacing_scale() {
         assert!(crate::space::SCALE.contains(&TAB_PAD));
-        assert!(UNDERLINE < STRIP_HEIGHT / 4.);
+        const { assert!(UNDERLINE < STRIP_HEIGHT / 4.) };
     }
 }

@@ -76,6 +76,8 @@ pub(crate) struct Composer {
     popup_scroll: ScrollHandle,
     /// The most lines the text field grows to, from the window's height.
     max_rows: GrowCap,
+    /// The model picker, while open (ADR 0144).
+    picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -167,6 +169,7 @@ impl Composer {
             harness,
             popup_scroll: ScrollHandle::new(),
             max_rows: GrowCap::new(START_ROWS),
+            picker: None,
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
@@ -320,7 +323,8 @@ impl Composer {
             return;
         }
         let input = self.input.read(cx);
-        let words = ensemblr_ui::dictation::spaced_insert(&input.value(), input.cursor(), &dictated.text);
+        let words =
+            ensemblr_ui::dictation::spaced_insert(&input.value(), input.cursor(), &dictated.text);
         self.input.update(cx, |input, cx| {
             input.insert(words, window, cx);
             input.focus(window, cx);
@@ -344,11 +348,15 @@ impl Composer {
     }
 
     fn on_up(&mut self, _: &MoveUp, _: &mut Window, cx: &mut Context<'_, Self>) {
-        self.move_selection(-1, cx);
+        if self.picker.is_none() {
+            self.move_selection(-1, cx);
+        }
     }
 
     fn on_down(&mut self, _: &MoveDown, _: &mut Window, cx: &mut Context<'_, Self>) {
-        self.move_selection(1, cx);
+        if self.picker.is_none() {
+            self.move_selection(1, cx);
+        }
     }
 
     /// A plain Enter finishes this composer's recording, or picks from the
@@ -357,6 +365,10 @@ impl Composer {
     /// which adds a new line. Ctrl+Enter (⌘Enter on macOS) sends even with
     /// the popup open.
     fn on_enter(&mut self, enter: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // The model picker's keys are its own: Enter picks there.
+        if self.picker.is_some() {
+            return;
+        }
         if !enter.shift && !enter.secondary {
             let owner = cx.entity_id();
             if let Some(dictation) = self
@@ -380,7 +392,7 @@ impl Composer {
     }
 
     fn on_tab(&mut self, _: &IndentInline, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if !self.popup_has_items(cx) {
+        if self.picker.is_some() || !self.popup_has_items(cx) {
             return;
         }
         if let Some(edit) = self.state.update(cx, ComposerState::pick_selected) {
@@ -392,6 +404,9 @@ impl Composer {
     /// Escape throws this composer's recording away or stops its
     /// microphone starting, or closes the popup.
     fn on_escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.picker.is_some() {
+            return;
+        }
         let owner = cx.entity_id();
         if let Some(dictation) = self
             .dictation
@@ -482,10 +497,9 @@ impl Composer {
         // Account's name has the room.
         let harness_picker =
             harness_menu::harness_picker(&self.task, &self.state, account_picker.is_none(), cx);
-        // The Harness picker shows its mark; the model picker shows it once
-        // the Harness is settled.
-        let model_picker =
-            model_menu::model_picker(&self.task, &self.state, harness_picker.is_none(), cx);
+        // The Harness picker shows its mark; the model control shows it
+        // once the Harness is settled.
+        let model_picker = self.model_control(harness_picker.is_none(), cx);
         // Wraps: in a narrow composer the right-hand group drops under the
         // left one rather than run past the edge.
         h_flex()
@@ -583,7 +597,12 @@ impl Render for Composer {
         v_flex()
             .relative()
             .w_full()
-            .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
+            .capture_action(cx.listener(move |this, _: &Paste, window, cx| {
+                // A paste into the model picker's search stays there.
+                if this.picker.is_none() {
+                    paste.catch(window, cx);
+                }
+            }))
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
