@@ -57,7 +57,9 @@ impl CutoverView {
         }
     }
 
-    fn header(&self) -> AnyElement {
+    /// The title, and Close until the run finished: then the footer's
+    /// Done is the one way out.
+    fn header(&self, done: bool) -> AnyElement {
         let app = self.app.clone();
         h_flex()
             .w_full()
@@ -65,15 +67,19 @@ impl CutoverView {
             .items_center()
             .gap_4()
             .child(div().text_title().child(words::TITLE))
-            .child(
-                Button::new("cutover-close")
-                    .outline()
-                    .dense()
-                    .label(words::CLOSE)
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, AppState::back);
-                    }),
-            )
+            .when(!done, |header| {
+                header.child(
+                    div().debug_selector(|| "cutover-close".to_owned()).child(
+                        Button::new("cutover-close")
+                            .outline()
+                            .dense()
+                            .label(words::CLOSE)
+                            .on_click(move |_, _, cx| {
+                                app.update(cx, AppState::back);
+                            }),
+                    ),
+                )
+            })
             .into_any_element()
     }
 
@@ -92,14 +98,15 @@ impl CutoverView {
                 Some(words::READY_DETAIL.to_owned()),
                 cx.theme().muted_foreground,
             ),
+            // Waiting on the user, not a failure: attention yellow.
             CutoverStage::BlockedRunning => (
-                IconName::TriangleAlert,
+                IconName::CircleAlert,
                 words::BLOCKED,
                 Some(words::BLOCKED_DETAIL.to_owned()),
-                hues.failed,
+                hues.attention,
             ),
             CutoverStage::Failed => (
-                IconName::TriangleAlert,
+                IconName::CircleX,
                 words::FAILED,
                 model.failure().map(str::to_owned),
                 hues.failed,
@@ -180,48 +187,56 @@ impl CutoverView {
             .into_any_element()
     }
 
+    /// Two rows on one set of columns: what was found, then what happens
+    /// to it.
     fn counts(counts: CutoverCounts, moved: bool, cx: &App) -> AnyElement {
-        h_flex()
+        let found = [
+            count(
+                words::project_count(counts.projects),
+                counts.projects.to_string(),
+                cx,
+            ),
+            count(
+                words::workspace_count(counts.workspaces),
+                counts.workspaces.to_string(),
+                cx,
+            ),
+            count(
+                words::session_count(counts.sessions),
+                counts.sessions.to_string(),
+                cx,
+            ),
+        ];
+        let outcome = [
+            count(words::adopt_count(moved), counts.adopt.to_string(), cx),
+            count(
+                words::ALREADY_PRESENT_COUNT,
+                counts.already_present.to_string(),
+                cx,
+            ),
+            count(words::SKIPPED_COUNT, counts.skipped.to_string(), cx),
+            count(
+                words::NOT_MIGRATED_COUNT,
+                counts.not_migrated_known.to_string(),
+                cx,
+            ),
+        ];
+        let uncounted = (counts.not_migrated_uncounted > 0).then(|| {
+            count(
+                words::not_counted_label(counts.not_migrated_uncounted),
+                counts.not_migrated_uncounted.to_string(),
+                cx,
+            )
+        });
+        v_flex()
             .w_full()
-            .flex_wrap()
-            .gap_x_6()
-            .gap_y_2()
-            .children([
-                count(
-                    words::project_count(counts.projects),
-                    counts.projects.to_string(),
-                    cx,
-                ),
-                count(
-                    words::workspace_count(counts.workspaces),
-                    counts.workspaces.to_string(),
-                    cx,
-                ),
-                count(
-                    words::session_count(counts.sessions),
-                    counts.sessions.to_string(),
-                    cx,
-                ),
-                count(words::adopt_count(moved), counts.adopt.to_string(), cx),
-                count(
-                    words::ALREADY_PRESENT_COUNT,
-                    counts.already_present.to_string(),
-                    cx,
-                ),
-                count(words::SKIPPED_COUNT, counts.skipped.to_string(), cx),
-                count(
-                    words::NOT_MIGRATED_COUNT,
-                    counts.not_migrated_known.to_string(),
-                    cx,
-                ),
-            ])
-            .when(counts.not_migrated_uncounted > 0, |row| {
-                row.child(count(
-                    words::not_counted_label(counts.not_migrated_uncounted),
-                    counts.not_migrated_uncounted.to_string(),
-                    cx,
-                ))
-            })
+            .gap_2()
+            .child(count_row(words::FOUND, found.into_iter().collect(), cx))
+            .child(count_row(
+                words::OUTCOME,
+                outcome.into_iter().chain(uncounted).collect(),
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -434,7 +449,7 @@ impl Render for CutoverView {
                                 .pt(px(28.))
                                 .pb(px(LEDGER_FADE + 8.))
                                 .gap(px(28.))
-                                .child(self.header())
+                                .child(self.header(finished(model)))
                                 .child(Self::body(model, cx)),
                         ),
                     ),
@@ -527,8 +542,42 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// A count's column, so the found and the outcome rows line up.
+const COUNT_CELL: f32 = 156.;
+/// The rows' own labels' column.
+const COUNT_LABEL: f32 = 72.;
+
+/// One row of counts behind its label; it wraps only in a narrow window.
+fn count_row(label: &'static str, cells: Vec<AnyElement>, cx: &App) -> AnyElement {
+    h_flex()
+        .w_full()
+        .items_start()
+        .child(
+            div()
+                .flex_none()
+                .w(px(COUNT_LABEL))
+                .text_small()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(cx.theme().muted_foreground)
+                .pt(px(2.))
+                .child(label),
+        )
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .flex_wrap()
+                .gap_y_1()
+                .children(cells),
+        )
+        .into_any_element()
+}
+
 fn count(label: &'static str, value: String, cx: &App) -> AnyElement {
     h_flex()
+        .flex_none()
+        .w(px(COUNT_CELL))
+        .whitespace_nowrap()
         .gap_2()
         .text_body()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
@@ -565,12 +614,13 @@ fn path_row(
     source: &str,
     destination: Option<&str>,
     verdict: &'static str,
-    failed: bool,
+    held: bool,
     cx: &App,
 ) -> AnyElement {
     let key = id.clone();
-    let verdict_color = if failed {
-        ensemblr_ui::theme::hues(cx).failed_text
+    // Left in Ensemblr 0.2 wants a look, but nothing failed: attention.
+    let verdict_color = if held {
+        ensemblr_ui::theme::hues(cx).attention_text
     } else {
         cx.theme().muted_foreground
     };
