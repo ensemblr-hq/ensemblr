@@ -53,6 +53,17 @@ fn states() -> Vec<Surface> {
             reveal(d, 6);
             d.hover(&row(6));
         }),
+        // The pointer on a row's ⋯: its fill and the pin's stay inside the
+        // row's, on a row with a status line and on one whose name takes
+        // both lines.
+        surface("hover-sidebar-row-menu", crowded, |d| {
+            reveal(d, 6);
+            d.hover(&format!("menu-{}", workspace_id(6)));
+        }),
+        surface("hover-sidebar-row-menu-two-line", crowded, |d| {
+            reveal(d, 8);
+            d.hover(&format!("menu-{}", workspace_id(8)));
+        }),
         surface("focus-ring-approval", super::on("approval-pending"), |d| {
             // The card takes the keyboard (a click on it, as when it
             // appears); Tab puts it on the first answer, which wears the ring.

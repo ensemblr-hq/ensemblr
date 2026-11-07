@@ -147,7 +147,7 @@ impl BoardView {
                 self.menu_asked = true;
                 cx.notify();
             }
-            Ask::SearchWorkspaces => {}
+            Ask::SearchWorkspaces | Ask::Reveal(_) => {}
             #[cfg(any(test, feature = "ui-snapshots"))]
             Ask::ShowDrag {
                 workspace,

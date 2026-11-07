@@ -29,6 +29,7 @@ pub mod composer_frame;
 pub mod connectors;
 pub mod dialog;
 pub mod dictation;
+pub mod file_icon;
 pub mod focus;
 pub mod grow;
 pub mod harness_mark;
