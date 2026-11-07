@@ -92,6 +92,30 @@ fn completed(
     }))
 }
 
+/// What the owner sent: a request with the issue it is about attached,
+/// echoed in the timeline while it is on its way.
+pub(crate) fn echoed_message() -> ensemblr_core::message::Message {
+    let text = "Work on TSC-333: Post-QA: AppImage packaging and self-update. The issue is \
+                attached. issue-TSC-333.md";
+    ensemblr_core::message::Message {
+        text: text.to_owned(),
+        tokens: vec![token(text, AttachmentKind::Issue, "issue-TSC-333.md")],
+        tray: Vec::new(),
+    }
+}
+
+/// A short settled exchange, above a prompt on its way.
+pub(crate) fn before_echo() -> Vec<Row> {
+    vec![
+        prompt(1, 1, "Line the title band up with the traffic lights."),
+        text(
+            2,
+            1,
+            "Done. The band is 36 tall and the lights' centre sits at 18 on both chromes.",
+        ),
+    ]
+}
+
 /// A prompt with nothing attached.
 pub(crate) fn prompt(seq: u64, turn: u32, text: &str) -> Row {
     alone(entry(

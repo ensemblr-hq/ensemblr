@@ -12,6 +12,7 @@ use ensemblr_core::RepoPath;
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::timeline::actions::{FilePlace, OnChoice, OnFile, OnLine, WrapFile};
 use ensemblr_ui::timeline::{Actions, Column, FileAction, Id, Preset};
 use gpui::{
@@ -151,6 +152,14 @@ fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
     let timeline = timeline.clone();
     Rc::new(
         move |id: &Id, choice: &SharedString, window: &mut Window, cx: &mut App| {
+            if let (Some(Source::Pending(echo)), Some(recovery)) =
+                (Source::of(id), Recovery::of_id(choice))
+            {
+                let echo = Some(echo);
+                let recover = Recover { recovery, turn: 0, echo };
+                window.dispatch_action(Box::new(recover), cx);
+                return;
+            }
             let (Some(timeline), Some(Source::Entry(seq))) = (timeline.upgrade(), Source::of(id))
             else {
                 return;
@@ -168,7 +177,12 @@ fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
             }
             let turn = row::entry_of(timeline.read(cx), seq).map(|entry| entry.entry.turn);
             if let (Some(recovery), Some(turn)) = (Recovery::of_id(choice), turn) {
-                window.dispatch_action(Box::new(Recover { recovery, turn }), cx);
+                let recover = Recover {
+                    recovery,
+                    turn,
+                    echo: None,
+                };
+                window.dispatch_action(Box::new(recover), cx);
             }
         },
     )
@@ -202,6 +216,7 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>) -> WrapFile {
                 .flex_none()
                 .max_w_full()
                 .child(element)
+                .probe("prompt-file-chip")
                 .on_click(move |_, window, cx| {
                     if let Some(app) = row::app(cx) {
                         let window = window.window_handle();

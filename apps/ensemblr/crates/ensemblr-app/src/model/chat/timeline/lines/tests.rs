@@ -361,6 +361,7 @@ fn a_prompt_on_its_way_says_so() {
             tokens: Vec::new(),
             tray: Vec::new(),
         },
+        state: crate::model::chat::echo::EchoState::Sending,
     }];
     let built = lines_of(&rows, None, &idle_detail(), &[]);
     let Entry::Prompt(prompt) = &built.lines[0].entry else {
@@ -368,6 +369,25 @@ fn a_prompt_on_its_way_says_so() {
     };
     assert_eq!(prompt.state, PromptState::Sending);
     assert_eq!(Source::of(&built.lines[0].id), Some(Source::Pending(3)));
+}
+
+#[test]
+fn a_prompt_that_failed_says_why_with_retry_and_edit() {
+    let rows = [Row::Pending {
+        id: 4,
+        message: Message::text("Again"),
+        state: crate::model::chat::echo::EchoState::Failed("Not connected.".to_owned()),
+    }];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    let Entry::Prompt(prompt) = &built.lines[0].entry else {
+        unreachable!();
+    };
+    let PromptState::Refused { reason, recoveries } = &prompt.state else {
+        panic!("{:?}", prompt.state);
+    };
+    assert_eq!(reason.as_ref(), "Not connected.");
+    let ids: Vec<&str> = recoveries.iter().map(|r| r.id.as_ref()).collect();
+    assert_eq!(ids, ["retry", "edit-prompt"]);
 }
 
 #[test]

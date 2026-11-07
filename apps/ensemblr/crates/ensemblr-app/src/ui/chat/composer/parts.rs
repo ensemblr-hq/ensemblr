@@ -5,6 +5,7 @@
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -126,6 +127,7 @@ pub(super) fn token_renderer(
         let muted = cx.theme().muted;
         h_flex()
             .id(SharedString::from(format!("token-{id}")))
+            .probe("composer-file-chip")
             .h(px(TOKEN_HEIGHT))
             .max_w(px(260.))
             .pl_2()

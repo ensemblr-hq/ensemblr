@@ -18,6 +18,9 @@ use super::ChatTabsView;
 use crate::command::chat::ChatTabCommand;
 use crate::model::View;
 use crate::model::chat::TabKey;
+use crate::model::chat::echo::EchoState;
+use crate::model::chat::failure::Recovery;
+use crate::model::chat::timeline::Row;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, Feed};
@@ -242,28 +245,96 @@ fn send_now_steers_and_queue_queues_whatever_the_setting(cx: &mut TestAppContext
     assert_eq!(field(&chat, cx), "");
 }
 
+/// The open tab's echoes: each one's text and state.
+fn echoes(
+    app: &Entity<AppState>,
+    chat: &Entity<ChatTabsView>,
+    cx: &mut VisualTestContext,
+) -> Vec<(String, EchoState)> {
+    let tabs = tabs(chat, cx);
+    cx.update(|_, cx| {
+        let open = tabs.read(cx).active().unwrap();
+        app.read(cx)
+            .chat()
+            .echoes_of(open)
+            .iter()
+            .map(|echo| (echo.message.text.clone(), echo.state.clone()))
+            .collect()
+    })
+}
+
+/// The open tab's timeline's last row, as a prompt on its way shows it.
+fn last_pending(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Option<String> {
+    let tabs = tabs(chat, cx);
+    cx.update(|_, cx| {
+        let timeline = tabs.read(cx).timeline()?.read(cx);
+        match timeline.rows().last()? {
+            Row::Pending { message, .. } => Some(message.text.clone()),
+            _ => None,
+        }
+    })
+}
+
 #[gpui::test]
-fn a_refused_message_comes_back_into_the_draft(cx: &mut TestAppContext) {
+fn a_sent_prompt_shows_in_the_timeline_in_the_same_update(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let sessions = vec![session(5, SessionState::Idle, 0)];
+    let fake = fake(sessions, |request| {
+        (request["type"] == "send_message").then(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            json!({"ok": {"type": "sent", "disposition": "start"}})
+        })
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    cx.simulate_input("fix the band");
+    cx.simulate_keystrokes("enter");
+    // The daemon hasn't answered: the prompt shows, on its way.
+    assert_eq!(last_pending(&chat, cx).as_deref(), Some("fix the band"));
+    assert_eq!(
+        echoes(&app, &chat, cx),
+        [("fix the band".to_owned(), EchoState::Sending)]
+    );
+    settle(cx, |_| fake.requests("send_message").len() == 1);
+}
+
+#[gpui::test]
+fn a_first_prompt_shows_at_once_and_a_refused_one_says_why_with_edit(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let fake = fake(Vec::new(), |request| {
-        (request["type"] == "start_session").then(|| json!({"err": {"code": "no_live_workspace"}}))
+        (request["type"] == "start_session").then(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            json!({"err": {"code": "no_live_workspace"}})
+        })
     });
     let (app, _runtime) = connected(&fake, 0, cx);
     let (chat, cx) = window(&app, cx);
     cx.simulate_input("keep me");
     cx.simulate_keystrokes("enter");
+    // A draft tab's first prompt shows before its Session exists.
+    assert_eq!(last_pending(&chat, cx).as_deref(), Some("keep me"));
 
-    settle(cx, |cx| field(&chat, cx) == "keep me");
+    settle(cx, |cx| {
+        matches!(echoes(&app, &chat, cx).first(), Some((_, EchoState::Failed(_))))
+    });
     assert_eq!(
         fake.requests("start_session")[0]["prompt"]["text"],
         "keep me"
     );
-    let (problem, draft) = cx.update(|_, cx| {
-        let composer = chat.read(cx).composer().unwrap().read(cx).state().read(cx);
-        (composer.problem().cloned(), composer.draft(cx).message.text)
+    assert_eq!(field(&chat, cx), "", "the timeline holds it, not the field");
+    assert_eq!(last_pending(&chat, cx).as_deref(), Some("keep me"));
+
+    // Edit prompt puts it back in the draft, and the row goes.
+    let echo = cx.update(|_, cx| app.read(cx).chat().next_echo);
+    let composer = cx.update(|_, cx| chat.read(cx).composer().unwrap().read(cx).state().clone());
+    cx.update(|_, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.recover_echo(Recovery::EditPrompt, echo, cx);
+        });
     });
-    assert!(problem.is_some(), "the strip doesn't say why");
-    assert_eq!(draft, "keep me");
+    settle(cx, |cx| field(&chat, cx) == "keep me");
+    assert!(echoes(&app, &chat, cx).is_empty());
+    assert_eq!(last_pending(&chat, cx), None);
 }
 
 #[gpui::test]
@@ -589,7 +660,7 @@ fn the_sessions_summary_landing_before_the_answer_adds_no_tab(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_session_whose_start_failed_keeps_the_tab_and_gets_the_message_back(cx: &mut TestAppContext) {
+fn a_session_whose_start_failed_keeps_the_tab_and_its_failed_prompt(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let named = Named::default();
     let kept = Arc::clone(&named);
@@ -618,7 +689,9 @@ fn a_session_whose_start_failed_keeps_the_tab_and_gets_the_message_back(cx: &mut
         cx,
     );
 
-    settle(cx, |cx| field(&chat, cx) == "try this");
+    settle(cx, |cx| {
+        matches!(echoes(&app, &chat, cx).first(), Some((text, EchoState::Failed(_))) if text == "try this")
+    });
     let opened = TabKey::Session(id);
     assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
 }

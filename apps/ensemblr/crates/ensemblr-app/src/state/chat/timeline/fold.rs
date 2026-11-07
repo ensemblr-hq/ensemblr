@@ -147,7 +147,7 @@ impl SessionTimeline {
             return Shown {
                 older: false,
                 entries: fixed.len(),
-                pending: self.pending.len(),
+                pending: self.shown_echoes().count(),
                 live: false,
             };
         }
@@ -155,7 +155,11 @@ impl SessionTimeline {
         Shown {
             older: self.window.more_before(),
             entries: self.window.rows().len(),
-            pending: if attached { self.pending.len() } else { 0 },
+            pending: if attached {
+                self.shown_echoes().count()
+            } else {
+                0
+            },
             // While a turn runs its working row is the last line.
             live: attached && (!self.live.is_empty() || self.at_work()),
         }
@@ -174,12 +178,12 @@ impl SessionTimeline {
             None => rows.extend(self.window.rows().iter().cloned().map(Row::Entry)),
         }
         rows.extend(
-            self.pending
-                .iter()
+            self.shown_echoes()
                 .take(shown.pending)
-                .map(|(id, message)| Row::Pending {
-                    id: *id,
-                    message: message.clone(),
+                .map(|echo| Row::Pending {
+                    id: echo.id,
+                    message: echo.message.clone(),
+                    state: echo.state.clone(),
                 }),
         );
         if shown.live {
@@ -274,23 +278,20 @@ impl SessionTimeline {
         self.apply(ops);
     }
 
-    /// The daemon recorded prompts: each takes the place of the pending one
-    /// with its text, or else of the oldest.
+    /// The daemon recorded prompts: each takes the place of its echo, the
+    /// oldest sent no later than it was recorded with its words, in the same
+    /// frame; `AppState` lets them go on [`super::Recorded`].
     fn settle_prompts(&mut self, entries: &[TimelineEntry]) {
-        for entry in entries {
-            let EntryKind::UserPrompt { text, .. } = &entry.kind else {
-                continue;
-            };
-            if self.pending.is_empty() {
-                return;
-            }
-            let at = self
-                .pending
-                .iter()
-                .position(|(_, message)| message.text == *text)
-                .unwrap_or(0);
-            self.pending.remove(at);
+        let recorded = entries.iter().filter_map(|entry| match &entry.kind {
+            EntryKind::UserPrompt { text, .. } => Some((text.as_str(), entry.at)),
+            _ => None,
+        });
+        let gone = crate::model::chat::echo::retired(&self.echoes, recorded);
+        if gone.is_empty() {
+            return;
         }
+        self.echoes.retain(|echo| !gone.contains(&echo.id));
+        self.retired.extend(gone);
     }
 
     /// More of block `block`: its text grows, parsed from where it was.

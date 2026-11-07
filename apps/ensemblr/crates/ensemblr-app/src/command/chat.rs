@@ -86,6 +86,10 @@ pub(crate) struct Recover {
     pub(crate) recovery: Recovery,
     /// The turn that failed, whose prompt Retry and Edit prompt take.
     pub(crate) turn: u32,
+    /// A prompt that wasn't sent, by its echo's id
+    /// (`model::chat::echo`): Retry sends it again, Edit prompt takes it
+    /// back; `turn` means nothing then.
+    pub(crate) echo: Option<u64>,
 }
 
 /// Every chat tab command.

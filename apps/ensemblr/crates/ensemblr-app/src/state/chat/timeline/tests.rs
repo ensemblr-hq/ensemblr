@@ -12,7 +12,11 @@ use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
-use super::{Asked, SessionTimeline, TimelineFeed};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::{Asked, Recorded, SessionTimeline, TimelineFeed};
+use crate::model::chat::echo::{Echo, EchoState};
 use crate::model::chat::timeline::Row;
 
 pub(crate) fn session() -> SessionId {
@@ -173,32 +177,67 @@ fn a_page_that_couldnt_be_read_isnt_asked_for_again_at_once(cx: &mut TestAppCont
     });
 }
 
+/// Echo `id` of `text`, sent at `sent_at`.
+fn echo(id: u64, text: &str, sent_at: i64) -> Echo {
+    Echo {
+        id,
+        message: Message::text(text),
+        sent_at,
+        state: EchoState::Sending,
+    }
+}
+
 #[gpui::test]
-fn the_optimistic_prompt_is_replaced_by_the_daemons(cx: &mut TestAppContext) {
+fn the_echoed_prompt_becomes_the_daemons_with_no_duplicate(cx: &mut TestAppContext) {
     let timeline = timeline(cx);
+    let recorded: Rc<RefCell<Vec<u64>>> = Rc::default();
+    let heard = Rc::clone(&recorded);
+    cx.update(|cx| {
+        cx.subscribe(&timeline, move |_, Recorded(ids), _| {
+            heard.borrow_mut().extend(ids);
+        })
+        .detach();
+    });
     feed(&timeline, view(vec![text(1, "hi")], Vec::new(), false), cx);
-    let sent = Message {
-        text: "fix it".to_owned(),
-        tokens: Vec::new(),
-        tray: Vec::new(),
-    };
-    let id = timeline.update(cx, |timeline, cx| timeline.pend(sent.clone(), cx));
-    assert_eq!(rows(&timeline, cx), ["1", "pending fix it"]);
+    // Sent after the entries' clock (1 000): an older "fix it" isn't it.
+    let sent = [echo(7, "fix it", 900), echo(8, "fix it", 5_000)];
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&sent, cx));
+    assert_eq!(rows(&timeline, cx), ["1", "pending fix it", "pending fix it"]);
     let changes = vec![SessionChange::Entry {
         entry: prompt(2, "fix it"),
         completes: None,
     }];
     feed(&timeline, TimelineFeed::Changes(changes), cx);
-    assert_eq!(rows(&timeline, cx), ["1", "2"]);
-    timeline.update(cx, |timeline, cx| timeline.unpend(id, cx));
-    assert_eq!(rows(&timeline, cx), ["1", "2"], "nothing left to take back");
-
-    let refused = timeline.update(cx, |timeline, cx| timeline.pend(sent, cx));
-    timeline.update(cx, |timeline, cx| timeline.unpend(refused, cx));
-    assert_eq!(rows(&timeline, cx), ["1", "2"]);
+    // One recorded prompt, one echo gone, in the same fold.
+    assert_eq!(rows(&timeline, cx), ["1", "2", "pending fix it"]);
+    assert_eq!(*recorded.borrow(), [7]);
     timeline.read_with(cx, |timeline, _| {
-        assert_eq!(timeline.list().item_count(), 2);
+        assert_eq!(timeline.list().item_count(), 3);
     });
+    // AppState lets it go: the same rows, no jump.
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&sent[1..], cx));
+    assert_eq!(rows(&timeline, cx), ["1", "2", "pending fix it"]);
+}
+
+#[gpui::test]
+fn a_failed_echo_keeps_its_row_with_why(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    feed(&timeline, view(vec![text(1, "hi")], Vec::new(), false), cx);
+    let failed = Echo {
+        state: EchoState::Failed("Not connected.".to_owned()),
+        ..echo(3, "fix it", 900)
+    };
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&[failed], cx));
+    let changes = vec![SessionChange::Entry {
+        entry: prompt(2, "fix it"),
+        completes: None,
+    }];
+    feed(&timeline, TimelineFeed::Changes(changes), cx);
+    let last = timeline.read_with(cx, |timeline, _| timeline.rows().last().cloned());
+    assert!(matches!(
+        last,
+        Some(Row::Pending { state: EchoState::Failed(why), .. }) if why == "Not connected."
+    ));
 }
 
 #[gpui::test]

@@ -344,6 +344,23 @@ impl CreateFrom {
         self.selected = selected;
     }
 
+    /// Shows the selected row's Workspace on its way, or, with `failed`,
+    /// why it wasn't made, for the scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_made(&mut self, failed: Option<&str>, cx: &mut Context<'_, Self>) {
+        let Some(key) = self.rows.get(self.selected).map(|line| line.key.clone()) else {
+            return;
+        };
+        match failed {
+            None => {
+                let id = WorkspaceId::from_uuid(uuid::Uuid::from_u128(0x99));
+                self.creating = Some((key, id));
+            }
+            Some(why) => self.failed = Some((key, why.to_owned())),
+        }
+        cx.notify();
+    }
+
     /// Shows `tab`, its search kept.
     fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.tab == tab {

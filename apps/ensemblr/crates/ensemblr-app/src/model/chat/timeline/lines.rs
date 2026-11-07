@@ -150,8 +150,8 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
                 placed.push((at, Line::new(Source::Other.id("older"), Entry::Loading)));
                 at += 1;
             }
-            Row::Pending { id, message } => {
-                placed.push((at, entries::pending(*id, message)));
+            Row::Pending { id, message, state } => {
+                placed.push((at, entries::pending(*id, message, state)));
                 at += 1;
             }
             Row::Live => at += 1,

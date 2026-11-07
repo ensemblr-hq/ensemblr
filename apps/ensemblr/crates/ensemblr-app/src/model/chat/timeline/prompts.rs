@@ -100,6 +100,7 @@ mod tests {
                     tokens: Vec::new(),
                     tray: Vec::new(),
                 },
+                state: crate::model::chat::echo::EchoState::Sending,
             },
             Row::Live,
         ];

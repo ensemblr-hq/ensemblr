@@ -24,7 +24,7 @@ use crate::model::chat::previews::Previews;
 use crate::model::chat::{TabKey, tabs};
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::composer::ComposerState;
-use crate::state::chat::timeline::SessionTimeline;
+use crate::state::chat::timeline::{Recorded, SessionTimeline};
 use crate::state::review::Preview;
 use crate::strings::chat::tabs as words;
 use crate::strings::failures;
@@ -69,8 +69,12 @@ pub(crate) struct TabsModel {
 /// The open tab.
 struct Open {
     key: TabKey,
+    /// A Session tab's timeline; a draft tab's shows its first prompt on
+    /// its way, until the tab becomes its Session's.
     timeline: Option<Entity<SessionTimeline>>,
     composer: Entity<ComposerState>,
+    /// The timeline's recorded prompts, whose echoes `AppState` lets go.
+    _recorded: Option<Subscription>,
 }
 
 impl EventEmitter<TabsEvent> for TabsModel {}
@@ -237,6 +241,7 @@ impl TabsModel {
         self.app.update(cx, |app, _| {
             let chat = app.chat_mut();
             chat.drafts.remove(&key);
+            chat.echoes.remove(&key);
             if let (TabKey::Draft(number), Some(tabs)) = (key, chat.workspaces.get_mut(&workspace))
             {
                 tabs.drafts.retain(|draft| *draft != number);
@@ -356,7 +361,11 @@ impl TabsModel {
         self.suspended = false;
         let app = self.app.read(cx);
         let connected = app.client().cloned().zip(app.io().cloned());
-        if let (Some(timeline), Some((client, io))) = (self.timeline().cloned(), connected) {
+        // A draft tab's timeline follows nothing: it shows its echoes.
+        let following = matches!(self.active(), Some(TabKey::Session(_)));
+        if let (Some(timeline), Some((client, io)), true) =
+            (self.timeline().cloned(), connected, following)
+        {
             timeline.update(cx, |timeline, cx| timeline.resume(client, &io, cx));
         }
         self.follow(cx);
@@ -398,6 +407,7 @@ impl TabsModel {
         }
         self.clear_unread(cx);
         self.take_back(cx);
+        self.show_echoes(cx);
     }
 
     /// Hands the open tab's composer a message refused while another
@@ -424,13 +434,86 @@ impl TabsModel {
         };
         let (app, workspace) = (self.app.clone(), self.workspace);
         let composer = cx.new(|cx| ComposerState::new(app, workspace, key, timeline.clone(), cx));
+        let recorded = timeline.as_ref().map(|timeline| self.retire_recorded(timeline, cx));
         self.open = Some(Open {
             key,
             timeline,
             composer,
+            _recorded: recorded,
         });
+        self.show_echoes(cx);
         self.clear_unread(cx);
         cx.notify();
+    }
+
+    /// Hands the open tab's timeline its prompts sent and not yet
+    /// recorded; a draft tab with one gets a timeline of its own to show
+    /// it, the moment Send is pressed.
+    fn show_echoes(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((key, shown)) = self
+            .open
+            .as_ref()
+            .filter(|_| !self.suspended)
+            .map(|open| (open.key, open.timeline.clone()))
+        else {
+            return;
+        };
+        let echoes = self.app.read(cx).chat().echoes_of(key).to_vec();
+        let timeline = match (shown, key) {
+            // Its prompt taken back to edit: the draft's heading again.
+            (Some(_), TabKey::Draft(_)) if echoes.is_empty() => {
+                if let Some(open) = self.open.as_mut() {
+                    open.timeline = None;
+                    open._recorded = None;
+                }
+                cx.notify();
+                return;
+            }
+            (Some(timeline), _) => timeline,
+            (None, TabKey::Draft(draft)) if !echoes.is_empty() => {
+                let session = self.opening_of(draft, cx);
+                let timeline = cx.new(|cx| SessionTimeline::echoes_only(session, cx));
+                let recorded = self.retire_recorded(&timeline, cx);
+                if let Some(open) = self.open.as_mut() {
+                    open.timeline = Some(timeline.clone());
+                    open._recorded = Some(recorded);
+                }
+                cx.notify();
+                timeline
+            }
+            (None, _) => return,
+        };
+        timeline.update(cx, |timeline, cx| timeline.set_echoes(&echoes, cx));
+    }
+
+    /// The Session draft tab `draft`'s first prompt opens, or none yet.
+    fn opening_of(&self, draft: u32, cx: &gpui::App) -> SessionId {
+        self.app
+            .read(cx)
+            .chat()
+            .workspaces
+            .get(&self.workspace)
+            .and_then(|tabs| tabs.opening.iter().find(|opening| opening.draft == draft))
+            .map_or_else(
+                || SessionId::from_uuid(uuid::Uuid::nil()),
+                |opening| opening.session,
+            )
+    }
+
+    /// Lets `AppState` go of the echoes `timeline` saw recorded.
+    fn retire_recorded(
+        &self,
+        timeline: &Entity<SessionTimeline>,
+        cx: &mut Context<'_, Self>,
+    ) -> Subscription {
+        let app = self.app.clone();
+        cx.subscribe(timeline, move |_, _, Recorded(ids), cx| {
+            app.update(cx, |app, cx| {
+                if app.chat_mut().retire(ids) {
+                    cx.notify();
+                }
+            });
+        })
     }
 
     /// A timeline following `session`, while connected.
@@ -552,6 +635,7 @@ impl TabsModel {
         let shown = timeline.clone();
         open.composer = cx.new(|cx| ComposerState::new(app, workspace, key, Some(shown), cx));
         open.timeline = Some(timeline);
+        self.show_echoes(cx);
         cx.notify();
     }
 }

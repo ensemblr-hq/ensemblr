@@ -22,6 +22,7 @@ use serde_json::Value;
 use super::calls::{self, Status};
 use super::turns::{Times, millis};
 use super::{Facts, Source};
+use crate::model::chat::echo::EchoState;
 use crate::model::chat::failure::{self, REFUSED};
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::strings::chat::timeline as words;
@@ -207,8 +208,19 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
     })
 }
 
-/// A prompt sent and not yet recorded.
-pub(super) fn pending(id: u64, message: &Message) -> Line {
+/// A prompt sent and not yet recorded: "Sending…" under it, or why it
+/// wasn't sent with Retry and Edit.
+pub(super) fn pending(id: u64, message: &Message, state: &EchoState) -> Line {
+    let state = match state {
+        EchoState::Sending | EchoState::Queued => PromptState::Sending,
+        EchoState::Failed(reason) => PromptState::Refused {
+            reason: reason.clone().into(),
+            recoveries: [failure::Recovery::Retry, failure::Recovery::EditPrompt]
+                .into_iter()
+                .map(button)
+                .collect(),
+        },
+    };
     Line::new(
         Source::Pending(id).id(format!("p{id}")),
         Entry::Prompt(Prompt {
@@ -219,7 +231,7 @@ pub(super) fn pending(id: u64, message: &Message) -> Line {
                 .iter()
                 .map(|token| attachment(&token.attachment))
                 .collect(),
-            state: PromptState::Sending,
+            state,
             expanded: true,
             ..Prompt::default()
         }),

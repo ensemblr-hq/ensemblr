@@ -570,7 +570,10 @@ impl Render for ChatTabsView {
             |this, recover: &Recover, _, cx| {
                 if let Some(composer) = this.composer_state(cx) {
                     let (recovery, turn) = (recover.recovery, recover.turn);
-                    composer.update(cx, |composer, cx| composer.recover(recovery, turn, cx));
+                    composer.update(cx, |composer, cx| match recover.echo {
+                        Some(echo) => composer.recover_echo(recovery, echo, cx),
+                        None => composer.recover(recovery, turn, cx),
+                    });
                 }
             },
         ));

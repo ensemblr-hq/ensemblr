@@ -38,13 +38,15 @@ use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::{Answers, Resolver};
 use ensemblr_ui::timeline::Preset;
 use gpui::{
-    AppContext as _, Context, Entity, ListAlignment, ListOffset, ListScrollEvent, ListState,
+    AppContext as _, Context, Entity, EventEmitter, ListAlignment, ListOffset, ListScrollEvent,
+    ListState,
     SharedString, Subscription, Task, px,
 };
 use gpui_component::text::TextViewState;
 
 use super::render_cache::{self, RenderCache, SYNC_BYTES};
 use crate::model::chat::ToolCalls;
+use crate::model::chat::echo::Echo;
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::live::LiveTail;
 use crate::model::chat::timeline::window::{NEAR, Window};
@@ -160,9 +162,12 @@ pub(crate) struct SessionTimeline {
     shown: Shown,
     /// The blocks still being written, whole.
     tail: LiveTail,
-    /// Prompts sent and not yet recorded, with their ids.
-    pending: Vec<(u64, Message)>,
-    next_pending: u64,
+    /// Its tab's prompts sent and not yet recorded, as `AppState` keeps
+    /// them (`model::chat::echo`).
+    echoes: Vec<Echo>,
+    /// The echoes the entries folded since the last notify recorded, for
+    /// `AppState` to let go ([`Recorded`]).
+    retired: Vec<u64>,
     /// Each row's parsed text, by entry and part, with its source's hash.
     cache: RenderCache,
     /// The window's rows in view, as the scroll handler last said; `None`
@@ -185,6 +190,13 @@ pub(crate) struct SessionTimeline {
     /// client (ADR 0132); `None` shows each as its placeholder.
     media: Option<Arc<dyn Resolver>>,
 }
+
+/// The prompts the timeline saw recorded: their echoes' ids, for
+/// `AppState` to let go of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Recorded(pub(crate) Vec<u64>);
+
+impl EventEmitter<Recorded> for SessionTimeline {}
 
 impl std::fmt::Debug for SessionTimeline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -223,6 +235,16 @@ impl SessionTimeline {
         timeline.settle();
         timeline.watch_scrolling(cx);
         timeline.subscribe(cx);
+        timeline
+    }
+
+    /// A draft tab's timeline, following nothing: it shows the tab's
+    /// first prompt on its way to `session`, which doesn't exist yet,
+    /// until the tab becomes its Session's.
+    pub(crate) fn echoes_only(session: SessionId, cx: &mut Context<'_, Self>) -> Self {
+        let mut timeline = Self::empty(session, Vec::new(), Vec::new(), None, ToolCalls::default());
+        timeline.settle();
+        timeline.watch_scrolling(cx);
         timeline
     }
 
@@ -291,8 +313,8 @@ impl SessionTimeline {
             fixed: None,
             shown: Shown::default(),
             tail: LiveTail::default(),
-            pending: Vec::new(),
-            next_pending: 0,
+            echoes: Vec::new(),
+            retired: Vec::new(),
             cache: RenderCache::default(),
             visible: None,
             suspended: false,
@@ -328,6 +350,9 @@ impl SessionTimeline {
         }
         self.settle();
         self.ask_for_pages(cx);
+        if !self.retired.is_empty() {
+            cx.emit(Recorded(std::mem::take(&mut self.retired)));
+        }
         cx.notify();
     }
 
@@ -576,23 +601,36 @@ impl SessionTimeline {
         })
     }
 
-    /// Shows `message` at the end at once, until the daemon records it;
-    /// its id, for [`Self::unpend`]. The view goes to the newest entries.
-    pub(crate) fn pend(&mut self, message: Message, cx: &mut Context<'_, Self>) -> u64 {
-        self.next_pending += 1;
-        let id = self.next_pending;
-        self.pending.push((id, message));
-        self.jump_to_latest(cx);
+    /// Shows its tab's prompts sent and not yet recorded, `echoes`, at
+    /// the end, as `AppState` keeps them. A new one brings the view to the
+    /// newest entries, as Send does.
+    pub(crate) fn set_echoes(&mut self, echoes: &[Echo], cx: &mut Context<'_, Self>) {
+        if self.echoes == echoes {
+            return;
+        }
+        let sent = echoes
+            .iter()
+            .any(|echo| !self.echoes.iter().any(|known| known.id == echo.id));
+        self.echoes = echoes.to_vec();
+        if sent {
+            self.jump_to_latest(cx);
+        }
         self.settle();
         cx.notify();
-        id
     }
 
-    /// Takes back the pending message `id`: the daemon refused it.
-    pub(crate) fn unpend(&mut self, id: u64, cx: &mut Context<'_, Self>) {
-        self.pending.retain(|(each, _)| *each != id);
-        self.settle();
-        cx.notify();
+    /// The echoes its rows show: a queued one only once it left the queue.
+    fn shown_echoes(&self) -> impl Iterator<Item = &Echo> {
+        let queued: Vec<&str> = self
+            .detail
+            .iter()
+            .flat_map(|detail| &detail.queue)
+            .map(|queued| queued.message.text.as_str())
+            .collect();
+        let at_work = self.at_work();
+        self.echoes
+            .iter()
+            .filter(move |echo| echo.shows(&queued, at_work))
     }
 
     /// Its tab went off screen while its Workspace stays in the recent

@@ -38,6 +38,13 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("create-from-issues", |chrome, window, cx| {
             create_from(Tab::Issues, 0, chrome, window, cx)
         }),
+        scene("create-from-creating", |chrome, window, cx| {
+            made(None, chrome, window, cx)
+        }),
+        scene("create-from-failed", |chrome, window, cx| {
+            let why = "you/project-menu is checked out in another worktree.";
+            made(Some(why), chrome, window, cx)
+        }),
     ]
 }
 
@@ -105,6 +112,28 @@ fn create_from(
         let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.receive(tab, sources(&held), selected, window, cx);
+        });
+    });
+    main.into()
+}
+
+/// Create from… on the first Project's branches, the second row chosen: its
+/// Workspace on its way, or, with `failed`, why it wasn't made.
+fn made(
+    failed: Option<&'static str>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    let held = held_branch(&app, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::Branches, sources(&held), 1, window, cx);
+            dialog.show_made(failed, cx);
         });
     });
     main.into()

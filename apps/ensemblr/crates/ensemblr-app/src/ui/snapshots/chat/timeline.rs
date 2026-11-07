@@ -16,6 +16,7 @@ use super::super::{Chromes, Scene, fixtures as app_fixtures};
 use super::composer::{self, MakeTimeline, open_tab, timeline_window};
 use super::fixtures;
 use crate::model::chat::TabKey;
+use crate::model::chat::echo::EchoState;
 use crate::model::chat::timeline::Row;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::{AppState, Feed};
@@ -49,6 +50,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-failed-call", failed_call),
         scene("timeline-chart", chart),
         scene("timeline-tables", tables),
+        scene("timeline-echo-sending", echo_sending),
+        scene("timeline-echo-failed", echo_failed),
         scene("approval-pending", approval),
         scene("question-single", question_single),
         scene("question-multi-other", question_multi),
@@ -139,6 +142,44 @@ pub(in crate::ui::snapshots) fn idle_with(
 ) -> AnyView {
     let make = move |cx: &mut App| timeline(rows, Vec::new(), fixtures::idle_detail(), &[], cx);
     scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// The moment Send was pressed: the prompt and its file chip in the
+/// timeline, "Sending…" under it, before the daemon recorded it.
+pub(in crate::ui::snapshots) fn echo_sending(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    echoed(None, chrome, window, cx)
+}
+
+/// A prompt that couldn't be sent: why, with Retry and Edit prompt.
+fn echo_failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let why = "Ensemblr lost its daemon. It's reconnecting; try again in a moment.";
+    echoed(Some(why), chrome, window, cx)
+}
+
+/// [`app`] idle, the owner's prompt echoed after a short exchange, failed
+/// with `failed`.
+fn echoed(failed: Option<&str>, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut app = app(SessionState::Idle);
+    let key = TabKey::Session(fixtures::session());
+    let chat = app.chat_mut();
+    let id = chat.echo(key, fixtures::echoed_message(), 0);
+    if let Some(why) = failed {
+        chat.set_echo(id, EchoState::Failed(why.to_owned()));
+    }
+    let make: MakeTimeline = Box::new(|_, cx| {
+        timeline(
+            fixtures::before_echo(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    });
+    timeline_window(app, Some(make), chrome, window, cx, |_, _, _, _| {})
 }
 
 /// Nothing more to set up.

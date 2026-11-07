@@ -93,6 +93,7 @@ impl ChatTabs {
             }
         }
         for (from, to) in moved {
+            self.move_echoes(from, to);
             let Some(typed) = self.drafts.remove(&from) else {
                 continue;
             };

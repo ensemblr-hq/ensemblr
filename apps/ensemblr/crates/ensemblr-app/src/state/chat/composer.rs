@@ -379,6 +379,14 @@ impl ComposerState {
         cx.notify();
     }
 
+    /// A token for `attachment`, stored, for the snapshots.
+    pub(crate) fn attached_token(&mut self, attachment: Attachment) -> InlineToken {
+        let id = self.next_id();
+        let text = crate::model::chat::composer::token_text(&attachment.name);
+        self.attached.insert(id.clone(), Some(attachment));
+        InlineToken::new(id, text)
+    }
+
     /// A token named `name` still being stored, for the snapshots.
     pub(crate) fn storing_token(&mut self, name: &str) -> InlineToken {
         let id = self.next_id();
