@@ -91,6 +91,37 @@ fn an_off_connectors_resources_are_refused() {
 }
 
 #[test]
+fn a_listing_of_every_servers_resources_is_held_back_by_the_strictest_rule() {
+    let every = json!({});
+    let rules = rules();
+    let Gate::Refuse(refusal) = judge(&moment(&rules), "ListMcpResourcesTool", &every) else {
+        panic!("an Off Connector's resources were listed with every server's");
+    };
+    assert_eq!(refusal.code, RefuseReason::ConnectorOff);
+
+    let ask_first: Vec<ConnectorRule> = rules
+        .into_iter()
+        .filter(|rule| rule.setting == ConnectorSetting::AskFirst)
+        .collect();
+    assert_eq!(
+        judge(&moment(&ask_first), "ListMcpResourcesTool", &every),
+        Gate::AskFirst {
+            server: "linear".to_owned()
+        }
+    );
+    assert_eq!(
+        judge(&moment(&[]), "ListMcpResourcesTool", &every),
+        Gate::Pass
+    );
+    // Naming a server it holds back nothing of passes.
+    let notes = json!({"server": "notes"});
+    assert_eq!(
+        judge(&moment(&ask_first), "ListMcpResourcesTool", &notes),
+        Gate::Pass
+    );
+}
+
+#[test]
 fn an_ask_first_connectors_tools_ask_the_user() {
     let rules = rules();
     assert_eq!(
