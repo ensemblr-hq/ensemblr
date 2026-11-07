@@ -78,7 +78,7 @@ fn grey(color: Rgb) -> Rgb {
     let (max, min) = color
         .iter()
         .fold((0_f64, 1_f64), |(max, min), &c| (max.max(c), min.min(c)));
-    [(max + min) / 2.; 3]
+    [f64::midpoint(max, min); 3]
 }
 
 /// `color` as `#rrggbb`.
