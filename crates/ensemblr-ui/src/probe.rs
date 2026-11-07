@@ -15,9 +15,12 @@ pub trait Probe: ParentElement + Sized {
         {
             use gpui::Styled as _;
             let name = name.into();
+            // Pinned to the padding box: with no inset an absolute child
+            // starts inside the element's padding, off by that much.
             self.child(
                 gpui::canvas(move |bounds, _, _| record(name, bounds), |_, (), _, _| {})
                     .absolute()
+                    .inset_0()
                     .size_full(),
             )
         }
@@ -90,6 +93,7 @@ mod tests {
             div()
                 .p(px(10.))
                 .child(div().w(px(40.)).h(px(20.)).probe("button"))
+                .child(div().w(px(40.)).h(px(20.)).p(px(6.)).probe("padded"))
         }
     }
 
@@ -105,6 +109,11 @@ mod tests {
         let found = bounds("button").unwrap();
         assert_eq!(found.origin.x, px(10.));
         assert_eq!(found.size.width, px(40.));
+        // A padded element is found at its own edges, not its content's.
+        let padded = bounds("padded").unwrap();
+        assert_eq!(padded.origin.x, px(10.));
+        assert_eq!(padded.origin.y, px(30.));
+        assert_eq!(padded.size.width, px(40.));
         clear();
         assert!(bounds("button").is_none());
     }

@@ -103,12 +103,25 @@ impl Sidebar {
                 this.refresh(true, cx);
                 cx.notify();
             }),
-            cx.subscribe(&app, |this, _, ask: &Ask, cx| {
-                if *ask == Ask::SearchWorkspaces {
+            cx.subscribe(&app, |this, _, ask: &Ask, cx| match *ask {
+                Ask::SearchWorkspaces => {
                     this.searching = true;
                     this.focus_asked = true;
                     cx.notify();
                 }
+                // A Workspace arrived in a folded Project: unfold it, so
+                // its row shows.
+                Ask::Reveal(project) => this.layout.update(cx, |layout, cx| {
+                    if layout.saved().collapsed.contains(&project) {
+                        layout.update(
+                            |saved| {
+                                saved.collapsed.remove(&project);
+                            },
+                            cx,
+                        );
+                    }
+                }),
+                _ => {}
             }),
         ];
         let mut subscriptions = subscriptions;

@@ -253,14 +253,13 @@ fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> Attachment 
         is_picture: false,
         mentioned: false,
         icon: match attachment.kind {
-            AttachmentKind::Folder => IconName::Folder,
+            AttachmentKind::Folder => ensemblr_ui::file_icon::folder(&attachment.name, false),
             AttachmentKind::Image => IconName::Image,
             AttachmentKind::TerminalSelection => IconName::SquareTerminal,
             AttachmentKind::Diff => IconName::FilePen,
             AttachmentKind::ReviewThreads => IconName::StickyNote,
-            AttachmentKind::File | AttachmentKind::Text | AttachmentKind::Issue => {
-                IconName::FileText
-            }
+            AttachmentKind::File => ensemblr_ui::file_icon::file(&attachment.name),
+            AttachmentKind::Text | AttachmentKind::Issue => IconName::FileText,
         },
     }
 }

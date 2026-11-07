@@ -367,6 +367,7 @@ fn project_header(
                     "project-new-{id}"
                 ))))
                 .flex_none()
+                .probe(format!("project-add-{id}"))
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(
                     Button::new(ElementId::from(SharedString::from(format!(
@@ -522,24 +523,10 @@ fn workspace_row(
         .when(!selected && targeted, |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
         .child(title_line(summary, (mark, said), (weight, cut, unread), cx))
-        .map(|row| {
-            if cut {
-                row.child(
-                    div()
-                        .absolute()
-                        .right(px(ensemblr_ui::nav_row::INSET))
-                        .bottom_0()
-                        .h(px(ROW_HEIGHT / 2.))
-                        .w(px(GUTTER))
-                        .child(glyphs),
-                )
-            } else {
-                row.child(second_row(
-                    crate::ui::sync::status_line(app, summary, cx),
-                    glyphs,
-                ))
-            }
+        .when(!cut, |row| {
+            row.child(second_row(crate::ui::sync::status_line(app, summary, cx)))
         })
+        .child(glyphs)
         // The press gives the row the keyboard (`taking_focus`), inside the
         // list's own keys (⌥↑, ⌥↓).
         .on_click(move |_, _, cx| select.update(cx, |app, cx| app.select(id, cx)))
@@ -572,6 +559,8 @@ fn title_line(
     let name: SharedString = summary.name.as_str().to_owned().into();
     h_flex()
         .w_full()
+        // Ends before the pin and menu, which sit on both lines' block.
+        .pr(px(GUTTER))
         .gap_2()
         .when(cut, gpui::Styled::items_start)
         .child(
@@ -596,10 +585,8 @@ fn title_line(
                 .font_weight(weight)
                 .map(|name| {
                     if cut {
-                        // Both lines, ending before the pin and menu;
-                        // the status reads in the tooltip.
-                        name.pr(px(GUTTER))
-                            .line_clamp(2)
+                        // Both lines; the status reads in the tooltip.
+                        name.line_clamp(2)
                             .text_ellipsis()
                             .tip(status_text(summary))
                     } else {
@@ -640,17 +627,21 @@ pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
 /// buttons and the gap between them.
 pub(super) const GUTTER: f32 = 2. * ensemblr_ui::parts::DENSE_CONTROL + ensemblr_ui::space::TIGHT;
 
+/// How far the pin and menu sit from the row's right edge and from its
+/// bottom: centred on the row's two lines, 28 px buttons in a 44 px row
+/// leave 8 px each way, the nav row's inset, so the menu lines up with a
+/// Project header's +.
+pub(super) const ACTION_INSET: f32 = (ROW_HEIGHT - ensemblr_ui::parts::DENSE_CONTROL) / 2.;
+
 /// A row's second line under its name: `line`, ending before the pin and
 /// menu's gutter whether they show or not, so pointing at a row never
 /// shortens what it says.
-fn second_row(line: gpui::Div, glyphs: impl IntoElement) -> gpui::Div {
+fn second_row(line: gpui::Div) -> gpui::Div {
     h_flex()
-        .relative()
         .w_full()
         .pl(px(SLOT + 7.5))
         .pr(px(GUTTER))
         .child(div().flex_1().min_w_0().child(line))
-        .child(glyphs)
 }
 
 /// What a row's second line says, as text: the agent's last line, or its
@@ -678,7 +669,9 @@ pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
 }
 
 /// The pin and menu glyphs a row shows under the pointer or the keyboard,
-/// in the gutter the second line leaves for them.
+/// in the gutter both lines leave for them, centred on the row's two lines
+/// and [`ACTION_INSET`] from its right edge and its bottom, so their fills
+/// stay inside the row's.
 /// They turn visible rather than appear: an element that hover takes out of
 /// `display: none` is painted in a frame that never laid it out, and GPUI
 /// panics ("must call prepaint before paint").
@@ -693,9 +686,9 @@ fn glyphs(
     h_flex()
         .id(ElementId::from(SharedString::from(format!("glyphs-{id}"))))
         .absolute()
-        .top_0()
-        .bottom_0()
-        .right_0()
+        .top(px(ACTION_INSET))
+        .right(px(ACTION_INSET))
+        .h(px(ensemblr_ui::parts::DENSE_CONTROL))
         .w(px(GUTTER))
         .items_center()
         .justify_end()
@@ -706,30 +699,34 @@ fn glyphs(
         .when(!keyboard, |glyphs| glyphs.opacity(0.))
         .on_click(|_, _, cx| cx.stop_propagation())
         .child(
-            Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
-                .ghost()
-                .dense()
-                .icon(if pinned {
-                    gpui::assets::IconName::PinOff
-                } else {
-                    gpui::assets::IconName::Pin
-                })
-                .tip(crate::strings::commands::pin(pinned))
-                .on_click(move |_, window, cx| {
-                    command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
-                }),
+            div().flex_none().probe(format!("pin-{id}")).child(
+                Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
+                    .ghost()
+                    .dense()
+                    .icon(if pinned {
+                        gpui::assets::IconName::PinOff
+                    } else {
+                        gpui::assets::IconName::Pin
+                    })
+                    .tip(crate::strings::commands::pin(pinned))
+                    .on_click(move |_, window, cx| {
+                        command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
+                    }),
+            ),
         )
         .child(
-            Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
-                .ghost()
-                .dense()
-                .icon(IconName::Ellipsis)
-                .tip(words::ROW_MENU)
-                // From the keyboard the pointer can be anywhere: the
-                // event's place is under the button then.
-                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    this.open_menu(id, event.position(), window, cx);
-                })),
+            div().flex_none().probe(format!("menu-{id}")).child(
+                Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
+                    .ghost()
+                    .dense()
+                    .icon(IconName::Ellipsis)
+                    .tip(words::ROW_MENU)
+                    // From the keyboard the pointer can be anywhere: the
+                    // event's place is under the button then.
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                        this.open_menu(id, event.position(), window, cx);
+                    })),
+            ),
         )
 }
 
