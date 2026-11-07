@@ -1,5 +1,7 @@
 # Ensemblr's accent is one blue that follows the colour-blind palette
 
+ADR 0140 replaces the default palette's values below with `#2357dc` and `#2862f7`, and draws a dark-mode accent that takes a white label in two cuts.
+
 ADR 0129 gave each app one accent on the shared component set and left Ensemblr's to its own design work. Until now Ensemblr kept ink on the keys the accent covers (the ring, the primary action, links, the caret, text selection, the active table row, progress, drag and drop) and used blue only for "needs you".
 
 ## Decision
