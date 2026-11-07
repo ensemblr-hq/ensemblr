@@ -300,7 +300,7 @@ impl LinearView {
             let changes = [
                 cx.subscribe(&title, move |this, _, event, cx| draft(this, event, cx)),
                 cx.subscribe(&description, move |this, _, event, cx| {
-                    draft(this, event, cx)
+                    draft(this, event, cx);
                 }),
             ];
             EditorFields {
