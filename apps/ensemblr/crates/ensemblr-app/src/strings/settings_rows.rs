@@ -258,16 +258,12 @@ const OPTIONS: &[(S, &str, &str)] = &[
     (S::IncreaseContrast, "system", "System"),
     (S::ReduceMotion, "system", "System"),
     (S::SendShortcut, "enter", "Return"),
-    (S::FollowUpBehavior, "steer", "Steers the agent"),
-    (
-        S::FollowUpBehavior,
-        "queue",
-        "Waits for the agent to finish",
-    ),
+    (S::FollowUpBehavior, "steer", "Steer at the next step"),
+    (S::FollowUpBehavior, "queue", "Queue until the turn ends"),
     (
         S::FollowUpBehavior,
         "block",
-        "Can't be sent until it finishes",
+        "Disable sending during the turn",
     ),
     (S::Language, "en", "English"),
     (S::Language, "ru", "Russian"),
@@ -330,17 +326,6 @@ pub(crate) fn option(id: S, value: &str) -> &'static str {
 
 /// The lines under the choices that need one.
 const OPTION_LINES: &[(S, &str, &str)] = &[
-    (
-        S::FollowUpBehavior,
-        "steer",
-        "It reads the message at its next step.",
-    ),
-    (S::FollowUpBehavior, "queue", "It goes once the turn ends."),
-    (
-        S::FollowUpBehavior,
-        "block",
-        "The composer waits for the turn to end.",
-    ),
     (S::BranchPrefixSource, "github-username", "you/fix-login"),
     (S::BranchPrefixSource, "custom", "Your own, below."),
     (S::BranchPrefixSource, "none", "fix-login"),
@@ -444,6 +429,14 @@ pub(crate) const SET_IN_CONFIG: &str = "Set in config.json";
 
 /// What an inert setting shows in place of its control.
 pub(crate) const INERT: &str = "Not available yet";
+
+/// An inert setting that says so in one sentence, as its whole row.
+pub(crate) const fn inert_sentence(id: S) -> Option<&'static str> {
+    match id {
+        S::DelegationInitiative => Some("Agents can't delegate yet."),
+        _ => None,
+    }
+}
 /// The tooltips on a number's − and + buttons.
 pub(crate) const LESS: &str = "Decrease";
 pub(crate) const MORE: &str = "Increase";

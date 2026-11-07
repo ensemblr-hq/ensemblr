@@ -495,6 +495,9 @@ pub(crate) const fn prompt(key: PromptKey) -> (&'static str, &'static str) {
 /// The committed text's label.
 pub(crate) const SHARED: &str = "Shared in settings.toml";
 
+/// The chip of a prompt whose committed text applies.
+pub(crate) const FROM_SETTINGS_TOML: &str = "From settings.toml";
+
 /// Where the shared text comes from instead, when it isn't committed.
 pub(crate) fn shared_from(provenance: Provenance) -> String {
     format!("From {}", source(provenance))
@@ -504,13 +507,13 @@ pub(crate) fn shared_from(provenance: Provenance) -> String {
 pub(crate) const NO_SHARED: &str = "No shared text.";
 
 /// The user's own text's label.
-pub(crate) const YOURS_LABEL: &str = "Yours";
+pub(crate) const YOURS_LABEL: &str = "Your text";
 
 /// The user's own text's empty field.
 pub(crate) const YOURS_PLACEHOLDER: &str = "Your own text for this action";
 
 /// The user's own text wins.
-pub(crate) const YOURS_WINS: &str = "Yours is used, for you only.";
+pub(crate) const YOURS_WINS: &str = "Your text replaces the shared text for you only.";
 
 // The Security pane.
 

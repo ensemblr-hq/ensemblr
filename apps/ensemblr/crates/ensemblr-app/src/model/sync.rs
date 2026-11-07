@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(
             banner(&asking),
             Some(Banner::Waiting {
-                text: "Waiting for brahms (dev is running)".to_owned(),
+                text: "brahms is busy: dev is running.".to_owned(),
                 parked: Some("2 messages wait to be sent here".to_owned()),
             })
         );

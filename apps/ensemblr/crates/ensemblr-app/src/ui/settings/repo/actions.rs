@@ -22,6 +22,8 @@ use super::{column, follow, key_row, last_failure, loaded, row_state, source, wo
 use crate::model::settings::repo::{KeyRow, row, text_value};
 use crate::state::repo_settings::RepoSettings;
 use crate::strings::repo_settings as words;
+use crate::ui::settings::row::{Badge, RowState};
+use crate::ui::setup::{PillTone, pill as status_pill};
 
 /// How many lines a prompt's field shows at least, and grows to.
 const ROWS: (usize, usize) = (3, 10);
@@ -136,11 +138,24 @@ impl ActionsPane {
                     .then(|| note(words::YOURS_WINS, cx)),
             )
             .into_any_element();
+        // The chip names whose text applies, in this pane's words.
+        let state = row_state(&shown, pending);
+        let chip = state.badge.map(|badge| {
+            let words = match badge {
+                Badge::Personal => words::YOURS_LABEL,
+                Badge::SettingsToml => words::FROM_SETTINGS_TOML,
+                other => crate::strings::settings_rows::badge(other),
+            };
+            status_pill(PillTone::Neutral, words, cx)
+        });
         key_row(
             label,
             description,
-            div().into_any_element(),
-            &row_state(&shown, pending),
+            div().children(chip).into_any_element(),
+            &RowState {
+                badge: None,
+                ..state
+            },
             Some(below),
             cx,
         )
