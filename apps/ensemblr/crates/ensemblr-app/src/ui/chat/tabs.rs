@@ -11,6 +11,7 @@
 //! here draws nothing.
 
 mod close;
+mod closed;
 pub(crate) use close::close_front;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use close::question as close_question;
@@ -95,6 +96,10 @@ pub(crate) struct TabStrip {
     placed: Vec<(TabKey, Bounds<Pixels>)>,
     /// The "N more" menu, while open.
     more: Option<Entity<PopupMenu>>,
+    /// The Workspace's closed tabs, newest first (`closed`).
+    closed: Vec<crate::model::chat::closed::ClosedTab>,
+    /// The Closed tabs list, while open.
+    closed_menu: Option<Entity<PopupMenu>>,
     renaming: Option<Renaming>,
     /// Each chat tab's focus, so its close button shows while the keyboard
     /// is on it; the preview tabs', by place.
@@ -135,6 +140,8 @@ impl TabStrip {
             menu: None,
             placed: Vec::new(),
             more: None,
+            closed: Vec::new(),
+            closed_menu: None,
             renaming: None,
             focus: FocusSet::default(),
             preview_focus: FocusSet::default(),
@@ -218,15 +225,21 @@ impl TabStrip {
                 }
             })
             .collect();
+        let closed = tabs.closed_tabs(cx);
         if facts != self.facts
             || active != self.active
             || previews != self.previews
             || preview != self.preview
+            || closed != self.closed
         {
             self.facts = facts;
             self.active = active;
             self.previews = previews;
             self.preview = preview;
+            if closed.is_empty() {
+                self.closed_menu = None;
+            }
+            self.closed = closed;
             cx.notify();
         }
     }
@@ -252,7 +265,16 @@ impl TabStrip {
             .map(|(at, facts)| tab::shown_width(facts.width, Some(at) == self.preview))
             .sum();
         // The new tab button's room, and the strip's padding.
-        fit(&widths, self.width - NEW_TAB_ROOM - previews, active)
+        let closed = if self.closed.is_empty() {
+            0.
+        } else {
+            closed::ROOM
+        };
+        fit(
+            &widths,
+            self.width - NEW_TAB_ROOM - closed - previews,
+            active,
+        )
     }
 
     /// Edits `session`'s name in place.
@@ -534,6 +556,7 @@ impl Render for TabStrip {
                 ),
             )
             .child(tab::end_drop(&self.tabs, cx))
+            .when(!self.closed.is_empty(), |strip| strip.child(self.closed_button(cx)))
             .when_some(self.menu.as_ref(), |strip, menu| strip.child(menu.render()))
     }
 }

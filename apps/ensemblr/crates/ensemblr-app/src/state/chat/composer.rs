@@ -268,6 +268,18 @@ impl ComposerState {
         self.catalogue.as_ref()
     }
 
+    /// The Harness of the model the picker's button shows, its default
+    /// model's until one is picked; `None` until the catalogue names it.
+    /// What a draft tab's heading says it talks to.
+    pub(crate) fn picked_harness(&self, cx: &App) -> Option<ensemblr_core::HarnessId> {
+        let (model, _) = self.model(cx);
+        self.catalogue()
+            .and_then(|catalogue| {
+                crate::model::chat::composer::find_model(catalogue, model.as_deref())
+            })
+            .map(|entry| entry.harness)
+    }
+
     /// The field's content for `message`: its text, each token adopted.
     pub(crate) fn content_of(&mut self, message: &Message) -> InputContent {
         let mut content = InputContent::new(message.text.clone());

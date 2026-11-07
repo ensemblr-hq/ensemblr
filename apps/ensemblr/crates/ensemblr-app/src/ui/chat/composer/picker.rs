@@ -34,7 +34,7 @@ use serde_json::Value;
 use super::ComposerView;
 use crate::command::CommandId;
 use crate::command::chat::ChatTabCommand;
-use crate::model::chat::composer::pickable;
+use crate::model::chat::composer::{find_model as find, pickable};
 use crate::state::config::ConfigModel;
 use crate::state::prefs::Prefs;
 use crate::strings::chat::composer as words;
@@ -87,17 +87,6 @@ impl ComposerView {
                 })
             });
         div().relative().child(popover).child(self.lift.trigger())
-    }
-
-    /// The Harness of the model the picker's button shows, once the
-    /// catalogue names it: what a draft tab's heading says it talks to.
-    pub(super) fn picked_harness(&self, cx: &App) -> Option<HarnessId> {
-        let state = self.state.read(cx);
-        let (model, _) = state.model(cx);
-        state
-            .catalogue()
-            .and_then(|catalogue| find(catalogue, model.as_deref()))
-            .map(|entry| entry.harness)
     }
 
     /// Opens the picker on the tab's catalogue, stars and Permission mode,
@@ -317,13 +306,4 @@ fn label(entry: Option<&ModelEntry>, model: Option<&str>, level: Option<Thinking
         .or(entry.default_level)
         .filter(|_| !entry.levels.is_empty());
     trigger_label(&entry.display_name, running.map(words::level))
-}
-
-/// The catalogue's entry for `model`, or its default for `None`.
-fn find<'a>(catalogue: &'a Catalogue, model: Option<&str>) -> Option<&'a ModelEntry> {
-    catalogue
-        .groups
-        .iter()
-        .flat_map(|group| &group.models)
-        .find(|entry| model.map_or(entry.is_default, |model| entry.id == model))
 }

@@ -290,6 +290,7 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
         } => send(shared, session, message, (how, prompt_id)).await,
         Request::InterruptSession { session } => edit::interrupt(shared, session).await,
         Request::CloseSession { session } => edit::close(shared, session).await,
+        Request::ReopenSession { session } => edit::reopen(shared, session),
         Request::BranchSession { session, at, id } => branch::branch(shared, session, at, id).await,
         Request::SetSessionModel { session, model } => {
             edit::set_model(shared, session, model).await

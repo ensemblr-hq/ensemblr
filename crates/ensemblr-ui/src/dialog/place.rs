@@ -29,7 +29,7 @@ pub(super) const UNMARKED_FOOT: f32 = super::PADDING + 30. + super::PADDING;
 const SETTLED: f32 = 0.5;
 
 /// One open dialog's place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Spot(u64);
 
 /// What a [`Spot`] has measured.
@@ -57,8 +57,41 @@ thread_local! {
     static MEASURES: RefCell<HashMap<Spot, Measure>> = RefCell::new(HashMap::new());
     /// The dialog being built now, for [`footer_mark`] to find.
     static BUILDING: Cell<Option<Spot>> = const { Cell::new(None) };
-    /// Where each window's last measured dialog is, for its shadow.
-    static SHOWN: RefCell<HashMap<WindowId, Bounds<Pixels>>> = RefCell::new(HashMap::new());
+    /// Where each window's newest measured dialog is, for its shadow.
+    static SHOWN: RefCell<HashMap<WindowId, Shown>> = RefCell::new(HashMap::new());
+}
+
+/// The box a window's shadow follows, and the dialog that owns it.
+#[derive(Debug, Clone, Copy)]
+struct Shown {
+    /// The newest dialog that measured itself: an older one stacked under
+    /// it never takes the box back, so two dialogs can't redraw each other
+    /// every frame.
+    spot: Spot,
+    bounds: Bounds<Pixels>,
+    /// Its dialog drew since the frame began; a box nobody confirms for a
+    /// whole frame belongs to a dialog that closed.
+    confirmed: bool,
+}
+
+/// Records `bounds` as `spot`'s box in `id`, unless a newer dialog owns the
+/// box; true when the box moved.
+fn claim(id: WindowId, spot: Spot, bounds: Bounds<Pixels>) -> bool {
+    SHOWN.with_borrow_mut(|all| match all.get(&id) {
+        Some(shown) if shown.spot > spot => false,
+        before => {
+            let moved = before.is_none_or(|shown| shown.bounds != bounds);
+            all.insert(
+                id,
+                Shown {
+                    spot,
+                    bounds,
+                    confirmed: true,
+                },
+            );
+            moved
+        }
+    })
 }
 
 impl Spot {
@@ -116,8 +149,7 @@ impl Spot {
         let shown =
             MEASURES.with_borrow(|all| all.get(&self).filter(|m| !m.fixed).and_then(laid_box));
         if let Some(shown) = shown {
-            let id = window.window_handle().window_id();
-            SHOWN.with_borrow_mut(|all| all.insert(id, shown));
+            claim(window.window_handle().window_id(), self, shown);
         }
         top
     }
@@ -164,7 +196,14 @@ fn mark(spot: Spot, set: fn(&mut Measure, Pixels)) -> Div {
                 move |bounds, window, _: &mut App| {
                     let id = window.window_handle().window_id();
                     if MEASURES.with_borrow(|all| all.get(&spot).is_some_and(|m| m.fixed)) {
-                        SHOWN.with_borrow_mut(|all| all.remove(&id));
+                        // A search keeps no shadow of its own, and drops the
+                        // box only when it owns it: a dialog under it keeps
+                        // its own.
+                        SHOWN.with_borrow_mut(|all| {
+                            if all.get(&id).is_some_and(|shown| shown.spot == spot) {
+                                all.remove(&id);
+                            }
+                        });
                         return;
                     }
                     let before = MEASURES.with_borrow(|all| all.get(&spot).and_then(height));
@@ -183,8 +222,7 @@ fn mark(spot: Spot, set: fn(&mut Measure, Pixels)) -> Div {
                         // The frame lays the shadow before the dialog draws,
                         // from the box it last saw: a box that moved needs
                         // one more frame for its shadow to follow.
-                        let before = SHOWN.with_borrow_mut(|all| all.insert(id, shown));
-                        if before != Some(shown) {
+                        if claim(id, spot, shown) {
                             window.refresh();
                         }
                     }
@@ -212,7 +250,30 @@ pub(super) fn clear_shown(window: &Window) {
 /// Where `window`'s open dialog was last laid out, for a shadow under it.
 pub(super) fn shown(window: &Window) -> Option<Bounds<Pixels>> {
     let id = window.window_handle().window_id();
-    SHOWN.with_borrow(|all| all.get(&id).copied())
+    SHOWN.with_borrow(|all| all.get(&id).map(|shown| shown.bounds))
+}
+
+/// Starts a frame of `window` with a dialog open, before its dialogs draw:
+/// a box its dialog didn't confirm through the whole last frame belonged
+/// to one that closed, so it goes, and the dialog under it takes the box
+/// on this frame. Returns where the shadow goes this frame.
+pub(super) fn begin_frame(window: &mut Window) -> Option<Bounds<Pixels>> {
+    let id = window.window_handle().window_id();
+    let (shown, stale) = SHOWN.with_borrow_mut(|all| match all.get_mut(&id) {
+        Some(shown) if shown.confirmed => {
+            shown.confirmed = false;
+            (Some(shown.bounds), false)
+        }
+        Some(_) => {
+            all.remove(&id);
+            (None, true)
+        }
+        None => (None, false),
+    });
+    if stale {
+        window.refresh();
+    }
+    shown
 }
 
 /// The dialog's height from what it measured: from its top to its lowest

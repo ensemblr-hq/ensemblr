@@ -560,7 +560,7 @@ impl ComposerView {
             let heading = empty::heading(
                 state.app().read(cx),
                 state.workspace(),
-                self.picked_harness(cx),
+                state.picked_harness(cx),
                 cx,
             );
             div()

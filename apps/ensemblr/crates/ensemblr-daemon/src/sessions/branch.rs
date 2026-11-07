@@ -349,7 +349,11 @@ fn abandon(
     id: SessionId,
     feed: &SessionFeed,
 ) -> Result<(), Failure> {
-    let event = WorkspaceEvent::SessionClosed { session: id };
+    // Untimed, so the Closed tabs list leaves out a branch that never ran.
+    let event = WorkspaceEvent::SessionClosed {
+        session: id,
+        at: None,
+    };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     feed.set_state(&shared.live.hub, SessionState::Closed);
     Ok(())

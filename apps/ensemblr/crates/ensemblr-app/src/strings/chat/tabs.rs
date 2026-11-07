@@ -1,6 +1,7 @@
-//! The tab strip's words (phase 8, Builder C): "New chat", "N more", the
-//! tooltip (Harness · model · level · context), rename, how many queued
-//! messages closing a tab dropped, and each Session's notification.
+//! The tab strip's words (phase 8, Builder C): "New chat", "N more",
+//! Closed tabs, the tooltip (Harness · model · level · context), rename,
+//! how many queued messages closing a tab dropped, and each Session's
+//! notification.
 
 use ensemblr_client::SessionSummary;
 use ensemblr_core::timeline::TurnFailure;
@@ -21,6 +22,8 @@ pub(crate) const RENAME: &str = "Rename…";
 pub(crate) const STRIP: &str = "Chat tabs";
 /// The rename field's placeholder.
 pub(crate) const RENAME_PLACEHOLDER: &str = "Tab name";
+/// The Closed tabs button's tooltip.
+pub(crate) const CLOSED_TABS: &str = "Closed tabs";
 
 /// A preview tab's accessible name: its file, and whether the next file
 /// takes its place.

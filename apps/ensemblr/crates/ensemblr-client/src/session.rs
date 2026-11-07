@@ -102,6 +102,16 @@ impl Client {
         }
     }
 
+    /// Reopens a closed Session, its tab last; an open one comes back as
+    /// it is.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn reopen_session(&self, session: SessionId) -> Result<SessionSummary, ClientError> {
+        self.session(Request::ReopenSession { session }).await
+    }
+
     /// Branches a Session at the user prompt `at`.
     ///
     /// # Errors

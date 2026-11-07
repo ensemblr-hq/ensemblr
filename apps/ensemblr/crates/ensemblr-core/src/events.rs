@@ -193,8 +193,20 @@ pub enum WorkspaceEvent {
         /// The last entry read.
         through: TimelineSeq,
     },
-    /// A Session was closed: its Harness doesn't run again.
+    /// A Session was closed: its Harness doesn't run again until it is
+    /// reopened.
     SessionClosed {
+        /// The Session.
+        session: SessionId,
+        /// When, in milliseconds since the Unix epoch; `None` in an event
+        /// written before it was recorded.
+        #[serde(default)]
+        at: Option<i64>,
+    },
+    /// A closed Session was reopened from the Closed tabs list: its tab
+    /// shows again, and its Harness resumes on its next message. A Machine
+    /// that predates it keeps the Session closed.
+    SessionReopened {
         /// The Session.
         session: SessionId,
     },
@@ -398,7 +410,8 @@ fn session_changed(
     | WorkspaceEvent::SessionModelChanged { session, .. }
     | WorkspaceEvent::SessionThinkingChanged { session, .. }
     | WorkspaceEvent::SessionRead { session, .. }
-    | WorkspaceEvent::SessionClosed { session }
+    | WorkspaceEvent::SessionClosed { session, .. }
+    | WorkspaceEvent::SessionReopened { session }
     | WorkspaceEvent::SessionMoved { session, .. }) = event
     else {
         return sessions;
@@ -417,7 +430,14 @@ fn session_changed(
         WorkspaceEvent::SessionRead { through, .. } => {
             record.read_through = record.read_through.max(*through);
         }
-        WorkspaceEvent::SessionClosed { .. } => record.closed = true,
+        WorkspaceEvent::SessionClosed { at, .. } => {
+            record.closed = true;
+            record.closed_at = *at;
+        }
+        WorkspaceEvent::SessionReopened { .. } => {
+            record.closed = false;
+            record.closed_at = None;
+        }
         WorkspaceEvent::SessionMoved { rank, .. } => record.rank.clone_from(rank),
         _ => {}
     }
@@ -660,7 +680,10 @@ mod tests {
                 session,
                 rank: "V".to_owned(),
             },
-            WorkspaceEvent::SessionClosed { session },
+            WorkspaceEvent::SessionClosed {
+                session,
+                at: Some(1_700_000_000_000),
+            },
             WorkspaceEvent::PermissionModeChanged {
                 mode: Some(PermissionMode::ReadOnly),
             },
@@ -674,6 +697,7 @@ mod tests {
         assert_eq!(record.read_through, TimelineSeq(7));
         assert_eq!(record.rank, "V");
         assert!(record.closed);
+        assert_eq!(record.closed_at, Some(1_700_000_000_000));
         assert!(record.modes.afk && !record.modes.plan);
         assert_eq!(workspace.permission_mode, Some(PermissionMode::ReadOnly));
     }
@@ -707,5 +731,43 @@ mod tests {
             json,
             serde_json::json!({ "type": "pin_changed", "pinned": true })
         );
+    }
+
+    #[test]
+    fn a_reopened_session_is_open_again_and_an_old_close_has_no_time() {
+        let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
+        let opened = WorkspaceEvent::SessionOpened {
+            session,
+            harness: HarnessId::Codex,
+            model: None,
+            thinking: None,
+            harness_session: None,
+            branch_of: None,
+            modes: SessionModes::OFF,
+            lineage: Lineage::ROOT,
+        };
+        // Written before the time was recorded.
+        let old: WorkspaceEvent = serde_json::from_value(serde_json::json!({
+            "type": "session_closed",
+            "session": session,
+        }))
+        .unwrap();
+        let closed = fold(&[created(), opened.clone(), old]).unwrap();
+        assert!(closed.sessions[&session].closed);
+        assert_eq!(closed.sessions[&session].closed_at, None);
+
+        let reopened = fold(&[
+            created(),
+            opened,
+            WorkspaceEvent::SessionClosed {
+                session,
+                at: Some(5),
+            },
+            WorkspaceEvent::SessionReopened { session },
+        ])
+        .unwrap();
+        let record = &reopened.sessions[&session];
+        assert!(!record.closed);
+        assert_eq!(record.closed_at, None);
     }
 }

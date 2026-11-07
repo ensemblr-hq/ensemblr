@@ -267,6 +267,7 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 queued: 0,
                 context: None,
                 modes: ensemblr_core::modes::SessionModes::OFF,
+                closed_at: None,
             })
         })
         .collect()
