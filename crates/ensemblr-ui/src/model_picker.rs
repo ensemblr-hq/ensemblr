@@ -25,7 +25,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, AppContext as _, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    KeyDownEvent, Subscription, UniformListScrollHandle, Window,
+    KeyBinding, Subscription, UniformListScrollHandle, Window, actions,
 };
 use gpui_component::input::{
     Enter, Escape, InputEvent, InputState, MoveDown, MoveLeft, MoveRight, MoveUp,
@@ -40,6 +40,49 @@ pub const CONTEXT: &str = "ModelPicker";
 
 /// How many rows ⌘1…⌘9 reach.
 pub const SHORTCUTS: usize = 9;
+
+actions!(
+    model_picker,
+    [
+        /// Picks the list's first row.
+        PickRow1,
+        /// Picks the second row.
+        PickRow2,
+        /// Picks the third row.
+        PickRow3,
+        /// Picks the fourth row.
+        PickRow4,
+        /// Picks the fifth row.
+        PickRow5,
+        /// Picks the sixth row.
+        PickRow6,
+        /// Picks the seventh row.
+        PickRow7,
+        /// Picks the eighth row.
+        PickRow8,
+        /// Picks the ninth row.
+        PickRow9
+    ]
+);
+
+/// Binds ⌘1…⌘9 (Ctrl on Linux) to the rows while the picker has the
+/// keyboard. The binding sits in the picker's context, deeper than an app's
+/// own ⌘1…⌘9 (Ensemblr's chat tabs), so it wins there; a key-down listener
+/// doesn't, since the app's binding takes the key first. Each app calls it
+/// once at start.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("secondary-1", PickRow1, Some(CONTEXT)),
+        KeyBinding::new("secondary-2", PickRow2, Some(CONTEXT)),
+        KeyBinding::new("secondary-3", PickRow3, Some(CONTEXT)),
+        KeyBinding::new("secondary-4", PickRow4, Some(CONTEXT)),
+        KeyBinding::new("secondary-5", PickRow5, Some(CONTEXT)),
+        KeyBinding::new("secondary-6", PickRow6, Some(CONTEXT)),
+        KeyBinding::new("secondary-7", PickRow7, Some(CONTEXT)),
+        KeyBinding::new("secondary-8", PickRow8, Some(CONTEXT)),
+        KeyBinding::new("secondary-9", PickRow9, Some(CONTEXT)),
+    ]);
+}
 
 /// What the user picked, for the app to carry out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -399,8 +442,15 @@ impl ModelPicker {
         cx.emit(DismissEvent);
     }
 
+    /// Gives the keyboard back to the search, after a click on a star, a
+    /// segment or a footer control took it.
+    pub fn keep_keys(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.query.focus_handle(cx).focus(window, cx);
+    }
+
     /// Stars `model`, or takes its star off.
     pub fn toggle_star(&mut self, model: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.keep_keys(window, cx);
         let Some(key) = self.data.models.get(model).map(|model| model.key.clone()) else {
             return;
         };
@@ -418,6 +468,7 @@ impl ModelPicker {
 
     /// Turns Fast on or off.
     pub fn set_fast(&mut self, fast: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.keep_keys(window, cx);
         if self.data.fast.is_none() || self.data.fast == Some(fast) {
             return;
         }
@@ -440,6 +491,7 @@ impl ModelPicker {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        self.keep_keys(window, cx);
         let Some(control) = self.data.footer.get_mut(menu) else {
             return;
         };
@@ -464,9 +516,8 @@ impl ModelPicker {
         if self.footer_open.take().is_some() {
             cx.notify();
         } else if !self.query_text(cx).is_empty() {
-            self.query
-                .update(cx, |query, cx| query.set_value("", window, cx));
-            self.refilter(cx);
+            // Back to the tab as it opened, its current model highlighted.
+            self.select_tab(self.tab, window, cx);
         } else {
             cx.emit(DismissEvent);
         }
@@ -510,30 +561,6 @@ impl ModelPicker {
         cx.stop_propagation();
         self.back(window, cx);
     }
-
-    /// ⌘1…⌘9, Ctrl on Linux.
-    fn on_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let keys = &event.keystroke;
-        let modifiers = keys.modifiers;
-        if !modifiers.secondary() || modifiers.shift || modifiers.alt {
-            return;
-        }
-        if let Some(n) = shortcut_digit(&keys.key) {
-            cx.stop_propagation();
-            self.shortcut(n, window, cx);
-        }
-    }
-}
-
-/// The row a digit key reaches, 1 to 9.
-fn shortcut_digit(key: &str) -> Option<usize> {
-    let n: usize = key.parse().ok()?;
-    (1..=SHORTCUTS).contains(&n).then_some(n)
 }
 
 /// What ⌘`n` reads as on this platform: "⌘1", "Ctrl+1".
@@ -568,6 +595,12 @@ pub const FAST: &str = "Fast";
 pub const STAR: &str = "Add to favorites";
 /// The lit star's tooltip.
 pub const UNSTAR: &str = "Remove from favorites";
+
+/// What a Harness's tab says while it has offered no models here.
+#[must_use]
+pub fn no_models(harness: &str) -> String {
+    format!("{harness}'s models show up once it has started")
+}
 
 /// What the list says when the search matches nothing.
 #[must_use]

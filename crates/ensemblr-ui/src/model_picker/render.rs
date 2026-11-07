@@ -15,7 +15,8 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use super::{
     Column, DEFAULT, FAST, FAVORITES, ModelPicker, NO_FAVORITES, NO_FAVORITES_LINE, NO_LEVELS,
-    SHORTCUTS, STANDARD, STAR, THINKING, Tab, UNSTAR, no_match, shortcut_label,
+    PickRow1, PickRow2, PickRow3, PickRow4, PickRow5, PickRow6, PickRow7, PickRow8, PickRow9,
+    SHORTCUTS, STANDARD, STAR, THINKING, Tab, UNSTAR, no_match, no_models, shortcut_label,
 };
 use crate::parts::{keycap, picked_segment};
 use crate::row_fill::RowFill;
@@ -77,7 +78,15 @@ impl Render for ModelPicker {
             .capture_action(cx.listener(Self::on_right))
             .capture_action(cx.listener(Self::on_enter))
             .capture_action(cx.listener(Self::on_escape))
-            .capture_key_down(cx.listener(Self::on_key_down))
+            .on_action(cx.listener(|this, _: &PickRow1, window, cx| this.shortcut(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow2, window, cx| this.shortcut(2, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow3, window, cx| this.shortcut(3, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow4, window, cx| this.shortcut(4, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow5, window, cx| this.shortcut(5, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow6, window, cx| this.shortcut(6, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow7, window, cx| this.shortcut(7, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow8, window, cx| this.shortcut(8, window, cx)))
+            .on_action(cx.listener(|this, _: &PickRow9, window, cx| this.shortcut(9, window, cx)))
             .child(
                 h_flex()
                     .items_start()
@@ -293,6 +302,11 @@ impl ModelPicker {
                     NO_FAVORITES.into(),
                     Some(NO_FAVORITES_LINE.into()),
                 )
+            } else if let Some(harness) = match self.tab {
+                Tab::Harness(at) => self.data.harnesses.get(at),
+                Tab::Favorites => None,
+            } {
+                (None, no_models(&harness.name).into(), None)
             } else {
                 (None, self.data.empty.clone().unwrap_or_default(), None)
             };
@@ -636,7 +650,10 @@ impl ModelPicker {
             .child(control.label.clone())
             .child(Icon::new(IconName::ChevronUp).xsmall())
             .tip(control.heading.clone())
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle_footer(menu, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.keep_keys(window, cx);
+                this.toggle_footer(menu, cx);
+            }))
             .into_any_element()
     }
 

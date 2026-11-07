@@ -91,6 +91,7 @@ fn open(
     cx.update(|cx| {
         gpui_component::init(cx);
         crate::theme::init(cx);
+        super::bind_keys(cx);
     });
     let picks = Rc::new(RefCell::new(Vec::new()));
     let dismissed = Rc::new(RefCell::new(0));
@@ -220,7 +221,10 @@ fn escape_clears_the_search_before_it_closes(cx: &mut TestAppContext) {
     let (picker, _, dismissed, cx) = open(data(false), cx);
     cx.simulate_input("opus");
     cx.simulate_keystrokes("escape");
-    picker.read_with(cx, |picker, _| assert_eq!(picker.rows(), [0, 1, 2]));
+    picker.read_with(cx, |picker, _| {
+        assert_eq!(picker.rows(), [0, 1, 2]);
+        assert_eq!(picker.highlighted(), Some(1), "the current model again");
+    });
     assert_eq!(*dismissed.borrow(), 0);
     cx.simulate_keystrokes("escape");
     assert_eq!(*dismissed.borrow(), 1);
@@ -327,4 +331,21 @@ fn it_draws_in_a_window_the_minimum_size(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         let _drawn = window.draw(cx);
     });
+}
+
+#[gpui::test]
+fn a_star_gives_the_keyboard_back_to_the_search(cx: &mut TestAppContext) {
+    let (picker, picks, _, cx) = open(data(false), cx);
+    cx.update(Window::blur);
+    cx.update(|window, cx| {
+        picker.update(cx, |picker, cx| picker.toggle_star(1, window, cx));
+    });
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        picks.borrow().last(),
+        Some(&Pick::Model {
+            model: 1,
+            level: None
+        })
+    );
 }
