@@ -50,6 +50,14 @@ pub fn shown(window: &Window) -> Option<gpui::Bounds<Pixels>> {
     place::shown(window)
 }
 
+/// Where the frame of `window` lays its dialog's shadow this frame, as a
+/// frame with a dialog open begins: the newest dialog's box, unless that
+/// dialog closed.
+#[must_use]
+pub fn begin_frame(window: &mut Window) -> Option<gpui::Bounds<Pixels>> {
+    place::begin_frame(window)
+}
+
 /// Forgets where `window`'s last dialog was, once none is open: a dialog
 /// opened some other way must never get a closed one's shadow.
 pub fn forget_shown(window: &Window) {
