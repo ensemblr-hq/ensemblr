@@ -222,14 +222,24 @@ impl TabStrip {
 
     /// The tabs that fit, and the rest.
     fn fit(&self) -> Fit {
-        let widths: Vec<f32> = self.facts.iter().map(|facts| facts.width).collect();
         let active = self
             .facts
             .iter()
             .position(|facts| Some(facts.key) == self.active);
+        let widths: Vec<f32> = self
+            .facts
+            .iter()
+            .enumerate()
+            .map(|(at, facts)| tab::shown_width(facts.width, Some(at) == active))
+            .collect();
         // shortcut: preview tabs always show and never go in "N more"; give
         // them an overflow of their own if people keep many open.
-        let previews: f32 = self.previews.iter().map(|facts| facts.width).sum();
+        let previews: f32 = self
+            .previews
+            .iter()
+            .enumerate()
+            .map(|(at, facts)| tab::shown_width(facts.width, Some(at) == self.preview))
+            .sum();
         // The new tab button's room, and the strip's padding.
         fit(&widths, self.width - NEW_TAB_ROOM - previews, active)
     }

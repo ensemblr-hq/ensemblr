@@ -40,6 +40,9 @@ const TAB: f32 = nested::BAR_CONTROL;
 /// A tab's padding: where its icon's ink reads as far in as its ×'s.
 const TAB_PAD: f32 = nested::PILL_PAD;
 
+/// The room the open tab keeps for its ×.
+const CLOSE_ROOM: f32 = tab_strip::close_room(TAB, TAB_PAD);
+
 /// The widest a tab's label runs before it is cut short.
 const LABEL_MAX: f32 = 220.;
 
@@ -182,6 +185,11 @@ fn tab_pill(
                 .relative()
                 .h(px(TAB))
                 .px(px(TAB_PAD))
+                // The open tab's × always shows: it keeps room for it after
+                // the label. Another's lies over its label under the pointer.
+                .when(close.is_some() && current && open, |pill| {
+                    pill.pr(px(TAB_PAD + CLOSE_ROOM))
+                })
                 .gap_2()
                 .rounded(radius)
                 .group_hover(group.clone(), |pill| pill.bg(Fill::Hover.color(cx)))
@@ -214,7 +222,8 @@ fn tab_pill(
                         )
                         .parent(TAB)
                         .corner(radius)
-                        .shown(current && open),
+                        .shown(current && open)
+                        .when(current && open, tab_strip::Close::in_room),
                     )
                 }),
         )

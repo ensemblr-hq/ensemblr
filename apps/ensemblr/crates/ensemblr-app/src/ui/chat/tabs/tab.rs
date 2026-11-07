@@ -106,11 +106,15 @@ pub(super) fn tab(
         },
     )
     .shown(active || focus.keyboard);
+    // The tab in front keeps room for its ×, which always shows; a tab
+    // behind keeps none, its × lying over its label's tail under the
+    // pointer.
+    let close = if active { close.in_room() } else { close };
     let element = element
         .probe(format!("chat-tab-{index}"))
         .debug_selector(move || format!("chat-tab-{index}"))
         .group(group.clone())
-        .w(px(facts.width))
+        .w(px(shown_width(facts.width, active)))
         .aria_label(name)
         .when_some(tint, gpui::Styled::bg)
         .child(
@@ -205,6 +209,10 @@ pub(super) fn preview_tab(
         },
     )
     .shown(active || focus.keyboard);
+    // The tab in front keeps room for its ×, which always shows; a tab
+    // behind keeps none, its × lying over its label's tail under the
+    // pointer.
+    let close = if active { close.in_room() } else { close };
     let tip = if facts.kept {
         Tip::code(path.clone())
     } else {
@@ -214,7 +222,7 @@ pub(super) fn preview_tab(
         .group(group.clone())
         .probe(format!("preview-tab-{at}"))
         .debug_selector(move || format!("preview-tab-{at}"))
-        .w(px(facts.width))
+        .w(px(shown_width(facts.width, active)))
         .aria_label(words::preview(&facts.label, facts.kept))
         .child(tab_icon(
             Icon::new(ensemblr_ui::file_icon::file_at(std::path::Path::new(
@@ -246,6 +254,16 @@ pub(super) fn preview_tab(
         })
         .reachable_by(focus.handle)
         .into_any_element()
+}
+
+/// A tab's width on screen: its measured width, and in front the room its
+/// × keeps (`tab_strip::close_room`).
+pub(super) fn shown_width(width: f32, active: bool) -> f32 {
+    if active {
+        width + tab_strip::CLOSE_ROOM
+    } else {
+        width
+    }
 }
 
 /// A chat tab's icon at rest.
