@@ -313,6 +313,8 @@ pub(crate) fn create_issue(
                 if let Ok(seed) = &seed {
                     seed_draft(app, workspace, seed);
                 }
+                // Before the feed brings it, its Project unfolds here too.
+                cx.emit(crate::state::app::Ask::Reveal(project));
                 app.select(workspace, cx);
             });
             if let Err(error) = seed {

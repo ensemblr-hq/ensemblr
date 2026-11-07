@@ -116,7 +116,12 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let made = created.await;
             if open && let Ok(Some(id)) = made {
-                let _gone = this.update(cx, |app, cx| app.select(id, cx));
+                // The answer can land before the feed brings the Workspace,
+                // which unfolds its Project (`arrival`): unfold it here too.
+                let _gone = this.update(cx, |app, cx| {
+                    cx.emit(super::Ask::Reveal(project));
+                    app.select(id, cx);
+                });
             }
             // The answer goes back now; the Project takes another after the spacing.
             cx.spawn(async move |cx| {
