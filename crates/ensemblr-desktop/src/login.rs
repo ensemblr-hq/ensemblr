@@ -1,12 +1,14 @@
 //! Whether an app opens at login (Concierge ADR 0081), read from and
 //! written to the system's own list, so the app and the system never
 //! disagree. The mechanisms: an XDG autostart entry on Linux ([`xdg`]),
-//! and the main app's `SMAppService` login item on macOS (`main_app`). Who
-//! decides, a packager or the app, is each app's (Concierge keeps its
-//! AppImage, home-manager and daemon-agent rules).
+//! and the main app's `SMAppService` login item on macOS (`main_app`). A
+//! Nix configuration that starts the app at login decides instead, on
+//! either platform ([`nix`], ADR 0143). Concierge keeps its AppImage and
+//! daemon-agent rules.
 
 #[cfg(target_os = "macos")]
 pub mod main_app;
+pub mod nix;
 #[cfg(target_os = "linux")]
 pub mod xdg;
 
@@ -41,8 +43,9 @@ pub enum DecidedBy {
     /// The user turned the Mac app off in System Settings, where it has to
     /// be turned back on.
     SystemSettings,
-    /// A package manager decides, such as home-manager's option, named.
-    Packager(&'static str),
+    /// A Nix configuration starts the app at login, or installs its unit
+    /// and leaves it off: home-manager's `ui.autostart` decides.
+    Nix,
     /// Another installation of the app keeps the entry.
     OtherInstallation,
     /// Nothing opens this build at login: a binary outside its bundle.
