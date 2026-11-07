@@ -206,6 +206,14 @@ pub(super) struct Publisher {
     costed: bool,
 }
 
+/// Sleeps until `deadline`, or for ever without one.
+async fn until(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
 /// What a prompt's turn started with (phase 11).
 struct Started {
     /// The Session's linked directories.
@@ -245,6 +253,7 @@ impl Actor {
                     Some(event) => self.event(event).await,
                     None => break Ending::Exited,
                 },
+                () = until(self.gate.next_deadline()) => self.refuse_unanswered().await,
             }
             if self.gate.closing && !self.out.turn_open {
                 break Ending::Finished(None);

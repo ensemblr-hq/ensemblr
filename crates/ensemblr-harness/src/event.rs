@@ -17,6 +17,8 @@ mod background;
 mod content;
 mod partial;
 
+use std::time::Duration;
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
@@ -29,6 +31,16 @@ pub use background::{
 };
 pub use content::{ContentBlock, IMAGE_NOTE, Message, UserContent, image_note, result_image};
 pub use partial::{Delta, MessageDelta, StreamEvent};
+
+/// How long a Harness waits for the answer to an [`Event::ToolGate`]
+/// before it gives up. Claude Code then lets the call through, so the
+/// gate must answer every one well before.
+pub const TOOL_GATE_TIMEOUT: Duration = Duration::from_secs(86_400);
+
+/// How long the daemon may hold an [`Event::ToolGate`] for the user: an
+/// hour short of [`TOOL_GATE_TIMEOUT`], so a held call is refused, never
+/// let through by the timeout.
+pub const TOOL_GATE_HOLD: Duration = TOOL_GATE_TIMEOUT.saturating_sub(Duration::from_secs(3_600));
 
 /// One message from a running `claude` process.
 #[derive(Debug, Clone, PartialEq)]
