@@ -372,6 +372,13 @@ impl AppState {
         cx.notify();
     }
 
+    /// The editor's Save: writes `patch` and leaves editing once Linear
+    /// took it; refused, the editor stays open with the failure.
+    pub(crate) fn save_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
+        self.update_linear_issue(patch, cx);
+        self.linear.saving = Some(self.linear.edit_request);
+    }
+
     /// Changes one field optimistically; a refusal restores the detail.
     pub(crate) fn update_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io), Some(detail), Some(account)) = (
@@ -408,8 +415,15 @@ impl AppState {
                 {
                     return;
                 }
+                let saved = app.linear.saving == Some(request);
+                if saved {
+                    app.linear.saving = None;
+                }
                 match answer {
                     Ok(detail) => {
+                        if saved {
+                            app.linear.editing = false;
+                        }
                         app.linear.failure = None;
                         app.linear.detail = Some(detail.clone());
                         let request = app.linear.detail_request;

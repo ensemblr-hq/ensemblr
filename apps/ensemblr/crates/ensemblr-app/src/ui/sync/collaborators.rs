@@ -16,9 +16,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use crate::state::app::AppState;
 use crate::state::sync::collaborators::CollaboratorsSheet;
@@ -121,7 +119,7 @@ impl CollaboratorsSheet {
         let trailing = if collaborator.removed {
             pill(PillTone::Neutral, words::REMOVED, cx).into_any_element()
         } else {
-            crate::ui::destructive::ghost(
+            crate::ui::destructive::quiet_ghost(
                 Button::new(SharedString::from(format!("sync-remove-{account}")))
                     .probe(format!("sync-remove-{}", collaborator.email.as_str())),
                 cx,
@@ -246,13 +244,11 @@ impl Render for CollaboratorsSheet {
             )
             .child(list)
             .child(
-                h_flex().w_full().pt_1().justify_end().child(
-                    Button::new("sync-collaborators-done")
-                        .ghost()
-                        .dense()
-                        .label(words::DONE)
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                ),
+                h_flex()
+                    .w_full()
+                    .pt_1()
+                    .justify_end()
+                    .child(super::dismiss("sync-collaborators-done", words::DONE)),
             )
             .into_any_element()
     }

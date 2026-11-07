@@ -18,11 +18,25 @@ pub struct Step {
     pub line: f32,
 }
 
+/// A Settings page's title, and the pages laid out as Settings: a clear
+/// step over [`SECTION`]. Semibold.
+pub const PAGE_TITLE: Step = Step {
+    size: 24.,
+    line: 32.,
+};
+
 /// Screen titles: an Automation's or a Project's name, a Settings section,
 /// the welcome and about screens. Semibold.
 pub const TITLE: Step = Step {
     size: 20.,
     line: 28.,
+};
+
+/// A Settings page's section headings: a step over its rows' labels and
+/// under [`PAGE_TITLE`], so the page reads in groups. Semibold.
+pub const SECTION: Step = Step {
+    size: 16.,
+    line: 24.,
 };
 
 /// Section and card headings, and a question's text. Semibold.
@@ -52,7 +66,7 @@ pub const SMALL: Step = Step {
 };
 
 /// Every step, largest first.
-pub const STEPS: [Step; 5] = [TITLE, HEADING, READING, BODY, SMALL];
+pub const STEPS: [Step; 7] = [PAGE_TITLE, TITLE, SECTION, HEADING, READING, BODY, SMALL];
 
 /// The weights the ramp uses: regular text, a row's title or a label, and
 /// a heading or a title.
@@ -78,12 +92,16 @@ pub trait TypeRamp: Styled + Sized {
         self.text_step(HEADING).font_weight(FontWeight::SEMIBOLD)
     }
 
-    /// A Settings section's heading: [`HEADING`], semibold. A step over its
-    /// rows' labels and a clear step under the page's [`TITLE`], so the
-    /// page reads in groups.
+    /// [`PAGE_TITLE`], semibold.
+    #[must_use]
+    fn text_page_title(self) -> Self {
+        self.text_step(PAGE_TITLE).font_weight(FontWeight::SEMIBOLD)
+    }
+
+    /// A Settings section's heading: [`SECTION`], semibold.
     #[must_use]
     fn text_section(self) -> Self {
-        self.text_heading()
+        self.text_step(SECTION).font_weight(FontWeight::SEMIBOLD)
     }
 
     /// [`READING`].
@@ -112,11 +130,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_ramp_has_four_sizes_largest_first() {
+    fn the_ramp_has_six_sizes_largest_first() {
         let mut sizes: Vec<f32> = STEPS.iter().map(|step| step.size).collect();
         assert!(sizes.windows(2).all(|pair| pair[0] >= pair[1]));
         sizes.dedup();
-        assert_eq!(sizes, [20., 15., 13., 12.]);
+        assert_eq!(sizes, [24., 20., 16., 15., 13., 12.]);
     }
 
     #[test]

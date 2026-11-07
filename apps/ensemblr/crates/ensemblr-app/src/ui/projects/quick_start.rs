@@ -53,6 +53,8 @@ pub(crate) struct QuickStartDialog {
     creating: bool,
     /// The user closed the dialog; a Project still being made goes on.
     dismissed: bool,
+    /// A scene's daemon, which answers though no client runs.
+    scene_online: bool,
     _changed: Subscription,
 }
 
@@ -83,6 +85,7 @@ impl QuickStartDialog {
             owner_focus: cx.focus_handle(),
             creating: false,
             dismissed: false,
+            scene_online: false,
             _changed: changed,
         };
         dialog.load(cx);
@@ -365,7 +368,14 @@ impl QuickStartDialog {
     /// Whether the daemon is there to make the Project: Create waits for it.
     fn online(&self, cx: &App) -> bool {
         let app = self.app.read(cx);
-        app.client().is_some() && app.io().is_some()
+        self.scene_online || (app.client().is_some() && app.io().is_some())
+    }
+
+    /// For a scene: draws the dialog as a connected daemon would.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn as_online(&mut self, cx: &mut Context<'_, Self>) {
+        self.scene_online = true;
+        cx.notify();
     }
 }
 

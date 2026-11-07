@@ -79,6 +79,8 @@ pub(crate) struct GithubDialog {
     /// The user closed the dialog; a clone still running finishes without it.
     dismissed: bool,
     log_scroll: ScrollHandle,
+    /// A scene's daemon, which answers though no client runs.
+    scene_online: bool,
     _changed: Subscription,
 }
 
@@ -113,10 +115,24 @@ impl GithubDialog {
             log: Vec::new(),
             dismissed: false,
             log_scroll: ScrollHandle::new(),
+            scene_online: false,
             _changed: changed,
         };
         dialog.load(cx);
         dialog
+    }
+
+    /// Whether the daemon answers: nothing clones without it.
+    fn online(&self, cx: &App) -> bool {
+        let app = self.app.read(cx);
+        self.scene_online || (app.client().is_some() && app.io().is_some())
+    }
+
+    /// For a scene: draws the dialog as a connected daemon would.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn as_online(&mut self, cx: &mut Context<'_, Self>) {
+        self.scene_online = true;
+        cx.notify();
     }
 
     /// Asks `gh` for the repositories, through the daemon.
@@ -417,10 +433,13 @@ impl GithubDialog {
         let (selected, cloning) = (self.selected, self.cloning);
         let app = self.app.clone();
         let this = cx.entity().downgrade();
+        let online = self.online(cx);
         let body = match (&self.repositories, count) {
+            // The banner over the form says why; the list says what waits.
+            _ if !online => empty_state(words::RECENT_OFFLINE, cx),
             (Loaded::Loading, 0) => status(words::LOADING, cx),
-            (Loaded::Failed(why), 0) => status(why, cx),
-            (Loaded::Ready(_), 0) => status(words::NO_REPOSITORIES, cx),
+            (Loaded::Failed(why), 0) => empty_state(why, cx),
+            (Loaded::Ready(_), 0) => empty_state(words::NO_REPOSITORIES, cx),
             _ => uniform_list("github-repositories", count, move |range, _, cx| {
                 range
                     .filter_map(|at| Some((at, *shown.get(at)?)))
@@ -554,9 +573,20 @@ fn typed_repository(text: &str) -> bool {
 impl Render for GithubDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let list = self.list(window, cx);
+        // Without the daemon nothing can be cloned: the banner Create
+        // Project shows, over the form.
+        let offline = (!self.online(cx)).then(|| {
+            ensemblr_ui::settings_parts::alert(
+                IconName::CircleAlert,
+                ensemblr_ui::theme::hues(cx).attention,
+                failures::of(&ClientError::Disconnected),
+                cx,
+            )
+        });
         v_flex()
             .w_full()
             .gap_4()
+            .children(offline)
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
@@ -599,6 +629,32 @@ impl GithubDialog {
 }
 
 /// One line where the list goes: loading, a failure, nothing.
+/// The list's empty state: a branch mark over one centred line.
+fn empty_state(text: &str, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    v_flex()
+        .debug_selector(|| "github-empty".to_owned())
+        .w_full()
+        .py_4()
+        .px_4()
+        .gap_2()
+        .items_center()
+        .child(
+            Icon::default()
+                .path("icons/git-branch.svg")
+                .size(px(20.))
+                .text_color(muted),
+        )
+        .child(
+            div()
+                .text_body()
+                .text_center()
+                .text_color(muted)
+                .child(text.to_owned()),
+        )
+        .into_any_element()
+}
+
 fn status(text: &str, cx: &App) -> AnyElement {
     h_flex()
         .h(px(ROW))

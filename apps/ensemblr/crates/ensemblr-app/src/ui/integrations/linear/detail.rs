@@ -16,7 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::{TextView, TextViewState};
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::{
     EditorFields, LinearView, READING, description_of, labelled, pickers, quiet, section_title,
@@ -204,10 +204,25 @@ impl LinearView {
         cx: &App,
     ) -> AnyElement {
         let (cancel_app, save_app) = (self.app.clone(), self.app.clone());
+        // A refused Save says why here, by the button that tries again.
+        let failure = self.app.read(cx).linear().failure.clone().map(|why| {
+            h_flex()
+                .debug_selector(|| "linear-editor-failure".to_owned())
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .child(
+                    gpui_component::Icon::new(gpui_component::IconName::CircleX)
+                        .small()
+                        .text_color(cx.theme().danger),
+                )
+                .child(div().text_small().text_color(cx.theme().danger).child(why))
+        });
         h_flex()
             .pt_1()
             .gap_2()
             .justify_end()
+            .children(failure)
             .child(
                 Button::new("linear-editor-cancel")
                     .ghost()
@@ -322,11 +337,10 @@ fn save_edits(
     let title = title.read(cx).value().to_string();
     let description = description.read(cx).value().to_string();
     let patch = edits(was, title, description);
-    app.update(cx, |app, cx| {
-        if let Some(patch) = patch {
-            app.update_linear_issue(patch, cx);
-        }
-        app.edit_linear(false, cx);
+    app.update(cx, |app, cx| match patch {
+        // Leaves editing once Linear took it; refused, the editor stays.
+        Some(patch) => app.save_linear_issue(patch, cx),
+        None => app.edit_linear(false, cx),
     });
 }
 

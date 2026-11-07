@@ -5,7 +5,7 @@
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SetupReport;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::settings_parts::{fact, group, note, section};
+use ensemblr_ui::settings_parts::{fact, group, note, section, section_with_action};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Action as _, AnyElement, AnyView, App, AppContext as _, Context, IntoElement,
@@ -109,14 +109,26 @@ impl DiagnosticsPane {
                     .into_any_element(),
             ],
         };
-        let line = report.map(|report| {
+        let line = report.as_ref().map(|report| {
             if report.ready {
                 words::READY
             } else {
                 words::NOT_READY
             }
         });
-        section(words::SETUP, line, group(rows, cx), cx).into_any_element()
+        match report {
+            // One Check all again by the heading; each row that isn't Ready
+            // keeps its own.
+            Some(report) => section_with_action(
+                words::SETUP,
+                line,
+                crate::ui::setup::check_all(&report.checks),
+                group(rows, cx),
+                cx,
+            )
+            .into_any_element(),
+            None => section(words::SETUP, line, group(rows, cx), cx).into_any_element(),
+        }
     }
 
     /// The daemon's facts, and the bundle and Compact store.

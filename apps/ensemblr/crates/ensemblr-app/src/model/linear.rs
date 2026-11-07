@@ -108,6 +108,9 @@ pub(crate) struct LinearModel {
     pub(crate) edit_request: u64,
     /// The editor rail is open.
     pub(crate) editing: bool,
+    /// The Save whose answer closes the editor; a refused one leaves it
+    /// open, the fields as typed, with the failure on it.
+    pub(crate) saving: Option<u64>,
     /// The last request's user-facing failure.
     pub(crate) failure: Option<String>,
     /// The latest non-fatal integration notice.
