@@ -25,6 +25,7 @@ mod settings_scrolled;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod states_sheet;
 mod surface;
 mod surfaces;
 mod sync;
@@ -101,6 +102,7 @@ fn scenes() -> Vec<Scene> {
         integrations_trackers::scenes(),
         sync::scenes(),
         questions::scenes(),
+        states_sheet::scenes(),
     ]
     .into_iter()
     .flatten()
