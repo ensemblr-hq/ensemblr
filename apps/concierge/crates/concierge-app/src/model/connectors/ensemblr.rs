@@ -25,6 +25,10 @@ pub(crate) const WARNING: &str = "Starts and steers Ensemblr agents on this comp
 /// What the Bridge Task picker is labelled.
 pub(crate) const BRIDGE_LABEL: &str = "Messages from Ensemblr go to";
 
+/// The name the Bridge Task picker's trigger is probed under, for the
+/// snapshot scene that opens it.
+pub(crate) const BRIDGE_PICKER_PROBE: &str = "ensemblr-bridge-task";
+
 /// What the picker says under it while a Task takes the messages.
 pub(crate) const BRIDGE_HINT: &str =
     "An Ensemblr agent's message waits until this Task is free, then starts its next turn.";
