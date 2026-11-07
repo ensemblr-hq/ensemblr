@@ -1,5 +1,6 @@
 //! The command palette (phase 15 §1.8, Builder B): ⌘K, raised, 640 wide,
-//! its input over 32 px rows in a `uniform_list`, the groups best first,
+//! its input over 32 px rows in a `list`, a Workspace's two lines tall
+//! (its branch under its title), the groups best first,
 //! matched characters at 600, ↑↓ ↵ ⎋; digits type, as the palette has an
 //! input.
 //!
@@ -18,9 +19,9 @@ use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
-    UniformListScrollHandle, Window, div, px, relative, uniform_list,
+    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
+    Window, div, list, px,
 };
 use gpui_component::input::{
     Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp, OutdentInline,
@@ -48,6 +49,22 @@ const INPUT: f32 = 44.;
 /// A row's height, and how many show before the list scrolls.
 const ROW: f32 = ensemblr_ui::space::rows::ROW;
 const VISIBLE: usize = 10;
+/// A Workspace's row: its title over its branch.
+const WORKSPACE_ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
+
+/// How tall `line` draws: every Workspace row two lines, the rest one.
+fn line_height(line: &Line) -> f32 {
+    match line {
+        Line::Row(row) if matches!(row.item, Item::Workspace(_)) => WORKSPACE_ROW,
+        Line::Heading(_) | Line::Row(_) => ROW,
+    }
+}
+
+/// The list's height: the first [`VISIBLE`] lines, or one row's when empty.
+fn list_height(lines: &[Line]) -> f32 {
+    let shown: f32 = lines.iter().take(VISIBLE).map(line_height).sum();
+    shown.max(ROW)
+}
 
 /// The palette's key context.
 const CONTEXT: &str = "Palette";
@@ -60,7 +77,7 @@ pub(crate) struct PaletteView {
     input: Entity<InputState>,
     /// The selected row, among the rows only.
     selected: usize,
-    scroll: UniformListScrollHandle,
+    list: ListState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -76,9 +93,13 @@ impl PaletteView {
         let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
         let recent = layout.read(cx).saved().palette_recent.clone();
         palette.update(cx, |palette, cx| palette.begin(recent, &ctx, cx));
+        let count = palette.read(cx).lines().len();
         let subscriptions = vec![
             cx.observe(&palette, |this, palette, cx| {
-                let count = rows(&palette.read(cx).lines()).len();
+                let lines = palette.read(cx).lines();
+                // Every line is measured again: one may have changed height.
+                this.list.splice(0..this.list.item_count(), lines.len());
+                let count = rows(&lines).len();
                 this.selected = this.selected.min(count.saturating_sub(1));
                 cx.notify();
             }),
@@ -95,7 +116,7 @@ impl PaletteView {
             palette,
             input,
             selected: 0,
-            scroll: UniformListScrollHandle::new(),
+            list: ListState::new(count, ListAlignment::Top, px(ROW * 4.)),
             _subscriptions: subscriptions,
         }
     }
@@ -106,7 +127,7 @@ impl PaletteView {
         self.selected = 0;
         self.palette
             .update(cx, |palette, cx| palette.set_query(query, &ctx, cx));
-        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.list.scroll_to(ListOffset::default());
     }
 
     /// Types `query`, as the scenes do.
@@ -132,7 +153,7 @@ impl PaletteView {
         let next = (self.selected.cast_signed() + by).rem_euclid(count.cast_signed());
         self.selected = next.cast_unsigned();
         if let Some(line) = shown.get(self.selected) {
-            self.scroll.scroll_to_item(*line, ScrollStrategy::Nearest);
+            self.list.scroll_to_reveal_item(*line);
         }
         cx.notify();
     }
@@ -278,7 +299,7 @@ impl Render for PaletteView {
         };
         let count = lines.len();
         let selected = rows(&lines).get(self.selected).copied();
-        let height = ROW * f32::from(u16::try_from(count.clamp(1, VISIBLE)).unwrap_or(1));
+        let height = list_height(&lines);
         let this = cx.entity().downgrade();
         let muted = cx.theme().muted_foreground;
         v_flex()
@@ -320,14 +341,14 @@ impl Render for PaletteView {
                     })
                     .into_any_element()
             } else {
-                uniform_list("palette-rows", count, move |range: Range<usize>, _, cx| {
-                    range
-                        .filter_map(|at| Some((at, lines.get(at)?)))
-                        .map(|(at, line)| line_view(at, line, selected == Some(at), &this, cx))
-                        .collect()
+                list(self.list.clone(), move |at, _, cx| {
+                    lines.get(at).map_or_else(
+                        || div().into_any_element(),
+                        |line| line_view(at, line, selected == Some(at), &this, cx),
+                    )
                 })
+                .w_full()
                 .h(px(height))
-                .track_scroll(&self.scroll)
                 .into_any_element()
             }))
             .child(div().h(px(1.)).w_full().bg(cx.theme().border))
@@ -384,9 +405,6 @@ fn heading(group: Group, cx: &App) -> AnyElement {
 /// The metadata column's width, in px.
 const DETAIL_COLUMN: f32 = 200.;
 
-/// The most of a Workspace row its title takes before it truncates.
-const WORKSPACE_TITLE: f32 = 0.72;
-
 fn row_view(
     at: usize,
     row: &Row,
@@ -407,7 +425,7 @@ fn row_view(
     h_flex()
         .id(SharedString::from(format!("palette-row-{at}")))
         .w_full()
-        .h(px(ROW))
+        .h(px(if workspace { WORKSPACE_ROW } else { ROW }))
         .px_2()
         .gap_2()
         .rounded_md()
@@ -435,35 +453,19 @@ fn row_view(
                 .justify_center()
                 .child(icon(row, cx)),
         )
-        .child(
-            div()
+        .child({
+            let label = div()
                 .min_w_0()
                 .truncate()
                 .text_body()
                 .text_color(label_color)
-                // A Workspace's title gets the row; its branch takes what
-                // is left.
-                .map(|label| {
-                    if workspace {
-                        label.flex_shrink_0().max_w(relative(WORKSPACE_TITLE))
-                    } else {
-                        label.flex_1()
-                    }
-                })
-                .child(highlighted(&row.label, &row.label_hits)),
-        )
-        // The metadata keeps one column, the same left edge on every row,
-        // in the quieter ink, so the titles scan down a steady edge; a
-        // Workspace's branch follows its title instead.
-        .child(
-            div()
-                .map(|detail| {
-                    if workspace {
-                        detail.flex_1().min_w_0()
-                    } else {
-                        detail.flex_none().w(px(DETAIL_COLUMN))
-                    }
-                })
+                .child(highlighted(&row.label, &row.label_hits));
+            // The metadata, in the quieter ink: a Workspace's branch on
+            // its own line under its title; any other row's in one column,
+            // the same left edge on every row, so the titles scan down a
+            // steady edge.
+            let detail = div()
+                .min_w_0()
                 .truncate()
                 .text_small()
                 .text_color(muted.opacity(0.85))
@@ -472,8 +474,25 @@ fn row_view(
                 })
                 .when_some(row.detail.as_ref(), |detail, text| {
                     detail.child(highlighted(text, &row.detail_hits))
-                }),
-        )
+                });
+            if workspace {
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .justify_center()
+                    .child(label)
+                    .when(row.detail.is_some(), |lines| lines.child(detail))
+                    .into_any_element()
+            } else {
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .child(label.flex_1())
+                    .child(detail.flex_none().w(px(DETAIL_COLUMN)))
+                    .into_any_element()
+            }
+        })
         .when_some(row.disabled, |line, why| {
             line.child(
                 div()
@@ -610,5 +629,18 @@ mod tests {
         window.run_until_parked();
         let typed = window.update(|_, cx| view.read(cx).input.read(cx).value().to_string());
         assert_eq!(typed, "rename");
+    }
+
+    #[test]
+    fn workspace_rows_take_two_lines_and_the_list_fits_what_shows() {
+        use crate::model::palette::{Group, Item, Line, Row};
+        use crate::model::workspaces::testing::workspace_id;
+        let heading = Line::Heading(Group::Workspaces);
+        let workspace = Line::Row(Row::plain(Item::Workspace(workspace_id(1)), "Fix".into()));
+        assert!(super::line_height(&workspace) > super::line_height(&heading));
+        let lines = vec![heading, workspace];
+        let sum = super::line_height(&lines[0]) + super::line_height(&lines[1]);
+        assert!((super::list_height(&lines) - sum).abs() < f32::EPSILON);
+        assert!((super::list_height(&[]) - super::ROW).abs() < f32::EPSILON);
     }
 }
