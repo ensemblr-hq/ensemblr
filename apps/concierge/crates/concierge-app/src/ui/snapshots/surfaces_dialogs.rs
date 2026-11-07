@@ -45,23 +45,23 @@ fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
         Scene::DeleteAutomation => (open_automation(mode, 820.), (975., 59.)),
         Scene::Detach => (
             super::project::open(ProjectTab::Folders, mode),
-            (955., 237.),
+            (955., 252.),
         ),
         Scene::DeleteMemory => (super::project::open(ProjectTab::Memory, mode), (962., 287.)),
         Scene::Unpublish => (open_publish_panel(mode, true), (1102., 273.)),
         Scene::RemoveCollaborator => (super::collaborators::open_as_starter(mode), (1028., 355.)),
         Scene::DeleteSkill => (open_skills(mode, false), (1112., 285.)),
-        Scene::SignMachineOut => (accounts_with_details(mode), (1092., 528.)),
-        Scene::NewRecoveryKey => (accounts_with_details(mode), (1033., 671.)),
+        Scene::SignMachineOut => (accounts_with_details(mode), (1092., 544.)),
+        Scene::NewRecoveryKey => (accounts_with_details(mode), (1033., 687.)),
         Scene::RemoveHere => (
             settings::open(Settings::AccountSignedOutElsewhere, mode),
-            (622., 546.),
+            (622., 562.),
         ),
         Scene::ForgetHere => (
             settings::open(Settings::AccountSignOutFailed, mode),
-            (671., 464.),
+            (671., 480.),
         ),
-        Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1120., 660.)),
+        Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1120., 676.)),
     }
 }
 
@@ -77,7 +77,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 fn accounts_with_details(mode: ThemeMode) -> Opened {
     let mut opened = settings::open(Settings::AccountsSeveral, mode);
     opened.redraw();
-    opened.click(1005., 346.);
+    opened.click(1005., 362.);
     opened
 }
 
