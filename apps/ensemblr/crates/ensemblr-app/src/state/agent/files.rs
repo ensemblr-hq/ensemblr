@@ -16,8 +16,8 @@ use ensemblr_client::{AttachmentSource, CheckpointInfo, CheckpointPreview, Clien
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::{
-    AnyWindowHandle, App, AsyncApp, Context, Entity, Global, PathPromptOptions, SharedString,
-    Window,
+    AnyWindowHandle, App, AsyncApp, Context, Entity, FocusHandle, Global, PathPromptOptions,
+    ScrollStrategy, SharedString, UniformListScrollHandle, Window,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::menu::PopupMenu;
@@ -360,9 +360,34 @@ pub(crate) struct Picker {
     /// The open tab's Session, when its Harness can branch: a checkpoint of
     /// its turn offers to branch there too.
     pub(crate) branchable: Option<SessionId>,
+    /// The row the keyboard is on, which Restore and Enter open: the first
+    /// until ↑ or ↓ moves it.
+    pub(crate) selected: usize,
+    /// The list's scroll, kept on the selected row.
+    pub(crate) scroll: UniformListScrollHandle,
+    /// The keyboard's place in the dialog, taken when it first draws.
+    pub(crate) focus: Option<FocusHandle>,
 }
 
 impl Picker {
+    /// Moves the selection `by` rows, kept on the list.
+    pub(crate) fn step(&mut self, by: isize) {
+        let Load::Ready(rows) = &self.rows else {
+            return;
+        };
+        self.selected = moved(self.selected, by, rows.len());
+        self.scroll
+            .scroll_to_item(self.selected, ScrollStrategy::Nearest);
+    }
+
+    /// The selected checkpoint, once the list is here.
+    pub(crate) fn chosen(&self) -> Option<&CheckpointInfo> {
+        match &self.rows {
+            Load::Ready(rows) => rows.get(self.selected),
+            Load::Loading | Load::Failed(_) => None,
+        }
+    }
+
     /// `workspace`'s picker, its list asked for now.
     pub(crate) fn new(
         app: Entity<AppState>,
@@ -405,7 +430,7 @@ impl Picker {
 
     /// A picker showing `rows` as they are: the snapshots' way, and the
     /// start of [`Picker::new`].
-    pub(crate) const fn shown(
+    pub(crate) fn shown(
         app: Entity<AppState>,
         workspace: WorkspaceId,
         branchable: Option<SessionId>,
@@ -416,8 +441,17 @@ impl Picker {
             workspace,
             rows,
             branchable,
+            selected: 0,
+            scroll: UniformListScrollHandle::new(),
+            focus: None,
         }
     }
+}
+
+/// `at` moved `by` rows in a list of `len`, kept on it.
+fn moved(at: usize, by: isize, len: usize) -> usize {
+    let last = len.saturating_sub(1);
+    at.saturating_add_signed(by).min(last)
 }
 
 /// What [`Restore::new`] asks: the preview, and the list when the prompt
@@ -586,5 +620,19 @@ impl Restore {
             }
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod picker_tests {
+    use super::moved;
+
+    #[test]
+    fn the_picker_selection_steps_by_arrows_and_stays_on_the_list() {
+        assert_eq!(moved(0, 1, 7), 1);
+        assert_eq!(moved(0, -1, 7), 0);
+        assert_eq!(moved(6, 1, 7), 6);
+        assert_eq!(moved(3, -2, 7), 1);
+        assert_eq!(moved(0, 1, 0), 0);
     }
 }

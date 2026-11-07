@@ -24,8 +24,6 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
-use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
-
 use crate::model::agent::files::undo;
 use crate::state::agent::files::{Load, Picker, Restore};
 use crate::state::app::AppState;
@@ -33,6 +31,8 @@ use crate::strings::agent::files as words;
 
 /// A picker row: two lines.
 const PICKER_ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
+/// The room between two picker rows.
+const PICKER_GAP: f32 = ensemblr_ui::space::TIGHT;
 /// The most picker rows that show before the list scrolls.
 const PICKER_ROWS: usize = 7;
 /// A file's row in the restore dialog.
@@ -171,7 +171,18 @@ fn well(rows: usize, most: usize, row: f32, cx: &App) -> gpui::Div {
 }
 
 impl Render for Picker {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // The keyboard comes to the list as the dialog opens, so ↑ ↓ and ↵
+        // work at once.
+        let focus = self
+            .focus
+            .get_or_insert_with(|| {
+                let focus = cx.focus_handle();
+                focus.focus(window, cx);
+                focus
+            })
+            .clone();
+        let chosen = self.chosen().map(|info| info.turn);
         let body = match &self.rows {
             Load::Loading => skeleton(3, PICKER_ROW, cx).into_any_element(),
             Load::Failed(text) => failed(text.clone(), cx)
@@ -180,19 +191,68 @@ impl Render for Picker {
             Load::Ready(rows) if rows.is_empty() => {
                 note(words::PICKER_EMPTY, cx).into_any_element()
             }
-            Load::Ready(rows) => well(rows.len(), PICKER_ROWS, PICKER_ROW, cx)
-                // Tab reaches the rows, ↑ ↓ step through them, ↵ opens one.
-                .arrow_keys()
+            Load::Ready(rows) => list_box(rows.len())
                 .child(
-                    uniform_list("checkpoints", rows.len(), cx.processor(Self::rows)).size_full(),
+                    uniform_list("checkpoints", rows.len(), cx.processor(Self::rows))
+                        .track_scroll(&self.scroll)
+                        .size_full(),
                 )
                 .into_any_element(),
         };
         v_flex()
+            .track_focus(&focus)
+            // ↑ ↓ move the selection, ↵ opens it, as Restore does.
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.modifiers.modified() {
+                    return;
+                }
+                match event.keystroke.key.as_str() {
+                    "up" => this.step(-1),
+                    "down" => this.step(1),
+                    "enter" => {
+                        this.open_chosen(window, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    _ => return,
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
             .gap_3()
             .child(note(words::PICKER_NOTE, cx))
             .child(body)
-            .child(h_flex().justify_end().child(cancel()))
+            .child(
+                h_flex().justify_end().gap_2().child(cancel()).child(
+                    Button::new("checkpoint-restore")
+                        .primary_action(chosen.is_some(), cx)
+                        .label(words::RESTORE)
+                        .on_click(cx.listener(|this, _, window, cx| this.open_chosen(window, cx))),
+                ),
+            )
+    }
+}
+
+/// The picker's list: whole rows, [`PICKER_GAP`] apart, at most
+/// [`PICKER_ROWS`] before it scrolls; no frame of its own inside the
+/// dialog's.
+fn list_box(rows: usize) -> gpui::Div {
+    #[expect(clippy::cast_precision_loss, reason = "a handful of rows, as a height")]
+    let shown = rows.min(PICKER_ROWS) as f32;
+    div().h(px(shown * (PICKER_ROW + PICKER_GAP) - PICKER_GAP))
+}
+
+impl Picker {
+    /// Closes the picker and opens the selected checkpoint's restore.
+    fn open_chosen(&self, window: &mut Window, cx: &mut App) {
+        let Some(info) = self.chosen() else {
+            return;
+        };
+        let can_branch = self.branchable.is_some() && self.branchable == info.session;
+        let (app, point) = (self.app.clone(), (self.workspace, info.turn));
+        let prompt = Some(info.prompt.clone());
+        window.close_dialog(cx);
+        open_restore(app, point, prompt, can_branch, window, cx);
     }
 }
 
@@ -249,14 +309,19 @@ fn picker_row(
     let (app, workspace, turn) = (picker.app.clone(), picker.workspace, info.turn);
     let prompt = info.prompt.clone();
     let can_branch = picker.branchable.is_some() && picker.branchable == info.session;
-    v_flex()
+    let selected = ix == picker.selected;
+    let row = v_flex()
         .id(("checkpoint", ix))
         .w_full()
         .h(px(PICKER_ROW))
         .px_3()
+        .rounded_md()
         .justify_center()
         .cursor_pointer()
-        .hover(|style| style.bg(Fill::Hover.color(cx)))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
+        .when(!selected, |row| {
+            row.hover(|style| style.bg(Fill::Hover.color(cx)))
+        })
         .child(
             div()
                 .truncate()
@@ -280,8 +345,12 @@ fn picker_row(
                 window,
                 cx,
             );
-        })
-        .reachable()
+        });
+    // The gap below every row but the last, inside its slot of the list.
+    div()
+        .h(px(PICKER_ROW + PICKER_GAP))
+        .pb(px(PICKER_GAP))
+        .child(row)
         .into_any_element()
 }
 

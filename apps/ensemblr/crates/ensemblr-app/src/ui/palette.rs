@@ -540,11 +540,75 @@ fn icon(row: &Row, cx: &App) -> AnyElement {
     };
     match (&row.item, &row.mark) {
         (_, Some(mark)) => workspace_glyph(*mark, cx),
-        (Item::Command(_), None) => icon(IconName::ChevronRight),
+        (Item::Command(_), None) => Icon::new(command_icon(&row.label))
+            .size(px(14.))
+            .text_color(muted)
+            .into_any_element(),
         (Item::Workspace(_) | Item::Project(_), None) => icon(IconName::Folder),
         (Item::Chat { .. }, None) => icon(IconName::Bot),
         (Item::File { .. }, None) => icon(IconName::File),
     }
+}
+
+/// Lucide's whole set, as the sidebar takes its pin from.
+use gpui::assets::IconName as Lucide;
+
+/// The words a command's label opens or names, and the icon each takes,
+/// tried in order: the verb first, then what it acts on.
+const COMMAND_ICONS: [(&str, Lucide); 35] = [
+    ("New", Lucide::Plus),
+    ("Create", Lucide::Plus),
+    ("Add", Lucide::Plus),
+    ("Copy", Lucide::Copy),
+    ("Rename", Lucide::Pencil),
+    ("Edit", Lucide::Pencil),
+    ("Pin", Lucide::Pin),
+    ("Unpin", Lucide::PinOff),
+    ("Archive", Lucide::Inbox),
+    ("Restore", Lucide::Undo2),
+    ("Undo", Lucide::Undo2),
+    ("Delete", Lucide::Close),
+    ("Close", Lucide::Close),
+    ("Search", Lucide::Search),
+    ("Find", Lucide::Search),
+    ("Go", Lucide::Search),
+    ("Run", Lucide::Play),
+    ("Stop", Lucide::Square),
+    ("Retry", Lucide::RefreshCw),
+    ("Refresh", Lucide::RefreshCw),
+    ("Sync", Lucide::Cloud),
+    ("Jump", Lucide::Bell),
+    ("Next", Lucide::ArrowDown),
+    ("Previous", Lucide::ArrowUp),
+    ("Move", Lucide::ArrowRight),
+    ("Hide", Lucide::EyeOff),
+    ("Show", Lucide::Eye),
+    ("Toggle", Lucide::PanelLeft),
+    ("Open", Lucide::ExternalLink),
+    ("Settings", Lucide::Settings),
+    ("Theme", Lucide::Palette),
+    ("Keyboard", Lucide::Keyboard),
+    ("Shortcuts", Lucide::Keyboard),
+    ("Terminal", Lucide::SquareTerminal),
+    ("Branch", Lucide::GitBranch),
+];
+
+/// A command's own icon, from its label's words: its verb's, else the
+/// first word of it that has one, else a window's.
+fn command_icon(label: &str) -> Lucide {
+    let words = || {
+        label
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+    };
+    words()
+        .find_map(|word| {
+            COMMAND_ICONS
+                .iter()
+                .find(|(name, _)| *name == word)
+                .map(|(_, icon)| *icon)
+        })
+        .unwrap_or(Lucide::AppWindow)
 }
 
 /// `text` with its characters at `hits` set at 600.
@@ -624,6 +688,15 @@ mod tests {
     use crate::state::app::AppState;
     use crate::state::layout::Layout;
     use crate::state::palette::Palette;
+
+    #[test]
+    fn a_command_row_shows_its_verbs_icon_not_a_chevron() {
+        use super::{Lucide, command_icon};
+        assert_eq!(command_icon("New Workspace"), Lucide::Plus);
+        assert_eq!(command_icon("Copy Branch Name"), Lucide::Copy);
+        assert_eq!(command_icon("Toggle Sidebar"), Lucide::PanelLeft);
+        assert_eq!(command_icon("About Ensemblr"), Lucide::AppWindow);
+    }
 
     #[gpui::test]
     fn the_palette_opens_with_its_field_taking_the_keys(cx: &mut TestAppContext) {

@@ -71,7 +71,9 @@ fn project_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let main = main_window(chrome, window, cx);
     let sidebar = main.read(cx).sidebar().clone();
     sidebar.update(cx, |sidebar, cx| {
-        sidebar.open_project_menu(project_id(1), point(px(160.), px(150.)), window, cx);
+        // Right-clicked on the header itself (y 309), as a person would; at
+        // y 150 it opened over Needs you and read as a menu flipped upward.
+        sidebar.open_project_menu(project_id(1), point(px(160.), px(312.)), window, cx);
     });
     main.into()
 }
