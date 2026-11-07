@@ -23,9 +23,7 @@ use super::{Column, frame};
 use crate::icon_size::Row as _;
 use crate::parts::{Dense as _, attention_card};
 use crate::status_mark::{self as marks, Shape, Tone};
-use crate::timeline::model::{
-    Approval, ApprovalCard, Choice, ChoiceStyle, Id, ToolKind, WhyTone,
-};
+use crate::timeline::model::{Approval, ApprovalCard, Choice, ChoiceStyle, Id, ToolKind, WhyTone};
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
 

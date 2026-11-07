@@ -400,5 +400,8 @@ fn the_levels_heading_puts_the_models_name_on_its_own_line(cx: &mut TestAppConte
         name.top() > heading.top() + heading.size.height / 3.,
         "{heading:?} {name:?}"
     );
-    assert!((name.left() - heading.left()).abs() < gpui::px(16.), "{heading:?} {name:?}");
+    assert!(
+        (name.left() - heading.left()).abs() < gpui::px(16.),
+        "{heading:?} {name:?}"
+    );
 }

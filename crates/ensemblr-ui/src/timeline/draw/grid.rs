@@ -236,7 +236,10 @@ mod tests {
         assert_eq!(names(&grid.pictures), ["new.png", "old.png"]);
         assert_eq!(names(&grid.others), ["notes.md"]);
         assert_eq!(names(&grid.missing), ["gone.png", "moved.pdf"]);
-        let order: Vec<String> = grid.first(grid.len()).map(|tile| tile.name.to_string()).collect();
+        let order: Vec<String> = grid
+            .first(grid.len())
+            .map(|tile| tile.name.to_string())
+            .collect();
         assert_eq!(order.last().map(String::as_str), Some("moved.pdf"));
         // Even when the only file there is one that isn't a picture.
         let tiles = [missing("gone.png"), missing("lost.png"), tile("notes.md")];

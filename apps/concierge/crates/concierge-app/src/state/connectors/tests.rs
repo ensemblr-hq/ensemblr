@@ -441,3 +441,19 @@ fn while_computer_use_holds_changes_back_the_list_takes_none(cx: &mut TestAppCon
 }
 
 mod ensemblr;
+
+#[gpui::test]
+fn a_connectors_technical_details_open_on_their_own_and_close_again(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, Target::Scope(ConnectorScope::Defaults), cx);
+    model.update(cx, |model, cx| {
+        model.toggle("filesystem", cx);
+        assert!(!model.shows_technical("filesystem"));
+        model.toggle_technical("filesystem", cx);
+        assert!(model.shows_technical("filesystem"));
+        assert!(!model.shows_technical("Slack"));
+        model.toggle_technical("filesystem", cx);
+        assert!(!model.shows_technical("filesystem"));
+        assert!(model.is_expanded("filesystem"));
+    });
+}
