@@ -497,9 +497,9 @@ fn project_rows(rows: Menu, target: &MenuTarget) -> Menu {
         return rows;
     }
     let app = target.app.clone();
-    rows.row(
+    // It moves the Task out, it destroys nothing: a plain row.
+    rows.separator().row(
         Row::new("Remove from Project")
-            .danger()
             .on_click(move |_, _, cx| app.update(cx, |app, cx| app.move_task(task, None, cx))),
     )
 }

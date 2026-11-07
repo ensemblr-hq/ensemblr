@@ -47,11 +47,9 @@ pub(crate) fn show_account(
 ) -> Entity<AccountSheet> {
     let sheet = cx.new(|cx| AccountSheet::new(app.clone(), window, cx));
     let shown = sheet.clone();
-    // No ×: the shell's × closes whatever the sheet says, and the sheet
-    // must stay open while the recovery key shows. Esc and the backdrop
-    // close it otherwise.
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Confirm,
+    // A form with its × but while the recovery key shows, when it must stay
+    // open, and while it asks about signing out, when Cancel answers.
+    ensemblr_ui::dialog::open_with(
         ensemblr_ui::dialog::Size::Medium,
         window,
         cx,
@@ -87,7 +85,12 @@ pub(crate) fn show_account(
                 }
             })
             .child(shown.clone());
-            (title.into(), dialog)
+            let kind = if locked || asking {
+                ensemblr_ui::dialog::Kind::Confirm
+            } else {
+                ensemblr_ui::dialog::Kind::Form
+            };
+            (title.into(), kind, dialog)
         },
     );
     // The first field takes the keyboard, so Enter reaches the sheet. The dialog takes the keyboard as it opens, and the button that opened it

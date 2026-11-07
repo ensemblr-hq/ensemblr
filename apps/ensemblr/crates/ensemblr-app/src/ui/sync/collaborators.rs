@@ -44,8 +44,9 @@ pub(crate) fn show_collaborators(
 ) -> Entity<CollaboratorsSheet> {
     let sheet = cx.new(|cx| CollaboratorsSheet::new(app.clone(), workspace, window, cx));
     let shown = sheet.clone();
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Form,
+    // A form with its ×, but while it asks to remove someone, when Cancel
+    // answers.
+    ensemblr_ui::dialog::open_with(
         ensemblr_ui::dialog::Size::Medium,
         window,
         cx,
@@ -75,7 +76,12 @@ pub(crate) fn show_collaborators(
                     false
                 })
                 .child(shown.clone());
-            (title, dialog)
+            let kind = if shown.read(cx).removing.is_some() {
+                ensemblr_ui::dialog::Kind::Confirm
+            } else {
+                ensemblr_ui::dialog::Kind::Form
+            };
+            (title, kind, dialog)
         },
     );
     // The address takes the keyboard, so Enter invites. The dialog takes the keyboard as it opens, and the button that opened it

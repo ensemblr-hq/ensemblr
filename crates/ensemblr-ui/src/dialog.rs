@@ -24,7 +24,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariant};
 use gpui_component::dialog::{AlertDialog, Dialog};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex,
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex,
 };
 
 use crate::parts::Dense as _;
@@ -69,14 +69,14 @@ fn title(text: SharedString, kind: Kind) -> AnyElement {
     }
     h_flex()
         .w_full()
-        .items_start()
+        .items_center()
         .justify_between()
         .gap_2()
         .child(div().min_w_0().flex_1().child(text))
         .child(
             Button::new("dialog-close")
                 .outline()
-                .xsmall()
+                .dense()
                 .icon(IconName::Close)
                 .tip(CLOSE)
                 .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -97,13 +97,29 @@ pub fn open(
     cx: &mut App,
     build: impl Fn(Dialog, &mut Window, &mut App) -> (SharedString, Dialog) + 'static,
 ) {
+    open_with(size, window, cx, move |dialog, window, cx| {
+        let (title, dialog) = build(dialog, window, cx);
+        (title, kind, dialog)
+    });
+}
+
+/// [`open`], with the kind named each draw too: a form that turns into a
+/// question ("Remove grace@example.com?") becomes a [`Kind::Confirm`] and
+/// loses its ×, and one that must not close yet (a recovery key showing
+/// once) can drop it.
+pub fn open_with(
+    size: Size,
+    window: &mut Window,
+    cx: &mut App,
+    build: impl Fn(Dialog, &mut Window, &mut App) -> (SharedString, Kind, Dialog) + 'static,
+) {
     window.open_dialog(cx, move |dialog, window, cx| {
         let dialog = dialog
             .width(width(size, window))
             .p(px(PADDING))
             .bg(surface(cx))
             .close_button(false);
-        let (text, dialog) = build(dialog, window, cx);
+        let (text, kind, dialog) = build(dialog, window, cx);
         dialog.title(title(text, kind))
     });
 }

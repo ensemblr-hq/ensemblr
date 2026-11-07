@@ -906,23 +906,37 @@ mod tests {
         assert!(misses.is_empty(), "faint row fills:\n{}", misses.join("\n"));
     }
 
-    /// A menu's highlighted row, the pointer's or the keyboard's, stands
-    /// out from the menu about as the sidebar's selected row does from
-    /// the sidebar, so arrowing through a menu is easy to follow.
+    /// A menu's highlighted row, the pointer's or the keyboard's, is the
+    /// selected row's fill laid on the menu, so arrowing through a menu
+    /// reads like selecting in the sidebar. It eases off only as far as
+    /// keeps a choice's secondary line at 4.5:1 (checked with the text
+    /// colours above).
     #[test]
-    fn the_menu_highlight_reads_like_a_selected_row() {
+    fn the_menu_highlight_is_the_selected_row_fill() {
+        use crate::row_fill::RowFill;
         let mut misses = Vec::new();
         for (variant, colors) in variants() {
             let dark = variant.ends_with("\"dark\"");
             let color = |key: &str| colors[key].as_str().unwrap().to_owned();
             let menu = hex(&color("popover.background"));
-            let shown = contrast(over(&color("accent.background"), menu), menu);
-            let floor = if dark { 1.5 } else { 1.25 };
-            if shown < floor {
-                misses.push(format!("{variant}: {shown:.2}"));
+            let selected = over(
+                &stronger(
+                    &color("sidebar.accent.background"),
+                    RowFill::Selected.strength(dark),
+                ),
+                menu,
+            );
+            let highlight = over(&color("accent.background"), menu);
+            let (want, shown) = (contrast(selected, menu), contrast(highlight, menu));
+            let eased = contrast(hex(&color("muted.foreground")), highlight) < 4.7;
+            if shown + 0.01 < want && !eased {
+                misses.push(format!("{variant}: {shown:.3} against {want:.3}"));
+            }
+            if shown <= 1. {
+                misses.push(format!("{variant}: no highlight"));
             }
         }
-        assert!(misses.is_empty(), "faint menu highlight:\n{}", misses.join("\n"));
+        assert!(misses.is_empty(), "the menu highlight:\n{}", misses.join("\n"));
     }
 
     #[test]
