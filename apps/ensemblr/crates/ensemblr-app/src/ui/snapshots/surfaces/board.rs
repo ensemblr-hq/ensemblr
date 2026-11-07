@@ -34,8 +34,8 @@ pub(super) fn scenes() -> Vec<Surface> {
     ]
 }
 
-/// The sizes where the wells run past the Board's edge.
-const NARROW: [(&str, f32, f32); 2] = [SIZES[0], SIZES[1]];
+/// The size where the wells run past the Board's edge: at 1280 they fit.
+const NARROW: [(&str, f32, f32); 1] = [SIZES[0]];
 
 /// A surface of the full Board, only where its wells don't all fit.
 fn narrow(name: &'static str, act: super::super::surface::Act) -> Surface {
