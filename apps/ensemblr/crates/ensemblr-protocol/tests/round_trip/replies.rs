@@ -34,6 +34,9 @@ tag_fn! {
         Response::Integrations(_) => "integrations",
         // Round-tripped in `src/media.rs`.
         Response::Media { .. } => "media",
+        // Round-tripped in `src/dictation.rs`.
+        Response::Dictation { .. } => "dictation",
+        Response::Transcribed { .. } => "transcribed",
     }
 }
 #[test]
@@ -240,6 +243,7 @@ tag_fn! {
         Failure::Unsupported => "unsupported",
         Failure::Internal => "internal",
         Failure::Cutover(_) => "cutover",
+        Failure::Dictation { .. } => "dictation",
         Failure::UnknownProject { .. } => "unknown_project",
         Failure::UnknownWorkspace { .. } => "unknown_workspace",
         Failure::UnknownSubscription => "unknown_subscription",
@@ -305,6 +309,9 @@ fn every_failure_reads_back_as_it_was_written() {
                 field: "name".to_owned(),
             },
             Failure::Unsupported,
+            Failure::Dictation {
+                problem: ensemblr_protocol::DictationProblem::Network,
+            },
             Failure::Internal,
             Failure::Cutover(CutoverFailure::WrongChannel {
                 channel: ensemblr_core::product::Channel::Dev,

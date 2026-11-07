@@ -1,0 +1,215 @@
+//! Dictation (ADR 0142): the app records the microphone and the daemon
+//! keeps the speech model, downloads it and transcribes what the app
+//! recorded, on this Machine. Rides [`crate::Request::Dictation`]
+//! (`{"type":"dictation","dictation":"status"}`), answered with
+//! [`crate::Response::Dictation`] or [`crate::Response::Transcribed`].
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde::{Deserialize, Serialize};
+
+/// The rate of the audio [`DictationRequest::Transcribe`] carries, the one
+/// Whisper reads.
+pub const AUDIO_RATE: u32 = 16_000;
+
+/// A request about dictation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "dictation", rename_all = "snake_case")]
+pub enum DictationRequest {
+    /// Where the speech model is → `Dictation`.
+    Status,
+    /// Starts downloading the speech model, or resumes a download that
+    /// stopped, unless one runs → `Dictation`.
+    Download,
+    /// Stops the download; what arrived is kept for the next → `Dictation`.
+    CancelDownload,
+    /// Deletes the speech model from this Machine → `Dictation`.
+    Remove,
+    /// Loads the speech model into memory ahead of a transcription, as a
+    /// recording starts → `Done`. A failure shows when it transcribes.
+    Prepare,
+    /// What `audio` says → `Transcribed`.
+    Transcribe {
+        /// One recording, mono at [`AUDIO_RATE`], as [`encode_audio`]
+        /// writes it.
+        audio: String,
+    },
+}
+
+/// Where dictation stands on this Machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DictationStatus {
+    /// The speech model.
+    pub model: SpeechModel,
+    /// The speech model's whole size, in bytes.
+    pub size: u64,
+}
+
+/// Where the speech model is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum SpeechModel {
+    /// Dictation can't run on this Machine.
+    Unavailable {
+        /// Why.
+        why: DictationProblem,
+    },
+    /// Not downloaded.
+    Missing,
+    /// A download stopped part way; the next resumes it.
+    Partial {
+        /// Bytes kept.
+        downloaded: u64,
+    },
+    /// Downloading now.
+    Downloading {
+        /// Bytes on disk.
+        downloaded: u64,
+    },
+    /// The last download failed; the next resumes from `downloaded`.
+    Failed {
+        /// Why.
+        problem: DictationProblem,
+        /// Bytes kept.
+        downloaded: u64,
+    },
+    /// On disk and checked: dictation can transcribe.
+    Ready,
+}
+
+/// What went wrong with dictation, as a code (ADR 0115).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationProblem {
+    /// Dictation runs on Linux and macOS only.
+    #[error("dictation isn't available on this platform")]
+    Unsupported,
+    /// The processor lacks AVX2, FMA or F16C.
+    #[error("dictation needs a processor with AVX2")]
+    UnsupportedProcessor,
+    /// The speech model isn't downloaded.
+    #[error("the speech model isn't downloaded")]
+    ModelMissing,
+    /// The speech model is on disk but can't be loaded.
+    #[error("the speech model couldn't be loaded")]
+    ModelUnreadable,
+    /// The download failed on the way; the part is kept.
+    #[error("the speech model couldn't be downloaded")]
+    Network,
+    /// What arrived isn't the pinned model, and was deleted.
+    #[error("the downloaded speech model was damaged")]
+    Damaged,
+    /// The model's folder couldn't be read or written.
+    #[error("the speech model's folder couldn't be used")]
+    Storage,
+    /// whisper.cpp failed on the recording.
+    #[error("the recording couldn't be transcribed")]
+    Transcription,
+    /// The recording was silent, or held no words.
+    #[error("nothing was heard")]
+    NothingHeard,
+    /// The recording sent isn't audio [`decode_audio`] reads.
+    #[error("the recording is malformed")]
+    BadAudio,
+}
+
+/// `samples`, mono at [`AUDIO_RATE`], for [`DictationRequest::Transcribe`]:
+/// 16-bit little-endian PCM in base64, so five minutes stay under the
+/// frame limit.
+#[must_use]
+pub fn encode_audio(samples: &[f32]) -> String {
+    let bytes: Vec<u8> = samples
+        .iter()
+        .flat_map(|sample| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "clamped to i16's range first"
+            )]
+            let pcm = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16;
+            pcm.to_le_bytes()
+        })
+        .collect();
+    STANDARD.encode(bytes)
+}
+
+/// The samples [`encode_audio`] wrote; `None` for anything else.
+#[must_use]
+pub fn decode_audio(audio: &str) -> Option<Vec<f32>> {
+    let bytes = STANDARD.decode(audio).ok()?;
+    let (pairs, rest) = bytes.as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    Some(
+        pairs
+            .iter()
+            .map(|pair| f32::from(i16::from_le_bytes(*pair)) / f32::from(i16::MAX))
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{
+        DictationProblem, DictationRequest, DictationStatus, SpeechModel, decode_audio,
+        encode_audio,
+    };
+    use crate::{Failure, Request, Response};
+
+    #[test]
+    fn dictation_requests_and_answers_are_written_as_words() {
+        let request: Request =
+            serde_json::from_value(json!({ "type": "dictation", "dictation": "status" })).unwrap();
+        assert_eq!(request, Request::Dictation(DictationRequest::Status));
+        let status = Response::Dictation {
+            status: DictationStatus {
+                model: SpeechModel::Failed {
+                    problem: DictationProblem::Network,
+                    downloaded: 12,
+                },
+                size: 81,
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&status).unwrap(),
+            json!({ "type": "dictation", "status": {
+                "model": { "state": "failed", "problem": "network", "downloaded": 12 },
+                "size": 81,
+            } })
+        );
+        let failure = Failure::Dictation {
+            problem: DictationProblem::NothingHeard,
+        };
+        let written = serde_json::to_string(&failure).unwrap();
+        assert_eq!(serde_json::from_str::<Failure>(&written).unwrap(), failure);
+    }
+
+    #[test]
+    fn audio_survives_the_wire_within_a_sixteen_bit_step() {
+        let samples = [0.0, 0.5, -0.5, 1.0, -1.0, 2.0];
+        let decoded = decode_audio(&encode_audio(&samples)).unwrap();
+        let expected = [0.0, 0.5, -0.5, 1.0, -1.0, 1.0];
+        for (got, want) in decoded.iter().zip(expected) {
+            assert!((got - want).abs() < 1.0 / 16_000.0, "{got} vs {want}");
+        }
+        assert_eq!(decoded.len(), samples.len());
+    }
+
+    #[test]
+    fn five_minutes_of_audio_fit_in_one_frame() {
+        let five_minutes = vec![0.25; 16_000 * 300];
+        let request = Request::Dictation(DictationRequest::Transcribe {
+            audio: encode_audio(&five_minutes),
+        });
+        let length = serde_json::to_vec(&request).unwrap().len();
+        assert!(length < crate::frame::MAX_FRAME as usize, "{length}");
+    }
+
+    #[test]
+    fn anything_but_encoded_audio_is_refused() {
+        assert_eq!(decode_audio("not base64!"), None);
+        assert_eq!(decode_audio("AA=="), None, "an odd byte count");
+    }
+}

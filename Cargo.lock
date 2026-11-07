@@ -2453,6 +2453,7 @@ dependencies = [
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-desktop",
+ "ensemblr-dictation",
  "ensemblr-runtime",
  "ensemblr-ui",
  "futures-util",
@@ -2654,6 +2655,7 @@ dependencies = [
  "ensemblr-control",
  "ensemblr-core",
  "ensemblr-crypto",
+ "ensemblr-dictation",
  "ensemblr-event",
  "ensemblr-fake-harness",
  "ensemblr-harness",
@@ -2859,6 +2861,7 @@ dependencies = [
 name = "ensemblr-protocol"
 version = "0.3.0"
 dependencies = [
+ "base64 0.22.1",
  "ensemblr-core",
  "serde",
  "serde_json",

@@ -17,6 +17,7 @@ use crate::chat_tab::ChatTabRequest;
 use crate::control::ControlRequest;
 use crate::cutover::CutoverRequest;
 use crate::integrations::IntegrationsRequest;
+use crate::dictation::DictationRequest;
 use crate::media::MediaRequest;
 use crate::message::RequestId;
 use crate::review::ReviewRequest;
@@ -351,6 +352,9 @@ pub enum Request {
     /// The pictures in a Session's answers (ADR 0132): `MediaRequest`
     /// says which; each is answered with `Media`.
     Media(MediaRequest),
+    /// Dictation (ADR 0142): `DictationRequest` says which answer each
+    /// gets.
+    Dictation(DictationRequest),
     /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
     /// Projects.
     #[serde(untagged)]

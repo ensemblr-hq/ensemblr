@@ -60,6 +60,8 @@ tag_fn! {
         Request::Integrations(_) => "integrations",
         // Round-tripped in `src/media.rs`.
         Request::Media(_) => "media",
+        // Round-tripped in `src/dictation.rs`.
+        Request::Dictation(_) => "dictation",
     }
 }
 #[test]
