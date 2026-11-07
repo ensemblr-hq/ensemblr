@@ -72,6 +72,9 @@ settings! {
     ReviewThinkingLevel = "app.models.reviewThinkingLevel",
     /// Model ids the pickers leave out.
     HiddenModels = "app.models.hiddenModels",
+    /// Model ids the user starred, in the order starred: the model
+    /// picker's Favorites (ADR 0144).
+    StarredModels = "app.models.starredModels",
     /// Agents may delegate to another Harness.
     AllowCrossRuntimeDelegation = "app.models.allowCrossRuntimeDelegation",
     /// Agents delegate on their own, or when asked.
@@ -323,6 +326,7 @@ pub const SPECS: &[Spec] = &[
     spec(S::ReviewModel, Kind::ModelId, NULL, ReadWrite),
     spec(S::ReviewThinkingLevel, Kind::ThinkingId, NULL, ReadWrite),
     spec(S::HiddenModels, Strings, EMPTY_LIST, ReadWrite),
+    spec(S::StarredModels, Strings, EMPTY_LIST, ReadWrite),
     spec(S::AllowCrossRuntimeDelegation, Bool, OFF, ReadWrite),
     spec(
         S::DelegationInitiative,
@@ -480,6 +484,8 @@ pub enum HiddenWhy {
     /// Ensemblr 0.2's built-in Concierge; the Concierge Bridge replaces it
     /// (ADR 0112).
     ConciergeBridge,
+    /// The model picker's stars set it, where the models are (ADR 0144).
+    ModelPicker,
 }
 
 /// The settings kept on every write but given no row, each with why
@@ -489,6 +495,7 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
     (S::ConciergeModel, HiddenWhy::ConciergeBridge),
     (S::ConciergeThinkingLevel, HiddenWhy::ConciergeBridge),
     (S::ConciergeAutoClearAtPercent, HiddenWhy::ConciergeBridge),
+    (S::StarredModels, HiddenWhy::ModelPicker),
 ];
 
 /// The settings nothing in this build reads yet, shown disabled with "No

@@ -20,6 +20,12 @@ use crate::state::chat::composer::ComposerState;
 use crate::strings::chat::composer as words;
 
 impl ComposerView {
+    /// The model picker is open: the keys are its own, and the composer's
+    /// captures let them through.
+    const fn picking(&self) -> bool {
+        self.picker.is_some()
+    }
+
     fn popup_open(&self, cx: &gpui::App) -> bool {
         self.state
             .read(cx)
@@ -37,7 +43,7 @@ impl ComposerView {
 
     /// Moves the popup's selection, keeping it in view.
     fn step(&self, delta: isize, cx: &mut Context<'_, Self>) {
-        if !self.popup_open(cx) {
+        if self.picking() || !self.popup_open(cx) {
             return;
         }
         self.state
@@ -57,6 +63,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.picking() {
+            return;
+        }
         if !enter.shift && !enter.secondary && self.finish_dictation(cx) {
             cx.stop_propagation();
             return;
@@ -83,6 +92,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.picking() {
+            return;
+        }
         if self.popup_open(cx) {
             self.state.update(cx, ComposerState::pick_selected);
         } else {
@@ -99,6 +111,9 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.picking() {
+            return;
+        }
         if self.popup_open(cx) {
             self.step(-1, cx);
             return;
@@ -107,20 +122,23 @@ impl ComposerView {
         cx.stop_propagation();
     }
 
-    /// Escape closes the nearest layer: a recording, the popup, then a picker. With
-    /// nothing open it does nothing; it never clears the draft or stops
+    /// Escape closes the nearest layer: the picker handles its own, then a
+    /// recording, then the popup. With nothing open it does nothing; it never clears the draft or stops
     /// the agent (DL §4.3).
     pub(super) fn on_escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.picking() {
+            return;
+        }
         if self.cancel_dictation(cx) || self.state.update(cx, ComposerState::dismiss) {
-            cx.stop_propagation();
-        } else if self.picker.take().is_some() || self.thinking.take().is_some() {
-            cx.notify();
             cx.stop_propagation();
         }
     }
 
     /// Takes a paste first: see the module.
     pub(super) fn on_paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.picking() {
+            return;
+        }
         let Some(read) = cx.read_from_clipboard() else {
             return;
         };

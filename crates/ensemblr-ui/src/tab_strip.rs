@@ -1,7 +1,7 @@
 //! The one tab strip both apps draw: Ensemblr's chat tabs and its right
 //! panel's, Concierge's Project and Automation tabs. A strip is a row of
 //! square tabs on a hairline, the first flush with the panel's edge; the
-//! tab in front takes the selected row fill and a 2 px ink underline, a
+//! tab in front takes the selected row fill and a 2 px underline in the app's accent, a
 //! tab under the pointer the hover fill. The fills are the sidebar rows'
 //! (Concierge's Task rows), so a tab and a row say "here" the same way.
 //!
@@ -100,7 +100,8 @@ pub fn label(text: impl Into<SharedString>, active: bool, cx: &App) -> Div {
         .child(text.into())
 }
 
-/// The ink line under the tab in front, on the strip's hairline.
+/// The accent line under the tab in front, on the strip's hairline:
+/// Concierge's amber, Ensemblr's blue.
 pub fn underline(cx: &App) -> impl IntoElement {
     div()
         .absolute()
@@ -108,7 +109,7 @@ pub fn underline(cx: &App) -> impl IntoElement {
         .left_0()
         .right_0()
         .h(px(UNDERLINE))
-        .bg(cx.theme().foreground)
+        .bg(cx.theme().primary)
 }
 
 #[cfg(test)]

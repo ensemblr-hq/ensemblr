@@ -1,5 +1,5 @@
 //! The chat's surfaces: a tab's right-click menu, the transcript's text
-//! menu, the model picker and its Thinking submenu opened from the
+//! menu, the model picker opened from the
 //! composer's button; and the composer as it grows: one line, grown to
 //! its cap and scrolling inside, and the `@` popup kept inside the column
 //! over a grown composer at the smallest window.
@@ -49,10 +49,6 @@ pub(super) fn scenes() -> Vec<Surface> {
         ),
         surface("surface-composer-model-picker", chat, |d| {
             d.click("composer-picker-button");
-        }),
-        surface("surface-composer-thinking", chat, |d| {
-            // The level beside the model opens the levels directly (r6 XB3).
-            d.click("composer-thinking-button");
         }),
         surface("surface-composer-attach", chat, |d| {
             d.click("composer-attach-more-button");

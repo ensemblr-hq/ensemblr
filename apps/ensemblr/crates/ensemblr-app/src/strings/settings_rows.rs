@@ -114,6 +114,7 @@ const LABELS: &[(S, &str)] = &[
     (S::ReviewThinkingLevel, "Thinking"),
     (S::ReviewModel, "Review model"),
     (S::HiddenModels, "Models in the pickers"),
+    (S::StarredModels, "Favorite models"),
     (S::AllowCrossRuntimeDelegation, "Delegate across Harnesses"),
     (S::DelegationInitiative, "Agents delegate"),
     (S::RoleAssignments, "Roles"),
