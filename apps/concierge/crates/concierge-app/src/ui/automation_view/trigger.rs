@@ -6,6 +6,7 @@ use chrono::Local;
 use concierge_client::AutomationInfo;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -295,14 +296,15 @@ impl AutomationView {
             ))
             .child(
                 h_flex().child(
-                    Button::new("rotate-secret")
-                        .dense()
-                        .outline()
-                        .icon(IconName::RefreshCw)
-                        .label("Make a new secret")
-                        .tip("The old secret stops working")
-                        .loading(rotating)
-                        .disabled(busy)
+                    Refresh::new("rotate-secret", rotating)
+                        .map(|button| {
+                            button
+                                .dense()
+                                .outline()
+                                .label("Make a new secret")
+                                .tip("The old secret stops working")
+                                .disabled(busy && !rotating)
+                        })
                         .on_click(move |_, _, cx| model.update(cx, AutomationModel::rotate_secret)),
                 ),
             )

@@ -144,6 +144,12 @@ pub fn tone_color(tone: Tone, cx: &App) -> Hsla {
     }
 }
 
+/// The turn every spinning icon shares: one turn in [`TURN`], synced
+/// across the window and redrawn [`FPS`] times a second.
+pub(crate) fn turning() -> Animation {
+    Animation::new(TURN).repeat_synced().with_max_fps(FPS)
+}
+
 /// A spinner `size` px across in `color`: Lucide's loader-circle turning on
 /// the marks' synced 8 frames a second.
 #[must_use]
@@ -152,11 +158,9 @@ pub fn spinner(size: f32, color: Hsla) -> impl IntoElement {
         .icon()
         .size(px(size))
         .text_color(color)
-        .with_animation(
-            "spinner",
-            Animation::new(TURN).repeat_synced().with_max_fps(FPS),
-            |icon, turned| icon.transform(Transformation::rotate(percentage(turned))),
-        )
+        .with_animation("spinner", turning(), |icon, turned| {
+            icon.transform(Transformation::rotate(percentage(turned)))
+        })
 }
 
 /// `shape` `size` px across in `color`, the spinner turning for working:

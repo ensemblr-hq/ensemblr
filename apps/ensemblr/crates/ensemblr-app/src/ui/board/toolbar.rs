@@ -1,15 +1,16 @@
 //! The Board's toolbar: the filter, the Project facet, the Backlog's
-//! issue view (source facet, Assignee, sort, phase 14), its freshness
-//! stamp and Refresh, and the one primary button, New workspace. Under it,
-//! one banner per distinct source failure, its sources folded. Below
-//! [`WIDE`] the stamp goes into Refresh's tooltip, so the toolbar fits the
-//! narrowest window.
+//! issue view (source facet, Assignee, sort, phase 14), the Linear team
+//! facet, its freshness stamp and Refresh, and the one primary button, New
+//! workspace. Under it, one banner per distinct source failure, its
+//! sources folded. Below [`WIDE`] the stamp goes into Refresh's tooltip and
+//! the filter narrows, so the toolbar fits the narrowest window.
 
 use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
 use ensemblr_ui::menu_fit;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -25,8 +26,9 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use super::BoardView;
 use crate::command::NewWorkspace;
 use crate::command::integrations::RefreshIssues;
-use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, SourceFacet};
+use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, SourceFacet, Team};
 use crate::strings::board as words;
+use crate::strings::integrations::linear::ALL_TEAMS;
 use crate::strings::integrations::trackers as said;
 use crate::ui::avatar::project_avatar;
 
@@ -35,6 +37,14 @@ const FILTER_WIDTH: f32 = 240.;
 
 /// The filter's width below [`WIDE`].
 const FILTER_NARROW: f32 = 180.;
+
+/// The team facet's widest, so a key with its organization's name
+/// truncates rather than pushing the toolbar off a narrow Board.
+const TEAM_WIDEST: f32 = 160.;
+
+/// The team facet's widest below [`WIDE`]: "All teams" fits, a longer
+/// label truncates, with the whole label in its tooltip.
+const TEAM_NARROW: f32 = 96.;
 
 /// The Board's width from which the stamp shows beside Refresh.
 const WIDE: f32 = 1000.;
@@ -78,6 +88,7 @@ pub(super) fn toolbar(
         .when(has_issues(view, cx), |bar| {
             bar.child(issue_view_button(view, cx))
         })
+        .children(team_button(view, wide, cx))
         .child(h_flex().flex_1())
         .children(stamp(view, wide, cx))
         .child(refresh_button(view, wide, cx))
@@ -234,7 +245,7 @@ fn issue_view_menu(
         menu = menu.item(item(
             said::source(facet).into(),
             filters.source == facet,
-            with(&|next| next.source = facet),
+            filters.with_source(facet),
         ));
     }
     menu = menu.separator().label(said::ASSIGNEE);
@@ -271,6 +282,69 @@ fn issue_view_menu(
     menu
 }
 
+/// The Linear team facet, built as the Project facet is: on a Board with
+/// two teams or more ([`trackers::offers_teams`]).
+fn team_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> Option<AnyElement> {
+    let backlog = &view.app.read(cx).trackers.backlog;
+    let filters = backlog.board.clone();
+    let teams = trackers::teams(backlog.issues());
+    if !trackers::offers_teams(&teams, &filters) {
+        return None;
+    }
+    let label: SharedString = filters
+        .team
+        .as_ref()
+        .map_or(ALL_TEAMS, |team| team.label.as_str())
+        .to_owned()
+        .into();
+    let board = cx.entity().downgrade();
+    Some(
+        Button::new("board-team")
+            .outline()
+            .dense()
+            .label(label.clone())
+            .max_w(px(if wide { TEAM_WIDEST } else { TEAM_NARROW }))
+            // Only a label longer than "All teams" can truncate.
+            .when(label.len() > ALL_TEAMS.len(), |button| button.tip(label))
+            .dropdown_caret(true)
+            .probe("board-team")
+            .dropdown_menu(move |menu, window, _| team_menu(menu, &filters, &teams, &board, window))
+            .into_any_element(),
+    )
+}
+
+/// The team facet's menu: every team, then each team by key.
+fn team_menu(
+    menu: PopupMenu,
+    filters: &Filters,
+    teams: &[Team],
+    board: &gpui::WeakEntity<BoardView>,
+    window: &Window,
+) -> PopupMenu {
+    let item = |label: SharedString, team: Option<Team>| {
+        let board = board.clone();
+        let checked =
+            filters.team.as_ref().map(|team| &team.id) == team.as_ref().map(|team| &team.id);
+        let change = filters.with_team(team);
+        PopupMenuItem::new(label)
+            .checked(checked)
+            .on_click(move |_, _, cx| {
+                let change = change.clone();
+                let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
+            })
+    };
+    let rows = menu_fit::Rows {
+        items: 1 + teams.len(),
+        separators: usize::from(!teams.is_empty()),
+    };
+    let menu = menu_fit::fit(menu, rows, window)
+        .item(item(ALL_TEAMS.into(), None))
+        .separator();
+    teams.iter().fold(menu, |menu, team| {
+        menu.item(item(team.label.clone().into(), Some(team.clone())))
+    })
+}
+
 /// "Updated 4 min ago", tinted when a source's rows are stale: on a wide
 /// Board only.
 fn stamp(view: &BoardView, wide: bool, cx: &App) -> Option<AnyElement> {
@@ -305,7 +379,7 @@ fn stamp_text(view: &BoardView, cx: &App) -> String {
     )
 }
 
-/// Refresh: it spins until every source has answered.
+/// Refresh: its icon turns until every source has answered.
 fn refresh_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> impl IntoElement {
     let backlog = &view.app.read(cx).trackers.backlog;
     let tooltip: SharedString = if wide || backlog.freshness().is_empty() {
@@ -313,12 +387,8 @@ fn refresh_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> 
     } else {
         format!("{} · {}", said::REFRESH, stamp_text(view, cx)).into()
     };
-    Button::new("board-refresh")
-        .ghost()
-        .dense()
-        .icon(IconName::RefreshCw)
-        .loading(backlog.refreshing)
-        .tip(tooltip)
+    Refresh::new("board-refresh", backlog.refreshing)
+        .map(|button| button.ghost().dense().tip(tooltip))
         .on_click(|_, window, cx| window.dispatch_action(RefreshIssues.boxed_clone(), cx))
 }
 

@@ -86,13 +86,16 @@ fn chain(source: &str, at: usize) -> &str {
 }
 
 /// Each line in `source` where a button shows only an icon and has no
-/// tooltip to name it.
+/// tooltip to name it. `ensemblr_ui::refresh::Refresh` always shows its
+/// icon.
 fn unnamed_icon_buttons(source: &str) -> Vec<usize> {
-    source
-        .match_indices("Button::new(")
-        .filter(|(at, _)| {
+    let buttons = source.match_indices("Button::new(").map(|(at, _)| (at, false));
+    let refreshes = source.match_indices("Refresh::new(").map(|(at, _)| (at, true));
+    buttons
+        .chain(refreshes)
+        .filter(|(at, iconed)| {
             let chain = chain(source, *at);
-            chain.contains(".icon(")
+            (*iconed || chain.contains(".icon("))
                 && ![".label(", ".child(", ".children(", ".tip("]
                     .iter()
                     .any(|named| chain.contains(named))
@@ -186,4 +189,8 @@ fn the_scan_finds_a_small_button_and_an_unnamed_icon() {
     let named =
         "raised(Button::new(\"s\"), cx)\n    .icon(IconName::Search)\n    .tip(\"Search\");";
     assert!(unnamed_icon_buttons(named).is_empty(), "{named}");
+    let refresh = "row.child(Refresh::new(\"r\", busy).map(|b| b.ghost()));";
+    assert_eq!(unnamed_icon_buttons(refresh), vec![1]);
+    let tipped = "row.child(Refresh::new(\"r\", busy).map(|b| b.tip(\"Refresh\")));";
+    assert!(unnamed_icon_buttons(tipped).is_empty(), "{tipped}");
 }

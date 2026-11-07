@@ -215,6 +215,18 @@ fn every_tooltip_is_a_tip() {
     );
 }
 
+#[test]
+fn no_refresh_button_swaps_its_icon_for_a_spinner() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let found = ensemblr_ui::source_scan::spinner_refreshes_under(&manifest.join("src")).unwrap();
+    assert!(
+        found.is_empty(),
+        "`.loading(..)` swaps the refresh icon for a spinner; use \
+         ensemblr_ui::refresh::Refresh, which turns the icon:\n{}",
+        found.join("\n")
+    );
+}
+
 /// The icons only a state mark draws (ADR 0138): a view that wants one
 /// takes `ensemblr_ui::status_mark`, so no view draws a mark of its own.
 const STATE_GLYPHS: [&str; 9] = [
