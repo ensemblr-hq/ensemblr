@@ -83,7 +83,11 @@ in
     ui.autostart = mkOption {
       type = types.bool;
       default = true;
-      description = "Whether to start the app hidden with the graphical session.";
+      description = ''
+        Whether to start the app hidden with the graphical session. The
+        app's Settings › General shows this choice as managed by Nix and
+        can't change it.
+      '';
     };
   };
 
@@ -119,7 +123,10 @@ in
       Install.WantedBy = [ template.Install.WantedBy ];
     };
 
-    systemd.user.services.ensemblr-ui = mkIf cfg.ui.autostart {
+    # The unit is always there, so the app can tell Nix decides whether it
+    # opens at login (ADR 0143); only `ui.autostart` makes the graphical
+    # session want it.
+    systemd.user.services.ensemblr-ui = {
       Unit = {
         Description = "Ensemblr app";
         After = [
@@ -134,7 +141,7 @@ in
         Restart = "on-failure";
         RestartSec = 2;
       };
-      Install.WantedBy = [ "graphical-session.target" ];
+      Install.WantedBy = lib.optional cfg.ui.autostart "graphical-session.target";
     };
   };
 }

@@ -12,7 +12,8 @@
 //! both step through an agent's Questions with [`question`] (phase 8). Both
 //! draw a chat's history through [`timeline`] (ADR 0131), grow their
 //! multi-line fields with [`grow`], open their dialogs and confirmations
-//! through [`dialog`], and every tooltip through [`tooltip`].
+//! through [`dialog`], every tooltip through [`tooltip`] and every split
+//! button through [`split_button`].
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -41,6 +42,7 @@ pub mod snapshots;
 #[cfg(any(test, feature = "test-support"))]
 pub mod source_scan;
 pub mod space;
+pub mod split_button;
 pub mod status_mark;
 pub mod theme;
 pub mod timeline;

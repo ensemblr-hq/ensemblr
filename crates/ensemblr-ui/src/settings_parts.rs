@@ -265,6 +265,24 @@ fn row_of(
         .into_any_element()
 }
 
+/// Where a row's control would be, for a setting something outside the
+/// app decides, such as a Nix configuration (ADR 0143): what it is now,
+/// `value`, in a neutral pill behind a lock. It reads as fixed, where a
+/// greyed-out switch would read as one that is merely off.
+#[must_use]
+pub fn locked_value(value: impl Into<SharedString>, cx: &App) -> AnyElement {
+    let ink = cx.theme().muted_foreground;
+    crate::pill::frame(crate::pill::Tone::Neutral, cx)
+        .child(
+            Icon::default()
+                .path("icons/lock.svg")
+                .size(px(crate::icon_size::META))
+                .text_color(ink),
+        )
+        .child(value.into())
+        .into_any_element()
+}
+
 /// A fact: its label in a column on the left and its value beside it,
 /// wrapping, for Diagnostics and About. In a pane too narrow for both side
 /// by side, the value goes under the label.

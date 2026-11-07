@@ -33,6 +33,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("projects-quick-start-owners", quick_start_owners),
         scene("projects-github-offline", github_offline),
         scene("projects-quick-start-offline", quick_start_offline),
+        scene("open-in-targets", open_in_targets),
         scene("open-in-menu", open_in_menu),
         scene("footer-setup-popover", footer_setup_popover),
     ]
@@ -119,6 +120,11 @@ pub(super) fn no_targets(chrome: Chrome, window: &mut Window, cx: &mut App) -> A
     Prefs::offline(&app, cx);
     cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))
         .into()
+}
+
+/// The split button at rest, with VS Code as the primary.
+fn open_in_targets(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    window_with_targets(chrome, window, cx).1.into()
 }
 
 /// The split button's menu open: five targets with their icons and keys 1

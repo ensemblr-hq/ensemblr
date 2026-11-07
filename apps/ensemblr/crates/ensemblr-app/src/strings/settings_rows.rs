@@ -700,6 +700,15 @@ pub(crate) const OPEN_AT_LOGIN_LINE: &str = "Ensemblr starts in the tray when yo
 /// Why open at login can't be switched here.
 pub(crate) const LOGIN_DECIDED_ELSEWHERE: &str = "Your system decides this.";
 
+/// Under it, where a Nix configuration decides (ADR 0143).
+pub(crate) const LOGIN_MANAGED_BY_NIX: &str = "Managed by your Nix configuration.";
+
+/// What a locked setting is now.
+pub(crate) const ON: &str = "On";
+
+/// What a locked setting is now.
+pub(crate) const OFF: &str = "Off";
+
 /// The Version group's facts.
 pub(crate) const VERSION: &str = "Version";
 
