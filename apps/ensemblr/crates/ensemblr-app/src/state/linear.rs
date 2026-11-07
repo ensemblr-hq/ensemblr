@@ -4,10 +4,11 @@
 use std::collections::BTreeSet;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsInfo, IssuePatch, LinearAccountInfo, LinearIssueDetail,
-    LinearScope,
+    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssuePatch, LinearAccountInfo,
+    LinearIssueDetail, LinearScope,
 };
 use ensemblr_client::{Client, ClientError};
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, SignInId, TrackerKey};
 use gpui::{AnyWindowHandle, App, Context};
 use tokio::sync::mpsc::UnboundedSender;
@@ -192,9 +193,14 @@ impl AppState {
                     .update(cx, |app, cx| {
                         let changed = matches!(&update, IntegrationFeed::Info(_));
                         match update {
-                            IntegrationFeed::Info(info) => app.linear.info = Some(info),
-                            IntegrationFeed::Notice(notice) => {
-                                app.linear.notice = Some(integrations::notice(&notice));
+                            IntegrationFeed::Info(info) => {
+                                app.linear.info = Some(info);
+                                // A new or removed Machine Identity may fix
+                                // them; the next launch says again if not.
+                                app.secrets_notices.clear();
+                            }
+                            IntegrationFeed::Notice { workspace, notice } => {
+                                app.take_integrations_notice(workspace, &notice);
                             }
                         }
                         if changed && app.view() == View::Linear {
@@ -288,7 +294,7 @@ impl AppState {
 
     fn load_linear_assets(
         &mut self,
-        detail: &ensemblr_client::integrations::LinearIssueDetail,
+        detail: &LinearIssueDetail,
         request: u64,
         cx: &mut Context<'_, Self>,
     ) {
@@ -325,7 +331,7 @@ impl AppState {
 
     fn load_linear_metadata(
         &mut self,
-        detail: &ensemblr_client::integrations::LinearIssueDetail,
+        detail: &LinearIssueDetail,
         cx: &mut Context<'_, Self>,
     ) {
         let (Some(client), Some(io), Some(account)) =
@@ -469,6 +475,30 @@ impl AppState {
         cx.notify();
     }
 
+    /// Files a notice where it belongs: Linear's on the Issues view and its
+    /// settings; a Workspace's Secrets notice in that Workspace, never on
+    /// the Issues view.
+    pub(crate) fn take_integrations_notice(
+        &mut self,
+        workspace: Option<WorkspaceId>,
+        notice: &IntegrationsNotice,
+    ) {
+        let text = integrations::notice(notice);
+        if !integrations::about_secrets(notice) {
+            self.linear.notice = Some(text);
+        } else if let Some(workspace) = workspace {
+            self.secrets_notices.insert(workspace, text);
+        } else {
+            // The keyring's own row in Settings shows the weaker store.
+            tracing::info!(%notice, "a Secrets notice for no Workspace");
+        }
+    }
+
+    /// What went wrong with `workspace`'s Secrets at its last launch.
+    pub(crate) fn secrets_notice(&self, workspace: WorkspaceId) -> Option<&str> {
+        self.secrets_notices.get(&workspace).map(String::as_str)
+    }
+
     /// Starts OAuth, opens Linear, then waits for the loopback callback.
     pub(crate) fn connect_linear(
         &mut self,
@@ -584,7 +614,7 @@ impl AppState {
     }
 }
 
-fn asset_urls(detail: &ensemblr_client::integrations::LinearIssueDetail) -> Vec<String> {
+fn asset_urls(detail: &LinearIssueDetail) -> Vec<String> {
     let texts = detail
         .description
         .iter()
@@ -608,6 +638,8 @@ fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
     })
 }
 
+#[cfg(test)]
+mod notice_tests;
 #[cfg(test)]
 mod save_tests;
 
@@ -645,7 +677,10 @@ fn upsert_account(model: &mut LinearModel, account: LinearAccountInfo) {
 #[derive(Debug)]
 enum IntegrationFeed {
     Info(IntegrationsInfo),
-    Notice(ensemblr_client::integrations::IntegrationsNotice),
+    Notice {
+        workspace: Option<WorkspaceId>,
+        notice: IntegrationsNotice,
+    },
 }
 
 async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
@@ -663,7 +698,9 @@ async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
             Ok(IntegrationsEvent::Changed(info) | IntegrationsEvent::Resubscribed(info)) => {
                 IntegrationFeed::Info(info)
             }
-            Ok(IntegrationsEvent::Notice { notice, .. }) => IntegrationFeed::Notice(notice),
+            Ok(IntegrationsEvent::Notice { workspace, notice }) => {
+                IntegrationFeed::Notice { workspace, notice }
+            }
             Ok(IntegrationsEvent::Disconnected) => continue,
             Err(error) => {
                 tracing::warn!(%error, "the integrations feed stopped");

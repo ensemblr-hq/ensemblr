@@ -67,6 +67,11 @@ pub(super) fn notice(notice: &IntegrationsNotice) -> String {
     }
 }
 
+/// A Secrets notice's fix, where a Workspace shows it.
+pub(crate) const OPEN_SECRETS: &str = "Open Secrets settings";
+/// The Project's link that no Machine Identity here can read.
+pub(crate) const NO_IDENTITY: &str =
+    "No Machine Identity on this computer can read this link, so launches get none of its secrets.";
 pub(crate) const KEYRING: &str = "Secret storage";
 pub(crate) const KEYRING_LINE: &str = "Credentials and Secret rows stay on this computer.";
 /// The store's row in its card: where they are kept now.

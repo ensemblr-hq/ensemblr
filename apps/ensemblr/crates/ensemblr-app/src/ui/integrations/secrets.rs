@@ -3,7 +3,7 @@
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::{alert, group, note, row, section};
+use ensemblr_ui::settings_parts::{alert, alert_of, group, note, row, section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -101,6 +101,39 @@ pub(crate) fn show_repo_secrets(
             cx,
         );
     });
+}
+
+/// Above a Workspace's composer: what went wrong with its Secrets at its
+/// last launch, and the Project's Secrets, where it is fixed.
+pub(crate) fn workspace_notice(
+    composer: &Entity<crate::state::chat::composer::ComposerState>,
+    notice: String,
+    cx: &App,
+) -> AnyElement {
+    let state = composer.read(cx);
+    let app = state.app().clone();
+    let project = app
+        .read(cx)
+        .store()
+        .workspace(state.workspace())
+        .map(|workspace| workspace.project);
+    let fix = Button::new("workspace-secrets-fix")
+        .ghost()
+        .dense()
+        .label(words::OPEN_SECRETS)
+        .on_click(move |_, _, cx| show_repo_secrets(&app, project, cx));
+    alert_of(
+        IconName::Info,
+        cx.theme().warning,
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(div().min_w_0().child(notice))
+            .child(fix),
+        cx,
+    )
 }
 
 /// The keyring's and Machine Identities' sections of Settings → Integrations.

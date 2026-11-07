@@ -88,6 +88,8 @@ struct Facts {
     parked: bool,
     /// `app.dictation.enabled`: the microphone shows.
     dictation: bool,
+    /// What went wrong with the Workspace's Secrets at its last launch.
+    secrets: Option<String>,
 }
 
 /// What the gauge and its popover say.
@@ -427,6 +429,7 @@ impl ComposerView {
                 .unwrap_or_default(),
             parked: detail.is_some_and(|detail| detail.queue.iter().any(|queued| queued.parked)),
             dictation: preferences.dictation,
+            secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
         }
     }
 
@@ -631,6 +634,9 @@ impl Render for ComposerView {
                     .is_visible()
                     .then(|| crate::ui::sync::banner(self.sync_banner.clone(), cx)),
             )
+            .children(self.facts.secrets.clone().map(|notice| {
+                crate::ui::integrations::secrets::workspace_notice(&self.state, notice, cx)
+            }))
             .children(parts::queue_strip(
                 &self.facts.queue,
                 self.facts.parked,
