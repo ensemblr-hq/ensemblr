@@ -985,6 +985,41 @@ mod tests {
         ("group_box.background", "background"),
     ];
 
+    /// Dark's chrome sits as far under the panel as light's does, by
+    /// lightness, so the panel's rounded edge reads in both modes.
+    #[test]
+    fn the_chrome_steps_under_the_panel_alike_in_both_modes() {
+        fn lightness(color: u32) -> f64 {
+            let linear = contrast(color, 0) * 0.05 - 0.05;
+            if linear > 0.008_856 {
+                116. * linear.cbrt() - 16.
+            } else {
+                903.3 * linear
+            }
+        }
+        for look in LOOKS {
+            let step = |dark: bool| {
+                let set = super::painted(look, Palette::Default, Contrast::Normal).unwrap();
+                let mode = if dark { "dark" } else { "light" };
+                let theme = set["themes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|theme| theme["mode"] == mode)
+                    .unwrap();
+                let colors = theme["colors"].as_object().unwrap();
+                lightness(hex_of(colors, "background"))
+                    - lightness(hex_of(colors, "sidebar.background"))
+            };
+            let (light, dark) = (step(false), step(true));
+            assert!(light > 2., "{look:?}: light's chrome steps {light:.1} L*");
+            assert!(
+                (dark - light).abs() < 1.,
+                "{look:?}: dark {dark:.1} L*, light {light:.1}"
+            );
+        }
+    }
+
     /// Concierge's state ink, which every state fill is a strength of: 7%
     /// of the text colour in light, 7% white in dark.
     #[test]
