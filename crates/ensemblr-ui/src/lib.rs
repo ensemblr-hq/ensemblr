@@ -29,6 +29,7 @@ pub mod ink;
 pub mod markdown;
 pub mod menu_fit;
 mod model;
+pub mod nav_row;
 pub mod parts;
 pub mod pill;
 pub mod probe;

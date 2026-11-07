@@ -7,7 +7,6 @@ use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::row_fill::RowFill;
 use ensemblr_ui::timeline::words::preview_line;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -167,7 +166,7 @@ pub(super) fn row(
                 // A gap above each row, so neighbours' fills never touch;
                 // a Project's header keeps its larger gap above.
                 Some(row) => div()
-                    .pt(px(ensemblr_ui::space::TIGHT))
+                    .pt(px(ensemblr_ui::nav_row::GAP))
                     .child(row.reachable_by(&focus).taking_focus())
                     .into_any_element(),
                 None => div().h(px(ROW_HEIGHT)).into_any_element(),
@@ -488,7 +487,7 @@ fn workspace_row(
         .h(px(ROW_HEIGHT))
         .justify_center()
         .gap_1()
-        .px_2()
+        .px(px(ensemblr_ui::nav_row::INSET))
         .rounded_md()
         .cursor_pointer()
         .text_color(cx.theme().sidebar_foreground)
@@ -545,15 +544,14 @@ fn workspace_row(
     Some(row)
 }
 
-/// A sidebar row's fill under the pointer, a clear step below the
-/// selection's.
+/// A sidebar row's fill under the pointer, the shared `nav_row`'s.
 pub(super) fn hover_fill(cx: &App) -> gpui::Hsla {
-    RowFill::Hover.color(cx)
+    ensemblr_ui::nav_row::hover_fill(cx)
 }
 
-/// The selected row's fill.
+/// The selected row's fill, the shared `nav_row`'s.
 pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
-    RowFill::Selected.color(cx)
+    ensemblr_ui::nav_row::selected_fill(cx)
 }
 
 /// A row's second line under its name: `line` over the row's full width,

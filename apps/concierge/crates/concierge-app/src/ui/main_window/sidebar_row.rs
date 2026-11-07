@@ -8,22 +8,20 @@
 //! selected fill and focus ring.
 
 use ensemblr_ui::icon_size::{self, Row as _};
+use ensemblr_ui::nav_row;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::space;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::ui::keyboard::{Reach as _, Reachable};
-
-/// The height of a one-line row.
-const ROW_HEIGHT: f32 = 28.;
 
 /// The height of a two-line row: its title over its second line.
 const TWO_LINE_HEIGHT: f32 = 40.;
@@ -34,13 +32,9 @@ const ICON_SLOT: f32 = icon_size::ROW;
 /// The leading slot and the gap after it: where a row's title starts.
 const TITLE_LEAD: f32 = ICON_SLOT + space::INLINE;
 
-/// How strong the selected fill is under the pointer, or under a dragged
-/// row that would drop there.
-const HOVER_ALPHA: f32 = 0.6;
-
 /// The fill under the pointer, and under a dragged row that would drop.
 pub(super) fn hover_fill(cx: &App) -> Hsla {
-    cx.theme().sidebar_accent.opacity(HOVER_ALPHA)
+    nav_row::hover_fill(cx)
 }
 
 /// A sidebar row being put together. [`SidebarRow::render`] makes it a
@@ -135,17 +129,17 @@ impl SidebarRow {
         let theme = cx.theme();
         let ink = if self.quiet {
             theme.muted_foreground
-        } else if self.selected {
-            theme.sidebar_accent_foreground
         } else {
-            theme.sidebar_foreground
+            nav_row::ink(self.selected, cx)
         };
         let named = self.title.clone();
         let title = div()
             .debug_selector(move || format!("sidebar-title-{named}"))
             .min_w_0()
             .truncate()
-            .when(self.selected, |title| title.font_weight(FontWeight::MEDIUM))
+            .when(self.selected, |title| {
+                title.font_weight(nav_row::SELECTED_WEIGHT)
+            })
             .child(self.title);
         let title = match self.title_tooltip {
             Some((id, said)) => title.id(id).tip(said.clone()).into_any_element(),
@@ -156,19 +150,9 @@ impl SidebarRow {
             self.detail
                 .map(|(said, problem)| second_line(said, problem, cx)),
         );
-        h_flex()
-            .h(px(if two_lines {
-                TWO_LINE_HEIGHT
-            } else {
-                ROW_HEIGHT
-            }))
-            .gap_2()
-            .pl(px(space::INLINE))
-            .pr_2()
-            .rounded_md()
-            .text_body()
+        nav_row::frame(self.selected, cx)
+            .when(two_lines, |row| row.h(px(TWO_LINE_HEIGHT)))
             .text_color(ink)
-            .when(self.selected, |row| row.bg(theme.sidebar_accent))
             .child(
                 h_flex()
                     .flex_none()
@@ -233,7 +217,9 @@ fn preview(said: impl Into<SharedString>) -> SharedString {
 mod tests {
     use ensemblr_ui::parts::DENSE_CONTROL;
 
-    use super::{ROW_HEIGHT, TWO_LINE_HEIGHT};
+    use ensemblr_ui::nav_row::HEIGHT as ROW_HEIGHT;
+
+    use super::TWO_LINE_HEIGHT;
 
     #[test]
     fn every_row_is_at_least_a_dense_control_and_on_the_four_pixel_grid() {

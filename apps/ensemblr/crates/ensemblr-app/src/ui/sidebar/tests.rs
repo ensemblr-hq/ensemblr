@@ -103,3 +103,23 @@ fn rename_opens_with_the_name_ready_to_type_over(cx: &mut TestAppContext) {
         "Escape in the field cancels"
     );
 }
+
+/// Board, History and the Workspace rows take the shared nav row's frame,
+/// gap and fills, as Settings' nav does.
+#[test]
+fn sidebar_rows_draw_the_shared_nav_row() {
+    let nav = include_str!("nav.rs");
+    assert!(nav.contains("nav_row::frame("));
+    assert!(nav.contains("nav_row::list()"));
+    let rows = include_str!("rows.rs");
+    for part in [
+        "nav_row::GAP",
+        "nav_row::INSET",
+        "nav_row::hover_fill(",
+        "nav_row::selected_fill(",
+    ] {
+        assert!(rows.contains(part), "rows.rs misses {part}");
+    }
+    let settings = include_str!("../settings/nav.rs");
+    assert!(settings.contains("ensemblr_ui::settings_parts::nav"));
+}

@@ -46,6 +46,20 @@ fn states() -> Vec<Surface> {
             d.tab_to(&format!("project-{}", project_id(1)));
         }),
         surface("hover-sidebar-row", crowded, |d| d.hover(&row(6))),
+        // A hovered row beside the selected one: the fills keep a gap.
+        surface("hover-sidebar-row-beside-selected", crowded, |d| {
+            d.scroll_into_view(&row(6), "sidebar-list");
+            d.click(&row(6));
+            d.hover(&row(7));
+        }),
+        surface("hover-sidebar-nav-beside-selected", board, |d| {
+            d.hover("nav-history");
+        }),
+        surface(
+            "hover-settings-nav-beside-selected",
+            super::on("settings-appearance"),
+            |d| d.hover("settings-nav-Integrations"),
+        ),
         surface("focus-ring-approval", super::on("approval-pending"), |d| {
             d.tab_to("approval");
         }),

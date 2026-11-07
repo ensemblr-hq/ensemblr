@@ -12,22 +12,23 @@ use gpui::{
     ParentElement as _, SharedString, Stateful, Styled, div, px,
 };
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
 use crate::focus::{Reach as _, Reachable};
 use crate::icon_size::Row as _;
-use crate::row_fill::RowFill;
+use crate::nav_row;
 use crate::type_ramp::TypeRamp as _;
 
 /// A nav row's height, the sidebar's.
-pub const ROW_HEIGHT: f32 = 28.;
+pub const ROW_HEIGHT: f32 = nav_row::HEIGHT;
 
 /// A group heading's height: its words sit at the bottom, a step over the
 /// first row.
 const HEADING_HEIGHT: f32 = 24.;
 
 /// The nav: `back` pinned at the top, `items` (headings, rows, and
-/// [`gap`]s between groups) scrolling under it at the minimum height.
+/// [`gap`]s between groups) scrolling under it at the minimum height,
+/// [`nav_row::GAP`] apart so neighbouring fills never touch.
 #[must_use]
 pub fn column(back: AnyElement, items: Vec<AnyElement>) -> Stateful<Div> {
     crate::parts::no_text_selection(v_flex())
@@ -36,7 +37,7 @@ pub fn column(back: AnyElement, items: Vec<AnyElement>) -> Stateful<Div> {
         .min_w_0()
         .child(v_flex().flex_none().px_2().pt_1().pb_1().child(back))
         .child(
-            v_flex()
+            nav_row::list()
                 .id("settings-nav-panes")
                 .flex_1()
                 .min_h_0()
@@ -47,10 +48,11 @@ pub fn column(back: AnyElement, items: Vec<AnyElement>) -> Stateful<Div> {
         )
 }
 
-/// The room between one group and the next heading.
+/// The room between one group and the next heading: with the list's gap
+/// on each side, 12 px.
 #[must_use]
 pub fn gap() -> AnyElement {
-    div().h_3().flex_none().into_any_element()
+    div().h_1().flex_none().into_any_element()
 }
 
 /// A group's heading: small, medium, muted.
@@ -115,23 +117,25 @@ pub fn svg_icon(svg: &'static [u8]) -> Icon {
     Icon::default().data(svg)
 }
 
-/// A nav row's frame: the sidebar's nav row.
+/// A nav row's frame: the shared [`nav_row`](crate::nav_row).
 fn frame(id: ElementId, active: bool, enabled: bool, cx: &App) -> Stateful<Div> {
-    h_flex()
+    let hover = nav_row::hover_fill(cx);
+    nav_row::frame(active, cx)
         .id(id)
-        .h(px(ROW_HEIGHT))
         .flex_none()
-        .gap_2()
-        .px_2()
-        .rounded_md()
-        .text_body()
-        .text_color(cx.theme().sidebar_foreground)
         .when(enabled, Styled::cursor_pointer)
-        .when(active, |row| {
-            row.bg(RowFill::Selected.on(cx.theme().sidebar, cx))
-                .font_weight(FontWeight::MEDIUM)
-        })
+        .when(active, |row| row.font_weight(nav_row::SELECTED_WEIGHT))
         .when(!active && enabled, |row| {
-            row.hover(|style| style.bg(RowFill::Hover.on(cx.theme().sidebar, cx)))
+            row.hover(move |style| style.bg(hover))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn settings_nav_rows_draw_the_shared_nav_row() {
+        let nav = include_str!("nav.rs");
+        assert!(nav.contains("nav_row::frame("));
+        assert!(nav.contains("nav_row::list()"));
+    }
 }
