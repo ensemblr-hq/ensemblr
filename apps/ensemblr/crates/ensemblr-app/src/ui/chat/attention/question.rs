@@ -282,10 +282,10 @@ fn step(
 ) -> AnyElement {
     let theme = cx.theme();
     let (foreground, muted) = (theme.foreground, theme.muted_foreground);
-    // A header too long to read cut short shows as its number until the
-    // card is on it; its name and tooltip stay whole.
-    let shown = if asks.is_some() && !open && label.chars().count() > SHORT_HEADER {
-        (index + 1).to_string()
+    // Every step reads as a short word title: a header too long for one
+    // is "Question 2", open or not; its name and tooltip stay whole.
+    let shown = if asks.is_some() && label.chars().count() > SHORT_HEADER {
+        words::step_title(index)
     } else {
         label.clone()
     };

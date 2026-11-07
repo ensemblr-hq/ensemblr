@@ -254,6 +254,11 @@ pub(crate) const DECLINE: &str = "Decline";
 pub(crate) const BACK: &str = "Back";
 /// The last step's tab.
 pub(crate) const REVIEW: &str = "Review";
+
+/// A Question's step whose header is too long for a tab: "Question 2".
+pub(crate) fn step_title(index: usize) -> String {
+    format!("Question {}", index + 1)
+}
 /// After a first Esc.
 pub(crate) const ESC_AGAIN: &str = "Press Esc again to decline";
 /// The answers didn't reach the agent.
