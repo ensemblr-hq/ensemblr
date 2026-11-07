@@ -480,9 +480,6 @@ fn workspace_row(
             "workspace-{id}"
         ))))
         .probe(format!("workspace-{id}"))
-        // The branch left the second line; it shows here and in the title
-        // band.
-        .tip(Tip::code(summary.branch.as_str().to_owned()))
         .group(group.clone())
         .w_full()
         .h(px(ROW_HEIGHT))
@@ -513,11 +510,16 @@ fn workspace_row(
                 )
                 .child(
                     div()
+                        .id(ElementId::from(SharedString::from(format!("name-{id}"))))
                         .flex_1()
                         .min_w_0()
                         .truncate()
                         .text_body()
                         .font_weight(weight)
+                        // The branch left the second line; it shows on the
+                        // name, clear of the pin and menu below, and in the
+                        // title band.
+                        .tip(Tip::code(summary.branch.as_str().to_owned()))
                         .child(name),
                 ),
         )
