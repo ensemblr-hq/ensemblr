@@ -321,8 +321,10 @@ const SAMPLE: [&[Token]; 8] = [
 ];
 
 /// How narrow a cut of the preview gets beside the other before the two
-/// stack, each the row's full width.
-const CUT_MIN_WIDTH: f32 = 280.;
+/// stack, each the row's full width: the sample's longest line, 40
+/// characters of a 12 px code font at 0.6 em, with the line numbers, the
+/// padding and the edge. A wider code font is clipped under the fade.
+const CUT_MIN_WIDTH: f32 = 344.;
 
 /// The fade at a cut's right edge, over a line too long for the cut.
 const CUT_FADE: f32 = 24.;
@@ -423,8 +425,8 @@ fn cut(family: CodeTheme, dark: bool, cx: &App) -> AnyElement {
 mod tests {
     use ensemblr_ui::theme::CodeTheme;
     use gpui::{
-        AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
-        TestAppContext, Window, div, px,
+        AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+        Styled as _, TestAppContext, Window, div, px,
     };
     use gpui_component::Root;
 

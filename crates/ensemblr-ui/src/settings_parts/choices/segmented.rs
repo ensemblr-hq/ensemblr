@@ -122,7 +122,10 @@ fn fills(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{AppContext as _, Context, IntoElement, Render, TestAppContext, Window, px};
+    use gpui::{
+        AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
+        TestAppContext, Window, px,
+    };
     use gpui_component::Root;
 
     use super::super::{Choice, RadioFocus, Radios};

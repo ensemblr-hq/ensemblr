@@ -40,9 +40,91 @@ pub fn moved(before: Pixels, delta: Pixels, max: Pixels) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use gpui::px;
+    use gpui::{
+        Context, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _, Render,
+        ScrollDelta, ScrollHandle, ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _,
+        TestAppContext, TouchPhase, Window, div, point, px,
+    };
 
-    use super::moved;
+    use super::{contain, moved};
+
+    /// A 200 px page that scrolls, holding a 100 px box that scrolls 300 px
+    /// of rows, 100 px down the page.
+    struct Page {
+        outer: ScrollHandle,
+        inner: ScrollHandle,
+        contained: bool,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            let inner = div()
+                .id("inner")
+                .h(px(100.))
+                .overflow_y_scroll()
+                .track_scroll(&self.inner)
+                .children((0..10).map(|_| div().h(px(40.))));
+            let inner = if self.contained {
+                inner.on_scroll_wheel(contain(self.inner.clone()))
+            } else {
+                inner
+            };
+            div()
+                .id("outer")
+                .size(px(200.))
+                .overflow_y_scroll()
+                .track_scroll(&self.outer)
+                .child(div().h(px(100.)))
+                .child(inner)
+                .child(div().h(px(400.)))
+        }
+    }
+
+    /// The page's and the box's offsets after `wheels` wheels of 30 px down
+    /// over the box.
+    fn wheel(cx: &mut TestAppContext, contained: bool, wheels: usize) -> (f32, f32) {
+        let (outer, inner) = (ScrollHandle::new(), ScrollHandle::new());
+        let page = (outer.clone(), inner.clone());
+        let (_, cx) = cx.add_window_view(move |_, _| Page {
+            outer: page.0,
+            inner: page.1,
+            contained,
+        });
+        cx.run_until_parked();
+        for _ in 0..wheels {
+            // Over the box wherever the page has scrolled to: its top edge
+            // at most 100 px up, it stays under y 150 until then.
+            cx.simulate_event(ScrollWheelEvent {
+                position: point(px(10.), px(150.) + outer.offset().y.max(px(-50.))),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-30.))),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+            });
+            cx.run_until_parked();
+        }
+        (f32::from(outer.offset().y), f32::from(inner.offset().y))
+    }
+
+    #[gpui::test]
+    fn a_wheel_over_a_box_with_room_moves_the_box_alone(cx: &mut TestAppContext) {
+        assert_eq!(wheel(cx, true, 1), (0., -30.));
+    }
+
+    #[gpui::test]
+    fn without_it_the_page_moves_with_the_box(cx: &mut TestAppContext) {
+        let (outer, inner) = wheel(cx, false, 1);
+        assert_eq!(inner, -30.);
+        assert!(outer < 0., "the page stayed put: {outer}");
+    }
+
+    #[gpui::test]
+    fn at_the_box_s_end_the_wheel_goes_on_to_the_page(cx: &mut TestAppContext) {
+        // Ten wheels take the box to its end, 300 px; the eleventh moves the
+        // page.
+        let (outer, inner) = wheel(cx, true, 11);
+        assert_eq!(inner, -300.);
+        assert!(outer < 0., "the page stayed put: {outer}");
+    }
 
     #[test]
     fn a_box_with_room_below_keeps_a_wheel_down() {
