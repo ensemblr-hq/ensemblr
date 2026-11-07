@@ -4,7 +4,7 @@ Both composers changed the model through a popup menu with a submenu of thinking
 
 ## Decision
 
-`ensemblr-ui` owns the picker (`model_picker`) and the control that opens it (`model_trigger`). The control shows the Harness's mark, the model and its level ("✳ Opus 5.5 · High"); a name longer than 28 characters is cut there and shown whole in the picker. The picker has a rail (Favorites, then each usable Harness), a search over every Harness's models, a list with a star and a check on the current model, ⌘1 to ⌘9 (Ctrl on Linux) on the first nine rows, the highlighted model's thinking levels in a column beside the list, and a footer with Fast where a Harness has it and the app's own access controls. Each app maps its models into the picker's plain data and carries out what the user picks; the picker knows no Task, Session or settings file.
+`ensemblr-ui` owns the picker (`model_picker`) and the control that opens it (`model_trigger`). The control shows the Harness's mark, the model and its level ("✳ Opus 5.5 · High"); a name longer than 22 characters is cut there and shown whole in the picker. The picker has a rail (Favorites, then each usable Harness), a search over every Harness's models, a list with a star and a check on the current model, ⌘1 to ⌘9 (Ctrl on Linux) on the first nine rows, the highlighted model's thinking levels in a column beside the list, and a footer with Fast where a Harness has it and the app's own access controls. Each app maps its models into the picker's plain data and carries out what the user picks; the picker knows no Task, Session or settings file.
 
 A star is a preference of one Machine, so each app's daemon keeps it with that app's other settings:
 

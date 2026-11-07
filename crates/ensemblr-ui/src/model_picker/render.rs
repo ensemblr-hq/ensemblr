@@ -48,7 +48,7 @@ const FOOTER_LIST: f32 = 280.;
 const EDGE: f32 = 2.;
 const EDGE_HEIGHT: f32 = 16.;
 /// How much of the window's height the list may take.
-const LIST_SHARE: f32 = 0.55;
+const LIST_SHARE: f32 = 0.4;
 
 impl Render for ModelPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
