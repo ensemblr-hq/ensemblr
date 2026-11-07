@@ -154,10 +154,8 @@ const LABELS: &[(S, &str)] = &[
     (S::ConciergeModel, "Concierge's model"),
     (S::ConciergeThinkingLevel, "Concierge's thinking"),
     (S::ConciergeAutoClearAtPercent, "Concierge clears at"),
-    (S::ArchitectureDiagram, "Architecture diagram"),
     (S::AutoRunAfterSetup, "Start run scripts after setup"),
     (S::DeveloperMode, "Developer mode"),
-    (S::TuiHarnesses, "Terminal agents"),
     (S::QueueEnabled, "Use the compute queue"),
     (S::QueueConcurrency, "Commands at once"),
     (S::QueueNiceness, "Niceness"),
@@ -227,10 +225,6 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     ),
     (S::QueueExtraPatterns, "One command pattern a line."),
     (S::QueueExemptPatterns, "One command pattern a line."),
-    (
-        S::TuiHarnesses,
-        "Run any installed agent in a terminal tab.",
-    ),
     (
         S::AutoRunAfterSetup,
         "A workspace's run scripts start once its setup finishes.",

@@ -1,6 +1,6 @@
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::settings::{RunIcon, Scripts};
-use ensemblr_core::terminal::{SpawnFailure, TerminalKind, TerminalState, TuiHarness};
+use ensemblr_core::terminal::{SpawnFailure, TerminalKind, TerminalState};
 use ensemblr_core::timeline::TurnFailure;
 
 use super::testing::{exited, facts, script, terminal, terminal_id};
@@ -56,12 +56,6 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
             run(2, "dev-server"),
             terminal(3, TerminalKind::Shell { ordinal: 1 }),
             titled,
-            terminal(
-                5,
-                TerminalKind::Agent {
-                    harness: TuiHarness::Codex,
-                },
-            ),
         ],
     );
     let all = tabs(&dock);
@@ -73,11 +67,10 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
             &Label::Run,
             &Label::Shell(1),
             &Label::Title("vim pricing.tsx".to_owned()),
-            &Label::Agent(TuiHarness::Codex),
         ]
     );
     let closes: Vec<bool> = all.iter().map(|tab| tab.closes).collect();
-    assert_eq!(closes, [false, false, true, true, true]);
+    assert_eq!(closes, [false, false, true, true]);
     let icons: Vec<TabIcon> = all.iter().map(|tab| tab.icon).collect();
     assert_eq!(
         icons,
@@ -86,7 +79,6 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
             TabIcon::Run(RunIcon::Globe),
             TabIcon::Shell,
             TabIcon::Shell,
-            TabIcon::Agent(TuiHarness::Codex),
         ]
     );
     // Setup or a run script that runs works; a shell that runs is idle.

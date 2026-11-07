@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use clap::{ArgGroup, Subcommand};
 use ensemblr_client::{Client, StartTerminal, TerminalInfo};
-use ensemblr_core::terminal::{SpawnFailure, TerminalId, TerminalKind, TerminalState, TuiHarness};
+use ensemblr_core::terminal::{SpawnFailure, TerminalId, TerminalKind, TerminalState};
 
 use crate::refs::WorkspaceRef;
 use crate::render::visible;
@@ -22,27 +22,24 @@ pub(crate) enum TerminalCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Start a terminal in a live Workspace: a Shell, the setup script, a
-    /// run script (the default one without a name) or a Terminal agent.
-    #[command(group(ArgGroup::new("what").required(true).args(["shell", "setup", "run", "agent"])))]
+    /// Start a terminal in a live Workspace: a Shell, the setup script or a
+    /// run script (the default one without a name).
+    #[command(group(ArgGroup::new("what").required(true).args(["shell", "setup", "run"])))]
     Start {
         /// The Workspace.
         workspace: WorkspaceRef,
         /// A Shell.
-        #[arg(long, conflicts_with_all = ["setup", "run", "agent"])]
+        #[arg(long, conflicts_with_all = ["setup", "run"])]
         shell: bool,
         /// The setup script.
-        #[arg(long, conflicts_with_all = ["run", "agent"])]
+        #[arg(long, conflicts_with = "run")]
         setup: bool,
         /// A run script; the default without a name.
         #[arg(long, value_name = "NAME", num_args = 0..=1, default_missing_value = "")]
         run: Option<String>,
         /// Stop the run script that runs first.
-        #[arg(long, conflicts_with_all = ["shell", "setup", "agent"])]
+        #[arg(long, conflicts_with_all = ["shell", "setup"])]
         restart: bool,
-        /// A Terminal agent: claude, codex or vibe.
-        #[arg(long, value_name = "HARNESS", conflicts_with = "run", value_parser = harness)]
-        agent: Option<TuiHarness>,
         /// Print it as JSON.
         #[arg(long)]
         json: bool,
@@ -68,14 +65,6 @@ pub(crate) enum TerminalCommand {
     },
 }
 
-/// A Terminal agent from its program's name.
-fn harness(word: &str) -> Result<TuiHarness, String> {
-    TuiHarness::ALL
-        .into_iter()
-        .find(|harness| harness.program() == word)
-        .ok_or_else(|| format!("{word:?} isn't one of claude, codex, vibe"))
-}
-
 /// Runs `command`.
 pub(crate) async fn terminal(client: &Client, command: TerminalCommand) -> Result<(), CliError> {
     match command {
@@ -85,18 +74,9 @@ pub(crate) async fn terminal(client: &Client, command: TerminalCommand) -> Resul
             setup,
             run,
             restart,
-            agent,
             json,
             ..
-        } => {
-            start(
-                client,
-                workspace,
-                what_to_start(setup, run, restart, agent),
-                json,
-            )
-            .await
-        }
+        } => start(client, workspace, what_to_start(setup, run, restart), json).await,
         TerminalCommand::Stop { terminal, close } => {
             client.stop_terminal(terminal, close).await?;
             Ok(())
@@ -122,19 +102,13 @@ async fn list(client: &Client, workspace: WorkspaceRef, json: bool) -> Result<()
 }
 
 /// What `terminal start`'s flags ask to start.
-fn what_to_start(
-    setup: bool,
-    run: Option<String>,
-    restart: bool,
-    agent: Option<TuiHarness>,
-) -> StartTerminal {
-    match (setup, run, agent) {
-        (true, _, _) => StartTerminal::Setup,
-        (_, Some(name), _) => StartTerminal::Run {
+fn what_to_start(setup: bool, run: Option<String>, restart: bool) -> StartTerminal {
+    match (setup, run) {
+        (true, _) => StartTerminal::Setup,
+        (_, Some(name)) => StartTerminal::Run {
             script: Some(name).filter(|name| !name.is_empty()),
             restart,
         },
-        (_, _, Some(harness)) => StartTerminal::Agent { harness },
         // `--shell`: clap takes nothing else.
         _ => StartTerminal::Shell,
     }
@@ -209,7 +183,6 @@ fn kind(kind: &TerminalKind) -> String {
         TerminalKind::Setup => "setup".to_owned(),
         TerminalKind::Run { script } => format!("run {}", visible(script)),
         TerminalKind::Shell { ordinal } => format!("shell {ordinal}"),
-        TerminalKind::Agent { harness } => format!("agent {}", harness.program()),
     }
 }
 
@@ -240,7 +213,7 @@ mod tests {
     use clap::Parser;
     use clap::error::ErrorKind;
     use ensemblr_client::TerminalInfo;
-    use ensemblr_core::terminal::{SpawnFailure, TerminalKind, TerminalState, TuiHarness};
+    use ensemblr_core::terminal::{SpawnFailure, TerminalKind, TerminalState};
 
     use super::{TerminalCommand, line, table};
     use crate::{Arguments, Command};
@@ -271,21 +244,13 @@ mod tests {
                 ..
             }
         ));
-        assert!(matches!(
-            parse(&["start", "bach", "--agent", "codex"]).unwrap(),
-            TerminalCommand::Start {
-                agent: Some(TuiHarness::Codex),
-                ..
-            }
-        ));
         let missing = parse(&["start", "bach"]).unwrap_err();
         assert_eq!(missing.kind(), ErrorKind::MissingRequiredArgument);
         assert_eq!(missing.exit_code(), 2);
         for two in [
             &["start", "bach", "--shell", "--setup"][..],
             &["start", "bach", "--setup", "--run"][..],
-            &["start", "bach", "--run", "dev", "--agent", "claude"][..],
-            &["start", "bach", "--agent", "gemini"][..],
+            &["start", "bach", "--agent", "claude"][..],
             &["start", "bach", "--shell", "--restart"][..],
         ] {
             assert!(parse(two).is_err(), "{two:?}");
@@ -388,15 +353,13 @@ mod tests {
         );
         assert_eq!(
             line(&info(
-                TerminalKind::Agent {
-                    harness: TuiHarness::Claude
-                },
+                TerminalKind::Shell { ordinal: 3 },
                 TerminalState::Exited {
                     code: None,
                     signal: Some(9)
                 }
             )),
-            format!("{ID}  agent claude  killed by signal 9\n")
+            format!("{ID}  shell 3  killed by signal 9\n")
         );
         assert_eq!(
             line(&info(

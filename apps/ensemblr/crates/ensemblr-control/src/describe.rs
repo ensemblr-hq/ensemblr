@@ -6,10 +6,9 @@
 //! A description is its op's section of `playbook/tools.md`, its lines
 //! joined into one paragraph. A playbook is put together per audience: the
 //! Session's introduction, its role (Orchestrator, a root that delegates
-//! through its Harness, a review, Manager, Leaf, Terminal agent, the
-//! Concierge), the parts only the roots hold (reviews, Linear writes, and
-//! the experimental Terminal agents and diagram while their switches are
-//! on), and what every Workspace agent shares. Each part names only tools
+//! through its Harness, a review, Manager, Leaf, a Workspace
+//! terminal, the Concierge), the parts only the roots hold (reviews and
+//! Linear writes), and what every Workspace agent shares. Each part names only tools
 //! its audience holds; `tests/playbooks.rs` holds them to the table.
 
 use std::sync::OnceLock;
@@ -32,8 +31,6 @@ const LEAF: &str = include_str!("playbook/leaf.md");
 const SUB_AGENT: &str = include_str!("playbook/sub_agent.md");
 const TERMINAL: &str = include_str!("playbook/terminal.md");
 const CONCIERGE: &str = include_str!("playbook/concierge.md");
-const HARNESS: &str = include_str!("playbook/harness.md");
-const DIAGRAM: &str = include_str!("playbook/diagram.md");
 const LINEAR_WRITES: &str = include_str!("playbook/linear_writes.md");
 const WORKSPACE: &str = include_str!("playbook/workspace.md");
 
@@ -92,15 +89,12 @@ fn parts(audience: Audience) -> Vec<&'static str> {
         AudienceKind::Manager => &[INTRO, MANAGER, SUB_AGENT],
         AudienceKind::Leaf => &[INTRO, LEAF, SUB_AGENT],
     };
-    let features = audience.features;
     let extras = [
         (root && audience.review, REVIEW),
         (
             (root && ensemblr && !audience.review) || kind == AudienceKind::Terminal,
             REVIEW_TOOL,
         ),
-        (reaches_roots && features.tui_harnesses, HARNESS),
-        (reaches_roots && features.architecture_diagram, DIAGRAM),
         (reaches_roots, LINEAR_WRITES),
         (true, WORKSPACE),
     ];

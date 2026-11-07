@@ -30,7 +30,10 @@ fn a_spawn_specs_debug_form_omits_environment_values_and_history() {
     let secret = "spawn-debug-secret-sentinel";
     let spec = SpawnSpec {
         id: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap(),
-        program: Program::Argv(vec!["true".into()]),
+        program: Program::Script {
+            shell: PathBuf::from("/bin/sh"),
+            command: "true".to_owned(),
+        },
         cwd: PathBuf::from("/tmp"),
         env: vec![("API_KEY".into(), Some(secret.into()))],
         size: GridSize::DEFAULT,

@@ -1,6 +1,5 @@
 //! `config.json`'s terminal settings: `app.appearance.terminalScrollbackMb`,
-//! `terminalFont` and `terminalFontSize`, and `app.experimental.tuiHarnesses`
-//! (Ensemblr 0.2's settings guide). Read from the parsed file as a whole,
+//! `terminalFont` and `terminalFontSize` (Ensemblr 0.2's settings guide). Read from the parsed file as a whole,
 //! so `crate::config` keeps passing those objects through untouched; phase
 //! 15 folds them into its typed settings. A value out of range or of the
 //! wrong type falls back to its default.
@@ -47,8 +46,6 @@ pub struct TerminalConfig {
     pub scrollback_mb: u16,
     /// The font.
     pub font: TerminalFont,
-    /// Terminal agents are offered: off unless the user turned them on.
-    pub tui_harnesses: bool,
 }
 
 impl Default for TerminalConfig {
@@ -56,7 +53,6 @@ impl Default for TerminalConfig {
         Self {
             scrollback_mb: DEFAULT_SCROLLBACK_MB,
             font: TerminalFont::default(),
-            tui_harnesses: false,
         }
     }
 }
@@ -91,10 +87,6 @@ impl TerminalConfig {
                     .and_then(|size| u8::try_from(size).ok())
                     .unwrap_or(defaults.font.size),
             },
-            tui_harnesses: raw
-                .pointer("/app/experimental/tuiHarnesses")
-                .and_then(Value::as_bool)
-                .unwrap_or(defaults.tui_harnesses),
         }
     }
 

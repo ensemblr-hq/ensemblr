@@ -22,7 +22,7 @@ use ensemblr_core::control::{Delegation, SpawnKind};
 use ensemblr_policy::control::{afk_denial, plan_denial};
 use ensemblr_policy::{Role, Spelling};
 
-use crate::audience::{Audience, AudienceKind, ConfirmKind, Features, Moment, OpFacts, Verdict};
+use crate::audience::{Audience, AudienceKind, ConfirmKind, Moment, OpFacts, Verdict};
 use crate::envelope::{Code, Envelope};
 use crate::op::Op;
 use crate::origin::{Origin, OriginKind};
@@ -111,10 +111,10 @@ pub fn listed(audience: &Audience, op: Op) -> bool {
         && decide(audience, None, op, &OpFacts::default()) == Verdict::Allow
 }
 
-/// `origin`'s audience, with `features` as they are now. A descendant
+/// `origin`'s audience. A descendant
 /// always delegates through Ensemblr; a review is a Session spawned as one.
 #[must_use]
-pub fn audience(origin: &Origin, features: Features) -> Audience {
+pub fn audience(origin: &Origin) -> Audience {
     let kind = match origin.kind {
         OriginKind::Session { .. } => match origin.role() {
             Role::Root => AudienceKind::Root,
@@ -135,7 +135,6 @@ pub fn audience(origin: &Origin, features: Features) -> Audience {
             origin.lineage.delegation
         },
         review: session && origin.lineage.spawn == Some(SpawnKind::Review),
-        features,
         retired: false,
     }
 }
@@ -175,7 +174,7 @@ type Rule = (Withheld, fn(&Audience) -> bool, &'static str);
 /// Who each withheld set holds an op back from, and what they are told
 /// (`{tool}` is the op as the caller holds it), in the order they are
 /// checked.
-const WITHHELD: [Rule; 10] = [
+const WITHHELD: [Rule; 8] = [
     (
         Withheld::BRIDGE,
         |audience| audience.kind != AudienceKind::Bridge,
@@ -223,18 +222,6 @@ const WITHHELD: [Rule; 10] = [
         "This conversation delegates through its Harness's own sub-agents, so {tool} is \
          withheld. Use your Harness's sub-agent tool instead.",
     ),
-    (
-        Withheld::TUI,
-        |audience| !audience.features.tui_harnesses,
-        "{tool} is off: Terminal agents are an experimental feature the user hasn't turned on. \
-         Work without it.",
-    ),
-    (
-        Withheld::DIAGRAM,
-        |audience| !audience.features.architecture_diagram,
-        "{tool} is off: the architecture diagram is an experimental feature the user hasn't \
-         turned on. Work without it.",
-    ),
 ];
 
 /// The static refusal of `op` for `audience`, if it is withheld from it.
@@ -269,9 +256,7 @@ mod tests {
     use ensemblr_core::control::Delegation;
 
     use super::{decide, decide_spelled, listed};
-    use crate::audience::{
-        Audience, AudienceKind, ConfirmKind, Features, Moment, OpFacts, Verdict,
-    };
+    use crate::audience::{Audience, AudienceKind, ConfirmKind, Moment, OpFacts, Verdict};
     use crate::envelope::Code;
     use crate::op::Op;
 
@@ -280,10 +265,6 @@ mod tests {
         has_chat_tab: true,
         delegation: Delegation::Ensemblr,
         review: false,
-        features: Features {
-            tui_harnesses: false,
-            architecture_diagram: false,
-        },
         retired: false,
     };
 

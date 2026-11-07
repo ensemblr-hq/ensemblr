@@ -163,7 +163,7 @@ impl ConfigModel {
     }
 
     /// Hands what the rest of the app reads to `AppState`: the chat tabs'
-    /// preferences (phase 8) and whether Terminal agents are on (phase 9).
+    /// preferences (phase 8).
     fn hand_on(&self, cx: &mut Context<'_, Self>) {
         let Some(snapshot) = self.snapshot.as_deref() else {
             return;
@@ -176,11 +176,8 @@ impl ConfigModel {
                 .map(|resolved| &resolved.value)
         };
         let preferences = Preferences::from_config(value);
-        let agents = value(SettingId::TuiHarnesses)
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
         self.app
-            .update(cx, |app, cx| app.take_config(preferences, agents, cx));
+            .update(cx, |app, cx| app.take_config(preferences, cx));
     }
 
     /// Sets `id` to `value` (`None` removes it, so its default fills in):

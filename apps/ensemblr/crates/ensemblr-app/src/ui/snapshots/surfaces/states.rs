@@ -89,15 +89,6 @@ fn states() -> Vec<Surface> {
                 d.right_click("issue-#327");
             },
         ),
-        surface(
-            "surface-dock-agent-picker",
-            super::super::terminals::agents_on,
-            |d| {
-                super::dialog(d, |d| {
-                    command(d, Box::new(crate::command::terminals::LaunchTerminalAgent));
-                });
-            },
-        ),
         surface("surface-sync-map", super::on("sync-board"), |d| {
             super::dialog(d, |d| {
                 command(d, Box::new(crate::command::sync::MapOrCloneProject));

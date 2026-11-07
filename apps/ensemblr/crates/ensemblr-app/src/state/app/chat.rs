@@ -29,22 +29,13 @@ impl AppState {
         &mut self.chat
     }
 
-    /// Takes what `config.json` says about the chat tabs, and whether
-    /// Terminal agents are on: phase 15's config model hands both on.
-    pub(crate) fn take_config(
-        &mut self,
-        preferences: Preferences,
-        terminal_agents: bool,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if self.chat.preferences == preferences && self.terminal_agents == terminal_agents {
+    /// Takes what `config.json` says about the chat tabs: phase 15's
+    /// config model hands it on.
+    pub(crate) fn take_config(&mut self, preferences: Preferences, cx: &mut Context<'_, Self>) {
+        if self.chat.preferences == preferences {
             return;
         }
-        if self.terminal_agents != terminal_agents {
-            crate::command::menus::set_terminal_agents(terminal_agents, cx);
-        }
         self.chat.preferences = preferences;
-        self.terminal_agents = terminal_agents;
         cx.notify();
     }
 

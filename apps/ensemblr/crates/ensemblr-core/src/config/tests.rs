@@ -182,6 +182,24 @@ fn a_list_with_a_bad_item_falls_back_whole() {
 }
 
 #[test]
+fn a_removed_setting_in_an_old_file_loads_without_a_diagnostic() {
+    let loaded = parse(
+        r#"{ "app": { "experimental": {
+            "architectureDiagram": true,
+            "tuiHarnesses": true,
+            "developerMode": true
+        } } }"#,
+    )
+    .unwrap();
+
+    assert_eq!(loaded.diagnostics, []);
+    assert_eq!(
+        loaded.raw["app"]["experimental"]["tuiHarnesses"],
+        json!(true)
+    );
+}
+
+#[test]
 fn an_unknown_key_is_diagnosed_and_kept() {
     let loaded =
         parse(r#"{ "theme": "dark", "app": { "git": { "signCommits": true } } }"#).unwrap();

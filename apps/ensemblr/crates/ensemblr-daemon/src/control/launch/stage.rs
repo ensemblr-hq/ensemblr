@@ -2,8 +2,7 @@
 //! `control/`: the `ensemblr` skill's plugin and the Pi extension, each in
 //! a directory named by its content's hash (written once, through a
 //! temporary directory and a rename, so a running process never sees one
-//! half written); a Pi Session's tools file and a Workspace's Terminal
-//! agent playbook, written `0600`. Nothing goes into the user's own setup.
+//! half written); a Pi Session's tools file, written `0600`. Nothing goes into the user's own setup.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -13,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_control::audience::Audience;
 use ensemblr_control::{plugin, server as control};
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::SessionId;
 use ensemblr_policy::Spelling;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -66,17 +65,6 @@ pub(super) fn forget_tools(shared: &Shared, session: SessionId) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => tracing::warn!(%error, %session, "couldn't remove a control tools file"),
     }
-}
-
-/// Writes `workspace`'s Terminal agent playbook, if there is one.
-pub(super) fn playbook(shared: &Shared, workspace: WorkspaceId, text: &str) -> Option<PathBuf> {
-    if text.is_empty() {
-        return None;
-    }
-    let path = root(shared)
-        .join("terminals")
-        .join(format!("{workspace}.md"));
-    logged(private(&path, text.as_bytes()), "Terminal agent playbook").map(|()| path)
 }
 
 fn tools_path(shared: &Shared, session: SessionId) -> PathBuf {

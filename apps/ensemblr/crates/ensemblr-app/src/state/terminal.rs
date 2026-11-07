@@ -202,8 +202,7 @@ impl TerminalModel {
         self.terminal
     }
 
-    /// The user types into it: a Shell's or a Terminal agent's, until its
-    /// program ends.
+    /// The user types into it: a Shell's, until its program ends.
     pub(crate) const fn takes_input(&self) -> bool {
         self.takes_input && !self.ended
     }
@@ -283,7 +282,7 @@ impl TerminalModel {
         }
     }
 
-    /// Types, pastes, clicks: a Shell's or a Terminal agent's only.
+    /// Types, pastes, clicks: a Shell's only.
     pub(crate) fn input(&self, input: Input) {
         if self.takes_input() {
             self.act(TerminalOp::Input { input });

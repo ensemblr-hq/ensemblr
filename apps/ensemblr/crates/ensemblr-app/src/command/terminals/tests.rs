@@ -77,7 +77,7 @@ fn the_run_chord_leaves_reverse_search_to_the_shell() {
 }
 
 /// A Workspace's dock on screen, open, a Shell shown, a script of each
-/// kind that runs, Terminal agents on.
+/// kind that runs.
 fn busy_dock() -> Ctx {
     let (_, selected) = contexts().swap_remove(3);
     Ctx {
@@ -92,7 +92,6 @@ fn busy_dock() -> Ctx {
             default_script: true,
             run_runs: true,
             scripts: vec![("dev-server".to_owned(), true)],
-            agents: true,
         },
         ..selected
     }

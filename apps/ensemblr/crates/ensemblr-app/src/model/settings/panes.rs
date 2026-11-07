@@ -175,12 +175,7 @@ const DIAGNOSTICS: &[Group] = &[group(GroupId::SetupWizard, &[S::OnboardingCompl
 
 const EXPERIMENTAL: &[Group] = &[group(
     GroupId::Experimental,
-    &[
-        S::TuiHarnesses,
-        S::AutoRunAfterSetup,
-        S::DeveloperMode,
-        S::ArchitectureDiagram,
-    ],
+    &[S::AutoRunAfterSetup, S::DeveloperMode],
 )];
 
 /// `pane`'s groups, top to bottom. The Repository panes are A's and list

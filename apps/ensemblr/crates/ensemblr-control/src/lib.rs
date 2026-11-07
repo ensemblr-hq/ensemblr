@@ -46,7 +46,7 @@ pub mod server;
 pub mod table;
 
 pub use args::OpArgs;
-pub use audience::{Audience, AudienceKind, ConfirmKind, Features, Moment, Verdict};
+pub use audience::{Audience, AudienceKind, ConfirmKind, Moment, Verdict};
 pub use dispatch::{Dispatch, Pending};
 pub use envelope::{Code, Envelope, Reply};
 pub use op::Op;

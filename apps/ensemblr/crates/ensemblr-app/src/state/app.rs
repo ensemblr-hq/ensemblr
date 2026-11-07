@@ -120,8 +120,6 @@ pub(crate) struct AppState {
     chat: ChatTabs,
     /// The dock of the Workspace on screen (phase 9, `app/dock.rs`).
     dock: Option<crate::model::dock::DockFacts>,
-    /// Terminal agents are on in `config.json` (phase 15's config model).
-    terminal_agents: bool,
     /// The sync overview (phase 16, `model::sync`), which C's feed keeps.
     sync: crate::model::sync::SyncModel,
     /// Linear's accounts, rows and detail (phase 14).

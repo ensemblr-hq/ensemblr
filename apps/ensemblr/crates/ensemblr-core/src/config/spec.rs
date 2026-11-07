@@ -144,14 +144,10 @@ settings! {
     ConciergeThinkingLevel = "app.concierge.thinkingLevel",
     /// When it clears its context.
     ConciergeAutoClearAtPercent = "app.concierge.autoClearAtPercent",
-    /// The architecture diagram.
-    ArchitectureDiagram = "app.experimental.architectureDiagram",
     /// Run scripts start once setup finishes.
     AutoRunAfterSetup = "app.experimental.autoRunAfterSetup",
     /// Diagnostics shows what developers need.
     DeveloperMode = "app.experimental.developerMode",
-    /// Terminal agents.
-    TuiHarnesses = "app.experimental.tuiHarnesses",
     /// The compute queue is on.
     QueueEnabled = "app.computeQueue.enabled",
     /// How many heavy commands run at once.
@@ -454,10 +450,8 @@ pub const SPECS: &[Spec] = &[
         || json!(0.8),
         Read,
     ),
-    spec(S::ArchitectureDiagram, Bool, OFF, ReadWrite),
     spec(S::AutoRunAfterSetup, Bool, OFF, ReadWrite),
     spec(S::DeveloperMode, Bool, OFF, ReadWrite),
-    spec(S::TuiHarnesses, Bool, OFF, ReadWrite),
     spec(S::QueueEnabled, Bool, ON, Read),
     spec(
         S::QueueConcurrency,
@@ -484,6 +478,13 @@ pub const SPECS: &[Spec] = &[
     spec(S::ClaudeExecutablePath, Kind::Executable, NULL, Read),
     spec(S::CodexExecutablePath, Kind::Executable, NULL, Read),
     spec(S::PiExecutablePath, Kind::Executable, NULL, Read),
+];
+
+/// Settings a later build removed (ADR 0141): an old `config.json` that
+/// still sets one loads without a diagnostic, and nothing reads it.
+pub const RETIRED: &[&str] = &[
+    "app.experimental.architectureDiagram",
+    "app.experimental.tuiHarnesses",
 ];
 
 /// Why a setting has no row in the Settings window.
@@ -519,7 +520,6 @@ pub const INERT: &[SettingId] = &[
     S::RoleAssignments,
     S::ClaudeSubagentMode,
     S::TitleBar,
-    S::ArchitectureDiagram,
 ];
 
 #[cfg(test)]

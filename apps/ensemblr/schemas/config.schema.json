@@ -432,11 +432,6 @@
 					"description": "Settings → Experimental.",
 					"additionalProperties": false,
 					"properties": {
-						"architectureDiagram": {
-							"type": "boolean",
-							"default": false,
-							"description": "Enable the workspace architecture diagram: its pane, its two agent-control ops, and the `architecture-diagram` skill."
-						},
 						"autoRunAfterSetup": {
 							"type": "boolean",
 							"default": false,
@@ -446,11 +441,6 @@
 							"type": "boolean",
 							"default": false,
 							"description": "Expose developer-facing panels and diagnostics."
-						},
-						"tuiHarnesses": {
-							"type": "boolean",
-							"default": false,
-							"description": "Enable the third-party CLI agent harnesses Ensemblr launches into a terminal tab: the launcher, its menu item and shortcut, and the `launchHarness` agent-control op."
 						}
 					}
 				},

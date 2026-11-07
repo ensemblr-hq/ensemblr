@@ -384,8 +384,10 @@ impl Reader {
             }
             for (key, value) in self.object(&path, value).into_iter().flatten() {
                 let path = child(&path, key);
-                match SettingId::from_key(&format!("app.{group}.{key}")) {
+                let full = format!("app.{group}.{key}");
+                match SettingId::from_key(&full) {
                     Some(id) => self.setting(&path, id, value),
+                    None if spec::RETIRED.contains(&full.as_str()) => {}
                     None => self.notes.unknown(&path),
                 }
             }

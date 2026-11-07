@@ -15,13 +15,11 @@ use crate::reason;
 
 /// Refused for every planning caller.
 pub const PLAN_BLOCKED: &[&str] = &[
-    "launchHarness",
     "startTerminal",
     "writeTerminal",
     "resolveDiffComments",
     "runQueued",
     "mergePullRequest",
-    "updateArchitectureDiagram",
     "linearCreateIssue",
     "linearUpdateIssue",
     "startReview",
@@ -66,7 +64,6 @@ pub const PLAN_ALLOWED: &[&str] = &[
     "setName",
     "setBranchName",
     "setSummary",
-    "getArchitectureDiagram",
     "getConversationStatus",
     "getLastMessage",
     "readConversation",

@@ -1,36 +1,16 @@
-//! What `decide` reads about a call besides the table: the feature flags,
-//! resolved; the caller's [`Moment`] (its Session's Plan Mode and AFK from
+//! What `decide` reads about a call besides the table: the caller's [`Moment`] (its Session's Plan Mode and AFK from
 //! phase 11's snapshot, its Workspace's Permission mode as it is now); and
 //! the [`OpFacts`] its arguments and the records say.
 
 use ensemblr_control::args::conversation;
 use ensemblr_control::audience::OpFacts;
 use ensemblr_control::frontier::is_frontier;
-use ensemblr_control::{Features, Moment, OpArgs, Origin, OriginKind};
-use ensemblr_core::config::spec::SettingId;
+use ensemblr_control::{Moment, OpArgs, Origin, OriginKind};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{SessionId, WorkspaceId};
-use serde_json::Value;
 
 use crate::shared::Shared;
 use crate::state::lock;
-
-/// The experimental switches as `config.json` resolves them now, managed
-/// locks included.
-pub(super) fn features(shared: &Shared) -> Features {
-    // shortcut: resolves every setting to read two; cache it by the config's
-    // revision if the bench's control_p99 shows it.
-    let resolved = crate::user_config::resolved(shared);
-    let on = |id| {
-        resolved
-            .iter()
-            .any(|setting| setting.id == id && setting.value == Value::Bool(true))
-    };
-    Features {
-        tui_harnesses: on(SettingId::TuiHarnesses),
-        architecture_diagram: on(SettingId::ArchitectureDiagram),
-    }
-}
 
 /// `origin`'s moment, acting in `workspace`: `None` when its Session or
 /// Workspace isn't recorded, so the call fails closed.

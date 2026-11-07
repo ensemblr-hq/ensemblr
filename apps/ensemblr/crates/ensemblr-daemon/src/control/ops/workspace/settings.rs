@@ -1,6 +1,5 @@
 //! The Concierge's settings ops (rows 51–52, on phase 15's config
-//! service), the retired memory row (50), the architecture diagram's two
-//! rows (34–35: not built, Q12) and `checkPlanModeTool` (56): the verdict
+//! service), the retired memory row (50) and `checkPlanModeTool` (56): the verdict
 //! phase 11's gate gives the same call on its permission path.
 
 use std::collections::BTreeMap;
@@ -20,13 +19,10 @@ use serde_json::{Map, Value, json};
 
 use crate::shared::Shared;
 
-/// Routes the settings', the gate's, the retired and the unbuilt ops: the
+/// Routes the settings', the gate's and the retired ops: the
 /// last of the router's areas, so it answers any op left.
 pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) -> Reply {
     match args {
-        Args::GetArchitectureDiagram(_) | Args::UpdateArchitectureDiagram(_) => {
-            Err(diagram_unbuilt())
-        }
         Args::RecallMemory(_) => Err(memory_retired()),
         Args::GetAppSettings(_) => Ok(app_settings(shared)),
         Args::UpdateAppSettings(args) => update_app_settings(shared, args).await,
@@ -49,15 +45,6 @@ const SECTIONS: [&str; 6] = [
     "appearance",
     "experimental",
 ];
-
-/// Rows 34–35 while the flag is on: the diagram's format isn't designed
-/// yet (Q12).
-pub(super) fn diagram_unbuilt() -> Envelope {
-    Envelope::new(
-        Code::Internal,
-        "The architecture diagram isn't built in this version of Ensemblr. Work without it.",
-    )
-}
 
 /// Row 50, should a call get past the policy: retired for everyone.
 pub(super) fn memory_retired() -> Envelope {

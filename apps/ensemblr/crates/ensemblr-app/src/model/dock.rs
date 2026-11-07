@@ -1,6 +1,6 @@
 //! The dock as plain data (phase 9, Builder C): its tabs from a
 //! Workspace's `Dock` (Setup, Run with the running or default script's
-//! icon, then each Shell and Terminal agent), each tab's icon and mark (running,
+//! icon, then each Shell), each tab's icon and mark (running,
 //! finished, failed, needs you, idle) and label, and the actions each
 //! state offers: Set up scripts, Run setup script, Run, Open :PORT and
 //! Stop (Ensemblr 0.2's UX conventions).
@@ -9,9 +9,7 @@ use ensemblr_client::{Dock, TerminalInfo};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
-use ensemblr_core::terminal::{
-    TerminalId, TerminalKind, TerminalState, TuiHarness, offered_locally,
-};
+use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState, offered_locally};
 use ensemblr_core::timeline::TurnFailure;
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +21,7 @@ pub(crate) enum DockTab {
     Setup,
     /// The run scripts'.
     Run,
-    /// A Shell or a Terminal agent.
+    /// A Shell.
     Terminal {
         /// Which.
         terminal: TerminalId,
@@ -50,7 +48,7 @@ pub(crate) enum Shown {
     Setup,
     /// Run.
     Run,
-    /// A Shell or a Terminal agent.
+    /// A Shell.
     Terminal(TerminalId),
     /// The default Terminal tab, its Shell not started yet (phase 9 Q3).
     NewShell,
@@ -78,8 +76,6 @@ pub(crate) enum Label {
     Run,
     /// "Terminal", or "Terminal 2" and on.
     Shell(u16),
-    /// A Terminal agent, by its program.
-    Agent(TuiHarness),
     /// The title its program set.
     Title(String),
 }
@@ -95,7 +91,7 @@ pub(crate) struct Tab {
     pub(crate) mark: Mark,
     /// Its icon.
     pub(crate) icon: TabIcon,
-    /// It has a close button: a Shell's or a Terminal agent's.
+    /// It has a close button: a Shell's.
     pub(crate) closes: bool,
 }
 
@@ -108,8 +104,6 @@ pub(crate) enum TabIcon {
     Run(RunIcon),
     /// A Shell's terminal.
     Shell,
-    /// A Terminal agent's program's mark.
-    Agent(TuiHarness),
 }
 
 /// The Workspace's setup terminal.
@@ -163,8 +157,8 @@ pub(crate) fn runs(info: &TerminalInfo) -> bool {
 }
 
 /// A terminal's mark: setup or a run script running works, waiting at a
-/// prompt needs you, ended well is finished, ended badly failed; a Shell or
-/// a Terminal agent that runs is idle, as it always does; never run is
+/// prompt needs you, ended well is finished, ended badly failed; a Shell
+/// that runs is idle, as it always does; never run is
 /// idle. A dev server's spinner turns for hours, as the user asked: it
 /// shares the marks' synced 8 frames a second and redraws the dock but
 /// not the terminal in it, a cached view (ADR 0108).
@@ -214,8 +208,7 @@ pub(crate) fn idle_tabs() -> Vec<Tab> {
     ]
 }
 
-/// The dock's tabs: Setup, Run, then each Shell and Terminal agent as they
-/// started; with no Shell, the default Terminal tab, which starts one when
+/// The dock's tabs: Setup, Run, then each Shell as they started; with no Shell, the default Terminal tab, which starts one when
 /// shown.
 pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
     let dock = &facts.dock;
@@ -236,25 +229,18 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
         },
     ];
     tabs.extend(dock.terminals.iter().filter_map(|info| {
-        let icon = match info.kind {
-            TerminalKind::Agent { harness } => TabIcon::Agent(harness),
-            _ => TabIcon::Shell,
-        };
         let label = match (&info.title, &info.kind) {
-            (Some(title), TerminalKind::Shell { .. } | TerminalKind::Agent { .. })
-                if !title.trim().is_empty() =>
-            {
+            (Some(title), TerminalKind::Shell { .. }) if !title.trim().is_empty() => {
                 Label::Title(title.clone())
             }
             (_, TerminalKind::Shell { ordinal }) => Label::Shell(*ordinal),
-            (_, TerminalKind::Agent { harness }) => Label::Agent(*harness),
             (_, TerminalKind::Setup | TerminalKind::Run { .. }) => return None,
         };
         Some(Tab {
             shown: Shown::Terminal(info.id),
             label,
             mark: mark(Some(info)),
-            icon,
+            icon: TabIcon::Shell,
             closes: true,
         })
     }));

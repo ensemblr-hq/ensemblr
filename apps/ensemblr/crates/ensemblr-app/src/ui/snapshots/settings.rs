@@ -107,7 +107,6 @@ pub(super) fn usual() -> Vec<Set> {
         file(SettingId::DefaultThinkingLevel, json!("high")),
         file(SettingId::CodeTheme, json!("github-dark")),
         file(SettingId::TerminalFontSize, json!(13)),
-        file(SettingId::TuiHarnesses, json!(true)),
         file(SettingId::DictationEnabled, json!(true)),
         file(
             SettingId::Environment,

@@ -8,7 +8,7 @@
 use ensemblr_client::{StartTerminal, TerminalInfo};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
-use ensemblr_core::terminal::{TerminalKind, script_label};
+use ensemblr_core::terminal::script_label;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -314,14 +314,9 @@ fn notice(ctx: &Pane<'_>, cx: &App) -> Div {
         .child(words::RESTORED)
 }
 
-/// Over a Shell or a Terminal agent that ended: how, Restart and Close.
+/// Over a Shell that ended: how, Restart and Close.
 fn ended(ctx: &Pane<'_>, info: &TerminalInfo, cx: &App) -> Div {
-    let again = match info.kind {
-        TerminalKind::Agent { harness } => StartTerminal::Agent { harness },
-        TerminalKind::Shell { .. } | TerminalKind::Setup | TerminalKind::Run { .. } => {
-            StartTerminal::Shell
-        }
-    };
+    let again = StartTerminal::Shell;
     let (app, terminal) = (ctx.app.clone(), info.id);
     let (layout, workspace) = (ctx.layout.clone(), ctx.workspace);
     let restart = Button::new("shell-restart")

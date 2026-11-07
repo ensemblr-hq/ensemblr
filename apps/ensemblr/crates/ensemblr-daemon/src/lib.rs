@@ -18,7 +18,7 @@
 //!   live blocks, `fake`, which reads the fake Harness's switches, and
 //!   `metrics`, the counters `Request::Metrics` reads.
 //! - Terminals (phase 9): `terminals`, the one service that starts the
-//!   dock's Shells, setup and run scripts and Terminal agents.
+//!   dock's Shells and setup and run scripts.
 //! - Review, diff and pull requests (phase 10): `review`, with its own
 //!   subscriptions, records and GitHub monitor.
 //! - Phase 15: `settings_ops`, which routes `Request::Settings` to

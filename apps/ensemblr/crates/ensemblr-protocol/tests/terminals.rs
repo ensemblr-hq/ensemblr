@@ -12,7 +12,7 @@ use ensemblr_core::terminal::{
     CellPx, CursorShape, CursorView, Frame, GridSize, Input, Key, LinkSpan, Modes, Mods,
     MouseButton, MouseFormat, MouseInput, MouseKind, MouseReport, Palette, Row, Run, ScrollOp,
     ScrollView, Secret, SelectKind, SelectOp, SelectionView, Side, SpawnFailure, Style, TermColor,
-    TerminalFont, TerminalId, TerminalKind, TerminalState, TuiHarness, Underline,
+    TerminalFont, TerminalId, TerminalKind, TerminalState, Underline,
 };
 use ensemblr_protocol::frame::MAX_FRAME;
 use ensemblr_protocol::{
@@ -103,12 +103,6 @@ fn every_terminal_request_reads_back() {
             terminal: terminal(),
             ansi: false,
             lines: 100,
-        },
-        TerminalRequest::Start {
-            workspace: workspace(),
-            start: StartTerminal::Agent {
-                harness: TuiHarness::Claude,
-            },
         },
         TerminalRequest::Op {
             terminal: terminal(),
@@ -201,9 +195,6 @@ fn every_start_reads_back() {
         StartTerminal::Run {
             script: None,
             restart: true,
-        },
-        StartTerminal::Agent {
-            harness: TuiHarness::Vibe,
         },
     ];
     for start in starts {
@@ -435,16 +426,6 @@ fn every_terminal_code_reads_back_and_says_what_went_wrong() {
             },
             "the terminal didn't start (PtyUnavailable)".to_owned(),
         ),
-        (
-            TerminalFailure::AgentsDisabled,
-            "terminal agents are off".to_owned(),
-        ),
-        (
-            TerminalFailure::HarnessNotFound {
-                harness: TuiHarness::Codex,
-            },
-            "codex isn't installed".to_owned(),
-        ),
     ];
     for (code, said) in codes {
         let failure = Failure::Terminal(code);
@@ -458,9 +439,6 @@ fn every_terminal_code_reads_back_and_says_what_went_wrong() {
 fn a_detail_carries_its_dock_and_each_terminal_state_reads_back() {
     let dock = Dock {
         terminals: vec![
-            info(TerminalKind::Agent {
-                harness: TuiHarness::Claude,
-            }),
             TerminalInfo {
                 state: TerminalState::Failed {
                     failure: SpawnFailure::ShellMissing,
