@@ -5,6 +5,7 @@ use ensemblr_core::integrations::{LinearAccountId, SignInId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
@@ -24,7 +25,14 @@ pub(crate) fn section(
 ) -> AnyElement {
     let shown = app.read(cx);
     let model = shown.linear();
-    let can_connect = model.has_client_id() && model.has_secret_store();
+    // Why Connect and Reconnect are off, said on each row that has one.
+    let blocked = if !model.has_client_id() {
+        Some(words::NO_CLIENT_ID)
+    } else if !model.has_secret_store() {
+        Some(words::STORE_FIRST)
+    } else {
+        None
+    };
     let mut rows: Vec<AnyElement> = model
         .info
         .as_ref()
@@ -39,7 +47,7 @@ pub(crate) fn section(
                     organization: &account.organization_name,
                     viewer: &account.viewer_name,
                     armed,
-                    can_connect,
+                    blocked,
                 },
                 cx,
             )
@@ -74,18 +82,11 @@ pub(crate) fn section(
                 .into_any_element(),
         );
     }
-    let reason = if !model.has_client_id() {
-        Some(words::NO_CLIENT_ID)
-    } else if !model.has_secret_store() {
-        Some(words::STORE_FIRST)
-    } else {
-        None
-    };
     rows.push(connect_row(
         app,
         model.sign_in,
         model.sign_in_starting,
-        reason,
+        blocked,
         cx,
     ));
     settings_section(
@@ -104,7 +105,8 @@ struct AccountRow<'a> {
     organization: &'a str,
     viewer: &'a str,
     armed: Option<LinearAccountId>,
-    can_connect: bool,
+    /// Why signing in can't start now.
+    blocked: Option<&'static str>,
 }
 
 fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> AnyElement {
@@ -114,8 +116,11 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         organization,
         viewer,
         armed,
-        can_connect,
+        blocked,
     } = row_data;
+    let reconnect = state == LinearAccountState::ReconnectRequired;
+    // A Reconnect that can't run says why on its own row.
+    let blocked = blocked.filter(|_| reconnect);
     let action = app.clone();
     let label = if state == LinearAccountState::ReconnectRequired {
         words::RECONNECT
@@ -130,12 +135,13 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
     };
     row(
         organization.to_owned(),
-        Some(words::signed_in_as(viewer, state_label).into()),
+        Some(words::account_line(viewer, state_label, blocked).into()),
         Button::new(SharedString::from(format!("linear-account-{id}")))
-            .ghost()
+            // Reconnect is what the row asks for, so it looks like a button.
+            .when_else(reconnect, |button| button.outline(), |button| button.ghost())
             .dense()
             .label(label)
-            .disabled(state == LinearAccountState::ReconnectRequired && !can_connect)
+            .disabled(blocked.is_some())
             .on_click(move |_, window, cx| {
                 if state == LinearAccountState::ReconnectRequired {
                     window.dispatch_action(
