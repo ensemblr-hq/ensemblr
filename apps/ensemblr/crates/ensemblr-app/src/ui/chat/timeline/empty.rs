@@ -61,7 +61,7 @@ pub(crate) fn heading(app: &AppState, workspace: WorkspaceId, cx: &App) -> AnyEl
         .children(branch.map(|branch| {
             h_flex()
                 .max_w_full()
-                .gap_1p5()
+                .gap_1()
                 .text_body()
                 .text_color(theme.muted_foreground)
                 .child(div().flex_none().child(words::WORKS_ON))
