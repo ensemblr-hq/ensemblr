@@ -36,6 +36,7 @@ pub(super) fn scenes() -> Vec<Surface> {
             |d| {
                 // A thread opens in place to its whole body and its actions.
                 d.scroll_down("checks-list", 360.);
+                d.scroll_into_view("thread-You", "checks-list");
                 d.click("thread-You");
             },
         ),
@@ -85,5 +86,6 @@ pub(super) fn scenes() -> Vec<Surface> {
 /// scrolled first so the comments show on the smallest window.
 fn open_thread_menu(d: &mut Driver<'_>) {
     d.scroll_down("checks-list", 360.);
+    d.scroll_into_view("thread-You", "checks-list");
     d.right_click("thread-You");
 }
