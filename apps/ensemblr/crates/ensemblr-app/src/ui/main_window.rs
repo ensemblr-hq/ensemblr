@@ -168,6 +168,17 @@ impl MainWindow {
         let subscriptions = vec![
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe(&layout, |_, _, cx| cx.notify()),
+            // Checks shown or left: the right panel's width may follow.
+            cx.observe(&review, {
+                let mut checks = false;
+                move |_, review, cx| {
+                    let now = review.read(cx).view().tab == crate::model::review::PanelTab::Checks;
+                    if now != checks {
+                        checks = now;
+                        cx.notify();
+                    }
+                }
+            }),
             cx.observe_window_bounds(window, |this, window, cx| this.keep_bounds(window, cx)),
             // A view that held the keyboard went away: the window takes it
             // back, so its menu items and keys stay live.
@@ -258,9 +269,10 @@ impl MainWindow {
             size.width.as_f32(),
             size.height.as_f32(),
             saved.sidebar_width,
-            saved.open.sidebar,
-            saved.open.right_panel && workspace,
+            (saved.open.sidebar, saved.open.right_panel && workspace),
             saved.right_panel_width,
+            // Checks reads in sentences: give it the room the chat leaves.
+            self.review.read(cx).view().tab == crate::model::review::PanelTab::Checks,
         );
         (regions, workspace)
     }
