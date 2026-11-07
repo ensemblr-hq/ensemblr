@@ -141,6 +141,41 @@ pub(crate) fn expanded_width(panel_inner: f32, count: u8) -> f32 {
     (shared / count).floor().max(EXPANDED_MIN)
 }
 
+/// The wells' whole width, the padding on both sides included, for wells
+/// `widths` wide (`None` collapsed).
+pub(crate) fn content_width(widths: &[Option<f32>; 5]) -> f32 {
+    widths
+        .iter()
+        .map(|width| width.unwrap_or(COLLAPSED))
+        .sum::<f32>()
+        + 4. * GAP
+        + 2. * PADDING
+}
+
+/// Where the wells' sideways scroll starts so a well `width` wide from
+/// `left` is wholly in view, the padding beside it too, in a view `view`
+/// wide now scrolled to `start`; at most `max`. A well already in view
+/// leaves the scroll where it is.
+pub(crate) fn reveal(start: f32, view: f32, (left, width): (f32, f32), max: f32) -> f32 {
+    let wanted = if left - PADDING < start {
+        left - PADDING
+    } else if left + width + PADDING > start + view {
+        left + width + PADDING - view
+    } else {
+        start
+    };
+    wanted.clamp(0., max.max(0.))
+}
+
+/// The wells' widths in a Board `inner` wide with none opened: `None`
+/// collapsed.
+#[cfg(test)]
+pub(crate) fn widths_for(inner: f32) -> [Option<f32>; 5] {
+    let count = expanded(inner);
+    let width = expanded_width(inner, count);
+    COLUMNS.map(|kind| is_expanded(kind, count).then_some(width))
+}
+
 /// Where a card dragged over a column at `y` goes, given the middles of
 /// the cards already there, top to bottom: past every card whose middle
 /// is above `y`. Cards scrolled above the list count as `f32::NEG_INFINITY`.
@@ -269,6 +304,27 @@ mod tests {
                 expanded_width(inner, count)
             );
         }
+    }
+
+    #[test]
+    fn revealing_a_well_scrolls_it_wholly_into_view_and_no_further() {
+        use super::reveal;
+        // A view 700 wide at the start: a well from 500 to 712 needs 28 more.
+        assert!((reveal(0., 700., (500., 212.), 400.) - 28.).abs() < 0.01);
+        // One in view stays put.
+        assert!((reveal(100., 700., (300., 212.), 400.) - 100.).abs() < 0.01);
+        // One to the left scrolls back to it, padding and all.
+        assert!((reveal(300., 700., (16., 212.), 400.)).abs() < 0.01);
+        // Never past the end.
+        assert!((reveal(0., 700., (900., 132.), 280.) - 280.).abs() < 0.01);
+    }
+
+    #[test]
+    fn five_wells_overflow_the_narrowest_board_only() {
+        use super::{content_width, widths_for};
+        assert!(content_width(&widths_for(700.)) > 700.);
+        assert!(content_width(&widths_for(1180.)) <= 1180.);
+        assert!(content_width(&widths_for(2300.)) <= 2300.);
     }
 
     #[test]
