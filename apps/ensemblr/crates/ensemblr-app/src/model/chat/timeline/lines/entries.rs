@@ -516,11 +516,21 @@ fn asked(
 /// recoveries it earns.
 fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
     // A rate limit with a known reset counts down to it instead.
-    let next = words::failure_next(failure, facts.agent).map(|(before, command, after)| {
-        SharedString::from(format!("{before}{}{after}", command.unwrap_or_default()))
+    // A command to run goes in its own chip with Copy, not the sentence.
+    let next = words::failure_next(failure, facts.agent);
+    let command = next
+        .as_ref()
+        .and_then(|(_, command, _)| *command)
+        .map(SharedString::from);
+    let next = next.map(|(before, command, after)| {
+        SharedString::from(match command {
+            Some(_) => format!("{before}{}{after}", words::THIS_COMMAND),
+            None => format!("{before}{after}"),
+        })
     });
     Entry::Failure(Failure {
         title: words::failure(failure, facts.agent).into(),
+        command,
         next,
         recoveries: failure::recoveries(failure)
             .iter()
@@ -544,6 +554,7 @@ fn refused(tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
     };
     Entry::Failure(Failure {
         title: words::refused(tool, reason).into(),
+        command: None,
         next: None,
         recoveries: offers
             .iter()

@@ -3,7 +3,8 @@
 //! pill with its 14 px icon (Setup's wrench, the run script's own, a
 //! terminal), which turns into a spinner while it works and a glyph in the
 //! needs or failed hue when it waits or failed, and a Shell's close on
-//! hover; the open tab's label in ink over a 2 px ink underline. New
+//! hover; the open tab's label in ink over the shared strip's 2 px accent
+//! underline. New
 //! Terminal and the run button at its end.
 
 use ensemblr_core::WorkspaceId;
@@ -11,6 +12,7 @@ use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::tab_strip;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -116,7 +118,9 @@ pub(super) fn bar(
 fn identity(icon: TabIcon) -> Icon {
     let path: SharedString = match icon {
         TabIcon::Setup => "icons/wrench.svg".into(),
-        TabIcon::Run(icon) => run_icon(icon),
+        // The Run tab keeps the play triangle whatever the script's own
+        // icon: the run button carries that.
+        TabIcon::Run(_) => run_icon(ensemblr_core::settings::RunIcon::Play),
         TabIcon::Shell => "icons/terminal.svg".into(),
     };
     Icon::default().path(path)
@@ -182,7 +186,8 @@ fn tab_pill(
                         .truncate()
                         .text_body()
                         .text_color(ink)
-                        .when(current, |text| text.font_weight(FontWeight::MEDIUM))
+                        // One weight in every state, as the shared strip's.
+                        .font_weight(FontWeight::MEDIUM)
                         .child(label),
                 )
                 .when_some(close, |pill, terminal| {
@@ -212,17 +217,9 @@ fn tab_pill(
                     )
                 }),
         )
-        .when(current && open, |tab| {
-            tab.child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .left_1()
-                    .right_1()
-                    .h(px(2.))
-                    .bg(theme.foreground),
-            )
-        })
+        // The shared strip's accent underline, as under the chat tab in
+        // front.
+        .when(current && open, |tab| tab.child(tab_strip::underline(cx)))
 }
 
 impl DockView {

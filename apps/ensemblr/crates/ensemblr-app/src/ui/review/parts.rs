@@ -3,11 +3,12 @@
 //! the pull request's pill and mark, and a tab that follows the review.
 
 use ensemblr_client::ChangeTotals;
-use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_core::activity::Mark;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::review::{ChangeStatus, Lines};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::status_mark::{Shape, Tone as MarkTone};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -17,6 +18,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::palette;
+use crate::model::status::{shape, tone};
 use crate::state::review::ReviewState;
 use crate::strings::review::{checks as checks_words, panel as words};
 
@@ -25,31 +27,30 @@ pub(crate) const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 
 pub(crate) use ensemblr_ui::pill::{Tone, pill};
 
-/// The tone a pull request's pill wears.
+/// The tone a pull request's pill wears: ready to merge is a success,
+/// in green; the attention yellow stays the agents' (ADR 0138).
 pub(crate) const fn pr_tone(pill: PrPill) -> Tone {
     match pill {
-        PrPill::Ready => Tone::Needs,
+        PrPill::Ready | PrPill::Merged => Tone::Finished,
         PrPill::Failing => Tone::Failed,
-        PrPill::Merged => Tone::Finished,
         PrPill::Draft | PrPill::Open | PrPill::Checking | PrPill::Closed => Tone::Neutral,
     }
 }
 
 /// The 12 px mark a pull request's state draws beside its pill or tab,
-/// when it has one: running checks turn, a failure is a triangle, ready
-/// is the diamond.
-pub(crate) const fn pr_mark(pill: PrPill) -> Option<Mark> {
-    match pill {
-        PrPill::Checking => Some(Mark::Working),
-        PrPill::Failing => Some(Mark::Failed {
+/// when it has one: running checks turn, a failure is the crossed circle,
+/// ready is the pull request with a check, in green.
+pub(crate) fn pr_mark(pill: PrPill) -> Option<(Shape, MarkTone)> {
+    let mark = match pill {
+        PrPill::Ready => return Some((Shape::PullRequestReady, MarkTone::Finished)),
+        PrPill::Checking => Mark::Working,
+        PrPill::Failing => Mark::Failed {
             failure: TurnFailure::Refusal,
-        }),
-        PrPill::Ready => Some(Mark::NeedsYou {
-            why: NeedsYou::Approval,
-        }),
-        PrPill::Merged => Some(Mark::Finished),
-        PrPill::Draft | PrPill::Open | PrPill::Closed => None,
-    }
+        },
+        PrPill::Merged => Mark::Finished,
+        PrPill::Draft | PrPill::Open | PrPill::Closed => return None,
+    };
+    Some((shape(&mark), tone(&mark)))
 }
 
 /// A pull request's pill.
@@ -59,11 +60,18 @@ pub(crate) fn pr_pill(pill: PrPill, cx: &App) -> Div {
 }
 
 /// A pill with a mark before its words.
-fn pill_with_mark(tone: Tone, text: &'static str, mark: Option<Mark>, cx: &App) -> Div {
-    pill(tone, text, cx).gap_1().when_some(mark, |pill, mark| {
-        pill.pl_2()
-            .child(crate::ui::status_mark::status_mark(mark, cx))
-    })
+fn pill_with_mark(
+    tone: Tone,
+    text: &'static str,
+    mark: Option<(Shape, MarkTone)>,
+    cx: &App,
+) -> Div {
+    pill(tone, text, cx)
+        .gap_1()
+        .when_some(mark, |pill, (shape, tone)| {
+            pill.pl_2()
+                .child(ensemblr_ui::status_mark::mark(shape, tone, cx))
+        })
 }
 
 /// Tabular figures, for numbers that are compared or change.

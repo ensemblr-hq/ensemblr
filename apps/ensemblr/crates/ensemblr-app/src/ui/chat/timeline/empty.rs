@@ -4,7 +4,7 @@
 //! panel, as an empty thread opens in T3 Code.
 
 use ensemblr_client::Readiness;
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::{HarnessId, WorkspaceId};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, FontWeight, IntoElement as _, ParentElement as _, Styled as _, div, px,
@@ -24,14 +24,22 @@ pub(crate) const HEADING_ROOM: f32 =
 const GAP: f32 = ensemblr_ui::space::PAGE;
 
 /// The heading of `workspace`'s draft tab, centred, [`HEADING_ROOM`] tall
-/// with its lines at the bottom.
-pub(crate) fn heading(app: &AppState, workspace: WorkspaceId, cx: &App) -> AnyElement {
+/// with its lines at the bottom. It names `picked`, the Harness of the
+/// model the tab's picker shows, or else the first one that is ready.
+pub(crate) fn heading(
+    app: &AppState,
+    workspace: WorkspaceId,
+    picked: Option<HarnessId>,
+    cx: &App,
+) -> AnyElement {
     let store = app.store();
-    let agent = store
-        .harnesses()
-        .iter()
-        .find(|harness| matches!(harness.readiness, Readiness::Ready { .. }))
-        .map(|harness| harness.harness);
+    let agent = picked.or_else(|| {
+        store
+            .harnesses()
+            .iter()
+            .find(|harness| matches!(harness.readiness, Readiness::Ready { .. }))
+            .map(|harness| harness.harness)
+    });
     let theme = cx.theme();
     let (first, branch) = match (agent, store.workspace(workspace)) {
         (Some(agent), Some(summary)) => (
@@ -83,6 +91,6 @@ pub(crate) fn empty_state(app: &AppState, workspace: WorkspaceId, cx: &App) -> A
     v_flex()
         .size_full()
         .justify_end()
-        .child(heading(app, workspace, cx))
+        .child(heading(app, workspace, None, cx))
         .into_any_element()
 }

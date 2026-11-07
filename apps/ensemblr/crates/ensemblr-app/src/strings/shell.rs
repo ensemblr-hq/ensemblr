@@ -221,6 +221,9 @@ pub(crate) const STOP_OLD_DAEMON: &str = "pkill -x ensemblr-daemon";
 pub(crate) const COPY_COMMAND: &str = "Copy command";
 pub(crate) const COMMAND_COPIED: &str = "Copied. Run it in a terminal, then retry.";
 
+/// An archived Workspace's changes when it changed nothing.
+pub(crate) const NO_CHANGES: &str = "No changes";
+
 /// A Workspace's changes against its Base branch: `+412 −38 · 9 files`,
 /// leaving out a side that is zero.
 pub(crate) fn changes(files: u32, added: u64, removed: u64) -> String {

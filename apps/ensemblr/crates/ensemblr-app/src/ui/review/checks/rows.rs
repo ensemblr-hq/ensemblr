@@ -120,6 +120,7 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
         .id(match fold {
             Fold::Passed(_) => "fold-passed",
             Fold::Resolved(_) => "fold-resolved",
+            Fold::Details { .. } => "fold-details",
         })
         .mx_3()
         .h(px(28.))
@@ -704,11 +705,7 @@ fn preview(checks: Option<&ChecksView>, cx: &App) -> AnyElement {
         .pt_2()
         .gap_2()
         .text_body()
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(words::PREVIEW),
-        )
+        .child(div().flex_none().child(words::PREVIEW))
         .child(
             div()
                 .min_w_0()

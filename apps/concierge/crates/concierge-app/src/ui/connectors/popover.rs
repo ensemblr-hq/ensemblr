@@ -65,7 +65,11 @@ pub(crate) fn connectors_popover(
                 Some(defaults),
                 task_note(harness),
                 ("task-connectors-list", list.clone().into_any_element()),
-                rising.top(),
+                // Clear of the Task's header actions too, now that it can
+                // rise from a permission card's top.
+                rising
+                    .top()
+                    .map(|top| top - gpui::px(ensemblr_ui::space::HERO)),
                 window,
                 cx,
             )

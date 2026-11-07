@@ -354,10 +354,12 @@ impl ModelPicker {
         let highlighted = self.row == Some(row);
         let starred = self.data.is_starred(model);
         let current = self.data.current == Some(model);
+        let marked = super::PickerData::rows_show_marks(self.tab, &self.query_text(cx));
         let mark = self
             .data
             .harnesses
             .get(entry.harness)
+            .filter(|_| marked)
             .map(|harness| harness.mark);
         let fill = if self.column == Column::List {
             RowFill::Selected

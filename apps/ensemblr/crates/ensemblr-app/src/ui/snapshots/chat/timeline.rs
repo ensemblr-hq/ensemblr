@@ -35,6 +35,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("timeline-kinds", kinds),
         scene("timeline-streaming", streaming),
+        scene("timeline-working-empty", working_empty),
         scene("timeline-failures", failures),
         scene("timeline-empty", empty_tab),
         scene("timeline-long", long),
@@ -179,6 +180,21 @@ fn streaming(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         timeline(
             fixtures::streaming(),
             live,
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(SessionState::Running, chrome, window, cx, make, as_made)
+}
+
+/// A turn that runs before anything came back: the working row where the
+/// reply will go, not an empty column.
+fn working_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            vec![Row::Live],
+            Vec::new(),
             fixtures::idle_detail(),
             &[],
             cx,

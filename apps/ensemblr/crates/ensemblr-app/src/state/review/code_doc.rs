@@ -331,6 +331,9 @@ impl CodeDoc {
         self.advance = advance;
         self.columns = columns;
         self.relayout(cx);
+        // The header reads the width too (Split, the View menu), even when
+        // the rows lay out the same.
+        cx.notify();
     }
 
     /// The surface's width.

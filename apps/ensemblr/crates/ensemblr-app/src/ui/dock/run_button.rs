@@ -20,7 +20,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::PopupMenu;
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName};
+use gpui_component::{Disableable as _, Icon, IconName};
 
 use super::{DockView, run_icon};
 use crate::command::settings::open_repo;
@@ -73,12 +73,12 @@ pub(super) fn run_button(
     let keys = find(CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript))
         .and_then(|command| command.keys.global())
         .map(chord);
-    let muted = cx.theme().muted_foreground;
     let main = main
         .outline()
         .probe("dock-run")
+        // The chord in the sidebar's key chip, apart from the name.
         .when_some(keys, |button, keys| {
-            button.child(div().text_color(muted).child(keys))
+            button.child(div().pl_1().child(ensemblr_ui::parts::keycap(keys, cx)))
         })
         .on_click(|_, window, cx| window.dispatch_action(Box::new(RunOrStopDefaultScript), cx));
     let more = Button::new("dock-run-more")
@@ -142,7 +142,14 @@ impl DockView {
         };
         let app = self.app.clone();
         let back = window.focused(cx);
+        // The keyboard's place before the menu opened, so the menu finds the
+        // chord the run button's command is bound to there.
+        let context = back.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            let menu = match &context {
+                Some(focus) => menu.action_context(focus.clone()),
+                None => menu,
+            };
             items(menu.min_w(px(MENU_WIDTH)), &facts, &app, window, cx)
         });
         let dismissed = cx.subscribe_in(
@@ -165,7 +172,8 @@ impl DockView {
     }
 }
 
-/// Every run script with its icon, then Configure.
+/// Every run script with its icon, the one the button runs checked with
+/// its chord, then Configure.
 /// The daemon runs one run script at a time, so while one runs, its row
 /// shows the running dot and every other waits and says why.
 fn items(
@@ -179,6 +187,12 @@ fn items(
         dock::RunActions::Running { script, .. } => Some(script),
         _ => None,
     };
+    // The script the button runs: checked, with its chord on the right.
+    let default = facts
+        .scripts
+        .default_script()
+        .or_else(|| facts.scripts.run.first())
+        .map(|script| script.name.clone());
     let rows = facts.scripts.run.iter().fold(Menu::new(), |rows, script| {
         let name = script.name.clone();
         let offered = offered_locally(script);
@@ -196,6 +210,8 @@ fn items(
             });
         let row = if running.as_deref() == Some(script.name.as_str()) {
             row.mark(Mark::Running)
+        } else if default.as_ref() == Some(&script.name) {
+            row.checked(true).shortcut(Box::new(RunOrStopDefaultScript))
         } else {
             row
         };

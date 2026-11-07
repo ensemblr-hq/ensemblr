@@ -442,7 +442,8 @@ impl TabsModel {
         let app = self.app.read(cx);
         let (client, io) = (app.client()?.clone(), app.io()?.clone());
         let tool_calls = app.chat().preferences.tool_calls;
-        Some(cx.new(|cx| SessionTimeline::new(session, client, &io, tool_calls, cx)))
+        let known = app.store().sessions.get(&session).cloned();
+        Some(cx.new(|cx| SessionTimeline::new(session, known, client, &io, tool_calls, cx)))
     }
 
     /// Tells the daemon the user read the open tab's Session, while its

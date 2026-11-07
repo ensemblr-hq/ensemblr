@@ -53,9 +53,10 @@ const BORDER: f32 = 1.;
 /// goes.
 const SCROLLBAR_ROOM: f32 = 12.;
 
-/// The least fade at a table's right edge while it has more columns to
-/// scroll to; it grows to cover a column the edge cuts (`edge_fade`).
-const EDGE_FADE: f32 = 28.;
+/// The fade at a table's right edge while it has more columns to scroll
+/// to: over the last whole column's end, then the ground, solid, over a
+/// column the edge cuts (`edge_fade`), so no sliver of it shows.
+const EDGE_FADE: f32 = 24.;
 /// The hover group of a table's box, which shows its "Copy table".
 const GROUP: &str = "concierge-table";
 
@@ -233,16 +234,13 @@ fn frame(
     let more = layout.scrolls && -scroll.offset().x < scroll.max_offset().x - px(1.);
     // The view's width: the box's inside, as the scroll measured it.
     let view = f32::from(scroll.bounds().size.width);
-    let fade = if view > 0. {
-        edge_fade(
-            &layout.widths,
-            f32::from(-scroll.offset().x),
-            view,
-            EDGE_FADE,
-        )
-    } else {
-        EDGE_FADE
-    };
+    // The cut column's width, solid, plus the fade before its edge.
+    let fade = EDGE_FADE
+        + if view > 0. {
+            edge_fade(&layout.widths, f32::from(-scroll.offset().x), view, 0.)
+        } else {
+            0.
+        };
     let track = div()
         .flex()
         .flex_col()

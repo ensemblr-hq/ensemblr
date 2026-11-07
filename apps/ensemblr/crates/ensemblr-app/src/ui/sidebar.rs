@@ -8,6 +8,7 @@
 //! alone (`model::sidebar::splice`).
 
 pub(crate) mod dialogs;
+mod fit;
 mod footer;
 mod keys;
 pub(crate) mod menu;
@@ -78,6 +79,9 @@ pub(crate) struct Sidebar {
     list_right: Rc<Cell<Option<Pixels>>>,
     /// The sidebar's bottom edge in the window, measured each frame.
     bottom: Rc<Cell<Option<Pixels>>>,
+    /// Rows run on past the list's foot, as the last frame laid it out:
+    /// only then does the list end in a fade.
+    below: Rc<Cell<bool>>,
     /// The open health popover's top edge in the window, as it last
     /// painted: where the rows it covers are hidden from.
     popover_top: Option<Pixels>,
@@ -117,6 +121,7 @@ impl Sidebar {
             queue,
             list_right: Rc::default(),
             bottom: Rc::default(),
+            below: Rc::default(),
             popover_top: None,
             app,
             layout,
@@ -372,8 +377,23 @@ impl Render for Sidebar {
                     .probe("sidebar-list")
                     .child({
                         let right = self.list_right.clone();
+                        let (below, rows) = (self.below.clone(), self.list.clone());
+                        let sidebar = cx.entity().downgrade();
                         canvas(
-                            move |bounds, _, _| right.set(Some(bounds.right())),
+                            move |bounds, _, cx| {
+                                right.set(Some(bounds.right()));
+                                // A scroll or a new layout that cuts or uncuts
+                                // the last row redraws the fade.
+                                let now = rows.max_offset_for_scrollbar().y
+                                    + rows.scroll_px_offset_for_scrollbar().y
+                                    > px(1.);
+                                if below.replace(now) != now {
+                                    let sidebar = sidebar.clone();
+                                    cx.defer(move |cx| {
+                                        let _gone = sidebar.update(cx, |_, cx| cx.notify());
+                                    });
+                                }
+                            },
                             |_, (), _, _| {},
                         )
                         .absolute()
@@ -389,8 +409,11 @@ impl Render for Sidebar {
                         list(self.list.clone(), view).size_full().into_any_element()
                     }))
                     // The list ends above the queue or the footer in a
-                    // fade, never on a row cut in half.
-                    .child(ensemblr_ui::chrome::fade_into(chrome).bottom_0()),
+                    // fade, never on a row cut in half; with nothing cut,
+                    // no fade, which would only shade the chrome.
+                    .when(self.below.get(), |area| {
+                        area.child(ensemblr_ui::chrome::fade_into(chrome).bottom_0())
+                    }),
             )
             .child(self.queue.clone())
             .children(under_popover)

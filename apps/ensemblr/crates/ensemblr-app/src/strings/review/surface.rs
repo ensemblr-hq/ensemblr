@@ -19,6 +19,15 @@ pub(crate) const HIDDEN: &str = "Show hidden";
 pub(crate) const WHOLE: &str = "Whole file";
 /// The file is viewed.
 pub(crate) const VIEWED: &str = "Viewed";
+/// The menu that holds wrap, hidden characters and whole file on a narrow
+/// surface.
+pub(crate) const VIEW: &str = "View";
+/// Its items, in Title Case as menu items are.
+pub(crate) const MENU_WRAP: &str = "Wrap Lines";
+/// Hidden characters, in the View menu.
+pub(crate) const MENU_HIDDEN: &str = "Show Hidden Characters";
+/// The whole file, in the View menu.
+pub(crate) const MENU_WHOLE: &str = "Show Whole File";
 /// A Markdown file's source.
 pub(crate) const SOURCE: &str = "Source";
 /// A Markdown file's preview.
@@ -96,8 +105,21 @@ pub(crate) const RESOLVE: &str = "Resolve";
 pub(crate) const REOPEN: &str = "Reopen";
 /// Answer it.
 pub(crate) const REPLY: &str = "Reply";
+/// The reply field, empty.
+pub(crate) const REPLY_PLACEHOLDER: &str = "Write a reply…";
+/// The reply dialog's title, naming whom it answers: `author` as a
+/// thread names them, "You" for the user's own comment.
+pub(crate) fn reply_to(author: &str) -> String {
+    if author == "You" {
+        "Reply to your comment".to_owned()
+    } else {
+        format!("Reply to {author}")
+    }
+}
 /// To the chat.
 pub(crate) const TO_CHAT: &str = "Add to chat";
+/// The file's diff, from a thread.
+pub(crate) const OPEN_DIFF: &str = "Open diff";
 /// Gone.
 pub(crate) const DELETE: &str = "Delete";
 /// On GitHub.
@@ -140,7 +162,13 @@ pub(crate) const TRY_AGAIN: &str = "Try again";
 mod tests {
     use ensemblr_client::ConflictKind;
 
-    use super::{binary, conflict, thousands};
+    use super::{binary, conflict, reply_to, thousands};
+
+    #[test]
+    fn a_reply_names_whom_it_answers() {
+        assert_eq!(reply_to("@mkovacs"), "Reply to @mkovacs");
+        assert_eq!(reply_to("You"), "Reply to your comment");
+    }
 
     #[test]
     fn a_conflict_says_where_each_side_shows() {

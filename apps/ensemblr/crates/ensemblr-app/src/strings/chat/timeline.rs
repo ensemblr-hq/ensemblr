@@ -57,7 +57,7 @@ pub(crate) const SELECT_ALL: &str = "Select All";
 /// Under a prompt sent into a running turn.
 pub(crate) const STEERED: &str = "Sent while the agent worked";
 /// An open Subagent card with nothing to show yet.
-pub(crate) const NOTHING_YET: &str = "Nothing to show yet.";
+pub(crate) const NOTHING_YET: &str = "No result yet.";
 /// An open Subagent card that was stopped before it reported.
 pub(crate) const STOPPED_EARLY: &str = "Stopped before it reported anything.";
 /// Questions that wait.
@@ -146,24 +146,30 @@ pub(crate) fn failure_next(
         TurnFailure::Crash { .. } | TurnFailure::Disconnected | TurnFailure::Other => {
             plain("Retry sends the prompt again.")
         }
-        TurnFailure::NotSignedIn => match agent.and_then(sign_in) {
-            Some(command) => Some((
-                "Run ".to_owned(),
-                Some(command),
-                " in a terminal, then retry.",
-            )),
-            None => plain("Sign the agent in, then retry."),
+        TurnFailure::NotSignedIn => match agent {
+            Some(HarnessId::Pi) => plain("Run pi in a terminal, type /login, then retry."),
+            _ => match agent.and_then(sign_in) {
+                Some(command) => Some((
+                    "Run ".to_owned(),
+                    Some(command),
+                    " in a terminal, then retry.",
+                )),
+                None => plain("Sign the agent in, then retry."),
+            },
         },
     }
 }
+
+/// What the sentence over a command's chip calls it: "Run this in a
+/// terminal, then retry."
+pub(crate) const THIS_COMMAND: &str = "this";
 
 /// The command that signs `agent` in.
 const fn sign_in(agent: HarnessId) -> Option<&'static str> {
     match agent {
         HarnessId::ClaudeCode => Some("claude auth login"),
         HarnessId::Codex => Some("codex login"),
-        HarnessId::Pi => Some("pi, then /login"),
-        HarnessId::Fake => None,
+        HarnessId::Pi | HarnessId::Fake => None,
     }
 }
 
@@ -202,7 +208,7 @@ pub(crate) fn new_chat(agent: HarnessId) -> String {
 }
 
 /// The empty tab's second line, before the branch it works on.
-pub(crate) const WORKS_ON: &str = "It works on";
+pub(crate) const WORKS_ON: &str = "Works on branch";
 
 /// The empty tab when no Harness can take a message.
 pub(crate) const NO_AGENT: &str = "No agent is ready: install one and sign in.";
