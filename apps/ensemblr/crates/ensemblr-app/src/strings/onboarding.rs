@@ -90,8 +90,9 @@ pub(crate) const SKIP: &str = "Skip setup";
 /// Why Continue is off on a gated step.
 pub(crate) const fn blocked(step: Step) -> &'static str {
     match step {
-        Step::Harness => "Get one agent ready first, or do this later.",
-        Step::Github => "Sign in to GitHub first, or do this later.",
+        // Beside Do this later, which says the other way on.
+        Step::Harness => "Get one agent ready first.",
+        Step::Github => "Sign in to GitHub first.",
         Step::Welcome | Step::Linear | Step::Ready => "",
     }
 }
