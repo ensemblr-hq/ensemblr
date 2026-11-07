@@ -10,7 +10,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
-    div, px, svg,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
@@ -37,11 +37,6 @@ type Crumbs = (Option<SharedString>, SharedString, Option<SharedString>);
 /// The side of the band's buttons.
 const BUTTON: f32 = 30.;
 
-/// The mark's side: the brand's symbolic e (ADR 0137), whose drawing fills
-/// about six sevenths of its box, so 14 px stands as tall as the name
-/// beside it and draws its two lines apart at 2x.
-const MARK: f32 = 14.;
-
 impl MainWindow {
     /// The band, in this window's chrome.
     pub(super) fn title_band(
@@ -62,20 +57,13 @@ impl MainWindow {
         } else {
             band
         };
-        // The brand never sets the e beside the name (ADR 0137): where the
-        // band reads "Ensemblr", the name stands alone.
+        // The coloured e, the kit's dark or light drawing. The brand never
+        // sets it beside the name (ADR 0137): where the band reads
+        // "Ensemblr", the name stands alone.
         let crumbs = self.crumbs(cx);
-        let named = crumbs.1.as_ref() == shell::PRODUCT;
         let band = band
-            .when(!named, |band| {
-                band.leading(
-                    div().px_1().child(
-                        svg()
-                            .path("icons/ensemblr.svg")
-                            .size(px(MARK))
-                            .text_color(cx.theme().foreground),
-                    ),
-                )
+            .when(!names_the_product(&crumbs, width), |band| {
+                band.leading(div().px_1().child(crate::ui::lockup::mark(window, cx)))
             })
             .center(Self::breadcrumb(crumbs, width, cx));
         let band = crate::ui::sync::title_band(band, &self.app, cx);
@@ -193,6 +181,16 @@ impl MainWindow {
     }
 }
 
+/// Whether a crumb the band shows at `width` says "Ensemblr", where the e
+/// may not stand beside it.
+fn names_the_product(crumbs: &Crumbs, width: f32) -> bool {
+    let (project, name, branch) = crumbs;
+    let said = |crumb: &str| crumb.eq_ignore_ascii_case(shell::PRODUCT);
+    said(name)
+        || (width >= PROJECT_FROM && project.as_deref().is_some_and(said))
+        || (width >= BRANCH_FROM && branch.as_deref().is_some_and(said))
+}
+
 /// A ghost button in the band for `command`: it dispatches the command's
 /// action, and is disabled, saying why, where the table says so.
 fn command_button(
@@ -249,7 +247,21 @@ fn branch_crumb(name: &str, branch: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BRANCH_CHARS, branch_crumb};
+    use super::{BRANCH_CHARS, branch_crumb, names_the_product};
+    use crate::strings::shell;
+
+    #[test]
+    fn the_mark_leaves_the_band_wherever_it_names_the_product() {
+        assert!(names_the_product(
+            &(None, shell::PRODUCT.into(), None),
+            960.
+        ));
+        // A Project called "ensemblr" is the name too, while it shows.
+        let crumbs = (Some("ensemblr".into()), "Status marks".into(), None);
+        assert!(names_the_product(&crumbs, 1440.));
+        assert!(!names_the_product(&crumbs, 960.));
+        assert!(!names_the_product(&(None, "Board".into(), None), 1440.));
+    }
 
     #[test]
     fn a_branch_that_only_repeats_the_names_slug_leaves_the_band() {
