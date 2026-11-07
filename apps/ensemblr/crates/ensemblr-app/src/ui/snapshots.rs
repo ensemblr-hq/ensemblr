@@ -150,6 +150,8 @@ impl Render for Shown {
 /// `ENSEMBLR_PACK=core` renders only the design council's core pack (1440x900
 /// on the Mac, light and dark), `ENSEMBLR_PACK=full` adds its full-pack shots
 /// (the minimum, 2560x1440 and 1440x900 on Linux, in dark).
+/// `ENSEMBLR_PACK=review` renders the sizes a change is checked at: the
+/// minimum, 1440x900 and 2560x1440 on the Mac, light and dark.
 pub(crate) fn run() {
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
@@ -238,9 +240,11 @@ fn in_pack(pack: &str, size: &str, mode: &str, chrome: &str) -> bool {
             (size, chrome),
             ("min" | "2560x1440", "mac") | ("1440x900", "linux")
         );
+    let review = chrome == "mac" && matches!(size, "min" | "1440x900" | "2560x1440");
     match pack {
         "core" => core,
         "full" => core || full,
+        "review" => review,
         _ => true,
     }
 }
@@ -254,6 +258,9 @@ fn the_full_pack_holds_the_core_pack_and_the_dark_extremes() {
     assert!(in_pack("full", "2560x1440", "dark", "mac"));
     assert!(!in_pack("full", "2560x1440", "light", "mac"));
     assert!(!in_pack("full", "1920x1080", "dark", "mac"));
+    assert!(in_pack("review", "min", "light", "mac"));
+    assert!(!in_pack("review", "1280x800", "dark", "mac"));
+    assert!(!in_pack("review", "2560x1440", "dark", "linux"));
 }
 
 #[test]
