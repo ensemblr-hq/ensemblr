@@ -242,30 +242,19 @@ fn the_context_reads_against_the_window_the_result_names() {
 
     let changes = run(&mut normalizer, vec![Event::Assistant(answer), ended]);
 
-    let usage = |context, cost_micros| Change::Usage {
-        context: Some(context),
-        cost_micros,
-        plan: None,
-    };
     assert_eq!(
         changes[0],
-        usage(
-            ContextUsage {
-                used: 52_744,
-                window: 200_000
-            },
-            None
-        )
+        Change::Usage(ContextUsage {
+            used: 52_744,
+            window: 200_000
+        })
     );
     assert_eq!(
         changes[2],
-        usage(
-            ContextUsage {
-                used: 52_744,
-                window: 180_000
-            },
-            Some(83_351)
-        )
+        Change::Usage(ContextUsage {
+            used: 52_744,
+            window: 180_000
+        })
     );
 }
 
@@ -294,7 +283,7 @@ fn a_compaction_is_a_notice_and_a_new_reading() {
     let notice = SessionNotice::Compacted;
     assert_eq!(changes[1], entry(EntryKind::Notice { notice }, None, None));
     assert!(
-        matches!(&changes[2], Change::Usage { context: Some(context), .. } if context.used == 19_848),
+        matches!(&changes[2], Change::Usage(context) if context.used == 19_848),
         "{changes:?}"
     );
 }

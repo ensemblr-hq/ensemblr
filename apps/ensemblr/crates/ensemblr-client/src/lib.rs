@@ -78,11 +78,10 @@ pub use ensemblr_protocol::{
     DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus, GhCommand, GitCommand,
     HarnessInfo, IndexState, KeptBecause, LAST_LINE_MAX, LineCounts, LiveBlock, LiveKind,
     McpServerInfo, NewSession, NewWorkspace, Notice, PROTOCOL_VERSION, PendingApproval,
-    PendingQuestion, PlanUsage, PlanWindow, ProjectInfo, PullRequestInfo, QuestionAnswer,
-    QuestionReply, QueuedMessage, Readiness, RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX,
-    SessionChange, SessionDetail, SessionState, SessionSummary, SessionView, SetupState,
-    SlashCommandInfo, SourceRequest, TimelinePage, WatchProblem, WatchState, WorkState,
-    WorkspaceDetail, WorkspaceSummary, places,
+    PendingQuestion, ProjectInfo, PullRequestInfo, QuestionAnswer, QuestionReply, QueuedMessage,
+    Readiness, RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail,
+    SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest,
+    TimelinePage, WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
 };
 pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 pub use ensemblr_protocol::{

@@ -20,7 +20,7 @@ mod voice;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
-use ensemblr_client::{ContextUsage, PlanUsage, QueuedMessage, SessionState};
+use ensemblr_client::{ContextUsage, QueuedMessage, SessionState};
 use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_ui::grow::GrowCap;
@@ -97,8 +97,6 @@ struct Facts {
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Gauge {
     usage: Option<ContextUsage>,
-    plan: Option<PlanUsage>,
-    cost: Option<u64>,
 }
 
 /// One tab's composer.
@@ -418,8 +416,6 @@ impl ComposerView {
             })
             .map(|summary| Gauge {
                 usage: summary.context,
-                plan: summary.plan.clone(),
-                cost: summary.cost_micros,
             });
         Facts {
             running,

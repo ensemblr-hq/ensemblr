@@ -204,7 +204,7 @@ impl ComposerView {
                     .text_small()
                     .text_color(muted)
                     .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
-                    .child(words::plan_percent(Some(percent)))
+                    .child(words::percent(percent))
             }));
         let popover = ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
             .anchor(Anchor::BottomRight)
@@ -232,8 +232,7 @@ impl ComposerView {
     }
 }
 
-/// The gauge's popover: tokens used of the window, the share, each plan
-/// window, the cost so far.
+/// The gauge's popover: tokens used of the window and the share.
 fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
     let muted = cx.theme().muted_foreground;
     let share = gauge.usage.map(fullness);
@@ -257,33 +256,6 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
                     |usage| words::tokens(usage.used, usage.window),
                 )),
         );
-    let plan = gauge.plan.as_ref().map(|plan| {
-        v_flex()
-            .gap_1()
-            .pt_1()
-            .child(
-                div()
-                    .text_small()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(muted)
-                    .child(words::PLAN),
-            )
-            .children(plan.windows.iter().map(|window| {
-                h_flex()
-                    .justify_between()
-                    .text_small()
-                    .text_color(cx.theme().foreground)
-                    .child(window.window.clone())
-                    .child(
-                        div()
-                            .font_features(FontFeatures(std::sync::Arc::new(vec![(
-                                "tnum".into(),
-                                1,
-                            )])))
-                            .child(words::plan_percent(window.percent)),
-                    )
-            }))
-    });
     v_flex()
         .w(px(GAUGE_WIDTH))
         .gap_2()
@@ -306,15 +278,6 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
                         .text_color(muted)
                         .child(words::percent_used(percent(share))),
                 )
-        })
-        .children(plan)
-        .when_some(gauge.cost, |panel, cost| {
-            panel.child(
-                div()
-                    .text_small()
-                    .text_color(muted)
-                    .child(words::cost(cost)),
-            )
         })
 }
 

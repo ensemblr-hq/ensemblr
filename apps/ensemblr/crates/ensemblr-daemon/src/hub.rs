@@ -19,7 +19,7 @@
 //! Phase 6 adds each Workspace's [`Activity`], folded from its Sessions'
 //! summaries as they go out and kept with its facts like its changes, and
 //! the Harnesses' readiness, which summaries subscribers get as
-//! `HarnessesChanged`. A change of nothing but a last line, usage or cost
+//! `HarnessesChanged`. A change of nothing but a last line or the context
 //! reaches summaries subscribers at most once per [`QUIET`], four times a
 //! second, and so does the Activity's last line; a state change goes the
 //! next frame. The Activity is status, so it goes to summaries
@@ -58,7 +58,7 @@ use sessions::SessionFeed;
 pub(crate) const FRAME: Duration = Duration::from_millis(8);
 
 /// The shortest time between two flushes of quiet Session changes: a last
-/// line, the context, the cost or the plan (phase 6).
+/// line or the context (phase 6).
 pub(crate) const QUIET: Duration = Duration::from_millis(250);
 
 /// Subscribers and what they follow. Cheap to clone: clones share it.
@@ -420,8 +420,8 @@ impl Hub {
         self.change(|state| state.session_loud(session));
     }
 
-    /// A Session's summary changed only in its last line, context, cost or
-    /// plan: it goes with the next quiet flush, unless something louder
+    /// A Session's summary changed only in its last line or context: it
+    /// goes with the next quiet flush, unless something louder
     /// sends it sooner.
     pub(crate) fn session_quietly_changed(&self, session: SessionId) {
         self.change(|state| {

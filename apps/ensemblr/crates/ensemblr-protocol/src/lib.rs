@@ -103,9 +103,8 @@ pub use response::Response;
 pub use review::*;
 pub use session::{
     ContextUsage, DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, McpServerInfo, NewSession,
-    PendingApproval, PendingQuestion, PlanUsage, PlanWindow, QuestionAnswer, QuestionReply,
-    QueuedMessage, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
-    SlashCommandInfo, TimelinePage,
+    PendingApproval, PendingQuestion, QuestionAnswer, QuestionReply, QueuedMessage, SessionChange,
+    SessionDetail, SessionState, SessionSummary, SessionView, SlashCommandInfo, TimelinePage,
 };
 pub use sync::{
     AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
