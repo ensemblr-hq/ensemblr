@@ -96,12 +96,12 @@ fn the_search_fields_ring_lies_inside_the_dialogs_clip(cx: &mut TestAppContext) 
 fn the_issue_list_shows_whole_rows_on_its_inset(cx: &mut TestAppContext) {
     for (wide, high) in WINDOWS {
         let window = issues_open(cx, wide, high);
-        let list = bounds(window, LIST);
+        let frame = bounds(window, LIST);
         let first = bounds(window, "create-from-row-0");
         let last = bounds(window, LAST_ROW);
         let foot = bounds(window, BODY_FOOT);
         let surface = bounds(window, "dialog-0");
-        assert_eq!(first.top() - list.top(), px(LIST_INSET), "at {wide}x{high}");
+        assert_eq!(first.top() - frame.top(), px(LIST_INSET), "at {wide}x{high}");
         assert_eq!(first.size.height, px(ROW));
         // Seven whole rows, the last on the inset above the dialog's foot.
         assert_eq!(last.bottom() - first.top(), px(ROW * 7.));

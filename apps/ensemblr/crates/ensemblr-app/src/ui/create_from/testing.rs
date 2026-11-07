@@ -10,20 +10,41 @@ use crate::model::workspaces::testing::project_id;
 
 /// The issues' titles and their Linear projects.
 const ISSUES: [(&str, &str); 14] = [
-    ("Move the longlane.co.uk redirect from Webflow to Vercel", "Long Lane Website"),
-    ("Link the Helix site to the privacy policy Helix hosts", "Helix"),
-    ("Explore a simplified end-to-end employee app experience", "CVRD"),
-    ("Design data visualizations for the employer admin dashboard", "CVRD"),
+    (
+        "Move the longlane.co.uk redirect from Webflow to Vercel",
+        "Long Lane Website",
+    ),
+    (
+        "Link the Helix site to the privacy policy Helix hosts",
+        "Helix",
+    ),
+    (
+        "Explore a simplified end-to-end employee app experience",
+        "CVRD",
+    ),
+    (
+        "Design data visualizations for the employer admin dashboard",
+        "CVRD",
+    ),
     ("Resources pages: directory and article template", "Helix"),
-    ("Deck design for 800 Uptown Park", "Lincoln Property Management"),
-    ("Train the agent on the business pages and PDFs", "WeHo Bizdev"),
+    (
+        "Deck design for 800 Uptown Park",
+        "Lincoln Property Management",
+    ),
+    (
+        "Train the agent on the business pages and PDFs",
+        "WeHo Bizdev",
+    ),
     ("Train the agent on the business site", "WeHo Bizdev"),
     ("Stream the Board's issues in pages", "Ensemblr Next"),
     ("Cache team keys per organization", "Ensemblr Next"),
     ("Rotate the release signing key", "Ensemblr Next"),
     ("Draw the empty Backlog state", "Ensemblr Next"),
     ("Keep the Board responsive with 500 issues", "Ensemblr Next"),
-    ("Polish the issue attachment in the first draft", "Ensemblr Next"),
+    (
+        "Polish the issue attachment in the first draft",
+        "Ensemblr Next",
+    ),
 ];
 
 /// Fourteen Linear issues Project 1 takes: twice what the list shows.
