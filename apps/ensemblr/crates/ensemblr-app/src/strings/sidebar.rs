@@ -21,6 +21,8 @@ pub(crate) const FILTER_PLACEHOLDER: &str = "Filter Workspaces";
 pub(crate) const BOARD: &str = "Board";
 /// History.
 pub(crate) const HISTORY: &str = "History";
+/// The Issues view, while a Linear account is connected.
+pub(crate) const LINEAR: &str = "Linear";
 /// Needs you.
 pub(crate) const NEEDS_YOU: &str = "Needs you";
 /// The pinned group's header.

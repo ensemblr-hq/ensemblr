@@ -91,6 +91,8 @@ struct Facts {
     /// The Session's Connectors, so a list that arrives later redraws
     /// the trigger.
     connectors: Option<crate::model::agent::connectors::Connectors>,
+    /// What went wrong with the Workspace's Secrets at its last launch.
+    secrets: Option<String>,
 }
 
 /// What the gauge and its popover say.
@@ -434,6 +436,7 @@ impl ComposerView {
             parked: detail.is_some_and(|detail| detail.queue.iter().any(|queued| queued.parked)),
             dictation: preferences.dictation,
             connectors: crate::state::agent::connectors::facts(&self.state, cx),
+            secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
         }
     }
 
@@ -638,6 +641,9 @@ impl Render for ComposerView {
                     .is_visible()
                     .then(|| crate::ui::sync::banner(self.sync_banner.clone(), cx)),
             )
+            .children(self.facts.secrets.clone().map(|notice| {
+                crate::ui::integrations::secrets::workspace_notice(&self.state, notice, cx)
+            }))
             .children(parts::queue_strip(
                 &self.facts.queue,
                 self.facts.parked,
