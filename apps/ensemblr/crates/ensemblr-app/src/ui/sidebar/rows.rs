@@ -544,14 +544,14 @@ fn workspace_row(
     Some(row)
 }
 
-/// A sidebar row's fill under the pointer, the shared `nav_row`'s.
+/// A sidebar row's fill under the pointer, the theme's.
 pub(super) fn hover_fill(cx: &App) -> gpui::Hsla {
-    ensemblr_ui::nav_row::hover_fill(cx)
+    ensemblr_ui::theme::hover_fill(cx)
 }
 
-/// The selected row's fill, the shared `nav_row`'s.
+/// The selected row's fill, the theme's.
 pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
-    ensemblr_ui::nav_row::selected_fill(cx)
+    ensemblr_ui::theme::selected_fill(cx)
 }
 
 /// A row's second line under its name: `line` over the row's full width,

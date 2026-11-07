@@ -119,7 +119,7 @@ pub fn svg_icon(svg: &'static [u8]) -> Icon {
 
 /// A nav row's frame: the shared [`nav_row`](crate::nav_row).
 fn frame(id: ElementId, active: bool, enabled: bool, cx: &App) -> Stateful<Div> {
-    let hover = nav_row::hover_fill(cx);
+    let hover = crate::theme::hover_fill(cx);
     nav_row::frame(active, cx)
         .id(id)
         .flex_none()

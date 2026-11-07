@@ -190,7 +190,7 @@ fn row(
     action: Box<dyn Action>,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
-    let hover = ensemblr_ui::nav_row::hover_fill(cx);
+    let hover = ensemblr_ui::theme::hover_fill(cx);
     ensemblr_ui::nav_row::frame(active, cx)
         .id(ElementId::from(id))
         .probe(id)

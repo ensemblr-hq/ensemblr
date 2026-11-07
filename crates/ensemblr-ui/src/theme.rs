@@ -278,6 +278,24 @@ pub fn accent_text(cx: &App) -> Hsla {
     }
 }
 
+/// How strong [`selected_fill`] is under the pointer: [`hover_fill`] is
+/// this much of it.
+pub const HOVER_ALPHA: f32 = 0.6;
+
+/// The fill a selected item takes: the sidebar's accent, see-through.
+/// Concierge's Task list set it; every nav row draws it.
+#[must_use]
+pub fn selected_fill(cx: &App) -> Hsla {
+    cx.theme().sidebar_accent
+}
+
+/// The fill under the pointer, and under a dragged item that would drop:
+/// [`HOVER_ALPHA`] of [`selected_fill`].
+#[must_use]
+pub fn hover_fill(cx: &App) -> Hsla {
+    selected_fill(cx).opacity(HOVER_ALPHA)
+}
+
 /// The edge a control needs to be seen as one, at 3:1 on every surface
 /// (WCAG 1.4.11): an unpicked radio's ring. Increased contrast already
 /// draws every edge this way.
@@ -901,14 +919,16 @@ mod tests {
         assert!(misses.is_empty(), "faint row fills:\n{}", misses.join("\n"));
     }
 
-    /// The nav row's fills, Concierge's Task list's, each differ from the
+    /// [`hover_fill`](super::hover_fill) and
+    /// [`selected_fill`](super::selected_fill), Concierge's Task list's,
+    /// each differ from the
     /// sidebar and from each other, on black and opaque, in every look,
     /// palette and contrast. They are deliberately quieter than
     /// [`RowFill`](crate::row_fill::RowFill)'s floor: the owner picked
     /// Concierge's Task list as the reference.
     #[test]
     fn nav_row_fills_differ_from_the_sidebar_and_each_other() {
-        use crate::nav_row::HOVER_ALPHA;
+        use super::HOVER_ALPHA;
         let mut misses = Vec::new();
         for (variant, colors) in variants() {
             let color = |key: &str| colors[key].as_str().unwrap().to_owned();

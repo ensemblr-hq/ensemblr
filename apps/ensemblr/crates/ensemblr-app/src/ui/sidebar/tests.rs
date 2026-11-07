@@ -115,8 +115,8 @@ fn sidebar_rows_draw_the_shared_nav_row() {
     for part in [
         "nav_row::GAP",
         "nav_row::INSET",
-        "nav_row::hover_fill(",
-        "nav_row::selected_fill(",
+        "theme::hover_fill(",
+        "theme::selected_fill(",
     ] {
         assert!(rows.contains(part), "rows.rs misses {part}");
     }

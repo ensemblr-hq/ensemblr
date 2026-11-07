@@ -2,8 +2,9 @@
 //! nav, Ensemblr's Board and History rows, its Workspace rows and its
 //! Settings nav. Rows sit [`GAP`] apart so a selected row and a hovered
 //! neighbour never touch, are [`HEIGHT`] tall, inset [`INSET`] each side,
-//! with `rounded_md` corners, the sidebar's accent under the selection and
-//! [`HOVER_ALPHA`] of it under the pointer. A row with more in it (a second
+//! with `rounded_md` corners, and the theme's
+//! [`selected_fill`](crate::theme::selected_fill) and
+//! [`hover_fill`](crate::theme::hover_fill). A row with more in it (a second
 //! line, marks, buttons) keeps its content and takes the frame, the gap and
 //! the fills from here.
 
@@ -22,23 +23,8 @@ pub const GAP: f32 = crate::space::TIGHT;
 /// The room between a row's edges and its content, each side.
 pub const INSET: f32 = crate::space::INLINE;
 
-/// How strong the selected fill is under the pointer.
-pub const HOVER_ALPHA: f32 = 0.6;
-
 /// The selected row's label weight.
 pub const SELECTED_WEIGHT: FontWeight = FontWeight::MEDIUM;
-
-/// The selected row's fill: the sidebar's accent, see-through.
-#[must_use]
-pub fn selected_fill(cx: &App) -> Hsla {
-    cx.theme().sidebar_accent
-}
-
-/// The fill under the pointer, and under a dragged row that would drop.
-#[must_use]
-pub fn hover_fill(cx: &App) -> Hsla {
-    selected_fill(cx).opacity(HOVER_ALPHA)
-}
 
 /// A row's ink: the accent's foreground when selected, else the sidebar's.
 #[must_use]
@@ -57,8 +43,9 @@ pub fn list() -> Div {
 }
 
 /// A one-line row's frame: height, inset, corners, body text in its ink
-/// and the selected fill. The caller adds the hover ([`hover_fill`], on an
-/// unselected row) and the content.
+/// and the selected fill. The caller adds the hover
+/// ([`theme::hover_fill`](crate::theme::hover_fill), on an unselected row)
+/// and the content.
 #[must_use]
 pub fn frame(selected: bool, cx: &App) -> Div {
     h_flex()
@@ -68,7 +55,7 @@ pub fn frame(selected: bool, cx: &App) -> Div {
         .rounded_md()
         .text_body()
         .text_color(ink(selected, cx))
-        .when(selected, |row| row.bg(selected_fill(cx)))
+        .when(selected, |row| row.bg(crate::theme::selected_fill(cx)))
 }
 
 #[cfg(test)]
@@ -76,8 +63,8 @@ mod tests {
     use gpui::TestAppContext;
     use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 
-    use super::{GAP, HEIGHT, HOVER_ALPHA, INSET, hover_fill, selected_fill};
-    use crate::theme::Look;
+    use super::{GAP, HEIGHT, INSET};
+    use crate::theme::{HOVER_ALPHA, Look, hover_fill, selected_fill};
 
     #[test]
     fn rows_have_a_gap_and_sit_on_the_four_pixel_grid() {
