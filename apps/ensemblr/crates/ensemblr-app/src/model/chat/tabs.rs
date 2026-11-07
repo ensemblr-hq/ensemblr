@@ -39,6 +39,9 @@ pub(crate) struct WorkspaceTabs {
     /// Draft tabs whose first message is opening a Session, until the
     /// daemon answers.
     pub(crate) opening: Vec<Opening>,
+    /// Sessions whose tab the user closed, until the daemon answers: the
+    /// tab goes at once, and comes back if the daemon refuses.
+    pub(crate) closing: Vec<SessionId>,
 }
 
 /// A draft tab whose first message opens the Session the app named.
@@ -53,6 +56,22 @@ pub(crate) struct Opening {
 }
 
 impl ChatTabs {
+    /// `workspace`'s `session` is closing: its tab goes now.
+    pub(crate) fn closing(&mut self, workspace: WorkspaceId, session: SessionId) {
+        let tabs = self.workspaces.entry(workspace).or_default();
+        if !tabs.closing.contains(&session) {
+            tabs.closing.push(session);
+        }
+    }
+
+    /// The daemon answered `session`'s close: closed, its summary says so
+    /// from now on, or refused, its tab comes back where it was.
+    pub(crate) fn closed(&mut self, workspace: WorkspaceId, session: SessionId) {
+        if let Some(tabs) = self.workspaces.get_mut(&workspace) {
+            tabs.closing.retain(|closing| *closing != session);
+        }
+    }
+
     /// `workspace`'s draft tab `draft` is opening `session`.
     pub(crate) fn opening(&mut self, workspace: WorkspaceId, draft: u32, session: SessionId) {
         let tabs = self.workspaces.entry(workspace).or_default();
@@ -141,17 +160,17 @@ impl ChatTabs {
 }
 
 /// `workspace`'s tabs in the strip's order: its Sessions that aren't
-/// closed by `(rank, id)`, then its draft tabs.
+/// closed or closing by `(rank, id)`, then its draft tabs.
 pub(crate) fn order(store: &Store, tabs: &ChatTabs, workspace: WorkspaceId) -> Vec<TabKey> {
+    let mine = tabs.workspaces.get(&workspace);
+    let closing = mine.map(|tabs| tabs.closing.as_slice()).unwrap_or_default();
     let mut sessions: Vec<_> = store
         .sessions_of(workspace)
-        .filter(|session| session.state != SessionState::Closed)
+        .filter(|session| session.state != SessionState::Closed && !closing.contains(&session.id))
         .map(|session| (session.rank.as_str(), session.id))
         .collect();
     sessions.sort_unstable();
-    let drafts = tabs
-        .workspaces
-        .get(&workspace)
+    let drafts = mine
         .map(|tabs| tabs.drafts.as_slice())
         .unwrap_or_default();
     sessions

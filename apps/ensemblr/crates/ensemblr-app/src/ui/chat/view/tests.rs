@@ -2,6 +2,8 @@
 //! reaches the daemon when the user sends, steers, queues, closes and
 //! reads, and what the tabs keep meanwhile.
 
+mod close;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;

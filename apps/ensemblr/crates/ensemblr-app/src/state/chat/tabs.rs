@@ -228,8 +228,10 @@ impl TabsModel {
             .flatten()
     }
 
-    /// Closes `key`'s tab: a Session's closes, and its queue goes; the tab
-    /// after it opens, or a new draft tab when it was the last.
+    /// Closes `key`'s tab at once: it goes, the tab after it opens (a new
+    /// draft tab when it was the last), all in one update; then a
+    /// Session's is closed in the daemon, its queue going, and comes back
+    /// if the daemon refuses.
     pub(crate) fn close(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
         let next = tabs::after_close(&self.order, key);
         self.order.retain(|tab| *tab != key);
@@ -237,31 +239,38 @@ impl TabsModel {
         self.app.update(cx, |app, _| {
             let chat = app.chat_mut();
             chat.drafts.remove(&key);
-            if let (TabKey::Draft(number), Some(tabs)) = (key, chat.workspaces.get_mut(&workspace))
-            {
-                tabs.drafts.retain(|draft| *draft != number);
-                tabs.opening.retain(|opening| opening.draft != number);
+            match key {
+                TabKey::Session(session) => chat.closing(workspace, session),
+                TabKey::Draft(number) => {
+                    if let Some(tabs) = chat.workspaces.get_mut(&workspace) {
+                        tabs.drafts.retain(|draft| *draft != number);
+                        tabs.opening.retain(|opening| opening.draft != number);
+                    }
+                }
             }
         });
-        if let TabKey::Session(session) = key {
-            self.close_session(session, cx);
-        }
         if self.active() == Some(key) {
             match next {
                 Some(next) => self.activate(next, cx),
                 None => self.new_tab(cx),
             }
         }
+        if let TabKey::Session(session) = key {
+            self.close_session(session, cx);
+        }
         cx.notify();
     }
 
-    /// Asks the daemon to close `session`, and says how many queued
-    /// messages went with it.
-    fn close_session(&self, session: SessionId, cx: &mut Context<'_, Self>) {
+    /// Asks the daemon to close `session`, whose tab already went, and
+    /// says how many queued messages went with it; a refusal brings the
+    /// tab back, in front, and says why.
+    fn close_session(&mut self, session: SessionId, cx: &mut Context<'_, Self>) {
         let summary = self.app.read(cx).store().sessions.get(&session).cloned();
         let Some(closing) = self.client_work(cx, move |client| async move {
             client.close_session(session).await
         }) else {
+            let offline = failures::of(&ensemblr_client::ClientError::Disconnected);
+            self.refused_close(session, offline, cx);
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -277,14 +286,29 @@ impl TabsModel {
                             cx,
                         );
                     }
+                    let workspace = this.workspace;
+                    this.app
+                        .update(cx, |app, _| app.chat_mut().closed(workspace, session));
                     if dropped > 0 {
                         cx.emit(TabsEvent::Told(words::dropped(dropped).into()));
                     }
                 }
-                Err(error) => cx.emit(TabsEvent::Failed(failures::of(&error).into())),
+                Err(error) => this.refused_close(session, failures::of(&error), cx),
             })
         })
         .detach();
+    }
+
+    /// The daemon refused to close `session`: its tab comes back where it
+    /// was, in front, and `why` is told.
+    fn refused_close(&mut self, session: SessionId, why: String, cx: &mut Context<'_, Self>) {
+        let workspace = self.workspace;
+        self.app.update(cx, |app, cx| {
+            app.chat_mut().closed(workspace, session);
+            cx.notify();
+        });
+        self.activate(TabKey::Session(session), cx);
+        cx.emit(TabsEvent::Failed(why.into()));
     }
 
     /// Names `session`'s tab.
