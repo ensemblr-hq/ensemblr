@@ -1,18 +1,19 @@
 //! The right panel (DL §3.1; plan §3.3): a 36 px strip of three tabs,
-//! All files, Changes and Checks, Concierge's underline tabs, and the tab
+//! All files, Changes and Checks, on the shared tab strip, and the tab
 //! that shows. Each tab is a view of its own, so a change to the Checks
 //! tab draws nothing in Changes. The tab is remembered per Workspace. The
 //! Changes tab counts its files; the Checks tab wears the pull request's
 //! mark, so a pull request ready to merge shows its blue diamond even
 //! while another tab is open.
 
+use ensemblr_ui::tab_strip;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    div, px,
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::changes::ChangesTab;
 use super::checks::ChecksTab;
@@ -22,9 +23,6 @@ use crate::model::review::PanelTab;
 use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
 use crate::ui::status_mark::status_mark;
-
-/// The strip's height (DL §2.8).
-const STRIP: f32 = 36.;
 
 /// The right panel: its three tabs and the one that shows.
 pub(crate) struct RightPanel {
@@ -76,30 +74,10 @@ impl RightPanel {
             PanelTab::AllFiles => None,
         };
         let workspace = state.shown().workspace;
-        let (fg, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
-        h_flex()
-            .id(words::tab(tab))
-            .h_full()
-            .px_2()
-            .gap_2()
-            .items_center()
-            .border_b_2()
-            .border_color(if active {
-                fg
-            } else {
-                gpui::transparent_black()
-            })
-            .text_body()
-            .font_weight(if active {
-                FontWeight::MEDIUM
-            } else {
-                FontWeight::NORMAL
-            })
-            .text_color(if active { fg } else { muted })
-            .hover(|style| style.text_color(fg))
-            .cursor_pointer()
-            .child(words::tab(tab))
+        tab_strip::tab(words::tab(tab), active, cx)
+            .child(tab_strip::label(words::tab(tab), active, cx))
             .children(trailing)
+            .when(active, |tab| tab.child(tab_strip::underline(cx)))
             .on_click(move |_, _, cx| {
                 if let Some(workspace) = workspace {
                     review.update(cx, |review, cx| {
@@ -130,7 +108,7 @@ fn pill(review: &Entity<ReviewState>, cx: &gpui::App) -> Option<ensemblr_core::r
 }
 
 impl Render for RightPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.review.read(cx);
         if state.shown().workspace.is_none() {
             return v_flex()
@@ -150,14 +128,7 @@ impl Render for RightPanel {
         };
         v_flex()
             .size_full()
-            .child(
-                parts::hairline_bottom(h_flex(), window, cx)
-                    .h(px(STRIP))
-                    .flex_none()
-                    .px_2()
-                    .gap_1()
-                    .children(tabs),
-            )
+            .child(tab_strip::strip("right-panel-tabs", cx).children(tabs))
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
