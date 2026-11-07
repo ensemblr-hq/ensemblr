@@ -93,6 +93,14 @@ pub enum Response {
         /// Harnesses, which only has Claude Code.
         #[serde(default, with = "wire::harnesses")]
         installed_harnesses: Vec<Harness>,
+        /// The starred models, `<harness word>/<model>`, in the order
+        /// starred (ADR 0144). Empty from a daemon from before stars.
+        #[serde(default)]
+        starred_models: Vec<String>,
+        /// Each installed Harness's models, as it last offered them, for
+        /// the model picker. Empty from a daemon from before it.
+        #[serde(default)]
+        harness_models: Vec<crate::HarnessModels>,
     },
     /// What the daemon knows about itself and this machine.
     Diagnostics {

@@ -191,7 +191,8 @@ impl ComposerState {
         }
     }
 
-    /// The Task this composer writes to.
+    /// The Task this composer writes to, for the tests and the scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn task(&self) -> &Entity<TaskModel> {
         &self.task
     }
