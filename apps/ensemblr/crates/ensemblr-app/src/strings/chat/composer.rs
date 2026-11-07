@@ -8,10 +8,8 @@ use ensemblr_core::followup::Disposition;
 
 use crate::model::chat::SendKey;
 
-/// The empty field of a Session's tab.
+/// The empty field, in a draft tab and a Session's alike.
 pub(crate) const PLACEHOLDER: &str = "Message the agent. @ to attach a file, / for commands";
-/// The empty field of a draft tab: its first message starts the chat.
-pub(crate) const PLACEHOLDER_NEW: &str = "Start a chat. @ to attach a file";
 /// The composer's accessible name.
 pub(crate) const FIELD: &str = "Message";
 /// The Send button.
