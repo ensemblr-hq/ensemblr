@@ -42,7 +42,7 @@ pub(crate) const DOCK_TABS: [&str; 3] = ["Setup", "Run", "Terminal"];
 /// The welcome screen's line under the wordmark, with no Project yet.
 pub(crate) const WELCOME_FIRST: &str = "Run coding agents side by side, each in its own worktree.";
 /// The line with Projects but no Workspace shown.
-pub(crate) const WELCOME_AGAIN: &str = "Pick a workspace in the sidebar, or add another project.";
+pub(crate) const WELCOME_AGAIN: &str = "Pick a Workspace in the sidebar, or add another Project.";
 
 /// The failure's action: connect again now.
 pub(crate) const RETRY: &str = "Retry";
@@ -211,8 +211,8 @@ pub(crate) fn changes(files: u32, added: u64, removed: u64) -> String {
 /// History's title line: how many Workspaces are archived.
 pub(crate) fn archived(count: usize) -> String {
     match count {
-        1 => "1 archived workspace".to_owned(),
-        count => format!("{count} archived workspaces"),
+        1 => "1 archived Workspace".to_owned(),
+        count => format!("{count} archived Workspaces"),
     }
 }
 
@@ -222,12 +222,12 @@ pub(crate) fn archived_in(count: usize, project: &str) -> String {
 }
 
 /// The button that widens History back to every Project.
-pub(crate) const EVERY_PROJECT: &str = "Show every project";
+pub(crate) const EVERY_PROJECT: &str = "Show every Project";
 
 /// History with nothing archived.
 pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet";
 pub(crate) const NOTHING_ARCHIVED_LINE: &str =
-    "An archived workspace keeps its branch and its work, and comes back from here.";
+    "An archived Workspace keeps its branch and its work, and comes back from here.";
 
 #[cfg(test)]
 mod tests {

@@ -716,6 +716,127 @@ pub fn ad_hoc_state_fills_under(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(found)
 }
 
+/// Every string literal in `code`, with the line it starts on: plain and
+/// raw strings, past comments, char literals and lifetimes. A `\n` escape
+/// reads as a line break and a `\` at a line's end joins the next line, as
+/// the compiler reads them; other escapes keep their character.
+#[must_use]
+pub fn string_literals(code: &str) -> Vec<(usize, String)> {
+    let chars: Vec<char> = code.chars().collect();
+    let at = |i: usize| chars.get(i).copied().unwrap_or('\0');
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut found = Vec::new();
+    let mut line = 1;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\n' {
+            line += 1;
+            i += 1;
+        } else if c == '/' && at(i + 1) == '/' {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '/' && at(i + 1) == '*' {
+            i += 2;
+            while i < chars.len() && !(chars[i] == '*' && at(i + 1) == '/') {
+                line += usize::from(chars[i] == '\n');
+                i += 1;
+            }
+            i += 2;
+        } else if c == '\'' {
+            // A char literal is two or three wide unescaped; a lifetime isn't closed.
+            i += match (at(i + 1), at(i + 2)) {
+                ('\\', _) => (i + 2..chars.len())
+                    .find(|&end| chars[end] == '\'')
+                    .map_or(1, |end| end - i + 1),
+                (_, '\'') => 3,
+                _ => 1,
+            };
+        } else if c == 'r' && matches!(at(i + 1), '"' | '#') && (i == 0 || !ident(chars[i - 1])) {
+            let hashes = (i + 1..chars.len())
+                .take_while(|&k| chars[k] == '#')
+                .count();
+            let open = i + 1 + hashes;
+            if at(open) != '"' {
+                i += 1;
+                continue;
+            }
+            let close = (open + 1..chars.len())
+                .find(|&k| chars[k] == '"' && (1..=hashes).all(|h| at(k + h) == '#'));
+            let close = close.unwrap_or(chars.len());
+            let text: String = chars[open + 1..close].iter().collect();
+            let start = line;
+            line += text.matches('\n').count();
+            found.push((start, text));
+            i = close + 1 + hashes;
+        } else if c == '"' {
+            let start = line;
+            let mut text = String::new();
+            i += 1;
+            while i < chars.len() && chars[i] != '"' {
+                if chars[i] == '\\' {
+                    match at(i + 1) {
+                        '\n' => {
+                            line += 1;
+                            i += 2;
+                            while at(i).is_whitespace() {
+                                line += usize::from(at(i) == '\n');
+                                i += 1;
+                            }
+                            continue;
+                        }
+                        'n' => text.push('\n'),
+                        other => text.push(other),
+                    }
+                    i += 2;
+                } else {
+                    line += usize::from(chars[i] == '\n');
+                    text.push(chars[i]);
+                    i += 1;
+                }
+            }
+            found.push((start, text));
+            i += 1;
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// The `terms` (a glossary's, as it capitalises them) that `text` writes in
+/// lower case, singular or plural, as words of its own: not inside another
+/// word, a `{placeholder}`, a path or a flag.
+#[must_use]
+pub fn lowercased_terms<'t>(text: &str, terms: &[&'t str]) -> Vec<&'t str> {
+    let outside = |c: Option<char>| {
+        c.is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '_' | '{' | '}' | '-' | '/' | '.')))
+    };
+    terms
+        .iter()
+        .filter(|term| {
+            let lower = term.to_lowercase();
+            lower != **term
+                && text.match_indices(&lower).any(|(at, _)| {
+                    let rest = &text[at + lower.len()..];
+                    let rest = rest
+                        .strip_prefix("es")
+                        .filter(|_| lower.ends_with('s'))
+                        .or_else(|| rest.strip_prefix('s'))
+                        .unwrap_or(rest);
+                    // A sentence's full stop may follow; a file's extension may not.
+                    let next = rest.chars().next();
+                    let after = rest.strip_prefix('.').map_or(next, |more| {
+                        more.chars().next().filter(|c| c.is_alphanumeric())
+                    });
+                    outside(text[..at].chars().next_back()) && outside(after)
+                })
+        })
+        .copied()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -754,6 +875,40 @@ mod tests {
         let source =
             "fn items(menu: PopupMenu) {\n    menu.min_w(px(200.))\n        .scrollable(true)\n}\n";
         assert_eq!(foreign_menus("m.rs", source), ["m.rs:3: .scrollable("]);
+    }
+
+    #[test]
+    fn literals_are_read_past_comments_chars_and_lifetimes() {
+        let source = "// \"not this\"\nfn f<'a>(c: char) -> &'a str {\n    let q = '\"';\n    if c == '\\'' { r#\"raw \"one\"\"# } else { \"two \\\n        lines\" }\n}\n";
+        assert_eq!(
+            super::string_literals(source),
+            [(4, "raw \"one\"".to_owned()), (4, "two lines".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_lowercased_glossary_term_is_found_but_not_inside_a_word_or_path() {
+        let terms = ["Workspace", "Chat tab", "Harness", "Plan Mode"];
+        assert_eq!(
+            super::lowercased_terms("Rename workspace", &terms),
+            ["Workspace"]
+        );
+        assert_eq!(
+            super::lowercased_terms("Two chat tabs and two harnesses.", &terms),
+            ["Chat tab", "Harness"]
+        );
+        assert!(
+            super::lowercased_terms("Open this Workspace in plan mode", &terms) == ["Plan Mode"]
+        );
+        for fine in [
+            "{workspace} is busy",
+            "workspaces.json",
+            "~/workspace/x",
+            "--workspace",
+            "Workspace trusted",
+        ] {
+            assert!(super::lowercased_terms(fine, &terms).is_empty(), "{fine}");
+        }
     }
 
     #[test]

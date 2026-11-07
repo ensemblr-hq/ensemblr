@@ -33,8 +33,8 @@ pub(crate) const COLUMNS_TIP: &str = "Scroll to a column";
 /// The toolbar's filter placeholder.
 pub(crate) const FILTER_PLACEHOLDER: &str = "Filter cards";
 /// The project facet with none chosen.
-pub(crate) const ALL_PROJECTS: &str = "All projects";
+pub(crate) const ALL_PROJECTS: &str = "All Projects";
 /// The toolbar's one primary button.
-pub(crate) const NEW_WORKSPACE: &str = "New workspace";
+pub(crate) const NEW_WORKSPACE: &str = "New Workspace";
 /// A filter that matches no card.
 pub(crate) const NO_MATCHES: &str = "No cards match.";

@@ -13,24 +13,24 @@ use crate::model::settings::rows::{Badge, Off, RowModel};
 pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::General => "How the composer, notifications and agents behave.",
-        SettingsPane::Models => "The models new sessions and reviews start on.",
+        SettingsPane::Models => "The models new Sessions and reviews start on.",
         SettingsPane::Harnesses => "The agent programs Ensemblr runs for you.",
-        SettingsPane::Environment => "Variables every agent, run script and terminal gets.",
-        SettingsPane::Git => "How workspaces name, push and clean up their branches.",
+        SettingsPane::Environment => "Variables every agent, Run script and terminal gets.",
+        SettingsPane::Git => "How Workspaces name, push and clean up their branches.",
         SettingsPane::Appearance => "Theme, colour, motion, code and the terminal.",
         SettingsPane::Integrations => "Dictation and the services Ensemblr connects to.",
         SettingsPane::Diagnostics => "Whether everything Ensemblr needs is in place.",
         SettingsPane::Shortcuts => "Every command's keys. Shortcuts can't be changed yet.",
         SettingsPane::Experimental => "Features still taking shape.",
-        SettingsPane::RepoEnvironment => "This project's variables, shared and your own.",
-        SettingsPane::RepoSecrets => "The secrets this project's agents get.",
-        SettingsPane::RepoGit => "How this project's workspaces branch, push and merge.",
-        SettingsPane::RepoScripts => "The commands this project's workspaces run.",
+        SettingsPane::RepoEnvironment => "This Project's variables, shared and your own.",
+        SettingsPane::RepoSecrets => "The secrets this Project's agents get.",
+        SettingsPane::RepoGit => "How this Project's Workspaces branch, push and merge.",
+        SettingsPane::RepoScripts => "The commands this Project's Workspaces run.",
         SettingsPane::RepoSettingsFile => {
-            "The project's settings file and edits not on a branch yet."
+            "The Project's settings file and edits not on a branch yet."
         }
         SettingsPane::RepoActions => "The extra instructions agents get for each action.",
-        SettingsPane::RepoSecurity => "How freely this project's agents act.",
+        SettingsPane::RepoSecurity => "How freely this Project's agents act.",
     }
 }
 
@@ -47,7 +47,7 @@ const GROUPS: &[(GroupId, &str)] = &[
     (GroupId::Storage, "Storage"),
     (GroupId::Startup, "Startup"),
     (GroupId::Version, "Version"),
-    (GroupId::NewSessions, "New sessions"),
+    (GroupId::NewSessions, "New Sessions"),
     (GroupId::Review, "Review"),
     (GroupId::Visibility, "Visibility"),
     (GroupId::Delegation, "Delegation"),
@@ -127,10 +127,10 @@ const LABELS: &[(S, &str)] = &[
     (S::BranchPrefixCustom, "Custom prefix"),
     (
         S::RenameWorkspaceOnBranch,
-        "Let agents name the workspace and branch",
+        "Let agents name the Workspace and branch",
     ),
     (S::DeleteLocalBranchOnArchive, "Delete the local branch"),
-    (S::ArchiveAfterMerge, "Archive the workspace"),
+    (S::ArchiveAfterMerge, "Archive the Workspace"),
     (S::UpdateBaseAfterMerge, "Update the base branch"),
     (S::SetUpstreamOnPush, "Set the upstream on the first push"),
     (S::CoAuthorEnsemblr, "Credit Ensemblr as a co-author"),
@@ -152,9 +152,9 @@ const LABELS: &[(S, &str)] = &[
     (S::ConciergeModel, "Concierge's model"),
     (S::ConciergeThinkingLevel, "Concierge's thinking"),
     (S::ConciergeAutoClearAtPercent, "Concierge clears at"),
-    (S::AutoRunAfterSetup, "Start run scripts after setup"),
+    (S::AutoRunAfterSetup, "Start Run scripts after setup"),
     (S::DeveloperMode, "Developer mode"),
-    (S::QueueEnabled, "Use the compute queue"),
+    (S::QueueEnabled, "Use the Compute queue"),
     (S::QueueConcurrency, "Commands at once"),
     (S::QueueNiceness, "Niceness"),
     (S::QueueExtraPatterns, "Also heavy"),
@@ -189,7 +189,7 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     ),
     (
         S::PermissionMode,
-        "What agents may do without asking, unless a project says otherwise.",
+        "What agents may do without asking, unless a Project says otherwise.",
     ),
     (S::HiddenModels, "Uncheck the models you never pick."),
     (
@@ -229,7 +229,7 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     (S::QueueExemptPatterns, "One command pattern a line."),
     (
         S::AutoRunAfterSetup,
-        "A workspace's run scripts start once its setup finishes.",
+        "A Workspace's Run scripts start once its setup finishes.",
     ),
     (
         S::DeveloperMode,
@@ -278,7 +278,7 @@ const OPTIONS: &[(S, &str, &str)] = &[
     (S::ToolCallCollapse, "expanded", "Expanded"),
     (S::DelegationInitiative, "automatic", "On their own"),
     (S::DelegationInitiative, "on-request", "When asked"),
-    (S::ClaudeSubagentMode, "ensemblr", "As Ensemblr chat tabs"),
+    (S::ClaudeSubagentMode, "ensemblr", "As Ensemblr Chat tabs"),
     (S::ClaudeSubagentMode, "native", "As Claude Code's own"),
     (
         S::BranchPrefixSource,
@@ -311,7 +311,7 @@ const OPTIONS: &[(S, &str, &str)] = &[
     (
         S::PermissionMode,
         "workspace-trusted",
-        "Trusted in the workspace",
+        "Trusted in the Workspace",
     ),
     (S::PermissionMode, "approval-required", "Ask before acting"),
     (S::PermissionMode, "read-only", "Read only"),
@@ -381,7 +381,7 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
     (
         S::PermissionMode,
         "workspace-trusted",
-        "Agents edit and run inside the workspace.",
+        "Agents edit and run inside the Workspace.",
     ),
     (
         S::PermissionMode,
@@ -407,7 +407,7 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
     (
         S::ClaudeSubagentMode,
         "native",
-        "Claude Code runs them inside its session.",
+        "Claude Code runs them inside its Session.",
     ),
     (S::TitleBar, "system", "Takes effect after a relaunch."),
 ];
@@ -472,10 +472,10 @@ pub(crate) const YOU: &str = "You";
 pub(crate) const REPOSITORY: &str = "Repository";
 
 /// The Project picker before one is picked.
-pub(crate) const PICK_PROJECT: &str = "Choose a project";
+pub(crate) const PICK_PROJECT: &str = "Choose a Project";
 
 /// The Project picker with no Project at all.
-pub(crate) const NO_PROJECTS: &str = "No projects yet";
+pub(crate) const NO_PROJECTS: &str = "No Projects yet";
 
 /// What the block error says while `config.json` doesn't parse:
 /// `when` is the last good copy's time, if any.

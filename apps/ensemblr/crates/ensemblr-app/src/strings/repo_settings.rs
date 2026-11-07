@@ -12,26 +12,26 @@ use ensemblr_core::settings::RunMode;
 use serde_json::Value;
 
 /// No Project is picked yet.
-pub(crate) const NO_PROJECT: &str = "Choose a project in the list on the left to see its settings.";
+pub(crate) const NO_PROJECT: &str = "Choose a Project in the list on the left to see its settings.";
 
 /// The settings are on their way.
-pub(crate) const LOADING: &str = "Reading the project's settings…";
+pub(crate) const LOADING: &str = "Reading the Project's settings…";
 
 /// Where the values come from, over a pane: the file read, the checkout's
 /// or the one on a Workspace's `branch`, and the other layers.
 pub(crate) fn reading(branch: Option<&str>) -> String {
     let file = branch.map_or_else(
-        || "in the project's checkout".to_owned(),
+        || "in the Project's checkout".to_owned(),
         |branch| format!("on `{branch}`"),
     );
     format!(
-        "Values come from `.ensemblr/settings.toml` {file}, your own settings for this project \
+        "Values come from `.ensemblr/settings.toml` {file}, your own settings for this Project \
          and config.json."
     )
 }
 
 /// The project has no `.ensemblr/settings.toml`.
-pub(crate) const NO_FILE: &str = "The project commits no `.ensemblr/settings.toml`, so the values come from your own settings for this project and config.json.";
+pub(crate) const NO_FILE: &str = "The Project commits no `.ensemblr/settings.toml`, so the values come from your own settings for this Project and config.json.";
 
 /// The file doesn't parse, so its values are ignored and nothing writes to
 /// it.
@@ -166,27 +166,27 @@ pub(crate) const ARCHIVE_AND_MERGE: &str = "Archive and merge";
 /// Push and issues.
 pub(crate) const UPSTREAM: &str = "Push and issues";
 /// New workspaces' files.
-pub(crate) const NEW_WORKSPACES: &str = "New workspaces";
+pub(crate) const NEW_WORKSPACES: &str = "New Workspaces";
 
 /// A Git key's label and the line under it.
 pub(crate) const fn git_key(key: RepoKey) -> (&'static str, &'static str) {
     match key {
         RepoKey::BranchFrom => (
             "Branch from",
-            "New workspaces fork from this branch. Empty uses the project's default branch.",
+            "New Workspaces fork from this branch. Empty uses the Project's default branch.",
         ),
         RepoKey::BranchPrefix => (
             "Branch prefix",
-            "Starts the name of every branch a workspace cuts.",
+            "Starts the name of every branch a Workspace cuts.",
         ),
-        RepoKey::RemoteOrigin => ("Remote", "The remote workspaces fetch from and push to."),
+        RepoKey::RemoteOrigin => ("Remote", "The remote Workspaces fetch from and push to."),
         RepoKey::DeleteLocalBranchOnArchive => (
             "Delete the branch on archive",
-            "Archiving a workspace deletes the local branch it cut. The remote branch stays.",
+            "Archiving a Workspace deletes the local branch it cut. The remote branch stays.",
         ),
         RepoKey::ArchiveAfterMerge => (
             "Archive after merge",
-            "A workspace whose pull request merges is archived.",
+            "A Workspace whose pull request merges is archived.",
         ),
         RepoKey::UpdateBaseAfterMerge => (
             "Update the base after merge",
@@ -194,7 +194,7 @@ pub(crate) const fn git_key(key: RepoKey) -> (&'static str, &'static str) {
         ),
         RepoKey::SetUpstreamOnPush => (
             "Set the upstream on push",
-            "A plain git push from a new workspace sets its branch's upstream.",
+            "A plain git push from a new Workspace sets its branch's upstream.",
         ),
         RepoKey::ShowUpstreamIssues => (
             "Upstream issues",
@@ -202,7 +202,7 @@ pub(crate) const fn git_key(key: RepoKey) -> (&'static str, &'static str) {
         ),
         RepoKey::FilesToCopy => (
             "Files to copy",
-            "Ignored files a new workspace gets from the checkout. Separate patterns with commas.",
+            "Ignored files a new Workspace gets from the checkout. Separate patterns with commas.",
         ),
         _ => ("", ""),
     }
@@ -233,18 +233,18 @@ pub(crate) fn follow(fallback: Option<bool>) -> (String, &'static str) {
 /// A switch's own choice.
 pub(crate) const fn switch(on: bool) -> (&'static str, &'static str) {
     if on {
-        ("On", "For this project, whatever config.json says.")
+        ("On", "For this Project, whatever config.json says.")
     } else {
-        ("Off", "For this project, whatever config.json says.")
+        ("Off", "For this Project, whatever config.json says.")
     }
 }
 
 /// The same, writing the committed file.
 pub(crate) const fn committed_switch(on: bool) -> (&'static str, &'static str) {
     if on {
-        ("On", "Written to the workspace's settings.toml.")
+        ("On", "Written to the Workspace's settings.toml.")
     } else {
-        ("Off", "Written to the workspace's settings.toml.")
+        ("Off", "Written to the Workspace's settings.toml.")
     }
 }
 
@@ -253,11 +253,11 @@ pub(crate) const fn committed_switch(on: bool) -> (&'static str, &'static str) {
 /// The row that names the Workspace written to.
 pub(crate) const WRITES_TO: (&str, &str) = (
     "Writes to",
-    "The workspace whose settings.toml takes your changes. They reach the project when its branch merges.",
+    "The Workspace whose settings.toml takes your changes. They reach the Project when its branch merges.",
 );
 
 /// A Workspace picker with none chosen.
-pub(crate) const CHOOSE_WORKSPACE: &str = "Choose a workspace";
+pub(crate) const CHOOSE_WORKSPACE: &str = "Choose a Workspace";
 /// The default run script picker with none set.
 pub(crate) const NO_DEFAULT_SCRIPT: &str = "None";
 
@@ -267,15 +267,15 @@ pub(crate) fn on_branch(branch: &str) -> String {
 }
 
 /// No live Workspace to write `[scripts]` onto.
-pub(crate) const NO_WORKSPACE_TITLE: &str = "No workspace to write to";
+pub(crate) const NO_WORKSPACE_TITLE: &str = "No Workspace to write to";
 
 /// Why.
-pub(crate) const NO_WORKSPACE: &str = "Scripts are saved in a workspace's `.ensemblr/settings.toml` \
-     and reach the project when that branch merges. Ensemblr never writes the project's own \
+pub(crate) const NO_WORKSPACE: &str = "Scripts are saved in a Workspace's `.ensemblr/settings.toml` \
+     and reach the Project when that branch merges. Ensemblr never writes the Project's own \
      checkout.";
 
 /// Make one, and stay here to write to it.
-pub(crate) const NEW_WORKSPACE: &str = "Create a workspace for scripts";
+pub(crate) const NEW_WORKSPACE: &str = "Create a Workspace for scripts";
 
 /// The same button while the Workspace is being made.
 pub(crate) const CREATING_WORKSPACE: &str = "Creating…";
@@ -286,11 +286,11 @@ pub(crate) const LIFECYCLE: &str = "Lifecycle";
 /// The setup script's row.
 pub(crate) const SETUP: (&str, &str) = (
     "Setup",
-    "Runs when a workspace opens, unless nothing it depends on changed.",
+    "Runs when a Workspace opens, unless nothing it depends on changed.",
 );
 
 /// The archive script's row.
-pub(crate) const ARCHIVE: (&str, &str) = ("Archive", "Runs before a workspace is archived.");
+pub(crate) const ARCHIVE: (&str, &str) = ("Archive", "Runs before a Workspace is archived.");
 
 /// A command field's empty text.
 pub(crate) const NO_COMMAND: &str = "No command";
@@ -298,19 +298,19 @@ pub(crate) const NO_COMMAND: &str = "No command";
 /// `run_mode`'s row.
 pub(crate) const RUN_MODE: (&str, &str) = (
     "Run scripts in",
-    "Whether a run script may run in several workspaces at once.",
+    "Whether a Run script may run in several Workspaces at once.",
 );
 
 /// A run mode's name and the line under it.
 pub(crate) const fn run_mode(mode: RunMode) -> (&'static str, &'static str) {
     match mode {
         RunMode::Concurrent => (
-            "Several workspaces at once",
+            "Several Workspaces at once",
             "Starting a script leaves it running elsewhere.",
         ),
         RunMode::Nonconcurrent => (
-            "One workspace at a time",
-            "Starting a script stops it in the workspace it runs in.",
+            "One Workspace at a time",
+            "Starting a script stops it in the Workspace it runs in.",
         ),
     }
 }
@@ -318,17 +318,17 @@ pub(crate) const fn run_mode(mode: RunMode) -> (&'static str, &'static str) {
 /// `auto_run_after_setup`'s row.
 pub(crate) const AUTO_RUN: (&str, &str) = (
     "Run after setup",
-    "Starts the default run script once setup finishes.",
+    "Starts the default Run script once setup finishes.",
 );
 
 /// The run scripts' section and the line under it.
 pub(crate) const RUN_SCRIPTS: &str = "Run scripts";
 
 /// The line under it.
-pub(crate) const RUN_SCRIPTS_LINE: &str = "Commands the dock's Run tab starts.";
+pub(crate) const RUN_SCRIPTS_LINE: &str = "Commands the Dock's Run tab starts.";
 
 /// No run script yet.
-pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts yet.";
+pub(crate) const NO_RUN_SCRIPTS: &str = "No Run scripts yet.";
 
 /// A run script's line: its icon, and whether it is the default.
 pub(crate) fn run_script_line(default: bool, available_in: Option<&[String]>) -> Option<String> {
@@ -344,7 +344,7 @@ pub(crate) fn run_script_line(default: bool, available_in: Option<&[String]>) ->
 /// The default script's row.
 pub(crate) const DEFAULT_SCRIPT: (&str, &str) = (
     "Default script",
-    "The one the dock starts first, and Run after setup starts.",
+    "The one the Dock starts first, and Run after setup starts.",
 );
 
 /// The icon picker's name for an icon: `shield-check` reads "Shield check".
@@ -370,7 +370,7 @@ pub(crate) fn remove_question(name: &str) -> String {
 pub(crate) const REMOVE: &str = "Remove";
 pub(crate) const NEEDS_NAME: &str = "Give the script a name.";
 pub(crate) const NEEDS_COMMAND: &str = "Give the script a command to run.";
-pub(crate) const NAME_TAKEN: &str = "A run script already has that name.";
+pub(crate) const NAME_TAKEN: &str = "A Run script already has that name.";
 pub(crate) const REMOVE_SCRIPT_LINE: &str =
     "It goes from this Project's settings.toml. Add it again to bring it back.";
 
@@ -382,7 +382,7 @@ pub(crate) const NEW_COMMAND: &str = "Command";
 pub(crate) const ADD: &str = "Add";
 /// The new script's row.
 pub(crate) const ADD_SCRIPT: (&str, &str) = (
-    "Add a run script",
+    "Add a Run script",
     "A name, such as dev, and the command it runs.",
 );
 
@@ -393,7 +393,7 @@ pub(crate) const STRANDED_SECTION: &str = "Edits in the checkout";
 
 /// The checkout's file has edits on no branch.
 pub(crate) const STRANDED: &str = "The checkout's `.ensemblr/settings.toml` has edits that aren't \
-     on any branch. Publish them to a workspace, and they reach the project when its branch merges.";
+     on any branch. Publish them to a Workspace, and they reach the Project when its branch merges.";
 
 /// Nothing stranded.
 pub(crate) const NOT_STRANDED: &str =
@@ -402,7 +402,7 @@ pub(crate) const NOT_STRANDED: &str =
 /// The workspace picker's row here.
 pub(crate) const PUBLISH_TO: (&str, &str) = (
     "Publish to",
-    "The workspace whose settings.toml takes the checkout's edits.",
+    "The Workspace whose settings.toml takes the checkout's edits.",
 );
 
 /// Preview the merge.
@@ -487,7 +487,7 @@ pub(crate) const fn prompt(key: PromptKey) -> (&'static str, &'static str) {
         PromptKey::BranchRename => ("Branch names", "Steers the names agents give branches."),
         PromptKey::General => (
             "Every new chat",
-            "Goes before the first message of every new chat in this project.",
+            "Goes before the first message of every new chat in this Project.",
         ),
     }
 }
@@ -518,8 +518,8 @@ pub(crate) const YOURS_WINS: &str = "Yours is used, for you only.";
 pub(crate) const PERMISSION_MODE: &str = "Permission mode";
 
 /// The line under it.
-pub(crate) const PERMISSION_LINE: &str = "How far this project's agents act without asking, on \
-     this computer. A workspace's own mode wins over it.";
+pub(crate) const PERMISSION_LINE: &str = "How far this Project's agents act without asking, on \
+     this computer. A Workspace's own mode wins over it.";
 
 /// Following the lower layers, which give `mode` now.
 pub(crate) fn follow_mode(mode: Option<PermissionMode>) -> (String, &'static str) {
@@ -527,7 +527,7 @@ pub(crate) fn follow_mode(mode: Option<PermissionMode>) -> (String, &'static str
         || "Follow config.json".to_owned(),
         |mode| format!("Follow config.json: {}", permission_mode(mode).0),
     );
-    (label, "The mode config.json gives this project.")
+    (label, "The mode config.json gives this Project.")
 }
 
 /// A Permission mode's name and the line under it.
@@ -535,7 +535,7 @@ pub(crate) const fn permission_mode(mode: PermissionMode) -> (&'static str, &'st
     match mode {
         PermissionMode::WorkspaceTrusted => (
             "Workspace trusted",
-            "Work inside the workspace runs freely; leaving it asks first.",
+            "Work inside the Workspace runs freely; leaving it asks first.",
         ),
         PermissionMode::ApprovalRequired => ("Approval required", "Every write asks first."),
         PermissionMode::ReadOnly => ("Read only", "Agents change nothing."),
@@ -549,10 +549,10 @@ pub(crate) const IN_EFFECT: &str = "In effect";
 
 /// The line under them.
 pub(crate) const IN_EFFECT_LINE: &str =
-    "What this project's agents, run scripts and terminals get, and where each comes from.";
+    "What this Project's agents, Run scripts and terminals get, and where each comes from.";
 
 /// None.
-pub(crate) const NO_VARIABLES: &str = "No variables for this project.";
+pub(crate) const NO_VARIABLES: &str = "No variables for this Project.";
 
 /// A variable's source, and whether a higher layer hides the user's.
 pub(crate) fn variable_source(provenance: Provenance, shadowed: bool) -> String {
@@ -571,7 +571,7 @@ pub(crate) fn variable_source(provenance: Provenance, shadowed: bool) -> String 
 pub(crate) const YOURS: &str = "Yours";
 
 /// The line under them.
-pub(crate) const YOURS_LINE: &str = "One NAME=value a line, for this project on this computer. settings.toml wins over them name by name; they win over config.json.";
+pub(crate) const YOURS_LINE: &str = "One NAME=value a line, for this Project on this computer. settings.toml wins over them name by name; they win over config.json.";
 
 /// Their empty field.
 pub(crate) const VARIABLES_PLACEHOLDER: &str = "RUST_LOG=debug";

@@ -19,8 +19,8 @@ const fn app_name(product: Product) -> &'static str {
 pub(crate) fn waiting(waiting: u32) -> Option<String> {
     match waiting {
         0 => None,
-        1 => Some("A workspace needs you".to_owned()),
-        waiting => Some(format!("{waiting} workspaces need you")),
+        1 => Some("A Workspace needs you".to_owned()),
+        waiting => Some(format!("{waiting} Workspaces need you")),
     }
 }
 
@@ -70,8 +70,8 @@ pub(crate) const fn needs_you(why: NeedsYou) -> &'static str {
 pub(crate) fn stop_all_title(sessions: u32) -> String {
     match sessions {
         0 => "Stop the daemon and quit?".to_owned(),
-        1 => "Stop 1 session and quit?".to_owned(),
-        sessions => format!("Stop {sessions} sessions and quit?"),
+        1 => "Stop 1 Session and quit?".to_owned(),
+        sessions => format!("Stop {sessions} Sessions and quit?"),
     }
 }
 

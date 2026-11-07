@@ -12,7 +12,7 @@ use crate::strings::sidebar::harness;
 /// A draft tab's label, and a Session's before it has a name.
 pub(crate) const NEW_CHAT: &str = "New chat";
 /// The strip's new tab button.
-pub(crate) const NEW_TAB: &str = "New chat tab";
+pub(crate) const NEW_TAB: &str = "New Chat tab";
 /// A tab's close button.
 pub(crate) const CLOSE: &str = "Close tab";
 /// A tab's menu: rename.

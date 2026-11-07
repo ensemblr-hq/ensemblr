@@ -1,8 +1,13 @@
-//! One label case for menus and commands: Title Case, the macOS menu
-//! bar's. Apple's rule capitalises every word but articles, coordinating
-//! conjunctions and prepositions of four letters or fewer, which may rise
-//! in a phrasal verb such as Sign In; so the command names, the menu bar
-//! and the context menus read alike.
+//! Ensemblr's casing, held by tests. Menus and commands use Title Case,
+//! the macOS menu bar's: Apple's rule capitalises every word but articles,
+//! coordinating conjunctions and prepositions of four letters or fewer,
+//! which may rise in a phrasal verb such as Sign In; so the command names,
+//! the menu bar and the context menus read alike. Every other label,
+//! button, heading and the choices of a picker are sentence case. And in
+//! every string, a product term keeps the glossary's capitals: Workspace,
+//! Project, Board, Session.
+
+use std::path::{Path, PathBuf};
 
 /// Words that stay lower case inside a Title Case label.
 const MINOR: [&str; 16] = [
@@ -39,8 +44,8 @@ fn breaks(label: &str) -> Vec<String> {
 fn menu_labels() -> Vec<&'static str> {
     use super::create_from as project_menu;
     use super::integrations::trackers;
-    use super::review::{panel, surface};
-    use crate::model::trackers::{Sort, SourceFacet};
+    use super::review::surface;
+    use crate::model::trackers::Sort;
     let commands = crate::command::all().map(|command| super::commands::label(command.id));
     let workspace = crate::command::all()
         .filter_map(|command| super::commands::in_workspace_submenu(command.id));
@@ -81,8 +86,6 @@ fn menu_labels() -> Vec<&'static str> {
             surface::COMMENT_HERE,
             surface::COPY_LINE,
             surface::COPY_HUNK,
-            panel::ALL_CHANGES,
-            panel::UNCOMMITTED,
             trackers::OPEN_IN_LINEAR,
             trackers::OPEN_IN_GITHUB,
             trackers::CREATE_WORKSPACE,
@@ -90,9 +93,7 @@ fn menu_labels() -> Vec<&'static str> {
             trackers::ANYONE,
             trackers::ME,
             trackers::UNASSIGNED,
-            trackers::source(SourceFacet::All),
             trackers::sort(Sort::Priority),
-            trackers::sort(Sort::Updated),
         ])
         .collect()
 }
@@ -130,4 +131,147 @@ fn title_case_lets_short_words_rise_and_catches_sentence_case() {
         "a phrasal verb"
     );
     assert_eq!(breaks("Delete repository…"), ["repository…"]);
+}
+
+/// The glossary's product terms whose capitals every string keeps, as
+/// `apps/ensemblr/GLOSSARY.md` writes them.
+const TERMS: [&str; 12] = [
+    "Workspace",
+    "Project",
+    "Board",
+    "Session",
+    "Chat tab",
+    "Review comment",
+    "Harness",
+    "Dock",
+    "Plan Mode",
+    "Compute queue",
+    "Setup script",
+    "Run script",
+];
+
+/// Phrases where one of [`TERMS`] names another product's thing and stays
+/// lower case.
+const OTHERS: [&str; 3] = ["Infisical project", "Linear project", "login session"];
+
+/// Every `.rs` file under `dir`, but tests and snapshot scenes.
+fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            if !path.ends_with("snapshots") && !path.ends_with("tests") {
+                sources(&path, into);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !path.ends_with("tests.rs")
+            && !path.ends_with("fixtures.rs")
+            && !path.ends_with("case.rs")
+            // The keyboard walk's own test module.
+            && !path.ends_with("tab_order.rs")
+        {
+            into.push(path);
+        }
+    }
+}
+
+/// The string literals of the user-facing code under `src/<dirs>`, before
+/// each file's tests: `(path:line, text)`.
+fn literals(dirs: &[&str]) -> Vec<(String, String)> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    for dir in dirs {
+        sources(&src.join(dir), &mut files);
+    }
+    files
+        .into_iter()
+        .flat_map(|file| {
+            let source = std::fs::read_to_string(&file).unwrap();
+            let code = source.split("#[cfg(test)]").next().unwrap_or(&source);
+            let name = file
+                .strip_prefix(&src)
+                .unwrap_or(&file)
+                .display()
+                .to_string();
+            ensemblr_ui::source_scan::string_literals(code)
+                .into_iter()
+                .map(move |(line, text)| (format!("{name}:{line}"), text))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn every_string_keeps_the_glossarys_capitals() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../GLOSSARY.md");
+    let glossary = std::fs::read_to_string(root).unwrap();
+    for term in TERMS {
+        assert!(
+            glossary.contains(&format!("**{term}**")),
+            "{term} isn't a term of Ensemblr's glossary"
+        );
+    }
+    let broken: Vec<String> = literals(&["strings", "ui", "model"])
+        .into_iter()
+        .filter(|(_, text)| text.contains(' '))
+        .filter_map(|(at, text)| {
+            let text = OTHERS
+                .iter()
+                .fold(text, |text, other| text.replace(other, ""));
+            let terms = ensemblr_ui::source_scan::lowercased_terms(&text, &TERMS);
+            (!terms.is_empty()).then(|| format!("{at}: {} in {text:?}", terms.join(", ")))
+        })
+        .collect();
+    assert!(
+        broken.is_empty(),
+        "a product term keeps the glossary's capitals:\n{}",
+        broken.join("\n")
+    );
+}
+
+/// Names that keep their own capitals in a sentence-case label: themes,
+/// and another product's feature.
+const NAMED: [&str; 6] = [
+    "One Dark Pro",
+    "One Light",
+    "Mocha and Latte",
+    "Dark and Light",
+    "Universal Auth",
+    "Match System",
+];
+
+#[test]
+fn every_other_short_label_is_sentence_case() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
+    let mut proper: Vec<String> = ensemblr_ui::source_scan::PROPER
+        .iter()
+        .map(|word| (*word).to_owned())
+        .collect();
+    for glossary in ["apps/ensemblr/GLOSSARY.md", "GLOSSARY.md"] {
+        proper.extend(ensemblr_ui::source_scan::glossary_words(&root.join(glossary)).unwrap());
+    }
+    let proper: Vec<&str> = proper.iter().map(String::as_str).collect();
+    let menus = menu_labels();
+    let broken: Vec<String> = literals(&["strings"])
+        .into_iter()
+        .filter(|(_, text)| {
+            let words = text.split_whitespace().count();
+            (2..=6).contains(&words)
+                && !text.ends_with(['.', '?', '!', ':'])
+                && !text.contains('\n')
+                && !menus.contains(&text.as_str())
+        })
+        .filter(|(_, text)| {
+            let text = NAMED
+                .iter()
+                .fold(text.clone(), |text, name| text.replace(name, "named"));
+            !ensemblr_ui::menu::is_sentence_case(&text, &proper)
+        })
+        .map(|(at, text)| format!("{at}: {text}"))
+        .collect();
+    assert!(
+        broken.is_empty(),
+        "labels, buttons, headings and a picker's choices are sentence case; \
+         a menu item or command name goes in menu_labels():\n{}",
+        broken.join("\n")
+    );
 }

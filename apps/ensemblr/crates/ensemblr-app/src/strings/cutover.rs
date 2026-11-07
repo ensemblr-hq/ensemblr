@@ -18,7 +18,7 @@ pub(crate) const BLOCKED_DETAIL: &str =
     "Ensemblr will check again after the older app and its daemon have stopped.";
 pub(crate) const EMPTY: &str = "Nothing to move";
 pub(crate) const EMPTY_DETAIL: &str =
-    "No projects, workspaces or resumable sessions were found in the Ensemblr 0.2 folders.";
+    "No Projects, Workspaces or resumable Sessions were found in the Ensemblr 0.2 folders.";
 pub(crate) const FAILED: &str = "Ensemblr couldn't check the existing installation.";
 pub(crate) const APPLIED: &str = "Cutover complete";
 pub(crate) const REPEATED: &str = "Everything was already in place";
@@ -31,7 +31,7 @@ pub(crate) const SOURCE: &str = "Ensemblr 0.2";
 pub(crate) const DESTINATION: &str = "Release";
 pub(crate) const PROJECTS: &str = "Projects";
 pub(crate) const WORKSPACES: &str = "Workspaces";
-pub(crate) const SESSIONS: &str = "Resumable sessions";
+pub(crate) const SESSIONS: &str = "Resumable Sessions";
 pub(crate) const SKIPPED: &str = "Left in Ensemblr 0.2";
 pub(crate) const NOT_MIGRATED: &str = "Not moved";
 pub(crate) const ADOPT: &str = "Will move";
@@ -63,9 +63,9 @@ pub(crate) const fn workspace_count(count: usize) -> &'static str {
 
 pub(crate) const fn session_count(count: usize) -> &'static str {
     if count == 1 {
-        "resumable session"
+        "resumable Session"
     } else {
-        "resumable sessions"
+        "resumable Sessions"
     }
 }
 
@@ -77,9 +77,9 @@ pub(crate) fn applied(projects: u32, workspaces: u32, sessions: u32) -> String {
         "workspaces"
     };
     let session = if sessions == 1 {
-        "resumable session"
+        "resumable Session"
     } else {
-        "resumable sessions"
+        "resumable Sessions"
     };
     format!("Moved {projects} {project}, {workspaces} {workspace} and {sessions} {session}.")
 }
@@ -87,8 +87,8 @@ pub(crate) fn applied(projects: u32, workspaces: u32, sessions: u32) -> String {
 pub(crate) const fn not_migrated(kind: NotMigratedKind) -> &'static str {
     match kind {
         NotMigratedKind::Board => "Board columns and ordering",
-        NotMigratedKind::Pins => "Pinned workspaces",
-        NotMigratedKind::ChatTabs => "Open chat tabs and their order",
+        NotMigratedKind::Pins => "Pinned Workspaces",
+        NotMigratedKind::ChatTabs => "Open Chat tabs and their order",
         NotMigratedKind::UiPreferences => "Window and interface preferences",
     }
 }
@@ -115,8 +115,8 @@ pub(crate) const fn skip(reason: &CutoverSkipReason) -> &'static str {
         CutoverSkipReason::NotDirectory => "Expected a folder",
         CutoverSkipReason::NotRepository => "No supported Git repository",
         CutoverSkipReason::BrokenWorktree => "Broken Git worktree",
-        CutoverSkipReason::BranchCollision => "Branch already used by another workspace",
-        CutoverSkipReason::SessionCollision => "Session already belongs to another workspace",
+        CutoverSkipReason::BranchCollision => "Branch already used by another Workspace",
+        CutoverSkipReason::SessionCollision => "Session already belongs to another Workspace",
         CutoverSkipReason::MalformedConfig => "Config could not be read safely",
     }
 }

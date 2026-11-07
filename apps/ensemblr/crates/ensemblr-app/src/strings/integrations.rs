@@ -33,8 +33,8 @@ pub(crate) const fn reason(why: IntegrationsReason) -> &'static str {
         IntegrationsReason::ClientIdMissing => {
             "This build has no Linear app to sign in through. Set app.linear.clientId in config.json."
         }
-        IntegrationsReason::NoLinkedIssue => "This workspace wasn't created from an issue.",
-        IntegrationsReason::NoIssueSelected => "Select an issue on the board first.",
+        IntegrationsReason::NoLinkedIssue => "This Workspace wasn't created from an issue.",
+        IntegrationsReason::NoIssueSelected => "Select an issue on the Board first.",
     }
 }
 
