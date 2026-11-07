@@ -150,6 +150,7 @@ async fn move_workspace(
         .map_err(|error| run_failed("adding A's Project", error))?;
     let workspace = a
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,

@@ -283,6 +283,7 @@ impl Machine {
         let created = ops::handle(
             &self.shared,
             Request::CreateWorkspace(NewWorkspace {
+                id: None,
                 project,
                 source: SourceRequest::DefaultBranch,
                 base: None,

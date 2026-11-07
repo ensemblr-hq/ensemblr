@@ -68,6 +68,7 @@ tag_fn! {
 fn every_request_reads_back_as_it_was_written() {
     let new = |source| {
         Request::CreateWorkspace(NewWorkspace {
+            id: None,
             project: project(),
             source,
             base: Some("develop".to_owned()),

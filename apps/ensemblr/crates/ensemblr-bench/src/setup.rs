@@ -397,6 +397,7 @@ async fn seed_long(options: &Options, root: &Path) -> Result<(), BenchError> {
         .map_err(seeding("adding its Project"))?;
     let workspace = client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,

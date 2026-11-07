@@ -110,6 +110,7 @@ async fn workspace(client: &Client, fixture: &Fixture) -> WorkspaceId {
     let project = client.add_project(&fixture.root).await.unwrap();
     client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,

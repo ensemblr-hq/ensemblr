@@ -135,9 +135,9 @@ pub(crate) fn adopt(
 /// `CreateWorkspace`.
 pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Response, Failure> {
     let project = new.project;
+    let id = new_id(shared, new.id)?;
     let (root, slug, repository) = project_place(shared, project)?;
     let mut plan = plan(shared, &root, repository.as_deref(), new).await?;
-    let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
     let made = {
         let git_lock = shared.state.project_lock(project);
         let _held = git_lock.lock().await;
@@ -150,6 +150,20 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
         crate::integrations::trackers::changed(shared);
     }
     answer
+}
+
+/// The new Workspace's id: the one the client picked, unless a Workspace
+/// has it already, or a fresh one.
+fn new_id(shared: &Shared, picked: Option<WorkspaceId>) -> Result<WorkspaceId, Failure> {
+    match picked {
+        Some(id) if shared.state.records().workspaces.contains_key(&id) => {
+            Err(Failure::InvalidRequest {
+                field: "id".to_owned(),
+            })
+        }
+        Some(id) => Ok(id),
+        None => Ok(WorkspaceId::from_uuid(uuid::Uuid::now_v7())),
+    }
 }
 
 /// Works out what creating from `new` does: the source, adopt or cut, the

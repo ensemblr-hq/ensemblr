@@ -364,6 +364,12 @@ pub enum Request {
 /// What to create a Workspace from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewWorkspace {
+    /// The id the client picked for it, so what it shows while the
+    /// Workspace is made is the Workspace once it is (r12: no click waits
+    /// in silence); `None` lets the daemon pick. One a Workspace already
+    /// has is refused as `invalid_request`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<WorkspaceId>,
     /// Its Project.
     pub project: ProjectId,
     /// Its source.

@@ -70,6 +70,7 @@ async fn set_branch_name_renames_until_the_user_does() {
     let other = world
         .client
         .create_workspace(NewWorkspace {
+            id: None,
             project,
             source: SourceRequest::DefaultBranch,
             base: None,

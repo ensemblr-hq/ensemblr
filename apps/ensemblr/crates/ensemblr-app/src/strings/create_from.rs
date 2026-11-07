@@ -59,6 +59,13 @@ pub(crate) const DUPLICATE: &str = "Duplicate branch";
 
 /// Why a fork's pull request has no button.
 pub(crate) const FROM_A_FORK: &str = "From a fork";
+/// The chosen row's button while its Workspace is made.
+pub(crate) const CREATING: &str = "Creating…";
+/// The chosen row's button after its Workspace couldn't be made.
+pub(crate) const TRY_AGAIN: &str = "Try again";
+/// Why nothing was made: the Project makes one Workspace at a time.
+pub(crate) const ONE_AT_A_TIME: &str =
+    "Another Workspace is being made in this Project. Try again in a moment.";
 
 /// A draft pull request's pill.
 pub(crate) const DRAFT: &str = "Draft";

@@ -106,6 +106,7 @@ impl World {
         let project = client.add_project(&fixture.root).await.unwrap();
         let workspace = client
             .create_workspace(NewWorkspace {
+                id: None,
                 project: project.id,
                 source: SourceRequest::DefaultBranch,
                 base: None,

@@ -82,6 +82,7 @@ pub(crate) async fn workspaces(
                 continue;
             }
             let new = NewWorkspace {
+                id: None,
                 project: project.id,
                 source: SourceRequest::DefaultBranch,
                 base: None,

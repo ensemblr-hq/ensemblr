@@ -113,3 +113,121 @@ fn the_issue_list_shows_whole_rows_on_its_inset(cx: &mut TestAppContext) {
         assert!(foot.bottom() <= surface.bottom(), "at {wide}x{high}");
     }
 }
+
+/// A daemon with Project 1, no Workspaces and the branch `feature/x`: it
+/// makes each Workspace under the id asked for, unless `refuse`.
+fn creating_daemon(refuse: bool) -> crate::state::fake_daemon::FakeDaemon {
+    use crate::model::workspaces::testing::workspace;
+    use crate::state::fake_daemon::{FakeDaemon, done, subscribed};
+    use serde_json::json;
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(
+            &json!([serde_json::to_value(project(1, "concierge")).unwrap()]),
+            &json!([]),
+        ),
+        Some("list_branches") => json!({"ok": {"type": "branches", "branches": [{
+            "name": "feature/x", "local": true, "remote": false, "default": false,
+            "checked_out": false, "updated": 0,
+        }]}}),
+        Some("create_workspace") if refuse => json!({"err": {"code": "unsupported"}}),
+        Some("create_workspace") => {
+            let mut summary = serde_json::to_value(workspace(7, 1, "feature-x")).unwrap();
+            summary["id"] = request["id"].clone();
+            json!({"ok": {"type": "workspace", "summary": summary, "notices": []}})
+        }
+        _ => done(),
+    })
+}
+
+/// Create from… on `fake`'s Project 1, on the Branches tab once its
+/// branch came; the app, the dialog, its window and the client's runtime.
+fn on_branches<'a>(
+    fake: &crate::state::fake_daemon::FakeDaemon,
+    cx: &'a mut TestAppContext,
+) -> (
+    gpui::Entity<AppState>,
+    gpui::Entity<super::CreateFrom>,
+    &'a mut VisualTestContext,
+    tokio::runtime::Runtime,
+) {
+    use crate::state::fake_daemon::{FakeDaemon, wait_until};
+    FakeDaemon::allow(cx);
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init(cx);
+        cx.set_reduce_motion(true);
+    });
+    let dir = std::env::temp_dir().join("ensemblr-app-test-create-from");
+    let places = ensemblr_core::paths::Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    let runtime = crate::runtime::start().expect("the runtime starts");
+    let io = crate::runtime::Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
+    });
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    window.simulate_resize(size(px(1440.), px(900.)));
+    let dialog = window.update(|window, cx| {
+        let dialog = super::open(&app, project_id(1), window, cx);
+        dialog.update(cx, |dialog, cx| dialog.show_tab(Tab::Branches, window, cx));
+        dialog
+    });
+    crate::ui::chat::view::tests::settle(window, |cx| {
+        cx.update(|_, cx| dialog.read(cx).rows.len() == 1)
+    });
+    (app, dialog, window, runtime)
+}
+
+#[gpui::test]
+fn create_says_creating_on_its_row_at_once_and_closes_on_the_new_workspace(
+    cx: &mut TestAppContext,
+) {
+    let fake = creating_daemon(false);
+    let (app, dialog, window, _runtime) = on_branches(&fake, cx);
+    let picked = window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.act(0, false, window, cx);
+            // The same update shows the row's Workspace on its way, and a
+            // second Enter makes nothing.
+            let (key, picked) = dialog.creating.clone().expect("the row is creating");
+            assert_eq!(key.as_ref(), "branch-feature/x");
+            dialog.act(0, false, window, cx);
+            picked
+        })
+    });
+    crate::ui::chat::view::tests::settle(window, |cx| {
+        !cx.update(|window, cx| gpui_component::WindowExt::has_active_dialog(window, cx))
+    });
+    let asked = fake.requests("create_workspace");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["id"], serde_json::to_value(picked).unwrap());
+    let selected = window.update(|_, cx| app.read(cx).selected());
+    assert_eq!(selected, Some(picked));
+}
+
+#[gpui::test]
+fn a_refused_create_says_why_on_its_row_and_tries_again(cx: &mut TestAppContext) {
+    let fake = creating_daemon(true);
+    let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
+    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.act(0, false, window, cx)));
+    crate::ui::chat::view::tests::settle(window, |cx| {
+        cx.update(|_, cx| dialog.read(cx).failed.is_some())
+    });
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(window.debug_bounds("create-from-failed-0").is_some());
+    let failed = window.update(|_, cx| dialog.read(cx).creating.is_none());
+    assert!(failed, "the row takes a press again");
+    // Try again asks once more.
+    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.act(0, false, window, cx)));
+    crate::ui::chat::view::tests::settle(window, |_| {
+        fake.requests("create_workspace").len() == 2
+    });
+}

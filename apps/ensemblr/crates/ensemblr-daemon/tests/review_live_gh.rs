@@ -96,6 +96,7 @@ async fn open_workspace(top: &Path, root: &Path) -> (InProcess, WorkspaceId, Str
         panic!("no Project");
     };
     let new = NewWorkspace {
+        id: None,
         project: project.id,
         source: SourceRequest::DefaultBranch,
         base: None,

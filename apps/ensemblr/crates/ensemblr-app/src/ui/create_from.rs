@@ -10,7 +10,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
-use ensemblr_core::ProjectId;
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_core::integrations::{IssueSource, TrackerIssue};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -67,6 +67,9 @@ enum Act {
 /// One row, as it shows.
 #[derive(Clone)]
 struct Line {
+    /// What it stands for, kept while the rows are worked out again: its
+    /// kind and number or name.
+    key: SharedString,
     /// Its glyph.
     glyph: Icon,
     /// Its number or identifier, in the code face.
@@ -93,6 +96,13 @@ pub(crate) struct CreateFrom {
     made_at: (u64, u64),
     selected: usize,
     scroll: UniformListScrollHandle,
+    /// The chosen row's Workspace on its way: the row's key and the id
+    /// picked for it. Nothing else is made until it shows, then the
+    /// dialog closes.
+    creating: Option<(SharedString, WorkspaceId)>,
+    /// The row whose Workspace couldn't be made, and why: said on the row,
+    /// whose button tries again.
+    failed: Option<(SharedString, String)>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -167,6 +177,8 @@ impl CreateFrom {
             made_at: (0, 0),
             selected: 0,
             scroll: UniformListScrollHandle::new(),
+            creating: None,
+            failed: None,
             _subscriptions: [typed, followed],
         };
         dialog.load(cx);
@@ -257,6 +269,7 @@ impl CreateFrom {
                         .into_iter()
                         .filter_map(|at| pulls.get(at))
                         .map(|pull| Line {
+                            key: format!("pull-{}", pull.number).into(),
                             glyph: Icon::default().path("icons/git-pull-request.svg"),
                             lead: Some(format!("#{}", pull.number).into()),
                             title: pull.title.clone().into(),
@@ -281,6 +294,7 @@ impl CreateFrom {
                         .into_iter()
                         .filter_map(|at| branches.get(at))
                         .map(|branch| Line {
+                            key: format!("branch-{}", branch.name).into(),
                             glyph: Icon::default().path("icons/git-branch.svg"),
                             lead: None,
                             title: branch.name.clone().into(),
@@ -296,6 +310,7 @@ impl CreateFrom {
                     .into_iter()
                     .filter_map(|at| issues.get(at))
                     .map(|issue| Line {
+                        key: format!("issue-{}", issue.identifier).into(),
                         glyph: if issue.key.source() == IssueSource::Github {
                             Icon::new(IconName::Github)
                         } else {
@@ -344,7 +359,8 @@ impl CreateFrom {
 
     /// Shows `project`'s sources instead.
     fn choose_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
-        if self.project != project {
+        if self.project != project && self.creating.is_none() {
+            self.failed = None;
             self.project = project;
             self.load(cx);
         }
@@ -379,30 +395,76 @@ impl CreateFrom {
     }
 
     /// Does what row `at` offers: its first button, or with `duplicate`
-    /// Duplicate branch; then closes, the new Workspace selected once made.
+    /// Duplicate branch. Open closes at once; a new Workspace keeps the
+    /// dialog with "Creating…" on the row until the Workspace shows, then
+    /// closes with it selected, or says on the row why it wasn't made.
+    /// Nothing else is made meanwhile.
     fn act(&mut self, at: usize, duplicate: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(line) = self.rows.get(at).cloned() else {
             return;
         };
-        let (app, project) = (self.app.clone(), self.project);
-        let handle = Some(window.window_handle());
-        match line.act {
-            Act::Source(Pick::Fork) => return,
-            Act::Source(Pick::Held {
-                duplicate: source, ..
-            }) if duplicate => app.update(cx, |app, cx| {
-                app.create_from(project, source, handle, cx).detach();
-            }),
-            Act::Source(Pick::Held { workspace, .. }) => app.update(cx, |app, cx| {
-                app.select(workspace, cx);
-                app.show(View::Workspace, cx);
-            }),
-            Act::Source(Pick::New { source, .. }) => app.update(cx, |app, cx| {
-                app.create_from(project, source, handle, cx).detach();
-            }),
-            Act::Issue(issue) => crate::state::trackers::create(&app, &issue, project, handle, cx),
+        if self.creating.is_some() {
+            return;
         }
-        window.close_dialog(cx);
+        let (app, project) = (self.app.clone(), self.project);
+        let handle = window.window_handle();
+        let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+        let made = match line.act {
+            Act::Source(Pick::Fork) => return,
+            Act::Source(Pick::Held { workspace, .. }) if !duplicate => {
+                app.update(cx, |app, cx| {
+                    app.select(workspace, cx);
+                    app.show(View::Workspace, cx);
+                });
+                window.close_dialog(cx);
+                return;
+            }
+            Act::Source(
+                Pick::Held {
+                    duplicate: source, ..
+                }
+                | Pick::New { source, .. },
+            ) => app.update(cx, |app, cx| {
+                app.create_picked(project, (id, source), Some(handle), cx)
+            }),
+            Act::Issue(issue) => {
+                let made = crate::state::trackers::create_issue(
+                    &app,
+                    &issue,
+                    (project, Some(id)),
+                    Some(handle),
+                    cx,
+                );
+                cx.spawn(async move |_, _| made.await.map(Some))
+            }
+        };
+        self.creating = Some((line.key.clone(), id));
+        self.failed = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let made = made.await;
+            let shown = this.update(cx, |this, cx| {
+                this.creating = None;
+                match &made {
+                    Ok(Some(_)) => {}
+                    Ok(None) => this.failed = Some((line.key, words::ONE_AT_A_TIME.to_owned())),
+                    Err(error) => this.failed = Some((line.key, failures::of(error))),
+                }
+                cx.notify();
+            });
+            match (shown, made) {
+                // Made and in the store: the dialog goes, the Workspace selected.
+                (Ok(()), Ok(Some(_))) => {
+                    let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
+                }
+                // The dialog was closed meanwhile: a toast says why instead.
+                (Err(_), Err(error)) => cx.update(|cx| {
+                    crate::state::toast::error(handle, failures::of(&error), cx);
+                }),
+                _ => {}
+            }
+        })
+        .detach();
     }
 
     /// The tabs, then the Project's picker at the right.
@@ -479,10 +541,24 @@ impl CreateFrom {
         let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
         let selected = self.selected;
         let this = cx.entity().downgrade();
+        let (creating, failed) = (
+            self.creating.as_ref().map(|(key, _)| key.clone()),
+            self.failed.clone(),
+        );
         uniform_list("create-from-rows", count, move |range, _, cx| {
             range
                 .filter_map(|at| Some((at, rows.get(at)?)))
-                .map(|(at, line)| row(at, line, at == selected, &this, cx))
+                .map(|(at, line)| {
+                    let shown = Shown {
+                        selected: at == selected,
+                        creating: creating.as_ref().map(|key| *key == line.key),
+                        failed: failed
+                            .as_ref()
+                            .filter(|(key, _)| *key == line.key)
+                            .map(|(_, why)| why.as_str()),
+                    };
+                    row(at, line, &shown, &this, cx)
+                })
                 .collect()
         })
         .h(height)
@@ -587,14 +663,27 @@ fn status(text: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Row `at`: its glyph, number, title and tag, and, selected, its buttons.
+/// How a row shows besides its line.
+struct Shown<'a> {
+    /// The keyboard's row.
+    selected: bool,
+    /// While a Workspace is made: whether it is this row's.
+    creating: Option<bool>,
+    /// Why this row's Workspace couldn't be made.
+    failed: Option<&'a str>,
+}
+
+/// Row `at`: its glyph, number, title and tag, and, selected, its buttons;
+/// its Workspace on its way, "Creating…" whether selected or not; why it
+/// couldn't be made under its title, with Try again.
 fn row(
     at: usize,
     line: &Line,
-    selected: bool,
+    shown: &Shown<'_>,
     this: &gpui::WeakEntity<CreateFrom>,
     cx: &App,
 ) -> AnyElement {
+    let selected = shown.selected;
     let muted = cx.theme().muted_foreground;
     let pick = this.clone();
     h_flex()
@@ -634,12 +723,20 @@ fn row(
             )
         })
         .child(
-            div()
+            v_flex()
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .text_body()
-                .child(line.title.clone()),
+                .child(div().truncate().text_body().child(line.title.clone()))
+                .when_some(shown.failed, |title, why| {
+                    title.child(
+                        div()
+                            .debug_selector(move || format!("create-from-failed-{at}"))
+                            .truncate()
+                            .text_small()
+                            .text_color(cx.theme().danger)
+                            .child(SharedString::from(why.to_owned())),
+                    )
+                }),
         )
         .when_some(line.tag.clone(), |row, tag| {
             row.child(
@@ -657,18 +754,52 @@ fn row(
                     .child(tag),
             )
         })
-        .when(selected, |row| row.child(buttons(at, &line.act, this, cx)))
+        .map(|row| match shown.creating {
+            Some(true) => row.child(creating()),
+            Some(false) if selected => row.child(buttons(at, &line.act, (true, false), this, cx)),
+            _ if selected => {
+                let failed = shown.failed.is_some();
+                row.child(buttons(at, &line.act, (false, failed), this, cx))
+            }
+            _ => row,
+        })
+        .into_any_element()
+}
+
+/// The chosen row's button while its Workspace is made: a spinner and
+/// "Creating…", which takes no press.
+fn creating() -> AnyElement {
+    Button::new("create-from-creating")
+        .primary()
+        .dense()
+        .loading(true)
+        .disabled(true)
+        .label(words::CREATING)
         .into_any_element()
 }
 
 /// The selected row's buttons: what Enter does, with ↵ in it, and
-/// Duplicate branch beside Open.
-fn buttons(at: usize, act: &Act, this: &gpui::WeakEntity<CreateFrom>, cx: &App) -> AnyElement {
+/// Duplicate branch beside Open; none pressable while another row's
+/// Workspace is made (`busy`), and Try again on a row whose Workspace
+/// couldn't be made (`failed`).
+fn buttons(
+    at: usize,
+    act: &Act,
+    (busy, failed): (bool, bool),
+    this: &gpui::WeakEntity<CreateFrom>,
+    cx: &App,
+) -> AnyElement {
     let button = |id: &'static str, label: &'static str, enter: bool, duplicate: bool| {
         let this = this.clone();
+        let label = if failed && enter && !matches!(act, Act::Source(Pick::Held { .. })) {
+            words::TRY_AGAIN
+        } else {
+            label
+        };
         let button = Button::new(id)
             .dense()
             .label(label)
+            .disabled(busy)
             .on_click(move |_, window, cx| {
                 let _gone = this.update(cx, |this, cx| this.act(at, duplicate, window, cx));
             });

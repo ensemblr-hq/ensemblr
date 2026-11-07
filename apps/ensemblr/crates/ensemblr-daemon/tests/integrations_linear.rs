@@ -417,6 +417,7 @@ async fn a_workspace_from_a_linear_issue_names_its_organization_and_its_branch_t
     let created = world
         .client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::LinearIssue {
                 account: acme,
