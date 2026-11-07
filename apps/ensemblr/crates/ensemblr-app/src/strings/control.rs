@@ -161,9 +161,10 @@ pub(crate) fn approve(kind: &ConfirmationKind) -> String {
     }
 }
 
-/// The card's answers.
-pub(crate) const APPROVE: &str = "Approve";
-pub(crate) const DECLINE: &str = "Decline";
+/// The card's answers: a permission card's pair, Deny and Allow, as the
+/// tool approval card says them; Decline is only for an agent's question.
+pub(crate) const APPROVE: &str = "Allow";
+pub(crate) const DECLINE: &str = "Deny";
 
 /// The answer didn't reach the daemon.
 pub(crate) const NOT_SENT: &str = "Couldn't send your answer. Try again.";

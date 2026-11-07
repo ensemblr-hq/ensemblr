@@ -250,7 +250,7 @@ fn setting_rows(kind: &ConfirmationKind, cx: &App) -> Option<AnyElement> {
     )
 }
 
-/// Approve (the primary) or Decline (outlined).
+/// Allow (the primary) or Deny (outlined).
 fn button(
     confirmations: &Entity<Confirmations>,
     confirmation: &PendingConfirmation,
