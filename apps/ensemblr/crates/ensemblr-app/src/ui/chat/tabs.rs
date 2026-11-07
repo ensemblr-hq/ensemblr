@@ -387,6 +387,10 @@ impl TabStrip {
             .appearance(false)
             .overlay_closable(false)
             .anchor(Anchor::TopRight)
+            // The 24 px trigger sits on the labels' line: the shared gap
+            // under it drops the menu below the strip, clear of the
+            // underline of the tab in front.
+            .offset(gpui::px(ensemblr_ui::parts::POPOVER_OFFSET))
             .trigger(
                 Inner::label(
                     "chat-tabs-more-button",
