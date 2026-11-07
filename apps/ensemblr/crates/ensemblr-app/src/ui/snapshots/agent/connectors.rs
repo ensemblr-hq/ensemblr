@@ -14,8 +14,7 @@ use gpui::{AnyView, App, Window};
 
 use super::super::chat::fixtures;
 use super::super::{Chromes, Scene};
-use super::modes::{app, planning, shown};
-use crate::model::chat::TabKey;
+use super::modes::{app, planning, shown_then};
 use crate::state::app::Feed;
 
 /// The minimum and 1440x900.
@@ -96,11 +95,21 @@ fn with(
     }
     let mut detail = fixtures::idle_detail();
     detail.mcp_servers = Some(servers);
-    if open {
-        crate::ui::agent::connectors::open_for(TabKey::Session(fixtures::session()), cx);
-    }
     let rows = planning().into_iter().take(2).collect();
-    shown(app, rows, detail, &[], chrome, window, cx)
+    shown_then(
+        app,
+        rows,
+        detail,
+        &[],
+        chrome,
+        window,
+        cx,
+        |composer, cx| {
+            if open {
+                composer.update(cx, crate::ui::chat::composer::ComposerView::show_connectors);
+            }
+        },
+    )
 }
 
 /// The trigger closed, its count leaving out the Off one.

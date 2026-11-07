@@ -75,6 +75,11 @@ impl ComposerView {
                                 &self.state,
                                 &self.connectors_lift,
                                 Self::overlay_probe(true, cx).into_any_element(),
+                                self.connectors_open,
+                                cx.listener(|this, open: &bool, _, cx| {
+                                    this.connectors_open = *open;
+                                    cx.notify();
+                                }),
                                 cx,
                             )),
                     )

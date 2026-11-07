@@ -14,17 +14,15 @@ use ensemblr_ui::status_mark::{Tone, tone_color};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
-use std::collections::HashSet;
 
 use gpui::{
-    AnyElement, App, Entity, Global, Hsla, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, div,
+    AnyElement, App, Entity, Hsla, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+    Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
 use crate::model::agent::connectors::Connectors;
-use crate::model::chat::TabKey;
 use crate::state::agent::connectors as state;
 use crate::state::chat::composer::ComposerState;
 use crate::strings::agent::connectors as words;
@@ -32,22 +30,18 @@ use crate::strings::agent::connectors as words;
 /// The settings, in the picker's order.
 const SETTINGS: [ConnectorSetting; 3] = ConnectorSetting::ALL;
 
-/// The tabs whose panel is open, so a cached composer finds it again.
-#[derive(Default)]
-struct OpenPanels(HashSet<TabKey>);
-
-impl Global for OpenPanels {}
-
 /// The trigger and its panel, for every Session tab, its count once the
-/// daemon lists the Connectors; nothing for a draft tab.
+/// daemon lists the Connectors; nothing for a draft tab. Whether it is
+/// `open` is the composer's own, so each window keeps its own.
 pub(crate) fn trigger(
     composer: &Entity<ComposerState>,
     lift: &ensemblr_ui::model_picker::Lift,
     probe: AnyElement,
+    open: bool,
+    on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Option<AnyElement> {
     let facts = state::facts(composer, cx)?;
-    let tab = composer.read(cx).tab();
     let count = facts.listed.then(|| facts.count());
     let button = Button::new("composer-connectors")
         .ghost()
@@ -55,23 +49,14 @@ pub(crate) fn trigger(
         .when_some(count, |button, count| button.label(count.to_string()))
         .tip(ensemblr_ui::tooltip::Tip::new(words::count_tip(count)).rising())
         .probe("composer-connectors");
-    let shown = is_open(tab, cx);
-    let (opener, composer_for_content) = (composer.clone(), composer.clone());
+    let composer_for_content = composer.clone();
     let rising = lift.clone();
     let popover = ensemblr_ui::chrome::overlay(
         panel::popover(
             "composer-connectors-popover",
             button,
-            shown,
-            move |now, _, cx| {
-                let open = &mut cx.default_global::<OpenPanels>().0;
-                if *now {
-                    open.insert(tab);
-                } else {
-                    open.remove(&tab);
-                }
-                opener.update(cx, |_, cx| cx.notify());
-            },
+            open,
+            on_open_change,
             move |window, cx| content(&composer_for_content, rising.top(), window, cx),
         )
         .offset(lift.offset())
@@ -86,18 +71,6 @@ pub(crate) fn trigger(
             .child(lift.trigger())
             .into_any_element(),
     )
-}
-
-/// Whether `tab`'s panel is open.
-pub(crate) fn is_open(tab: TabKey, cx: &App) -> bool {
-    cx.try_global::<OpenPanels>()
-        .is_some_and(|open| open.0.contains(&tab))
-}
-
-/// Opens `tab`'s panel, for a scene.
-#[cfg(any(test, feature = "ui-snapshots"))]
-pub(crate) fn open_for(tab: TabKey, cx: &mut App) {
-    cx.default_global::<OpenPanels>().0.insert(tab);
 }
 
 /// The panel: its heading and note, and the list.

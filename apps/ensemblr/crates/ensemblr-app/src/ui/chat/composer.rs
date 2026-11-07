@@ -125,6 +125,8 @@ pub(crate) struct ComposerView {
     reported: Option<ComposerHeight>,
     /// The gauge's popover is open.
     gauge_open: bool,
+    /// The Connectors panel is open, in this window only.
+    connectors_open: bool,
     /// Where the caret was when the field last told the state.
     caret: usize,
     /// How tall it last drew.
@@ -204,6 +206,7 @@ impl ComposerView {
             overlay: 0.,
             reported: None,
             gauge_open: false,
+            connectors_open: false,
             caret: 0,
             height: 0.,
             grow,
@@ -453,7 +456,7 @@ impl ComposerView {
         state.popup().is_some()
             || self.picker.is_some()
             || self.gauge_open
-            || crate::ui::agent::connectors::is_open(self.tab, cx)
+            || self.connectors_open
             || crate::ui::agent::files::menu_open(&self.state, cx)
     }
 
@@ -743,6 +746,12 @@ impl ComposerView {
     /// Opens the gauge's popover, for the snapshots.
     pub(crate) fn show_gauge(&mut self, cx: &mut Context<'_, Self>) {
         self.gauge_open = true;
+        cx.notify();
+    }
+
+    /// Opens the Connectors panel, for the snapshots.
+    pub(crate) fn show_connectors(&mut self, cx: &mut Context<'_, Self>) {
+        self.connectors_open = true;
         cx.notify();
     }
 }
