@@ -2,6 +2,7 @@
 //! panel's, Concierge's Project and Automation tabs. A strip is a row of
 //! square tabs on a hairline, the first flush with the panel's edge; the
 //! tab in front takes the selected row fill and a 2 px underline in the app's accent, a
+//! label keeps one weight in every state (an unread tab adds [`unread_dot`]), a
 //! tab under the pointer the hover fill. The fills are the sidebar rows'
 //! (Concierge's Task rows), so a tab and a row say "here" the same way.
 //!
@@ -70,6 +71,9 @@ pub fn tab(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Div> {
         .items_center()
         .gap_2()
         .px(px(TAB_PAD))
+        // Every tab keeps the underline's room, so its content sits on one
+        // line in front, behind and under the pointer.
+        .pb(px(UNDERLINE))
         .cursor_pointer()
         .when(active, |tab| tab.bg(front))
         .when(!active, |tab| tab.hover(move |style| style.bg(hover)))
@@ -98,6 +102,19 @@ pub fn label(text: impl Into<SharedString>, active: bool, cx: &App) -> Div {
         .child(text.into())
 }
 
+/// The mark after an unread tab's label: the accent's dot. A label keeps
+/// one weight in every state; this says "unread".
+pub fn unread_dot(cx: &App) -> impl IntoElement {
+    div()
+        .flex_none()
+        .size(px(UNREAD_DOT))
+        .rounded_full()
+        .bg(cx.theme().primary)
+}
+
+/// The unread dot's size, in px.
+pub const UNREAD_DOT: f32 = 6.;
+
 /// The accent line under the tab in front, on the strip's hairline:
 /// Concierge's amber, Ensemblr's blue.
 pub fn underline(cx: &App) -> impl IntoElement {
@@ -113,6 +130,44 @@ pub fn underline(cx: &App) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use gpui::{Context, Render, TestAppContext, Window};
+
+    /// Two tabs side by side, the first in front with its underline.
+    struct Strip;
+
+    impl Render for Strip {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            strip("strip", cx)
+                .child(
+                    tab("front", true, cx)
+                        .child(
+                            label("Fix the login redirect", true, cx)
+                                .debug_selector(|| "front-label".into()),
+                        )
+                        .child(underline(cx)),
+                )
+                .child(tab("behind", false, cx).child(
+                    label("Review the diff", false, cx).debug_selector(|| "behind-label".into()),
+                ))
+        }
+    }
+
+    /// The label in front and the one behind sit on one line: the
+    /// underline takes no room from the tab in front alone.
+    #[gpui::test]
+    fn a_label_sits_on_the_same_line_in_front_and_behind(cx: &mut TestAppContext) {
+        cx.update(crate::theme::init);
+        let (_, cx) = cx.add_window_view(|_, _| Strip);
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+        let front = cx.debug_bounds("front-label").unwrap();
+        let behind = cx.debug_bounds("behind-label").unwrap();
+        assert_eq!(front.top(), behind.top());
+        assert_eq!(front.size.height, behind.size.height);
+    }
 
     #[test]
     fn a_tab_keeps_its_content_off_both_edges_on_the_spacing_scale() {
