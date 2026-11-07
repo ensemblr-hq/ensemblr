@@ -16,7 +16,7 @@ use gpui::{
     uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use crate::command::menus::{Entry, entries};
 use crate::command::{Availability, CommandId, Ctx, MenuPlace, availability, handlers};
@@ -159,14 +159,35 @@ impl Render for HistoryView {
                         )
                         .child(subtitle(&self.app, count, cx)),
                 )
+                // Nothing archived: the mark, what that means, and where an
+                // archived workspace comes back, centred in the free page.
                 .when(count == 0, |column| {
                     column.child(
-                        div()
-                            .px(px(space::CARD))
-                            .max_w(px(520.))
-                            .text_body()
-                            .text_color(muted)
-                            .child(shell::NOTHING_ARCHIVED),
+                        v_flex()
+                            .debug_selector(|| "history-empty".to_owned())
+                            .flex_1()
+                            .min_h_0()
+                            .items_center()
+                            .justify_center()
+                            .gap_2()
+                            .pb(px(space::HERO * 2.))
+                            .child(
+                                // The sidebar's History mark, so the page and
+                                // its row read as one place.
+                                Icon::default()
+                                    .data(crate::ui::sidebar::nav::HISTORY_ICON)
+                                    .size(px(ensemblr_ui::icon_size::HERO))
+                                    .text_color(muted),
+                            )
+                            .child(div().pt_1().text_heading().child(shell::NOTHING_ARCHIVED))
+                            .child(
+                                div()
+                                    .max_w(px(420.))
+                                    .text_center()
+                                    .text_body()
+                                    .text_color(muted)
+                                    .child(shell::NOTHING_ARCHIVED_LINE),
+                            ),
                     )
                 })
                 .when(count > 0, |column| {

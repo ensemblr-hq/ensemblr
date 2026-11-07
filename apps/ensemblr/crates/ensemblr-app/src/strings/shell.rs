@@ -226,7 +226,9 @@ pub(crate) fn archived_in(count: usize, project: &str) -> String {
 pub(crate) const EVERY_PROJECT: &str = "Show every project";
 
 /// History with nothing archived.
-pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet. An archived workspace keeps its branch and its work, and comes back from here.";
+pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet";
+pub(crate) const NOTHING_ARCHIVED_LINE: &str =
+    "An archived workspace keeps its branch and its work, and comes back from here.";
 
 #[cfg(test)]
 mod tests {
