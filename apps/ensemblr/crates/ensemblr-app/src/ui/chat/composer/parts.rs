@@ -19,7 +19,7 @@ use gpui_component::input::{InlineTokenContext, TextareaState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::ComposerView;
-use crate::state::chat::composer::{ComposerState, Popup, PopupItem, TrayItem, popup_label};
+use crate::state::chat::composer::{ComposerState, Popup, PopupItem, popup_label};
 use crate::strings::chat::composer as words;
 
 /// A token's height in the field.
@@ -153,43 +153,17 @@ pub(super) fn token_renderer(
 /// The tray: stored text above the draft, each with its name, two lines
 /// of preview and a remove ×. A delete in the field never takes one.
 pub(super) fn tray(
-    items: &[TrayItem],
     state: &Entity<ComposerState>,
     room: TrayRoom,
-    cx: &mut Context<'_, ComposerView>,
+    cx: &Context<'_, ComposerView>,
 ) -> Option<AnyElement> {
+    let items = state.read(cx).tray();
     if items.is_empty() {
         return None;
     }
     let (shown, more) = room.split(items.len());
-    let toggle = (more > 0 || (room.open && room.split_closed(items.len()) > 0)).then(|| {
-        let label = if more > 0 {
-            words::more_attachments(more)
-        } else {
-            words::FEWER_ATTACHMENTS.to_owned()
-        };
-        div()
-            .id("composer-tray-more")
-            .flex_none()
-            .w(px(TRAY_ITEM))
-            .h(px(TRAY_CARD_HEIGHT))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_lg()
-            .border_1()
-            .border_dashed()
-            .border_color(cx.theme().border)
-            .text_body()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(cx.theme().muted_foreground)
-            .cursor_pointer()
-            .hover(|style| style.bg(Fill::Hover.color(cx)))
-            .active(|style| style.bg(Fill::Pressed.color(cx)))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_tray(cx)))
-            .child(label)
-            .into_any_element()
-    });
+    let toggle = (more > 0 || (room.open && room.split_closed(items.len()) > 0))
+        .then(|| tray_toggle(more, cx));
     let cards = items.iter().take(shown).map(|item| {
         let (state, id) = (state.clone(), item.id.clone());
         let storing = item.attachment.is_none();
@@ -261,6 +235,37 @@ pub(super) fn tray(
             .children(toggle)
             .into_any_element(),
     )
+}
+
+/// The tray's last place: how many cards wait behind it, or, opened,
+/// the way back to two rows.
+fn tray_toggle(more: usize, cx: &Context<'_, ComposerView>) -> AnyElement {
+    let label = if more > 0 {
+        words::more_attachments(more)
+    } else {
+        words::FEWER_ATTACHMENTS.to_owned()
+    };
+    div()
+        .id("composer-tray-more")
+        .flex_none()
+        .w(px(TRAY_ITEM))
+        .h(px(TRAY_CARD_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_lg()
+        .border_1()
+        .border_dashed()
+        .border_color(cx.theme().border)
+        .text_body()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .cursor_pointer()
+        .hover(|style| style.bg(Fill::Hover.color(cx)))
+        .active(|style| style.bg(Fill::Pressed.color(cx)))
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_tray(cx)))
+        .child(label)
+        .into_any_element()
 }
 
 /// The room the tray has: the composer's width, and whether it shows

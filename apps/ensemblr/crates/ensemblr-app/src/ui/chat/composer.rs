@@ -427,6 +427,14 @@ impl ComposerView {
         }
     }
 
+    /// The room the tray has now.
+    const fn tray_room(&self) -> parts::TrayRoom {
+        parts::TrayRoom {
+            width: self.width,
+            open: self.tray_open,
+        }
+    }
+
     /// Shows every tray card, or the first two rows again.
     pub(super) fn toggle_tray(&mut self, cx: &mut Context<'_, Self>) {
         self.tray_open = !self.tray_open;
@@ -523,15 +531,6 @@ impl Render for ComposerView {
         self.grow.fit(&self.input, LINE, window, cx);
         let measured = cx.entity().downgrade();
         let popup = self.popup(cx);
-        let tray = parts::tray(
-            &self.state.read(cx).tray().to_vec(),
-            &self.state.clone(),
-            parts::TrayRoom {
-                width: self.width,
-                open: self.tray_open,
-            },
-            cx,
-        );
         let stack = v_flex()
             .relative()
             .w_full()
@@ -549,7 +548,7 @@ impl Render for ComposerView {
                 &self.state,
                 cx,
             ))
-            .children(tray)
+            .children(parts::tray(&self.state, self.tray_room(), cx))
             .children(crate::ui::agent::files::linked_row(&self.state, cx))
             .child(self.field_box(window, cx))
             .child(self.lift.field())
