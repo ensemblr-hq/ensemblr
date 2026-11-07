@@ -18,6 +18,7 @@ mod keys;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::timeline::QuestionItem;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -433,7 +434,7 @@ struct Choice {
 /// and an ink edge while the keyboard is on it, a neutral hover.
 fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
     let theme = cx.theme();
-    let hover = theme.list_hover;
+    let hover = Fill::Hover.color(cx);
     h_flex()
         .id(("question-choice", choice.index))
         .flex_none()
@@ -447,7 +448,7 @@ fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
         .map(|row| {
             if choice.lit {
                 row.border_color(theme.foreground.opacity(0.35))
-                    .bg(theme.list_active)
+                    .bg(Fill::Selected.color(cx))
             } else {
                 row.border_color(gpui::transparent_black())
                     .hover(move |style| style.bg(hover))
@@ -591,7 +592,7 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
 /// Question to change its answer.
 fn review(form: &QuestionForm, cx: &mut Context<'_, AttentionCard>) -> AnyElement {
     let theme = cx.theme();
-    let (hover, muted) = (theme.list_hover, theme.muted_foreground);
+    let (hover, muted) = (Fill::Quiet.color(cx), theme.muted_foreground);
     let rows: Vec<AnyElement> = form
         .questions()
         .iter()

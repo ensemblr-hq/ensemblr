@@ -9,6 +9,7 @@ use ensemblr_core::integrations::{IssueState, TrackerIssue};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -335,8 +336,10 @@ fn issue_row(
         .justify_center()
         .rounded_md()
         .cursor_pointer()
-        .when(selected, |row| row.bg(cx.theme().secondary))
-        .hover(|row| row.bg(cx.theme().secondary.opacity(0.7)))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
+        .when(!selected, |row| {
+            row.hover(|row| row.bg(Fill::Hover.color(cx)))
+        })
         .child(
             div()
                 .truncate()

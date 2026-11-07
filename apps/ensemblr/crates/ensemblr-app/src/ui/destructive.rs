@@ -2,6 +2,7 @@
 //! inline button: the label and icon in the danger ink. Its confirmation
 //! stays the action's own.
 
+use ensemblr_ui::state::Fill;
 use gpui::{App, ParentElement as _, SharedString, Styled as _, div};
 use gpui_component::ActiveTheme as _;
 use gpui_component::Icon;
@@ -26,8 +27,8 @@ pub(crate) fn ghost(button: Button, cx: &App) -> Button {
     button.custom(
         ButtonCustomVariant::new(cx)
             .foreground(theme.danger)
-            .hover(theme.danger.opacity(0.1))
-            .active(theme.danger.opacity(0.16)),
+            .hover(Fill::Quiet.color(cx))
+            .active(Fill::QuietPressed.color(cx)),
     )
 }
 

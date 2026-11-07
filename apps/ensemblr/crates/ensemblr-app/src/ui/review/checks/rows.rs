@@ -7,6 +7,7 @@ use ensemblr_core::review::pr::{CheckState, PrSnapshot};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -120,7 +121,7 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
         .cursor_pointer()
         .text_body()
         .text_color(cx.theme().muted_foreground)
-        .hover(|style| style.bg(cx.theme().secondary))
+        .hover(|style| style.bg(Fill::Quiet.color(cx)))
         .child(
             Icon::new(if open {
                 IconName::ChevronDown

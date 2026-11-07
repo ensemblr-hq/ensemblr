@@ -5,6 +5,7 @@ use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -371,9 +372,9 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .when(selected, |row| row.bg(cx.theme().list_active))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
         .when(!selected, |row| {
-            row.hover(|style| style.bg(cx.theme().list_hover))
+            row.hover(|style| style.bg(Fill::Hover.color(cx)))
         })
         .child(
             div()

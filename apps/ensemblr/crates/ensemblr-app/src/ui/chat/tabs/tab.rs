@@ -11,6 +11,7 @@ use ensemblr_core::SessionId;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -105,9 +106,11 @@ pub(super) fn tab(
         )
         // The tab in front keeps a neutral fill beside its underline; a
         // press is a small step past hover, never stronger than the front.
-        .when(active, |tab| tab.bg(cx.theme().secondary))
-        .hover(|style| style.bg(cx.theme().list_hover))
-        .active(|style| style.bg(cx.theme().secondary_hover))
+        .when(active, |tab| tab.bg(Fill::Selected.color(cx)))
+        .when(!active, |tab| {
+            tab.hover(|style| style.bg(Fill::Hover.color(cx)))
+                .active(|style| style.bg(Fill::Pressed.color(cx)))
+        })
         .child(
             crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
                 .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
@@ -218,9 +221,11 @@ pub(super) fn preview_tab(
         .cursor_pointer()
         // The tab in front keeps a neutral fill beside its underline; a
         // press is a small step past hover, never stronger than the front.
-        .when(active, |tab| tab.bg(cx.theme().secondary))
-        .hover(|style| style.bg(cx.theme().list_hover))
-        .active(|style| style.bg(cx.theme().secondary_hover))
+        .when(active, |tab| tab.bg(Fill::Selected.color(cx)))
+        .when(!active, |tab| {
+            tab.hover(|style| style.bg(Fill::Hover.color(cx)))
+                .active(|style| style.bg(Fill::Pressed.color(cx)))
+        })
         .child(
             div()
                 .flex_1()

@@ -2,6 +2,7 @@
 //! a line of code, and a Harness's mark.
 
 use ensemblr_core::HarnessId;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
@@ -31,7 +32,7 @@ pub(super) fn card(id: impl Into<ElementId>, picked: bool, cx: &App) -> gpui::St
             cx.theme().border
         })
         .bg(if picked {
-            cx.theme().background.blend(cx.theme().sidebar_accent)
+            Fill::Selected.on(cx.theme().background, cx)
         } else {
             cx.theme().background
         })

@@ -6,6 +6,7 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -163,7 +164,7 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
                 .hover(|style| {
                     style
                         .border_color(cx.theme().input)
-                        .bg(cx.theme().secondary)
+                        .bg(Fill::Hover.on(cx.theme().background, cx))
                 })
                 .on_click(move |_, window, cx| {
                     window.dispatch_action(command::action(command), cx);

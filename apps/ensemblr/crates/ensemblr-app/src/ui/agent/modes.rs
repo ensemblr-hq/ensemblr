@@ -128,21 +128,17 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
     )
 }
 
-/// A toggle that is on: its icon in the accent on a soft accent fill,
-/// deeper under the pointer and pressed.
+/// A toggle that is on: its icon in the accent on the lit fill, which
+/// stays under the pointer and pressed, as a selected row's does.
 fn lit(button: Button, cx: &App) -> Button {
-    let accent = ensemblr_ui::theme::accent(cx);
-    let fill = accent.opacity(LIT);
+    let fill = ensemblr_ui::state::lit(cx);
     let variant = ButtonCustomVariant::new(cx)
         .color(fill)
-        .hover(accent.opacity(LIT + 0.06))
-        .active(accent.opacity(LIT + 0.12))
+        .hover(fill)
+        .active(fill)
         .foreground(ensemblr_ui::theme::accent_text(cx));
     button.custom(variant).bg(fill)
 }
-
-/// How much accent an on toggle's fill takes.
-const LIT: f32 = 0.14;
 
 /// The composer's border while AFK is on: the secondary grey, a step
 /// stronger than the input's own, never the needs blue (Q20).

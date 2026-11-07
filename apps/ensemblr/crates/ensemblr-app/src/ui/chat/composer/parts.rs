@@ -6,6 +6,7 @@
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -520,16 +521,18 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
         .rounded(cx.theme().radius.min(px(8.)))
         .text_body()
         .when(selected, |row| {
-            row.bg(cx.theme().tokens.accent)
+            row.bg(Fill::Selected.color(cx))
                 .text_color(cx.theme().accent_foreground)
         });
     match item {
         PopupItem::File(found) => row
             .cursor_pointer()
-            .hover(|style| {
-                style
-                    .bg(cx.theme().tokens.accent)
-                    .text_color(cx.theme().accent_foreground)
+            .when(!selected, |row| {
+                row.hover(|style| {
+                    style
+                        .bg(Fill::Hover.color(cx))
+                        .text_color(cx.theme().accent_foreground)
+                })
             })
             .child(
                 Icon::new(if found.dir {
@@ -543,10 +546,12 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
             .child(matched(found, cx)),
         PopupItem::Command(command) => row
             .cursor_pointer()
-            .hover(|style| {
-                style
-                    .bg(cx.theme().tokens.accent)
-                    .text_color(cx.theme().accent_foreground)
+            .when(!selected, |row| {
+                row.hover(|style| {
+                    style
+                        .bg(Fill::Hover.color(cx))
+                        .text_color(cx.theme().accent_foreground)
+                })
             })
             .child(
                 div()

@@ -6,6 +6,7 @@
 //! in a 38 px dashed box.
 
 use ensemblr_core::BoardColumn;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -91,7 +92,8 @@ fn well(
     let id = ElementId::from(SharedString::from(format!("well-{kind:?}")));
     let tracked = scroll.clone();
     let scroll = scroll.clone();
-    let drop_target = cx.theme().drop_target;
+    // Concierge's Task list's drop: the hover fill.
+    let drop_target = Fill::Hover.color(cx);
     v_flex()
         .id(id)
         .flex_none()
@@ -242,8 +244,8 @@ fn header(
         .when(chevron.is_some(), |head| {
             head.rounded_md()
                 .cursor_pointer()
-                .hover(|style| style.bg(cx.theme().list_hover))
-                .active(|style| style.bg(cx.theme().list_active))
+                .hover(|style| style.bg(Fill::Quiet.color(cx)))
+                .active(|style| style.bg(Fill::QuietPressed.color(cx)))
         })
         .on_click(cx.listener(move |this, _, _, cx| {
             if collapsed || this.opened == Some(kind) {

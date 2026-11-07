@@ -125,7 +125,7 @@ impl HarnessesPane {
                             .child(harness_name(harness)),
                     )
                     .when(chosen, |tab| {
-                        tab.bg(cx.theme().background)
+                        tab.bg(ensemblr_ui::parts::picked_segment(cx).0)
                             .font_weight(FontWeight::MEDIUM)
                             .border_1()
                             .border_color(cx.theme().border)

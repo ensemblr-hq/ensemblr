@@ -7,6 +7,7 @@ use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::review::{ChangeStatus, Lines};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -189,12 +190,12 @@ pub(crate) fn hairline_bottom(mut element: Div, window: &gpui::Window, cx: &App)
 
 /// The fill of a selected row: Concierge's 7% ink pill.
 pub(crate) fn selected_fill(cx: &App) -> Hsla {
-    cx.theme().list_active
+    Fill::Selected.color(cx)
 }
 
 /// The fill of a row under the pointer.
 pub(crate) fn hover_fill(cx: &App) -> Hsla {
-    cx.theme().list_hover
+    Fill::Hover.color(cx)
 }
 
 /// A tab of `review`, made by `make` with the subscription that lays it

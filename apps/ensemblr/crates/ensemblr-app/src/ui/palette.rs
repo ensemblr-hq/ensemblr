@@ -10,6 +10,7 @@
 //! shows the Workspace's All files (phase 10's file view takes the path
 //! once it has a door the palette can reach). Each pick goes to Recent.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
@@ -409,10 +410,10 @@ fn row_view(
         .px_2()
         .gap_2()
         .rounded_md()
-        .when(selected, |row| row.bg(theme.list_active))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
         // A row that can't run now takes no hover and no pointer.
         .when(!selected && row.disabled.is_none(), |row| {
-            row.hover(|row| row.bg(theme.list_hover))
+            row.hover(|row| row.bg(Fill::Hover.color(cx)))
         })
         .when(row.disabled.is_none(), gpui::Styled::cursor_pointer)
         .on_click(move |_, window, cx| {

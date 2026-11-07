@@ -7,7 +7,7 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::Mark;
-use ensemblr_ui::row_fill::RowFill;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -199,13 +199,15 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
             surface(face, cx)
                 .id(ElementId::from(SharedString::from(format!("card-{id}"))))
                 .cursor_pointer()
-                .hover(|style| {
-                    style
-                        .border_color(cx.theme().input)
-                        .bg(RowFill::Hover.on(rest, cx))
+                .when(!selected, |card| {
+                    card.hover(|style| {
+                        style
+                            .border_color(cx.theme().input)
+                            .bg(Fill::Hover.on(rest, cx))
+                    })
                 })
                 .when(selected, |card| {
-                    card.bg(RowFill::Selected.on(cx.theme().background, cx))
+                    card.bg(Fill::Selected.on(cx.theme().background, cx))
                         // Inside the card, so its neighbours can't clip it.
                         .shadow(selected_edge(cx))
                         .child(
@@ -293,10 +295,11 @@ pub(super) fn compact(
                 .cursor_pointer()
                 .text_body()
                 .text_color(cx.theme().foreground)
-                .hover(|style| style.bg(RowFill::Hover.color(cx)))
+                .when(!selected, |row| {
+                    row.hover(|style| style.bg(Fill::Hover.color(cx)))
+                })
                 .when(selected, |row| {
-                    row.bg(RowFill::Selected.color(cx))
-                        .shadow(selected_edge(cx))
+                    row.bg(Fill::Selected.color(cx)).shadow(selected_edge(cx))
                 })
                 .child(workspace_status_mark(
                     format!("list-mark-{}", face.id),

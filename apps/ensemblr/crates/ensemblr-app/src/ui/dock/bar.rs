@@ -11,6 +11,7 @@ use ensemblr_core::terminal::TuiHarness;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -174,8 +175,8 @@ fn tab_pill(
                 .px(px(TAB_PAD))
                 .gap_2()
                 .rounded_md()
-                .group_hover(group.clone(), |pill| pill.bg(theme.list_hover))
-                .group_active(group.clone(), |pill| pill.bg(theme.list_active))
+                .group_hover(group.clone(), |pill| pill.bg(Fill::Hover.color(cx)))
+                .group_active(group.clone(), |pill| pill.bg(Fill::Pressed.color(cx)))
                 .child(tab_icon(identity(tab.icon), tab.mark, ink, cx))
                 .child(
                     div()

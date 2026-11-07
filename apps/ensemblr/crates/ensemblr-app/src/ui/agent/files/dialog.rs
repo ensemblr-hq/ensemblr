@@ -4,6 +4,7 @@
 //! right-aligned. Each is a view that notifies itself when the daemon
 //! answers; the dialog layer only frames it.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
@@ -252,7 +253,7 @@ fn picker_row(
         .px_3()
         .justify_center()
         .cursor_pointer()
-        .hover(|style| style.bg(cx.theme().list_hover))
+        .hover(|style| style.bg(Fill::Hover.color(cx)))
         .child(
             div()
                 .truncate()

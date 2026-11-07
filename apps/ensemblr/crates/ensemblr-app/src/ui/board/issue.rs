@@ -6,6 +6,7 @@
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -167,7 +168,7 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
                 .cursor_pointer()
                 .hover(|style| style.border_color(cx.theme().input))
                 .when(selected, |card| {
-                    card.bg(cx.theme().background.blend(cx.theme().sidebar_accent))
+                    card.bg(Fill::Selected.on(cx.theme().background, cx))
                         .shadow(super::card::selected_edge(cx))
                 })
                 .on_click(open_on_double_click(&key, cx))
@@ -209,9 +210,9 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                 .px_2()
                 .rounded_md()
                 .cursor_pointer()
-                .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+                .when(!selected, |row| row.hover(|style| style.bg(Fill::Hover.color(cx))))
                 .when(selected, |row| {
-                    row.bg(cx.theme().sidebar_accent)
+                    row.bg(Fill::Selected.color(cx))
                         .shadow(super::card::selected_edge(cx))
                 })
                 .child(

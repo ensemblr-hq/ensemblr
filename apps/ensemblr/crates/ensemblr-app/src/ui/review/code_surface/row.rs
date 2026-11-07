@@ -7,6 +7,7 @@
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::rows::GAP_STEP;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -261,7 +262,7 @@ fn comment_target(
         return gutter.into_any_element();
     };
     let surface = surface.clone();
-    let hover = cx.theme().list_hover;
+    let hover = Fill::Quiet.color(cx);
     gutter
         .cursor_pointer()
         .hover(move |gutter| gutter.bg(hover))

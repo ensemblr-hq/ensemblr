@@ -8,6 +8,7 @@ use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::row_fill::RowFill;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::timeline::words::preview_line;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -62,7 +63,8 @@ fn skeleton(cx: &App) -> AnyElement {
             .w(px(width))
             .h(px(height))
             .rounded_sm()
-            .bg(cx.theme().sidebar_accent)
+            // The selected row's ink, at rest: a placeholder, not a state.
+            .bg(Fill::Selected.color(cx))
     };
     let header = |width| {
         h_flex()

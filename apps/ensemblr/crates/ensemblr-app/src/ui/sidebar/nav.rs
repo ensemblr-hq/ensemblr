@@ -4,6 +4,7 @@
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -82,7 +83,7 @@ pub(super) fn top(
         .tip(words::SEARCH)
         .probe("search-workspaces")
         .when(sidebar.searching, |button| {
-            button.bg(cx.theme().sidebar_accent)
+            button.bg(Fill::Selected.color(cx))
         })
         .on_click(cx.listener(|this, _, window, cx| {
             if this.searching {

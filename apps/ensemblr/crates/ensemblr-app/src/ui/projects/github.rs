@@ -6,6 +6,7 @@
 //! a failure stays in the log and the form comes back. It ends with the
 //! new Project's first Workspace open.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -430,9 +431,9 @@ impl GithubDialog {
                             .h(px(ROW))
                             .px_2()
                             .rounded(cx.theme().radius)
-                            .when(at == selected, |row| row.bg(cx.theme().list_active))
+                            .when(at == selected, |row| row.bg(Fill::Selected.color(cx)))
                             .when(at != selected && !cloning, |row| {
-                                row.hover(|row| row.bg(cx.theme().list_hover))
+                                row.hover(|row| row.bg(Fill::Hover.color(cx)))
                             })
                             .when(!cloning, |row| {
                                 row.cursor_pointer().on_click(move |click, window, cx| {

@@ -5,6 +5,7 @@
 //! Open with Duplicate branch beside it. What a row does is
 //! `model::create_from`'s; this only shows it.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
@@ -578,9 +579,9 @@ fn row(
         .px_3()
         .rounded(cx.theme().radius)
         .cursor_pointer()
-        .when(selected, |row| row.bg(cx.theme().list_active))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
         .when(!selected, |row| {
-            row.hover(|row| row.bg(cx.theme().list_hover))
+            row.hover(|row| row.bg(Fill::Hover.color(cx)))
         })
         .on_click(move |event, window, cx| {
             let _gone = pick.update(cx, |this, cx| {
