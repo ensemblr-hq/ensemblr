@@ -26,7 +26,7 @@ use gpui::{
     Subscription, Window, canvas, div, list, px, relative,
 };
 use gpui_component::ActiveTheme as _;
-use gpui_component::{Icon, IconName, v_flex};
+use gpui_component::{Icon, IconName, h_flex, v_flex};
 
 use super::{markdown_preview, menus, parts};
 use crate::command::review::{CODE_SURFACE_CONTEXT, ReviewCommand};
@@ -400,16 +400,34 @@ pub(super) struct Under {
 }
 
 impl Under {
-    /// The frame of a card about a line on `side`.
-    pub(super) fn frame(self, side: Side) -> gpui::Div {
-        let frame = div().pr_3().py_1();
+    /// `card`, about a line on `side`, in its frame. In split view the
+    /// other half takes the tint of a side with no line, so the band
+    /// across from a card never reads as missing lines.
+    pub(super) fn frame(self, side: Side, card: impl IntoElement, cx: &App) -> gpui::Div {
         if !self.split {
-            return frame.pl(px(self.unified));
+            return div().pr_3().py_1().pl(px(self.unified)).child(card);
         }
-        let frame = frame.w(relative(0.5)).pl(px(NUMBER + SIGN + PAD));
+        let half = div()
+            .w(relative(0.5))
+            .pr_3()
+            .py_1()
+            .pl(px(NUMBER + SIGN + PAD))
+            .child(card);
+        let filler = row::empty_side(cx).w(relative(0.5));
+        let rule = div().w(px(1.)).flex_none().bg(cx.theme().border);
         match side {
-            Side::Old => frame,
-            Side::New => frame.ml(relative(0.5)),
+            Side::Old => h_flex()
+                .w_full()
+                .items_stretch()
+                .child(half)
+                .child(rule)
+                .child(filler),
+            Side::New => h_flex()
+                .w_full()
+                .items_stretch()
+                .child(filler)
+                .child(rule)
+                .child(half),
         }
     }
 }

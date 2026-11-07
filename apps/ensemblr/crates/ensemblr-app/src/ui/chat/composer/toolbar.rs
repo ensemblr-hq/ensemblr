@@ -60,7 +60,11 @@ impl ComposerView {
                                         window.dispatch_action(Box::new(AttachFile), cx);
                                     }),
                             )
-                            .children(crate::ui::agent::files::attach_button(&self.state, cx))
+                            .children(crate::ui::agent::files::attach_button(
+                                &self.state,
+                                &self.attach_lift,
+                                cx,
+                            ))
                             .children(self.microphone(cx))
                             .children(crate::ui::agent::connectors::trigger(&self.state, cx)),
                     )
@@ -101,7 +105,8 @@ impl ComposerView {
         let state = self.state.read(cx);
         let empty = self.input.read(cx).value().trim().is_empty() && state.tray().is_empty();
         let locked = state.plan_waits(cx);
-        let can_send = !empty && !locked && !state.is_sending() && !state.any_storing();
+        let storing = state.any_storing();
+        let can_send = !empty && !locked && !state.is_sending() && !storing;
         let disposition = self
             .facts
             .disposition
@@ -113,6 +118,8 @@ impl ComposerView {
             // The keys live here, not in the toolbar's own line.
             .tip(if locked {
                 crate::strings::agent::modes::LOCKED.to_owned()
+            } else if storing {
+                words::STILL_STORING.to_owned()
             } else {
                 format!(
                     "{} · {}",

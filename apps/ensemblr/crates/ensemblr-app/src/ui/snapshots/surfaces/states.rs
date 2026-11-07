@@ -54,7 +54,10 @@ fn states() -> Vec<Surface> {
             d.hover(&row(6));
         }),
         surface("focus-ring-approval", super::on("approval-pending"), |d| {
-            d.tab_to("approval");
+            // The card takes the keyboard (a click on it, as when it
+            // appears); Tab puts it on the first answer, which wears the ring.
+            d.focus_by_click("approval");
+            d.keys("tab");
         }),
         surface("approval-not-sent", super::on("approval-pending"), |d| {
             // No daemon in a scene: the answer fails, and the card says so

@@ -308,7 +308,7 @@ impl Render for ChecksTab {
         let tab = cx.entity().downgrade();
         let rows = self.rows.clone();
         let checks = self.review.read(cx).shown().checks.clone();
-        let head = rows::pull(&self.review, checks.as_deref(), cx);
+        let head = rows::pull(&cx.entity(), &self.review, checks.as_deref(), cx);
         let top = self.list.logical_scroll_top();
         let scrolled = top.item_ix > 0 || top.offset_in_item > px(0.);
         self.scrolled.set(scrolled);
