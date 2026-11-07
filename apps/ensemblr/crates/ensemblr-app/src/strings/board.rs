@@ -27,6 +27,8 @@ pub(crate) const fn empty(column: BoardColumn) -> &'static str {
 
 /// The column navigator, shown where the columns don't all fit.
 pub(crate) const COLUMNS: &str = "Columns";
+/// The one menu a narrow Board folds its issue view, team and columns into.
+pub(crate) const FILTERS: &str = "Filters";
 /// The column navigator's tooltip.
 pub(crate) const COLUMNS_TIP: &str = "Go to a column";
 
