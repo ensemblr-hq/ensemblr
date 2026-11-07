@@ -35,14 +35,35 @@ fn toggle(
     on: bool,
     command: ReviewCommand,
     review: &Entity<ReviewState>,
+    cx: &App,
 ) -> Button {
     let review = review.clone();
+    // On, it is lit in the accent, as Plan and AFK are: the selected
+    // ghost fill alone is too faint to tell on from off.
     Button::new(id)
         .ghost()
         .dense()
         .label(label)
         .selected(on)
+        .when(on, |button| {
+            button
+                .bg(ensemblr_ui::state::lit(cx))
+                .text_color(ensemblr_ui::theme::accent_text(cx))
+        })
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
+}
+
+/// A two-way choice as one segmented control: a sunken track, the chosen
+/// side raised, as Settings' segmented controls draw.
+fn segments(sides: [Button; 2], cx: &App) -> impl IntoElement {
+    let (track, _) = ensemblr_ui::settings_parts::choices::segment_fills(cx);
+    h_flex()
+        .flex_none()
+        .p(px(ensemblr_ui::settings_parts::choices::SEGMENT_INSET))
+        .gap(px(ensemblr_ui::settings_parts::choices::SEGMENT_INSET))
+        .rounded(cx.theme().radius)
+        .bg(track)
+        .children(sides)
 }
 
 /// One side of a two-way choice: runs `command` only when it isn't the
@@ -53,13 +74,23 @@ fn choice(
     chosen: bool,
     command: ReviewCommand,
     review: &Entity<ReviewState>,
+    cx: &App,
 ) -> Button {
     let review = review.clone();
+    let (_, thumb) = ensemblr_ui::settings_parts::choices::segment_fills(cx);
+    let radius = cx.theme().radius - px(ensemblr_ui::settings_parts::choices::SEGMENT_INSET);
     Button::new(id)
         .ghost()
         .dense()
         .label(label)
-        .selected(chosen)
+        .rounded(radius)
+        .when(chosen, |button| {
+            button
+                .bg(thumb)
+                .border_1()
+                .border_color(ensemblr_ui::chrome::raised_edge(cx))
+                .text_color(cx.theme().foreground)
+        })
         .on_click(move |_, window, cx| {
             if !chosen {
                 commands::run(command, &review, window, cx);
@@ -153,27 +184,35 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
         .flex_none()
         .gap_1()
         .when(diff, |bar| {
-            bar.child(choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review))
-                .child(
-                    choice("surface-split", words::SPLIT, split_on, ReviewCommand::ToggleSplit, review)
+            bar.child(segments(
+                [
+                    choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review, cx),
+                    choice("surface-split", words::SPLIT, split_on, ReviewCommand::ToggleSplit, review, cx)
                         .disabled(!doc.can_split())
                         .when(!doc.can_split(), |button| button.tip(words::SPLIT_NARROW)),
-                )
-                .child(div().w(px(6.)))
+                ],
+                cx,
+            ))
+            .child(div().w(px(ensemblr_ui::space::INLINE)))
         })
         .when(markdown, |bar| {
-            bar.child(choice("surface-preview", words::PREVIEW, !prefs.source, ReviewCommand::ToggleMarkdownSource, review))
-                .child(choice("surface-source", words::SOURCE, prefs.source, ReviewCommand::ToggleMarkdownSource, review))
-                .child(div().w(px(6.)))
+            bar.child(segments(
+                [
+                    choice("surface-preview", words::PREVIEW, !prefs.source, ReviewCommand::ToggleMarkdownSource, review, cx),
+                    choice("surface-source", words::SOURCE, prefs.source, ReviewCommand::ToggleMarkdownSource, review, cx),
+                ],
+                cx,
+            ))
+            .child(div().w(px(ensemblr_ui::space::INLINE)))
         })
         // A Markdown preview draws prose: wrap and hidden characters are the
         // source's.
         .when(!markdown || prefs.source, |bar| {
-            bar.child(toggle("surface-wrap", words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review))
-                .child(toggle("surface-hidden", words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review))
+            bar.child(toggle("surface-wrap", words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review, cx))
+                .child(toggle("surface-hidden", words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review, cx))
         })
         .when(diff, |bar| {
-            bar.child(toggle("surface-whole", words::WHOLE, prefs.whole, ReviewCommand::ToggleFileMode, review))
+            bar.child(toggle("surface-whole", words::WHOLE, prefs.whole, ReviewCommand::ToggleFileMode, review, cx))
         })
         .children(viewed.map(|viewed| {
             let review = review.clone();
