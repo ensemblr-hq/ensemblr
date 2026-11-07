@@ -8,7 +8,6 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, px,
 };
-use gpui_component::button::ButtonVariants as _;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::button;
@@ -101,7 +100,7 @@ pub(super) fn branch(
                             review,
                             cx,
                         )
-                        .ghost(),
+                        .outline(),
                     ),
             )
         })

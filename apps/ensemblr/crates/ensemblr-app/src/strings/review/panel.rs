@@ -120,7 +120,7 @@ pub(crate) fn more(count: u32) -> String {
 }
 
 /// A large folder: it doesn't open by itself.
-pub(crate) const LARGE: &str = "Large folder. Click to list it.";
+pub(crate) const LARGE: &str = "Large folder. Open to list it.";
 /// The worktree's first page is on its way.
 pub(crate) const LISTING: &str = "Listing…";
 /// An empty worktree.

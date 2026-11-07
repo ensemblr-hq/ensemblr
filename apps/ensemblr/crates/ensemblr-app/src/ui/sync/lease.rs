@@ -78,15 +78,8 @@ fn machine_icon() -> Icon {
     Icon::new(gpui::assets::IconName::Monitor)
 }
 
-/// A Board card's second line: who has the Workspace
-/// while it isn't here, else the agent's last line.
-pub(crate) fn second_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> gpui::Div {
-    lease_line(app, summary, cx)
-        .unwrap_or_else(|| crate::ui::sidebar::rows::second_line(summary, cx))
-}
-
-/// A sidebar row's second line: the lease's line, as [`second_line`],
-/// else the row's status, never the branch.
+/// A sidebar row's and a Board card's second line: who has the
+/// Workspace while it isn't here, else its status, never the branch.
 pub(crate) fn status_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> gpui::Div {
     lease_line(app, summary, cx)
         .unwrap_or_else(|| crate::ui::sidebar::rows::status_line(summary, cx))

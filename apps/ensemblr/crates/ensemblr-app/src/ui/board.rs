@@ -10,6 +10,7 @@
 mod card;
 mod column;
 mod issue;
+mod selector;
 mod toolbar;
 
 use std::cell::Cell;
