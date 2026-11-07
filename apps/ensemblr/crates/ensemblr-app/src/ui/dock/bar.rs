@@ -106,7 +106,7 @@ pub(super) fn bar(
             )
         })
         .when_some(
-            shown.filter(|(facts, shown)| dock::bar_shows_run_button(facts, **shown, open)),
+            shown.filter(|(facts, shown)| dock::bar_shows_run_button(facts, *shown, open)),
             |row, (facts, _)| row.child(run_button::run_button(view, facts, open, cx)),
         )
         .text_color(theme.muted_foreground)
