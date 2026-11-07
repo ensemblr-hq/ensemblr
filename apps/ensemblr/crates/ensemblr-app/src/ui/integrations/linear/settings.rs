@@ -10,7 +10,7 @@ use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme as _, Disableable as _};
 
 use crate::command::integrations::IntegrationsCommand;
@@ -141,7 +141,7 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         Button::new(SharedString::from(format!("linear-account-{id}")))
             .when_else(
                 reconnect,
-                |button| button.outline(),
+                ButtonVariants::outline,
                 |button| crate::ui::destructive::ghost(button, cx),
             )
             .dense()

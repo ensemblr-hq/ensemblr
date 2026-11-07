@@ -148,7 +148,10 @@ mod tests {
             ["two", "2026-11-07 ERROR the daemon stopped"]
         );
         assert_eq!(tail("", 4), Vec::<String>::new());
-        assert!(log_tail(std::path::Path::new("/nonexistent/daemon.log")).is_empty());
+        assert_eq!(
+            log_tail(std::path::Path::new("/nonexistent/daemon.log")),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
