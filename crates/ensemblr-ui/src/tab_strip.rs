@@ -25,8 +25,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, ClickEvent, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, RenderOnce, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop, linear_gradient,
-    px,
+    StatefulInteractiveElement as _, Styled, Window, div, linear_color_stop, linear_gradient, px,
 };
 use gpui_component::{ActiveTheme as _, IconName, h_flex};
 
@@ -165,6 +164,7 @@ pub const UNREAD_DOT: f32 = 6.;
 /// A control after the tabs (+, "N more"): [`CONTROL_GAP`] after what is
 /// before it, centred on the labels' line, which sits the underline's room
 /// above the strip's middle.
+#[must_use]
 pub fn control_slot() -> Div {
     div()
         .flex_none()
@@ -245,7 +245,7 @@ pub struct Close {
     under: Under,
     corner: Option<Pixels>,
     tip: Tip,
-    on_close: OnClose,
+    action: OnClose,
 }
 
 impl Close {
@@ -268,7 +268,7 @@ impl Close {
             under,
             corner: None,
             tip: tip.into(),
-            on_close: Rc::new(on_close),
+            action: Rc::new(on_close),
         }
     }
 
@@ -333,7 +333,7 @@ impl RenderOnce for Close {
             under,
             corner,
             tip,
-            on_close,
+            action,
         } = self;
         let focus = window
             .use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle())
@@ -348,7 +348,7 @@ impl RenderOnce for Close {
         let x = Inner::icon(SharedString::from(format!("{id}-x")), IconName::Close, size)
             .tip(tip)
             .selector(format!("{id}-box"))
-            .on_click(move |event, window, cx| on_close(event, window, cx));
+            .on_click(move |event, window, cx| action(event, window, cx));
         let Under {
             rest,
             hover,
@@ -390,7 +390,7 @@ impl RenderOnce for Close {
                     .pl(px(CLOSE_GAP))
                     .pr(px(nested::inset(parent)))
                     .bg(rest)
-                    .when_some(corner, |solid, radius| solid.rounded_r(radius))
+                    .when_some(corner, Styled::rounded_r)
                     .group_hover(group.clone(), move |style| style.bg(hover))
                     .group_active(group, move |style| style.bg(pressed))
                     .child(x),
@@ -593,9 +593,7 @@ mod tests {
                     .group(group.clone())
                     .pr(px(TAB_PAD + CLOSE_ROOM))
                     .debug_selector(|| "roomy".to_owned())
-                    .child(
-                        label("Terminal", true, cx).debug_selector(|| "roomy-label".to_owned()),
-                    )
+                    .child(label("Terminal", true, cx).debug_selector(|| "roomy-label".to_owned()))
                     .child(
                         Close::new(
                             "roomy-close",

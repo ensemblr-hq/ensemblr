@@ -795,6 +795,9 @@ fn a_preview_tab_is_the_strips_tab_with_its_close_where_a_chat_tabs_is(cx: &mut 
     assert_eq!(preview_close.size, chat_close.size);
 }
 
+/// Reads one of the code surface's toggles from its preferences.
+type ReadPref = fn(crate::state::review::Prefs) -> bool;
+
 #[gpui::test]
 fn the_code_surfaces_icon_toggles_turn_on_and_off(cx: &mut TestAppContext) {
     let app = offline(Vec::new(), cx);
@@ -814,7 +817,7 @@ fn the_code_surfaces_icon_toggles_turn_on_and_off(cx: &mut TestAppContext) {
     cx.update(|window, cx| chat.update(cx, |chat, cx| chat.build_views(window, cx)));
     cx.run_until_parked();
     let prefs = |cx: &mut VisualTestContext| cx.update(|_, cx| review.read(cx).prefs());
-    let toggles: [(&'static str, fn(crate::state::review::Prefs) -> bool); 2] = [
+    let toggles: [(&'static str, ReadPref); 2] = [
         ("surface-wrap", |prefs| prefs.wrap),
         ("surface-hidden", |prefs| prefs.hidden),
     ];

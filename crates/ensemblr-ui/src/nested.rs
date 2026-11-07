@@ -30,7 +30,7 @@ use crate::icon_size;
 use crate::probe::Probe as _;
 use crate::space::{INLINE, TIGHT, rows};
 use crate::state::Fill;
-use crate::tooltip::{Tip, Tipped as _};
+use crate::tooltip::{Tip, Tipped};
 use crate::type_ramp::TypeRamp as _;
 
 /// The smallest hit target an inner control has, whatever its visible box:
@@ -268,62 +268,16 @@ impl RenderOnce for Inner {
         let group = SharedString::from(format!("nested-{id}"));
         // The hit target's room round the box, on each side.
         let pull = ((HIT - size) / 2.).max(0.);
-        let glyph = icon(size);
-        let rest = selected.then(|| Fill::Selected.color(cx));
-        let (hover, pressed) = (
-            if selected {
-                Fill::SelectedHover.color(cx)
-            } else {
-                Fill::Hover.color(cx)
-            },
-            Fill::Pressed.color(cx),
-        );
-        let visible = gpui_component::h_flex()
-            .id(SharedString::from(format!("{group}-box")))
-            .flex_none()
-            .h(px(size))
-            .justify_center()
-            .rounded(radius(size, cx))
-            .text_color(ink)
-            .when_some(rest, gpui::Styled::bg)
-            .group_hover(group.clone(), move |style| style.bg(hover))
-            .group_active(group.clone(), move |style| style.bg(pressed))
-            .when_some(selector, |visible, name| {
-                let probed = name.clone();
-                visible
-                    .debug_selector(move || name.to_string())
-                    .probe(probed)
-            });
         let is_icon = matches!(face, Face::Icon(_));
+        let frame = frame(&group, size, ink, selected, selector, cx);
         // An icon's box sits in its hit target, which lies over the room
         // round it; a label's hit target pads it instead.
-        let visible = if is_icon {
-            visible.absolute().top(px(pull)).left(px(pull))
+        let frame = if is_icon {
+            frame.absolute().top(px(pull)).left(px(pull))
         } else {
-            visible
+            frame
         };
-        let visible: AnyElement = match face {
-            Face::Icon(_) if busy => visible
-                .w(px(size))
-                .child(
-                    gpui_component::spinner::Spinner::new()
-                        .with_size(px(glyph))
-                        .color(ink),
-                )
-                .into_any_element(),
-            Face::Icon(icon) => visible
-                .w(px(size))
-                .child(icon.size(px(glyph)))
-                .into_any_element(),
-            Face::Label(label, trailing) => visible
-                .px(px(INLINE))
-                .gap(px(TIGHT))
-                .text_body()
-                .whitespace_nowrap()
-                .child(label)
-                .children(trailing.map(|icon| icon.size(px(icon_size::META))))
-                .into_any_element(),
-        };
+        let visible = faced(frame, face, size, ink, busy);
         let hit = div().id(id).group(group).flex_none();
         // An icon's hit target is laid over its place, absolutely: an
         // element measured at its content's width (a text field's inline
@@ -358,7 +312,7 @@ impl RenderOnce for Inner {
                         on_click(event, window, cx);
                     })
             })
-            .when_some(tip, |hit, tip| hit.tip(tip))
+            .when_some(tip, Tipped::tip)
             .child(visible)
             .reachable();
         if is_icon {
@@ -371,6 +325,76 @@ impl RenderOnce for Inner {
         } else {
             hit.into_any_element()
         }
+    }
+}
+
+/// An inner control's visible box, `size` px tall, without its face: the
+/// fills its hover `group` and `selected` give it, its ink, and `selector`
+/// for tests and scenes.
+fn frame(
+    group: &SharedString,
+    size: f32,
+    ink: Hsla,
+    selected: bool,
+    selector: Option<SharedString>,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let rest = selected.then(|| Fill::Selected.color(cx));
+    let hover = if selected {
+        Fill::SelectedHover.color(cx)
+    } else {
+        Fill::Hover.color(cx)
+    };
+    let pressed = Fill::Pressed.color(cx);
+    gpui_component::h_flex()
+        .id(SharedString::from(format!("{group}-box")))
+        .flex_none()
+        .h(px(size))
+        .justify_center()
+        .rounded(radius(size, cx))
+        .text_color(ink)
+        .when_some(rest, gpui::Styled::bg)
+        .group_hover(group.clone(), move |style| style.bg(hover))
+        .group_active(group.clone(), move |style| style.bg(pressed))
+        .when_some(selector, |visible, name| {
+            let probed = name.clone();
+            visible
+                .debug_selector(move || name.to_string())
+                .probe(probed)
+        })
+}
+
+/// `frame` showing `face`: an icon (a spinner while `busy`) in a square
+/// box, or a label and its trailing icon.
+fn faced(
+    frame: gpui::Stateful<gpui::Div>,
+    face: Face,
+    size: f32,
+    ink: Hsla,
+    busy: bool,
+) -> AnyElement {
+    let glyph = icon(size);
+    match face {
+        Face::Icon(_) if busy => frame
+            .w(px(size))
+            .child(
+                gpui_component::spinner::Spinner::new()
+                    .with_size(px(glyph))
+                    .color(ink),
+            )
+            .into_any_element(),
+        Face::Icon(icon) => frame
+            .w(px(size))
+            .child(icon.size(px(glyph)))
+            .into_any_element(),
+        Face::Label(label, trailing) => frame
+            .px(px(INLINE))
+            .gap(px(TIGHT))
+            .text_body()
+            .whitespace_nowrap()
+            .child(label)
+            .children(trailing.map(|icon| icon.size(px(icon_size::META))))
+            .into_any_element(),
     }
 }
 
