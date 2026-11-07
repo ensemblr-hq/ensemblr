@@ -30,8 +30,9 @@ use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
 use crate::ui::sidebar::nav::tip_with_keys;
 
-/// The room the button takes after the tabs, its gap included.
-pub(super) const ROOM: f32 = 28.;
+/// The room the button takes after the tabs, its gap included: the
+/// strip's control and its gap, as + takes.
+pub(super) const ROOM: f32 = ensemblr_ui::tab_strip::CONTROL_GAP + ensemblr_ui::tab_strip::CONTROL;
 
 /// The widest a closed tab's name gets before it is cut short.
 const NAME_MAX: f32 = 220.;
@@ -50,7 +51,8 @@ impl TabStrip {
     /// The Closed tabs button, its list dropping under it, right-aligned.
     pub(super) fn closed_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let open = self.closed_menu.clone();
-        Popover::new("chat-tabs-closed")
+        // In the strip's control slot, on +'s height and gap.
+        let button = Popover::new("chat-tabs-closed")
             .appearance(false)
             .overlay_closable(false)
             .anchor(Anchor::TopRight)
@@ -59,6 +61,7 @@ impl TabStrip {
                     .ghost()
                     .dense()
                     .icon(history_icon())
+                    .size(px(ensemblr_ui::tab_strip::CONTROL))
                     .probe("chat-tabs-closed-button")
                     .tip(tip_with_keys(
                         words::CLOSED_TABS,
@@ -75,7 +78,8 @@ impl TabStrip {
             }))
             .when_some(open, |popover, menu| {
                 popover.content(move |_, _, _| menu.clone())
-            })
+            });
+        ensemblr_ui::tab_strip::control_slot().child(button)
     }
 
     /// Opens the Closed tabs list under its button.
