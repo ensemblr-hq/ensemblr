@@ -13,18 +13,19 @@ use ensemblr_ui::settings_parts::{note, rules};
 use ensemblr_ui::status_mark::{Tone, tone_color};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
+use gpui::prelude::FluentBuilder as _;
 use std::collections::HashSet;
 
 use gpui::{
     AnyElement, App, Entity, Global, Hsla, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, canvas, div,
+    Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
 use crate::model::agent::connectors::Connectors;
 use crate::model::chat::TabKey;
-use crate::state::agent::connectors::{self as state, ConnectorsWatch};
+use crate::state::agent::connectors as state;
 use crate::state::chat::composer::ComposerState;
 use crate::strings::agent::connectors as words;
 
@@ -37,8 +38,8 @@ struct OpenPanels(HashSet<TabKey>);
 
 impl Global for OpenPanels {}
 
-/// The trigger and its panel, for a Session tab whose Session lists its
-/// Connectors; nothing for a draft tab.
+/// The trigger and its panel, for every Session tab, its count once the
+/// daemon lists the Connectors; nothing for a draft tab.
 pub(crate) fn trigger(
     composer: &Entity<ComposerState>,
     lift: &ensemblr_ui::model_picker::Lift,
@@ -47,11 +48,11 @@ pub(crate) fn trigger(
 ) -> Option<AnyElement> {
     let facts = state::facts(composer, cx)?;
     let tab = composer.read(cx).tab();
-    let count = facts.count();
+    let count = facts.listed.then(|| facts.count());
     let button = Button::new("composer-connectors")
         .ghost()
         .icon(GLYPH)
-        .label(count.to_string())
+        .when_some(count, |button, count| button.label(count.to_string()))
         .tip(ensemblr_ui::tooltip::Tip::new(words::count_tip(count)).rising())
         .probe("composer-connectors");
     let shown = is_open(tab, cx);
@@ -77,26 +78,11 @@ pub(crate) fn trigger(
         .child(probe),
         cx,
     );
-    // The watch tells the composer, a cached view, when the list changes.
-    let watch = {
-        let composer = composer.clone();
-        canvas(
-            move |_, window, cx| {
-                let _watch = window.use_keyed_state("connectors-watch", cx, |_, cx| {
-                    ConnectorsWatch::new(&composer, cx)
-                });
-            },
-            |_, (), _, _| {},
-        )
-        .absolute()
-        .size_0()
-    };
     Some(
         div()
             .relative()
             .flex_none()
             .child(popover)
-            .child(watch)
             .child(lift.trigger())
             .into_any_element(),
     )
@@ -153,6 +139,13 @@ fn list(facts: &Connectors, composer: &Entity<ComposerState>, cx: &App) -> AnyEl
         .into_iter()
         .map(|(source, servers)| group(source, &servers, composer, cx))
         .collect();
+    if !facts.listed {
+        return div()
+            .px_3()
+            .py_3()
+            .child(ensemblr_ui::parts::muted(words::LISTING, cx))
+            .into_any_element();
+    }
     if groups.is_empty() {
         return div()
             .px_3()

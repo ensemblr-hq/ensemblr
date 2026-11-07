@@ -19,11 +19,15 @@ pub(crate) fn none(agent: HarnessId) -> String {
     format!("{} loads no Connectors in this Session.", harness(agent))
 }
 
-/// The trigger's tooltip: how many the Session gets, and what opens.
-pub(crate) fn count_tip(count: usize) -> String {
+/// The list before the daemon said which Connectors the Session gets.
+pub(crate) const LISTING: &str = "Listing this Session's Connectors\u{2026}";
+
+/// The trigger's tooltip: how many the Session gets, once listed.
+pub(crate) fn count_tip(count: Option<usize>) -> String {
     match count {
-        1 => "1 Connector in this Session".to_owned(),
-        _ => format!("{count} Connectors in this Session"),
+        None => "Connectors for this Session".to_owned(),
+        Some(1) => "1 Connector in this Session".to_owned(),
+        Some(count) => format!("{count} Connectors in this Session"),
     }
 }
 

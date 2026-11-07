@@ -88,6 +88,9 @@ struct Facts {
     parked: bool,
     /// `app.dictation.enabled`: the microphone shows.
     dictation: bool,
+    /// The Session's Connectors, so a list that arrives later redraws
+    /// the trigger.
+    connectors: Option<crate::model::agent::connectors::Connectors>,
 }
 
 /// What the gauge and its popover say.
@@ -427,6 +430,7 @@ impl ComposerView {
                 .unwrap_or_default(),
             parked: detail.is_some_and(|detail| detail.queue.iter().any(|queued| queued.parked)),
             dictation: preferences.dictation,
+            connectors: crate::state::agent::connectors::facts(&self.state, cx),
         }
     }
 
@@ -722,6 +726,12 @@ impl ComposerView {
     #[cfg(test)]
     pub(crate) fn renders(&self) -> u32 {
         self.renders.get()
+    }
+
+    /// The Connectors it last drew the trigger from.
+    #[cfg(test)]
+    pub(crate) const fn connectors(&self) -> Option<&crate::model::agent::connectors::Connectors> {
+        self.facts.connectors.as_ref()
     }
 
     /// Draws the border a drag of files lights, for the snapshots.
