@@ -16,7 +16,7 @@ use gpui::{
     Styled as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::InputState;
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{Disableable as _, Icon, IconName, h_flex};
 
@@ -30,8 +30,9 @@ use crate::ui::settings::row::{RowState, setting_row};
 /// its gap.
 const ICON_LEAD: f32 = 14. + 8.;
 
-/// How wide an icon picker's place is, so every row's command lines up.
-const ICON_WIDTH: f32 = 150.;
+/// The icon picker: square, a dense control's height, so every row's
+/// command lines up.
+const ICON_WIDTH: f32 = ensemblr_ui::parts::DENSE_CONTROL;
 
 pub(super) fn run_mode(
     view: &RepoSettingsView,
@@ -166,7 +167,7 @@ pub(super) fn run_script(
         .gap_2()
         .flex_wrap()
         .child(field(
-            Input::new(command).dense().disabled(off),
+            super::command_input(command, off, cx),
             COMMAND_WIDTH,
         ))
         .child(h_flex().w(px(ICON_WIDTH)).flex_none().child(icons))
@@ -236,8 +237,9 @@ fn glyph(icon: RunIcon) -> Icon {
     Icon::default().path(crate::ui::dock::run_icon(icon))
 }
 
-/// Run script `index`'s icon picker: the glyph and its name on the button
-/// and on every item, as the dock will show it.
+/// Run script `index`'s icon picker: the glyph alone on the button, its
+/// name in the tooltip, and the glyph and name on every item, as the dock
+/// will show it.
 fn icon_picker(
     index: usize,
     current: RunIcon,
@@ -250,9 +252,9 @@ fn icon_picker(
         .probe(id)
         .dense()
         .outline()
+        .w(px(ICON_WIDTH))
         .icon(glyph(current))
-        .label(words::icon(&icon_name(current)))
-        .dropdown_caret(true)
+        .tip(words::icon_tip(&icon_name(current)))
         .disabled(off)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
             RunIcon::ALL

@@ -54,23 +54,19 @@ pub(crate) const fn source(provenance: Provenance) -> &'static str {
     }
 }
 
-/// What a row shows in effect: `value`, as [`shown`] writes it, from
-/// `provenance`.
+/// What a layered row leads with, right over the user's own field: the
+/// `value` in effect, as [`shown`] writes it, and the place it comes from.
 pub(crate) fn in_effect(value: &str, provenance: Provenance) -> String {
-    match provenance {
-        Provenance::BuiltIn => format!("In effect: {value}, the default."),
-        Provenance::Personal => format!("In effect: {value}, your saved value."),
-        other => format!("In effect: {value}, from {}.", source(other)),
-    }
+    let from = match provenance {
+        Provenance::BuiltIn => "default",
+        Provenance::Personal => "your override",
+        other => source(other),
+    };
+    format!("In effect: {value} · {from}")
 }
 
-/// The user's value is stored, but a layer above it wins.
-pub(crate) fn shadowed(yours: &str, winner: Provenance) -> String {
-    format!(
-        "Your value, {yours}, is saved but not in effect: {} comes first.",
-        source(winner)
-    )
-}
+/// The small label over the user's own field on a layered row.
+pub(crate) const YOUR_OVERRIDE: &str = "Your override";
 
 /// The disclosure that lists every layer of a key.
 pub(crate) fn layers_toggle(count: usize, open: bool) -> String {
@@ -79,12 +75,6 @@ pub(crate) fn layers_toggle(count: usize, open: bool) -> String {
     } else {
         format!("Set in {count} places")
     }
-}
-
-/// What a row set in several places says as its summary: the value in
-/// effect alone, its source left to the disclosure beside it.
-pub(crate) fn in_effect_alone(value: &str) -> String {
-    format!("In effect: {value}")
 }
 
 /// One layer in that list, `winning` when its value is the one in effect.
@@ -346,6 +336,11 @@ pub(crate) const DEFAULT_SCRIPT: (&str, &str) = (
     "Default script",
     "The one the Dock starts first, and Run after setup starts.",
 );
+
+/// The icon picker's tooltip: what it is and which icon it shows.
+pub(crate) fn icon_tip(name: &str) -> String {
+    format!("Icon: {}", icon(name))
+}
 
 /// The icon picker's name for an icon: `shield-check` reads "Shield check".
 pub(crate) fn icon(name: &str) -> String {

@@ -1,6 +1,6 @@
 //! The Repository panes (phase 15 §1.10, Builder A): each key's value in
-//! effect with its badge and, in a disclosure, its other layers, shadowed
-//! ones marked; writes go to the Personal table, or to a live Workspace's
+//! effect and its source over the user's own override and, in a
+//! disclosure, every layer; writes go to the Personal table, or to a live Workspace's
 //! `settings.toml` the user names, never the Project's checkout. `secrets`
 //! hosts phase 14's body. This module holds what the panes share: the
 //! state each is built on, the empty, loading and refused states, a key's
@@ -21,14 +21,12 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, note, note_with_code, with_code};
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::InteractiveElement as _;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::pane::PaneContext;
 use super::row::{Badge, RowState};
@@ -197,35 +195,42 @@ fn summarised_state(pending: bool) -> RowState {
     }
 }
 
-/// A key's summary: the value in effect, with its source when only one
-/// place sets it. Set in several, the source waits in the disclosure.
+/// A key's summary: the value in effect and the place it comes from.
 fn summary(row: &KeyRow) -> Option<String> {
     let effective = row.effective.as_ref()?;
-    let value = words::shown(row.key, &effective.value);
-    Some(if row.layers.len() > 1 {
-        words::in_effect_alone(&value)
-    } else {
-        words::in_effect(&value, effective.provenance)
-    })
+    Some(words::in_effect(
+        &words::shown(row.key, &effective.value),
+        effective.provenance,
+    ))
 }
 
-/// What a key's row says under it: its [`summary`] with the disclosure
-/// beside it and, opened, every layer, the one in effect marked; then,
-/// open or not, that the user's own value, in the field beside, isn't the
-/// one in effect when a layer above wins.
+/// A layered key's control, `width` wide: what is in effect and where it
+/// comes from, right over the user's own `field`, labelled Your override,
+/// so an override that doesn't win never reads as the value in use.
+fn layered_control(row: &KeyRow, field: AnyElement, width: f32, cx: &App) -> AnyElement {
+    v_flex()
+        .w(gpui::px(width))
+        .max_w_full()
+        .gap_1()
+        .children(summary(row).map(|summary| note_with_code(&summary, cx)))
+        .child(
+            div()
+                .pt_1()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::YOUR_OVERRIDE),
+        )
+        .child(field)
+        .into_any_element()
+}
+
+/// What a key's row says under it when several places set it: the
+/// disclosure and, opened, every layer, the one in effect marked.
 fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> Option<AnyElement> {
-    let shown = |value: &serde_json::Value| words::shown(row.key, value);
-    let has_layers = row.layers.len() > 1;
-    let summary = summary(row);
-    if summary.is_none() && !has_layers {
+    if row.layers.len() < 2 {
         return None;
     }
-    let line = h_flex()
-        .flex_wrap()
-        .items_center()
-        .gap_x_2()
-        .children(summary.map(|summary| note_with_code(&summary, cx)))
-        .when(has_layers, |line| line.child(toggle));
+    let shown = |value: &serde_json::Value| words::shown(row.key, value);
     let winner = row.effective.as_ref().map(|effective| effective.provenance);
     let layers = open.then(|| {
         v_flex()
@@ -239,33 +244,12 @@ fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> Option<AnyEl
                 )
             }))
     });
-    let hidden = row
-        .personal
-        .as_ref()
-        .zip(row.effective.as_ref())
-        // Always shown: the field beside holds this value, so the row must
-        // say at once that another layer's is the one in effect.
-        .filter(|_| row.shadowed)
-        .map(|(yours, winner)| {
-            h_flex()
-                .debug_selector(|| "repo-row-shadowed".to_owned())
-                .items_start()
-                .gap_2()
-                .child(
-                    div().pt_0p5().child(
-                        gpui_component::Icon::new(IconName::Info)
-                            .xsmall()
-                            .text_color(cx.theme().muted_foreground),
-                    ),
-                )
-                .child(note_with_code(&words::shadowed(&shown(yours), winner.provenance), cx))
-        });
     Some(
         v_flex()
+            .items_start()
             .gap_1()
-            .child(line)
+            .child(toggle)
             .children(layers)
-            .children(hidden)
             .into_any_element(),
     )
 }
@@ -457,13 +441,16 @@ mod tests {
     }
 
     #[test]
-    fn a_key_set_in_several_places_leads_with_its_value_and_leaves_the_source_to_the_disclosure() {
+    fn a_key_set_in_several_places_leads_with_its_value_and_source() {
         let row = branch_from(vec![
             layer(Provenance::Committed, "master"),
             layer(Provenance::Personal, "develop"),
         ]);
 
-        assert_eq!(summary(&row).as_deref(), Some("In effect: `master`"));
+        assert_eq!(
+            summary(&row).as_deref(),
+            Some("In effect: `master` · settings.toml")
+        );
         assert_eq!(
             words::layer_line(Provenance::Committed, "`master`", true),
             "settings.toml: `master`, in effect"
@@ -471,12 +458,17 @@ mod tests {
     }
 
     #[test]
-    fn a_key_set_in_one_place_says_where_in_its_summary() {
-        let row = branch_from(vec![layer(Provenance::Personal, "upstream")]);
+    fn a_winning_override_and_the_default_name_themselves() {
+        let yours = branch_from(vec![layer(Provenance::Personal, "upstream")]);
+        let default = branch_from(vec![layer(Provenance::BuiltIn, "main")]);
 
         assert_eq!(
-            summary(&row).as_deref(),
-            Some("In effect: `upstream`, your saved value.")
+            summary(&yours).as_deref(),
+            Some("In effect: `upstream` · your override")
+        );
+        assert_eq!(
+            summary(&default).as_deref(),
+            Some("In effect: `main` · default")
         );
     }
 

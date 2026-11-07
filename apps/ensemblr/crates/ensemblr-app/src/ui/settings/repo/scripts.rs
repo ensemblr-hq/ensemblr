@@ -17,10 +17,11 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::{
-    below, column, empty_with_action, field, follow, key_row, last_failure, layers_button,
+    below, column, empty_with_action, field, follow, key_row, last_failure, layered_control,
+    layers_button,
     live_targets, loaded, on_left, refused, source, summarised_state, target_picker,
     workspace_branch,
 };
@@ -305,7 +306,12 @@ impl ScriptsPane {
         key_row(
             label,
             description,
-            field(Input::new(input).dense().disabled(off), COMMAND_WIDTH),
+            layered_control(
+                &shown,
+                field(command_input(input, off, cx), COMMAND_WIDTH),
+                COMMAND_WIDTH,
+                cx,
+            ),
             &state,
             below(&shown, open, toggle, cx),
             cx,
@@ -359,7 +365,7 @@ impl ScriptsPane {
                 NAME_WIDTH,
             ))
             .child(field(
-                Input::new(&self.new_command).dense().disabled(off),
+                command_input(&self.new_command, off, cx),
                 COMMAND_WIDTH,
             ))
             .child(
@@ -383,6 +389,15 @@ impl ScriptsPane {
             cx,
         )
     }
+}
+
+/// A command's field: in the code face, as the line in effect over it
+/// shows the command.
+pub(super) fn command_input(input: &Entity<InputState>, off: bool, cx: &gpui::App) -> Input {
+    Input::new(input)
+        .dense()
+        .disabled(off)
+        .font_family(cx.theme().mono_font_family.clone())
 }
 
 /// What the file's diagnostics at `path` say, under its row.
