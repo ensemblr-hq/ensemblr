@@ -43,8 +43,11 @@ pub(super) fn thinking(column: &Column, id: &Id, thinking: &Thinking, cx: &mut A
     let line = frame::line("thinking", id, cx)
         .child(frame::icon(frame::Drawn::Brain, cx))
         .child(div().flex_1().min_w_0().truncate().child(label))
+        // The mark in the column every line's marks end in, the chevron's
+        // place kept after it.
         .when(thinking.streaming, |line| {
             line.child(marks::mark(Shape::Working, Tone::Ink, cx))
+                .child(frame::chevron_slot())
         })
         .when(!thinking.streaming, |line| {
             line.child(frame::chevron(thinking.open, cx))

@@ -184,13 +184,13 @@ impl Column {
 
 /// One of an opened ledger's steps, set in under its head on a guide line,
 /// `room` below the step before it. A line's hover reaches [`frame::INSET`]
-/// past its words on either side; a step keeps that reach inside itself, so
-/// a nested line's hover ends at its head's right edge, never past it.
+/// past its words on either side, as its head's does, so a nested line's
+/// marks and durations end in the column every line's end in, and its
+/// hover at its head's right edge.
 fn step(content: AnyElement, room: f32, cx: &App) -> AnyElement {
     div()
         .pt(px(room))
         .pl(px(STEP_INDENT))
-        .pr(px(frame::INSET))
         .border_l_2()
         .border_color(cx.theme().border)
         .child(content)

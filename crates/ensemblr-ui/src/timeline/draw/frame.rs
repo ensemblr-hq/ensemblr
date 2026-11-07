@@ -123,6 +123,12 @@ pub(super) fn chevron(open: bool, cx: &App) -> Div {
         .child(chevron)
 }
 
+/// The chevron's place on a line that can't open yet, so what ends the
+/// line keeps the column the other lines' ends sit in.
+pub(super) fn chevron_slot() -> Div {
+    div().flex_none().size(px(ICON))
+}
+
 /// Words in ink at the medium weight: a line's verb or outcome.
 pub(super) fn strong(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
