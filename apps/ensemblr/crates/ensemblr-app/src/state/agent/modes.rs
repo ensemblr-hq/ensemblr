@@ -285,7 +285,7 @@ pub(crate) fn start_job_now(
 
 /// Runs `work` through `app`'s client on its runtime, then `done` with the
 /// answer; a refusal or a lost daemon is said in `window`.
-fn request<T, W, F>(
+pub(crate) fn request<T, W, F>(
     app: &Entity<AppState>,
     window: AnyWindowHandle,
     cx: &mut App,

@@ -345,10 +345,7 @@ fn a_turns_init_says_what_the_harness_runs_and_loaded() {
             Change::Offered {
                 model: model.clone(),
                 tools: None,
-                mcp_servers: Some(vec![McpServerInfo {
-                    name: "linear".to_owned(),
-                    status: "connected".to_owned(),
-                }]),
+                mcp_servers: Some(vec![McpServerInfo::named("linear", "connected")]),
             },
             Change::Offered {
                 model,

@@ -102,6 +102,9 @@ pub(crate) enum Command {
     /// Phase 12: a control confirmation for one of its calls came or went;
     /// show again whether it waits for the user.
     Confirming,
+    /// A Connector was still starting: ask the Harness for its MCP status
+    /// again, `tries` more times at most (ADR 0145).
+    RefreshConnectors { tries: u32 },
 }
 
 /// What an actor starts from.
@@ -152,6 +155,7 @@ pub(crate) fn spawn(
     };
     let actor = Actor { session, out, gate };
     actor.detail(spawn.can_branch);
+    crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
     let id = spawn.id;
     // Under the lock, so an actor that ends at once finds itself there.
     let mut running = lock(&shared.sessions.running);
@@ -315,6 +319,7 @@ impl Actor {
                 let _gone = done.send(self.out.mark_read());
             }
             Command::Drain => self.drain().await,
+            Command::RefreshConnectors { tries } => self.refresh_connectors(tries),
             Command::Record { entries, done } => {
                 self.record_entries(entries).await;
                 let _gone = done.send(Ok(()));
@@ -555,7 +560,7 @@ impl Actor {
     /// What the Harness says it runs and loaded: its catalogue entry, the
     /// models the Session may move to, its commands, tools and servers.
     fn offered(
-        &self,
+        &mut self,
         tools: Option<Vec<String>>,
         mcp_servers: Option<Vec<ensemblr_protocol::McpServerInfo>>,
     ) {
@@ -571,16 +576,37 @@ impl Actor {
                 description: command.description.clone(),
             })
             .collect();
+        let (shared, id, harness) = (&self.out.shared, self.out.id, self.out.harness);
+        let servers = mcp_servers.map(|servers| {
+            let before = self.out.feed.detail().mcp_servers.unwrap_or_default();
+            let choices = crate::connectors::choices(shared, id);
+            crate::connectors::of_init(harness, &servers, tools.as_deref(), &before, &choices)
+        });
         self.out.feed.update_detail(|detail| {
             detail.models = models;
             detail.commands = commands;
             if tools.is_some() {
                 detail.tools = tools;
             }
-            if mcp_servers.is_some() {
-                detail.mcp_servers = mcp_servers;
+            if servers.is_some() {
+                detail.mcp_servers = servers;
             }
         });
+        self.refresh_connectors(crate::connectors::SETTLE_TRIES);
+    }
+
+    /// Asks the Harness for its MCP servers' full status (ADR 0145), shown
+    /// once it answers. A Harness that can't be asked keeps what it said.
+    fn refresh_connectors(&mut self, tries: u32) {
+        if let Ok(pending) = self.session.request_mcp_status() {
+            crate::connectors::after_init(
+                &self.out.shared,
+                self.out.id,
+                self.out.harness,
+                pending,
+                tries,
+            );
+        }
     }
 
     /// The turn ended: requests that died with it go, and the queue's next

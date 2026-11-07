@@ -4,6 +4,7 @@
 //! C's for chips, the linked row, the checkpoint picker and the restore
 //! dialog in `files`.
 
+pub(crate) mod connectors;
 pub(crate) mod files;
 pub(crate) mod modes;
 
@@ -67,6 +68,9 @@ pub(crate) fn failure(failure: &AgentFailure) -> String {
             format!("A chat can link {limit} directories at most.")
         }
         AgentFailure::UnknownJob { .. } => "That job has already left the queue.".to_owned(),
+        AgentFailure::ConnectorLocked { server } => {
+            format!("{server} can't be set in this Session.")
+        }
     }
 }
 

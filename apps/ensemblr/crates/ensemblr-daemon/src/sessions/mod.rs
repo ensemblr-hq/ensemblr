@@ -72,7 +72,7 @@ pub(crate) use self::harnesses::Choice;
 pub(crate) use self::notes::{flush_timeline, note, stop};
 pub(crate) use self::open::{Opened, open, send};
 
-use self::actor::Command;
+pub(crate) use self::actor::Command;
 use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
 use crate::config::Config;

@@ -7,10 +7,11 @@
 
 use ensemblr_client::PendingApproval;
 use ensemblr_core::activity::NeedsYou;
-use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_core::permission::{ApprovalAnswer, AskReason};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -107,13 +108,17 @@ pub(super) fn card(
                 .justify_end()
                 .gap_2()
                 .child(button(card, request, ApprovalAnswer::Deny, answering, cx))
-                .child(button(
-                    card,
-                    request,
-                    ApprovalAnswer::AllowForSession,
-                    answering,
-                    cx,
-                ))
+                // An Ask first Connector asks every call (ADR 0145): nothing
+                // is kept for the Session.
+                .when(request.reason != AskReason::ConnectorAskFirst, |row| {
+                    row.child(button(
+                        card,
+                        request,
+                        ApprovalAnswer::AllowForSession,
+                        answering,
+                        cx,
+                    ))
+                })
                 .child(button(card, request, ApprovalAnswer::Allow, answering, cx)),
         );
     ensemblr_ui::focus::ring_when_on(card_element, &card.focus, window, cx).into_any_element()

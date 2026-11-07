@@ -24,13 +24,6 @@ use crate::model::chat::composer::fullness;
 use crate::state::chat::composer::ComposerState;
 use crate::strings::chat::composer as words;
 
-/// The Connectors trigger's place, after the attachments: the connectors
-/// work (`ui-climb/e95-connectors`) puts its trigger here, at the toolbar's
-/// button size.
-fn connectors_slot() -> Option<gpui::AnyElement> {
-    None
-}
-
 /// The gauge's ring.
 const RING: f32 = 15.;
 
@@ -69,7 +62,7 @@ impl ComposerView {
                             )
                             .children(crate::ui::agent::files::attach_button(&self.state, cx))
                             .children(self.microphone(cx))
-                            .children(connectors_slot()),
+                            .children(crate::ui::agent::connectors::trigger(&self.state, cx)),
                     )
                     .children(crate::ui::agent::modes::toggles(&self.state, cx))
                     .child(

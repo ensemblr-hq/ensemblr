@@ -5,6 +5,9 @@
 use ensemblr_core::catalogue::ModelEntry;
 use std::path::PathBuf;
 
+use ensemblr_core::connector::{
+    ConnectorKind, ConnectorLock, ConnectorSetting, ConnectorSource, ConnectorStatus,
+};
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{AskReason, PermissionMode};
@@ -308,14 +311,58 @@ pub struct SlashCommandInfo {
     pub description: String,
 }
 
-/// An MCP server a Session loaded.
+/// An MCP server a Session loads: one of its Connectors (ADR 0145).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerInfo {
     /// Its name.
     pub name: String,
     /// Its Harness's word for its state: `connected`, `failed`,
-    /// `needs-auth`, `pending`.
+    /// `needs-auth`, `pending`; `unknown` before the Session started.
     pub status: String,
+    /// That state, as Ensemblr reads it.
+    #[serde(default)]
+    pub state: ConnectorStatus,
+    /// Why it didn't connect, in its Harness's words.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// How many tools it offered, where its Harness says.
+    #[serde(default)]
+    pub tools: Option<u32>,
+    /// Where its definition comes from.
+    #[serde(default)]
+    pub source: ConnectorSource,
+    /// What reaches it.
+    #[serde(default)]
+    pub kind: ConnectorKind,
+    /// Its setting for this Session.
+    #[serde(default = "allowed", with = "ensemblr_core::connector::setting_word")]
+    pub setting: ConnectorSetting,
+    /// Why the setting can't change, when it can't.
+    #[serde(default)]
+    pub lock: Option<ConnectorLock>,
+}
+
+impl McpServerInfo {
+    /// A server known only by its name and its Harness's word for its
+    /// state: Allowed, nothing else said.
+    #[must_use]
+    pub fn named(name: impl Into<String>, status: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            status: status.into(),
+            state: ConnectorStatus::Unknown,
+            error: None,
+            tools: None,
+            source: ConnectorSource::Other,
+            kind: ConnectorKind::ProgramOnThisComputer,
+            setting: ConnectorSetting::Allowed,
+            lock: None,
+        }
+    }
+}
+
+const fn allowed() -> ConnectorSetting {
+    ConnectorSetting::Allowed
 }
 
 /// What a Session is opened with (`Request::StartSession`).

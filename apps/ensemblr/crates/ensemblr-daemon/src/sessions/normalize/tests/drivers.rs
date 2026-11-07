@@ -168,10 +168,7 @@ fn claude_codes_recorded_turn_reads_with_its_plan_offers_and_usage() {
         Change::Offered {
             model: Some(HAIKU.to_owned()),
             tools: Some(vec!["Read".to_owned(), "Write".to_owned()]),
-            mcp_servers: Some(vec![McpServerInfo {
-                name: "example".to_owned(),
-                status: "connected".to_owned(),
-            }]),
+            mcp_servers: Some(vec![McpServerInfo::named("example", "connected")]),
         }
     );
     let codes: Vec<_> = kinds(&first).into_iter().map(EntryKind::code).collect();
