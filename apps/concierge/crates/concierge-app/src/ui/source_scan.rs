@@ -245,7 +245,7 @@ fn no_view_draws_a_state_mark_of_its_own() {
 fn the_task_list_and_settings_nav_draw_the_shared_nav_row() {
     let row = include_str!("main_window/sidebar_row.rs");
     assert!(row.contains("nav_row::frame("));
-    assert!(row.contains("theme::hover_fill("));
+    assert!(row.contains("nav_row::hover_bg("));
     let list = include_str!("main_window/task_rows.rs");
     assert!(list.contains("nav_row::list()"));
     let settings = include_str!("settings/view.rs");

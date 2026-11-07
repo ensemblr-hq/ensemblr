@@ -544,14 +544,15 @@ fn workspace_row(
     Some(row)
 }
 
-/// A sidebar row's fill under the pointer, the theme's.
+/// A sidebar row's fill under the pointer, the nav row's, opaque on the
+/// sidebar.
 pub(super) fn hover_fill(cx: &App) -> gpui::Hsla {
-    ensemblr_ui::theme::hover_fill(cx)
+    ensemblr_ui::nav_row::hover_bg(cx)
 }
 
-/// The selected row's fill, the theme's.
+/// The selected row's fill, the nav row's, opaque on the sidebar.
 pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
-    ensemblr_ui::theme::selected_fill(cx)
+    ensemblr_ui::nav_row::selected_bg(cx)
 }
 
 /// A row's second line under its name: `line` over the row's full width,
@@ -613,22 +614,18 @@ fn glyphs(
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     let pin_app = sidebar.app.clone();
-    // The fade ends in what the row shows beneath: the sidebar, or the
-    // row's hover or selected fill over it.
-    let base = gpui::Hsla {
-        a: 1.,
-        ..cx.theme().sidebar
-    };
+    // The fade ends in what the row shows beneath: its selected or hover
+    // fill, which are opaque, so the fade matches them on any backdrop. A
+    // row with neither shows the sidebar; the fade then fades from it.
     let rest = if selected {
-        base.blend(selected_fill(cx))
+        selected_fill(cx)
     } else {
-        base
+        gpui::Hsla {
+            a: 1.,
+            ..cx.theme().sidebar
+        }
     };
-    let hovered = if selected {
-        rest
-    } else {
-        base.blend(hover_fill(cx))
-    };
+    let hovered = if selected { rest } else { hover_fill(cx) };
     let solid = GLYPH_FADE / (GLYPH_FADE + 2. * ensemblr_ui::parts::DENSE_CONTROL + 4.);
     let fade = move |fill: gpui::Hsla| {
         gpui::linear_gradient(

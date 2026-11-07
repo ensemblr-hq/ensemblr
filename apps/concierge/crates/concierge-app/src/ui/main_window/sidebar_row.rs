@@ -34,7 +34,7 @@ const TITLE_LEAD: f32 = ICON_SLOT + space::INLINE;
 
 /// The fill under the pointer, and under a dragged row that would drop.
 pub(super) fn hover_fill(cx: &App) -> Hsla {
-    ensemblr_ui::theme::hover_fill(cx)
+    nav_row::hover_bg(cx)
 }
 
 /// A sidebar row being put together. [`SidebarRow::render`] makes it a

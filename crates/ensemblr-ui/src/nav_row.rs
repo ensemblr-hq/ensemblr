@@ -4,7 +4,8 @@
 //! neighbour never touch, are [`HEIGHT`] tall, inset [`INSET`] each side,
 //! with `rounded_md` corners, and the theme's
 //! [`selected_fill`](crate::theme::selected_fill) and
-//! [`hover_fill`](crate::theme::hover_fill). A row with more in it (a second
+//! [`hover_fill`](crate::theme::hover_fill) laid on the sidebar opaque
+//! ([`selected_bg`], [`hover_bg`]). A row with more in it (a second
 //! line, marks, buttons) keeps its content and takes the frame, the gap and
 //! the fills from here.
 
@@ -39,6 +40,32 @@ pub fn ink(selected: bool, cx: &App) -> Hsla {
     }
 }
 
+/// `fill` laid on the sidebar's own colour, painted as one opaque colour.
+/// Over the translucent sidebar a see-through fill shows only as much as
+/// the blur behind lets it: on macOS in Dark the selected and hovered rows
+/// read the same as the sidebar. Opaque, the fill shows as set. Offscreen
+/// the chrome is the opaque sidebar colour already, so renders don't change.
+#[must_use]
+pub fn on_sidebar(fill: Hsla, cx: &App) -> Hsla {
+    Hsla {
+        a: 1.,
+        ..cx.theme().sidebar
+    }
+    .blend(fill)
+}
+
+/// The selected row's fill, opaque on the sidebar.
+#[must_use]
+pub fn selected_bg(cx: &App) -> Hsla {
+    on_sidebar(crate::theme::selected_fill(cx), cx)
+}
+
+/// The fill under the pointer, opaque on the sidebar.
+#[must_use]
+pub fn hover_bg(cx: &App) -> Hsla {
+    on_sidebar(crate::theme::hover_fill(cx), cx)
+}
+
 /// Rows stacked [`GAP`] apart, in rems as Concierge's Task list is.
 #[must_use]
 pub fn list() -> Div {
@@ -46,9 +73,8 @@ pub fn list() -> Div {
 }
 
 /// A one-line row's frame: height, inset, corners, body text in its ink
-/// and the selected fill. The caller adds the hover
-/// ([`theme::hover_fill`](crate::theme::hover_fill), on an unselected row)
-/// and the content.
+/// and the selected fill. The caller adds the hover ([`hover_bg`], on an
+/// unselected row) and the content.
 #[must_use]
 pub fn frame(selected: bool, cx: &App) -> Div {
     h_flex()
@@ -59,7 +85,7 @@ pub fn frame(selected: bool, cx: &App) -> Div {
         .rounded_md()
         .text_body()
         .text_color(ink(selected, cx))
-        .when(selected, |row| row.bg(crate::theme::selected_fill(cx)))
+        .when(selected, |row| row.bg(selected_bg(cx)))
 }
 
 #[cfg(test)]
@@ -67,7 +93,7 @@ mod tests {
     use gpui::TestAppContext;
     use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 
-    use super::{GAP, HEIGHT, INSET};
+    use super::{GAP, HEIGHT, INSET, hover_bg, selected_bg};
     use crate::theme::{HOVER_ALPHA, Look, hover_fill, selected_fill};
 
     #[test]
@@ -91,6 +117,15 @@ mod tests {
                     assert_eq!(selected_fill(cx), accent);
                     assert_eq!(hover_fill(cx), accent.opacity(HOVER_ALPHA));
                     assert!(hover_fill(cx).a > 0. && hover_fill(cx).a < accent.a);
+                    // Laid on the sidebar opaque, so a translucent sidebar
+                    // can't swallow them.
+                    let sidebar = gpui::Hsla {
+                        a: 1.,
+                        ..cx.theme().sidebar
+                    };
+                    let (hover, selected) = (hover_bg(cx), selected_bg(cx));
+                    assert_eq!((hover.a, selected.a), (1., 1.));
+                    assert!(hover != sidebar && selected != sidebar && hover != selected);
                 });
             }
         }
