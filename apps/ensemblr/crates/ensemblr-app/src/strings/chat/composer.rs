@@ -24,6 +24,14 @@ pub(crate) const STOP_TOOLTIP: &str = "Stop the turn";
 pub(crate) const ATTACH: &str = "Attach files";
 /// A tray item's remove button.
 pub(crate) const REMOVE: &str = "Remove";
+
+/// The tray's count of the cards past its two rows.
+pub(crate) fn more_attachments(count: usize) -> String {
+    format!("+{count} more")
+}
+
+/// The opened tray's way back to two rows.
+pub(crate) const FEWER_ATTACHMENTS: &str = "Show fewer";
 /// The tooltip on the problem strip's close button.
 pub(crate) const DISMISS: &str = "Dismiss";
 /// A token's mark while the daemon stores it.

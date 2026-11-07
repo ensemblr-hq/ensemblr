@@ -50,6 +50,12 @@ pub(super) fn popup_max(room: f32) -> f32 {
 /// A tray item's width.
 const TRAY_ITEM: f32 = 220.;
 
+/// Between two tray cards (`gap_2`).
+const TRAY_GAP: f32 = 8.;
+
+/// A tray card's height: its name's row, two lines of preview, padding.
+const TRAY_CARD_HEIGHT: f32 = 84.;
+
 /// The icon an attachment's token shows.
 fn kind_icon(kind: AttachmentKind) -> Icon {
     match kind {
@@ -149,12 +155,42 @@ pub(super) fn token_renderer(
 pub(super) fn tray(
     items: &[TrayItem],
     state: &Entity<ComposerState>,
-    cx: &App,
+    room: TrayRoom,
+    cx: &mut Context<'_, ComposerView>,
 ) -> Option<AnyElement> {
     if items.is_empty() {
         return None;
     }
-    let cards = items.iter().map(|item| {
+    let (shown, more) = room.split(items.len());
+    let toggle = (more > 0 || (room.open && room.split_closed(items.len()) > 0)).then(|| {
+        let label = if more > 0 {
+            words::more_attachments(more)
+        } else {
+            words::FEWER_ATTACHMENTS.to_owned()
+        };
+        div()
+            .id("composer-tray-more")
+            .flex_none()
+            .w(px(TRAY_ITEM))
+            .h(px(TRAY_CARD_HEIGHT))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_lg()
+            .border_1()
+            .border_dashed()
+            .border_color(cx.theme().border)
+            .text_body()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(cx.theme().muted_foreground)
+            .cursor_pointer()
+            .hover(|style| style.bg(Fill::Hover.color(cx)))
+            .active(|style| style.bg(Fill::Pressed.color(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_tray(cx)))
+            .child(label)
+            .into_any_element()
+    });
+    let cards = items.iter().take(shown).map(|item| {
         let (state, id) = (state.clone(), item.id.clone());
         let storing = item.attachment.is_none();
         v_flex()
@@ -221,9 +257,45 @@ pub(super) fn tray(
             .w_full()
             .flex_wrap()
             .gap_2()
-            .children(cards)
+            .children(cards.map(IntoElement::into_any_element))
+            .children(toggle)
             .into_any_element(),
     )
+}
+
+/// The room the tray has: the composer's width, and whether it shows
+/// every card.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TrayRoom {
+    pub(super) width: f32,
+    pub(super) open: bool,
+}
+
+impl TrayRoom {
+    /// How many cards a row holds.
+    fn per_row(self) -> usize {
+        (1_u16..64)
+            .take_while(|n| f32::from(*n + 1) * TRAY_ITEM + f32::from(*n) * TRAY_GAP <= self.width)
+            .count()
+            + 1
+    }
+
+    /// The cards shown and how many wait behind the count, for `count`
+    /// cards: two rows at most, the last place the count's, until opened.
+    pub(super) fn split(self, count: usize) -> (usize, usize) {
+        let hidden = self.split_closed(count);
+        if self.open || hidden == 0 {
+            (count, 0)
+        } else {
+            (count - hidden, hidden)
+        }
+    }
+
+    /// How many cards the closed tray keeps behind its count.
+    fn split_closed(self, count: usize) -> usize {
+        let cap = 2 * self.per_row();
+        if count <= cap { 0 } else { count - (cap - 1) }
+    }
 }
 
 /// The queue's strip: each queued message with its tokens' names in
@@ -618,5 +690,53 @@ mod tests {
             ]
         );
         assert_eq!(bold_runs("", &[0]), Vec::new());
+    }
+}
+
+#[cfg(test)]
+mod tray_tests {
+    use super::TrayRoom;
+
+    #[test]
+    fn the_tray_keeps_two_rows_and_counts_the_rest_until_opened() {
+        // 610 wide holds two cards a row: three cards and the count.
+        let closed = TrayRoom {
+            width: 610.,
+            open: false,
+        };
+        assert_eq!(closed.split(4), (4, 0));
+        assert_eq!(closed.split(5), (3, 2));
+        assert_eq!(closed.split(9), (3, 6));
+        let open = TrayRoom {
+            width: 610.,
+            open: true,
+        };
+        assert_eq!(open.split(9), (9, 0));
+        // Unmeasured: one a row.
+        assert_eq!(
+            TrayRoom {
+                width: 0.,
+                open: false
+            }
+            .split(3),
+            (1, 2)
+        );
+        // 1220 wide: five a row.
+        assert_eq!(
+            TrayRoom {
+                width: 1220.,
+                open: false
+            }
+            .split(10),
+            (10, 0)
+        );
+        assert_eq!(
+            TrayRoom {
+                width: 1220.,
+                open: false
+            }
+            .split(11),
+            (9, 2)
+        );
     }
 }

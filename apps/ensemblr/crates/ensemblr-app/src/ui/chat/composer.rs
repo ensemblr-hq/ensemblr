@@ -125,6 +125,11 @@ pub(crate) struct ComposerView {
     dropping: bool,
     #[cfg(test)]
     renders: std::rc::Rc<std::cell::Cell<u32>>,
+    /// The composer's width, measured each frame: how many tray cards a
+    /// row holds.
+    width: f32,
+    /// The tray shows every card, past its two rows.
+    tray_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -191,6 +196,8 @@ impl ComposerView {
             dropping: false,
             #[cfg(test)]
             renders: std::rc::Rc::default(),
+            width: 0.,
+            tray_open: false,
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
@@ -409,11 +416,21 @@ impl ComposerView {
     }
 
     /// Says how tall it drew, when that changed.
-    fn measured(&mut self, height: f32, cx: &mut Context<'_, Self>) {
+    fn measured(&mut self, height: f32, width: f32, cx: &mut Context<'_, Self>) {
+        if (self.width - width).abs() > 0.5 {
+            self.width = width;
+            cx.notify();
+        }
         if (self.height - height).abs() > 0.5 {
             self.height = height;
             cx.emit(ComposerHeight(height));
         }
+    }
+
+    /// Shows every tray card, or the first two rows again.
+    pub(super) fn toggle_tray(&mut self, cx: &mut Context<'_, Self>) {
+        self.tray_open = !self.tray_open;
+        cx.notify();
     }
 
     /// Keeps the column's height, for the popup, when that changed.
@@ -506,6 +523,15 @@ impl Render for ComposerView {
         self.grow.fit(&self.input, LINE, window, cx);
         let measured = cx.entity().downgrade();
         let popup = self.popup(cx);
+        let tray = parts::tray(
+            &self.state.read(cx).tray().to_vec(),
+            &self.state.clone(),
+            parts::TrayRoom {
+                width: self.width,
+                open: self.tray_open,
+            },
+            cx,
+        );
         let stack = v_flex()
             .relative()
             .w_full()
@@ -523,7 +549,7 @@ impl Render for ComposerView {
                 &self.state,
                 cx,
             ))
-            .children(parts::tray(self.state.read(cx).tray(), &self.state, cx))
+            .children(tray)
             .children(crate::ui::agent::files::linked_row(&self.state, cx))
             .child(self.field_box(window, cx))
             .child(self.lift.field())
@@ -531,8 +557,10 @@ impl Render for ComposerView {
                 canvas(
                     move |bounds: Bounds<Pixels>, _, cx| {
                         let height = f32::from(bounds.size.height);
-                        let _gone = measured
-                            .update(cx, |this, cx| this.measured(height + BOTTOM + ABOVE, cx));
+                        let width = f32::from(bounds.size.width);
+                        let _gone = measured.update(cx, |this, cx| {
+                            this.measured(height + BOTTOM + ABOVE, width, cx);
+                        });
                     },
                     |_, (), _, _| {},
                 )
