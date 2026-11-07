@@ -111,7 +111,7 @@ fn close_stays_while_there_is_something_to_run(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn close_leaves_the_header_once_nothing_is_left_to_run(cx: &mut TestAppContext) {
+fn close_stays_once_nothing_is_left_to_run(cx: &mut TestAppContext) {
     use ensemblr_core::cutover::{
         ConfigDigest, CutoverFacts, CutoverPath, CutoverPlaces, CutoverPlan,
     };
@@ -137,7 +137,7 @@ fn close_leaves_the_header_once_nothing_is_left_to_run(cx: &mut TestAppContext) 
     assert!(empty.finish_scan(request, Ok(plan)));
     let cx = opened(empty, cx);
     assert!(
-        cx.debug_bounds("cutover-close").is_none(),
-        "Done is the one way out"
+        cx.debug_bounds("cutover-close").is_some(),
+        "Close shows in every state"
     );
 }

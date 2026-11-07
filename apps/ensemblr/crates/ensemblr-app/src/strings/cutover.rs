@@ -97,10 +97,12 @@ pub(crate) const fn not_migrated(kind: NotMigratedKind) -> &'static str {
 }
 
 pub(crate) const fn not_counted_label(categories: usize) -> &'static str {
+    // Kinds of data that aren't moved and that Ensemblr 0.2 kept no count
+    // of: how many kinds, never how many items.
     if categories == 1 {
-        "kind not counted"
+        "more kind not moved, count unknown"
     } else {
-        "kinds not counted"
+        "more kinds not moved, counts unknown"
     }
 }
 
