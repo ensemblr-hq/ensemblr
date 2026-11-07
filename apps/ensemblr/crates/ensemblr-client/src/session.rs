@@ -112,7 +112,34 @@ impl Client {
         session: SessionId,
         at: TimelineSeq,
     ) -> Result<SessionSummary, ClientError> {
-        self.started(Request::BranchSession { session, at }).await
+        self.started(Request::BranchSession {
+            session,
+            at,
+            id: None,
+        })
+        .await
+    }
+
+    /// [`Self::branch_session`], the branch taking `id`, which the app
+    /// picked so its tab for the branch knows the summary when it lands
+    /// before the answer.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, as
+    /// with `invalid_request` for an `id` a Session has.
+    pub async fn branch_session_as(
+        &self,
+        session: SessionId,
+        at: TimelineSeq,
+        id: SessionId,
+    ) -> Result<SessionSummary, ClientError> {
+        self.started(Request::BranchSession {
+            session,
+            at,
+            id: Some(id),
+        })
+        .await
     }
 
     /// Moves a Session to another model of its Harness.
