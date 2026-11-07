@@ -21,8 +21,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
-    px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{InputEvent, InputState};
