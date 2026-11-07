@@ -50,6 +50,12 @@ pub fn shown(window: &Window) -> Option<gpui::Bounds<Pixels>> {
     place::shown(window)
 }
 
+/// Forgets where `window`'s last dialog was, once none is open: a dialog
+/// opened some other way must never get a closed one's shadow.
+pub fn forget_shown(window: &Window) {
+    place::clear_shown(window);
+}
+
 /// A mark for a footer [`footer`] doesn't build, so the dialog counts it
 /// when it centres itself: add it to the footer's children.
 #[must_use]

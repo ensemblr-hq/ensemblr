@@ -306,7 +306,11 @@ fn corners(tiling: Tiling) -> Corners<Pixels> {
 /// under the dialog, which GPUI draws after everything else. Nothing for a
 /// window without a look of its own, or with no dialog open.
 fn dialog_dim(window: &mut Window, cx: &mut App) -> AnyElement {
-    let Some(look) = look(window, cx).filter(|_| window.has_active_dialog(cx)) else {
+    if !window.has_active_dialog(cx) {
+        crate::dialog::forget_shown(window);
+        return gpui::Empty.into_any_element();
+    }
+    let Some(look) = look(window, cx) else {
         return gpui::Empty.into_any_element();
     };
     let radii = layer_corners(look, window.window_decorations(), window.scale_factor());
@@ -731,6 +735,39 @@ mod tests {
 
         cx.update(WindowExt::close_dialog);
         assert_eq!(dim_after_drawing(cx), None);
+    }
+
+    #[gpui::test]
+    fn a_closed_dialog_leaves_no_shadow_for_the_next_one(cx: &mut TestAppContext) {
+        cx.update(crate::theme::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            super::round(window, cx);
+            let view = cx.new(|_| Blank);
+            Root::new(view, window, cx)
+        });
+        cx.update(|window, cx| {
+            crate::dialog::open_alert(crate::dialog::Size::Small, window, cx, |alert, _, _| {
+                alert.title("Discard all uncommitted changes?")
+            });
+        });
+        dim_after_drawing(cx);
+        dim_after_drawing(cx);
+        assert!(
+            cx.update(|window, _| crate::dialog::shown(window))
+                .is_some()
+        );
+
+        cx.update(WindowExt::close_dialog);
+        dim_after_drawing(cx);
+        assert_eq!(cx.update(|window, _| crate::dialog::shown(window)), None);
+
+        // A dialog opened past the shared openers gets no shadow at all,
+        // least of all the closed one's.
+        cx.update(|window, cx| {
+            window.open_alert_dialog(cx, |alert, _, _| alert.title("Unpublish this copy?"));
+        });
+        dim_after_drawing(cx);
+        assert_eq!(cx.update(|window, _| crate::dialog::shown(window)), None);
     }
 
     #[test]

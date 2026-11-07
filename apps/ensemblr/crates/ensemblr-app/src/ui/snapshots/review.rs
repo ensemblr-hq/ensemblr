@@ -17,8 +17,7 @@ use ensemblr_core::review::merge::Blocker;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, AppContext as _, Entity, ParentElement as _, Window, px};
-use gpui_component::WindowExt as _;
+use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
 use super::{Chromes, Scene, fixtures};
 use crate::model::layout;
@@ -323,16 +322,11 @@ fn merge(chrome: Chrome, w: &mut Window, cx: &mut App, blockers: Vec<Blocker>) -
         preview.checks.clone_from(&pr.checks);
     }
     review.update(cx, |review, cx| review.receive_checks(Box::new(checks), cx));
-    let title = crate::strings::review::dialogs::merge_title(preview.pr.number);
     let dialog = cx.new(|_| MergeDialog::showing(review, preview));
-    // After the window's root exists: a dialog lives on it.
+    // After the window's root exists: a dialog lives on it. It opens as the
+    // app opens it, so it sits and looks as it does there.
     w.defer(cx, move |window, cx| {
-        window.open_dialog(cx, move |modal, _, _| {
-            modal
-                .width(px(560.))
-                .title(title.clone())
-                .child(dialog.clone())
-        });
+        crate::ui::review::dialogs::show_merge(dialog, window, cx);
     });
     main.into()
 }
@@ -348,12 +342,7 @@ fn discard(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let dialog = cx.new(|_| DiscardDialog::showing(review, DiscardScope::AllUncommitted, preview));
     let title = crate::strings::review::dialogs::discard_title(None);
     w.defer(cx, move |window, cx| {
-        window.open_dialog(cx, move |modal, _, _| {
-            modal
-                .width(px(440.))
-                .title(title.clone())
-                .child(dialog.clone())
-        });
+        crate::ui::review::dialogs::show_discard(dialog, title, window, cx);
     });
     main.into()
 }

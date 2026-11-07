@@ -64,6 +64,11 @@ pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut A
     review.update(cx, |review, cx| review.set_merge_failure(None, cx));
     let handle = window.window_handle();
     let view = cx.new(|cx| MergeDialog::new(review, Some(handle), cx));
+    show_merge(view, window, cx);
+}
+
+/// Opens `view` as the merge dialog.
+pub(crate) fn show_merge(view: Entity<MergeDialog>, window: &mut Window, cx: &mut App) {
     dialog_kit::open(
         Kind::Form,
         Size::Medium,
@@ -521,6 +526,16 @@ pub(crate) fn discard(
 ) {
     let title = words::discard_title(file);
     let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
+    show_discard(view, title, window, cx);
+}
+
+/// Opens `view` as the discard dialog, titled `title`.
+pub(crate) fn show_discard(
+    view: Entity<DiscardDialog>,
+    title: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
     dialog_kit::open(
         Kind::Confirm,
         Size::Small,
