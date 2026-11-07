@@ -484,3 +484,43 @@ fn the_connectors_button_shows_before_its_list_and_counts_once_the_list_arrives(
     );
     assert!(ensemblr_ui::probe::bounds("composer-connectors").is_some());
 }
+
+#[gpui::test]
+fn every_sessions_footer_has_the_connectors_button(cx: &mut TestAppContext) {
+    use ensemblr_core::HarnessId;
+    let cases = [
+        (SessionState::Starting, HarnessId::ClaudeCode, None),
+        (SessionState::Idle, HarnessId::ClaudeCode, Some(Vec::new())),
+        (
+            SessionState::Running,
+            HarnessId::ClaudeCode,
+            Some(Vec::new()),
+        ),
+        // Codex's settings can't change, but the panel still shows them.
+        (SessionState::Idle, HarnessId::Codex, Some(Vec::new())),
+    ];
+    for (state, harness, servers) in cases {
+        ensemblr_ui::probe::clear();
+        let summary = ensemblr_client::SessionSummary {
+            harness,
+            ..session(1, state, 0)
+        };
+        let app = offline(vec![summary], cx);
+        let (chat, cx) = window(&app, cx);
+        let tabs = tabs(&chat, cx);
+        let detail = SessionDetail {
+            mcp_servers: servers,
+            ..SessionDetail::default()
+        };
+        let timeline = cx.new(|_| {
+            SessionTimeline::with_rows(session_id(1), Vec::new(), Vec::new(), Some(detail))
+        });
+        cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline, cx)));
+        cx.run_until_parked();
+
+        assert!(
+            ensemblr_ui::probe::bounds("composer-connectors").is_some(),
+            "no Connectors button for {harness:?} {state:?}"
+        );
+    }
+}
