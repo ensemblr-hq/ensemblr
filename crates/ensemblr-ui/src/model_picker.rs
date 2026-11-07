@@ -17,6 +17,7 @@
 //! clears the search, then the picker.
 
 mod data;
+mod lift;
 mod render;
 #[cfg(test)]
 mod tests;
@@ -34,6 +35,7 @@ use gpui_component::input::{
 pub use data::{
     FooterMenu, FooterOption, PickerData, PickerHarness, PickerLevel, PickerModel, Tab,
 };
+pub use lift::Lift;
 
 /// The picker's key context.
 pub const CONTEXT: &str = "ModelPicker";

@@ -57,8 +57,9 @@ impl Composer {
             "The model and thinking level this Task runs on, from its next message".to_owned()
         });
         let open = self.picker.clone();
-        Popover::new("model-picker")
+        let popover = Popover::new("model-picker")
             .anchor(Anchor::BottomLeft)
+            .offset(self.lift.offset())
             .p_0()
             .trigger(trigger)
             .open(open.is_some())
@@ -71,7 +72,11 @@ impl Composer {
             }))
             .when_some(open, |popover, picker| {
                 popover.content(move |_, _, _| div().child(picker.clone()))
-            })
+            });
+        div()
+            .relative()
+            .child(popover)
+            .child(self.lift.trigger())
     }
 
     /// Opens the picker on the Task's models, every installed Harness's

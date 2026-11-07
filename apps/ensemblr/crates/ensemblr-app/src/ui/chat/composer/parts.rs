@@ -449,7 +449,7 @@ impl ComposerView {
                 .left(px(24.))
                 .right(px(24.))
                 .bottom_full()
-                .pb_1()
+                .pb_2()
                 .child(
                     v_flex()
                         .id("composer-popup")

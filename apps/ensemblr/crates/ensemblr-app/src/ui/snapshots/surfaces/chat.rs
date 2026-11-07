@@ -139,11 +139,19 @@ fn capped(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-/// A draft the composer couldn't send yet, its strip saying why.
+/// A draft the composer couldn't send yet, its strip saying why: an
+/// attachment still storing, Send held.
 fn problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     filled(chrome, window, cx, |composer, window, cx| {
         composer.update(cx, |composer, cx| {
-            composer.fill("Ship it once the checks pass", window, cx);
+            composer.fill("Ship it once the checks pass with ", window, cx);
+            let token = composer
+                .state()
+                .update(cx, |state, _| state.storing_token("notes.md"));
+            composer.input().update(cx, |input, cx| {
+                let end = input.value().len();
+                let _ = input.replace_range_with_token(end..end, token, window, cx);
+            });
             composer.state().update(cx, |state, cx| {
                 state.show_problem(crate::strings::chat::composer::STILL_STORING, cx);
             });

@@ -4,8 +4,15 @@
 //! toolbar's groups sit [`GROUP_GAP`] apart, their controls
 //! [`CONTROL_GAP`] apart, every control at the default button size.
 
-use gpui::{App, Div, Styled as _};
+use gpui::{
+    App, Div, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _, div,
+};
 use gpui_component::{ActiveTheme as _, v_flex};
+
+use crate::type_ramp::TypeRamp as _;
+
+/// What the frame says while files are dragged over it.
+pub const DROP: &str = "Drop to attach";
 
 /// The room between two controls of one toolbar group, in px.
 pub const CONTROL_GAP: f32 = crate::space::TIGHT;
@@ -19,6 +26,7 @@ pub const GROUP_GAP: f32 = crate::space::STACK;
 #[must_use]
 pub fn frame(cx: &App) -> Div {
     v_flex()
+        .relative()
         .rounded_xl()
         .border_1()
         .border_color(cx.theme().input)
@@ -27,4 +35,30 @@ pub fn frame(cx: &App) -> Div {
         .shadow_sm()
         .p_2()
         .gap_1()
+}
+
+/// The cue a drag of `T` (files, say) shows over the frame: a dashed
+/// outline in the app's accent and [`DROP`]. It stays transparent until
+/// such a drag is over it, or while `lit` (the scenes). Add it last, so it
+/// paints over the field; it takes no clicks.
+#[must_use]
+pub fn drop_cue<T: 'static>(lit: bool, cx: &App) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_xl()
+        .border_2()
+        .border_dashed()
+        .border_color(crate::theme::accent(cx))
+        // Over the draft, so the words read; the draft shows through.
+        .bg(cx.theme().popover.opacity(0.92))
+        .text_body()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(crate::theme::accent_text(cx))
+        .child(DROP)
+        .opacity(if lit { 1. } else { 0. })
+        .drag_over::<T>(|style, _, _, _| style.opacity(1.))
 }

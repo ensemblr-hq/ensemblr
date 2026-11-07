@@ -53,8 +53,9 @@ impl ComposerView {
             .catalogue()
             .and_then(|catalogue| find(catalogue, model.as_deref()));
         let open = self.picker.clone();
-        Popover::new("composer-picker")
+        let popover = Popover::new("composer-picker")
             .anchor(Anchor::BottomLeft)
+            .offset(self.lift.offset())
             .p_0()
             .trigger(
                 model_trigger(
@@ -80,7 +81,11 @@ impl ComposerView {
                 popover.content(move |_, _, _| {
                     div().probe("composer-picker-menu").child(picker.clone())
                 })
-            })
+            });
+        div()
+            .relative()
+            .child(popover)
+            .child(self.lift.trigger())
     }
 
     /// Opens the picker on the tab's catalogue, stars and Permission mode,

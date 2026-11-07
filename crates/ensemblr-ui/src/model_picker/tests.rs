@@ -349,3 +349,25 @@ fn a_star_gives_the_keyboard_back_to_the_search(cx: &mut TestAppContext) {
         })
     );
 }
+
+#[test]
+fn the_longest_list_is_the_longest_tab_or_ladder() {
+    // Claude Code's three models lose to a four-level ladder.
+    assert_eq!(data(false).longest_list(), 4);
+    let mut many = data(false);
+    many.models
+        .extend((0..6).map(|at| model(&format!("m{at}"), 1, "More", Vec::new())));
+    // Codex now has seven models, and its held note is a row too.
+    assert_eq!(many.longest_list(), 7);
+    many.harnesses[1].held = Some("Held".into());
+    assert_eq!(many.longest_list(), 8);
+    assert_eq!(PickerData::default().longest_list(), 0);
+}
+
+#[test]
+fn the_list_fits_its_rows_between_the_empty_state_and_the_window() {
+    use super::render::fitted_rows;
+    assert_eq!(fitted_rows(5, 9), 5, "five levels: five rows, no empty band");
+    assert_eq!(fitted_rows(1, 9), 4, "the empty states keep their room");
+    assert_eq!(fitted_rows(30, 6), 6, "a long list scrolls past the window's share");
+}

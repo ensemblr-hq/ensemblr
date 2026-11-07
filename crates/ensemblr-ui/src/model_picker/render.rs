@@ -62,7 +62,8 @@ impl Render for ModelPicker {
             clippy::cast_sign_loss,
             reason = "a small, positive count of rows"
         )]
-        let visible = (room.floor() as usize).clamp(FEWEST_ROWS, MOST_ROWS);
+        let most = (room.floor() as usize).clamp(FEWEST_ROWS, MOST_ROWS);
+        let visible = fitted_rows(self.data.longest_list(), most);
         let list = rows_height(visible);
         let body = HEADER + 1. + list;
         let border = cx.theme().border;
@@ -118,6 +119,13 @@ impl Render for ModelPicker {
             })
             .children(self.footer_list(body, cx))
     }
+}
+
+/// How many rows the list stands: the longest list, never fewer than the
+/// empty states need, never more than the window's `most`; past it the
+/// list scrolls.
+pub(super) fn fitted_rows(longest: usize, most: usize) -> usize {
+    longest.max(FEWEST_ROWS).min(most)
 }
 
 /// How tall `count` rows and the list's edges are.

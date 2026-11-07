@@ -31,7 +31,7 @@ use gpui::{
     ScrollHandle, Styled as _, Subscription, Window, canvas, div, px,
 };
 use gpui_component::input::{InputEvent, Position, Textarea, TextareaState};
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::v_flex;
 
 use crate::command::chat::COMPOSER_CONTEXT;
 use crate::model::chat::{SendKey, TabKey};
@@ -102,6 +102,10 @@ pub(crate) struct ComposerView {
     facts: Facts,
     /// The model picker, while open.
     picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
+    /// Where the picker opens: above the composer, clear of its field.
+    lift: ensemblr_ui::model_picker::Lift,
+    /// The same for the attach menu.
+    attach_lift: ensemblr_ui::model_picker::Lift,
     /// The gauge's popover is open.
     gauge_open: bool,
     /// Where the caret was when the field last told the state.
@@ -166,6 +170,7 @@ impl ComposerView {
         if let Some(dictation) = &dictation {
             subscriptions.extend(Self::follow_dictation(dictation, window, cx));
         }
+        let lift = ensemblr_ui::model_picker::Lift::default();
         let mut this = Self {
             state,
             tab,
@@ -173,6 +178,8 @@ impl ComposerView {
             sync_banner,
             facts: Facts::default(),
             picker: None,
+            lift: lift.clone(),
+            attach_lift: lift.sibling(),
             gauge_open: false,
             caret: 0,
             height: 0.,
@@ -445,7 +452,6 @@ impl ComposerView {
     fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let problem = state.problem().cloned();
-        let ink = cx.theme().foreground;
         // AFK's border: grey and dashed (the plan's Q20).
         let afk = crate::ui::agent::modes::border(&self.state, cx);
         let tokens = parts::token_renderer(&self.state, &self.input);
@@ -469,9 +475,7 @@ impl ComposerView {
             .key_context(COMPOSER_CONTEXT)
             .w_full()
             .when_some(afk, gpui::Styled::border_color)
-            .when(lit, |frame| frame.border_color(ink))
             .when(afk.is_some(), gpui::Styled::border_dashed)
-            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ink))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
                 this.state
@@ -483,6 +487,7 @@ impl ComposerView {
             })
             .children(self.dictation_status(cx))
             .child(self.toolbar(window, cx))
+            .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(lit, cx))
     }
 }
 
@@ -519,6 +524,7 @@ impl Render for ComposerView {
             .children(parts::tray(self.state.read(cx).tray(), &self.state, cx))
             .children(crate::ui::agent::files::linked_row(&self.state, cx))
             .child(self.field_box(window, cx))
+            .child(self.lift.field())
             .child(
                 canvas(
                     move |bounds: Bounds<Pixels>, _, cx| {
