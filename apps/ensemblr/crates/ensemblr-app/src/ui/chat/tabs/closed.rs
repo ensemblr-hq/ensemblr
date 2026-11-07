@@ -119,7 +119,7 @@ fn closed_menu(
                 .closed_at
                 .map(|at| SharedString::from(crate::strings::review::ago(at, now)));
             rows.item_with_icon(
-                PopupMenuItem::element(move |_, cx| row(&label, when.clone(), cx))
+                PopupMenuItem::element(move |_, cx| row(label.clone(), when.clone(), cx))
                     .on_click(move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.reopen(session, cx))),
             )
         })
@@ -128,7 +128,7 @@ fn closed_menu(
 
 /// A closed tab's row: its icon, its name, when it closed, and the
 /// restore icon.
-fn row(label: &SharedString, when: Option<SharedString>, cx: &App) -> impl IntoElement {
+fn row(label: SharedString, when: Option<SharedString>, cx: &App) -> gpui::Div {
     let muted = cx.theme().muted_foreground;
     h_flex()
         .w_full()
@@ -140,15 +140,9 @@ fn row(label: &SharedString, when: Option<SharedString>, cx: &App) -> impl IntoE
                 .min_w_0()
                 .max_w(px(NAME_MAX))
                 .truncate()
-                .child(label.clone()),
+                .child(label),
         )
-        .children(when.map(|when| {
-            div()
-                .flex_none()
-                .text_small()
-                .text_color(muted)
-                .child(when)
-        }))
+        .children(when.map(|when| div().flex_none().text_small().text_color(muted).child(when)))
         .child(restore_icon().size(px(icon_size::META)).text_color(muted))
 }
 
@@ -160,6 +154,7 @@ impl TabStrip {
     }
 
     /// Whether the Closed tabs button shows.
+    #[cfg(test)]
     pub(crate) fn shows_closed(&self) -> bool {
         !self.closed.is_empty()
     }

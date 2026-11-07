@@ -223,7 +223,10 @@ pub(crate) fn pickable(entry: &ModelEntry, pinned: Option<HarnessId>) -> bool {
 
 /// The catalogue's entry for `model`, or its default model for `None`:
 /// the one the picker's button shows.
-pub(crate) fn find_model<'a>(catalogue: &'a Catalogue, model: Option<&str>) -> Option<&'a ModelEntry> {
+pub(crate) fn find_model<'a>(
+    catalogue: &'a Catalogue,
+    model: Option<&str>,
+) -> Option<&'a ModelEntry> {
     catalogue
         .groups
         .iter()

@@ -195,8 +195,8 @@ impl ChatCtx {
             }),
             _ => false,
         };
-        let closed = workspace
-            .is_some_and(|workspace| !closed::closed(store, tabs, workspace).is_empty());
+        let closed =
+            workspace.is_some_and(|workspace| !closed::closed(store, tabs, workspace).is_empty());
         Self {
             active,
             running,

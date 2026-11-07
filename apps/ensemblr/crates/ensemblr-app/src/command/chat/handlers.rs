@@ -8,9 +8,9 @@ use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt};
 use gpui::{Div, Entity};
 
 use super::{
-    AttachFile, ChatTabCommand, CloseTab, ReopenClosedTab, CollapseToolCalls, CycleThinking, FocusComposer,
+    AttachFile, ChatTabCommand, CloseTab, CollapseToolCalls, CycleThinking, FocusComposer,
     GoToLastTab, GoToTab, JumpToLatest, NewChatTab, NextTab, PreviousTab, QueueMessage,
-    SendMessage, SendNow, StopTurn, ToggleModelPicker,
+    ReopenClosedTab, SendMessage, SendNow, StopTurn, ToggleModelPicker,
 };
 use crate::command::handlers::on;
 use crate::command::{CommandId, Ctx};

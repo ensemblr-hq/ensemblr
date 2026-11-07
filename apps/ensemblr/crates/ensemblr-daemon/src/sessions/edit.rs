@@ -105,7 +105,11 @@ pub(super) async fn close(shared: &Arc<Shared>, session: SessionId) -> Result<Re
 
 /// Records `session` closed now, and shows it closed, with the time, in
 /// its summary.
-fn record_closed(shared: &Shared, workspace: WorkspaceId, session: SessionId) -> Result<(), Failure> {
+fn record_closed(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    session: SessionId,
+) -> Result<(), Failure> {
     let at = chrono::Utc::now().timestamp_millis();
     let event = WorkspaceEvent::SessionClosed {
         session,

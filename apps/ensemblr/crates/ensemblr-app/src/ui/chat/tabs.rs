@@ -245,8 +245,16 @@ impl TabStrip {
         // them an overflow of their own if people keep many open.
         let previews: f32 = self.previews.iter().map(|facts| facts.width).sum();
         // The new tab button's room, and the strip's padding.
-        let closed = if self.closed.is_empty() { 0. } else { closed::ROOM };
-        fit(&widths, self.width - NEW_TAB_ROOM - closed - previews, active)
+        let closed = if self.closed.is_empty() {
+            0.
+        } else {
+            closed::ROOM
+        };
+        fit(
+            &widths,
+            self.width - NEW_TAB_ROOM - closed - previews,
+            active,
+        )
     }
 
     /// Edits `session`'s name in place.

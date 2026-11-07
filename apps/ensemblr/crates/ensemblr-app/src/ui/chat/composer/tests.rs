@@ -441,7 +441,11 @@ fn the_model_control_opens_the_picker_where_a_level_is_picked(cx: &mut TestAppCo
 }
 
 /// A model of `harness`, its default when `default`.
-fn model(id: &str, harness: ensemblr_core::HarnessId, default: bool) -> ensemblr_core::catalogue::ModelEntry {
+fn model(
+    id: &str,
+    harness: ensemblr_core::HarnessId,
+    default: bool,
+) -> ensemblr_core::catalogue::ModelEntry {
     ensemblr_core::catalogue::ModelEntry {
         id: id.to_owned(),
         harness,
@@ -469,7 +473,11 @@ fn picking_another_harnesss_model_renames_both_headings_in_the_same_update(
     let headings = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| (state.read(cx).picked_harness(cx), chat.read(cx).picked()))
     };
-    assert_eq!(headings(cx), (None, None), "nothing guessed before the catalogue");
+    assert_eq!(
+        headings(cx),
+        (None, None),
+        "nothing guessed before the catalogue"
+    );
 
     cx.update(|_, cx| {
         state.update(cx, |state, cx| {
@@ -489,7 +497,11 @@ fn picking_another_harnesss_model_renames_both_headings_in_the_same_update(
         });
     });
     let default = Some(HarnessId::ClaudeCode);
-    assert_eq!(headings(cx), (default, default), "the default model's Harness");
+    assert_eq!(
+        headings(cx),
+        (default, default),
+        "the default model's Harness"
+    );
 
     cx.update(|_, cx| state.update(cx, |state, cx| state.pick_model(&sol, None, cx)));
     let codex = Some(HarnessId::Codex);

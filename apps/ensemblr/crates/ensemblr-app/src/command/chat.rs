@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn chat_tab_commands_are_live_on_a_selected_workspace_stop_while_a_turn_runs_and_reopen_after_a_close()
-    {
+     {
         let contexts = contexts();
         let selected = &contexts[3].1;
         let running = crate::command::Ctx {

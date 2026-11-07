@@ -180,7 +180,10 @@ async fn a_closed_session_keeps_its_close_time_across_a_restart_and_reopens_last
     let reopened = world.client.reopen_session(first).await.unwrap();
     let summaries = world.client.subscribe_workspaces().await.unwrap();
     let open = session_in(summaries.sessions(), second).unwrap();
-    assert_eq!((reopened.state, reopened.closed_at), (SessionState::Idle, None));
+    assert_eq!(
+        (reopened.state, reopened.closed_at),
+        (SessionState::Idle, None)
+    );
     assert!(reopened.rank > open.rank, "its tab comes back last");
     drop(summaries);
     // A closed Session refuses a message; a reopened one resumes on it.

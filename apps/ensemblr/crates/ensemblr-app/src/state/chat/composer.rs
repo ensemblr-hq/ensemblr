@@ -274,7 +274,9 @@ impl ComposerState {
     pub(crate) fn picked_harness(&self, cx: &App) -> Option<ensemblr_core::HarnessId> {
         let (model, _) = self.model(cx);
         self.catalogue()
-            .and_then(|catalogue| crate::model::chat::composer::find_model(catalogue, model.as_deref()))
+            .and_then(|catalogue| {
+                crate::model::chat::composer::find_model(catalogue, model.as_deref())
+            })
             .map(|entry| entry.harness)
     }
 

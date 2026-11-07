@@ -103,7 +103,7 @@ mod tests {
         let mut tabs = ChatTabs::default();
         // Closed before closes were timed: not listed.
         assert_eq!(ids(&store, &tabs), vec![id(3), id(1)]);
-        assert!(closed(&store, &tabs, workspace_id(2)).is_empty());
+        assert_eq!(closed(&store, &tabs, workspace_id(2)), Vec::new());
 
         // Closed just now, before the daemon answers: newest of all.
         tabs.closing(workspace_id(1), id(4));

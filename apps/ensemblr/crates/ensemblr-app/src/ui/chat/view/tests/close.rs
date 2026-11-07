@@ -21,7 +21,11 @@ use crate::state::fake_daemon::FakeDaemon;
 fn shown(
     tabs: &Entity<TabsModel>,
     cx: &mut VisualTestContext,
-) -> (Vec<TabKey>, Option<TabKey>, Option<ensemblr_core::SessionId>) {
+) -> (
+    Vec<TabKey>,
+    Option<TabKey>,
+    Option<ensemblr_core::SessionId>,
+) {
     cx.update(|_, cx| {
         let tabs = tabs.read(cx);
         let timeline = tabs.timeline().map(|timeline| timeline.read(cx).session());
@@ -66,19 +70,28 @@ fn closing_a_tab_takes_it_and_its_timeline_away_in_one_update(cx: &mut TestAppCo
     let (app, _runtime) = connected(&fake, 2, cx);
     let (chat, cx) = window(&app, cx);
     let tabs = tabs(&chat, cx);
-    let (first, second) = (TabKey::Session(session_id(1)), TabKey::Session(session_id(2)));
+    let (first, second) = (
+        TabKey::Session(session_id(1)),
+        TabKey::Session(session_id(2)),
+    );
     assert_eq!(shown(&tabs, cx).1, Some(first));
 
     close(&tabs, first, cx);
 
     // Nothing ran in between: the daemon hasn't answered.
-    assert_eq!(shown(&tabs, cx), (vec![second], Some(second), Some(session_id(2))));
+    assert_eq!(
+        shown(&tabs, cx),
+        (vec![second], Some(second), Some(session_id(2)))
+    );
     settle(cx, |cx| {
         cx.update(|_, cx| {
             app.read(cx).store().sessions[&session_id(1)].state == SessionState::Closed
         })
     });
-    assert_eq!(shown(&tabs, cx), (vec![second], Some(second), Some(session_id(2))));
+    assert_eq!(
+        shown(&tabs, cx),
+        (vec![second], Some(second), Some(session_id(2)))
+    );
 }
 
 #[gpui::test]
@@ -89,14 +102,16 @@ fn a_refused_close_brings_the_tab_back_where_it_was_and_says_why(cx: &mut TestAp
         session(2, SessionState::Idle, 0),
     ];
     let fake = fake(sessions, |request| {
-        (request["type"] == "close_session")
-            .then(|| json!({"err": {"code": "no_live_workspace"}}))
+        (request["type"] == "close_session").then(|| json!({"err": {"code": "no_live_workspace"}}))
     });
     let (app, _runtime) = connected(&fake, 2, cx);
     let (chat, cx) = window(&app, cx);
     let tabs = tabs(&chat, cx);
     let told = failures(&tabs, cx);
-    let (first, second) = (TabKey::Session(session_id(1)), TabKey::Session(session_id(2)));
+    let (first, second) = (
+        TabKey::Session(session_id(1)),
+        TabKey::Session(session_id(2)),
+    );
 
     close(&tabs, first, cx);
     assert_eq!(shown(&tabs, cx).0, vec![second]);
@@ -126,15 +141,17 @@ fn the_closed_tabs_button_shows_only_while_a_tab_was_closed(cx: &mut TestAppCont
     };
     assert!(!shows(cx));
 
-    let feed = crate::state::app::Feed::Event(ensemblr_client::WorkspacesEvent::SessionsChanged(
-        vec![closed(2, 5)],
-    ));
+    let feed =
+        crate::state::app::Feed::Event(ensemblr_client::WorkspacesEvent::SessionsChanged(vec![
+            closed(2, 5),
+        ]));
     cx.update(|_, cx| app.update(cx, |app, cx| app.receive(feed, cx)));
     assert!(shows(cx));
 
-    let reopened = crate::state::app::Feed::Event(
-        ensemblr_client::WorkspacesEvent::SessionsChanged(vec![session(2, SessionState::Idle, 0)]),
-    );
+    let reopened =
+        crate::state::app::Feed::Event(ensemblr_client::WorkspacesEvent::SessionsChanged(vec![
+            session(2, SessionState::Idle, 0),
+        ]));
     cx.update(|_, cx| app.update(cx, |app, cx| app.receive(reopened, cx)));
     assert!(!shows(cx), "none left");
 }
@@ -155,7 +172,10 @@ fn reopening_a_closed_tab_brings_its_session_back_in_front(cx: &mut TestAppConte
     let (app, _runtime) = connected(&fake, 2, cx);
     let (chat, cx) = window(&app, cx);
     let tabs = tabs(&chat, cx);
-    let (first, second) = (TabKey::Session(session_id(1)), TabKey::Session(session_id(2)));
+    let (first, second) = (
+        TabKey::Session(session_id(1)),
+        TabKey::Session(session_id(2)),
+    );
     assert_eq!(shown(&tabs, cx).0, vec![first]);
 
     cx.update(|_, cx| tabs.update(cx, TabsModel::reopen_last));

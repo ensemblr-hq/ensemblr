@@ -170,9 +170,7 @@ pub(crate) fn order(store: &Store, tabs: &ChatTabs, workspace: WorkspaceId) -> V
         .map(|session| (session.rank.as_str(), session.id))
         .collect();
     sessions.sort_unstable();
-    let drafts = mine
-        .map(|tabs| tabs.drafts.as_slice())
-        .unwrap_or_default();
+    let drafts = mine.map(|tabs| tabs.drafts.as_slice()).unwrap_or_default();
     sessions
         .into_iter()
         .map(|(_, id)| TabKey::Session(id))

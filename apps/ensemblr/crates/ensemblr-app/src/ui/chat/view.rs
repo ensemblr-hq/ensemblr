@@ -374,21 +374,10 @@ impl ChatTabsView {
             }));
             (timeline, view, card)
         });
-        let picked = composer
-            .as_ref()
-            .and_then(|state| state.read(cx).picked_harness(cx));
+        let picked = picked_of(composer.as_ref(), cx);
         let composer = composer.map(|state| {
             let id = state.entity_id();
-            // A pick, or the catalogue arriving, renames the heading.
-            views.push(cx.observe(&state, |this, state, cx| {
-                let picked = state.read(cx).picked_harness(cx);
-                if let Some(shown) = this.shown.as_mut()
-                    && shown.picked != picked
-                {
-                    shown.picked = picked;
-                    cx.notify();
-                }
-            }));
+            views.push(watch_picked(&state, cx));
             let view = cx.new(|cx| ComposerView::new(state, window, cx));
             views.push(cx.subscribe(&view, |this, _, height: &ComposerHeight, cx| {
                 if let Some(shown) = this.shown.as_mut()
@@ -674,6 +663,25 @@ fn card_slot(card: AnyElement) -> impl IntoElement {
             .pb(px(BOTTOM))
             .child(card),
     )
+}
+
+/// The Harness `composer`'s trigger shows.
+fn picked_of(composer: Option<&Entity<ComposerState>>, cx: &App) -> Option<HarnessId> {
+    composer.and_then(|state| state.read(cx).picked_harness(cx))
+}
+
+/// Follows the Harness `state`'s trigger shows: a pick, or the catalogue
+/// arriving, renames the heading drawn over a card.
+fn watch_picked(state: &Entity<ComposerState>, cx: &mut Context<'_, ChatTabsView>) -> Subscription {
+    cx.observe(state, |this, state, cx| {
+        let picked = state.read(cx).picked_harness(cx);
+        if let Some(shown) = this.shown.as_mut()
+            && shown.picked != picked
+        {
+            shown.picked = picked;
+            cx.notify();
+        }
+    })
 }
 
 #[cfg(test)]
