@@ -11,6 +11,7 @@
 //! once it has a door the palette can reach). Each pick goes to Recent.
 
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
@@ -431,18 +432,19 @@ fn row_view(
                 .justify_center()
                 .child(icon(row, cx)),
         )
+        // A command that can't run keeps its whole name: the reason after it
+        // gives way instead, whole in its tooltip.
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
+                .when(row.disabled.is_none(), |label| label.flex_1().min_w_0().truncate())
+                .when(row.disabled.is_some(), |label| label.flex_none())
                 .text_body()
                 .text_color(label_color)
                 .child(highlighted(&row.label, &row.label_hits)),
         )
         // The metadata keeps one column, the same left edge on every row,
         // in the quieter ink, so the titles scan down a steady edge.
-        .child(
+        .when(row.disabled.is_none(), |line| line.child(
             div()
                 .flex_none()
                 .w(px(DETAIL_COLUMN))
@@ -455,15 +457,18 @@ fn row_view(
                 .when_some(row.detail.as_ref(), |detail, text| {
                     detail.child(highlighted(text, &row.detail_hits))
                 }),
-        )
+        ))
         .when_some(row.disabled, |line, why| {
             line.child(
                 div()
-                    .flex_none()
-                    .max_w(px(240.))
+                    .id(SharedString::from(format!("palette-reason-{at}")))
+                    .flex_1()
+                    .min_w_0()
                     .truncate()
+                    .text_right()
                     .text_small()
                     .text_color(muted)
+                    .tip(commands::reason(why))
                     .child(commands::reason(why)),
             )
         })
