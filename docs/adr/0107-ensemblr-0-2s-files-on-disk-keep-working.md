@@ -1,5 +1,7 @@
 # Ensemblr 0.2's files on disk keep working
 
+Partly superseded by ADR 0142. `config.json` no longer has `app.dictation.baseUrl`, `app.dictation.model` or `app.dictation.language`: a file with them loads without a diagnostic and keeps them, and nothing reads them. `app.dictation.enabled` now defaults to on. The text below is kept as the record of the earlier decision.
+
 Ensemblr 0.2 users have files the app reads and writes, some of them committed to their repositories, where teammates read them too. `.ensemblr/settings.toml` holds run scripts, Linear teams and the Infisical link. Agent skills call the control layer's tools by name. A clean-room rebuild (ADR 0103) can redesign everything else, but if these files stop working, users lose their setup the day they switch.
 
 ## Decision

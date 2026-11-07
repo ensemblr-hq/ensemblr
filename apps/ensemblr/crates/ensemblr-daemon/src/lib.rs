@@ -51,6 +51,7 @@ mod control;
 mod cutover;
 mod daemon;
 mod diagnostics;
+mod dictation;
 mod fake;
 mod files;
 mod gh;

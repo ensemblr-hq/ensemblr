@@ -209,7 +209,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-codex/          drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
   ensemblr-pi/             drives the user's `pi --mode rpc`, as a Claude Code-shaped session (ADR 0089)
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
-  ensemblr-dictation/      the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
+  ensemblr-dictation/      dictation: PipeWire or Core Audio capture, the model's download, whisper.cpp (ADR 0027, 0142)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)

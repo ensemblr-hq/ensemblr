@@ -1,5 +1,7 @@
 # Dictation runs in the Linux UI, with whisper.cpp on the device
 
+Partly superseded by ADR 0142 for Ensemblr. Ensemblr dictates on Linux and macOS: its app records, through PipeWire or Core Audio, and its daemon keeps this model and transcribes. `ensemblr-dictation` now records on macOS too. Concierge still dictates in its Linux UI as below, and leaves macOS to the system. The text below is kept as the record of the earlier decision.
+
 The Linux composer gets a microphone button: press it, speak, and the words land in the text field. The user chose local Whisper, so speech is transcribed by whisper.cpp on the user's own machine and works offline once the model is downloaded. This ADR says where the code lives, how it records and how the model gets there.
 
 ## Decision

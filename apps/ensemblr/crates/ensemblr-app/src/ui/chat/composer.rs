@@ -15,6 +15,7 @@ mod keys;
 mod parts;
 mod picker;
 mod toolbar;
+mod voice;
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
@@ -75,6 +76,8 @@ struct Facts {
     /// The queue waiting, and whether a stop held it.
     queue: Vec<QueuedMessage>,
     parked: bool,
+    /// `app.dictation.enabled`: the microphone shows.
+    dictation: bool,
 }
 
 /// What the gauge and its popover say.
@@ -106,6 +109,8 @@ pub(crate) struct ComposerView {
     /// How tall the chat's column it draws over is, for the popup's room.
     column: f32,
     popup_scroll: ScrollHandle,
+    /// The app's dictation, where it runs (ADR 0142).
+    dictation: Option<Entity<crate::state::dictation::DictationModel>>,
     /// Files are dragged over it (the snapshots set it, as no pointer
     /// drags there).
     #[cfg(any(test, feature = "ui-snapshots"))]
@@ -153,6 +158,10 @@ impl ComposerView {
         if let Some(timeline) = state.read(cx).timeline().cloned() {
             subscriptions.push(cx.observe(&timeline, |this, _, cx| this.refresh(cx)));
         }
+        let dictation = crate::state::dictation::dictation(cx);
+        if let Some(dictation) = &dictation {
+            subscriptions.extend(Self::follow_dictation(dictation, window, cx));
+        }
         let mut this = Self {
             state,
             input,
@@ -166,6 +175,7 @@ impl ComposerView {
             grow,
             column: 0.,
             popup_scroll: ScrollHandle::new(),
+            dictation,
             #[cfg(any(test, feature = "ui-snapshots"))]
             dropping: false,
             #[cfg(test)]
@@ -383,6 +393,7 @@ impl ComposerView {
                 .map(|detail| detail.queue.clone())
                 .unwrap_or_default(),
             parked: detail.is_some_and(|detail| detail.queue.iter().any(|queued| queued.parked)),
+            dictation: preferences.dictation,
         }
     }
 
@@ -461,6 +472,7 @@ impl ComposerView {
             .when_some(problem, |column, problem| {
                 column.child(parts::problem(problem, &self.state, cx))
             })
+            .children(self.dictation_status(cx))
             .child(self.toolbar(window, cx))
     }
 }

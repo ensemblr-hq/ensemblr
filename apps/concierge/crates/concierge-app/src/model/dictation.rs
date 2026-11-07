@@ -1,20 +1,7 @@
 //! Dictation's rules, as plain data: what the composer offers after each
-//! kind of failure, and how it words the time recorded and the download's
-//! progress (ADR 0027).
-
-use std::time::Duration;
+//! kind of failure (ADR 0027). `ensemblr_ui::dictation` words the rest.
 
 use ensemblr_dictation::DictationError;
-
-/// What the composer asks before the first download.
-pub(crate) const DOWNLOAD_QUESTION: &str =
-    "Download the 78 MB speech model? It stays on this machine.";
-
-/// What the composer says while a recording is transcribed.
-pub(crate) const TRANSCRIBING: &str = "Transcribing…";
-
-/// A mebibyte, the unit the download's progress is shown in.
-const MIB: u64 = 1024 * 1024;
 
 /// What the composer offers once dictation failed with an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,30 +37,6 @@ pub(crate) const fn recovery(error: &DictationError) -> Recovery {
         // failures can all pass; anything new is treated the same.
         _ => Recovery::Retry,
     }
-}
-
-/// The time recorded, as `m:ss`.
-pub(crate) fn elapsed_label(elapsed: Duration) -> String {
-    let seconds = elapsed.as_secs();
-    format!("{}:{:02}", seconds / 60, seconds % 60)
-}
-
-/// The download's progress, as "12 of 78 MB".
-pub(crate) fn progress_label(downloaded: u64, total: u64) -> String {
-    let rounded = |bytes: u64| (bytes + MIB / 2) / MIB;
-    format!("{} of {} MB", rounded(downloaded), rounded(total))
-}
-
-/// The download's progress from 0 to 1.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a fraction for a progress bar needs no more than f32 holds"
-)]
-pub(crate) fn progress_fraction(downloaded: u64, total: u64) -> f32 {
-    if total == 0 {
-        return 0.;
-    }
-    (downloaded.min(total) as f32) / (total as f32)
 }
 
 #[cfg(test)]
@@ -121,21 +84,5 @@ mod tests {
         ] {
             assert_eq!(recovery(&hidden), Recovery::Hide);
         }
-    }
-
-    #[test]
-    fn elapsed_time_reads_as_minutes_and_seconds() {
-        assert_eq!(elapsed_label(Duration::ZERO), "0:00");
-        assert_eq!(elapsed_label(Duration::from_millis(7_900)), "0:07");
-        assert_eq!(elapsed_label(Duration::from_secs(300)), "5:00");
-    }
-
-    #[test]
-    fn progress_reads_in_whole_megabytes() {
-        assert_eq!(progress_label(0, 81_781_811), "0 of 78 MB");
-        assert_eq!(progress_label(12 * MIB + 1, 81_781_811), "12 of 78 MB");
-        assert!((progress_fraction(50, 100) - 0.5).abs() < f32::EPSILON);
-        assert!((progress_fraction(200, 100) - 1.).abs() < f32::EPSILON);
-        assert!(progress_fraction(1, 0).abs() < f32::EPSILON);
     }
 }

@@ -98,6 +98,11 @@ if grep -qE 'EnvironmentVariables|Library/Logs|@log_variable@' \
 fi
 grep -q -- '--options runtime' "$root/packaging/macos/ensemblr-sign.sh" ||
     fail "the hardened runtime is not enabled"
+grep -q 'NSMicrophoneUsageDescription' "$root/packaging/macos/ensemblr/Info.plist.in" ||
+    fail "the bundle doesn't say why dictation asks for the microphone"
+grep -q 'ensemblr/app.entitlements' "$root/packaging/macos/ensemblr-sign.sh" &&
+    grep -q 'com.apple.security.device.audio-input' "$root/packaging/macos/ensemblr/app.entitlements" ||
+    fail "the hardened runtime would refuse dictation's microphone"
 grep -q '^ensemblr-bundle' "$root/justfile" || fail "just ensemblr-bundle is missing"
 grep -q '^ensemblr-dmg' "$root/justfile" || fail "just ensemblr-dmg is missing"
 grep -q '^ensemblr-zip' "$root/justfile" || fail "just ensemblr-zip is missing"

@@ -25,8 +25,8 @@ use pw::spa::pod::{Object, Pod, Value};
 use pw::spa::utils::{Direction, SpaTypes};
 use pw::stream::{StreamFlags, StreamRc, StreamState};
 
-use super::audio::{WHISPER_RATE, append_mono, resample};
-use super::level::Meter;
+use crate::engine::audio::{WHISPER_RATE, append_mono, resample};
+use crate::engine::level::Meter;
 use crate::DictationError;
 
 /// How long [`Capture::start`] waits for audio to flow. A stream with no

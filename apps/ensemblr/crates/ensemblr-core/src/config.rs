@@ -290,6 +290,7 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
 
 /// Keys this crate doesn't model, kept in [`Loaded::raw`] as they are.
 const ROOT_PASS_THROUGH: [&str; 2] = ["$schema", "ui"];
+
 const REPOSITORY_PASS_THROUGH: [&str; 10] = [
     "autoRunAfterSetup",
     "runScriptMode",

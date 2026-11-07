@@ -264,23 +264,6 @@ pub(crate) fn can_send(text: &str, attachments: usize, sending: bool) -> bool {
     !sending && (!text.trim().is_empty() || attachments > 0)
 }
 
-/// `words` as they go in at `cursor`, with a space on each side where the
-/// text beside it isn't already whitespace.
-pub(crate) fn spaced_insert(text: &str, cursor: usize, words: &str) -> String {
-    let before = text.get(..cursor).and_then(|text| text.chars().next_back());
-    let after = text.get(cursor..).and_then(|text| text.chars().next());
-    let needs = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
-    let mut out = String::with_capacity(words.len() + 2);
-    if needs(before) {
-        out.push(' ');
-    }
-    out.push_str(words);
-    if needs(after) {
-        out.push(' ');
-    }
-    out
-}
-
 /// The line and character `offset` is at, both from 0, the way the text
 /// field places its cursor.
 pub(crate) fn position_of(text: &str, offset: usize) -> (u32, u32) {
@@ -646,16 +629,6 @@ mod tests {
         assert!(can_send("hi", 0, false));
         assert!(can_send("", 1, false));
         assert!(!can_send("hi", 1, true));
-    }
-
-    #[test]
-    fn dictated_words_are_spaced_from_the_text_around_them() {
-        assert_eq!(spaced_insert("", 0, "hello"), "hello");
-        assert_eq!(spaced_insert("Say", 3, "hello"), " hello");
-        assert_eq!(spaced_insert("Say ", 4, "hello"), "hello");
-        assert_eq!(spaced_insert("Say there", 3, "hello"), " hello");
-        assert_eq!(spaced_insert("Saythere", 3, "hello"), " hello ");
-        assert_eq!(spaced_insert("Grüße", "Grü".len(), "x"), " x ");
     }
 
     #[test]

@@ -127,14 +127,9 @@ settings! {
     TerminalFontSize = "app.appearance.terminalFontSize",
     /// Its scrollback, in MB.
     TerminalScrollbackMb = "app.appearance.terminalScrollbackMb",
-    /// Dictation is on.
+    /// The composer shows the microphone, which dictates on this Machine
+    /// (ADR 0142).
     DictationEnabled = "app.dictation.enabled",
-    /// The transcription endpoint.
-    DictationBaseUrl = "app.dictation.baseUrl",
-    /// The transcription model.
-    DictationModel = "app.dictation.model",
-    /// The dictation language; it has one value.
-    DictationLanguage = "app.dictation.language",
     /// Ensemblr 0.2's built-in Concierge, which the Concierge Bridge
     /// replaces (ADR 0112).
     ConciergeProvider = "app.concierge.provider",
@@ -422,20 +417,7 @@ pub const SPECS: &[Spec] = &[
         || json!(10),
         ReadWrite,
     ),
-    spec(S::DictationEnabled, Bool, OFF, Read),
-    spec(
-        S::DictationBaseUrl,
-        Kind::Uri,
-        || json!("https://api.openai.com/v1"),
-        Read,
-    ),
-    spec(
-        S::DictationModel,
-        Kind::Text,
-        || json!("gpt-4o-mini-transcribe"),
-        Read,
-    ),
-    spec(S::DictationLanguage, Choice(&["en"]), || json!("en"), Read),
+    spec(S::DictationEnabled, Bool, ON, Read),
     spec(
         S::ConciergeProvider,
         Choice(&["pi", "claude"]),
@@ -485,6 +467,11 @@ pub const SPECS: &[Spec] = &[
 pub const RETIRED: &[&str] = &[
     "app.experimental.architectureDiagram",
     "app.experimental.tuiHarnesses",
+    // Dictation through an OpenAI-compatible endpoint, retired when it moved
+    // onto this Machine (ADR 0142).
+    "app.dictation.baseUrl",
+    "app.dictation.model",
+    "app.dictation.language",
 ];
 
 /// Why a setting has no row in the Settings window.
@@ -493,8 +480,6 @@ pub enum HiddenWhy {
     /// Ensemblr 0.2's built-in Concierge; the Concierge Bridge replaces it
     /// (ADR 0112).
     ConciergeBridge,
-    /// It takes one value only.
-    OneValue,
 }
 
 /// The settings kept on every write but given no row, each with why
@@ -504,7 +489,6 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
     (S::ConciergeModel, HiddenWhy::ConciergeBridge),
     (S::ConciergeThinkingLevel, HiddenWhy::ConciergeBridge),
     (S::ConciergeAutoClearAtPercent, HiddenWhy::ConciergeBridge),
-    (S::DictationLanguage, HiddenWhy::OneValue),
 ];
 
 /// The settings nothing in this build reads yet, shown disabled with "No

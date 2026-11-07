@@ -395,3 +395,27 @@ fn a_rule_path_matches_on_segment_boundaries_ignoring_case() {
         .applies_to(Path::new("/anything"))
     );
 }
+
+#[test]
+fn a_file_with_the_retired_dictation_endpoint_still_loads_cleanly() {
+    let loaded = parse(
+        r#"{ "app": { "dictation": {
+            "enabled": true,
+            "baseUrl": "https://api.openai.com/v1",
+            "model": "gpt-4o-mini-transcribe",
+            "language": "en"
+        } } }"#,
+    )
+    .unwrap();
+
+    assert_eq!(loaded.diagnostics, []);
+    assert_eq!(
+        loaded.raw["app"]["dictation"]["baseUrl"],
+        json!("https://api.openai.com/v1"),
+        "an old file keeps what it had"
+    );
+    assert_eq!(
+        crate::config::spec::SettingId::from_key("app.dictation.baseUrl"),
+        None
+    );
+}

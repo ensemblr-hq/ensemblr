@@ -49,6 +49,7 @@ mod client;
 mod connection;
 mod control;
 mod cutover;
+mod dictation;
 mod error;
 pub mod integrations;
 mod media;
@@ -84,6 +85,7 @@ pub use ensemblr_protocol::{
     WorkspaceDetail, WorkspaceSummary, places,
 };
 pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
+pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
 pub use ensemblr_protocol::{
     ChangeList, ChangesProblem, ChecksView, CommentView, CommitInfo, ConflictDiff, ConflictKind,
     ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview, DiscardScope,
