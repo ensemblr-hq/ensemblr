@@ -30,7 +30,7 @@ use crate::state::app::AppState;
 use crate::strings::sidebar as words;
 
 /// The slot a header's chevron and a row's mark sit in, so names line up.
-const SLOT: f32 = 14.;
+pub(super) const SLOT: f32 = 14.;
 
 /// What shows instead of the list, if anything: a skeleton while
 /// connecting, the empty sidebar, or no match. With no daemon the centre
@@ -485,6 +485,11 @@ fn workspace_row(
         cx,
     );
     let hover = hover_fill(cx);
+    // A name that would be cut takes both lines; its status moves to the
+    // name's tooltip. Another Machine's lease always keeps its line.
+    let width = sidebar.layout.read(cx).saved().sidebar_width;
+    let cut = app.sync().lease(id).is_none()
+        && !super::fit::fits(&name, weight, super::fit::room(width), cx);
     let row = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "workspace-{id}"
@@ -512,12 +517,16 @@ fn workspace_row(
             h_flex()
                 .w_full()
                 .gap_2()
+                .when(cut, |line| line.items_start())
                 .child(
                     div()
                         .id(ElementId::from(SharedString::from(format!("mark-{id}"))))
                         .flex_none()
                         .w(px(SLOT))
+                        // On the first line's centre when the name takes two.
+                        .h(px(ensemblr_ui::type_ramp::BODY.line))
                         .flex()
+                        .items_center()
                         .justify_center()
                         .tip(said)
                         .child(crate::ui::status_mark::workspace_glyph(mark, cx)),
@@ -527,20 +536,45 @@ fn workspace_row(
                         .id(ElementId::from(SharedString::from(format!("name-{id}"))))
                         .flex_1()
                         .min_w_0()
-                        .truncate()
                         .text_body()
                         .font_weight(weight)
-                        // The branch left the second line; it shows on the
-                        // name, clear of the pin and menu below, and in the
-                        // title band.
-                        .tip(Tip::code(summary.branch.as_str().to_owned()))
+                        .map(|name| {
+                            if cut {
+                                // Both lines, ending before the pin and menu;
+                                // the status reads in the tooltip.
+                                name.pr(px(GUTTER))
+                                    .line_clamp(2)
+                                    .text_ellipsis()
+                                    .tip(status_text(summary))
+                            } else {
+                                // The branch left the second line; it shows on
+                                // the name, clear of the pin and menu below,
+                                // and in the title band.
+                                name.truncate()
+                                    .tip(Tip::code(summary.branch.as_str().to_owned()))
+                            }
+                        })
                         .child(name),
                 ),
         )
-        .child(second_row(
-            crate::ui::sync::status_line(app, summary, cx),
-            glyphs,
-        ))
+        .map(|row| {
+            if cut {
+                row.child(
+                    div()
+                        .absolute()
+                        .right(px(ensemblr_ui::nav_row::INSET))
+                        .bottom_0()
+                        .h(px(ROW_HEIGHT / 2.))
+                        .w(px(GUTTER))
+                        .child(glyphs),
+                )
+            } else {
+                row.child(second_row(
+                    crate::ui::sync::status_line(app, summary, cx),
+                    glyphs,
+                ))
+            }
+        })
         // The press gives the row the keyboard (`taking_focus`), inside the
         // list's own keys (⌥↑, ⌥↓).
         .on_click(move |_, _, cx| select.update(cx, |app, cx| app.select(id, cx)))
@@ -574,7 +608,7 @@ pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
 
 /// The room the pin and menu take at a second line's end: two dense
 /// buttons and the gap between them.
-const GUTTER: f32 = 2. * ensemblr_ui::parts::DENSE_CONTROL + ensemblr_ui::space::TIGHT;
+pub(super) const GUTTER: f32 = 2. * ensemblr_ui::parts::DENSE_CONTROL + ensemblr_ui::space::TIGHT;
 
 /// A row's second line under its name: `line`, ending before the pin and
 /// menu's gutter whether they show or not, so pointing at a row never
@@ -587,6 +621,15 @@ fn second_row(line: gpui::Div, glyphs: impl IntoElement) -> gpui::Div {
         .pr(px(GUTTER))
         .child(div().flex_1().min_w_0().child(line))
         .child(glyphs)
+}
+
+/// What a row's second line says, as text: the agent's last line, or its
+/// mark's name.
+fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> String {
+    match &summary.activity.last_line {
+        Some(said) => preview_line(said),
+        None => words::mark_name(status::name(&summary.activity.mark)).to_owned(),
+    }
 }
 
 /// A sidebar row's second line: always a status in the UI face, the

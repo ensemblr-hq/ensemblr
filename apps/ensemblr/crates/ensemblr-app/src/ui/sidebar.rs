@@ -8,6 +8,7 @@
 //! alone (`model::sidebar::splice`).
 
 pub(crate) mod dialogs;
+mod fit;
 mod footer;
 mod keys;
 pub(crate) mod menu;

@@ -19,6 +19,15 @@ pub(crate) const HIDDEN: &str = "Show hidden";
 pub(crate) const WHOLE: &str = "Whole file";
 /// The file is viewed.
 pub(crate) const VIEWED: &str = "Viewed";
+/// The menu that holds wrap, hidden characters and whole file on a narrow
+/// surface.
+pub(crate) const VIEW: &str = "View";
+/// Its items, in Title Case as menu items are.
+pub(crate) const MENU_WRAP: &str = "Wrap Lines";
+/// Hidden characters, in the View menu.
+pub(crate) const MENU_HIDDEN: &str = "Show Hidden Characters";
+/// The whole file, in the View menu.
+pub(crate) const MENU_WHOLE: &str = "Show Whole File";
 /// A Markdown file's source.
 pub(crate) const SOURCE: &str = "Source";
 /// A Markdown file's preview.

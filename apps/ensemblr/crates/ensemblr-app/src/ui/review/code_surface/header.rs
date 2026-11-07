@@ -6,6 +6,7 @@
 
 use ensemblr_client::ConflictKind;
 use ensemblr_core::review::ChangeStatus;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -16,6 +17,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex};
 
 use crate::command::review::ReviewCommand;
@@ -167,12 +169,66 @@ pub(super) fn header(
         .into_any_element()
 }
 
+/// Under this width the toolbar folds wrap, hidden characters and whole
+/// file into the View menu.
+const COMPACT_UNDER: f32 = 720.;
+
+/// The View menu: the toggles that don't fit, each checked while on.
+fn view_menu(
+    prefs: &Prefs,
+    diff: bool,
+    source: bool,
+    review: &Entity<ReviewState>,
+) -> impl IntoElement + use<> {
+    let review = review.clone();
+    let prefs = *prefs;
+    Button::new("surface-view")
+        .ghost()
+        .dense()
+        .label(words::VIEW)
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, window, cx| {
+            let item = |label: &'static str, on: bool, command: ReviewCommand| {
+                let review = review.clone();
+                Row::new(label)
+                    .checked(on)
+                    .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
+            };
+            let rows = Menu::new();
+            let rows = if source {
+                rows.row(item(
+                    words::MENU_WRAP,
+                    prefs.wrap,
+                    ReviewCommand::ToggleWrap,
+                ))
+                .row(item(
+                    words::MENU_HIDDEN,
+                    prefs.hidden,
+                    ReviewCommand::ToggleHiddenChars,
+                ))
+            } else {
+                rows
+            };
+            let rows = if diff {
+                rows.row(item(
+                    words::MENU_WHOLE,
+                    prefs.whole,
+                    ReviewCommand::ToggleFileMode,
+                ))
+            } else {
+                rows
+            };
+            rows.build(menu, window, cx)
+        })
+}
+
 /// The toolbar.
 fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
     let prefs: Prefs = review.read(cx).prefs();
     let diff = doc.content_is_diff();
     let markdown = !diff && language::is_markdown(&doc.title());
     let split_on = prefs.split && doc.can_split();
+    let compact = doc.width() > 0. && doc.width() < COMPACT_UNDER;
     let viewed = doc.path().and_then(|path| {
         let list = review.read(cx).shown().changes.clone()?;
         list.files
@@ -206,12 +262,16 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
             .child(div().w(px(ensemblr_ui::space::INLINE)))
         })
         // A Markdown preview draws prose: wrap and hidden characters are the
-        // source's.
-        .when(!markdown || prefs.source, |bar| {
+        // source's. On a narrow surface they fold into one View menu, so
+        // the file's name and folder keep their room.
+        .when(compact && (diff || !markdown || prefs.source), |bar| {
+            bar.child(view_menu(&prefs, diff, !markdown || prefs.source, review))
+        })
+        .when(!compact && (!markdown || prefs.source), |bar| {
             bar.child(toggle("surface-wrap", words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review, cx))
                 .child(toggle("surface-hidden", words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review, cx))
         })
-        .when(diff, |bar| {
+        .when(!compact && diff, |bar| {
             bar.child(toggle("surface-whole", words::WHOLE, prefs.whole, ReviewCommand::ToggleFileMode, review, cx))
         })
         .children(viewed.map(|viewed| {

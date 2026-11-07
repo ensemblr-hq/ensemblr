@@ -19,12 +19,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ensemblr_ui::probe::Probe as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, ListAlignment, ListState, ParentElement as _,
     Pixels, Point, Render, Styled as _, Subscription, Window, list, px,
 };
 use gpui_component::input::{InputEvent, InputState, TextareaState};
-use gpui_component::v_flex;
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::{menus, parts};
 use crate::model::review::checks::{self, ChecksRow};
@@ -52,6 +53,8 @@ pub(crate) struct ChecksTab {
     list: ListState,
     /// Something has scrolled under the pinned pull request.
     scrolled: Rc<Cell<bool>>,
+    /// Rows run on past the panel's foot.
+    below: Rc<Cell<bool>>,
     fields: Option<Fields>,
     /// The title and description editor is open over an existing pull
     /// request, whose title the head already shows.
@@ -69,15 +72,20 @@ impl ChecksTab {
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         let scrolled = Rc::new(Cell::new(false));
+        let below = Rc::new(Cell::new(false));
         let (tab, seen, watched) = (cx.entity().downgrade(), scrolled.clone(), list.clone());
+        let seen_below = below.clone();
         list.set_scroll_handler(move |_, _, cx| {
             // The list holds its own state while it calls this, so its
             // offset is read once it lets go.
             let (tab, seen, watched) = (tab.clone(), seen.clone(), watched.clone());
+            let seen_below = seen_below.clone();
             cx.defer(move |cx| {
                 let top = watched.logical_scroll_top();
                 let now = top.item_ix > 0 || top.offset_in_item > px(0.);
-                if seen.replace(now) != now {
+                let under = more_below(&watched);
+                let moved = seen.replace(now) != now;
+                if seen_below.replace(under) != under || moved {
                     let _gone = tab.update(cx, |_, cx| cx.notify());
                 }
             });
@@ -88,6 +96,7 @@ impl ChecksTab {
             laid: None,
             list,
             scrolled,
+            below,
             fields: None,
             editing: false,
             opened: checks::Opened::default(),
@@ -302,6 +311,11 @@ impl Fields {
     }
 }
 
+/// Whether `list`'s rows run on past its foot.
+fn more_below(list: &ListState) -> bool {
+    list.max_offset_for_scrollbar().y + list.scroll_px_offset_for_scrollbar().y > px(1.)
+}
+
 impl Render for ChecksTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         // A no-op unless the review moved since the rows were laid out.
@@ -314,6 +328,10 @@ impl Render for ChecksTab {
         let top = self.list.logical_scroll_top();
         let scrolled = top.item_ix > 0 || top.offset_in_item > px(0.);
         self.scrolled.set(scrolled);
+        // Rows run on under the panel's foot: the last one fades there
+        // rather than being cut.
+        let below = more_below(&self.list);
+        self.below.set(below);
         v_flex()
             .size_full()
             .child({
@@ -329,6 +347,7 @@ impl Render for ChecksTab {
             .child(
                 // A wrapper, which a probe can mark: the scenes scroll it.
                 gpui::div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .w_full()
@@ -351,7 +370,10 @@ impl Render for ChecksTab {
                         })
                         .size_full()
                         .pb_3(),
-                    ),
+                    )
+                    .when(below, |area| {
+                        area.child(ensemblr_ui::chrome::fade_into(cx.theme().background).bottom_0())
+                    }),
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
     }
