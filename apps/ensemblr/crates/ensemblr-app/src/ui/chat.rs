@@ -11,6 +11,7 @@
 //! - `composer` (C): the composer;
 //! - `tabs` (C): the tab strip.
 
+pub(crate) mod attachment;
 pub(crate) mod attention;
 pub(crate) mod composer;
 pub(crate) mod tabs;

@@ -70,6 +70,27 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
     }
 }
 
+/// What a click on a token does, past its ×: its file opens in a preview
+/// tab, or comes to the front ([`crate::ui::chat::attachment`]).
+pub(super) fn token_click(
+    state: &Entity<ComposerState>,
+) -> impl Fn(&gpui_component::input::InlineTokenClickEvent, &mut Window, &mut App) + 'static {
+    let state = state.downgrade();
+    move |event, window, cx| {
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let composer = state.read(cx);
+        let (app, workspace) = (composer.app().clone(), composer.workspace());
+        let Some(attachment) = composer.attachment(event.token().id()).cloned() else {
+            return;
+        };
+        let window = window.window_handle();
+        let chip = (workspace, attachment.kind);
+        crate::ui::chat::attachment::click(&app, chip, &attachment.path, window, cx);
+    }
+}
+
 /// How the field draws each token: the attachment's icon and name, dimmed
 /// with "Attaching…" while it is stored, and a remove ×. The field keeps
 /// the renderer, so it holds both weakly: a strong `input` would keep the
@@ -97,7 +118,14 @@ pub(super) fn token_renderer(
         );
         let input = input.clone();
         let remove = id.clone();
+        // A click on the chip, past its ×, opens its file (`token_click`).
+        let opens = attachment.as_ref().map_or(Err(words::STILL_ATTACHING), |attachment| {
+            let click = crate::ui::chat::attachment::ChipClick::of(attachment.kind);
+            Ok(SharedString::from(click.tooltip(&attachment.name)))
+        });
+        let muted = cx.theme().muted;
         h_flex()
+            .id(SharedString::from(format!("token-{id}")))
             .h(px(TOKEN_HEIGHT))
             .max_w(px(260.))
             .pl_2()
@@ -109,7 +137,16 @@ pub(super) fn token_renderer(
             .bg(if token.is_selected() {
                 cx.theme().selection
             } else {
-                cx.theme().muted
+                muted
+            })
+            .map(|chip| match &opens {
+                Ok(tip) => chip
+                    .cursor_pointer()
+                    .when(!token.is_selected(), |chip| {
+                        chip.hover(|chip| chip.bg(Fill::Quiet.on(muted, cx)))
+                    })
+                    .tip(tip.clone()),
+                Err(why) => chip.tip(*why),
             })
             .text_body()
             .text_color(if storing {

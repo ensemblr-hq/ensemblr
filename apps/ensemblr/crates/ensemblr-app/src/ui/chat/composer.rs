@@ -572,7 +572,8 @@ impl ComposerView {
         let field = Textarea::new(&self.input)
             .appearance(false)
             .aria_label(words::FIELD)
-            .token(tokens);
+            .token(tokens)
+            .on_token_click(parts::token_click(&self.state));
         let lit = {
             #[cfg(any(test, feature = "ui-snapshots"))]
             {

@@ -11,9 +11,14 @@ use std::time::Duration;
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
-use ensemblr_ui::timeline::actions::{OnChoice, OnFile, OnLine};
+use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_ui::timeline::actions::{FilePlace, OnChoice, OnFile, OnLine, WrapFile};
 use ensemblr_ui::timeline::{Actions, Column, FileAction, Id, Preset};
-use gpui::{App, ClipboardItem, SharedString, WeakEntity, Window};
+use gpui::{
+    AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, div,
+};
 
 use super::{TimelineView, menu, row, text};
 use crate::command::chat::Recover;
@@ -48,6 +53,7 @@ pub(super) fn column(
         file: Some(file(timeline)),
         text: Some(text::drawing(timeline.clone())),
         slot: Some(text::slot(timeline.clone())),
+        wrap_file: Some(wrap_file(timeline)),
         ..Actions::default()
     };
     Column::new(Preset::ensemblr(), actions)
@@ -164,6 +170,51 @@ fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
             if let (Some(recovery), Some(turn)) = (Recovery::of_id(choice), turn) {
                 window.dispatch_action(Box::new(Recover { recovery, turn }), cx);
             }
+        },
+    )
+}
+
+/// A prompt's file chip, sent or on its way, with a click that opens its
+/// file in a preview tab, or shows its folder (`ui::chat::attachment`).
+/// The shared chip draws the pointer, the hover and its path's tooltip.
+fn wrap_file(timeline: &WeakEntity<SessionTimeline>) -> WrapFile {
+    let timeline = timeline.clone();
+    Rc::new(
+        move |id: &Id, path: &Path, place: FilePlace, element: AnyElement, cx: &mut App| {
+            let Some(timeline) = timeline.upgrade().filter(|_| place == FilePlace::Attachment)
+            else {
+                return element;
+            };
+            let read = timeline.read(cx);
+            let Some(workspace) = row::workspace(read, cx) else {
+                return element;
+            };
+            let kind = read
+                .attachment_kind(path)
+                .unwrap_or(AttachmentKind::File);
+            let path = path.to_path_buf();
+            div()
+                .id(SharedString::from(format!(
+                    "open-{}-{}",
+                    id.key,
+                    path.display()
+                )))
+                .flex_none()
+                .max_w_full()
+                .child(element)
+                .on_click(move |_, window, cx| {
+                    if let Some(app) = row::app(cx) {
+                        let window = window.window_handle();
+                        crate::ui::chat::attachment::click(
+                            &app,
+                            (workspace, kind),
+                            &path,
+                            window,
+                            cx,
+                        );
+                    }
+                })
+                .into_any_element()
         },
     )
 }

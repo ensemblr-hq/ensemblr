@@ -22,6 +22,16 @@ pub(crate) const STOP_TOOLTIP: &str = "Stop the turn";
 pub(crate) const ATTACH: &str = "Attach files";
 /// A tray item's remove button.
 pub(crate) const REMOVE: &str = "Remove";
+/// An attachment chip's tooltip: what a click on it opens.
+pub(crate) fn open_attachment(name: &str) -> String {
+    format!("Open {name}")
+}
+/// A folder chip's tooltip: a click shows it in the file manager.
+pub(crate) fn reveal_attachment(name: &str) -> String {
+    format!("Show {name} in the file manager")
+}
+/// An attachment chip's tooltip while the daemon stores it.
+pub(crate) const STILL_ATTACHING: &str = "Opens once it's attached";
 
 /// The tray's count of the cards past its two rows.
 pub(crate) fn more_attachments(count: usize) -> String {

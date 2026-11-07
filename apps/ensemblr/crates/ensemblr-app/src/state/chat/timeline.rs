@@ -554,6 +554,28 @@ impl SessionTimeline {
         })
     }
 
+    /// The kind of the file at `path` a prompt it shows carries, recorded
+    /// or still on its way.
+    pub(crate) fn attachment_kind(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<ensemblr_core::attachment::AttachmentKind> {
+        self.rows.iter().find_map(|row| {
+            let tokens = match row {
+                Row::Entry(entry) => match &entry.entry.kind {
+                    EntryKind::UserPrompt { tokens, .. } => tokens,
+                    _ => return None,
+                },
+                Row::Pending { message, .. } => &message.tokens,
+                Row::LoadingOlder | Row::Live => return None,
+            };
+            tokens
+                .iter()
+                .find(|token| token.attachment.path == path)
+                .map(|token| token.attachment.kind)
+        })
+    }
+
     /// Shows `message` at the end at once, until the daemon records it;
     /// its id, for [`Self::unpend`]. The view goes to the newest entries.
     pub(crate) fn pend(&mut self, message: Message, cx: &mut Context<'_, Self>) -> u64 {
