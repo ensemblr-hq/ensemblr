@@ -93,7 +93,7 @@ pub(crate) fn trigger(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
 }
 
 /// Opens `tab`'s panel, for a scene.
-#[cfg(feature = "ui-snapshots")]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn open_for(tab: TabKey, cx: &mut App) {
     cx.default_global::<OpenPanels>().0.insert(tab);
 }
