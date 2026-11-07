@@ -71,11 +71,16 @@ impl ChecksTab {
         let scrolled = Rc::new(Cell::new(false));
         let (tab, seen, watched) = (cx.entity().downgrade(), scrolled.clone(), list.clone());
         list.set_scroll_handler(move |_, _, cx| {
-            let top = watched.logical_scroll_top();
-            let now = top.item_ix > 0 || top.offset_in_item > px(0.);
-            if seen.replace(now) != now {
-                let _gone = tab.update(cx, |_, cx| cx.notify());
-            }
+            // The list holds its own state while it calls this, so its
+            // offset is read once it lets go.
+            let (tab, seen, watched) = (tab.clone(), seen.clone(), watched.clone());
+            cx.defer(move |cx| {
+                let top = watched.logical_scroll_top();
+                let now = top.item_ix > 0 || top.offset_in_item > px(0.);
+                if seen.replace(now) != now {
+                    let _gone = tab.update(cx, |_, cx| cx.notify());
+                }
+            });
         });
         parts::tab(review, Self::relayout, cx, |review, subscriptions| Self {
             review,
