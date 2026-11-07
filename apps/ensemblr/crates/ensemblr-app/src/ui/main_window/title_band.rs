@@ -60,9 +60,12 @@ impl MainWindow {
         // The coloured e, the kit's dark or light drawing. The brand never
         // sets it beside the name (ADR 0137): where the band reads
         // "Ensemblr", the name stands alone.
+        // Nor over the wizard, whose page shows the wordmark (the welcome
+        // screen's band already reads "Ensemblr").
         let crumbs = self.crumbs(cx);
+        let wordmark = self.app.read(cx).view() == View::Onboarding;
         let band = band
-            .when(!names_the_product(&crumbs, width), |band| {
+            .when(!wordmark && !names_the_product(&crumbs, width), |band| {
                 band.leading(div().px_1().child(crate::ui::lockup::mark(window, cx)))
             })
             .center(Self::breadcrumb(crumbs, width, cx));
