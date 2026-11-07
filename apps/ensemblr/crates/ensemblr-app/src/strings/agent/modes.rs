@@ -48,7 +48,7 @@ pub(crate) const REFINE_DOES: &str = "Write what to change; the agent revises th
 /// Hands the plan to a new chat.
 pub(crate) const HAND_OFF: &str = "Hand off";
 /// Hand off's tooltip.
-pub(crate) const HAND_OFF_DOES: &str = "A new chat in this workspace implements the plan";
+pub(crate) const HAND_OFF_DOES: &str = "A new chat in this Workspace implements the plan";
 /// Hand off on this chat's model.
 pub(crate) const SAME_MODEL: &str = "Same Model";
 
@@ -101,12 +101,12 @@ pub(crate) const CANCEL: &str = "Cancel";
 /// Opens a job's log.
 pub(crate) const OPEN_LOG: &str = "Open log";
 /// Show Compute Queue with nothing in it.
-pub(crate) const QUEUE_EMPTY: &str = "Nothing is in the compute queue.";
+pub(crate) const QUEUE_EMPTY: &str = "Nothing is in the Compute queue.";
 /// Where a file the app can't open yet is: `path` in the Workspace
 /// `place`.
 pub(crate) fn file_at(path: &str, place: &str) -> String {
     if place.is_empty() {
-        format!("It's {path} in its workspace.")
+        format!("It's {path} in its Workspace.")
     } else {
         format!("It's {path} in {place}.")
     }

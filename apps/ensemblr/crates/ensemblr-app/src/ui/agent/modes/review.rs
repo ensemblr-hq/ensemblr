@@ -202,8 +202,11 @@ where
         // menu opens upward, never slid back over its own button.
         .dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |menu, window, cx| {
             let same = std::rc::Rc::clone(&same);
+            // Same model is what a hand-off does unless the user picks
+            // another, so it carries the check.
             let mut rows = Menu::new().row(
                 Row::new(words::SAME_MODEL)
+                    .checked(true)
                     .on_click(move |event, window, cx| same(event, window, cx)),
             );
             let catalogue = composer

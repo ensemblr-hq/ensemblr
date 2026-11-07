@@ -57,13 +57,13 @@ pub(crate) fn title(asker: Asker, kind: &ConfirmationKind) -> String {
 pub(crate) const fn why(kind: &ConfirmationKind) -> &'static str {
     match kind {
         ConfirmationKind::ControlWrite { .. } => {
-            "This workspace asks before an agent changes anything in it."
+            "This Workspace asks before an agent changes anything in it."
         }
         ConfirmationKind::Peer { .. } => {
             "A peer is a second agent working in this same checkout, so Ensemblr always asks."
         }
         ConfirmationKind::Frontier { .. } => {
-            "It's a frontier model, which costs more. If you approve, agents in this workspace \
+            "It's a frontier model, which costs more. If you approve, agents in this Workspace \
              can use it until Ensemblr restarts."
         }
         ConfirmationKind::AppSettings { .. } => {
@@ -172,29 +172,29 @@ pub(crate) const NOT_SENT: &str = "Couldn't send your answer. Try again.";
 /// What each control write (camelCase, as the daemon names its op) does,
 /// as the rest of "wants to …".
 const ACTIONS: &[(&str, &str)] = &[
-    ("spawnChatTab", "open a chat tab"),
+    ("spawnChatTab", "open a Chat tab"),
     ("startConversation", "start a conversation"),
     ("sendFollowUp", "send a follow-up to another chat"),
     ("messageConcierge", "message the Concierge"),
-    ("closeTab", "close a chat tab"),
+    ("closeTab", "close a Chat tab"),
     ("startTerminal", "start a terminal"),
     ("stopTerminal", "stop a terminal"),
     ("writeTerminal", "type into a terminal"),
-    ("runQueued", "run a command in the compute queue"),
-    ("cancelJob", "cancel a compute queue job"),
+    ("runQueued", "run a command in the Compute queue"),
+    ("cancelJob", "cancel a Compute queue job"),
     ("openTab", "open a tab"),
-    ("focusTab", "bring a chat tab forward"),
+    ("focusTab", "bring a Chat tab forward"),
     ("focusDockTab", "bring a terminal forward"),
     ("focusPanel", "bring a panel forward"),
-    ("focusWorkspace", "switch to another workspace"),
-    ("createWorkspace", "create a workspace"),
-    ("setWorkspaceStatus", "move this workspace on the board"),
+    ("focusWorkspace", "switch to another Workspace"),
+    ("createWorkspace", "create a Workspace"),
+    ("setWorkspaceStatus", "move this Workspace on the Board"),
     ("mergePullRequest", "merge the pull request"),
     ("setName", "rename its chat"),
     ("setBranchName", "rename the branch"),
     ("setSummary", "set its chat's summary"),
-    ("addDiffComments", "add review comments"),
-    ("resolveDiffComments", "resolve review comments"),
+    ("addDiffComments", "add Review comments"),
+    ("resolveDiffComments", "resolve Review comments"),
     ("startReview", "start a review"),
     ("linearCreateComment", "comment on a Linear issue"),
     ("linearCreateIssue", "file a Linear issue"),
@@ -207,7 +207,7 @@ fn action(op: &str) -> &'static str {
     ACTIONS
         .iter()
         .find(|(name, _)| *name == op)
-        .map_or("change something in this workspace", |(_, words)| words)
+        .map_or("change something in this Workspace", |(_, words)| words)
 }
 
 /// Whether [`ACTIONS`] has words of its own for `op`.
@@ -251,7 +251,7 @@ mod tests {
         };
         assert_eq!(
             title(Asker::Terminal, &unknown),
-            "An agent in a terminal wants to change something in this workspace"
+            "An agent in a terminal wants to change something in this Workspace"
         );
         assert_eq!(detail(&unknown).as_deref(), Some("somethingNew"));
         let settings = ConfirmationKind::AppSettings {

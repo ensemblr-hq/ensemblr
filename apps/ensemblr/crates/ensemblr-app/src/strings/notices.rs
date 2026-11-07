@@ -18,7 +18,7 @@ pub(crate) fn of(notice: &Notice) -> String {
         }
         Notice::BranchKept {
             reason: KeptBecause::Adopted,
-        } => "The branch stays: the workspace adopted it.".to_owned(),
+        } => "The branch stays: the Workspace adopted it.".to_owned(),
         Notice::SetupSkipped => "Setup didn't run again: nothing it depends on changed.".to_owned(),
         Notice::ArchiveScriptFailed { status } => match status {
             Some(status) => format!("The archive script failed with status {status}."),
@@ -28,7 +28,7 @@ pub(crate) fn of(notice: &Notice) -> String {
             "The branch moved since it was archived, so the archived changes weren't put back."
                 .to_owned()
         }
-        Notice::NameKept => "The workspace kept its name.".to_owned(),
+        Notice::NameKept => "The Workspace kept its name.".to_owned(),
         Notice::Settings(notice) => super::settings::notice(notice),
     }
 }

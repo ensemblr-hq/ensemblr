@@ -73,7 +73,7 @@ pub(crate) fn attachment(problem: &AttachmentProblem) -> String {
         ),
         // Phase 11: the composer offers Link Directory… beside it.
         AttachmentProblem::FolderOutsideWorkspace { path } => format!(
-            "{} is outside this workspace. Link it to let the agent read it.",
+            "{} is outside this Workspace. Link it to let the agent read it.",
             path.display()
         ),
     }

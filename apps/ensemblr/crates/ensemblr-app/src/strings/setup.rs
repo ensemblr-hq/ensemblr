@@ -91,7 +91,7 @@ pub(crate) const fn passed(id: CheckId) -> &'static str {
     match id {
         CheckId::Config => "Read without problems.",
         CheckId::Store => "Open.",
-        CheckId::Root => "Ensemblr can keep its clones and workspaces here.",
+        CheckId::Root => "Ensemblr can keep its clones and Workspaces here.",
         CheckId::Shell => "Your login shell's PATH reaches every agent.",
         CheckId::Keyring => "Secrets are kept in the system keyring.",
         CheckId::Git | CheckId::GhInstalled => "Installed.",
@@ -133,7 +133,7 @@ pub(crate) fn problem(problem: &CheckProblem) -> String {
             "Secrets are kept in Ensemblr's own file, as you chose.".to_owned()
         }
         CheckProblem::GitMissing => {
-            "Git isn't installed. Ensemblr needs it for workspaces.".to_owned()
+            "Git isn't installed. Ensemblr needs it for Workspaces.".to_owned()
         }
         CheckProblem::GhMissing => {
             "The GitHub CLI isn't installed. Pull requests won't work without it.".to_owned()
@@ -327,7 +327,7 @@ pub(crate) fn clone_typed(repository: &str) -> String {
 pub(crate) const PRIVATE: &str = "Private";
 
 /// Quick start's title.
-pub(crate) const QUICK_START_TITLE: &str = "Create project";
+pub(crate) const QUICK_START_TITLE: &str = "Create Project";
 
 /// Quick start's one line.
 pub(crate) const QUICK_START_NOTE: &str =

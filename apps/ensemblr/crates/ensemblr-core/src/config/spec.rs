@@ -122,8 +122,6 @@ settings! {
     /// The daemon fetches the pictures answers link to over https (new in
     /// Ensemblr Next, ADR 0132).
     LoadImagesFromWeb = "app.appearance.loadImagesFromWeb",
-    /// The custom title bar or the system's (Linux).
-    TitleBar = "app.appearance.titleBar",
     /// The terminal's font.
     TerminalFont = "app.appearance.terminalFont",
     /// Its size.
@@ -402,12 +400,6 @@ pub const SPECS: &[Spec] = &[
         ReadWrite,
     ),
     spec(S::LoadImagesFromWeb, Bool, ON, ReadWrite),
-    spec(
-        S::TitleBar,
-        Choice(&["custom", "system"]),
-        || json!("custom"),
-        ReadWrite,
-    ),
     spec(S::TerminalFont, Kind::Text, MONO, ReadWrite),
     spec(
         S::TerminalFontSize,
@@ -476,6 +468,8 @@ pub const RETIRED: &[&str] = &[
     "app.dictation.baseUrl",
     "app.dictation.model",
     "app.dictation.language",
+    // The system's title bar on Linux: Ensemblr ships only its own frame.
+    "app.appearance.titleBar",
 ];
 
 /// Why a setting has no row in the Settings window.
@@ -510,7 +504,6 @@ pub const INERT: &[SettingId] = &[
     S::DelegationInitiative,
     S::RoleAssignments,
     S::ClaudeSubagentMode,
-    S::TitleBar,
 ];
 
 #[cfg(test)]

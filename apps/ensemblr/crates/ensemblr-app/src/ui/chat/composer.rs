@@ -419,6 +419,8 @@ impl ComposerView {
     fn measured(&mut self, height: f32, width: f32, cx: &mut Context<'_, Self>) {
         if (self.width - width).abs() > 0.5 {
             self.width = width;
+            self.sync_banner
+                .update(cx, |banner, cx| banner.set_width(width, cx));
             cx.notify();
         }
         if (self.height - height).abs() > 0.5 {

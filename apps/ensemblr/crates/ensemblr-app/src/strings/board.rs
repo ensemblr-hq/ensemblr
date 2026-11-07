@@ -27,6 +27,8 @@ pub(crate) const fn empty(column: BoardColumn) -> &'static str {
 
 /// The column navigator, shown where the columns don't all fit.
 pub(crate) const COLUMNS: &str = "Columns";
+/// The one menu a narrow Board folds its issue view, team and columns into.
+pub(crate) const FILTERS: &str = "Filters";
 /// The column navigator's tooltip.
 pub(crate) const COLUMNS_TIP: &str = "Go to a column";
 
@@ -43,8 +45,8 @@ pub(crate) fn more_columns_tip(names: &[&str]) -> String {
 /// The toolbar's filter placeholder.
 pub(crate) const FILTER_PLACEHOLDER: &str = "Filter cards";
 /// The project facet with none chosen.
-pub(crate) const ALL_PROJECTS: &str = "All projects";
+pub(crate) const ALL_PROJECTS: &str = "All Projects";
 /// The toolbar's one primary button.
-pub(crate) const NEW_WORKSPACE: &str = "New workspace";
+pub(crate) const NEW_WORKSPACE: &str = "New Workspace";
 /// A filter that matches no card.
 pub(crate) const NO_MATCHES: &str = "No cards match.";

@@ -63,10 +63,6 @@ impl Render for AppearancePane {
         let mut sections = vec![self.interface(window, cx), self.code(window, cx)];
         sections.push(self.form.group(GroupId::Timeline, window, cx));
         sections.push(self.terminal(window, cx));
-        // The system's title bar is a Linux choice: macOS always has its own.
-        if !cfg!(target_os = "macos") {
-            sections.push(self.form.group(GroupId::Window, window, cx));
-        }
         stack(sections)
     }
 }

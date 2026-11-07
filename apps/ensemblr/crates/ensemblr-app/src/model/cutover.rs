@@ -443,8 +443,8 @@ mod tests {
 
         assert!(report.contains(&fingerprint));
         assert!(report.contains("Board columns and ordering"));
-        assert!(report.contains("Pinned workspaces"));
-        assert!(report.contains("Open chat tabs and their order"));
+        assert!(report.contains("Pinned Workspaces"));
+        assert!(report.contains("Open Chat tabs and their order"));
         assert!(report.contains("Window and interface preferences"));
         assert!(report.contains("Not counted in Ensemblr 0.2"));
         assert!(report.contains("workspaces/old/broken"));

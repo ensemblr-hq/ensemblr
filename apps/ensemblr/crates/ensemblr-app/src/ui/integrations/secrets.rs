@@ -371,42 +371,41 @@ impl Render for AddIdentity {
         };
         // Why a field was refused sits right under that field.
         let why = |field: IdentityField| fault(field).map(|why| field_fault::message(why, cx));
+        // The dialog is the card: its fields sit on it, with no second
+        // border inside.
         v_flex()
             .gap_3()
-            .child(note(words::INSTANCE_HINT, cx))
-            .child(group(
-                vec![
-                    row(
-                        words::LABEL,
-                        None,
-                        Input::new(&self.label).dense().into_any_element(),
-                        None,
-                        cx,
-                    ),
-                    row(
-                        words::SITE,
-                        Some(format!("US: {} · EU: {}", words::US_CLOUD, words::EU_CLOUD).into()),
-                        input(&self.site, IdentityField::Site),
-                        why(IdentityField::Site),
-                        cx,
-                    ),
-                    row(
-                        words::CLIENT_ID,
-                        None,
-                        input(&self.client_id, IdentityField::ClientId),
-                        why(IdentityField::ClientId),
-                        cx,
-                    ),
-                    row(
-                        words::CLIENT_SECRET,
-                        Some(words::SECRET_ONCE.into()),
-                        input(&self.secret, IdentityField::Secret),
-                        why(IdentityField::Secret),
-                        cx,
-                    ),
-                ],
-                cx,
-            ))
+            .child(note(words::ADD_IDENTITY_LINE, cx))
+            .child(v_flex().children([
+                row(
+                    words::LABEL,
+                    None,
+                    Input::new(&self.label).dense().into_any_element(),
+                    None,
+                    cx,
+                ),
+                row(
+                    words::SITE,
+                    Some(format!("US: {} · EU: {}", words::US_CLOUD, words::EU_CLOUD).into()),
+                    input(&self.site, IdentityField::Site),
+                    why(IdentityField::Site),
+                    cx,
+                ),
+                row(
+                    words::CLIENT_ID,
+                    None,
+                    input(&self.client_id, IdentityField::ClientId),
+                    why(IdentityField::ClientId),
+                    cx,
+                ),
+                row(
+                    words::CLIENT_SECRET,
+                    Some(words::SECRET_ONCE.into()),
+                    input(&self.secret, IdentityField::Secret),
+                    why(IdentityField::Secret),
+                    cx,
+                ),
+            ]))
             .child(
                 h_flex()
                     .justify_end()

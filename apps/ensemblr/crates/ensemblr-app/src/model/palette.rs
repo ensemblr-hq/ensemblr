@@ -189,7 +189,7 @@ pub(crate) struct Row {
 }
 
 impl Row {
-    fn plain(item: Item, label: String) -> Self {
+    pub(crate) fn plain(item: Item, label: String) -> Self {
         Self {
             item,
             label,

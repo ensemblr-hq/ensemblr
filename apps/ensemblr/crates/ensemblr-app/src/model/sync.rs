@@ -131,35 +131,27 @@ pub(crate) fn line(lease: &LeaseView) -> Option<String> {
     }
 }
 
-/// What the Workspace header shows of its lease: the pill's words, and
-/// whether Move here is offered beside it.
+/// What the Workspace header shows of its lease: a pill only. Move here
+/// lives on the banner below it, once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pill {
     /// The pill's words.
     pub(crate) words: String,
     /// The pill's tooltip: the whole sentence.
     pub(crate) detail: String,
-    /// Whether Move here goes beside it.
-    pub(crate) move_here: bool,
 }
 
 /// The header's pill for `lease`; `None` while the Workspace is here.
 pub(crate) fn pill(lease: &LeaseView) -> Option<Pill> {
     let detail = line(lease)?;
-    let (words, move_here) = match lease {
-        LeaseView::Elsewhere { machine } => (words::pill_on(&short(machine)), true),
-        LeaseView::Free => (words::PILL_FREE.to_owned(), true),
-        LeaseView::Asking { .. } => (words::PILL_WAITING.to_owned(), false),
-        LeaseView::Moving { .. } | LeaseView::Releasing { .. } => {
-            (words::PILL_MOVING.to_owned(), false)
-        }
+    let words = match lease {
+        LeaseView::Elsewhere { machine } => words::pill_on(&short(machine)),
+        LeaseView::Free => words::PILL_FREE.to_owned(),
+        LeaseView::Asking { .. } => words::PILL_WAITING.to_owned(),
+        LeaseView::Moving { .. } | LeaseView::Releasing { .. } => words::PILL_MOVING.to_owned(),
         LeaseView::Unsynced | LeaseView::Here => return None,
     };
-    Some(Pill {
-        words,
-        detail,
-        move_here,
-    })
+    Some(Pill { words, detail })
 }
 
 /// A Machine's name without the app the server's name ends with: the pill
@@ -280,7 +272,6 @@ mod tests {
         assert_eq!(line(&elsewhere).as_deref(), Some("Working on brahms"));
         let pill = pill(&elsewhere).unwrap();
         assert_eq!(pill.words, "On brahms");
-        assert!(pill.move_here);
         assert!(matches!(banner(&elsewhere), Some(Banner::Elsewhere { .. })));
     }
 
@@ -296,11 +287,14 @@ mod tests {
         assert_eq!(
             banner(&asking),
             Some(Banner::Waiting {
-                text: "Waiting for brahms (dev is running)".to_owned(),
+                text: "brahms is busy: dev is running.".to_owned(),
                 parked: Some("2 messages wait to be sent here".to_owned()),
             })
         );
-        assert!(!pill(&asking).unwrap().move_here);
+        assert_eq!(
+            pill(&asking).unwrap().words,
+            crate::strings::sync::PILL_WAITING
+        );
     }
 
     #[test]

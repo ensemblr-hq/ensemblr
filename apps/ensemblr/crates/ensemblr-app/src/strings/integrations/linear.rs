@@ -88,6 +88,8 @@ pub(crate) const EDIT: &str = "Edit";
 pub(crate) const CLOSE_EDITOR: &str = "Close editor";
 pub(crate) const LOADING: &str = "Loading Linear issues…";
 pub(crate) const EMPTY: &str = "No Linear issues match these filters.";
+/// Above the open issue when it replaces the list in a narrow window.
+pub(crate) const BACK: &str = "Back to issues";
 pub(crate) const PICK: &str = "Choose an issue to read its details.";
 pub(crate) const COMMENTS: &str = "Comments";
 pub(crate) const DESCRIPTION: &str = "Description";
@@ -135,7 +137,7 @@ pub(crate) const fn priority(level: u8) -> &'static str {
 pub(crate) const NO_DESCRIPTION: &str = "No description.";
 
 /// An issue in no Linear project.
-pub(crate) const NO_PROJECT: &str = "No project";
+pub(crate) const NO_PROJECT: &str = "No Linear project";
 
 /// Why Connect Linear is off with no OAuth app.
 pub(crate) const NO_CLIENT_ID: &str = "This build has no Linear app to sign in with. Add your Linear OAuth app's client ID as app.linear.clientId in config.json.";

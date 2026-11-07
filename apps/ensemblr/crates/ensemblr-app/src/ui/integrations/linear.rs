@@ -35,6 +35,18 @@ const LIST_WIDTH: f32 = 318.;
 /// The widest the issue reads, as an answer does.
 const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
 
+/// Below this window width an open issue replaces the list, which a
+/// "Back to issues" control brings back; the list and the issue side by
+/// side would leave the issue a narrow third column.
+const SIDE_BY_SIDE: f32 = 1100.;
+/// Below this width the editor's properties column takes the list's room.
+const EDITOR_BESIDE_LIST: f32 = 1280.;
+
+/// Whether the issue list shows beside the detail pane at `width`.
+fn list_shown(width: f32, open: bool, editing: bool) -> bool {
+    !(open && (width < SIDE_BY_SIDE || (editing && width < EDITOR_BESIDE_LIST)))
+}
+
 const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
 /// Linear's cached centre-region view.
@@ -215,7 +227,20 @@ impl LinearView {
 impl Render for LinearView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.app.read(cx).linear().clone();
-        let editor_hides_list = model.editing && window.viewport_size().width.as_f32() < 1280.;
+        let width = window.viewport_size().width.as_f32();
+        let shows_list = list_shown(width, model.detail.is_some(), model.editing);
+        // Only a narrow window hides the list to read; it offers the way back.
+        let back = (model.detail.is_some() && width < SIDE_BY_SIDE).then(|| {
+            let app = self.app.clone();
+            h_flex().px_3().pt_2().child(
+                Button::new("linear-back")
+                    .ghost()
+                    .dense()
+                    .icon(IconName::ChevronLeft)
+                    .label(words::BACK)
+                    .on_click(move |_, _, cx| app.update(cx, AppState::close_linear_issue)),
+            )
+        });
         let failure = model.failure.clone().map(|failure| {
             div()
                 .px_3()
@@ -263,7 +288,7 @@ impl Render for LinearView {
                 h_flex()
                     .flex_1()
                     .min_h_0()
-                    .when(!editor_hides_list, |row| {
+                    .when(shows_list, |row| {
                         row.child(
                             div()
                                 .w(px(LIST_WIDTH))
@@ -275,11 +300,12 @@ impl Render for LinearView {
                         )
                     })
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .child(self.detail(&model, window, cx)),
+                        v_flex().flex_1().min_w_0().h_full().children(back).child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .child(self.detail(&model, window, cx)),
+                        ),
                     )
                     .when(model.editing, |row| {
                         let closing = self.app.clone();
@@ -533,4 +559,23 @@ fn description_of(detail: &LinearIssueDetail) -> &str {
         .description
         .as_deref()
         .unwrap_or(words::NO_DESCRIPTION)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::list_shown;
+
+    #[test]
+    fn a_narrow_window_reads_the_open_issue_in_place_of_the_list() {
+        assert!(!list_shown(960., true, false));
+        assert!(list_shown(960., false, false));
+        assert!(list_shown(1440., true, false));
+    }
+
+    #[test]
+    fn editing_hides_the_list_below_the_editor_width_only() {
+        assert!(!list_shown(1200., true, true));
+        assert!(list_shown(1200., true, false));
+        assert!(list_shown(1440., true, true));
+    }
 }

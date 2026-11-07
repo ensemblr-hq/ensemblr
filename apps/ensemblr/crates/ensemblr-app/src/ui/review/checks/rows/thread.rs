@@ -150,7 +150,7 @@ fn note_row(
                 .when(!expanded, |body| {
                     body.line_clamp(PREVIEW_LINES).text_ellipsis()
                 })
-                .when(note.resolved, |body| body.line_through().text_color(muted))
+                .when(note.resolved, |body| body.text_color(muted))
                 .child(body),
         )
         .children(actions)
