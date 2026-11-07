@@ -787,11 +787,12 @@ fn row(
 /// The chosen row's button while its Workspace is made: a spinner and
 /// "Creating…", which takes no press.
 fn creating() -> AnyElement {
+    // Loading is as inert as disabled, and keeps the button's colours.
     Button::new("create-from-creating")
         .primary()
         .dense()
+        .icon(Icon::default().path("icons/loader-circle.svg"))
         .loading(true)
-        .disabled(true)
         .label(words::CREATING)
         .into_any_element()
 }
