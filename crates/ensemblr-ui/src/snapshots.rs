@@ -151,6 +151,9 @@ fn render<V: Render + 'static>(
     cx.update(|cx| {
         clock::freeze(FROZEN_AT, cx);
         cx.set_reduce_motion(true);
+        cx.set_global(crate::keys::KeyStyle {
+            mac: matches!(shot.chrome, Chrome::Mac { .. }),
+        });
         Theme::change(shot.mode, None, cx);
     });
     let mut view = None;

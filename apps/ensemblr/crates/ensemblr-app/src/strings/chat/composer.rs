@@ -110,17 +110,14 @@ pub(crate) const fn level(level: ThinkingLevel) -> &'static str {
     }
 }
 
-/// The send key's hint, under an empty field: which Enter sends.
-pub(crate) const fn send_hint(key: SendKey) -> &'static str {
+/// The send key's hint: which Enter sends, with ⌘ or Ctrl as `mac` says.
+pub(crate) fn send_hint(key: SendKey, mac: bool) -> String {
     match key {
-        SendKey::Enter => "↵ send · ⇧↵ new line",
-        SendKey::ModEnter => {
-            if cfg!(target_os = "macos") {
-                "⌘↵ send · ↵ new line"
-            } else {
-                "Ctrl+↵ send · ↵ new line"
-            }
-        }
+        SendKey::Enter => "↵ send · ⇧↵ new line".to_owned(),
+        SendKey::ModEnter => format!(
+            "{} send · ↵ new line",
+            ensemblr_ui::keys::secondary("↵", mac)
+        ),
     }
 }
 

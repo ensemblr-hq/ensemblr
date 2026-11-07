@@ -23,13 +23,14 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, HeadlessAppContext,
     InputEvent as _, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PlatformInput, Point, Render, Window, WindowControls, px, size,
+    MouseUpEvent, PlatformInput, Render, Window, WindowControls, px, size,
 };
 use gpui_component::ThemeMode;
 use tokio::runtime::{Builder, Handle};
 
 use super::super::{entry, projects, task, task_id, tasks};
 use super::{report, scoped};
+use crate::model::connectors::ensemblr::BRIDGE_PICKER_PROBE;
 use crate::model::selection::SettingsSection;
 use crate::model::status::Tray;
 use crate::runtime::Io;
@@ -481,22 +482,18 @@ fn build(
     main_window(scene, chrome, runtime, window, cx).0.into()
 }
 
-/// Where the Bridge Task picker's trigger is at each of [`SIZES`], in the
-/// window's pixels: the same in both chromes.
-fn picker_trigger(size_name: &str) -> (f32, f32) {
-    match size_name {
-        "min" => (690., 295.),
-        "1280x800" => (860., 327.),
-        "1440x900" => (930., 327.),
-        "1920x1080" => (1170., 327.),
-        _ => (1480., 327.),
-    }
-}
-
-/// Clicks the Bridge Task picker at `(x, y)`, as a person opens it; panics
-/// when the click opens nothing, because the trigger has moved.
-fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle, (x, y): (f32, f32)) {
-    let position = Point::new(px(x), px(y));
+/// Clicks the middle of the Bridge Task picker's trigger, found by its
+/// probe, as a person opens it; panics when the trigger isn't drawn or the
+/// click opens nothing.
+fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
+    let Some(trigger) = ensemblr_ui::probe::bounds(BRIDGE_PICKER_PROBE) else {
+        panic!(
+            "connectors-ensemblr-picker: no Bridge Task picker drawn; probed: {:?}",
+            ensemblr_ui::probe::names()
+        );
+    };
+    let position = trigger.center();
+    let (x, y) = (f32::from(position.x), f32::from(position.y));
     let dispatch = |cx: &mut HeadlessAppContext, event: PlatformInput| {
         cx.update_window(window, |_, window, cx| {
             window.dispatch_event(event, cx);
@@ -584,7 +581,6 @@ pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
                     // worker and is never driven; GPUI's simulated executor
                     // remains the only executor doing work.
                     let runtime = Builder::new_current_thread().build().unwrap();
-                    let trigger = picker_trigger(size_name);
                     shoot_with(
                         &dir,
                         &shot,
@@ -595,7 +591,7 @@ pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
                         },
                         |cx, window| {
                             if scene == Scene::Picker {
-                                open_picker(cx, window, trigger);
+                                open_picker(cx, window);
                             }
                         },
                     );

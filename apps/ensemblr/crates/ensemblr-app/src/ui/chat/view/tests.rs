@@ -4,13 +4,14 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::followup::FollowUp;
 use ensemblr_core::paths::Places;
 use ensemblr_core::{HarnessId, SessionId};
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
 use super::ChatTabsView;
@@ -490,4 +491,240 @@ fn a_preview_tab_that_goes_drops_its_surface_and_document(cx: &mut TestAppContex
 
     assert!(surface.upgrade().is_none(), "the surface outlived its tab");
     assert!(doc.upgrade().is_none(), "the document outlived its tab");
+}
+
+/// The shown tabs' order and open tab, and whether the composer has the
+/// keyboard.
+fn tab_state(
+    chat: &Entity<ChatTabsView>,
+    cx: &mut VisualTestContext,
+) -> (Vec<TabKey>, Option<TabKey>, bool) {
+    let tabs = tabs(chat, cx);
+    cx.update(|window, cx| {
+        let focused = chat
+            .read(cx)
+            .composer()
+            .is_some_and(|view| view.read(cx).focus_handle(cx).contains_focused(window, cx));
+        let tabs = tabs.read(cx);
+        (tabs.order().to_vec(), tabs.active(), focused)
+    })
+}
+
+/// The Session the app named in its `start_session`, once it asked.
+type Named = Arc<std::sync::Mutex<Option<SessionId>>>;
+
+/// A fake daemon that opens the Session a draft tab's first message
+/// names, `delay` after the request reaches it.
+fn opens_named(delay: Duration, named: Named) -> FakeDaemon {
+    fake(Vec::new(), move |request| {
+        (request["type"] == "start_session").then(|| {
+            let id: SessionId = serde_json::from_value(request["id"].clone()).unwrap();
+            *named.lock().unwrap() = Some(id);
+            std::thread::sleep(delay);
+            let summary = SessionSummary {
+                id,
+                ..session(7, SessionState::Running, 0)
+            };
+            json!({"ok": {"type": "session_started", "summary": summary}})
+        })
+    })
+}
+
+#[gpui::test]
+fn the_first_message_from_an_empty_tab_makes_it_the_sessions_and_keeps_focus(
+    cx: &mut TestAppContext,
+) {
+    FakeDaemon::allow(cx);
+    let named = Named::default();
+    let fake = opens_named(Duration::ZERO, Arc::clone(&named));
+    let (app, _runtime) = connected(&fake, 0, cx);
+    let (chat, cx) = window(&app, cx);
+    cx.simulate_input("hello");
+    cx.simulate_keystrokes("enter");
+
+    settle(cx, |cx| {
+        matches!(tab_state(&chat, cx).1, Some(TabKey::Session(_)))
+    });
+    let opened = TabKey::Session(named.lock().unwrap().unwrap());
+    assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
+}
+
+#[gpui::test]
+fn the_sessions_summary_landing_before_the_answer_adds_no_tab(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let named = Named::default();
+    let fake = opens_named(Duration::from_millis(500), Arc::clone(&named));
+    let (app, _runtime) = connected(&fake, 0, cx);
+    let (chat, cx) = window(&app, cx);
+    cx.simulate_input("hello");
+    cx.simulate_keystrokes("enter");
+    settle(cx, |_| named.lock().unwrap().is_some());
+    let id = named.lock().unwrap().unwrap();
+    // The daemon tells every client of the new Session before it answers.
+    let summary = SessionSummary {
+        id,
+        ..session(7, SessionState::Starting, 0)
+    };
+    feed(
+        &app,
+        Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
+        cx,
+    );
+
+    let opened = TabKey::Session(id);
+    assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
+    settle(cx, |cx| {
+        cx.update(|_, cx| {
+            !chat
+                .read(cx)
+                .composer()
+                .unwrap()
+                .read(cx)
+                .state()
+                .read(cx)
+                .sending()
+        })
+    });
+    assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
+}
+
+#[gpui::test]
+fn a_session_whose_start_failed_keeps_the_tab_and_gets_the_message_back(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let named = Named::default();
+    let kept = Arc::clone(&named);
+    let fake = fake(Vec::new(), move |request| {
+        (request["type"] == "start_session").then(|| {
+            let id: SessionId = serde_json::from_value(request["id"].clone()).unwrap();
+            *kept.lock().unwrap() = Some(id);
+            std::thread::sleep(Duration::from_millis(500));
+            json!({"err": {"code": "no_live_workspace"}})
+        })
+    });
+    let (app, _runtime) = connected(&fake, 0, cx);
+    let (chat, cx) = window(&app, cx);
+    cx.simulate_input("try this");
+    cx.simulate_keystrokes("enter");
+    settle(cx, |_| named.lock().unwrap().is_some());
+    let id = named.lock().unwrap().unwrap();
+    // Recorded, then its Harness failed to start.
+    let summary = SessionSummary {
+        id,
+        ..session(7, SessionState::Starting, 0)
+    };
+    feed(
+        &app,
+        Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
+        cx,
+    );
+
+    settle(cx, |cx| field(&chat, cx) == "try this");
+    let opened = TabKey::Session(id);
+    assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
+}
+
+/// Workspace 1 of two, with `sessions`, as the daemon starts a
+/// subscription from.
+fn resubscribed(sessions: Vec<SessionSummary>) -> Feed {
+    Feed::Event(WorkspacesEvent::Resubscribed {
+        projects: vec![project(1, "ensemblr")],
+        workspaces: vec![workspace(1, 1, "One"), workspace(2, 1, "Two")],
+        sessions,
+        harnesses: Vec::new(),
+    })
+}
+
+/// Hands `feed` to `app` as the summaries subscription would.
+fn feed(app: &Entity<AppState>, feed: Feed, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| app.update(cx, |app, cx| app.receive(feed, cx)));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_replayed_or_repeated_summary_adds_no_tab(cx: &mut TestAppContext) {
+    let sessions = vec![
+        session(1, SessionState::Idle, 0),
+        session(2, SessionState::Idle, 0),
+    ];
+    let app = offline(sessions.clone(), cx);
+    let (chat, cx) = window(&app, cx);
+    let before = tab_state(&chat, cx);
+
+    for _ in 0..3 {
+        feed(
+            &app,
+            Feed::Event(WorkspacesEvent::SessionsChanged(sessions.clone())),
+            cx,
+        );
+        feed(&app, resubscribed(sessions.clone()), cx);
+    }
+
+    assert_eq!(tab_state(&chat, cx).0, before.0);
+    assert_eq!(tab_state(&chat, cx).1, before.1);
+}
+
+#[gpui::test]
+fn reconnecting_keeps_the_same_tabs_and_the_open_one(cx: &mut TestAppContext) {
+    let sessions = vec![
+        session(1, SessionState::Idle, 0),
+        session(2, SessionState::Idle, 0),
+    ];
+    let app = offline(sessions.clone(), cx);
+    let (chat, cx) = window(&app, cx);
+    run(&chat, ChatTabCommand::GoToTab(2), cx);
+    let before = tab_state(&chat, cx);
+    assert_eq!(before.1, Some(TabKey::Session(session_id(2))));
+
+    for _ in 0..3 {
+        feed(&app, Feed::Event(WorkspacesEvent::Disconnected), cx);
+        feed(&app, resubscribed(sessions.clone()), cx);
+    }
+
+    assert_eq!(tab_state(&chat, cx), before);
+}
+
+#[gpui::test]
+fn tabs_shown_before_the_first_summaries_arrive_end_as_the_sessions(cx: &mut TestAppContext) {
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| AppState::offline().selecting(workspace_id(1)));
+    let (chat, cx) = window(&app, cx);
+
+    let sessions = vec![
+        session(1, SessionState::Idle, 0),
+        session(2, SessionState::Idle, 0),
+    ];
+    feed(&app, resubscribed(sessions), cx);
+
+    let (order, active, _) = tab_state(&chat, cx);
+    let (one, two) = (
+        TabKey::Session(session_id(1)),
+        TabKey::Session(session_id(2)),
+    );
+    assert_eq!(order, vec![one, two]);
+    assert_eq!(active, Some(one));
+}
+
+#[gpui::test]
+fn a_daemon_that_drops_the_connection_leaves_the_tabs_as_they_were(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let sessions = vec![
+        session(1, SessionState::Idle, 0),
+        session(2, SessionState::Idle, 0),
+    ];
+    let fake = fake(sessions, |_| None);
+    let (app, _runtime) = connected(&fake, 2, cx);
+    let (chat, cx) = window(&app, cx);
+    run(&chat, ChatTabCommand::GoToTab(2), cx);
+    let before = tab_state(&chat, cx);
+
+    for round in 1..=3 {
+        fake.drop_connections();
+        settle(cx, |_| fake.requests("subscribe_workspaces").len() > round);
+        settle(cx, |cx| {
+            cx.update(|_, cx| app.read(cx).connection() == crate::model::Connection::Ready)
+        });
+    }
+
+    assert_eq!(tab_state(&chat, cx).0, before.0);
+    assert_eq!(tab_state(&chat, cx).1, before.1);
 }

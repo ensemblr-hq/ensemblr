@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-07 · Bug fixes: avatars and tabs (TSC-312)
+- **Decision:** A draft tab's first message names its Session's id in `NewSession.id`, and the draft tab becomes that Session's tab as soon as its summary arrives, before or without the daemon's answer. The daemon refuses an id another Session has. Protocol version 13 adds the field.
+- **Why:** the daemon records a new Session, which every client hears about, then starts its Harness and only then answers. Until the answer the app couldn't tell the new Session was the draft tab's, so it showed it as a second, unfocused tab. When the start failed the tab stayed, and each retry opened another. Guessing from "a Session that appeared in this Workspace meanwhile" would adopt agents' sub-agent tabs too.
+- **How to undo:** `NewSession.id` and `Opened.id` in the protocol and `sessions/open.rs`; `ChatTabs::adopt`, `settle` and `given_back` in the app. About two hours.
+- **ADR:** none.
+
+### 2026-11-07 · Bug fixes: avatars and tabs (TSC-312)
+- **Decision:** A Project with a GitHub remote shows its owner's avatar again in the sidebar's header, the Settings picker and its menu, the Board's Project filter and Create from…'s picker. A Project with none, or whose avatar hasn't come yet, shows its own mark (its initial on its tint) in place of the folder the 2026-10-28 QA pass 2 entry named.
+- **Why:** the owner asked for the avatars on every Project and owner picker. The climb's change to the marks had replaced them everywhere, so every Project slot looked like a placeholder. The marks still tell apart Projects with no GitHub owner.
+- **How to undo:** `project_avatar` in `ui/avatar.rs` and its five callers; back to `project_mark` is about fifteen minutes.
+- **ADR:** none.
+
 ### 2026-11-07 · UI climb 3, removals (TSC-312)
 - **Decision:** "The composer's preview feature" the owner asked to remove is the composer's Markdown preview: its Preview toggle and the Toggle Markdown Preview command. The review's preview tabs, where Changes opens a file or a diff, stay, with Keep Preview Tab Open.
 - **Why:** only the Markdown preview belongs to the composer. The preview tabs are how every file and diff opens; removing them would leave the Changes panel with nowhere to open anything.

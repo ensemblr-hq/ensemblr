@@ -47,6 +47,17 @@ impl KeyStyle {
     } else {
         Self::Linux
     };
+
+    /// The style `mac` names: the Mac's, or Linux's.
+    pub(crate) const fn mac(mac: bool) -> Self {
+        if mac { Self::Mac } else { Self::Linux }
+    }
+
+    /// `key` with the secondary modifier, as this style writes it for a
+    /// person to read: "⌘Enter", "Ctrl+Enter".
+    pub(crate) fn secondary(self, key: &str) -> String {
+        ensemblr_ui::keys::secondary(key, matches!(self, Self::Mac))
+    }
 }
 
 /// The modifiers held down with a key.

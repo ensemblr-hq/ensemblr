@@ -570,7 +570,10 @@ impl Composer {
                             .primary_action(can_send || sending, cx)
                             .icon(IconName::ArrowUp)
                             .label("Send")
-                            .tip(format!("{}. {}", key.hint(), key.detail()))
+                            .tip({
+                                let style = shortcuts::key_style(cx);
+                                format!("{}. {}", key.hint_in(style), key.detail_in(style))
+                            })
                             .loading(sending)
                             .on_click(move |_, _, cx| {
                                 // The view is gone only when its window closed.

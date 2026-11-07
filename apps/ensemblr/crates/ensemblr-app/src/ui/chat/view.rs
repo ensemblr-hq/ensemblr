@@ -647,4 +647,4 @@ fn card_slot(card: AnyElement) -> impl IntoElement {
 }
 
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;

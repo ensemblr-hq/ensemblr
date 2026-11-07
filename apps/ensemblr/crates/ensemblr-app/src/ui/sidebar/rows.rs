@@ -261,8 +261,8 @@ fn preview(name: SharedString, cx: &App) -> impl IntoElement {
         .child(name)
 }
 
-/// A Project header's slot: the Project's own mark (its initial on its
-/// tint), which the fold chevron replaces while the header (`group`) is
+/// A Project header's slot: its GitHub owner's avatar, else its own mark
+/// (its initial on its tint), which the fold chevron replaces while the header (`group`) is
 /// hovered or the keyboard is on it.
 fn project_mark(
     sidebar: &Sidebar,
@@ -271,14 +271,7 @@ fn project_mark(
     cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
     let (id, collapsed) = (header.id, header.collapsed);
-    let name = sidebar
-        .app
-        .read(cx)
-        .store()
-        .project(id)
-        .map(|project| project.name.as_str().to_owned())
-        .unwrap_or_default();
-    let avatar = crate::ui::avatar::project_mark(id, &name, px(SLOT), cx);
+    let avatar = crate::ui::avatar::project_avatar(&sidebar.app, id, px(SLOT), cx);
     let chevron = if collapsed {
         IconName::ChevronRight
     } else {

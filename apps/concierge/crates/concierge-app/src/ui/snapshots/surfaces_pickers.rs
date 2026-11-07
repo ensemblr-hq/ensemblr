@@ -143,10 +143,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     match scene {
         Scene::Section => opened.click(170., 58.),
         // The Model row's picker, which a Harness choice replaces.
-        Scene::Model | Scene::Harness => opened.click(1005., 1104.),
-        Scene::Thinking => opened.click(1005., 1169.),
+        Scene::Model | Scene::Harness => opened.click(1005., 1136.),
+        Scene::Thinking => opened.click(1005., 1200.),
         Scene::DefaultAccount => opened.click(987., 177.),
-        Scene::StorageProject => opened.click(663., 494.),
+        Scene::StorageProject => opened.click(663., 514.),
         Scene::SkillAccount => opened.click(585., 271.),
         Scene::SignOutTarget => opened.click(637., 303.),
         Scene::MoveTarget => opened.click(566., 153.),

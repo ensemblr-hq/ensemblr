@@ -74,6 +74,7 @@ pub(crate) async fn open(
     world
         .client
         .open_session(NewSession {
+            id: None,
             workspace: world.workspace,
             model: Some(format!("fake/{script}")),
             thinking: None,
