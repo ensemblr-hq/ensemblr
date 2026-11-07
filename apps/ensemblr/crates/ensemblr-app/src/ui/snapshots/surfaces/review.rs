@@ -40,7 +40,8 @@ pub(super) fn scenes() -> Vec<Surface> {
             },
         ),
         surface("surface-review-diff-menu", on("review-diff-unified"), |d| {
-            d.right_click("code-surface");
+            // On a line: at 2560x1440 the short diff leaves the middle empty.
+            d.right_click_below_top("code-surface", 60.);
         }),
         surface("hover-review-change-row", on("review-changes"), |d| {
             // The selected row keeps its fill under the pointer.
