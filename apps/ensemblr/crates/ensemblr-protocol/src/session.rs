@@ -370,6 +370,11 @@ const fn allowed() -> ConnectorSetting {
 pub struct NewSession {
     /// Its Workspace, which must be live.
     pub workspace: WorkspaceId,
+    /// The id it takes, which no Session has; `None` lets the daemon pick.
+    /// The app names it, so its draft tab knows the Session's summary when
+    /// it lands before the answer.
+    #[serde(default)]
+    pub id: Option<SessionId>,
     /// The model id; its Harness follows from it (ADR 0110). `None` takes
     /// config.json's `app.models.defaultModel`, else the first Ready
     /// Harness's default.

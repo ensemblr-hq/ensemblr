@@ -236,8 +236,14 @@ impl ComposerState {
     /// Opens the draft tab's Session with `message`: the tab becomes the
     /// Session's.
     fn open_session(&mut self, message: Message, cx: &mut Context<'_, Self>) {
+        let TabKey::Draft(number) = self.tab else {
+            return;
+        };
         let draft = self.draft(cx);
+        // Named here, so the tab knows its Session's summary on arrival.
+        let id = SessionId::from_uuid(uuid::Uuid::now_v7());
         let new = NewSession {
+            id: Some(id),
             workspace: self.workspace,
             model: draft.model,
             thinking: draft.thinking,
@@ -256,16 +262,29 @@ impl ComposerState {
             return;
         };
         self.sending = true;
-        let (app, workspace, tab) = (self.app.clone(), self.workspace, self.tab);
+        let (app, workspace) = (self.app.clone(), self.workspace);
+        app.update(cx, |app, _| app.chat_mut().opening(workspace, number, id));
         cx.spawn(async move |this, cx| match opening.await {
             Ok(summary) => {
-                cx.update(|cx| app.update(cx, |app, cx| opened(app, workspace, tab, summary, cx)));
+                cx.update(|cx| {
+                    app.update(cx, |app, cx| opened(app, workspace, number, summary, cx));
+                });
                 let _closed = this.update(cx, |this, cx| {
                     this.sending = false;
                     cx.notify();
                 });
+                cx.update(|cx| {
+                    app.update(cx, |app, _| app.chat_mut().settle(workspace, number, true));
+                });
             }
-            Err(error) => give_back(&this, &app, tab, message, failures::of(&error).into(), cx),
+            Err(error) => {
+                // A Session recorded before its start failed keeps the tab,
+                // and the message goes back into its composer.
+                let tab = cx.update(|cx| {
+                    app.update(cx, |app, _| app.chat_mut().settle(workspace, number, false))
+                });
+                give_back(&this, &app, tab, message, failures::of(&error).into(), cx);
+            }
         })
         .detach();
     }
@@ -410,25 +429,17 @@ impl ComposerState {
     }
 }
 
-/// A draft tab's first message opened `summary`'s Session: the tab is the
-/// Session's from now on, open if it still was.
+/// Draft tab `draft`'s first message opened `summary`'s Session: the tab
+/// is the Session's from now on, open if it still was.
 fn opened(
     app: &mut AppState,
     workspace: ensemblr_core::WorkspaceId,
-    tab: TabKey,
+    draft: u32,
     summary: SessionSummary,
     cx: &mut Context<'_, AppState>,
 ) {
-    let session = TabKey::Session(summary.id);
-    let chat = app.chat_mut();
-    chat.drafts.remove(&tab);
-    let tabs = chat.workspaces.entry(workspace).or_default();
-    if let TabKey::Draft(number) = tab {
-        tabs.drafts.retain(|draft| *draft != number);
-    }
-    if tabs.active == Some(tab) {
-        tabs.active = Some(session);
-    }
+    // The id the daemon gave, should it not be the one asked for.
+    app.chat_mut().opening(workspace, draft, summary.id);
     app.receive(
         Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
         cx,
@@ -453,18 +464,35 @@ fn give_back(
     why: SharedString,
     cx: &mut AsyncApp,
 ) {
-    let back = message.clone();
+    let (back, said) = (message.clone(), why.to_string());
     let given = this.update(cx, |this, cx| {
         this.sending = false;
+        if this.tab != tab {
+            return false;
+        }
         cx.emit(ComposerEvent::GiveBack(back));
         this.say(why, cx);
+        true
     });
-    if given.is_err() {
+    if !given.unwrap_or(false) {
+        // Its tab's composer takes it back once that tab is open.
         cx.update(|cx| {
-            app.update(cx, |app, _| {
-                let draft = app.chat_mut().drafts.entry(tab).or_default();
-                draft.message = appended(std::mem::take(&mut draft.message), message);
+            app.update(cx, |app, cx| {
+                let given_back = &mut app.chat_mut().given_back;
+                let (kept, _) = given_back.remove(&tab).unwrap_or_default();
+                given_back.insert(tab, (appended(kept, message), said));
+                cx.notify();
             });
         });
+    }
+}
+
+impl ComposerState {
+    /// Takes `message`, refused for `why` while another composer held it,
+    /// back into the field.
+    pub(crate) fn take_back(&mut self, message: Message, why: String, cx: &mut Context<'_, Self>) {
+        self.sending = false;
+        cx.emit(ComposerEvent::GiveBack(message));
+        self.say(why, cx);
     }
 }

@@ -30,7 +30,7 @@ use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, Source
 use crate::strings::board as words;
 use crate::strings::integrations::linear::ALL_TEAMS;
 use crate::strings::integrations::trackers as said;
-use crate::ui::avatar::project_mark;
+use crate::ui::avatar::project_avatar;
 
 /// The filter's width.
 const FILTER_WIDTH: f32 = 240.;
@@ -171,11 +171,11 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
     let label = match chosen {
         Some((id, name, _)) => h_flex()
             .gap_2()
-            .child(project_mark(*id, name, px(FACET_MARK), cx))
+            .child(project_avatar(&view.app, *id, px(FACET_MARK), cx))
             .child(name.clone()),
         None => h_flex().child(words::ALL_PROJECTS),
     };
-    let board = cx.entity().downgrade();
+    let (board, app) = (cx.entity().downgrade(), view.app.clone());
     Button::new("board-facet")
         .outline()
         .dense()
@@ -205,13 +205,13 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
                 .fold(
                     Menu::new().item_with_icon(all).separator(),
                     |rows, (id, name, _)| {
-                        let (board, id) = (board.clone(), *id);
+                        let (board, id, app) = (board.clone(), *id, app.clone());
                         let name = name.clone();
                         rows.item_with_icon(
                             PopupMenuItem::element(move |_, cx| {
                                 h_flex()
                                     .gap_2()
-                                    .child(project_mark(id, &name, px(FACET_MARK), cx))
+                                    .child(project_avatar(&app, id, px(FACET_MARK), cx))
                                     .child(name.clone())
                             })
                             .checked(facet == Some(id))

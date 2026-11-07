@@ -119,6 +119,7 @@ async fn a_new_chat_opens_with_its_links_and_keeps_them_across_a_restart() {
     let mut world = World::new(fake(50.0), None).await;
     let sibling = outside(&world, "sibling");
     let new = NewSession {
+        id: None,
         workspace: world.workspace,
         model: Some("fake/hello".to_owned()),
         thinking: None,
@@ -143,6 +144,7 @@ async fn a_new_chat_opens_with_its_links_and_keeps_them_across_a_restart() {
     let refused = world
         .client
         .open_session(NewSession {
+            id: None,
             workspace: world.workspace,
             model: Some("fake/hello".to_owned()),
             thinking: None,
@@ -258,6 +260,7 @@ async fn a_write_under_a_linked_directory_is_refused_in_workspace_trusted() {
     config.scripts = std::sync::Arc::new(scripts);
     world.restart(Some(config)).await;
     let new = NewSession {
+        id: None,
         workspace: world.workspace,
         model: Some("fake/write-linked".to_owned()),
         thinking: None,

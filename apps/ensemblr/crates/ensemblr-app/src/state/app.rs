@@ -406,6 +406,8 @@ impl AppState {
             }
         };
         self.forget_the_gone();
+        // A draft tab's Session may land here before its answer does.
+        self.chat.adopt(&self.store);
         changed
     }
 

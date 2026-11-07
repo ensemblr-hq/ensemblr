@@ -40,6 +40,7 @@ fn vars<'a>(set: &'a [(&'static str, String)]) -> impl Fn(&str) -> Option<OsStri
 
 fn start(model: &str) -> Request {
     Request::StartSession(NewSession {
+        id: None,
         workspace: WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
         model: Some(model.to_owned()),
         thinking: None,

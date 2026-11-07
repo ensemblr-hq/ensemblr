@@ -252,6 +252,12 @@ impl ComposerState {
         self.problem.as_ref()
     }
 
+    /// Whether a message is on its way.
+    #[cfg(test)]
+    pub(crate) const fn sending(&self) -> bool {
+        self.sending
+    }
+
     /// A message is on its way.
     pub(crate) const fn is_sending(&self) -> bool {
         self.sending

@@ -22,7 +22,7 @@ Concierge's Connectors panel lets a Task turn each MCP server Allowed, Ask first
 
 ## Consequences
 
-- `RefuseReason::ConnectorOff`, `AskReason::ConnectorAskFirst`, `AgentRequest::SetSessionConnector`, `AgentResponse::Connectors` and `AgentFailure::ConnectorLocked` are new, and `McpServerInfo` grew fields with serde defaults. The protocol is version 13.
+- `RefuseReason::ConnectorOff`, `AskReason::ConnectorAskFirst`, `AgentRequest::SetSessionConnector`, `AgentResponse::Connectors` and `AgentFailure::ConnectorLocked` are new, and `McpServerInfo` grew fields with serde defaults. The protocol is version 14.
 - The store gains `LOCAL_V12`, the table `session_connectors`.
 - A Connector set to Ask first in a Session at Workspace trusted still asks: the setting is stricter than the mode on purpose.
 - An Ask first call whose card is never answered holds Claude Code's turn, as any approval does.

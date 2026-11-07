@@ -48,6 +48,7 @@ pub(crate) async fn control(harness: HarnessId, model: Option<String>) {
         .id;
     let session = client
         .open_session(NewSession {
+            id: None,
             workspace,
             model,
             thinking: None,
