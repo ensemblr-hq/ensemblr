@@ -129,6 +129,14 @@ pub(crate) struct LinearModel {
 }
 
 impl LinearModel {
+    /// Whether a Linear account is on this computer, signed in or due to
+    /// sign in again: the sidebar's Linear row shows then.
+    pub(crate) fn connected(&self) -> bool {
+        self.info
+            .as_ref()
+            .is_some_and(|info| !info.linear.is_empty())
+    }
+
     /// Who the user is signed in to Linear as, for "assigned to me".
     /// GitHub's login isn't known on this side, so its issues never match.
     pub(crate) fn me(&self) -> Vec<Person> {
@@ -425,5 +433,21 @@ mod tests {
         let me = model.me();
         assert_eq!(me.len(), 1);
         assert_eq!(me[0].id, "user-ada");
+    }
+
+    #[test]
+    fn linear_is_connected_once_an_account_is_on_this_computer() {
+        use ensemblr_client::integrations::{IntegrationsInfo, KeyringState};
+        let mut model = LinearModel::default();
+        assert!(!model.connected());
+        model.info = Some(IntegrationsInfo {
+            keyring: KeyringState::Unavailable {
+                problem: ensemblr_client::integrations::KeyringProblem::NoKeyring,
+            },
+            linear_client_id: true,
+            linear: Vec::new(),
+            infisical: Vec::new(),
+        });
+        assert!(!model.connected(), "the feed, but no account");
     }
 }

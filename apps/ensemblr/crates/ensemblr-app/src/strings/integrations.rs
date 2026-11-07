@@ -14,7 +14,7 @@ use crate::command::integrations::{IntegrationsCommand, IntegrationsReason};
 /// What a phase 14 command is called in every menu.
 pub(crate) const fn label(id: IntegrationsCommand) -> &'static str {
     match id {
-        IntegrationsCommand::ShowLinear => "Linear",
+        IntegrationsCommand::ShowLinear => "Go to Linear",
         IntegrationsCommand::ConnectLinear => "Connect Linear…",
         IntegrationsCommand::AddInfisicalAccount => "Add Infisical Machine Identity…",
         IntegrationsCommand::ShowRepoSecrets => "Repository Secrets…",
