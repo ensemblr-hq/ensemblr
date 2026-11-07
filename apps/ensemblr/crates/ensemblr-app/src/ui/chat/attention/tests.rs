@@ -3,7 +3,7 @@
 
 use ensemblr_client::QuestionAnswer;
 use ensemblr_core::permission::ApprovalAnswer;
-use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext, Window};
+use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
 use super::{Answer, AttentionCard, approval};
 use crate::state::app::AppState;
