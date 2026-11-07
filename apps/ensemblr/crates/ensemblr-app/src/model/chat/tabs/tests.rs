@@ -103,3 +103,60 @@ fn closing_asks_first_only_when_it_would_lose_a_turn_a_queue_or_text() {
     assert_eq!(close_loss(Some(&SessionState::Idle), 0, "  \n"), None);
     assert_eq!(close_loss(None, 0, ""), None);
 }
+
+#[test]
+fn a_draft_tab_becomes_its_sessions_once_however_often_the_summary_lands() {
+    let mut tabs = ChatTabs::default();
+    let workspace = workspace_id(1);
+    let entry = tabs.workspaces.entry(workspace).or_default();
+    entry.drafts = vec![4, 5];
+    entry.active = Some(TabKey::Draft(5));
+    let named = SessionId::from_uuid(uuid::Uuid::from_u128(9));
+    tabs.opening(workspace, 5, named);
+    tabs.drafts.entry(TabKey::Draft(5)).or_default().message =
+        ensemblr_core::message::Message::text("typed meanwhile");
+    let mut store = Store::default();
+
+    tabs.adopt(&store);
+    assert_eq!(tabs.workspaces[&workspace].drafts, vec![4, 5]);
+
+    store.apply(WorkspacesEvent::SessionsChanged(vec![session(
+        9,
+        1,
+        "a",
+        SessionState::Starting,
+    )]));
+    tabs.adopt(&store);
+    tabs.adopt(&store);
+
+    let shown = order(&store, &tabs, workspace);
+    assert_eq!(shown, vec![key(9), TabKey::Draft(4)]);
+    assert_eq!(tabs.workspaces[&workspace].active, Some(key(9)));
+    assert_eq!(tabs.drafts[&key(9)].message.text, "typed meanwhile");
+    assert!(!tabs.drafts.contains_key(&TabKey::Draft(5)));
+    assert_eq!(tabs.settle(workspace, 5, false), key(9));
+    assert_eq!(tabs.workspaces[&workspace].opening.len(), 0);
+}
+
+#[test]
+fn a_refused_first_message_waits_for_a_late_summary_and_an_answered_one_does_not() {
+    let mut tabs = ChatTabs::default();
+    let workspace = workspace_id(1);
+    tabs.workspaces.entry(workspace).or_default().drafts = vec![5, 6];
+    let (five, six) = (
+        SessionId::from_uuid(uuid::Uuid::from_u128(5)),
+        SessionId::from_uuid(uuid::Uuid::from_u128(6)),
+    );
+    tabs.opening(workspace, 5, five);
+    tabs.opening(workspace, 6, six);
+
+    assert_eq!(tabs.settle(workspace, 5, false), TabKey::Draft(5));
+    assert_eq!(tabs.settle(workspace, 6, true), TabKey::Draft(6));
+
+    let waiting: Vec<u32> = tabs.workspaces[&workspace]
+        .opening
+        .iter()
+        .map(|opening| opening.draft)
+        .collect();
+    assert_eq!(waiting, vec![5]);
+}

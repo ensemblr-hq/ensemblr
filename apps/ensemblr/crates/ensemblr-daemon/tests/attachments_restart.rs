@@ -135,6 +135,7 @@ async fn what_was_stored_survives_a_restart_and_reaches_the_harness_in_order() {
     let session = world
         .client
         .open_session(NewSession {
+            id: None,
             workspace: world.workspace,
             model: Some("fake/hello".to_owned()),
             thinking: None,

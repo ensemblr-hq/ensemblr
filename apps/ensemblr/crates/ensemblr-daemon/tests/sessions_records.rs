@@ -132,3 +132,31 @@ async fn the_read_marker_clears_the_unread_count_and_outlives_a_restart() {
     drop(summaries);
     world.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_takes_the_id_its_opener_names_once() {
+    let world = World::new(fake(50.0), None).await;
+    let named = ensemblr_core::SessionId::from_uuid(uuid::Uuid::from_u128(0x0195_1234));
+    let new = ensemblr_client::NewSession {
+        id: Some(named),
+        workspace: world.workspace,
+        model: Some("fake/hello".to_owned()),
+        thinking: None,
+        prompt: Some(ensemblr_core::message::Message::text("go")),
+        modes: None,
+        linked: Vec::new(),
+    };
+
+    let opened = world.client.open_session(new.clone()).await.unwrap();
+    let again = world.client.open_session(new).await;
+
+    assert_eq!(opened.id, named);
+    assert!(
+        matches!(
+            &again,
+            Err(ClientError::Daemon(Failure::InvalidRequest { field })) if field == "id"
+        ),
+        "{again:?}"
+    );
+    world.shutdown().await;
+}

@@ -147,6 +147,7 @@ impl World {
         prompt: Option<&str>,
     ) -> SessionId {
         let new = NewSession {
+            id: None,
             workspace: self.workspace,
             model: Some(model.to_owned()),
             thinking: None,

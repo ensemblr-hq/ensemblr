@@ -43,6 +43,7 @@ async fn harnesses(daemon: &InProcess, request: Request) -> Vec<HarnessInfo> {
 
 fn start(model: &str) -> Request {
     Request::StartSession(NewSession {
+        id: None,
         workspace: WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
         model: Some(model.to_owned()),
         thinking: None,

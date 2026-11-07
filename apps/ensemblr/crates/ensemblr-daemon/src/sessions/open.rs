@@ -35,6 +35,9 @@ use crate::workspaces;
 /// whether its Harness starts now.
 #[derive(Debug, Clone)]
 pub(crate) struct Opened {
+    /// The id its opener named, which no Session may have; `None` takes a
+    /// new one.
+    pub(crate) id: Option<SessionId>,
     /// Its Workspace, which must be live.
     pub(crate) workspace: WorkspaceId,
     /// The model id; `None` takes config.json's default.
@@ -60,6 +63,7 @@ pub(crate) struct Opened {
 /// `SessionStarted`.
 pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Response, Failure> {
     let NewSession {
+        id,
         workspace,
         model,
         thinking,
@@ -68,6 +72,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         linked,
     } = new;
     let opened = Opened {
+        id,
         workspace,
         model,
         thinking,
@@ -110,7 +115,15 @@ pub(crate) async fn open(
     let backend = harnesses
         .backend(harness)
         .ok_or(Failure::HarnessUnavailable { harness })?;
-    let id = SessionId::from_uuid(uuid::Uuid::now_v7());
+    let id = match opened.id {
+        Some(id) if taken(shared, id) => {
+            return Err(Failure::InvalidRequest {
+                field: "id".to_owned(),
+            });
+        }
+        Some(id) => id,
+        None => SessionId::from_uuid(uuid::Uuid::now_v7()),
+    };
     crate::links::opened(shared, id, opened.workspace, &opened.linked)?;
     let lineage = pinned(shared, harness, opened.lineage);
     let settings = if opened.start {
@@ -141,6 +154,17 @@ pub(crate) async fn open(
     };
     begin(shared, first, &feed).await?;
     Ok(feed)
+}
+
+/// Whether a Session has `id` already, live or recorded.
+fn taken(shared: &Shared, id: SessionId) -> bool {
+    shared.live.hub.session(id).is_some()
+        || shared
+            .state
+            .records()
+            .workspaces
+            .values()
+            .any(|entry| entry.workspace.sessions.contains_key(&id))
 }
 
 /// Records a Session [`open`] opens, and its name if it has one, and puts
