@@ -277,6 +277,6 @@ fn render_the_ensemblr_app() {
 /// real window. Every renderer calls it before it builds its scene.
 pub(super) fn keys_follow(chrome: Chrome, cx: &mut App) {
     let mac = matches!(chrome, Chrome::Mac { .. });
-    cx.set_global(crate::ui::shortcuts::KeyStyle { mac });
+    cx.set_global(ensemblr_ui::keys::KeyStyle { mac });
     crate::strings::commands::name_keys_for_mac(mac);
 }

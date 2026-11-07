@@ -44,8 +44,9 @@ const TRAFFIC_LIGHT_PITCH: f32 = 20.;
 /// The side of a placeholder's dashed circle, inside a light's square.
 const PLACEHOLDER_SIZE: f32 = 12.;
 
-/// The side of a Linux window control (Concierge's).
-const CONTROL_SIZE: f32 = 24.;
+/// The side of a Linux window control (Concierge's), and of the band's
+/// icon buttons.
+pub const CONTROL_SIZE: f32 = 24.;
 
 /// Which platform's window chrome the band draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

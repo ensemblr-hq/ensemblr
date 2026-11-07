@@ -40,6 +40,7 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
     let workspace = scope::home(origin, None)?;
     let name = scope::title(args.title.as_deref());
     let opened = Opened {
+        id: None,
         workspace,
         model: inherited(shared, &caller),
         thinking: caller.thinking,
@@ -95,6 +96,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             SpawnKind::Child
         };
         let opened = Opened {
+            id: None,
             workspace,
             model: picked.model,
             thinking: picked.thinking,
@@ -151,6 +153,7 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
     let (model, thinking) = review_model(shared, &caller);
     let name = scope::title(args.title.as_deref()).unwrap_or_else(|| REVIEW.to_owned());
     let opened = Opened {
+        id: None,
         workspace,
         model: model.clone(),
         thinking,

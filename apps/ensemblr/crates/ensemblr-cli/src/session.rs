@@ -144,6 +144,7 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
             json,
         } => {
             let new = NewSession {
+                id: None,
                 workspace: workspace.resolve(client).await?,
                 model,
                 thinking,

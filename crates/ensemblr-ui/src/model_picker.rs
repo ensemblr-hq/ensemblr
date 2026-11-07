@@ -565,14 +565,10 @@ impl ModelPicker {
     }
 }
 
-/// What ⌘`n` reads as on this platform: "⌘1", "Ctrl+1".
+/// What ⌘`n` reads as in `cx`'s [`crate::keys::KeyStyle`]: "⌘1", "Ctrl+1".
 #[must_use]
-pub fn shortcut_label(n: usize) -> String {
-    if cfg!(target_os = "macos") {
-        format!("⌘{n}")
-    } else {
-        format!("Ctrl+{n}")
-    }
+pub fn shortcut_label(n: usize, cx: &App) -> String {
+    crate::keys::secondary(&n.to_string(), crate::keys::mac(cx))
 }
 
 /// The search's placeholder.

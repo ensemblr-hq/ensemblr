@@ -331,26 +331,15 @@ impl SendKey {
         Self::ALL.into_iter().find(|key| key.id() == id)
     }
 
-    /// The keys that send.
-    pub(crate) const fn label(self) -> &'static str {
-        self.label_in(KeyStyle::HERE)
-    }
-
-    /// [`SendKey::label`] as `style` writes it.
-    pub(crate) const fn label_in(self, style: KeyStyle) -> &'static str {
-        match (self, style) {
-            (Self::Enter, _) => "Enter",
-            (Self::CtrlEnter, KeyStyle::Linux) => "Ctrl+Enter",
-            (Self::CtrlEnter, KeyStyle::Mac) => "⌘Enter",
+    /// The keys that send, as `style` writes them.
+    pub(crate) fn label_in(self, style: KeyStyle) -> String {
+        match self {
+            Self::Enter => "Enter".to_owned(),
+            Self::CtrlEnter => style.secondary("Enter"),
         }
     }
 
-    /// How to start a new line instead.
-    pub(crate) const fn detail(self) -> &'static str {
-        self.detail_in(KeyStyle::HERE)
-    }
-
-    /// [`SendKey::detail`] as `style` writes it.
+    /// How to start a new line instead, as `style` writes it.
     pub(crate) const fn detail_in(self, style: KeyStyle) -> &'static str {
         match (self, style) {
             (Self::Enter, KeyStyle::Linux) => "Shift+Enter adds a new line.",
@@ -359,32 +348,14 @@ impl SendKey {
         }
     }
 
-    /// The start of the composer's hint.
-    pub(crate) const fn hint(self) -> &'static str {
-        self.hint_in(KeyStyle::HERE)
+    /// The start of the composer's hint, as `style` writes it.
+    pub(crate) fn hint_in(self, style: KeyStyle) -> String {
+        format!("{} to send", self.label_in(style))
     }
 
-    /// [`SendKey::hint`] as `style` writes it.
-    pub(crate) const fn hint_in(self, style: KeyStyle) -> &'static str {
-        match (self, style) {
-            (Self::Enter, _) => "Enter to send",
-            (Self::CtrlEnter, KeyStyle::Linux) => "Ctrl+Enter to send",
-            (Self::CtrlEnter, KeyStyle::Mac) => "⌘Enter to send",
-        }
-    }
-
-    /// The Quick panel's hint under an answer.
-    pub(crate) const fn quick_panel_hint(self) -> &'static str {
-        self.quick_panel_hint_in(KeyStyle::HERE)
-    }
-
-    /// [`SendKey::quick_panel_hint`] as `style` writes it.
-    pub(crate) const fn quick_panel_hint_in(self, style: KeyStyle) -> &'static str {
-        match (self, style) {
-            (Self::Enter, _) => "Enter asks · Esc closes",
-            (Self::CtrlEnter, KeyStyle::Linux) => "Ctrl+Enter asks · Esc closes",
-            (Self::CtrlEnter, KeyStyle::Mac) => "⌘Enter asks · Esc closes",
-        }
+    /// The Quick panel's hint under an answer, as `style` writes it.
+    pub(crate) fn quick_panel_hint_in(self, style: KeyStyle) -> String {
+        format!("{} asks · Esc closes", self.label_in(style))
     }
 
     /// Whether an Enter with `shift` and `secondary` held, the secondary

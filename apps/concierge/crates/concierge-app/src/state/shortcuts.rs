@@ -17,12 +17,18 @@ use gpui::{
     Unbind,
 };
 
-use crate::model::shortcuts::{Command, Keys, SendKey, Shortcuts};
+use crate::model::shortcuts::{Command, KeyStyle, Keys, SendKey, Shortcuts};
 use crate::shortcuts::ShortcutsFile;
 
 /// Makes the binding of `command` to `keys`, a keystroke in GPUI's text,
 /// with the command's action. `None` when GPUI doesn't take the keystroke.
 pub(crate) type Binder = fn(Command, &str) -> Option<KeyBinding>;
+
+/// How keys are written for a person to read in `cx`: the shared
+/// [`ensemblr_ui::keys::KeyStyle`], which a snapshot sets from its chrome.
+pub(crate) fn key_style(cx: &App) -> KeyStyle {
+    KeyStyle::mac(ensemblr_ui::keys::mac(cx))
+}
 
 /// The app's one owner of the shortcuts.
 struct ShortcutsGlobal(Entity<ShortcutsModel>);

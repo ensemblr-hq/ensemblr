@@ -225,11 +225,12 @@ impl HotkeysPane {
     /// The two send keys to choose from.
     fn send_key_section(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let current = self.current(cx).send_key();
+        let style = shortcuts::key_style(cx);
         let choices = SendKey::ALL
             .iter()
             .map(|key| Choice {
-                label: key.label().into(),
-                detail: key.detail().into(),
+                label: key.label_in(style).into(),
+                detail: key.detail_in(style).into(),
                 enabled: true,
             })
             .collect();
@@ -351,7 +352,7 @@ impl HotkeysPane {
             )
             .into_any_element();
         let below = if recording.is_some_and(|recording| recording.refused) {
-            Some(note(needs_modifier(KeyStyle::HERE), cx).into_any_element())
+            Some(note(needs_modifier(shortcuts::key_style(cx)), cx).into_any_element())
         } else {
             shortcuts
                 .clash(command)

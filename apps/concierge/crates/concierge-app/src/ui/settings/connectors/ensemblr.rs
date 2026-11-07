@@ -5,6 +5,7 @@
 use concierge_client::EnsemblrBridge;
 use concierge_core::TaskId;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
 };
@@ -14,8 +15,8 @@ use super::super::choices::{Pick, picker};
 use super::super::parts::note;
 use super::row::RowState;
 use crate::model::connectors::ensemblr::{
-    BRIDGE_HINT, BRIDGE_LABEL, NO_BRIDGE_HINT, NONE_DETAIL, OFF_UNLESS, bridge_choices,
-    bridge_shown,
+    BRIDGE_HINT, BRIDGE_LABEL, BRIDGE_PICKER_PROBE, NO_BRIDGE_HINT, NONE_DETAIL, OFF_UNLESS,
+    bridge_choices, bridge_shown,
 };
 use crate::ui::connectors::warning_line;
 
@@ -106,7 +107,7 @@ pub(super) fn bridge_task(bridge: &EnsemblrBridge, state: &RowState<'_>, cx: &Ap
                 .gap_x_2()
                 .gap_y_1()
                 .child(note(BRIDGE_LABEL, cx).flex_none())
-                .child(h_flex().min_w_0().child(control)),
+                .child(h_flex().min_w_0().child(control).probe(BRIDGE_PICKER_PROBE)),
         )
         .child(note(hint, cx))
         .into_any_element()
