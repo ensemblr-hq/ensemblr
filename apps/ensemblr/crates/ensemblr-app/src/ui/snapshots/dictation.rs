@@ -56,7 +56,7 @@ pub(super) fn install(cx: &mut App) {
     let app = cx.new(|_| AppState::offline());
     let dictation = crate::state::dictation::offline(&app, cx);
     dictation.update(cx, |d, cx| {
-        d.stage(Phase::Idle, None, status(SpeechModel::Missing), cx)
+        d.stage(Phase::Idle, None, status(SpeechModel::Missing), cx);
     });
 }
 
