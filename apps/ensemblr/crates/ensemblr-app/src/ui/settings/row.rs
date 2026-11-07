@@ -90,23 +90,49 @@ pub(crate) fn setting_row_over(
         ),
     };
     let control = side(control, state, cx);
-    settings_parts::dimmable_row(label, description, control, below, state.off.is_none(), cx)
+    let label = label.into();
+    // config.json is a fact about the value, not a control: a muted mark
+    // after the label, named in its tooltip.
+    let mark = (state.badge == Some(Badge::Config)).then(|| config_mark(&label, cx));
+    settings_parts::marked_row(
+        label,
+        mark,
+        description,
+        control,
+        below,
+        state.off.is_none(),
+        cx,
+    )
 }
 
-/// The right of a row: its spinner, inert mark and badge before
-/// `control`, which says why it's off in a tooltip.
+/// The right of a row: its spinner and badge before `control`, which says
+/// why it's off in a tooltip. An inert setting shows no control at all, only
+/// that it isn't available: a switch that looks on but does nothing would
+/// contradict the words beside it.
 fn side(control: AnyElement, state: &RowState, cx: &App) -> AnyElement {
+    let inert = state.off == Some(Off::Inert);
     let control = h_flex()
         .flex_none()
         .gap_2()
         .when(state.pending, |side| {
             side.child(Spinner::new().small().color(cx.theme().muted_foreground))
         })
-        .when(state.off == Some(Off::Inert), |side| {
-            side.child(pill(None, words::INERT, cx))
-        })
-        .when_some(state.badge, |side, badge| side.child(badge_pill(badge, cx)))
-        .child(control);
+        .when_some(
+            state.badge.filter(|badge| *badge != Badge::Config),
+            |side, badge| side.child(badge_pill(badge, cx)),
+        )
+        .map(|side| {
+            if inert {
+                side.child(
+                    div()
+                        .text_body()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(words::INERT),
+                )
+            } else {
+                side.child(control)
+            }
+        });
     match state.off {
         Some(off) => div()
             .id(SharedString::from(format!("off-{}", words::off(off))))
@@ -140,15 +166,23 @@ pub(crate) fn heading(
                 .min_w_0()
                 .gap_1()
                 .child(
-                    div()
-                        .text_body()
-                        .font_weight(if strong {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::MEDIUM
-                        })
-                        .when(muted, |title| title.text_color(cx.theme().muted_foreground))
-                        .child(title),
+                    h_flex()
+                        .gap(px(ensemblr_ui::space::TIGHT))
+                        .child(
+                            div()
+                                .map(|title| {
+                                    if strong {
+                                        title.text_section()
+                                    } else {
+                                        title.text_body().font_weight(FontWeight::MEDIUM)
+                                    }
+                                })
+                                .when(muted, |title| title.text_color(cx.theme().muted_foreground))
+                                .child(title),
+                        )
+                        .when(state.badge == Some(Badge::Config), |line| {
+                            line.child(config_mark(&SharedString::from(title), cx))
+                        }),
                 )
                 .children(line.map(|line| settings_parts::note(line, cx))),
         )
@@ -185,6 +219,11 @@ fn problem_line(problem: SharedString, cx: &App) -> AnyElement {
                 }),
         )
         .into_any_element()
+}
+
+/// The mark after a label whose value config.json sets.
+fn config_mark(label: &SharedString, cx: &App) -> AnyElement {
+    settings_parts::file_mark(format!("config-mark-{label}"), words::SET_IN_CONFIG, cx)
 }
 
 /// Where a value comes from, as a 20 px pill on the neutral fill.

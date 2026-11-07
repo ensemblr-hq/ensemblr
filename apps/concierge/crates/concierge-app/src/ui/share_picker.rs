@@ -394,7 +394,11 @@ impl SharePicker {
                             .truncate()
                             .child(project),
                     )
-                    .child(div().flex_none().child(key_cap("Tab", cx))),
+                    .child(
+                        div()
+                            .flex_none()
+                            .child(ensemblr_ui::parts::keycap("Tab", cx)),
+                    ),
             )
             .into_any_element()
     }
@@ -444,17 +448,6 @@ fn leading(icon: Option<IconName>, cx: &App) -> impl IntoElement {
                 .small()
                 .text_color(cx.theme().muted_foreground)
         }))
-}
-
-/// A key's name in a small box.
-fn key_cap(key: &'static str, cx: &App) -> impl IntoElement {
-    div()
-        .px_1()
-        .rounded_sm()
-        .border_1()
-        .border_color(cx.theme().muted_foreground.opacity(0.4))
-        .text_small()
-        .child(key)
 }
 
 impl Render for SharePicker {

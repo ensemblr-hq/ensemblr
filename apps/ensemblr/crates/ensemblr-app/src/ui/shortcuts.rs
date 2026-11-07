@@ -125,10 +125,7 @@ fn line(shortcut: &Shortcut, cx: &App) -> gpui::Div {
         .child(
             div()
                 .flex_none()
-                .child(ensemblr_ui::settings_parts::key_caps(
-                    shortcut.caps.clone(),
-                    cx,
-                )),
+                .child(ensemblr_ui::settings_parts::key_caps(&shortcut.caps, cx)),
         )
 }
 

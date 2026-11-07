@@ -120,9 +120,15 @@ fn history_narrowed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVie
 
 /// History with nothing archived.
 fn history_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    main_window(fixtures::welcome(), chrome, window, cx, |app, _, cx| {
-        app.update(cx, |app, cx| app.show(View::History, cx));
-    })
+    main_window(
+        fixtures::nothing_archived(),
+        chrome,
+        window,
+        cx,
+        |app, _, cx| {
+            app.update(cx, |app, cx| app.show(View::History, cx));
+        },
+    )
     .into()
 }
 

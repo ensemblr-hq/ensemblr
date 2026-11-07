@@ -98,17 +98,26 @@ pub fn attention_card(cx: &App) -> gpui::Div {
         .shadow_sm()
 }
 
-/// A key as a small keycap, for the hints that say which keys do what.
-pub fn keycap(key: impl Into<SharedString>, cx: &App) -> impl IntoElement {
-    div()
+/// A keycap's height.
+pub const KEYCAP_HEIGHT: f32 = 20.;
+
+/// A chord, or a key, as the one keycap both apps draw: `⌘J` on macOS,
+/// `Ctrl+J` on Linux, in one cap, on the sunken fill. The sidebar, the
+/// palette, the hints and Settings all draw their keys with it.
+pub fn keycap(key: impl Into<SharedString>, cx: &App) -> gpui::Div {
+    gpui_component::h_flex()
         .flex_none()
-        .px_1()
-        .rounded_md()
+        .h(px(KEYCAP_HEIGHT))
+        .min_w(px(KEYCAP_HEIGHT))
+        .px_2()
+        .justify_center()
+        .rounded(cx.theme().radius * 0.5)
         .border_1()
         .border_color(cx.theme().border)
-        .font_family(cx.theme().mono_font_family.clone())
+        .bg(cx.theme().secondary)
         .text_small()
-        .text_color(cx.theme().foreground)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().secondary_foreground)
         .child(key.into())
 }
 

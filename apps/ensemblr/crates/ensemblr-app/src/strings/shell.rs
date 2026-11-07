@@ -65,8 +65,42 @@ pub(crate) struct DownWords {
     pub(crate) path: Option<PathBuf>,
 }
 
-/// The words for why the daemon can't be reached.
-pub(crate) fn down(down: &DaemonDown) -> DownWords {
+/// The buttons beside Retry when the daemon left a log: open it, and copy
+/// what the screen says with the log's end, to paste in a report.
+pub(crate) const OPEN_LOG: &str = "Open log";
+pub(crate) const COPY_DIAGNOSTICS: &str = "Copy diagnostics";
+pub(crate) const DIAGNOSTICS_COPIED: &str = "Copied.";
+
+/// What the daemon said as it stopped, from its log's last error line:
+/// "couldn't open the store at …: database disk image is malformed".
+pub(crate) fn stop_reason(tail: &[String]) -> Option<String> {
+    tail.iter()
+        .rev()
+        .filter(|line| line.contains("ERROR"))
+        .find_map(|line| line.split_once("error=").map(|(_, why)| why.trim()))
+        .map(|why| why.trim_matches('"').trim_end_matches('.').to_owned())
+        .filter(|why| !why.is_empty())
+}
+
+/// The no-daemon screen as text: what it says, the log's path and end.
+pub(crate) fn diagnostics(
+    words: &DownWords,
+    log: Option<&std::path::Path>,
+    tail: &[String],
+) -> String {
+    let log = log.map(|log| format!("Log: {}\n", log.display()));
+    let tail = tail.join("\n");
+    format!(
+        "{}\n{}\n{}{tail}\n",
+        words.what,
+        words.next,
+        log.unwrap_or_default()
+    )
+}
+
+/// The words for why the daemon can't be reached; `tail`, the log's last
+/// lines, names the reason when the daemon stopped without one.
+pub(crate) fn down(down: &DaemonDown, tail: &[String]) -> DownWords {
     let words = |what: &str, next: String, path: Option<&PathBuf>| DownWords {
         what: what.to_owned(),
         next,
@@ -78,7 +112,9 @@ pub(crate) fn down(down: &DaemonDown) -> DownWords {
         DaemonDown::Stopped { log } => words(
             "The Ensemblr daemon stopped as it started.",
             if log.is_some() {
-                log_says
+                stop_reason(tail).map_or(log_says, |why| {
+                    format!("It said: {why}. Fix that, then retry.")
+                })
             } else {
                 "Ensemblr couldn't run it. Check that it is installed, then retry.".to_owned()
             },
@@ -189,7 +225,9 @@ pub(crate) fn archived_in(count: usize, project: &str) -> String {
 pub(crate) const EVERY_PROJECT: &str = "Show every project";
 
 /// History with nothing archived.
-pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet. An archived workspace keeps its branch and its work, and comes back from here.";
+pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet";
+pub(crate) const NOTHING_ARCHIVED_LINE: &str =
+    "An archived workspace keeps its branch and its work, and comes back from here.";
 
 #[cfg(test)]
 mod tests {
@@ -200,6 +238,32 @@ mod tests {
         let program = ensemblr_client::daemon_program();
         let name = program.file_name().and_then(|name| name.to_str()).unwrap();
         assert_eq!(STOP_OLD_DAEMON, format!("pkill -x {name}"));
+    }
+
+    #[test]
+    fn a_stopped_daemon_states_its_last_error_in_plain_words() {
+        let tail = [
+            "2026-11-07T09:14:02.118Z  INFO ensemblr_daemon: starting version=0.9.5".to_owned(),
+            "2026-11-07T09:14:02.140Z ERROR ensemblr_daemon: the daemon stopped \
+             error=couldn't open the store: database disk image is malformed"
+                .to_owned(),
+        ];
+        assert_eq!(
+            super::stop_reason(&tail).as_deref(),
+            Some("couldn't open the store: database disk image is malformed")
+        );
+        assert_eq!(super::stop_reason(&tail[..1]), None);
+        let words = super::down(
+            &crate::model::daemon_down::DaemonDown::Stopped {
+                log: Some("/tmp/daemon.log".into()),
+            },
+            &tail,
+        );
+        assert_eq!(
+            words.next,
+            "It said: couldn't open the store: database disk image is malformed. Fix that, \
+             then retry."
+        );
     }
 
     #[test]

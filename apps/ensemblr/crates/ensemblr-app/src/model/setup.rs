@@ -2,7 +2,7 @@
 //! sidebar footer, Diagnostics and the wizard show, from the daemon's
 //! report.
 
-use ensemblr_core::setup::{Check, CheckId, CheckState, Role, SetupReport};
+use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Role, SetupReport};
 
 /// The rollup in one phrase's terms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,10 +27,20 @@ pub(crate) fn dimmed(check: &Check) -> bool {
     matches!(check.id, CheckId::Harness(_)) && check.role == Role::Optional
 }
 
+/// Whether `state` is an optional service the user hasn't connected: a
+/// choice, not a fault, so it reads neutral "Not connected", never red
+/// (ADR 0139's quiet rule). A service that was connected and broke stays
+/// red: it breaks a feature in use.
+pub(crate) const fn not_connected(state: &CheckState) -> bool {
+    matches!(state, CheckState::Failed(CheckProblem::LinearNotConnected))
+}
+
 /// Whether `check` asks for the user's eye: it failed or warns, and isn't
-/// dimmed.
+/// dimmed or an optional service left unconnected.
 fn wants_a_look(check: &Check) -> bool {
-    matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_)) && !dimmed(check)
+    matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_))
+        && !dimmed(check)
+        && !not_connected(&check.state)
 }
 
 /// The checks that want a look, the needed failures first, then the
@@ -211,6 +221,33 @@ mod tests {
             ..SetupReport::default()
         };
         assert_eq!(summary(Some(&none)), Summary::NotReady { to_fix: 0 });
+    }
+
+    #[test]
+    fn an_unconnected_linear_stays_quiet_and_a_broken_one_wants_a_look() {
+        let mut report = report();
+        let linear = |report: &mut SetupReport, state: CheckState| {
+            for check in &mut report.checks {
+                if check.id == CheckId::Linear {
+                    check.state = state.clone();
+                }
+            }
+        };
+        linear(
+            &mut report,
+            CheckState::Failed(CheckProblem::LinearNotConnected),
+        );
+        let ids: Vec<CheckId> = attention(&report).iter().map(|check| check.id).collect();
+        assert_eq!(ids, [CheckId::GhSignedIn, CheckId::Keyring]);
+        linear(
+            &mut report,
+            CheckState::Failed(CheckProblem::LinearReconnect { count: 1 }),
+        );
+        let ids: Vec<CheckId> = attention(&report).iter().map(|check| check.id).collect();
+        assert_eq!(
+            ids,
+            [CheckId::GhSignedIn, CheckId::Linear, CheckId::Keyring]
+        );
     }
 
     #[test]

@@ -158,10 +158,15 @@ fn window_holding(
                         project: project_id(1),
                         repo: Some("ensemblr-hq/ensemblr".to_owned()),
                     },
-                    fetched_at: Some(1_793_088_000_000),
+                    // A failing source last answered before it began to fail.
+                    fetched_at: Some(if failed {
+                        FROZEN - 4 * 60_000
+                    } else {
+                        1_793_088_000_000
+                    }),
                     refreshing: false,
                     failure: failed.then_some(SourceProblem::GhNotAuthenticated),
-                    failure_since: failed.then_some(1_793_088_000_000),
+                    failure_since: failed.then_some(FROZEN),
                 }],
             },
         );
@@ -176,6 +181,13 @@ fn window_holding(
 pub(super) fn backlog(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
     window(false, chrome, window_handle, cx).1.into()
 }
+
+/// The snapshots' frozen clock, as the trackers' timestamps count it.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "a fixed instant in 2026 fits an i64"
+)]
+const FROZEN: i64 = ensemblr_ui::snapshots::FROZEN_AT as i64;
 
 fn stale(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
     window(true, chrome, window_handle, cx).1.into()

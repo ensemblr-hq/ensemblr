@@ -81,11 +81,9 @@ pub(crate) const LATER: &str = "Do this later";
 pub(crate) const CHECK_AGAIN: &str = "Check again";
 /// Goes on.
 pub(crate) const CONTINUE: &str = "Continue";
-/// Welcome without a pick: the setup steps go on, and Ready opens the app
-/// with no Project added.
-pub(crate) const DECIDE_LATER: &str = "Continue without a project";
-/// Finishes the wizard at once, leaving every step.
-pub(crate) const SKIP: &str = "Skip setup";
+/// Finishes the wizard at once, leaving every step: Welcome's one way out.
+/// Settings opens it again.
+pub(crate) const SKIP: &str = "Skip for now";
 
 /// Why Continue is off on a gated step.
 pub(crate) const fn blocked(step: Step) -> &'static str {

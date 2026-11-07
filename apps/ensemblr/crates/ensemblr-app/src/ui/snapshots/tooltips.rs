@@ -112,6 +112,7 @@ pub(super) fn render(dir: &Path) -> Vec<(String, String)> {
                     &shot,
                     Look::Ensemblr,
                     |window, cx| {
+                        super::keys_follow(chrome, cx);
                         let view = idle_with(rows(), chrome, window, cx);
                         cx.new(|_| Shown(view))
                     },

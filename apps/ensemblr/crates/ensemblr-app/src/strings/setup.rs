@@ -45,6 +45,7 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
         // A warning says what it warns of: "Works" beside a warning mark
         // read as two answers.
         CheckState::Warning(problem) => problem_word(problem),
+        CheckState::Failed(CheckProblem::LinearNotConnected) => "Not connected",
         CheckState::Failed(_) => "Needs fixing",
     }
 }

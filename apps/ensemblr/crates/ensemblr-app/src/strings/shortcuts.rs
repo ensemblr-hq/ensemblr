@@ -93,7 +93,8 @@ const NAMED: [(&str, &str, &str); 13] = [
     ("left", "\u{2190}", "Left"),
     ("right", "\u{2192}", "Right"),
     ("enter", "\u{21a9}", "Enter"),
-    ("escape", "\u{238b}", "Esc"),
+    // The Mac's ⎋ reads as a rotate arrow on a cap: Esc, as on the key.
+    ("escape", "Esc", "Esc"),
     ("tab", "\u{21e5}", "Tab"),
     ("backspace", "\u{232b}", "Backspace"),
     ("pageup", "PgUp", "PgUp"),
@@ -121,5 +122,6 @@ mod tests {
         assert_eq!(caps("secondary-shift-w", false), ["Ctrl", "Shift", "W"]);
         assert_eq!(caps("f6", true), ["F6"]);
         assert_eq!(caps("secondary-/", true), ["⌘", "/"]);
+        assert_eq!(caps("escape", true), ["Esc"]);
     }
 }

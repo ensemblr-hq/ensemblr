@@ -18,8 +18,8 @@ use gpui_component::text::{TextView, TextViewState};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::{
-    EditorFields, LinearView, READING, description_of, image_placeholder, labelled, pickers, quiet,
-    section_title, state_name, state_shape, tag,
+    EditorFields, LinearView, READING, description_of, labelled, pickers, quiet, section_title,
+    state_name, state_shape, tag,
 };
 use crate::model::linear::LinearModel;
 use crate::strings::integrations::linear as words;
@@ -142,18 +142,16 @@ impl LinearView {
                     .text_reading()
                     .child(TextView::new(&markdown).plugin(ensemblr_ui::markdown::Titled)),
             )
+            // Until its pictures arrive the Markdown's own row stands for
+            // each: a second placeholder would read as a second picture.
             .when(description.contains("uploads.linear.app"), |body| {
-                if model.assets.is_empty() {
-                    body.child(image_placeholder(cx))
-                } else {
-                    body.children(model.assets.values().map(|path| {
-                        img(path.clone())
-                            .w_full()
-                            .max_h(px(360.))
-                            .rounded_lg()
-                            .into_any_element()
-                    }))
-                }
+                body.children(model.assets.values().map(|path| {
+                    img(path.clone())
+                        .w_full()
+                        .max_h(px(360.))
+                        .rounded_lg()
+                        .into_any_element()
+                }))
             })
             .into_any_element()
     }
