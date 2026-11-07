@@ -32,6 +32,7 @@ pub(crate) mod pane;
 mod repo;
 pub(crate) mod row;
 mod shortcuts;
+mod tabs;
 mod view;
 
 pub(crate) use view::SettingsView;

@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 
 use ensemblr_core::config::spec::{Kind, SettingId};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::settings_parts::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
+use ensemblr_ui::settings_parts::choices::{
+    Choice, Pick, RadioFocus, Radios, picker, radios, segmented,
+};
 use ensemblr_ui::settings_parts::{chips, group, note, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -25,7 +27,7 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 use serde_json::{Value, json};
 
-use super::{RowState, heading, setting_row};
+use super::{RowState, heading, setting_row_over};
 use crate::model::settings::Pane;
 use crate::model::settings::panes::{self, GroupId};
 use crate::model::settings::rows::{self, Facts, RowModel};
@@ -42,6 +44,8 @@ pub(crate) enum Control {
     Switch,
     /// Radios, in a box of their own under the label.
     Radios,
+    /// A few short choices side by side in the row.
+    Segmented,
     /// A picker in the row.
     Picker,
     /// − and + around the number.
@@ -61,14 +65,12 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         S::FollowUpBehavior
         | S::PermissionMode
         | S::BranchPrefixSource
-        | S::Theme
-        | S::AccessibleColors
-        | S::IncreaseContrast
-        | S::ReduceMotion
         | S::MarkdownStyle
         | S::TitleBar
         | S::DelegationInitiative
         | S::ClaudeSubagentMode => Control::Radios,
+        S::Theme | S::IncreaseContrast | S::ReduceMotion => Control::Segmented,
+        S::AccessibleColors => Control::Picker,
         S::ToolCallCollapse => Control::Switch,
         S::DefaultModel
         | S::DefaultThinkingLevel
@@ -136,7 +138,7 @@ impl Form {
                     }));
                     fields.insert(id, field);
                 }
-                Control::Radios => {
+                Control::Radios | Control::Segmented => {
                     radios.insert(id, RadioFocus::new(cx));
                 }
                 _ => {}
@@ -224,7 +226,7 @@ impl Form {
             .child(head)
             .child(self.radio_list(row, window, cx))
             .when_some(state.problem, |block, problem| {
-                block.child(note(problem, cx).text_color(ensemblr_ui::theme::hues(cx).failed_text))
+                block.child(problem_note(problem, cx))
             })
             .into_any_element()
     }
@@ -264,25 +266,38 @@ impl Form {
 
     /// `row` with its control in it.
     pub(crate) fn setting(&self, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
-        let _ = window;
+        self.setting_over(row, None, window, cx)
+    }
+
+    /// [`Self::setting`] with `extra` under its words, such as a preview of
+    /// what it changes.
+    pub(crate) fn setting_over(
+        &self,
+        row: &RowModel,
+        extra: Option<AnyElement>,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
         let key = row.id.key();
         let control = div()
             .debug_selector(move || format!("control-{key}"))
-            .child(self.control(row, cx))
+            .child(self.control(row, window, cx))
             .into_any_element();
-        setting_row(
+        setting_row_over(
             words::label(row.id),
             words::description(row.id).map(SharedString::from),
             control,
             &self.state(row, cx),
+            extra,
             cx,
         )
     }
 
     /// `row`'s control, as its kind says.
-    fn control(&self, row: &RowModel, cx: &App) -> AnyElement {
+    fn control(&self, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
         let off = row.off.is_some();
         match control_of(row.id) {
+            Control::Segmented => self.choices(row, segmented, window, cx),
             Control::Switch => self.switch(row, off),
             Control::Picker => self.picker(row, off),
             Control::Stepper => self.stepper(row, off, cx),
@@ -405,13 +420,18 @@ impl Form {
             .child(head)
             .child(list)
             .when_some(state.problem, |block, problem| {
-                block.child(note(problem, cx).text_color(ensemblr_ui::theme::hues(cx).failed_text))
+                block.child(problem_note(problem, cx))
             })
             .into_any_element()
     }
 
     /// `row`'s radios in their box.
     fn radio_list(&self, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
+        self.choices(row, radios, window, cx)
+    }
+
+    /// `row`'s choices drawn by `draw`: radios, or segments.
+    fn choices(&self, row: &RowModel, draw: Draw, window: &Window, cx: &App) -> AnyElement {
         let id = row.id;
         let values: Vec<&'static str> = choices_of(id)
             .iter()
@@ -431,7 +451,7 @@ impl Form {
             return div().into_any_element();
         };
         let config = self.config.clone();
-        radios(
+        draw(
             Radios {
                 id: id.key(),
                 focus,
@@ -439,17 +459,32 @@ impl Form {
                 locked: row.off.is_some(),
             },
             choices,
-            move |index, _, cx| {
+            Box::new(move |index, _, cx| {
                 if let Some(value) = values.get(index) {
                     let value = Some(json!(value));
                     config.update(cx, |config, cx| config.set(id, value, cx));
                 }
-            },
+            }),
             window,
             cx,
         )
     }
 }
+
+/// What went wrong with a radio setting, under its box, on the words'
+/// inset as the heading over the box is.
+fn problem_note(problem: SharedString, cx: &App) -> AnyElement {
+    note(problem, cx)
+        .px(px(ensemblr_ui::space::CARD))
+        .text_color(ensemblr_ui::theme::hues(cx).failed_text)
+        .into_any_element()
+}
+
+/// How a list of choices is drawn: [`radios`] or [`segmented`].
+type Draw = fn(Radios<'_>, Vec<Choice>, Choose, &Window, &App) -> AnyElement;
+
+/// What a list of choices runs with the index chosen.
+type Choose = Box<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// The values `id` takes, as the spec lists them.
 pub(crate) fn choices_of(id: SettingId) -> &'static [&'static str] {

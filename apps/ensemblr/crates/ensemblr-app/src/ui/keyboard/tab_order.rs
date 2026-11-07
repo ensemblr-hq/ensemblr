@@ -236,3 +236,15 @@ fn tab_and_shift_tab_reach_every_control_in_settings(cx: &mut TestAppContext) {
     draw(cx);
     walks_both_ways(cx, 8);
 }
+
+#[gpui::test]
+fn tab_and_shift_tab_reach_appearance_s_segmented_controls(cx: &mut TestAppContext) {
+    let (app, _, cx) = every_region(cx);
+    app.update(cx, |app, cx| {
+        app.show(View::Settings(Route::to(Pane::Appearance)), cx);
+    });
+    draw(cx);
+    // Theme, contrast and motion are one stop each, beside the pickers,
+    // fields and switches below them.
+    walks_both_ways(cx, 8);
+}

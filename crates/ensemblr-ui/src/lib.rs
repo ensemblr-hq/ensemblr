@@ -30,6 +30,7 @@ pub mod ink;
 pub mod markdown;
 pub mod menu_fit;
 mod model;
+pub mod nested_scroll;
 pub mod parts;
 pub mod pill;
 pub mod probe;

@@ -4,16 +4,13 @@
 use ensemblr_ui::parts::Dense as _;
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, Window, div, px,
+    Styled as _, Subscription, Window, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{Icon, IconName, Sizable as _, v_flex};
 
 use super::pane::PaneContext;
 use crate::strings::settings_rows as words;
-
-/// How wide the filter is.
-const FILTER_WIDTH: f32 = 320.;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
@@ -47,17 +44,16 @@ impl std::fmt::Debug for ShortcutsPane {
 
 impl Render for ShortcutsPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let _ = window;
         let filter = self.filter.read(cx).value().to_string();
         v_flex()
-            .gap_3()
+            .gap(px(ensemblr_ui::space::PAGE))
             .child(
-                div().w(px(FILTER_WIDTH)).max_w_full().child(
-                    Input::new(&self.filter)
-                        .dense()
-                        .cleanable(true)
-                        .prefix(Icon::new(IconName::Search).small()),
-                ),
+                Input::new(&self.filter)
+                    .dense()
+                    .cleanable(true)
+                    .prefix(Icon::new(IconName::Search).small()),
             )
-            .child(crate::ui::shortcuts::table(&filter, window, cx))
+            .child(crate::ui::shortcuts::cards(&filter, cx))
     }
 }

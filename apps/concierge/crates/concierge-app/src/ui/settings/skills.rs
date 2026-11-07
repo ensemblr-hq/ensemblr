@@ -118,7 +118,7 @@ impl SkillsPane {
                             .flex_1()
                             .min_w_0()
                             .gap_1()
-                            .child(div().text_heading().child(title))
+                            .child(div().text_section().child(title))
                             .child(note(line, cx)),
                     )
                     .children(action.map(|action| div().flex_none().child(action))),
