@@ -140,6 +140,8 @@ pub(crate) struct MainWindow {
     main_menu: Option<Entity<PopupMenu>>,
     /// Settings and the wizard, while one shows (phase 15).
     overlays: overlay::Overlays,
+    /// The no-daemon screen shows the log's last lines.
+    log_details: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -203,6 +205,7 @@ impl MainWindow {
             last: Areas::default(),
             main_menu: None,
             overlays: overlay::Overlays::default(),
+            log_details: false,
             _subscriptions: subscriptions,
         }
     }
