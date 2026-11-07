@@ -391,3 +391,46 @@ fn a_folded_grid_ends_at_its_first_whole_row_at_every_width(cx: &mut TestAppCont
         );
     }
 }
+
+/// A pending permission whose call is of `kind`.
+fn pending(kind: ToolKind) -> Line {
+    line(
+        "p",
+        Entry::Approval(Approval::Pending(ApprovalCard {
+            request: "r".into(),
+            kind,
+            title: "Claude needs permission to go on".into(),
+            subtitle: None,
+            position: None,
+            why: None,
+            trigger: None,
+            reason: None,
+            held: None,
+            input: SharedString::default(),
+            details_open: false,
+            choices: Vec::new(),
+        })),
+    )
+}
+
+#[gpui::test]
+fn a_permission_of_no_kind_heads_with_the_bell_and_a_known_one_with_its_icon(
+    cx: &mut TestAppContext,
+) {
+    cx.update(gpui_component::init);
+    for (kind, bell) in [(ToolKind::Other, true), (ToolKind::Shell, false)] {
+        let line = pending(kind);
+        let column = Column::new(Preset::concierge(), Actions::default());
+        let (_, cx) = cx.add_window_view(|_, _| FileGrid {
+            column,
+            line,
+            width: 600.,
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+        assert!(cx.debug_bounds("permission-heading").is_some());
+        assert_eq!(cx.debug_bounds("permission-bell").is_some(), bell);
+    }
+}
