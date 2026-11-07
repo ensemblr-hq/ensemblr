@@ -68,6 +68,12 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-diff-unified", diff_unified),
         scene("review-diff-split", diff_split),
         scene("review-diff-whole", diff_whole),
+        scene("review-diff-toggles-off", |c, w, cx| {
+            diff_toggles(c, w, cx, false)
+        }),
+        scene("review-diff-toggles-on", |c, w, cx| {
+            diff_toggles(c, w, cx, true)
+        }),
         scene("review-markdown", markdown),
         scene("review-conflict", conflict),
         scene("review-merge", |c, w, cx| merge(c, w, cx, Vec::new())),
@@ -289,6 +295,31 @@ fn diff_whole(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
         |review, _, _, cx| {
             review.update(cx, |review, cx| {
                 review.set_prefs(|prefs| prefs.whole = true, cx);
+            });
+        },
+    )
+}
+
+/// The diff with the panel closed, so the toolbar has room for its icon
+/// toggles: Wrap, Show hidden and Whole file all `on`, or all off.
+fn diff_toggles(chrome: Chrome, w: &mut Window, cx: &mut App, on: bool) -> AnyView {
+    surface(
+        chrome,
+        w,
+        cx,
+        false,
+        diff_preview(data::DIFF_PATH),
+        data::diff_content(),
+        move |review, _, _, cx| {
+            review.update(cx, |review, cx| {
+                review.set_prefs(
+                    |prefs| {
+                        prefs.wrap = on;
+                        prefs.hidden = on;
+                        prefs.whole = on;
+                    },
+                    cx,
+                );
             });
         },
     )

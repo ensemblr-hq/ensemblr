@@ -206,6 +206,12 @@ pub(crate) fn stop_script(script: &str) -> String {
     format!("Stop {}", script_label(script))
 }
 
+/// The bar's run button's tooltip: what a click runs. `name` is the
+/// script's label already.
+pub(crate) fn run_script(name: &str) -> String {
+    format!("Run {name}")
+}
+
 /// The bar's menu of run scripts.
 pub(crate) const RUN_SCRIPTS: &str = "Run scripts";
 

@@ -5,6 +5,7 @@
 
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
+use ensemblr_ui::nested::Inner;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
@@ -346,6 +347,12 @@ fn project_header(
     let (fold, reorder) = (layout.clone(), layout);
     let creator = sidebar.app.clone();
     header(ElementId::from(group.clone()), cx)
+        // The + keeps one inset on every side, the trailing one too.
+        .pr(px(ensemblr_ui::nested::inset(HEADER_HEIGHT)))
+        .debug_selector({
+            let name = group.to_string();
+            move || name
+        })
         .probe(group.clone())
         .group(group)
         .cursor_pointer()
@@ -370,13 +377,15 @@ fn project_header(
                 .probe(format!("project-add-{id}"))
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(
-                    Button::new(ElementId::from(SharedString::from(format!(
-                        "project-add-{id}"
-                    ))))
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Plus)
-                    .loading(creating)
+                    // Inside the header with one inset on every side; its
+                    // hit target still the 28 px floor.
+                    Inner::icon(
+                        ElementId::from(SharedString::from(format!("project-add-{id}"))),
+                        IconName::Plus,
+                        ensemblr_ui::nested::size(HEADER_HEIGHT),
+                    )
+                    .selector(format!("project-add-{id}"))
+                    .busy(creating)
                     .tip(words::new_in(&name))
                     .on_click(move |_, window, cx| {
                         let handle = Some(window.window_handle());
@@ -628,10 +637,12 @@ pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
 pub(super) const GUTTER: f32 = 2. * ensemblr_ui::parts::DENSE_CONTROL + ensemblr_ui::space::TIGHT;
 
 /// How far the pin and menu sit from the row's right edge and from its
-/// bottom: centred on the row's two lines, 28 px buttons in a 44 px row
-/// leave 8 px each way, the nav row's inset, so the menu lines up with a
-/// Project header's +.
-pub(super) const ACTION_INSET: f32 = (ROW_HEIGHT - ensemblr_ui::parts::DENSE_CONTROL) / 2.;
+/// bottom: the inner controls' inset in a row this tall
+/// (`ensemblr_ui::nested`), 8 px round 28 px buttons, the nav row's inset.
+pub(super) const ACTION_INSET: f32 = ensemblr_ui::nested::inset(ROW_HEIGHT);
+
+const _: () = assert!(ensemblr_ui::nested::size(ROW_HEIGHT) == ensemblr_ui::parts::DENSE_CONTROL);
+const _: () = assert!(ACTION_INSET == ensemblr_ui::nav_row::INSET);
 
 /// A row's second line under its name: `line`, ending before the pin and
 /// menu's gutter whether they show or not, so pointing at a row never

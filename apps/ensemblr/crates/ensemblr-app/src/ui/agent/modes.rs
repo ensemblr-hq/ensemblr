@@ -25,7 +25,7 @@ use gpui::{
     AnyElement, AnyWindowHandle, App, Entity, Hsla, IntoElement, ParentElement as _, Styled as _,
     Window, canvas, px,
 };
-use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, h_flex};
 
 use crate::command::agent::AgentCommand;
@@ -90,7 +90,6 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         let button = Button::new(id)
             .ghost()
             .icon(icon)
-            .toggled(on)
             .tip(tooltip.rising())
             .probe(id)
             .on_click(move |_, window, cx| {
@@ -100,7 +99,7 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
                 };
                 state::toggle(&app, tab, plan, window.window_handle(), cx);
             });
-        if on { lit(button, cx) } else { button }
+        ensemblr_ui::state::toggle(button, on, cx)
     };
     // The watch tells the composer when the modes or the plan change.
     let watch = {
@@ -125,18 +124,6 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
             .child(watch)
             .into_any_element(),
     )
-}
-
-/// A toggle that is on: its icon in the accent on the lit fill, which
-/// stays under the pointer and pressed, as a selected row's does.
-fn lit(button: Button, cx: &App) -> Button {
-    let fill = ensemblr_ui::state::lit(cx);
-    let variant = ButtonCustomVariant::new(cx)
-        .color(fill)
-        .hover(fill)
-        .active(fill)
-        .foreground(ensemblr_ui::theme::accent_text(cx));
-    button.custom(variant).bg(fill)
 }
 
 /// The composer's border while AFK is on: the secondary grey, a step

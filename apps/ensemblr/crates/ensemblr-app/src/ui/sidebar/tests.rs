@@ -355,3 +355,40 @@ fn a_workspace_made_from_settings_unfolds_but_stays_in_settings(cx: &mut TestApp
     assert!(!is_folded(&layout, cx));
     assert_eq!(app.read_with(cx, |app, _| app.view()), settings);
 }
+
+/// A Project header's + sits inside the header with one inset above, below
+/// and after it: a header no taller than a dense control holds a smaller
+/// box, its hit target still the floor (`ensemblr_ui::nested`).
+#[gpui::test]
+fn a_projects_plus_sits_inside_its_header_evenly(cx: &mut TestAppContext) {
+    use crate::model::sidebar::HEADER_HEIGHT;
+    use crate::model::workspaces::testing::project_id;
+    let (_, sidebar) = sidebar(cx);
+    let (_, window) = cx.add_window_view(move |_, _| SidebarHost(sidebar));
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let id = project_id(1);
+    let header: &'static str = format!("project-{id}").leak();
+    let plus: &'static str = format!("project-add-{id}").leak();
+    let header = window.debug_bounds(header).expect("the header draws");
+    let plus = window.debug_bounds(plus).expect("its + draws");
+    let inset = gpui::px(ensemblr_ui::nested::inset(HEADER_HEIGHT));
+    assert_eq!(plus.top() - header.top(), inset);
+    assert_eq!(header.bottom() - plus.bottom(), inset);
+    assert_eq!(header.right() - plus.right(), inset);
+}
+
+/// The sidebar in a window.
+struct SidebarHost(Entity<Sidebar>);
+
+impl gpui::Render for SidebarHost {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<'_, Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::Styled as _;
+        gpui::ParentElement::child(gpui::div().size_full(), self.0.clone())
+    }
+}

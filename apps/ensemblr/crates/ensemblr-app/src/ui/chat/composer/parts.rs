@@ -4,6 +4,7 @@
 
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
@@ -25,6 +26,9 @@ use crate::strings::chat::composer as words;
 
 /// A token's height in the field.
 const TOKEN_HEIGHT: f32 = 22.;
+
+/// The icon before an attachment's name in its chip.
+const TOKEN_ICON: f32 = 13.;
 
 /// The most a popup shows before it scrolls.
 const POPUP_HEIGHT: f32 = 280.;
@@ -138,8 +142,10 @@ pub(super) fn token_renderer(
             .probe("composer-file-chip")
             .h(px(TOKEN_HEIGHT))
             .max_w(px(260.))
-            .pl_2()
-            .pr_0p5()
+            // Its icon's ink as far in as its ×'s, the × one inset from
+            // every edge (`ensemblr_ui::nested`).
+            .pl(px(nested::lead(TOKEN_HEIGHT, TOKEN_ICON).round()))
+            .pr(px(nested::inset(TOKEN_HEIGHT)))
             .gap_1()
             .rounded_full()
             .border_1()
@@ -164,17 +170,22 @@ pub(super) fn token_renderer(
             } else {
                 cx.theme().foreground
             })
-            .child(icon.size(px(13.)).text_color(cx.theme().muted_foreground))
+            .child(
+                icon.size(px(TOKEN_ICON))
+                    .text_color(cx.theme().muted_foreground),
+            )
             .child(div().min_w_0().truncate().child(name))
             .when(storing, |chip| {
                 chip.child(div().text_small().child(words::STORING))
             })
             .child(
-                Button::new(SharedString::from(format!("remove-{id}")))
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Close)
-                    .tip(words::REMOVE)
+                Inner::icon(
+                    SharedString::from(format!("remove-{id}")),
+                    IconName::Close,
+                    nested::size(TOKEN_HEIGHT),
+                )
+                .selector("composer-chip-remove")
+                .tip(words::REMOVE)
                     .on_click(move |_, window, cx| {
                         let Some(input) = input.upgrade() else {
                             return;
