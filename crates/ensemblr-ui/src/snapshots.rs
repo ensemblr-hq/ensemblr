@@ -11,6 +11,10 @@
 
 pub mod tables;
 
+/// Skips the second render, splits a run across processes and keeps going
+/// past a shot that fails.
+pub mod runner;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -63,14 +67,15 @@ pub struct Shot<'a> {
 }
 
 /// Renders `build`'s view as `shot` says, twice, each time in a fresh
-/// deterministic app in `look`, and panics unless the two PNGs are byte
-/// for byte the same. Then writes `<dir>/<name>.png`, records its sha256
-/// in `<dir>/manifest.json`, and answers the hash, in hex.
+/// deterministic app in `look`, and fails the shot unless the two PNGs are
+/// byte for byte the same. Then writes `<dir>/<name>.png`, records its
+/// sha256 in `<dir>/manifest.json`, and answers the hash, in hex.
 ///
-/// # Panics
-///
-/// When the two renders differ, or the file can't be written: a snapshot
-/// test fails then.
+/// [`runner`] changes that: once only under its `ONCE`; nothing, and an
+/// empty hash, for a shot another shard or its `ONLY` leaves out; in a
+/// shard, the manifest left to the process that started it. A shot that
+/// fails, here or in `build`, is recorded for [`runner::finish`] and
+/// answers an empty hash.
 pub fn shoot<V: Render + 'static>(
     dir: &Path,
     shot: &Shot<'_>,
@@ -82,10 +87,6 @@ pub fn shoot<V: Render + 'static>(
 
 /// [`shoot`], with `act` run on the window once it has drawn, before the
 /// shot: to move the pointer onto what shows only under it.
-///
-/// # Panics
-///
-/// As [`shoot`].
 pub fn shoot_with<V: Render + 'static>(
     dir: &Path,
     shot: &Shot<'_>,
@@ -93,14 +94,30 @@ pub fn shoot_with<V: Render + 'static>(
     build: impl Fn(&mut Window, &mut App) -> Entity<V>,
     act: impl Fn(&mut HeadlessAppContext, AnyWindowHandle),
 ) -> String {
-    let png = render(shot, look, &build, &act);
-    let again = render(shot, look, &build, &act);
-    assert!(
-        png == again,
-        "{}: two renders of the same scene differ, so something in it isn't fixed \
-         (the clock, an animation, a task on a real runtime)",
-        shot.name
-    );
+    if !runner::take(shot.name) {
+        return String::new();
+    }
+    runner::attempt(shot.name, || shoot_now(dir, shot, look, &build, &act)).unwrap_or_default()
+}
+
+/// [`shoot_with`]'s shot, which panics when it fails.
+fn shoot_now<V: Render + 'static>(
+    dir: &Path,
+    shot: &Shot<'_>,
+    look: Look,
+    build: &impl Fn(&mut Window, &mut App) -> Entity<V>,
+    act: &impl Fn(&mut HeadlessAppContext, AnyWindowHandle),
+) -> String {
+    let png = render(shot, look, build, act);
+    if !runner::once() {
+        let again = render(shot, look, build, act);
+        assert!(
+            png == again,
+            "{}: two renders of the same scene differ, so something in it isn't fixed \
+             (the clock, an animation, a task on a real runtime)",
+            shot.name
+        );
+    }
     fs::create_dir_all(dir).unwrap_or_else(|error| fail(shot.name, "make the directory", &error));
     let file = format!("{}.png", shot.name);
     fs::write(dir.join(&file), &png)
@@ -111,15 +128,22 @@ pub fn shoot_with<V: Render + 'static>(
             let _ = write!(hex, "{byte:02x}");
             hex
         });
-    let mut manifest = read_manifest(dir);
-    manifest.insert(file, hash.clone());
-    let text = serde_json::to_string_pretty(&manifest)
-        .unwrap_or_else(|error| fail(shot.name, "encode the manifest", &error));
-    let partial = dir.join(format!("{MANIFEST}.partial"));
-    fs::write(&partial, text + "\n")
-        .and_then(|()| fs::rename(&partial, dir.join(MANIFEST)))
-        .unwrap_or_else(|error| fail(shot.name, "write the manifest", &error));
+    runner::rendered(dir, &file, &hash);
+    if runner::shard().is_none() {
+        let mut manifest = read_manifest(dir);
+        manifest.insert(file, hash.clone());
+        write_manifest(dir, &manifest)
+            .unwrap_or_else(|error| fail(shot.name, "write the manifest", &error));
+    }
     hash
+}
+
+/// Replaces `dir`'s manifest with `manifest`, whole or not at all.
+fn write_manifest(dir: &Path, manifest: &BTreeMap<String, String>) -> std::io::Result<()> {
+    let text = serde_json::to_string_pretty(manifest).map_err(std::io::Error::other)?;
+    let partial = dir.join(format!("{MANIFEST}.partial"));
+    fs::write(&partial, text + "\n")?;
+    fs::rename(&partial, dir.join(MANIFEST))
 }
 
 /// Stops a snapshot test: `name` couldn't do `what`.
