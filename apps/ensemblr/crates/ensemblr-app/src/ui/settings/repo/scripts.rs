@@ -38,6 +38,8 @@ mod tests;
 
 /// How wide a command field is.
 const COMMAND_WIDTH: f32 = 260.;
+/// The setup and archive commands' width: the pickers' under them.
+const LIFECYCLE_WIDTH: f32 = ensemblr_ui::settings_parts::CONTROL_WIDTH;
 
 /// How wide the new script's name field is.
 const NAME_WIDTH: f32 = 120.;
@@ -306,10 +308,11 @@ impl ScriptsPane {
         key_row(
             label,
             description,
+            // The selects' width, so the column has one left edge.
             layered_control(
                 &shown,
-                field(command_input(input, off, cx), COMMAND_WIDTH),
-                COMMAND_WIDTH,
+                field(command_input(input, off, cx), LIFECYCLE_WIDTH),
+                LIFECYCLE_WIDTH,
                 cx,
             ),
             &state,

@@ -256,6 +256,30 @@ pub(crate) fn on_branch(branch: &str) -> String {
     format!("On branch {branch}")
 }
 
+/// How many characters of a branch a picker's line keeps: one line of
+/// its menu, after "On branch ".
+const BRANCH_CHARS: usize = 30;
+
+/// [`on_branch`] on one line: a long branch cut in its middle, its start
+/// and its end kept.
+pub(crate) fn on_branch_short(branch: &str) -> String {
+    on_branch(&middle_cut(branch, BRANCH_CHARS))
+}
+
+/// `text` at most `most` characters, cut in its middle with an ellipsis.
+pub(crate) fn middle_cut(text: &str, most: usize) -> String {
+    let count = text.chars().count();
+    if count <= most || most < 3 {
+        return text.to_owned();
+    }
+    let kept = most - 1;
+    let head = kept / 2;
+    let tail = kept - head;
+    let start: String = text.chars().take(head).collect();
+    let end: String = text.chars().skip(count - tail).collect();
+    format!("{start}…{end}")
+}
+
 /// No live Workspace to write `[scripts]` onto.
 pub(crate) const NO_WORKSPACE_TITLE: &str = "No Workspace to write to";
 
@@ -597,5 +621,19 @@ mod icon_tests {
             super::run_script_line(true, None).as_deref(),
             Some("The default script.")
         );
+    }
+}
+
+#[cfg(test)]
+mod middle_tests {
+    use super::middle_cut;
+
+    #[test]
+    fn a_long_branch_keeps_its_start_and_end_on_one_line() {
+        let cut = middle_cut("you/fix-the-dock-height-at-the-minimum-window", 30);
+        assert_eq!(cut.chars().count(), 30);
+        assert!(cut.starts_with("you/fix-the-do"), "{cut}");
+        assert!(cut.ends_with("minimum-window"), "{cut}");
+        assert_eq!(middle_cut("you/landing-card", 30), "you/landing-card");
     }
 }

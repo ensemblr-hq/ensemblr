@@ -21,9 +21,10 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, note, note_with_code, with_code};
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, Window, div,
+    AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
@@ -208,11 +209,15 @@ fn summary(row: &KeyRow) -> Option<String> {
 /// comes from, right over the user's own `field`, labelled Your override,
 /// so an override that doesn't win never reads as the value in use.
 fn layered_control(row: &KeyRow, field: AnyElement, width: f32, cx: &App) -> AnyElement {
+    // Nothing in effect: the field stands alone, with nothing to override.
+    let Some(summary) = summary(row) else {
+        return field;
+    };
     v_flex()
         .w(gpui::px(width))
         .max_w_full()
         .gap_1()
-        .children(summary(row).map(|summary| note_with_code(&summary, cx)))
+        .child(note_with_code(&summary, cx))
         .child(
             div()
                 .pt_1()
@@ -299,17 +304,29 @@ fn target_picker(
         .iter()
         .map(|target| Pick {
             label: target.name.clone().into(),
-            detail: words::on_branch(&target.branch).into(),
+            detail: words::on_branch_short(&target.branch).into(),
             checked: Some(target.id) == chosen,
         })
         .collect();
+    // The chosen Workspace's whole branch, which the menu may cut.
+    let branch = targets
+        .iter()
+        .find(|target| Some(target.id) == chosen)
+        .map(|target| words::on_branch(&target.branch));
     let ids: Vec<WorkspaceId> = targets.iter().map(|target| target.id).collect();
-    picker(id, shown, disabled, picks, move |index, window, cx| {
+    let picker = picker(id, shown, disabled, picks, move |index, window, cx| {
         if let Some(id) = ids.get(index) {
             choose(*id, window, cx);
         }
-    })
-    .into_any_element()
+    });
+    match branch {
+        Some(branch) => div()
+            .id(SharedString::from(format!("{id}-branch")))
+            .tip(branch)
+            .child(picker)
+            .into_any_element(),
+        None => picker.into_any_element(),
+    }
 }
 
 /// The Project's live Workspaces, from the app's summaries.
