@@ -140,7 +140,8 @@ fn a_refused_create_is_said_under_the_button(cx: &mut TestAppContext) {
         assert!(started.elapsed().as_secs() < 10, "the button stayed off");
         // The Project takes another after a spacing timer, which only the
         // test clock's advance fires.
-        cx.executor().advance_clock(std::time::Duration::from_millis(100));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(100));
         cx.run_until_parked();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
