@@ -36,9 +36,9 @@ fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
                 tray: Vec::new(),
                 linked: Vec::new(),
                 checkpoint: checkpoint.then_some(ensemblr_core::checkpoint::TurnId::from_uuid(
-                prompt_id: None,
                     uuid::Uuid::from_u128(7),
                 )),
+                prompt_id: None,
             },
         ),
         Vec::new(),

@@ -21,8 +21,8 @@ use gpui_component::input::InputContent;
 use super::{ComposerEvent, ComposerState};
 use crate::model::chat::composer::next_level;
 use crate::model::chat::echo::{EchoState, new_prompt_id};
-use crate::model::chat::{ChatTabs, TabKey};
 use crate::model::chat::failure::Recovery;
+use crate::model::chat::{ChatTabs, TabKey};
 use crate::state::app::{AppState, Feed};
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
@@ -71,7 +71,14 @@ impl ComposerState {
     /// in its place; Edit prompt takes it out and puts it back in the
     /// draft.
     pub(crate) fn recover_echo(&mut self, recovery: Recovery, id: u64, cx: &mut Context<'_, Self>) {
-        let echo = self.app.read(cx).chat().echoes_of(self.tab).iter().find(|echo| echo.id == id).cloned();
+        let echo = self
+            .app
+            .read(cx)
+            .chat()
+            .echoes_of(self.tab)
+            .iter()
+            .find(|echo| echo.id == id)
+            .cloned();
         let Some(echo) = echo else {
             return;
         };

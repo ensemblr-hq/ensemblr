@@ -123,9 +123,14 @@ impl AppState {
                     app.select(id, cx);
                 });
             }
-            // The answer goes back now; the Project takes another after the spacing.
+            // The answer goes back now; the Project takes another after the
+            // spacing, or at once after a refusal, which made nothing, so
+            // Try again goes through.
+            let refused = made.is_err();
             cx.spawn(async move |cx| {
-                spacing.await;
+                if !refused {
+                    spacing.await;
+                }
                 let _gone = this.update(cx, |app, cx| {
                     app.creating.remove(&project);
                     cx.notify();

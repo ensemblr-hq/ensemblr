@@ -9,16 +9,15 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use ensemblr_core::RepoPath;
+use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
-use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::timeline::actions::{FilePlace, OnChoice, OnFile, OnLine, WrapFile};
 use ensemblr_ui::timeline::{Actions, Column, FileAction, Id, Preset};
 use gpui::{
-    AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div,
+    AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
 };
 
 use super::{TimelineView, menu, row, text};
@@ -156,7 +155,11 @@ fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
                 (Source::of(id), Recovery::of_id(choice))
             {
                 let echo = Some(echo);
-                let recover = Recover { recovery, turn: 0, echo };
+                let recover = Recover {
+                    recovery,
+                    turn: 0,
+                    echo,
+                };
                 window.dispatch_action(Box::new(recover), cx);
                 return;
             }
@@ -195,7 +198,9 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>) -> WrapFile {
     let timeline = timeline.clone();
     Rc::new(
         move |id: &Id, path: &Path, place: FilePlace, element: AnyElement, cx: &mut App| {
-            let Some(timeline) = timeline.upgrade().filter(|_| place == FilePlace::Attachment)
+            let Some(timeline) = timeline
+                .upgrade()
+                .filter(|_| place == FilePlace::Attachment)
             else {
                 return element;
             };
@@ -203,9 +208,7 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>) -> WrapFile {
             let Some(workspace) = row::workspace(read, cx) else {
                 return element;
             };
-            let kind = read
-                .attachment_kind(path)
-                .unwrap_or(AttachmentKind::File);
+            let kind = read.attachment_kind(path).unwrap_or(AttachmentKind::File);
             let path = path.to_path_buf();
             div()
                 .id(SharedString::from(format!(

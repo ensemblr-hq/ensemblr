@@ -126,10 +126,12 @@ pub(super) fn token_renderer(
         let input = input.clone();
         let remove = id.clone();
         // A click on the chip, past its ×, opens its file (`token_click`).
-        let opens = attachment.as_ref().map_or(Err(words::STILL_ATTACHING), |attachment| {
-            let click = crate::ui::chat::attachment::ChipClick::of(attachment.kind);
-            Ok(SharedString::from(click.tooltip(&attachment.name)))
-        });
+        let opens = attachment
+            .as_ref()
+            .map_or(Err(words::STILL_ATTACHING), |attachment| {
+                let click = crate::ui::chat::attachment::ChipClick::of(attachment.kind);
+                Ok(SharedString::from(click.tip_text(&attachment.name)))
+            });
         let muted = cx.theme().muted;
         h_flex()
             .id(SharedString::from(format!("token-{id}")))

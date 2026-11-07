@@ -42,7 +42,7 @@ impl ChipClick {
     }
 
     /// The chip's tooltip: what a click does, naming the file.
-    pub(crate) fn tooltip(self, name: &str) -> String {
+    pub(crate) fn tip_text(self, name: &str) -> String {
         match self {
             Self::Preview => words::open_attachment(name),
             Self::Reveal => words::reveal_attachment(name),
@@ -182,7 +182,7 @@ mod tests {
             assert_eq!(ChipClick::of(kind), ChipClick::Preview, "{kind:?}");
         }
         assert_eq!(
-            ChipClick::Preview.tooltip("issue-TSC-333.md"),
+            ChipClick::Preview.tip_text("issue-TSC-333.md"),
             "Open issue-TSC-333.md"
         );
     }

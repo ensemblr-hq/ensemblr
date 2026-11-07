@@ -434,7 +434,9 @@ impl TabsModel {
         };
         let (app, workspace) = (self.app.clone(), self.workspace);
         let composer = cx.new(|cx| ComposerState::new(app, workspace, key, timeline.clone(), cx));
-        let recorded = timeline.as_ref().map(|timeline| self.retire_recorded(timeline, cx));
+        let recorded = timeline
+            .as_ref()
+            .map(|timeline| self.retire_recorded(timeline, cx));
         self.open = Some(Open {
             key,
             timeline,
@@ -462,11 +464,7 @@ impl TabsModel {
         let timeline = match (shown, key) {
             // Its prompt taken back to edit: the draft's heading again.
             (Some(_), TabKey::Draft(_)) if echoes.is_empty() => {
-                if let Some(open) = self.open.as_mut() {
-                    open.timeline = None;
-                    open._recorded = None;
-                }
-                cx.notify();
+                self.swap_timeline(None, cx);
                 return;
             }
             (Some(timeline), _) => timeline,
@@ -474,16 +472,27 @@ impl TabsModel {
                 let session = self.opening_of(draft, cx);
                 let timeline = cx.new(|cx| SessionTimeline::echoes_only(session, cx));
                 let recorded = self.retire_recorded(&timeline, cx);
-                if let Some(open) = self.open.as_mut() {
-                    open.timeline = Some(timeline.clone());
-                    open._recorded = Some(recorded);
-                }
-                cx.notify();
+                self.swap_timeline(Some((timeline.clone(), recorded)), cx);
                 timeline
             }
             (None, _) => return,
         };
         timeline.update(cx, |timeline, cx| timeline.set_echoes(&echoes, cx));
+    }
+
+    /// Gives the open tab `timeline` and its subscription, or none.
+    fn swap_timeline(
+        &mut self,
+        timeline: Option<(Entity<SessionTimeline>, Subscription)>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (timeline, recorded) = timeline.unzip();
+        self.open = self.open.take().map(|open| Open {
+            timeline,
+            _recorded: recorded,
+            ..open
+        });
+        cx.notify();
     }
 
     /// The Session draft tab `draft`'s first prompt opens, or none yet.

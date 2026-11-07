@@ -175,9 +175,12 @@ mod tests {
         // The same words twice: the second recorded first retires the
         // second, not the oldest.
         assert_eq!(retired(&echoes, [prompt_id(2)]), [second]);
-        assert_eq!(retired(&echoes, [prompt_id(1), prompt_id(2)]), [first, second]);
+        assert_eq!(
+            retired(&echoes, [prompt_id(1), prompt_id(2)]),
+            [first, second]
+        );
         // A prompt recorded with no id, or another's, retires nothing.
-        assert!(retired(&echoes, [prompt_id(9)]).is_empty());
+        assert_eq!(retired(&echoes, [prompt_id(9)]), Vec::<u64>::new());
         assert!(tabs.retire(&[second]));
         assert_eq!(tabs.echoes_of(key)[0].id, first);
     }
@@ -205,18 +208,18 @@ mod tests {
         assert!(echo.shows(&[], true), "left the queue: sending");
         assert!(!echo.shows(&[], false), "the turn ended without it");
         tabs.unqueue(prompt_id(3));
-        assert!(tabs.echoes_of(key).is_empty());
+        assert_eq!(tabs.echoes_of(key), []);
     }
 
     #[test]
     fn a_draft_tabs_echoes_move_to_its_session() {
         let mut tabs = ChatTabs::default();
-        let session = TabKey::Session(ensemblr_core::SessionId::from_uuid(
-            uuid::Uuid::from_u128(5),
-        ));
+        let session = TabKey::Session(ensemblr_core::SessionId::from_uuid(uuid::Uuid::from_u128(
+            5,
+        )));
         tabs.echo(TabKey::Draft(1), Message::text("hello"), prompt_id(4));
         tabs.move_echoes(TabKey::Draft(1), session);
-        assert!(tabs.echoes_of(TabKey::Draft(1)).is_empty());
+        assert_eq!(tabs.echoes_of(TabKey::Draft(1)), []);
         assert_eq!(tabs.echoes_of(session)[0].message.text, "hello");
     }
 }

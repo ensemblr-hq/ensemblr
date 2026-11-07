@@ -204,7 +204,7 @@ fn create_says_creating_on_its_row_at_once_and_closes_on_the_new_workspace(
         })
     });
     crate::ui::chat::view::tests::settle(window, |cx| {
-        !cx.update(|window, cx| gpui_component::WindowExt::has_active_dialog(window, cx))
+        !cx.update(gpui_component::WindowExt::has_active_dialog)
     });
     let asked = fake.requests("create_workspace");
     assert_eq!(asked.len(), 1);
@@ -227,7 +227,5 @@ fn a_refused_create_says_why_on_its_row_and_tries_again(cx: &mut TestAppContext)
     assert!(failed, "the row takes a press again");
     // Try again asks once more.
     window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.act(0, false, window, cx)));
-    crate::ui::chat::view::tests::settle(window, |_| {
-        fake.requests("create_workspace").len() == 2
-    });
+    crate::ui::chat::view::tests::settle(window, |_| fake.requests("create_workspace").len() == 2);
 }

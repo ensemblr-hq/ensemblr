@@ -39,8 +39,7 @@ use ensemblr_ui::markdown::{Answers, Resolver};
 use ensemblr_ui::timeline::Preset;
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, ListAlignment, ListOffset, ListScrollEvent,
-    ListState,
-    SharedString, Subscription, Task, px,
+    ListState, SharedString, Subscription, Task, px,
 };
 use gpui_component::text::TextViewState;
 

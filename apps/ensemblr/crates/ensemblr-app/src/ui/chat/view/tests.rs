@@ -325,7 +325,10 @@ fn a_first_prompt_shows_at_once_and_a_refused_one_says_why_with_edit(cx: &mut Te
     assert_eq!(last_pending(&chat, cx).as_deref(), Some("keep me"));
 
     settle(cx, |cx| {
-        matches!(echoes(&app, &chat, cx).first(), Some((_, EchoState::Failed(_))))
+        matches!(
+            echoes(&app, &chat, cx).first(),
+            Some((_, EchoState::Failed(_)))
+        )
     });
     assert_eq!(
         fake.requests("start_session")[0]["prompt"]["text"],
@@ -347,7 +350,7 @@ fn a_first_prompt_shows_at_once_and_a_refused_one_says_why_with_edit(cx: &mut Te
         });
     });
     settle(cx, |cx| field(&chat, cx) == "keep me");
-    assert!(echoes(&app, &chat, cx).is_empty());
+    assert_eq!(echoes(&app, &chat, cx), []);
     assert_eq!(last_pending(&chat, cx), None);
 }
 
@@ -703,9 +706,10 @@ fn a_session_whose_start_failed_keeps_the_tab_and_its_failed_prompt(cx: &mut Tes
         cx,
     );
 
-    settle(cx, |cx| {
-        matches!(echoes(&app, &chat, cx).first(), Some((text, EchoState::Failed(_))) if text == "try this")
-    });
+    settle(
+        cx,
+        |cx| matches!(echoes(&app, &chat, cx).first(), Some((text, EchoState::Failed(_))) if text == "try this"),
+    );
     let opened = TabKey::Session(id);
     assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
 }

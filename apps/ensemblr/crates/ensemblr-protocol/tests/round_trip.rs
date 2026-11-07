@@ -339,7 +339,6 @@ fn message() -> Message {
 /// Writes `value`, checks its `field` is `tag`, and reads it back.
 /// What `start_session` opens a fake Session with.
 fn new_session(thinking: Option<ThinkingLevel>) -> NewSession {
-    prompt_id: None,
     NewSession {
         prompt_id: None,
         id: None,

@@ -197,7 +197,10 @@ fn echo(id: u64, text: &str) -> Echo {
 /// id `id`.
 fn stored_prompt(seq: u64, words: &str, id: Option<u128>) -> SessionChange {
     let mut entry = prompt(seq, words);
-    if let EntryKind::UserPrompt { prompt_id: sent, .. } = &mut entry.kind {
+    if let EntryKind::UserPrompt {
+        prompt_id: sent, ..
+    } = &mut entry.kind
+    {
         *sent = id.map(prompt_id);
     }
     SessionChange::Entry {

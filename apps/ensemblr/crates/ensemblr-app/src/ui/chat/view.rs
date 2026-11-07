@@ -369,9 +369,17 @@ impl ChatTabsView {
             }));
             (timeline, view, card)
         });
-        let composer = composer.map(|state| {
-            let id = state.entity_id();
-            let view = cx.new(|cx| ComposerView::new(state, window, cx));
+        // A draft tab's timeline can come while its composer stays (its
+        // first prompt on its way): the composer's view stays too, with
+        // the keyboard and what is typed.
+        let kept = same_composer.then(|| shown.composer.clone()).flatten();
+        let composer = kept.or_else(|| {
+            composer.map(|state| {
+                let id = state.entity_id();
+                (id, cx.new(|cx| ComposerView::new(state, window, cx)))
+            })
+        });
+        let composer = composer.map(|(id, view)| {
             views.push(cx.subscribe(&view, |this, _, height: &ComposerHeight, cx| {
                 if let Some(shown) = this.shown.as_mut()
                     && shown.composer_height != *height
