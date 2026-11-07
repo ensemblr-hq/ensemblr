@@ -16,6 +16,7 @@
 //! button through [`split_button`], and a composer's dictation through
 //! [`dictation`]. Both composers show the model through [`model_trigger`]
 //! and change it in [`model_picker`], with the Harnesses' [`harness_mark`]s.
+//! Both list a chat's Connectors in [`connectors`]' panel.
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -24,6 +25,7 @@ mod background_blur;
 pub mod chrome;
 pub mod clock;
 pub mod composer_frame;
+pub mod connectors;
 pub mod dialog;
 pub mod dictation;
 pub mod focus;
