@@ -237,6 +237,10 @@ pub(crate) struct AppState {
     /// Which Harnesses new Tasks can run on here, and which they start on.
     new_task_harness: NewTaskHarness,
     loading_harnesses: Option<Task<()>>,
+    /// Each installed Harness's models and the starred ones, for the model
+    /// picker (ADR 0144).
+    model_lists: crate::model::harness::ModelLists,
+    starring: Option<Task<()>>,
     /// The Accounts this Machine is signed in to and the Default Account.
     accounts: Accounts,
     loading_accounts: Option<Task<()>>,
@@ -331,6 +335,8 @@ impl AppState {
             loading_projects: None,
             new_task_harness: NewTaskHarness::default(),
             loading_harnesses: None,
+            model_lists: crate::model::harness::ModelLists::default(),
+            starring: None,
             accounts: Accounts::default(),
             loading_accounts: None,
             moves: 0,

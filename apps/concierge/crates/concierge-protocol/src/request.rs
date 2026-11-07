@@ -866,6 +866,9 @@ pub enum Request {
         /// What new Tasks start with from now on.
         defaults: NewTaskDefaults,
     },
+    /// Stars a model or takes its star off (ADR 0144). Answered with
+    /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults).
+    StarModel(crate::StarModel),
     /// What the daemon knows about itself, the user's `claude` and this
     /// machine, for the Settings screen and bug reports. Answered with
     /// [`Response::Diagnostics`](crate::Response::Diagnostics).

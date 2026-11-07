@@ -5,6 +5,17 @@
 
 use concierge_core::Harness;
 
+/// What the model picker shows beyond the Task's own `claude`: each
+/// installed Harness's models as it last offered them, and the starred
+/// models, `<harness word>/<model>` (ADR 0144).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ModelLists {
+    /// The starred models, in the order starred.
+    pub(crate) starred: Vec<String>,
+    /// Each installed Harness's models.
+    pub(crate) harnesses: Vec<concierge_client::HarnessModels>,
+}
+
 /// The Harnesses this Machine has and the default for new Tasks: what a
 /// new Task starts on, and what its composer offers until its first message.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

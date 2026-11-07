@@ -100,6 +100,7 @@ impl DefaultsModel {
                         defaults,
                         models,
                         installed_harnesses,
+                        ..
                     }) => {
                         this.stored = Some(defaults);
                         this.models = models;
@@ -213,6 +214,7 @@ impl DefaultsModel {
             defaults,
             models,
             installed_harnesses,
+            ..
         }) = &saved
         {
             self.stored = Some(defaults.clone());
