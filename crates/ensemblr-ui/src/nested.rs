@@ -1,0 +1,306 @@
+//! Controls inside controls, in both apps: a tab's ×, a chip's remove, a
+//! field's clear, the dock bar's chevron and +, a strip's "N more".
+//!
+//! - Rule 1: an inner control's visible box (its hover and pressed fill)
+//!   sits inside its parent with one [`inset`] on every side, the trailing
+//!   one included, so it is never taller than the parent and never touches
+//!   its edge. Its hit target grows to the [`HIT`] floor round that box,
+//!   invisibly, through negative margins, so the layout keeps the box's
+//!   size.
+//! - Rule 2: a tab-like control reads the same before its icon as after
+//!   its ×: [`lead`] is where its content starts for that.
+//! - Rule 3: a bar of tabs, as the dock's, holds every control at
+//!   [`BAR_CONTROL`], the tab pill's height, on one centre line with
+//!   [`bar_height`]'s even room above and below.
+//!
+//! [`Inner`] draws the control: an icon, or a label with a trailing icon.
+
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, ClickEvent, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
+};
+use gpui_component::{ActiveTheme as _, GlobalState, Icon, Selectable};
+
+use crate::focus::Reach as _;
+use crate::icon_size;
+use crate::space::{INLINE, TIGHT, rows};
+use crate::state::Fill;
+use crate::tooltip::{Tip, Tipped as _};
+use crate::type_ramp::TypeRamp as _;
+
+/// The smallest hit target an inner control has, whatever its visible box:
+/// the 28 px floor every control keeps ([`crate::parts::DENSE_CONTROL`]).
+pub const HIT: f32 = crate::parts::DENSE_CONTROL;
+
+/// Every control in a bar of tabs: the dock's tab pill and toggle, +, the
+/// run button's halves; the chat strip's + and "N more".
+pub const BAR_CONTROL: f32 = 24.;
+
+/// A pill tab's room before its icon, as the dock's: its icon's ink then
+/// reads as far in as its ×'s from the other end ([`lead`]).
+pub const PILL_PAD: f32 = INLINE;
+
+/// A bar that holds controls `control` tall: [`TIGHT`] above and below
+/// them.
+#[must_use]
+pub const fn bar_height(control: f32) -> f32 {
+    control + 2. * TIGHT
+}
+
+/// The room between an inner control's visible box and its parent's edges,
+/// on every side: [`TIGHT`] in a pill, a chip or a field up to a row's
+/// height, [`INLINE`] in a full-height tab.
+#[must_use]
+pub const fn inset(parent: f32) -> f32 {
+    if parent > rows::ROW { INLINE } else { TIGHT }
+}
+
+/// The visible box of an inner control in a parent `parent` px tall.
+#[must_use]
+pub const fn size(parent: f32) -> f32 {
+    parent - 2. * inset(parent)
+}
+
+/// The icon in a visible box `size` px across: the meta step in the
+/// smallest boxes, else the inline step.
+#[must_use]
+pub const fn icon(size: f32) -> f32 {
+    if size <= 16. {
+        icon_size::META
+    } else {
+        icon_size::INLINE
+    }
+}
+
+/// How much of its box Lucide's × leaves empty on each side: its strokes
+/// run from 6 to 18 on the 24 grid.
+pub const CLOSE_AIR: f32 = 6. / 24.;
+
+/// How much of its box a Lucide glyph usually leaves empty on each side:
+/// its strokes keep 2 off the 24 grid's edge.
+pub const GLYPH_AIR: f32 = 2. / 24.;
+
+/// Where a tab-like control in a parent `parent` px tall starts its
+/// content, a `lead_icon` px icon, so the icon's ink sits as far in from
+/// the leading edge as the ×'s ink from the trailing one: the ×'s inset,
+/// its box's room round its icon, and the × glyph's own air, less the
+/// leading glyph's.
+#[must_use]
+pub fn lead(parent: f32, lead_icon: f32) -> f32 {
+    let size = size(parent);
+    let close = icon(size);
+    inset(parent) + (size - close) / 2. + close * CLOSE_AIR - lead_icon * GLYPH_AIR
+}
+
+/// The corner of a visible box `size` px across: the theme's radius, but
+/// never past a quarter of the box.
+fn radius(size: f32, cx: &App) -> gpui::Pixels {
+    cx.theme().radius.min(px(size / 4.))
+}
+
+type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// What an inner control shows.
+enum Face {
+    Icon(Icon),
+    Label(SharedString, Option<Icon>),
+}
+
+/// An inner control: its visible box `size` px tall, quiet at rest, the
+/// hover fill under the pointer and the pressed one held down; its hit
+/// target at least [`HIT`] round it.
+#[derive(IntoElement)]
+pub struct Inner {
+    id: ElementId,
+    face: Face,
+    size: f32,
+    ink: Option<Hsla>,
+    tip: Option<Tip>,
+    selector: Option<SharedString>,
+    selected: bool,
+    on_click: Option<OnClick>,
+}
+
+impl Inner {
+    /// An icon in a box `size` px across: [`size`] of its parent's height,
+    /// or [`BAR_CONTROL`] in a bar of tabs.
+    #[must_use]
+    pub fn icon(id: impl Into<ElementId>, icon: impl Into<Icon>, size: f32) -> Self {
+        Self::with(id, Face::Icon(icon.into()), size)
+    }
+
+    /// A label `size` px tall, with `trailing` after it: "3 more ⌄".
+    #[must_use]
+    pub fn label(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        trailing: Option<Icon>,
+        size: f32,
+    ) -> Self {
+        Self::with(id, Face::Label(label.into(), trailing), size)
+    }
+
+    fn with(id: impl Into<ElementId>, face: Face, size: f32) -> Self {
+        Self {
+            id: id.into(),
+            face,
+            size,
+            ink: None,
+            tip: None,
+            selector: None,
+            selected: false,
+            on_click: None,
+        }
+    }
+
+    /// Its ink, in place of the secondary grey.
+    #[must_use]
+    pub fn ink(self, ink: Hsla) -> Self {
+        Self {
+            ink: Some(ink),
+            ..self
+        }
+    }
+
+    /// Its tooltip: an icon alone always needs one.
+    #[must_use]
+    pub fn tip(self, tip: impl Into<Tip>) -> Self {
+        Self {
+            tip: Some(tip.into()),
+            ..self
+        }
+    }
+
+    /// Names its visible box for a test's `debug_bounds`.
+    #[must_use]
+    pub fn selector(self, name: impl Into<SharedString>) -> Self {
+        Self {
+            selector: Some(name.into()),
+            ..self
+        }
+    }
+
+    /// What a click does. The click stays with the control: the tab or row
+    /// under it doesn't take it too.
+    #[must_use]
+    pub fn on_click(self, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        Self {
+            on_click: Some(Rc::new(on_click)),
+            ..self
+        }
+    }
+}
+
+impl std::fmt::Debug for Inner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Inner")
+            .field("id", &self.id)
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Selectable for Inner {
+    fn selected(self, selected: bool) -> Self {
+        Self { selected, ..self }
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
+    }
+}
+
+impl RenderOnce for Inner {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            id,
+            face,
+            size,
+            ink,
+            tip,
+            selector,
+            selected,
+            on_click,
+        } = self;
+        let ink = ink.unwrap_or(cx.theme().muted_foreground);
+        let hit_selector = selector.as_ref().map(|name| format!("{name}-hit"));
+        let group = SharedString::from(format!("nested-{id}"));
+        // The hit target's room round the box, on each side.
+        let pull = ((HIT - size) / 2.).max(0.);
+        let glyph = icon(size);
+        let rest = selected.then(|| Fill::Selected.color(cx));
+        let (hover, pressed) = (
+            if selected {
+                Fill::SelectedHover.color(cx)
+            } else {
+                Fill::Hover.color(cx)
+            },
+            Fill::Pressed.color(cx),
+        );
+        let visible = gpui_component::h_flex()
+            .id(SharedString::from(format!("{group}-box")))
+            .flex_none()
+            .h(px(size))
+            .justify_center()
+            .rounded(radius(size, cx))
+            .text_color(ink)
+            .when_some(rest, gpui::Styled::bg)
+            .group_hover(group.clone(), move |style| style.bg(hover))
+            .group_active(group.clone(), move |style| style.bg(pressed))
+            .when_some(selector, |visible, name| {
+                visible.debug_selector(move || name.to_string())
+            });
+        // An icon's hit target is square, whatever its parent's layout.
+        let square = matches!(face, Face::Icon(_)).then(|| size + 2. * pull);
+        let visible: AnyElement = match face {
+            Face::Icon(icon) => visible
+                .w(px(size))
+                .child(icon.size(px(glyph)))
+                .into_any_element(),
+            Face::Label(label, trailing) => visible
+                .px(px(INLINE))
+                .gap(px(TIGHT))
+                .text_body()
+                .whitespace_nowrap()
+                .child(label)
+                .children(trailing.map(|icon| icon.size(px(icon_size::META))))
+                .into_any_element(),
+        };
+        div()
+            .id(id)
+            .group(group)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(pull))
+            .m(px(-pull))
+            .when_some(square, |hit, side| hit.w(px(side)))
+            .when_some(hit_selector, |hit, name| hit.debug_selector(move || name))
+            .cursor_pointer()
+            // No press on it starts a text selection.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                GlobalState::suppress_text_selection(cx);
+            })
+            // With a click of its own, its press is its own too: the tab or
+            // row under it doesn't take it as a pick. Without one (a
+            // popover's trigger) the press goes on to what opens it.
+            .when_some(on_click, |hit, on_click| {
+                hit.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |event, window, cx| {
+                        cx.stop_propagation();
+                        on_click(event, window, cx);
+                    })
+            })
+            .when_some(tip, |hit, tip| hit.tip(tip))
+            .child(visible)
+            .reachable()
+    }
+}
+
+#[cfg(test)]
+mod tests;

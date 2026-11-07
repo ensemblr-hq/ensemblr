@@ -7,19 +7,32 @@
 //! (Concierge's Task rows), so a tab and a row say "here" the same way.
 //!
 //! An app builds its strip from [`strip`] and each tab from [`tab`], adds
-//! its own icon, label ([`label`]) and trailing controls, and puts
-//! [`underline`] on the tab in front. A tab in the panel's rounded corner
-//! takes [`in_corner`], so its fill follows the corner.
+//! its own icon and label ([`label`]), and puts [`underline`] on the tab in
+//! front. A tab in the panel's rounded corner takes [`in_corner`], so its
+//! fill follows the corner.
+//!
+//! A tab is as wide as its icon and label: it keeps no room for a ×. A
+//! tab that closes lays [`Close`] over its right end, shown on the tab in
+//! front always and on another under the pointer or the keyboard: the ×
+//! over a short fade of the tab's own fill, so the label's tail dissolves
+//! under it and no tab changes width. The controls after the tabs (+,
+//! "N more") sit in [`control_slot`]s, [`CONTROL_GAP`] after the last tab,
+//! on the labels' centre line.
+
+use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    App, ClickEvent, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, RenderOnce, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop, linear_gradient,
     px,
 };
-use gpui_component::{ActiveTheme as _, h_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex};
 
+use crate::nested::{self, Inner};
 use crate::state::Fill;
+use crate::tooltip::Tip;
 use crate::type_ramp::TypeRamp as _;
 
 /// A strip's height, in px.
@@ -28,8 +41,29 @@ pub const STRIP_HEIGHT: f32 = 36.;
 /// The underline under the tab in front, in px.
 pub const UNDERLINE: f32 = 2.;
 
-/// The room on each side of a tab's content, in px.
+/// The room on each side of a tab's content, in px: where its icon's ink
+/// reads as far in as the ×'s from the other end ([`nested::lead`]).
 pub const TAB_PAD: f32 = crate::space::STACK;
+
+/// The strip's hairline under its tabs, in px.
+pub const HAIRLINE: f32 = 1.;
+
+/// A tab's height above the underline's room, inside the strip's hairline:
+/// the parent its × sits in.
+pub const TAB_CONTENT: f32 = STRIP_HEIGHT - HAIRLINE - UNDERLINE;
+
+/// The fade over a label's tail before a tab's ×, in px.
+pub const FADE: f32 = crate::space::STACK;
+
+/// The solid room between the fade and the ×'s box, in px: where a label
+/// that runs into the × stops showing.
+pub const CLOSE_GAP: f32 = crate::space::TIGHT;
+
+/// The gap after the last tab, before + or "N more", and between them.
+pub const CONTROL_GAP: f32 = crate::space::INLINE;
+
+/// The height of +, "N more" and every control after the tabs.
+pub const CONTROL: f32 = nested::BAR_CONTROL;
 
 /// The fill under the pointer: the state token every row hovers with.
 #[must_use]
@@ -115,6 +149,222 @@ pub fn unread_dot(cx: &App) -> impl IntoElement {
 /// The unread dot's size, in px.
 pub const UNREAD_DOT: f32 = 6.;
 
+/// A control after the tabs (+, "N more"): [`CONTROL_GAP`] after what is
+/// before it, centred on the labels' line, which sits the underline's room
+/// above the strip's middle.
+pub fn control_slot() -> Div {
+    div()
+        .flex_none()
+        .h_full()
+        .ml(px(CONTROL_GAP))
+        .pb(px(UNDERLINE))
+        .flex()
+        .items_center()
+}
+
+/// The fills under a tab's [`Close`], each opaque, as the tab shows at
+/// rest, under the pointer and pressed: the fade blends into them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Under {
+    /// At rest.
+    pub rest: Hsla,
+    /// Under the pointer.
+    pub hover: Hsla,
+    /// Held down.
+    pub pressed: Hsla,
+}
+
+impl Under {
+    /// A strip tab's, in front when `active`, laid on `base`, the surface
+    /// the strip sits on; `tint` is a fill the tab wears at rest behind.
+    #[must_use]
+    pub fn tab(active: bool, base: Hsla, tint: Option<Hsla>, cx: &App) -> Self {
+        let base = Hsla { a: 1., ..base };
+        let pressed = Fill::Pressed.on(base, cx);
+        if active {
+            let front = Fill::Selected.on(base, cx);
+            return Self {
+                rest: front,
+                hover: front,
+                pressed,
+            };
+        }
+        Self {
+            rest: tint.map_or(base, |tint| base.blend(tint)),
+            hover: Fill::Hover.on(base, cx),
+            pressed,
+        }
+    }
+
+    /// A pill's, as the dock's tabs: no fill at rest, the hover and
+    /// pressed fills under the pointer, laid on `base`.
+    #[must_use]
+    pub fn pill(base: Hsla, cx: &App) -> Self {
+        let base = Hsla { a: 1., ..base };
+        Self {
+            rest: base,
+            hover: Fill::Hover.on(base, cx),
+            pressed: Fill::Pressed.on(base, cx),
+        }
+    }
+}
+
+type OnClose = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// A tab's ×, laid over its right end: the fade, [`CLOSE_GAP`], then the
+/// ×'s box with the [`nested::inset`] of its parent on every side, the
+/// trailing one included. Shown while `shown` (the tab in front, or the
+/// keyboard on the tab), under the pointer on the tab's `group`, and while
+/// the keyboard is on the × itself; clear, not hidden, otherwise, so Tab
+/// still reaches it.
+#[derive(IntoElement)]
+pub struct Close {
+    id: ElementId,
+    group: SharedString,
+    parent: f32,
+    shown: bool,
+    under: Under,
+    corner: Option<Pixels>,
+    tip: Tip,
+    on_close: OnClose,
+}
+
+impl Close {
+    /// The × of the tab whose hover group is `group`, over `under`, saying
+    /// `tip`, running `on_close`; in a strip tab, [`TAB_CONTENT`] tall.
+    #[must_use]
+    pub fn new(
+        id: impl Into<ElementId>,
+        group: impl Into<SharedString>,
+        under: Under,
+        tip: impl Into<Tip>,
+        on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            group: group.into(),
+            parent: TAB_CONTENT,
+            shown: false,
+            under,
+            corner: None,
+            tip: tip.into(),
+            on_close: Rc::new(on_close),
+        }
+    }
+
+    /// In a tab `parent` px tall, as the dock's pill.
+    #[must_use]
+    pub fn parent(self, parent: f32) -> Self {
+        Self { parent, ..self }
+    }
+
+    /// Shown whatever the pointer does.
+    #[must_use]
+    pub fn shown(self, shown: bool) -> Self {
+        Self { shown, ..self }
+    }
+
+    /// Its fill rounds the tab's right corners by `radius`.
+    #[must_use]
+    pub fn corner(self, radius: Pixels) -> Self {
+        Self {
+            corner: Some(radius),
+            ..self
+        }
+    }
+}
+
+impl std::fmt::Debug for Close {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Close")
+            .field("id", &self.id)
+            .field("shown", &self.shown)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A fade from clear to `fill`, left to right.
+fn fade(fill: Hsla) -> gpui::Background {
+    linear_gradient(
+        90.,
+        linear_color_stop(fill.opacity(0.), 0.),
+        linear_color_stop(fill, 1.),
+    )
+}
+
+impl RenderOnce for Close {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            id,
+            group,
+            parent,
+            shown,
+            under,
+            corner,
+            tip,
+            on_close,
+        } = self;
+        let focus = window
+            .use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        // Only the keyboard on the × itself shows it: GPUI's `in_focus`
+        // also holds while a region round it has the keyboard.
+        let shown = shown || focus.contains_focused(window, cx);
+        let size = nested::size(parent);
+        // Set, not shrink-wrapped: the ×'s hit target reaches past its box.
+        let solid_width = CLOSE_GAP + size + nested::inset(parent);
+        let x = Inner::icon(SharedString::from(format!("{id}-x")), IconName::Close, size)
+            .tip(tip)
+            .selector(format!("{id}-box"))
+            .on_click(move |event, window, cx| on_close(event, window, cx));
+        let Under {
+            rest,
+            hover,
+            pressed,
+        } = under;
+        div()
+            .id(id.clone())
+            .debug_selector(move || id.to_string())
+            .absolute()
+            .top_0()
+            .right_0()
+            .h(px(parent))
+            .w(px(FADE + solid_width))
+            .flex()
+            .track_focus(&focus)
+            .when(!shown, |close| {
+                close
+                    .opacity(0.)
+                    .group_hover(group.clone(), |close| close.opacity(1.))
+            })
+            .child(
+                div()
+                    .id("fade")
+                    .flex_none()
+                    .w(px(FADE))
+                    .h_full()
+                    .bg(fade(rest))
+                    .group_hover(group.clone(), move |style| style.bg(fade(hover)))
+                    .group_active(group.clone(), move |style| style.bg(fade(pressed))),
+            )
+            .child(
+                h_flex()
+                    .id("solid")
+                    .flex_none()
+                    .w(px(solid_width))
+                    .h_full()
+                    .pl(px(CLOSE_GAP))
+                    .pr(px(nested::inset(parent)))
+                    .bg(rest)
+                    .when_some(corner, |solid, radius| solid.rounded_r(radius))
+                    .group_hover(group.clone(), move |style| style.bg(hover))
+                    .group_active(group, move |style| style.bg(pressed))
+                    .child(x),
+            )
+    }
+}
+
 /// The accent line under the tab in front, on the strip's hairline:
 /// Concierge's amber, Ensemblr's blue.
 pub fn underline(cx: &App) -> impl IntoElement {
@@ -167,6 +417,105 @@ mod tests {
         let behind = cx.debug_bounds("behind-label").unwrap();
         assert_eq!(front.top(), behind.top());
         assert_eq!(front.size.height, behind.size.height);
+    }
+
+    /// Two tabs that close and one that doesn't, the same label in each:
+    /// the first in front, its × shown; the second behind, its × waiting
+    /// for the pointer.
+    struct Closing;
+
+    fn closing_tab(name: &'static str, active: bool, close: bool, cx: &App) -> Stateful<Div> {
+        let group = SharedString::from(format!("{name}-group"));
+        tab(name, active, cx)
+            .group(group.clone())
+            .debug_selector(move || name.to_owned())
+            .child(
+                label("Fix the login redirect", active, cx)
+                    .debug_selector(move || format!("{name}-label")),
+            )
+            .when(close, |tab| {
+                tab.child(
+                    Close::new(
+                        SharedString::from(format!("{name}-close")),
+                        group,
+                        Under::tab(active, cx.theme().background, None, cx),
+                        "Close",
+                        |_, _, _| {},
+                    )
+                    .shown(active),
+                )
+            })
+    }
+
+    impl Render for Closing {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            strip("strip", cx)
+                .child(closing_tab("front", true, true, cx))
+                .child(closing_tab("behind", false, true, cx))
+                .child(closing_tab("plain", false, false, cx))
+        }
+    }
+
+    fn drawn_closing(cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
+        cx.update(crate::theme::init);
+        let (_, cx) = cx.add_window_view(|_, _| Closing);
+        cx.run_until_parked();
+        cx
+    }
+
+    /// A tab is as wide as its icon and label: a × it shows or waits to
+    /// show takes none of its width.
+    #[gpui::test]
+    fn a_tabs_width_leaves_out_its_close(cx: &mut TestAppContext) {
+        let cx = drawn_closing(cx);
+        let plain = cx.debug_bounds("plain").unwrap().size.width;
+        assert_eq!(cx.debug_bounds("front").unwrap().size.width, plain);
+        assert_eq!(cx.debug_bounds("behind").unwrap().size.width, plain);
+    }
+
+    /// The pointer on a tab behind shows its ×: no tab moves or changes
+    /// width.
+    #[gpui::test]
+    fn hovering_a_tab_changes_no_tabs_width(cx: &mut TestAppContext) {
+        let cx = drawn_closing(cx);
+        let names = ["front", "behind", "plain"];
+        let before: Vec<_> = names
+            .iter()
+            .map(|name| cx.debug_bounds(name).unwrap())
+            .collect();
+        let at = cx.debug_bounds("behind").unwrap().center();
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        cx.run_until_parked();
+        let after: Vec<_> = names
+            .iter()
+            .map(|name| cx.debug_bounds(name).unwrap())
+            .collect();
+        assert_eq!(before, after);
+    }
+
+    /// The ×'s box sits in the tab above its underline's room with one inset
+    /// above, below and after it, on the label's centre line.
+    #[gpui::test]
+    fn a_tabs_close_sits_inside_it_evenly_on_the_labels_line(cx: &mut TestAppContext) {
+        let cx = drawn_closing(cx);
+        let tab = cx.debug_bounds("front").unwrap();
+        let close = cx.debug_bounds("front-close-box").unwrap();
+        let inset = px(nested::inset(TAB_CONTENT));
+        assert_eq!(close.top() - tab.top(), inset);
+        assert_eq!(
+            tab.bottom() - px(UNDERLINE) - close.bottom(),
+            inset,
+            "tab {tab:?}, close {close:?}"
+        );
+        assert_eq!(
+            tab.right() - close.right(),
+            inset,
+            "tab {tab:?}, close {close:?}, overlay {:?}",
+            cx.debug_bounds("front-close")
+        );
+        let label = cx.debug_bounds("front-label").unwrap();
+        let off = (label.center().y - close.center().y).abs();
+        assert!(off <= px(0.5), "label {label:?}, close {close:?}");
     }
 
     #[test]
