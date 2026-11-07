@@ -406,7 +406,7 @@ impl ModelPicker {
             .flex()
             .items_center()
             .justify_center()
-            .size(px(rows::DENSE - space::INLINE))
+            .size(px(rows::DENSE))
             .rounded(theme.radius)
             .hover(|style| style.bg(theme.secondary_hover))
             .child(
@@ -579,7 +579,7 @@ impl ModelPicker {
             |id: &'static str, on: bool, icon: Option<&'static str>, label: &'static str| {
                 h_flex()
                     .id(id)
-                    .h(px(rows::DENSE - space::TIGHT))
+                    .h(px(rows::DENSE))
                     .px_2()
                     .gap_1()
                     .rounded(theme.radius)
