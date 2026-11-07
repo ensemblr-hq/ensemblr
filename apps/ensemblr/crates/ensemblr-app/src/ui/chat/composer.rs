@@ -1,8 +1,7 @@
 //! The composer (phase 8, Builder C; the plan's §1.5 and §3.6): the field
 //! with its inline attachments, the tray of stored text above it, the
 //! follow-up queue's strip, the `@` `/` `#` popups, the model and
-//! thinking picker, the context gauge, Send, Stop and the Markdown
-//! preview. Its own private views go in `composer/`.
+//! thinking picker, the context gauge, Send and Stop. Its own private views go in `composer/`.
 //!
 //! The Main window caches it over the whole centre (`ui::chat::view`): it
 //! draws at its bottom, and says how tall it drew ([`ComposerHeight`]) so
@@ -32,7 +31,6 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, Position, Textarea, TextareaState};
 use gpui_component::menu::PopupMenu;
-use gpui_component::text::TextViewState;
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::chat::COMPOSER_CONTEXT;
@@ -93,8 +91,6 @@ pub(crate) struct ComposerView {
     input: Entity<TextareaState>,
     sync_banner: Entity<crate::ui::sync::BannerView>,
     facts: Facts,
-    /// The draft, read-only as Markdown, while the preview is on.
-    preview: Option<Entity<TextViewState>>,
     /// The model picker, while open.
     picker: Option<Entity<PopupMenu>>,
     /// The Thinking picker, while open.
@@ -162,7 +158,6 @@ impl ComposerView {
             input,
             sync_banner,
             facts: Facts::default(),
-            preview: None,
             picker: None,
             thinking: None,
             gauge_open: false,
@@ -210,21 +205,6 @@ impl ComposerView {
         let content = self.input.read(cx).content();
         self.state
             .update(cx, |state, cx| state.send(how, &content, cx));
-    }
-
-    /// Shows the draft as Markdown, or as text again, with its caret.
-    pub(crate) fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.preview.take().is_some() {
-            self.state
-                .update(cx, |state, cx| state.set_preview(false, cx));
-            self.focus(window, cx);
-        } else {
-            let text = self.input.read(cx).value();
-            self.preview = Some(cx.new(|cx| TextViewState::markdown(&text, cx).selectable(true)));
-            self.state
-                .update(cx, |state, cx| state.set_preview(true, cx));
-        }
-        cx.notify();
     }
 
     /// Opens the model picker, or closes it (⌥P).
@@ -278,10 +258,6 @@ impl ComposerView {
             input.set_cursor_position(Position::new(line, character), window, cx);
         });
         self.caret = cursor;
-        if draft.preview {
-            let text = draft.message.text;
-            self.preview = Some(cx.new(|cx| TextViewState::markdown(&text, cx).selectable(true)));
-        }
     }
 
     /// Does what the state asks of the field.
@@ -330,7 +306,6 @@ impl ComposerView {
             ComposerEvent::Sent => {
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
-                self.preview = None;
                 self.caret = 0;
             }
             ComposerEvent::Stored => self.sync(true, cx),
@@ -436,7 +411,7 @@ impl ComposerView {
         self.column - (self.height - ABOVE)
     }
 
-    /// The box: the field, or the preview, the problem, and the toolbar.
+    /// The box: the field, the problem, and the toolbar.
     fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let problem = state.problem().cloned();
@@ -444,17 +419,10 @@ impl ComposerView {
         // AFK's border: grey and dashed (the plan's Q20).
         let afk = crate::ui::agent::modes::border(&self.state, cx);
         let tokens = parts::token_renderer(&self.state, &self.input);
-        let field = match &self.preview {
-            Some(preview) => {
-                let empty = self.input.read(cx).value().trim().is_empty();
-                parts::preview(preview, empty, cx).into_any_element()
-            }
-            None => Textarea::new(&self.input)
-                .appearance(false)
-                .aria_label(words::FIELD)
-                .token(tokens)
-                .into_any_element(),
-        };
+        let field = Textarea::new(&self.input)
+            .appearance(false)
+            .aria_label(words::FIELD)
+            .token(tokens);
         let lit = {
             #[cfg(any(test, feature = "ui-snapshots"))]
             {

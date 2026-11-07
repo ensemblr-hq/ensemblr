@@ -321,15 +321,6 @@ impl ComposerState {
         cx.notify();
     }
 
-    /// Shows the draft as Markdown, or as text again.
-    pub(crate) fn set_preview(&mut self, preview: bool, cx: &mut Context<'_, Self>) {
-        let tab = self.tab;
-        self.app.update(cx, |app, _| {
-            app.chat_mut().drafts.entry(tab).or_default().preview = preview;
-        });
-        cx.notify();
-    }
-
     /// Forgets the problem the strip shows.
     pub(crate) fn clear_problem(&mut self, cx: &mut Context<'_, Self>) {
         if self.problem.take().is_some() {

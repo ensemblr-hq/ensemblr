@@ -1,6 +1,6 @@
 //! The row under the field: attach, the model and thinking picker (ghost
 //! buttons with a chevron, DL §4.1), the send key's hint, the context
-//! gauge and its popover, the preview toggle, Stop while a turn runs, and
+//! gauge and its popover, Stop while a turn runs, and
 //! Send, whose tooltip says what a plain click does now.
 
 use ensemblr_core::followup::SendHow;
@@ -12,7 +12,6 @@ use gpui::{
     Anchor, App, Context, Div, FontFeatures, FontWeight, IntoElement, ParentElement as _,
     Styled as _, Window, div, px,
 };
-use gpui_component::Selectable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::progress::ProgressCircle;
@@ -75,22 +74,6 @@ impl ComposerView {
                     .when_some(self.facts.gauge.clone(), |row, gauge| {
                         row.child(self.gauge(gauge, cx))
                     })
-                    .child(
-                        Button::new("composer-preview-toggle")
-                            .ghost()
-                            .dense()
-                            .icon(IconName::Eye)
-                            .label(words::PREVIEW_LABEL)
-                            .selected(self.preview.is_some())
-                            .tip(if self.preview.is_some() {
-                                words::PREVIEW_OFF
-                            } else {
-                                words::PREVIEW
-                            })
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.toggle_preview(window, cx)),
-                            ),
-                    )
                     .when(self.facts.running, |row| {
                         let stopping = self.state.clone();
                         row.child(
