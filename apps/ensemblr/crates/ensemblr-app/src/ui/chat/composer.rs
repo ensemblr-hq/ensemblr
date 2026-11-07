@@ -39,6 +39,7 @@ use crate::model::chat::{SendKey, TabKey};
 use crate::model::layout::TIMELINE_MAX;
 use crate::state::chat::composer::{ComposerEvent, ComposerState};
 use crate::strings::chat::composer as words;
+use crate::ui::chat::timeline::empty;
 
 /// The space on each side of the composer's column, as the timeline's.
 pub(super) const SIDE: f32 = 24.;
@@ -91,6 +92,8 @@ struct Gauge {
 /// One tab's composer.
 pub(crate) struct ComposerView {
     state: Entity<ComposerState>,
+    /// Its tab, which never changes: a draft tab centres its heading.
+    tab: TabKey,
     input: Entity<TextareaState>,
     sync_banner: Entity<crate::ui::sync::BannerView>,
     facts: Facts,
@@ -164,6 +167,7 @@ impl ComposerView {
         }
         let mut this = Self {
             state,
+            tab,
             input,
             sync_banner,
             facts: Facts::default(),
@@ -414,12 +418,27 @@ impl ComposerView {
     }
 
     /// The room between the top of the chat's column and the composer: 0
-    /// until both were measured.
+    /// until both were measured. Over a draft's centred heading, the
+    /// popup may cover the heading.
     pub(super) fn room_above(&self) -> f32 {
         if self.column <= 0. || self.height <= 0. {
             return 0.;
         }
-        self.column - (self.height - ABOVE)
+        let below = self.column - (self.height - ABOVE);
+        match self.heading_room() {
+            Some(heading) => centred_room(below, heading),
+            None => below,
+        }
+    }
+
+    /// The heading's room, when the composer centres a draft tab's heading
+    /// over itself: a draft tab, and room for the pair. Measured first.
+    fn heading_room(&self) -> Option<f32> {
+        let draft = matches!(self.tab, TabKey::Draft(_));
+        let fits = self.column > 0.
+            && self.height > 0.
+            && self.height - ABOVE + empty::HEADING_ROOM <= self.column;
+        (draft && fits).then_some(empty::HEADING_ROOM)
     }
 
     /// The box: the field, the problem, and the toolbar.
@@ -444,31 +463,21 @@ impl ComposerView {
                 false
             }
         };
-        v_flex()
+        // Concierge's frame; AFK's edge and a drop's light are Ensemblr's.
+        ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
             .key_context(COMPOSER_CONTEXT)
             .w_full()
-            .rounded_xl()
-            .border_1()
-            .border_color(if lit {
-                ink
-            } else {
-                afk.unwrap_or(cx.theme().input)
-            })
+            .when_some(afk, gpui::Styled::border_color)
+            .when(lit, |frame| frame.border_color(ink))
             .when(afk.is_some(), gpui::Styled::border_dashed)
-            .bg(cx.theme().background)
-            .shadow_sm()
-            .px_2()
-            .pt_1()
-            .pb_1()
-            .gap_1()
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ink))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
                 this.state
                     .update(cx, |state, cx| state.attach_paths(paths, cx));
             }))
-            .child(div().px_1().text_reading().child(field))
+            .child(div().text_reading().child(field))
             .when_some(problem, |column, problem| {
                 column.child(parts::problem(problem, &self.state, cx))
             })
@@ -525,6 +534,11 @@ impl Render for ComposerView {
                 .size_full(),
             );
         let column = cx.entity().downgrade();
+        let heading = self.heading_room().map(|_| {
+            let state = self.state.read(cx);
+            empty::heading(state.app().read(cx), state.workspace(), cx)
+        });
+        let centred = heading.is_some();
         // The root takes no pointer events, so the timeline under its
         // empty top scrolls and clicks as if nothing were there.
         div()
@@ -544,8 +558,18 @@ impl Render for ComposerView {
             )
             .flex()
             .flex_col()
-            .justify_end()
+            .when(centred, |root| root.justify_center())
+            .when(!centred, |root| root.justify_end())
             .items_center()
+            .when_some(heading, |root, heading| {
+                root.child(
+                    div()
+                        .w_full()
+                        .max_w(px(TIMELINE_MAX + 2. * SIDE))
+                        .px(px(SIDE))
+                        .child(heading),
+                )
+            })
             .child(
                 v_flex()
                     .relative()
@@ -585,6 +609,13 @@ impl ComposerView {
         self.gauge_open = true;
         cx.notify();
     }
+}
+
+/// The room above a composer centred with a heading of `heading` px over
+/// it, where `free` px of the column are left once the composer drew: half
+/// the free room around the pair, and the heading's.
+fn centred_room(free: f32, heading: f32) -> f32 {
+    (free - heading) / 2. + heading
 }
 
 /// The line and character of byte `at` of `text`, as a field's caret

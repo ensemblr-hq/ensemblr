@@ -64,6 +64,20 @@ fn the_rail_shows_for_two_prompts_with_room_beside_the_column() {
 }
 
 #[test]
+fn the_rail_docks_against_the_reading_column_at_every_width() {
+    for width in [READING_WIDTH + 2. * CLEARANCE, 1000., 1440., 2560.] {
+        let column = (width - READING_WIDTH) / 2.;
+        let right = left(width) + RAIL_WIDTH;
+        assert!(right <= column, "the rail touches the column at {width}");
+        assert!(
+            column - right <= 8.,
+            "the rail floats off the column at {width}"
+        );
+        assert!(left(width) >= 0.);
+    }
+}
+
+#[test]
 fn few_prompts_all_fit_and_none_fades() {
     assert_eq!(slots(640.), 51);
     assert_eq!(span(3, Some(1), slots(640.)), 0..3);

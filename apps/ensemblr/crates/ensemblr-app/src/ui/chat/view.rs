@@ -517,7 +517,7 @@ impl ChatTabsView {
 
     /// The timeline's place: its view, cached, or a draft tab's empty
     /// state, with the composer's height free under it.
-    fn timeline_area(&self, shown: &Shown, cx: &Context<'_, Self>) -> AnyElement {
+    fn timeline_area(&self, shown: &Shown, composer: bool, cx: &Context<'_, Self>) -> AnyElement {
         let waits = crate::ui::control::waits(shown.tabs.read(cx).workspace(), cx);
         let room = if shown.slot == Slot::Composer && !waits {
             shown.composer_height
@@ -526,7 +526,8 @@ impl ChatTabsView {
         };
         let inside = match (&shown.timeline, shown.tabs.read(cx).active()) {
             (Some((_, view, _)), _) => region(view.clone()),
-            (None, Some(TabKey::Draft(_))) => {
+            // The composer centres the heading over itself.
+            (None, Some(TabKey::Draft(_))) if !composer => {
                 let workspace = shown.tabs.read(cx).workspace();
                 // In the timeline's column, over the composer.
                 v_flex()
@@ -595,7 +596,7 @@ impl Render for ChatTabsView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(self.timeline_area(shown, cx))
+                    .child(self.timeline_area(shown, composer.is_some(), cx))
                     .child(strip_fade(cx))
                     .when_some(composer, |area, composer| {
                         area.child(div().absolute().inset_0().child(region(composer)))
@@ -606,24 +607,29 @@ impl Render for ChatTabsView {
 }
 
 /// How far the transcript fades out under the tab strip.
-pub(crate) const STRIP_FADE: f32 = 16.;
+pub(crate) const STRIP_FADE: f32 = ensemblr_ui::space::PAGE;
+
+/// The solid lip at the fade's top, where a line half under the strip
+/// would still read as cut.
+const STRIP_LIP: f32 = ensemblr_ui::space::TIGHT;
 
 /// A fade from the background over the transcript's top edge, so a line
-/// scrolled under the tab strip thins away instead of being cut mid-glyph.
+/// scrolled under the tab strip dissolves instead of being cut mid-glyph.
 /// It takes no clicks.
 fn strip_fade(cx: &App) -> impl IntoElement {
     let background = cx.theme().background;
-    div()
+    v_flex()
         .absolute()
         .top_0()
         .left_0()
         .right_0()
         .h(px(STRIP_FADE))
-        .bg(gpui::linear_gradient(
+        .child(div().flex_none().h(px(STRIP_LIP)).bg(background))
+        .child(div().flex_1().bg(gpui::linear_gradient(
             180.,
             gpui::linear_color_stop(background, 0.),
             gpui::linear_color_stop(background.opacity(0.), 1.),
-        ))
+        )))
 }
 
 /// The attention card in the composer's place: its column, its room above

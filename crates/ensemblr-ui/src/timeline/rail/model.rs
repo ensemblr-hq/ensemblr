@@ -130,6 +130,17 @@ pub fn shows(count: usize, width: f32) -> bool {
     count >= MIN_PROMPTS && (width - READING_WIDTH) / 2. >= CLEARANCE
 }
 
+/// The room between the rail and the reading column, in px.
+pub(super) const DOCK_GAP: f32 = crate::space::INLINE;
+
+/// Where the rail's left edge sits in a history `width` px wide, in px:
+/// docked against the reading column's left edge, [`DOCK_GAP`] clear of
+/// it, never past the history's own edge.
+#[must_use]
+pub fn left(width: f32) -> f32 {
+    ((width - READING_WIDTH) / 2. - RAIL_WIDTH - DOCK_GAP).max(0.)
+}
+
 /// How many ticks fit a rail `height` px tall, at least one.
 #[must_use]
 pub fn slots(height: f32) -> usize {

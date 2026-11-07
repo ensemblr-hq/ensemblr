@@ -1,9 +1,12 @@
 //! The bar of tabs under the header, each with the dot that says it holds
 //! something unsaved, red when it holds something Save would refuse.
 
-use gpui::{Context, IntoElement, Styled as _, div, px};
-use gpui_component::tab::{Tab, TabBar};
-use gpui_component::{ActiveTheme as _, Sizable as _};
+use ensemblr_ui::tab_strip;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Context, IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_component::ActiveTheme as _;
 
 use super::{AutomationView, INSET};
 use crate::model::automations::tabs::{AutomationTab, Mark};
@@ -23,22 +26,16 @@ impl AutomationView {
                 };
                 div().size(px(DOT)).flex_none().rounded_full().bg(color)
             });
-            let tab = Tab::new().label(tab.label());
-            match dot {
-                Some(dot) => tab.suffix(dot),
-                None => tab,
-            }
+            let active = tab == self.tab;
+            tab_strip::tab(tab.label(), active, cx)
+                .child(tab_strip::label(tab.label(), active, cx))
+                .children(dot)
+                .when(active, |row| row.child(tab_strip::underline(cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.show_tab(tab, window, cx)))
         });
-        TabBar::new("automation-tabs")
-            .underline()
-            .small()
-            .px(px(INSET))
-            .selected_index(self.tab.index())
+        // The first label lines up with the Automation's name.
+        tab_strip::strip("automation-tabs", cx)
+            .pl(px(INSET - tab_strip::TAB_PAD))
             .children(tabs)
-            .on_click(cx.listener(|this, index: &usize, window, cx| {
-                if let Some(tab) = AutomationTab::at(*index) {
-                    this.show_tab(tab, window, cx);
-                }
-            }))
     }
 }
