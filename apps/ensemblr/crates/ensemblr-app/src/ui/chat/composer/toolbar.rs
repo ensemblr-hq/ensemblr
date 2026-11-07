@@ -6,7 +6,7 @@
 use ensemblr_core::followup::SendHow;
 use ensemblr_ui::composer_frame::{CONTROL_GAP, GROUP_GAP};
 use ensemblr_ui::parts::{Dense as _, PrimaryAction as _};
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -59,7 +59,7 @@ impl ComposerView {
                                 Button::new("composer-attach")
                                     .ghost()
                                     .icon(Icon::new(gpui::assets::IconName::Paperclip))
-                                    .tip(words::ATTACH)
+                                    .tip(Tip::new(words::ATTACH).rising())
                                     .on_click(|_, window, cx| {
                                         window.dispatch_action(Box::new(AttachFile), cx);
                                     }),
@@ -110,7 +110,7 @@ impl ComposerView {
                                 .outline()
                                 .icon(IconName::Square)
                                 .label(words::STOP)
-                                .tip(words::STOP_TOOLTIP)
+                                .tip(Tip::new(words::STOP_TOOLTIP).rising())
                                 .on_click(move |_, _, cx| stopping.update(cx, ComposerState::stop)),
                         )
                     })
@@ -135,17 +135,20 @@ impl ComposerView {
             .icon(IconName::ArrowUp)
             .label(words::SEND)
             // The keys live here, not in the toolbar's own line.
-            .tip(if locked {
-                crate::strings::agent::modes::LOCKED.to_owned()
-            } else if storing {
-                words::STILL_STORING.to_owned()
-            } else {
-                format!(
-                    "{} · {}",
-                    words::send_does(disposition),
-                    words::send_hint(self.facts.send_with, crate::ui::shortcuts::mac(cx))
-                )
-            })
+            .tip(
+                Tip::new(if locked {
+                    crate::strings::agent::modes::LOCKED.to_owned()
+                } else if storing {
+                    words::STILL_STORING.to_owned()
+                } else {
+                    format!(
+                        "{} · {}",
+                        words::send_does(disposition),
+                        words::send_hint(self.facts.send_with, crate::ui::shortcuts::mac(cx))
+                    )
+                })
+                .rising(),
+            )
             .loading(state.is_sending())
             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
                 // Shift-click is Send now (the plan's §1.5).
@@ -207,7 +210,7 @@ impl ComposerView {
                     .ghost()
                     .dense()
                     .compact()
-                    .tip(words::gauge(percent))
+                    .tip(Tip::new(words::gauge(percent)).rising())
                     .accessibility_label(words::gauge(percent))
                     .child(meter),
             )

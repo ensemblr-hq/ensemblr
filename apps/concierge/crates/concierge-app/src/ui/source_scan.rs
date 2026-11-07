@@ -167,6 +167,7 @@ fn unsized_icons(views: &[(PathBuf, String)]) -> Vec<String> {
             let handed_back = before.ends_with("=>")
                 || before.ends_with('{')
                 || before.ends_with(".icon(")
+                || before.ends_with("slot(")
                 || before.ends_with("Some(");
             let methods = chain(code, at);
             if !handed_back && !methods.iter().any(|m| ICON_SIZES.contains(m)) {

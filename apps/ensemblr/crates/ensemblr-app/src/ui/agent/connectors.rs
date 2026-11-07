@@ -52,7 +52,7 @@ pub(crate) fn trigger(
         .ghost()
         .icon(GLYPH)
         .label(count.to_string())
-        .tip(words::count_tip(count))
+        .tip(ensemblr_ui::tooltip::Tip::new(words::count_tip(count)).rising())
         .probe("composer-connectors");
     let shown = is_open(tab, cx);
     let (opener, composer_for_content) = (composer.clone(), composer.clone());

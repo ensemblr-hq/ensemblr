@@ -30,7 +30,19 @@ impl Lift {
     /// which must be `relative`).
     #[must_use]
     pub fn field(&self) -> impl IntoElement {
-        probe(self.field.clone())
+        let top = self.field.clone();
+        canvas(
+            move |bounds: Bounds<Pixels>, window, _| {
+                top.set(Some(bounds.origin.y));
+                // Its toolbar's tips open above this edge.
+                crate::tooltip::composer_top(bounds.origin.y, window);
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     /// A probe to lay over the picker's trigger.

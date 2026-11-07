@@ -542,15 +542,23 @@ impl ComposerView {
     }
 
     /// A draft tab's heading, centred over the composer while it fits.
+    /// While the model picker is open it fades out, keeping its room: the
+    /// picker rises over it, and a line half under the picker read as cut.
     fn heading(&self, cx: &App) -> Option<gpui::AnyElement> {
         self.heading_room().map(|_| {
             let state = self.state.read(cx);
-            empty::heading(
+            let heading = empty::heading(
                 state.app().read(cx),
                 state.workspace(),
                 self.picked_harness(cx),
                 cx,
-            )
+            );
+            div()
+                .flex_none()
+                .w_full()
+                .when(self.picker.is_some(), |shown| shown.opacity(0.))
+                .child(heading)
+                .into_any_element()
         })
     }
 

@@ -75,7 +75,7 @@ pub(crate) fn attach_button(
             Button::new("composer-attach-more-button")
                 .ghost()
                 .icon(Icon::new(gpui::assets::IconName::FolderPlus))
-                .tip(words::MENU)
+                .tip(ensemblr_ui::tooltip::Tip::new(words::MENU).rising())
                 .probe("composer-attach-more-button"),
         )
         .open(open.is_some())
