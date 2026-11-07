@@ -37,6 +37,11 @@ const LIST_HEIGHT: f32 = 600.;
 /// under.
 const WINDOW_ROOM: f32 = 240.;
 
+/// What the panel takes besides its list when it rises above the
+/// composer: its padding, heading and note, its gap to the composer and
+/// a margin under the window's top.
+const ABOVE_ROOM: f32 = 152.;
+
 /// The shortest the list gets in a small window.
 const LIST_MIN: f32 = 120.;
 
@@ -210,18 +215,23 @@ pub fn scrolling_list(
 }
 
 /// The panel's content: `heading` with `action` at its end, `about` under
-/// both, and `list` in its scrolling box, as tall as `window` allows.
+/// both, and `list` in its scrolling box, as tall as `window` allows, or
+/// when it rises above the composer, as the room over `above` (the
+/// composer's top edge) allows.
 pub fn panel(
     heading: impl Into<SharedString>,
     action: Option<AnyElement>,
     about: impl Into<SharedString>,
     list: (&'static str, AnyElement),
+    above: Option<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    let most = px(LIST_HEIGHT)
-        .min(window.viewport_size().height - px(WINDOW_ROOM))
-        .max(px(LIST_MIN));
+    let room = above.map_or_else(
+        || window.viewport_size().height - px(WINDOW_ROOM),
+        |top| top - px(ABOVE_ROOM),
+    );
+    let most = px(LIST_HEIGHT).min(room).max(px(LIST_MIN));
     let (id, list) = list;
     v_flex()
         .w(px(PANEL_WIDTH))

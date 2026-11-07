@@ -39,6 +39,13 @@ impl Lift {
         probe(self.trigger.clone())
     }
 
+    /// The composer's top edge in the window, once its probe has painted:
+    /// what a popup rising above the composer has above it.
+    #[must_use]
+    pub fn top(&self) -> Option<Pixels> {
+        self.field.get()
+    }
+
     /// The Popover's offset above its trigger: up to the composer's top,
     /// then the gap. Before both probes have painted, the gap alone.
     #[must_use]

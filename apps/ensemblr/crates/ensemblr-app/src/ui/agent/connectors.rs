@@ -56,6 +56,7 @@ pub(crate) fn trigger(
         .probe("composer-connectors");
     let shown = is_open(tab, cx);
     let (opener, composer_for_content) = (composer.clone(), composer.clone());
+    let rising = lift.clone();
     let popover = ensemblr_ui::chrome::overlay(
         panel::popover(
             "composer-connectors-popover",
@@ -70,7 +71,7 @@ pub(crate) fn trigger(
                 }
                 opener.update(cx, |_, cx| cx.notify());
             },
-            move |window, cx| content(&composer_for_content, window, cx),
+            move |window, cx| content(&composer_for_content, rising.top(), window, cx),
         )
         .offset(lift.offset())
         .child(probe),
@@ -114,7 +115,12 @@ pub(crate) fn open_for(tab: TabKey, cx: &mut App) {
 }
 
 /// The panel: its heading and note, and the list.
-fn content(composer: &Entity<ComposerState>, window: &mut Window, cx: &mut App) -> AnyElement {
+fn content(
+    composer: &Entity<ComposerState>,
+    above: Option<gpui::Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let Some(facts) = state::facts(composer, cx) else {
         return div().into_any_element();
     };
@@ -133,6 +139,7 @@ fn content(composer: &Entity<ComposerState>, window: &mut Window, cx: &mut App) 
         None,
         about,
         ("composer-connectors-list", list),
+        above,
         window,
         cx,
     )
