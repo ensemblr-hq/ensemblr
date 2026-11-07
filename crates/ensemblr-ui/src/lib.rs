@@ -35,6 +35,7 @@ pub mod harness_mark;
 pub mod highlight;
 pub mod icon_size;
 pub mod ink;
+pub mod keys;
 pub mod markdown;
 pub mod menu;
 pub mod menu_fit;

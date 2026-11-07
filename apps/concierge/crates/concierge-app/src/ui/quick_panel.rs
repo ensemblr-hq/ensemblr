@@ -624,7 +624,9 @@ impl Render for QuickPanel {
                                 .px_1()
                                 .text_small()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(send_key(cx).quick_panel_hint()),
+                                .child(send_key(cx).quick_panel_hint_in(
+                                    shortcuts::key_style(cx),
+                                )),
                         )
                     })
             })

@@ -20,7 +20,7 @@ use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::ui::main_window::MainWindow;
 use crate::ui::palette;
-use crate::ui::shortcuts::KeyStyle;
+use ensemblr_ui::keys::KeyStyle;
 
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {

@@ -124,7 +124,7 @@ impl ComposerView {
                 format!(
                     "{} · {}",
                     words::send_does(disposition),
-                    words::send_hint(self.facts.send_with)
+                    words::send_hint(self.facts.send_with, crate::ui::shortcuts::mac(cx))
                 )
             })
             .loading(state.is_sending())

@@ -3,12 +3,12 @@
 //! dialog and Settings → Shortcuts (C) show the same [`table`].
 //!
 //! Keycaps follow the platform: ⌘ ⌥ ⇧ on macOS, Ctrl Alt Shift on Linux.
-//! A snapshot of the Mac chrome sets [`KeyStyle`] to draw the Mac's on a
-//! Linux machine.
+//! A snapshot sets [`ensemblr_ui::keys::KeyStyle`] from the chrome it
+//! draws, so each chrome shows its own platform's keycaps.
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Global, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, px,
 };
@@ -26,20 +26,9 @@ const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 /// and its padding, so the dialog never climbs over the band.
 const CHROME: f32 = 300.;
 
-/// Whether keycaps are drawn as macOS draws them, where it isn't this
-/// platform's own way: the Mac chrome's snapshots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct KeyStyle {
-    /// ⌘ ⌥ ⇧ rather than Ctrl Alt Shift.
-    pub(crate) mac: bool,
-}
-
-impl Global for KeyStyle {}
-
 /// Whether to draw the Mac's keycaps.
 pub(crate) fn mac(cx: &App) -> bool {
-    cx.try_global::<KeyStyle>()
-        .map_or(cfg!(target_os = "macos"), |style| style.mac)
+    ensemblr_ui::keys::mac(cx)
 }
 
 /// What the reference says when the filter matches nothing.
