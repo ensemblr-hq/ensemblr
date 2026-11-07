@@ -22,7 +22,11 @@ const TOOLTIP_WAIT: u64 = 1_000;
 
 /// Every forced state, tooltip and toast.
 pub(super) fn scenes() -> Vec<Surface> {
-    states().into_iter().chain(toasts()).collect()
+    states()
+        .into_iter()
+        .chain(beside_selected())
+        .chain(toasts())
+        .collect()
 }
 
 /// Every forced state and tooltip.
@@ -49,20 +53,6 @@ fn states() -> Vec<Surface> {
             reveal(d, 6);
             d.hover(&row(6));
         }),
-        // A hovered row beside the selected one: the fills keep a gap.
-        surface("hover-sidebar-row-beside-selected", crowded, |d| {
-            reveal(d, 7);
-            d.click(&row(6));
-            d.hover(&row(7));
-        }),
-        surface("hover-sidebar-nav-beside-selected", board, |d| {
-            d.hover("nav-history");
-        }),
-        surface(
-            "hover-settings-nav-beside-selected",
-            super::on("settings-appearance"),
-            |d| d.hover("settings-nav-Integrations"),
-        ),
         surface("focus-ring-approval", super::on("approval-pending"), |d| {
             d.tab_to("approval");
         }),
@@ -162,6 +152,26 @@ fn toasts() -> Vec<Surface> {
                 Notification::error(crate::strings::terminals::too_large(None)),
             );
         }),
+    ]
+}
+
+/// A hovered row beside the selected one, in the sidebar's Workspaces,
+/// its Board and History, and Settings' nav: the fills keep a gap.
+fn beside_selected() -> Vec<Surface> {
+    vec![
+        surface("hover-sidebar-row-beside-selected", crowded, |d| {
+            reveal(d, 7);
+            d.click(&row(6));
+            d.hover(&row(7));
+        }),
+        surface("hover-sidebar-nav-beside-selected", board, |d| {
+            d.hover("nav-history");
+        }),
+        surface(
+            "hover-settings-nav-beside-selected",
+            super::on("settings-appearance"),
+            |d| d.hover("settings-nav-Integrations"),
+        ),
     ]
 }
 

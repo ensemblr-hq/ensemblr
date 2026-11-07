@@ -17,10 +17,13 @@ use crate::type_ramp::TypeRamp as _;
 /// A one-line row's height, the 28 px hit floor.
 pub const HEIGHT: f32 = crate::space::rows::DENSE;
 
-/// The room between one row and the next.
+/// The room between one row and the next, for a list that spaces its rows
+/// itself. [`list`] uses gpui's `gap_1`, the same step in rems: 3.75 px at
+/// the apps' 15 px rem, as Concierge's Task list has always drawn it.
 pub const GAP: f32 = crate::space::TIGHT;
 
-/// The room between a row's edges and its content, each side.
+/// The room before a row's content. After it, gpui's `pr_2`, as
+/// Concierge's Task rows have it.
 pub const INSET: f32 = crate::space::INLINE;
 
 /// The selected row's label weight.
@@ -36,10 +39,10 @@ pub fn ink(selected: bool, cx: &App) -> Hsla {
     }
 }
 
-/// Rows stacked [`GAP`] apart.
+/// Rows stacked [`GAP`] apart, in rems as Concierge's Task list is.
 #[must_use]
 pub fn list() -> Div {
-    v_flex().gap(px(GAP))
+    v_flex().gap_1()
 }
 
 /// A one-line row's frame: height, inset, corners, body text in its ink
@@ -51,7 +54,8 @@ pub fn frame(selected: bool, cx: &App) -> Div {
     h_flex()
         .h(px(HEIGHT))
         .gap_2()
-        .px(px(INSET))
+        .pl(px(INSET))
+        .pr_2()
         .rounded_md()
         .text_body()
         .text_color(ink(selected, cx))
