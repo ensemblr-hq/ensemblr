@@ -15,12 +15,14 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use super::Sidebar;
 use crate::command::settings::{OpenGithubProject, QuickStartProject};
 use crate::command::{CommandId, JumpToNeedsYou, OpenProject, ShowBoard, ShowHistory, find};
-use crate::model::View;
+use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::strings::commands::chord;
 use crate::strings::sidebar as words;
@@ -51,12 +53,15 @@ pub(super) fn top(
     filter: &Entity<InputState>,
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
+    // Without the daemon there is no Project to open and nothing to search.
+    let live = sidebar.app.read(cx).connection() == Connection::Ready;
     // A block box, so the menu's trigger stretches across the row.
     let new = div().flex_1().min_w_0().probe("new-project").child(
         ensemblr_ui::chrome::raised(Button::new("new-project"), cx)
             .w_full()
             .icon(IconName::Plus)
             .label(words::NEW_PROJECT)
+            .disabled(!live)
             .dropdown_menu(|menu, window, cx| {
                 Menu::new()
                     .row(
@@ -80,6 +85,7 @@ pub(super) fn top(
     let search = ensemblr_ui::chrome::raised(Button::new("search-workspaces"), cx)
         .icon(IconName::Search)
         .tip(words::SEARCH)
+        .disabled(!live)
         .probe("search-workspaces")
         .when(sidebar.searching, |button| {
             button.bg(Fill::Selected.on_sidebar(cx))
@@ -118,6 +124,7 @@ pub(super) fn top(
 /// Board, History and, while any waits, Needs you.
 pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
     let view = app.view();
+    let live = app.connection() == Connection::Ready;
     let waiting = app.store().needs_you();
     let history = Icon::default().data(HISTORY_ICON);
     ensemblr_ui::nav_row::list()
@@ -128,7 +135,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
             "nav-board",
             Icon::new(IconName::LayoutDashboard),
             words::BOARD,
-            view == View::Board,
+            (view == View::Board, live),
             ShowBoard.boxed_clone(),
             cx,
         ))
@@ -136,7 +143,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
             "nav-history",
             history,
             words::HISTORY,
-            view == View::History,
+            (view == View::History, live),
             ShowHistory.boxed_clone(),
             cx,
         ))
@@ -144,15 +151,15 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
 }
 
 /// One nav row: a 16 px icon and its label, the 7% pill when it shows.
-fn nav_row(
+pub(super) fn nav_row(
     id: &'static str,
     icon: Icon,
     label: &'static str,
-    active: bool,
+    (active, enabled): (bool, bool),
     action: Box<dyn Action>,
     cx: &App,
 ) -> AnyElement {
-    row(id, active, action, cx)
+    row(id, active, enabled, action, cx)
         .child(icon.size(px(16.)).text_color(cx.theme().muted_foreground))
         .child(div().flex_1().min_w_0().truncate().child(label))
         .into_any_element()
@@ -163,27 +170,33 @@ fn needs_you(count: u32, cx: &App) -> AnyElement {
     let mark = Mark::NeedsYou {
         why: NeedsYou::Approval,
     };
-    row("nav-needs-you", false, JumpToNeedsYou.boxed_clone(), cx)
-        .child(
-            div()
-                .flex_none()
-                .w(px(16.))
-                .flex()
-                .justify_center()
-                .child(status_mark(mark, cx)),
-        )
-        .child(div().flex_1().min_w_0().truncate().child(words::NEEDS_YOU))
-        .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ensemblr_ui::theme::hues(cx).attention_text)
-                .child(count.to_string()),
-        )
-        .when_some(chord_of(CommandId::JumpToNeedsYou), |row, keys| {
-            row.child(ensemblr_ui::parts::keycap(keys, cx))
-        })
-        .into_any_element()
+    row(
+        "nav-needs-you",
+        false,
+        true,
+        JumpToNeedsYou.boxed_clone(),
+        cx,
+    )
+    .child(
+        div()
+            .flex_none()
+            .w(px(16.))
+            .flex()
+            .justify_center()
+            .child(status_mark(mark, cx)),
+    )
+    .child(div().flex_1().min_w_0().truncate().child(words::NEEDS_YOU))
+    .child(
+        div()
+            .flex_none()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(ensemblr_ui::theme::hues(cx).attention_text)
+            .child(count.to_string()),
+    )
+    .when_some(chord_of(CommandId::JumpToNeedsYou), |row, keys| {
+        row.child(ensemblr_ui::parts::keycap(keys, cx))
+    })
+    .into_any_element()
 }
 
 /// A nav row's frame, the shared `nav_row`'s, which dispatches `action`
@@ -191,6 +204,7 @@ fn needs_you(count: u32, cx: &App) -> AnyElement {
 fn row(
     id: &'static str,
     active: bool,
+    enabled: bool,
     action: Box<dyn Action>,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
@@ -199,10 +213,17 @@ fn row(
         .id(ElementId::from(id))
         .probe(id)
         .flex_none()
-        .cursor_pointer()
         .when(active, |row| {
             row.font_weight(ensemblr_ui::nav_row::SELECTED_WEIGHT)
         })
-        .when(!active, |row| row.hover(move |style| style.bg(hover)))
-        .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+        // Without the daemon there is nothing to show: the row says so by
+        // its look and takes no click.
+        .when(!enabled, |row| {
+            row.opacity(ensemblr_ui::state::DISABLED_OPACITY)
+        })
+        .when(enabled, |row| {
+            row.cursor_pointer()
+                .when(!active, |row| row.hover(move |style| style.bg(hover)))
+                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+        })
 }

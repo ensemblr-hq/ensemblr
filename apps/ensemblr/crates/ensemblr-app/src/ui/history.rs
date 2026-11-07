@@ -33,7 +33,8 @@ const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 /// The hairline over every row but the first.
 const RULE: f32 = 1.;
 
-/// The changes' column, so the figures share one right edge.
+/// The changes' column, last in the row, so the figures end on the
+/// dividers' right edge; the actions show before it under the pointer.
 const CHANGES_WIDTH: f32 = 160.;
 
 /// One archived Workspace, as its row shows it.
@@ -60,10 +61,15 @@ pub(crate) fn rows(store: &Store, project: Option<ProjectId>) -> Vec<Row> {
                 .project(workspace.project)
                 .map(|project| project.name.to_string().into()),
             branch: workspace.branch.to_string().into(),
-            changes: workspace
-                .changes
-                .filter(|totals| totals.files > 0)
-                .map(|totals| shell::changes(totals.files, totals.added, totals.removed).into()),
+            // A Workspace archived with nothing changed says so, so its
+            // slot isn't a hole.
+            changes: workspace.changes.map(|totals| {
+                if totals.files > 0 {
+                    shell::changes(totals.files, totals.added, totals.removed).into()
+                } else {
+                    shell::NO_CHANGES.into()
+                }
+            }),
         })
         .collect();
     rows.reverse();
@@ -310,18 +316,6 @@ fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl Into
                 ),
         )
         .child(
-            div()
-                .w(px(CHANGES_WIDTH))
-                .flex_none()
-                .text_right()
-                .text_small()
-                .text_color(muted)
-                .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
-                // Nothing when the count isn't known: a lone dash reads as
-                // a value.
-                .children(row.changes.clone()),
-        )
-        .child(
             h_flex().flex_none().gap_1().children(
                 entries(MenuPlace::Archived)
                     .into_iter()
@@ -336,6 +330,18 @@ fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl Into
                         _ => None,
                     }),
             ),
+        )
+        .child(
+            div()
+                .w(px(CHANGES_WIDTH))
+                .flex_none()
+                .text_right()
+                .text_small()
+                .text_color(muted)
+                .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+                // Nothing when the count isn't known: a lone dash reads as
+                // a value.
+                .children(row.changes.clone()),
         )
 }
 

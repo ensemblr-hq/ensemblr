@@ -105,16 +105,22 @@ fn empty(cx: &Context<'_, Sidebar>) -> AnyElement {
         .pt_2()
         .text_body()
         .text_color(cx.theme().muted_foreground)
-        .child(words::NO_PROJECTS)
+        // On the rows' inset, so it starts where their icons do.
         .child(
-            h_flex().child(
-                Button::new("open-project")
-                    .dense()
-                    .text()
-                    .label(words::OPEN_PROJECT)
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenProject), cx)),
-            ),
+            div()
+                .pl(px(ensemblr_ui::nav_row::INSET))
+                .child(words::NO_PROJECTS),
         )
+        // A nav row, its folder in the icon column, so it lines up with
+        // Board and History above.
+        .child(div().text_color(cx.theme().foreground).child(super::nav::nav_row(
+            "open-project",
+            Icon::new(IconName::FolderOpen),
+            words::OPEN_PROJECT,
+            (false, true),
+            Box::new(OpenProject),
+            cx,
+        )))
         .into_any_element()
 }
 
