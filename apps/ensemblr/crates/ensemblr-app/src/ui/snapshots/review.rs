@@ -43,6 +43,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("review-files", files),
+        scene("review-files-icons", files_icons),
         scene("review-changes", changes),
         scene("review-changes-folders", changes_folders),
         scene("review-changes-empty", changes_empty),
@@ -139,6 +140,29 @@ fn files(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
             workspace,
             |view| {
                 for dir in ["src", "src/ui"] {
+                    if let Ok(dir) = ensemblr_core::RepoPath::parse(dir) {
+                        view.tree.toggle(&dir);
+                    }
+                }
+            },
+            cx,
+        );
+    });
+    main.into()
+}
+
+/// All files with a root of every kind of file the icons tell apart.
+fn files_icons(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window(chrome, true, PanelTab::AllFiles, w, cx);
+    review.update(cx, |review, cx| {
+        let workspace = workspace_id(fixtures::SELECTED);
+        for listing in data::mixed_listings() {
+            review.receive_listing(workspace, listing, 0, cx);
+        }
+        review.update_view(
+            workspace,
+            |view| {
+                for dir in [".github", "src"] {
                     if let Ok(dir) = ensemblr_core::RepoPath::parse(dir) {
                         view.tree.toggle(&dir);
                     }

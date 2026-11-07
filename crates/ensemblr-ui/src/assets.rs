@@ -409,7 +409,11 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        match EXTRA.iter().find(|(extra, _)| *extra == path) {
+        match EXTRA
+            .iter()
+            .chain(crate::file_icon::SVGS)
+            .find(|(extra, _)| *extra == path)
+        {
             Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
             None => gpui::assets::Assets.load(path),
         }
@@ -420,6 +424,7 @@ impl AssetSource for Assets {
         found.extend(
             EXTRA
                 .iter()
+                .chain(crate::file_icon::SVGS)
                 .filter(|(extra, _)| extra.starts_with(path))
                 .map(|(extra, _)| SharedString::from(*extra)),
         );

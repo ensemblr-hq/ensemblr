@@ -546,7 +546,12 @@ fn icon(row: &Row, cx: &App) -> AnyElement {
             .into_any_element(),
         (Item::Workspace(_) | Item::Project(_), None) => icon(IconName::Folder),
         (Item::Chat { .. }, None) => icon(IconName::Bot),
-        (Item::File { .. }, None) => icon(IconName::File),
+        (Item::File { path, .. }, None) => {
+            Icon::new(ensemblr_ui::file_icon::file_at(std::path::Path::new(path)))
+                .size(px(14.))
+                .text_color(muted)
+                .into_any_element()
+        }
     }
 }
 
