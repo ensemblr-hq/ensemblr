@@ -172,13 +172,17 @@ pub(crate) fn failure(failure: &ReviewFailure) -> String {
     }
 }
 
+/// The command that signs GitHub's CLI in, shown in the command chip
+/// wherever gh isn't signed in.
+pub(crate) const GH_SIGN_IN: &str = "gh auth login";
+
 /// [`failure`]'s words for GitHub's, git's and the pull request's codes,
 /// split off so neither match grows past rust-doctor's complexity limit.
 fn remote(failure: &ReviewFailure) -> String {
     match failure {
         ReviewFailure::NotGithub => "This repository isn't on GitHub.".to_owned(),
         ReviewFailure::GhNotAuthenticated => {
-            "GitHub's CLI isn't signed in. Run gh auth login, then try again.".to_owned()
+            "GitHub's CLI isn't signed in. Run this in a terminal, then try again.".to_owned()
         }
         ReviewFailure::GhRateLimited { .. } => {
             "GitHub is limiting requests. Ensemblr will try again shortly.".to_owned()

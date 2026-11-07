@@ -18,6 +18,9 @@ pub(super) fn room(width: f32) -> f32 {
 /// The gap between the mark and the name, `gap_2`.
 const GAP: f32 = 8.;
 
+/// What an unread name's dot takes from its line: the dot and its gap.
+pub(super) const DOT_ROOM: f32 = ensemblr_ui::tab_strip::UNREAD_DOT + GAP;
+
 /// Whether `name`, in the UI face at `weight`, fits in `room` px on one
 /// line. It sums the glyphs' advances, without kerning, which only ever
 /// lengthens a line by a hair: a name right at the edge counts as cut.

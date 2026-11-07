@@ -7,7 +7,6 @@
 
 use ensemblr_core::BoardColumn;
 use ensemblr_ui::state::Fill;
-use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -23,8 +22,8 @@ use super::BoardView;
 use super::issue::DraggedIssue;
 use super::{card, issue};
 use crate::model::board::{
-    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, EXPANDED_MIN, GAP, PADDING, Page, RAIL,
-    content_width, drop_index, expanded, expanded_width, is_expanded,
+    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, EXPANDED_MIN, GAP, PADDING, Page, content_width,
+    drop_index, expanded, expanded_width, is_expanded,
 };
 use crate::state::board::DraggedCard;
 use crate::strings::board as words;
@@ -163,10 +162,9 @@ pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> AnyEleme
         .into_any_element()
 }
 
-/// A paged Board: whole wells only, and a rail at each edge with columns
-/// past it, so no well is ever cut through its cards.
+/// A paged Board: the column picker, then whole wells only, so no well is
+/// ever cut through its cards.
 fn paged_columns(view: &BoardView, page: Page, cx: &Context<'_, BoardView>) -> AnyElement {
-    let (left, right) = page.hidden();
     let wells = view
         .columns
         .iter()
@@ -182,78 +180,13 @@ fn paged_columns(view: &BoardView, page: Page, cx: &Context<'_, BoardView>) -> A
         .gap(px(GAP))
         .px(px(PADDING))
         .pb(px(PADDING))
-        .when(left > 0, |row| {
-            row.child(rail(
-                &COLUMNS[..page.first],
-                page.first.saturating_sub(page.count),
-                false,
-                cx,
-            ))
-        })
-        .children(wells)
-        .when(right > 0, |row| {
-            row.child(rail(
-                &COLUMNS[page.first + page.count..],
-                page.first + page.count,
-                true,
-                cx,
-            ))
-        });
+        .children(wells);
     v_flex()
         .flex_1()
         .min_h_0()
         .child(super::selector::selector(view, page, cx))
         .child(row)
         .into_any_element()
-}
-
-/// A paged Board's edge: a sunken strip as tall as the wells, with a
-/// chevron and how many columns lie past it; a click shows them.
-fn rail(
-    past: &[BoardColumn],
-    first: usize,
-    toward_right: bool,
-    cx: &Context<'_, BoardView>,
-) -> impl IntoElement {
-    let names: Vec<&str> = past.iter().map(|kind| words::column(*kind)).collect();
-    let chevron = if toward_right {
-        IconName::ChevronRight
-    } else {
-        IconName::ChevronLeft
-    };
-    v_flex()
-        .id(if toward_right {
-            "board-rail-right"
-        } else {
-            "board-rail-left"
-        })
-        .flex_none()
-        .w(px(RAIL))
-        .h_full()
-        .items_center()
-        .gap_1()
-        .rounded(cx.theme().radius_lg)
-        .bg(cx.theme().muted)
-        .cursor_pointer()
-        .hover(|style| style.bg(Fill::Hover.color(cx)))
-        .active(|style| style.bg(Fill::Pressed.color(cx)))
-        .tip(words::more_columns_tip(&names))
-        .on_click(cx.listener(move |this, _, _, cx| this.show_page(first, cx)))
-        .child(
-            div()
-                .flex_none()
-                .h(px(HEADER))
-                .flex()
-                .items_center()
-                .child(Icon::new(chevron).small().text_color(cx.theme().foreground)),
-        )
-        .child(
-            div()
-                .text_small()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ensemblr_ui::ink::meta(cx))
-                .child(words::more_columns(past.len())),
-        )
 }
 
 /// One well: expanded at `width`, or collapsed.

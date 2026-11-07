@@ -113,8 +113,7 @@ fn the_column_navigator_pages_to_every_well_on_the_narrowest_board(cx: &mut Test
             );
         });
     }
-    // Back at the start, showing Done leaves columns on both sides: a
-    // rail at each edge.
+    // Back at the start, showing Done leaves columns past both edges.
     board.update(cx, |board, cx| {
         board.show_page(0, cx);
         board.reveal_column(BoardColumn::Done, cx);

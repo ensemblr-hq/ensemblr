@@ -152,12 +152,8 @@ pub(crate) fn content_width(widths: &[Option<f32>; 5]) -> f32 {
         + 2. * PADDING
 }
 
-/// The rail at an edge of a paged Board: a chevron and how many columns
-/// lie past it.
-pub(crate) const RAIL: f32 = 40.;
-
 /// The columns a Board too narrow for its wells shows: whole ones only,
-/// side by side, and a rail at each edge with more past it.
+/// side by side; the column picker over them names every column.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Page {
     /// The first column shown, an index into [`COLUMNS`].
@@ -195,26 +191,24 @@ impl Page {
 /// The paged layout of a Board `panel_inner` wide starting at column
 /// `first`, or `None` where three expanded wells and two collapsed ones
 /// fit and the Board shows all five. A page holds as many whole columns
-/// as fit at least [`EXPANDED_MIN`] wide beside two rails, one at least,
-/// and shares the room between them.
+/// as fit at least [`EXPANDED_MIN`] wide, one at least, and shares the
+/// room between them.
 pub(crate) fn page(panel_inner: f32, first: usize) -> Option<Page> {
     let all = 3. * EXPANDED_MIN + 2. * COLLAPSED + 4. * GAP + 2. * PADDING;
     if panel_inner >= all {
         return None;
     }
     let room = panel_inner - 2. * PADDING;
-    let rails = 2. * (RAIL + GAP);
     let count = (1..COLUMNS.len())
         .rev()
         .find(|n| {
             let n = float(*n);
-            n * EXPANDED_MIN + (n - 1.) * GAP + rails <= room
+            n * EXPANDED_MIN + (n - 1.) * GAP <= room
         })
         .unwrap_or(1);
     let first = first.min(COLUMNS.len() - count);
-    let edges = usize::from(first > 0) + usize::from(first + count < COLUMNS.len());
-    let (n, edges) = (float(count), float(edges));
-    let width = ((room - (n - 1.) * GAP - edges * (RAIL + GAP)) / n).floor();
+    let n = float(count);
+    let width = ((room - (n - 1.) * GAP) / n).floor();
     Some(Page {
         first,
         count,
@@ -404,7 +398,7 @@ mod tests {
 
     #[test]
     fn a_narrow_board_pages_whole_columns_and_a_wide_one_shows_all_five() {
-        use super::{COLUMNS, GAP, PADDING, RAIL, float, page};
+        use super::{COLUMNS, GAP, PADDING, float, page};
         assert_eq!(page(1020., 0), None);
         assert_eq!(page(2300., 3), None);
         for inner in [560., 650., 700., 800., 979.] {
@@ -414,8 +408,7 @@ mod tests {
                 assert_eq!(left + page.count + right, COLUMNS.len());
                 assert!(page.width >= 200., "{inner}: {}", page.width);
                 let n = float(page.count);
-                let rails = float(usize::from(left > 0) + usize::from(right > 0));
-                let used = n * page.width + (n - 1.) * GAP + rails * (RAIL + GAP) + 2. * PADDING;
+                let used = n * page.width + (n - 1.) * GAP + 2. * PADDING;
                 assert!(used <= inner, "{inner} from {first}: {used}");
                 assert!(inner - used < n + 1., "{inner} from {first}: fills {used}");
             }

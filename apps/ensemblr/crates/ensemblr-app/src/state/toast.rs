@@ -27,6 +27,18 @@ pub(crate) fn info(window: AnyWindowHandle, text: impl Into<gpui::SharedString>,
     push(window, Notification::info(text.into()), cx);
 }
 
+/// A refusal from the daemon as a failure toast: its words, and under them
+/// the command it asks for in the command chip, when it asks for one.
+pub(crate) fn refusal(error: &ensemblr_client::ClientError) -> Notification {
+    let note = Notification::error(crate::strings::failures::of(error));
+    match crate::strings::failures::command(error) {
+        Some(command) => note.content(move |_, _, cx| {
+            ensemblr_ui::parts::command_chip("toast-command", command, cx)
+        }),
+        None => note,
+    }
+}
+
 /// `text` as a failure.
 pub(crate) fn error(window: AnyWindowHandle, text: impl Into<gpui::SharedString>, cx: &mut App) {
     push(window, Notification::error(text.into()), cx);

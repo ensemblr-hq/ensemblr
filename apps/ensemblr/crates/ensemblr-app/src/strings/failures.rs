@@ -37,6 +37,17 @@ pub(crate) fn of(error: &ClientError) -> String {
     }
 }
 
+/// The command a refusal asks the user to run, for the command chip under
+/// its words: today only gh's sign-in.
+pub(crate) fn command(error: &ClientError) -> Option<&'static str> {
+    match error {
+        ClientError::Daemon(Failure::Review(
+            ensemblr_client::ReviewFailure::GhNotAuthenticated,
+        )) => Some(super::review::GH_SIGN_IN),
+        _ => None,
+    }
+}
+
 /// What a refusal says: every code, sorted by what it is about.
 fn refused(failure: &Failure) -> String {
     match failure {

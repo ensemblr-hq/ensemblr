@@ -222,32 +222,9 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
         .into_any_element()
 }
 
-/// A command to run, as inline code on the sunken step with its Copy at
-/// the end.
+/// A command to run, as the shared chip with its Copy.
 fn command_chip(id: &Id, command: SharedString, cx: &App) -> AnyElement {
-    let chip = h_flex()
-        .flex_none()
-        .max_w_full()
-        .gap_1()
-        .pl_2()
-        .pr_1()
-        .rounded_md()
-        .bg(cx.theme().muted)
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .text_color(cx.theme().foreground)
-                .child(command.clone()),
-        )
-        .child(
-            gpui_component::clipboard::Clipboard::new(frame::element_id("failure-copy", id))
-                .value(command),
-        );
-    // In a row of its own, so the column's stretch doesn't widen the chip.
-    h_flex().child(chip).into_any_element()
+    crate::parts::command_chip(frame::element_id("failure-copy", id), command, cx)
 }
 
 /// The line under a prompt that wasn't sent: why, and the buttons that get

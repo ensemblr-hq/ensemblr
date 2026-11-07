@@ -5,7 +5,7 @@
 //! sources folded. Below [`WIDE`] the stamp goes into Refresh's tooltip and
 //! the filter narrows, so the toolbar fits the narrowest window.
 
-use ensemblr_client::integrations::TrackerSource;
+use ensemblr_client::integrations::{SourceProblem, TrackerSource};
 use ensemblr_core::{BoardColumn, ProjectId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -532,6 +532,14 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                             .text_color(warning),
                     )
                     .child(div().min_w_0().truncate().child(said::banner(banner)))
+                    // gh's sign-in, ready to copy, at the banner's end.
+                    .when(banner.problem == SourceProblem::GhNotAuthenticated, |row| {
+                        row.child(ensemblr_ui::parts::command_chip(
+                            ("board-banner-command", at),
+                            crate::strings::review::GH_SIGN_IN,
+                            cx,
+                        ))
+                    })
             }))
             .into_any_element(),
     )

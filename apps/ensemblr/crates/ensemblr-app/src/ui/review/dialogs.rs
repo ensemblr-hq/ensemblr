@@ -167,8 +167,12 @@ impl MergeDialog {
             }
             Err(error) => {
                 let why: SharedString = failures::of(&error).into();
+                let failure = crate::state::review::MergeFailure {
+                    why: why.clone(),
+                    command: failures::command(&error),
+                };
                 self.review.update(cx, |review, cx| {
-                    review.set_merge_failure(Some(why.clone()), cx);
+                    review.set_merge_failure(Some(failure), cx);
                 });
                 if let Some(handle) = self.window {
                     cx.defer(move |cx| {
@@ -225,7 +229,7 @@ impl MergeDialog {
                     cx.notify();
                 }
                 Err(error) => {
-                    toast(handle, Notification::error(failures::of(&error)), cx);
+                    toast(handle, crate::state::toast::refusal(&error), cx);
                     if let MergeStep::Merging(preview) =
                         std::mem::replace(&mut dialog.step, MergeStep::Preparing)
                     {
@@ -623,7 +627,7 @@ impl DiscardDialog {
                 }
                 Err(error) => {
                     window.close_dialog(cx);
-                    toast(handle, Notification::error(failures::of(&error)), cx);
+                    toast(handle, crate::state::toast::refusal(&error), cx);
                 }
             });
         })
@@ -866,7 +870,7 @@ fn send_reply(
     window.close_dialog(cx);
     cx.spawn(async move |cx| {
         if let Err(error) = sent.await {
-            cx.update(|cx| toast(handle, Notification::error(failures::of(&error)), cx));
+            cx.update(|cx| toast(handle, crate::state::toast::refusal(&error), cx));
         }
     })
     .detach();
