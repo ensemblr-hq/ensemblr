@@ -13,14 +13,14 @@
 use ensemblr_client::{ClientError, NewSession, SessionSummary, WorkspacesEvent};
 use ensemblr_core::catalogue::ModelEntry;
 use ensemblr_core::followup::{Disposition, SendHow};
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::{SessionId, ThinkingLevel};
 use gpui::Context;
 use gpui_component::input::InputContent;
 
 use super::{ComposerEvent, ComposerState};
 use crate::model::chat::composer::next_level;
-use crate::model::chat::echo::{EchoState, now_ms};
+use crate::model::chat::echo::{EchoState, new_prompt_id};
 use crate::model::chat::{ChatTabs, TabKey};
 use crate::model::chat::failure::Recovery;
 use crate::state::app::{AppState, Feed};
@@ -133,8 +133,8 @@ impl ComposerState {
     pub(crate) fn remove_queued(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         let mut queue = self.queue(cx);
         if index < queue.len() {
-            let gone = queue.remove(index);
-            self.unqueue(&gone, cx);
+            queue.remove(index);
+            self.unqueue(index, cx);
             self.edit_queue(queue, cx);
         }
     }
@@ -158,7 +158,7 @@ impl ComposerState {
         let mut queue = self.queue(cx);
         if index < queue.len() {
             let message = queue.remove(index);
-            self.unqueue(&message, cx);
+            self.unqueue(index, cx);
             self.edit_queue(queue, cx);
             cx.emit(ComposerEvent::GiveBack(message));
         }
@@ -276,7 +276,9 @@ impl ComposerState {
         let draft = self.draft(cx);
         // Named here, so the tab knows its Session's summary on arrival.
         let id = SessionId::from_uuid(uuid::Uuid::now_v7());
+        let prompt_id = self.prompt_id_for(echo, cx);
         let new = NewSession {
+            prompt_id: Some(prompt_id),
             id: Some(id),
             workspace: self.workspace,
             model: draft.model,
@@ -300,7 +302,7 @@ impl ComposerState {
         let echo = app.update(cx, |app, cx| {
             let chat = app.chat_mut();
             chat.opening(workspace, number, id);
-            let id = echo_of(chat, tab, message, echo);
+            let id = echo_of(chat, tab, message, (echo, prompt_id));
             cx.notify();
             id
         });
@@ -349,8 +351,9 @@ impl ComposerState {
         cx: &mut Context<'_, Self>,
     ) {
         let sent = message.clone();
+        let prompt_id = self.prompt_id_for(echo, cx);
         let Some(sending) = self.client_run(cx, move |client| async move {
-            client.send(session, sent, how).await
+            client.send_as(session, sent, (how, Some(prompt_id))).await
         }) else {
             cx.emit(ComposerEvent::GiveBack(message));
             self.say(words::NOT_CONNECTED, cx);
@@ -358,7 +361,7 @@ impl ComposerState {
         };
         let (app, tab) = (self.app.clone(), self.tab);
         let echo = app.update(cx, |app, cx| {
-            let id = echo_of(app.chat_mut(), tab, message, echo);
+            let id = echo_of(app.chat_mut(), tab, message, (echo, prompt_id));
             cx.notify();
             id
         });
@@ -388,13 +391,36 @@ impl ComposerState {
         .detach();
     }
 
-    /// Queued `message` left the queue unsent: its echo goes.
-    fn unqueue(&self, message: &Message, cx: &mut Context<'_, Self>) {
-        let tab = self.tab;
-        self.app.update(cx, |app, cx| {
-            app.chat_mut().unqueue(tab, &message.text);
-            cx.notify();
-        });
+    /// Queued message `index` left the queue unsent: its echo goes.
+    fn unqueue(&self, index: usize, cx: &mut Context<'_, Self>) {
+        let prompt_id = self
+            .timeline
+            .as_ref()
+            .and_then(|timeline| timeline.read(cx).detail())
+            .and_then(|detail| detail.queue.get(index))
+            .and_then(|queued| queued.prompt_id);
+        if let Some(prompt_id) = prompt_id {
+            self.app.update(cx, |app, cx| {
+                app.chat_mut().unqueue(prompt_id);
+                cx.notify();
+            });
+        }
+    }
+
+    /// The prompt id `message` goes under: failed echo `again`'s, when it
+    /// is one retried, else a new one.
+    fn prompt_id_for(&self, again: Option<u64>, cx: &gpui::App) -> PromptId {
+        again
+            .and_then(|id| {
+                self.app
+                    .read(cx)
+                    .chat()
+                    .echoes_of(self.tab)
+                    .iter()
+                    .find(|echo| echo.id == id)
+                    .map(|echo| echo.prompt_id)
+            })
+            .unwrap_or_else(new_prompt_id)
     }
 
     /// The Session's queue as it is now.
@@ -503,15 +529,20 @@ fn opened(
     );
 }
 
-/// `message`, sent from `tab`, as its echo: `again`, back on its way
-/// when it is a failed one retried, else a new one; its id.
-fn echo_of(chat: &mut ChatTabs, tab: TabKey, message: Message, again: Option<u64>) -> u64 {
+/// `message`, sent from `tab` as `prompt_id`, as its echo: `again`, back
+/// on its way when it is a failed one retried, else a new one; its id.
+fn echo_of(
+    chat: &mut ChatTabs,
+    tab: TabKey,
+    message: Message,
+    (again, prompt_id): (Option<u64>, PromptId),
+) -> u64 {
     match again {
         Some(id) if chat.echo_mut(id).is_some() => {
             chat.set_echo(id, EchoState::Sending);
             id
         }
-        _ => chat.echo(tab, message, now_ms()),
+        _ => chat.echo(tab, message, prompt_id),
     }
 }
 

@@ -31,6 +31,7 @@ impl Client {
         prompt: impl Into<String>,
     ) -> Result<SessionSummary, ClientError> {
         self.open_session(NewSession {
+            prompt_id: None,
             id: None,
             workspace,
             model: Some(model.into()),

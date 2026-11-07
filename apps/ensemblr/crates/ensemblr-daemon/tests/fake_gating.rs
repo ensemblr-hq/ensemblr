@@ -40,6 +40,7 @@ fn vars<'a>(set: &'a [(&'static str, String)]) -> impl Fn(&str) -> Option<OsStri
 
 fn start(model: &str) -> Request {
     Request::StartSession(NewSession {
+        prompt_id: None,
         id: None,
         workspace: WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
         model: Some(model.to_owned()),
@@ -83,6 +84,7 @@ async fn a_daemon_without_the_fake_refuses_its_models_and_ids_that_name_no_harne
     );
     let session = SessionId::from_uuid(uuid::Uuid::now_v7());
     let message = Request::SendMessage {
+        prompt_id: None,
         session,
         message: ensemblr_core::message::Message::text("hello"),
         how: ensemblr_core::followup::SendHow::Auto,

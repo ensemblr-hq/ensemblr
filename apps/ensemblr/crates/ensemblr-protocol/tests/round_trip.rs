@@ -161,6 +161,7 @@ fn session_detail() -> SessionDetail {
             parent_call: None,
         }],
         queue: vec![QueuedMessage {
+            prompt_id: None,
             message: message(),
             parked: true,
         }],
@@ -196,6 +197,7 @@ fn session_view() -> SessionView {
                 tray: Vec::new(),
                 linked: Vec::new(),
                 checkpoint: None,
+                prompt_id: None,
             },
         )],
         live: vec![LiveBlock {
@@ -345,7 +347,9 @@ fn message() -> Message {
 /// Writes `value`, checks its `field` is `tag`, and reads it back.
 /// What `start_session` opens a fake Session with.
 fn new_session(thinking: Option<ThinkingLevel>) -> NewSession {
+    prompt_id: None,
     NewSession {
+        prompt_id: None,
         id: None,
         workspace: workspace(),
         model: Some("fake/mix-a".to_owned()),

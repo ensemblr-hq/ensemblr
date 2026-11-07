@@ -154,9 +154,16 @@ fn every_request_reads_back_as_it_was_written() {
             Request::Review(ReviewRequest::AppFocused { workspace: None }),
             Request::StartSession(new_session(Some(ThinkingLevel::Low))),
             Request::SendMessage {
+                prompt_id: None,
                 session: session(),
                 message: message(),
                 how: SendHow::Steer,
+            },
+            Request::SendMessage {
+                prompt_id: Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d77".parse().unwrap()),
+                session: session(),
+                message: message(),
+                how: SendHow::Auto,
             },
             Request::InterruptSession { session: session() },
             Request::Metrics,
@@ -256,4 +263,18 @@ fn every_source_of_a_new_workspace_reads_back() {
             source
         );
     }
+}
+
+#[test]
+fn a_send_without_a_prompt_id_reads_as_before_and_writes_none() {
+    let request = Request::SendMessage {
+        prompt_id: None,
+        session: session(),
+        message: message(),
+        how: SendHow::Auto,
+    };
+    let written = serde_json::to_value(&request).unwrap();
+    assert!(written.get("prompt_id").is_none(), "{written}");
+    let read: Request = serde_json::from_value(written).unwrap();
+    assert_eq!(read, request);
 }

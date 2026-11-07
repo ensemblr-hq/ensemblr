@@ -53,6 +53,7 @@ async fn a_message_and_a_steer_say_what_the_daemon_did_with_them() {
         within(async { tokio::join!(server, client) }).await;
 
     let message = |text: &str, how| Request::SendMessage {
+        prompt_id: None,
         session: session_id(),
         message: Message::text(text),
         how,

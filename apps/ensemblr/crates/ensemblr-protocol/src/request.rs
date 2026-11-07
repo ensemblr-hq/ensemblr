@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
 use ensemblr_core::layers::PersonalSetting;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::timeline::TimelineSeq;
@@ -181,6 +181,12 @@ pub enum Request {
         /// What it does while a turn runs.
         #[serde(default)]
         how: SendHow,
+        /// The id the client picked for it, which its recorded
+        /// `UserPrompt` carries back, so the copy the client shows while
+        /// it is on its way becomes the recorded one (r12); `None` sends
+        /// it as before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt_id: Option<PromptId>,
     },
     /// Stop the turn a Session runs; its queue is held → `Done`.
     InterruptSession {

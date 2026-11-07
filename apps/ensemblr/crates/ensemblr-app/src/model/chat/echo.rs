@@ -7,42 +7,32 @@
 //! opened again) still shows it.
 //!
 //! The daemon records a prompt once the Harness took it, which can take
-//! seconds: the turn's checkpoint, the Harness starting. An echo retires
-//! when a recorded prompt with its text lands no earlier than its Send:
-//! the daemon runs on this Machine and stamps entries with the same clock,
-//! so an older prompt with the same words never takes its place, and no
-//! frame shows both.
+//! seconds: the turn's checkpoint, the Harness starting. The app names
+//! each prompt it sends ([`PromptId`], on `SendMessage` and `NewSession`),
+//! the daemon keeps the id on the recorded `UserPrompt`, through the queue
+//! too, and the recorded prompt takes its echo's place by that id, in the
+//! same fold: whatever the daemon stored as its text, and however often
+//! the same words were sent. A prompt recorded without an id (the CLI, an
+//! agent, an older app) shows as the daemon recorded it and retires
+//! nothing.
 //!
 //! One the daemon queues stays out of the timeline while the queue's strip
 //! shows it, and shows again as sending once it left the queue. One it
 //! refuses, or can't be sent, stays failed with why, Retry and Edit.
 
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 
 use super::{ChatTabs, TabKey};
-
-/// How much earlier than its Send a recorded prompt may be stamped and
-/// still be the echo's: the app and the daemon read one clock, a moment
-/// apart.
-pub(crate) const SLACK_MS: i64 = 1_000;
-
-/// Now, in Unix milliseconds, by the system's clock, which the daemon on
-/// this Machine stamps entries with.
-pub(crate) fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-}
 
 /// A prompt sent and not yet recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Echo {
-    /// The app's id for it, for its row and its recoveries.
+    /// The app's id for its row and its recoveries.
     pub(crate) id: u64,
+    /// The id it was sent under, which its recorded prompt carries back.
+    pub(crate) prompt_id: PromptId,
     /// What was sent.
     pub(crate) message: Message,
-    /// When Send was pressed, in Unix milliseconds.
-    pub(crate) sent_at: i64,
     /// Where it is.
     pub(crate) state: EchoState,
 }
@@ -58,55 +48,43 @@ pub(crate) enum EchoState {
     Failed(String),
 }
 
-impl Echo {
-    /// Whether the prompt the daemon recorded as `text` at `at` (Unix
-    /// milliseconds) is this one.
-    pub(crate) fn recorded_as(&self, text: &str, at: i64) -> bool {
-        !matches!(self.state, EchoState::Failed(_))
-            && self.message.text == text
-            && at.saturating_add(SLACK_MS) >= self.sent_at
-    }
+/// A new prompt's id: a UUID v7, as the daemon's ids are.
+pub(crate) fn new_prompt_id() -> PromptId {
+    PromptId::from_uuid(uuid::Uuid::now_v7())
+}
 
+impl Echo {
     /// Whether its row shows: a queued one only once it left the queue
-    /// (`queued` holds the texts still in it) and while the turn it waited
-    /// for runs on (`at_work`).
-    pub(crate) fn shows(&self, queued: &[&str], at_work: bool) -> bool {
+    /// (`queued` holds the prompt ids still in it) and while the turn it
+    /// waited for runs on (`at_work`).
+    pub(crate) fn shows(&self, queued: &[PromptId], at_work: bool) -> bool {
         match self.state {
             EchoState::Sending | EchoState::Failed(_) => true,
-            EchoState::Queued => at_work && !queued.contains(&self.message.text.as_str()),
+            EchoState::Queued => at_work && !queued.contains(&self.prompt_id),
         }
     }
 }
 
-/// The echoes `recorded` retires, each recorded prompt `(text, at)` the
-/// oldest echo it is.
-pub(crate) fn retired<'a>(
-    echoes: &[Echo],
-    recorded: impl IntoIterator<Item = (&'a str, i64)>,
-) -> Vec<u64> {
-    let mut gone = Vec::new();
-    for (text, at) in recorded {
-        let found = echoes
-            .iter()
-            .filter(|echo| !gone.contains(&echo.id))
-            .find(|echo| echo.recorded_as(text, at));
-        if let Some(echo) = found {
-            gone.push(echo.id);
-        }
-    }
-    gone
+/// The echoes the prompts recorded under `recorded` retire, by their ids.
+pub(crate) fn retired(echoes: &[Echo], recorded: impl IntoIterator<Item = PromptId>) -> Vec<u64> {
+    let recorded: Vec<PromptId> = recorded.into_iter().collect();
+    echoes
+        .iter()
+        .filter(|echo| recorded.contains(&echo.prompt_id))
+        .map(|echo| echo.id)
+        .collect()
 }
 
 impl ChatTabs {
-    /// Shows `message`, sent from `key`'s tab at `sent_at`, until the
+    /// Shows `message`, sent from `key`'s tab as `prompt_id`, until the
     /// daemon records it; its id.
-    pub(crate) fn echo(&mut self, key: TabKey, message: Message, sent_at: i64) -> u64 {
+    pub(crate) fn echo(&mut self, key: TabKey, message: Message, prompt_id: PromptId) -> u64 {
         self.next_echo += 1;
         let id = self.next_echo;
         self.echoes.entry(key).or_default().push(Echo {
             id,
+            prompt_id,
             message,
-            sent_at,
             state: EchoState::Sending,
         });
         id
@@ -125,7 +103,7 @@ impl ChatTabs {
             .find(|echo| echo.id == id)
     }
 
-    /// Puts echo `id` in `state`; whether it was there.
+    /// Puts echo `id` in `state`; whether it changed.
     pub(crate) fn set_echo(&mut self, id: u64, state: EchoState) -> bool {
         match self.echo_mut(id) {
             Some(echo) if echo.state != state => {
@@ -159,15 +137,11 @@ impl ChatTabs {
         before != self.echoes.values().map(Vec::len).sum::<usize>()
     }
 
-    /// `key`'s queued message `text` left the queue without being sent
+    /// The queued message sent as `prompt_id` left the queue unsent
     /// (removed, or taken back to edit): its echo goes.
-    pub(crate) fn unqueue(&mut self, key: TabKey, text: &str) {
-        if let Some(echoes) = self.echoes.get_mut(&key)
-            && let Some(at) = echoes
-                .iter()
-                .position(|echo| echo.state == EchoState::Queued && echo.message.text == text)
-        {
-            echoes.remove(at);
+    pub(crate) fn unqueue(&mut self, prompt_id: PromptId) {
+        for echoes in self.echoes.values_mut() {
+            echoes.retain(|echo| echo.prompt_id != prompt_id);
         }
         self.echoes.retain(|_, echoes| !echoes.is_empty());
     }
@@ -182,41 +156,39 @@ impl ChatTabs {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::message::Message;
+    use ensemblr_core::message::{Message, PromptId};
 
     use super::{EchoState, retired};
     use crate::model::chat::{ChatTabs, TabKey};
 
-    const SENT: i64 = 1_000_000;
+    fn prompt_id(n: u128) -> PromptId {
+        PromptId::from_uuid(uuid::Uuid::from_u128(n))
+    }
 
     #[test]
-    fn a_recorded_prompt_retires_its_echo_and_never_an_older_one_with_the_same_words() {
+    fn a_recorded_prompt_retires_the_echo_sent_under_its_id_only() {
         let mut tabs = ChatTabs::default();
         let key = TabKey::Draft(1);
-        let first = tabs.echo(key, Message::text("fix it"), SENT);
-        let second = tabs.echo(key, Message::text("fix it"), SENT + 10);
+        let first = tabs.echo(key, Message::text("fix it"), prompt_id(1));
+        let second = tabs.echo(key, Message::text("fix it"), prompt_id(2));
         let echoes = tabs.echoes_of(key).to_vec();
-        // History before the Send is never the echo.
-        assert!(retired(&echoes, [("fix it", SENT - 5_000)]).is_empty());
-        // One recorded prompt retires one echo, the oldest.
-        assert_eq!(retired(&echoes, [("fix it", SENT + 20)]), [first]);
-        assert_eq!(
-            retired(&echoes, [("fix it", SENT + 20), ("fix it", SENT + 30)]),
-            [first, second]
-        );
-        assert!(retired(&echoes, [("other words", SENT + 20)]).is_empty());
-        assert!(tabs.retire(&[first]));
-        assert_eq!(tabs.echoes_of(key).len(), 1);
+        // The same words twice: the second recorded first retires the
+        // second, not the oldest.
+        assert_eq!(retired(&echoes, [prompt_id(2)]), [second]);
+        assert_eq!(retired(&echoes, [prompt_id(1), prompt_id(2)]), [first, second]);
+        // A prompt recorded with no id, or another's, retires nothing.
+        assert!(retired(&echoes, [prompt_id(9)]).is_empty());
+        assert!(tabs.retire(&[second]));
+        assert_eq!(tabs.echoes_of(key)[0].id, first);
     }
 
     #[test]
     fn a_failed_echo_stays_until_it_is_retried_or_taken_back() {
         let mut tabs = ChatTabs::default();
         let key = TabKey::Draft(1);
-        let id = tabs.echo(key, Message::text("fix it"), SENT);
+        let id = tabs.echo(key, Message::text("fix it"), prompt_id(1));
         assert!(tabs.set_echo(id, EchoState::Failed("Not connected".into())));
-        let echoes = tabs.echoes_of(key).to_vec();
-        assert!(retired(&echoes, [("fix it", SENT + 20)]).is_empty());
+        assert!(!tabs.set_echo(id, EchoState::Failed("Not connected".into())));
         let taken = tabs.take_echo(id).map(|echo| echo.message.text);
         assert_eq!(taken.as_deref(), Some("fix it"));
         assert!(tabs.echoes.is_empty());
@@ -226,13 +198,13 @@ mod tests {
     fn a_queued_echo_shows_once_it_left_the_queue_while_the_turn_runs() {
         let mut tabs = ChatTabs::default();
         let key = TabKey::Draft(1);
-        let id = tabs.echo(key, Message::text("then this"), SENT);
+        let id = tabs.echo(key, Message::text("then this"), prompt_id(3));
         tabs.set_echo(id, EchoState::Queued);
         let echo = &tabs.echoes_of(key)[0];
-        assert!(!echo.shows(&["then this"], true), "the strip shows it");
+        assert!(!echo.shows(&[prompt_id(3)], true), "the strip shows it");
         assert!(echo.shows(&[], true), "left the queue: sending");
         assert!(!echo.shows(&[], false), "the turn ended without it");
-        tabs.unqueue(key, "then this");
+        tabs.unqueue(prompt_id(3));
         assert!(tabs.echoes_of(key).is_empty());
     }
 
@@ -242,7 +214,7 @@ mod tests {
         let session = TabKey::Session(ensemblr_core::SessionId::from_uuid(
             uuid::Uuid::from_u128(5),
         ));
-        tabs.echo(TabKey::Draft(1), Message::text("hello"), SENT);
+        tabs.echo(TabKey::Draft(1), Message::text("hello"), prompt_id(4));
         tabs.move_echoes(TabKey::Draft(1), session);
         assert!(tabs.echoes_of(TabKey::Draft(1)).is_empty());
         assert_eq!(tabs.echoes_of(session)[0].message.text, "hello");

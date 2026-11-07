@@ -12,7 +12,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::resume::{Opening, opening};
 use ensemblr_core::session::resolve;
@@ -54,6 +54,8 @@ pub(crate) struct Opened {
     pub(crate) name: Option<String>,
     /// Its first message.
     pub(crate) prompt: Option<Message>,
+    /// The id the client picked for its first message (r12).
+    pub(crate) prompt_id: Option<PromptId>,
     /// Its Harness starts now; else it starts with its first message, as
     /// a recorded Session's does (`spawn_chat_tab`'s empty tab).
     pub(crate) start: bool,
@@ -68,6 +70,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         model,
         thinking,
         prompt,
+        prompt_id,
         modes,
         linked,
     } = new;
@@ -81,6 +84,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         lineage: Lineage::ROOT,
         name: None,
         prompt,
+        prompt_id,
         start: true,
     };
     let feed = open(shared, opened).await?;
@@ -151,6 +155,7 @@ pub(crate) async fn open(
         backend,
         settings,
         prompt: opened.prompt,
+        prompt_id: opened.prompt_id,
     };
     begin(shared, first, &feed).await?;
     Ok(feed)
@@ -221,6 +226,7 @@ struct First {
     backend: HarnessBackend,
     settings: SpawnSettings,
     prompt: Option<Message>,
+    prompt_id: Option<PromptId>,
 }
 
 /// Starts `first`'s Harness new, its actor, and sends its first message.
@@ -231,6 +237,7 @@ async fn begin(shared: &Arc<Shared>, first: First, feed: &Arc<SessionFeed>) -> R
         backend,
         settings,
         prompt,
+        prompt_id,
     } = first;
     let harness = backend.harness();
     let own = HarnessSessionId::from_uuid(id.uuid());
@@ -260,7 +267,8 @@ async fn begin(shared: &Arc<Shared>, first: First, feed: &Arc<SessionFeed>) -> R
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
-        deliver(shared, workspace, id, &commands, message, SendHow::Auto).await?;
+        let how = (SendHow::Auto, prompt_id);
+        deliver(shared, (workspace, id), &commands, message, how).await?;
     }
     Ok(())
 }
@@ -309,14 +317,14 @@ pub(crate) async fn send(
     shared: &Arc<Shared>,
     session: SessionId,
     message: Message,
-    how: SendHow,
+    how: (SendHow, Option<PromptId>),
 ) -> Result<Response, Failure> {
     checked(&message)?;
     super::modes::check_send(shared, session)?;
     crate::links::settle(shared, session).await?;
     let commands = running(shared, session).await?;
     let (workspace, _) = super::recorded(shared, session)?;
-    let disposition = deliver(shared, workspace, session, &commands, message, how).await?;
+    let disposition = deliver(shared, (workspace, session), &commands, message, how).await?;
     Ok(Response::Sent { disposition })
 }
 
@@ -333,16 +341,16 @@ pub(super) fn checked(message: &Message) -> Result<(), Failure> {
 /// first, so the answer doesn't wait on the store once the turn runs.
 async fn deliver(
     shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-    session: SessionId,
+    (workspace, session): (WorkspaceId, SessionId),
     commands: &mpsc::Sender<Command>,
     message: Message,
-    how: SendHow,
+    (how, prompt_id): (SendHow, Option<PromptId>),
 ) -> Result<ensemblr_core::followup::Disposition, Failure> {
     naming::first_message(shared, workspace, session, &message.text);
     super::command(session, commands, |done| Command::Send {
         message,
         how,
+        prompt_id,
         done,
     })
     .await

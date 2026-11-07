@@ -429,6 +429,7 @@ fn prompt(text: &str) -> EntryKind {
         tray: Vec::new(),
         linked: Vec::new(),
         checkpoint: None,
+        prompt_id: None,
     }
 }
 
@@ -443,6 +444,7 @@ fn untaken(kind: &EntryKind) -> EntryKind {
             tray,
             linked,
             checkpoint,
+            prompt_id,
         } => {
             assert!(checkpoint.is_some(), "the turn took no checkpoint");
             EntryKind::UserPrompt {
@@ -452,6 +454,7 @@ fn untaken(kind: &EntryKind) -> EntryKind {
                 tray,
                 linked,
                 checkpoint: None,
+                prompt_id,
             }
         }
         kind => kind,

@@ -78,6 +78,7 @@ async fn a_message_goes_whole_with_how_to_send_it() {
     .await;
 
     let expected = Request::SendMessage {
+        prompt_id: None,
         session: session_id(),
         message,
         how: SendHow::Queue,

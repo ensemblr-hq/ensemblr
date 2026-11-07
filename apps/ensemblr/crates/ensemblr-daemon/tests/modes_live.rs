@@ -82,6 +82,7 @@ async fn run(
 ) -> (SessionId, Vec<TimelineEntry>, SessionState) {
     let summary = client
         .open_session(NewSession {
+            prompt_id: None,
             id: None,
             workspace,
             model,

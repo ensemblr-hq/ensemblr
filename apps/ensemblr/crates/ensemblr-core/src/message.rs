@@ -15,6 +15,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::attachment::Attachment;
 
+ensemblr_base::id! {
+    /// The id a client picks for a prompt it sends (r12), so the prompt it
+    /// shows while the message is on its way and the one the daemon records
+    /// are one row: the recorded `UserPrompt` carries it back. A UUID v7.
+    PromptId
+}
+
+crate::id::as_string!(PromptId);
+
 /// A message from the user.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {

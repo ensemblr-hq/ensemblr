@@ -65,6 +65,7 @@ mod tests {
                 tray: Vec::new(),
                 linked: Vec::new(),
                 checkpoint: None,
+                prompt_id: None,
             },
         ))
     }

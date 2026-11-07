@@ -128,6 +128,7 @@ pub(crate) fn prompt(seq: u64, turn: u32, text: &str) -> Row {
             tray: Vec::new(),
             linked: Vec::new(),
             checkpoint: None,
+            prompt_id: None,
         },
     ))
 }
@@ -275,6 +276,7 @@ fn lights_prompt(seq: u64) -> Row {
             )],
             linked: Vec::new(),
             checkpoint: None,
+            prompt_id: None,
         },
     ))
 }
@@ -486,6 +488,7 @@ fn follow_up_rows() -> Vec<Row> {
                 tray: Vec::new(),
                 linked: Vec::new(),
                 checkpoint: None,
+                prompt_id: None,
             },
         )),
         text(
@@ -897,6 +900,7 @@ pub(crate) fn clamped() -> Vec<Row> {
                 )],
                 linked: Vec::new(),
                 checkpoint: None,
+                prompt_id: None,
             },
         )),
         text(

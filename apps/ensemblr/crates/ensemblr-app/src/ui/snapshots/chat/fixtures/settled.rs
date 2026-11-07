@@ -35,6 +35,7 @@ pub(crate) fn settled() -> Vec<Row> {
                 tray: Vec::new(),
                 linked: Vec::new(),
                 checkpoint: Some(TurnId::from_uuid(uuid::Uuid::from_u128(7))),
+                prompt_id: None,
             },
         )),
         alone(entry_at(

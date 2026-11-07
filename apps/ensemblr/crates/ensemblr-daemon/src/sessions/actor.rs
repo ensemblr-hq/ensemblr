@@ -12,7 +12,7 @@ use std::sync::Arc;
 use ensemblr_base::ThinkingLevel;
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
@@ -49,6 +49,8 @@ pub(crate) enum Command {
     Send {
         message: Message,
         how: SendHow,
+        /// The id its client picked, for its `UserPrompt` (r12).
+        prompt_id: Option<PromptId>,
         done: Reply<Disposition>,
     },
     /// Stop the turn it runs, and hold its queue.
@@ -212,6 +214,8 @@ struct Started {
     linked: Vec<PathBuf>,
     /// The turn's checkpoint, if one was taken.
     checkpoint: Option<TurnId>,
+    /// The id the prompt's client picked (r12).
+    prompt_id: Option<PromptId>,
 }
 
 /// Why the actor's loop ended.
@@ -287,8 +291,13 @@ impl Actor {
 
     async fn command(&mut self, command: Command) {
         match command {
-            Command::Send { message, how, done } => {
-                let _gone = done.send(self.message(message, how).await);
+            Command::Send {
+                message,
+                how,
+                prompt_id,
+                done,
+            } => {
+                let _gone = done.send(self.message(message, how, prompt_id).await);
             }
             Command::Interrupt { done } => {
                 let _gone = done.send(self.interrupt().await);
@@ -350,16 +359,21 @@ impl Actor {
 
     /// The user's message, as the follow-up behaviour says, unless `how`
     /// asks otherwise.
-    async fn message(&mut self, message: Message, how: SendHow) -> Result<Disposition, Failure> {
+    async fn message(
+        &mut self,
+        message: Message,
+        how: SendHow,
+        prompt_id: Option<PromptId>,
+    ) -> Result<Disposition, Failure> {
         let mode = self.out.shared.state.user_config().follow_up;
         match on_message(self.out.turn_open, mode, how) {
             Disposition::Start => {
-                self.start_turn(message).await?;
+                self.start_turn(message, prompt_id).await?;
                 Ok(Disposition::Start)
             }
-            Disposition::Steer => self.steer(message).await,
+            Disposition::Steer => self.steer(message, prompt_id).await,
             Disposition::Queue => {
-                self.out.enqueue(&message)?;
+                self.out.enqueue(&message, prompt_id)?;
                 Ok(Disposition::Queue)
             }
             Disposition::Refuse => Err(Failure::TurnRunning),
@@ -374,7 +388,11 @@ impl Actor {
     /// edit can't race it (a failed one never holds the turn back: a
     /// notice says so), then the preamble the Session's modes, plan,
     /// linked directories and a restore make goes before the prompt.
-    async fn start_turn(&mut self, message: Message) -> Result<(), Failure> {
+    async fn start_turn(
+        &mut self,
+        message: Message,
+        prompt_id: Option<PromptId>,
+    ) -> Result<(), Failure> {
         self.out.turn += 1;
         self.out.turn_open = true;
         conversation::turn(&self.out.shared, self.out.id, true);
@@ -391,6 +409,7 @@ impl Actor {
         let started = Started {
             linked: crate::links::dirs(&shared, id),
             checkpoint: checkpoint.as_ref().ok().copied().flatten(),
+            prompt_id,
         };
         self.out.prompt(message, false, started).await;
         if let Err(problem) = checkpoint {
@@ -412,12 +431,17 @@ impl Actor {
     /// Sends `message` into the turn that runs. A Harness that can't take
     /// it now (Codex in a turn it can't steer) gets it as the next turn,
     /// with a notice that says so.
-    async fn steer(&mut self, message: Message) -> Result<Disposition, Failure> {
+    async fn steer(
+        &mut self,
+        message: Message,
+        prompt_id: Option<PromptId>,
+    ) -> Result<Disposition, Failure> {
         match self.session.steer(&message.compose()).await {
             Ok(()) => {
                 let started = Started {
                     linked: crate::links::dirs(&self.out.shared, self.out.id),
                     checkpoint: None,
+                    prompt_id,
                 };
                 self.out.prompt(message, true, started).await;
                 conversation::steered(&self.out.shared, self.out.id);
@@ -425,7 +449,7 @@ impl Actor {
             }
             Err(SessionError::Refused(reason)) => {
                 tracing::info!(session = %self.out.id, %reason, "a Steer went into the queue");
-                self.out.enqueue(&message)?;
+                self.out.enqueue(&message, prompt_id)?;
                 let notice = SessionNotice::SteerQueued;
                 self.out.record(EntryKind::Notice { notice }, None).await;
                 Ok(Disposition::Queue)
@@ -468,9 +492,9 @@ impl Actor {
             return;
         }
         match followup::take_next(&self.out.shared, self.out.id) {
-            Ok(Some(message)) => {
+            Ok(Some((message, prompt_id))) => {
                 self.out.publish_queue();
-                let _failed = self.start_turn(message).await;
+                let _failed = self.start_turn(message, prompt_id).await;
             }
             Ok(None) => {}
             Err(failure) => {
@@ -670,6 +694,7 @@ impl Publisher {
             tray,
             linked: started.linked,
             checkpoint: started.checkpoint,
+            prompt_id: started.prompt_id,
         };
         self.record(kind, None).await;
         self.unkept.push(self.seq);
@@ -723,9 +748,9 @@ impl Publisher {
         }
     }
 
-    /// Puts `message` at the end of the queue.
-    fn enqueue(&self, message: &Message) -> Result<(), Failure> {
-        followup::push(&self.shared, self.id, message)?;
+    /// Puts `message`, sent as `prompt_id`, at the end of the queue.
+    fn enqueue(&self, message: &Message, prompt_id: Option<PromptId>) -> Result<(), Failure> {
+        followup::push(&self.shared, self.id, message, prompt_id)?;
         self.publish_queue();
         Ok(())
     }

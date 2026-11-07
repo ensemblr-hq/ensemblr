@@ -10,8 +10,8 @@
 mod support;
 
 use ensemblr_client::{ClientError, Failure, QueuedMessage, SessionState};
-use ensemblr_core::followup::Disposition;
-use ensemblr_core::message::Message;
+use ensemblr_core::followup::{Disposition, SendHow};
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TurnFailure};
 use ensemblr_fake_harness::FakeConfig;
 use support::sessions::{World, fake, follow_up, prompts};
@@ -23,6 +23,7 @@ fn queued(texts: &[&str], parked: bool) -> Vec<QueuedMessage> {
     texts
         .iter()
         .map(|text| QueuedMessage {
+            prompt_id: None,
             message: Message::text(*text),
             parked,
         })
@@ -198,5 +199,43 @@ async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
         prompts(&follow.view.entries),
         [("go", false, 1), ("now", false, 2)]
     );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_sent_under_an_id_is_recorded_with_it_through_the_queue() {
+    let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let session = world.open("slow", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+    let id = PromptId::from_uuid(uuid::Uuid::from_u128(7));
+
+    let sent = world
+        .client
+        .send_as(session, Message::text("second"), (SendHow::Auto, Some(id)))
+        .await
+        .unwrap();
+
+    assert_eq!(sent, Disposition::Queue);
+    follow.until(|view| view.summary.queued == 1).await;
+    assert_eq!(follow.view.detail.queue[0].prompt_id, Some(id));
+    follow
+        .until(|view| prompts(&view.entries).len() == 2 && view.summary.queued == 0)
+        .await;
+    let recorded: Vec<(&str, Option<PromptId>)> = follow
+        .view
+        .entries
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::UserPrompt {
+                text, prompt_id, ..
+            } => Some((text.as_str(), *prompt_id)),
+            _ => None,
+        })
+        .collect();
+    // The opener's prompt went without an id; the queued one keeps its own.
+    assert_eq!(recorded, [("go", None), ("second", Some(id))]);
     world.shutdown().await;
 }

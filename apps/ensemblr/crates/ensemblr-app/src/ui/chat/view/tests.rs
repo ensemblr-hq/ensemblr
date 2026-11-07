@@ -296,6 +296,16 @@ fn a_sent_prompt_shows_in_the_timeline_in_the_same_update(cx: &mut TestAppContex
         [("fix the band".to_owned(), EchoState::Sending)]
     );
     settle(cx, |_| fake.requests("send_message").len() == 1);
+    // Sent under the echo's id, which the recorded prompt carries back.
+    let tabs = tabs(&chat, cx);
+    let sent_as = cx.update(|_, cx| {
+        let open = tabs.read(cx).active().unwrap();
+        app.read(cx).chat().echoes_of(open)[0].prompt_id
+    });
+    assert_eq!(
+        fake.requests("send_message")[0]["prompt_id"],
+        serde_json::to_value(sent_as).unwrap()
+    );
 }
 
 #[gpui::test]
@@ -320,6 +330,10 @@ fn a_first_prompt_shows_at_once_and_a_refused_one_says_why_with_edit(cx: &mut Te
     assert_eq!(
         fake.requests("start_session")[0]["prompt"]["text"],
         "keep me"
+    );
+    assert!(
+        fake.requests("start_session")[0]["prompt_id"].is_string(),
+        "the first prompt goes under an id too"
     );
     assert_eq!(field(&chat, cx), "", "the timeline holds it, not the field");
     assert_eq!(last_pending(&chat, cx).as_deref(), Some("keep me"));

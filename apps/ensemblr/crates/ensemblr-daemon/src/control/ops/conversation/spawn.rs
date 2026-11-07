@@ -49,6 +49,7 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
         lineage: caller.spawns(workspace, SpawnKind::Child),
         name: name.clone(),
         prompt: None,
+        prompt_id: None,
         start: false,
     };
     let feed = sessions::open(shared, opened)
@@ -105,6 +106,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             lineage: caller.spawns(workspace, kind),
             name: title.clone(),
             prompt: Some(Message::text(prompt)),
+            prompt_id: None,
             start: true,
         };
         sessions::open(shared, opened)
@@ -162,6 +164,7 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         lineage: caller.spawns(workspace, SpawnKind::Review),
         name: Some(name.clone()),
         prompt: None,
+        prompt_id: None,
         start: true,
     };
     let feed = sessions::open(shared, opened)
@@ -488,7 +491,7 @@ async fn into_tab(
             .await
             .map_err(|failure| failed(origin, &failure))?;
     }
-    sessions::send(shared, tab, Message::text(prompt), SendHow::Auto)
+    sessions::send(shared, tab, Message::text(prompt), (SendHow::Auto, None))
         .await
         .map_err(|failure| failed(origin, &failure))?;
     Ok(tab)

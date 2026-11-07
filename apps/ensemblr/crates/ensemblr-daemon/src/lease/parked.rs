@@ -147,6 +147,7 @@ pub(crate) async fn replay(shared: &Arc<Shared>, workspace: WorkspaceId) {
     } in parked
     {
         let request = Request::SendMessage {
+            prompt_id: None,
             session,
             message,
             how: SendHow::Queue,

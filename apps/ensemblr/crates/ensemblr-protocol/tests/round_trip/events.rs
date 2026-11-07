@@ -97,6 +97,7 @@ fn every_entry_kind_reads_back_as_it_was_written() {
             tray: message().tray,
             linked: vec![PathBuf::from("/home/user/code/sibling")],
             checkpoint: Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d72".parse().unwrap()),
+            prompt_id: None,
         },
         EntryKind::Text {
             text: "Done.".to_owned(),
@@ -245,6 +246,7 @@ fn what_phase_8_added_defaults_when_left_out() {
     assert_eq!(
         send,
         Request::SendMessage {
+            prompt_id: None,
             session: session(),
             message: Message::text("continue"),
             how: SendHow::Auto,
@@ -262,6 +264,7 @@ fn what_phase_8_added_defaults_when_left_out() {
             tray: Vec::new(),
             linked: Vec::new(),
             checkpoint: None,
+            prompt_id: None,
         }
     );
 }

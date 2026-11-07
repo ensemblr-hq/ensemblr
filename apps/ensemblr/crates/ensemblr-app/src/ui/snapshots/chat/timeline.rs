@@ -166,7 +166,8 @@ fn echoed(failed: Option<&str>, chrome: Chrome, window: &mut Window, cx: &mut Ap
     let mut app = app(SessionState::Idle);
     let key = TabKey::Session(fixtures::session());
     let chat = app.chat_mut();
-    let id = chat.echo(key, fixtures::echoed_message(), 0);
+    let prompt_id = crate::model::chat::echo::new_prompt_id();
+    let id = chat.echo(key, fixtures::echoed_message(), prompt_id);
     if let Some(why) = failed {
         chat.set_echo(id, EchoState::Failed(why.to_owned()));
     }

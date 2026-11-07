@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use ensemblr_core::connector::{
     ConnectorKind, ConnectorLock, ConnectorSetting, ConnectorSource, ConnectorStatus,
 };
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{AskReason, PermissionMode};
 use ensemblr_core::plan::PlanRecord;
@@ -297,6 +297,10 @@ pub struct PendingQuestion {
 pub struct QueuedMessage {
     /// The message, with its attachments (phase 8).
     pub message: Message,
+    /// The id the client that sent it picked, which its `UserPrompt`
+    /// carries once it is sent (r12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_id: Option<PromptId>,
     /// The queue is held: a stop, a failed send or a restart parked it,
     /// and `Request::ResumeQueue` lets it go again.
     pub parked: bool,
@@ -387,6 +391,10 @@ pub struct NewSession {
     /// (phase 8).
     #[serde(default)]
     pub prompt: Option<Message>,
+    /// The id the client picked for `prompt`, which its recorded
+    /// `UserPrompt` carries back (r12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_id: Option<PromptId>,
     /// Its modes from the start, as the draft tab set them (phase 11):
     /// both on is Plan Mode.
     #[serde(default)]

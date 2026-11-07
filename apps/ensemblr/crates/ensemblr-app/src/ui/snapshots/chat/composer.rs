@@ -502,10 +502,12 @@ fn queued(parked: bool) -> SessionDetail {
     SessionDetail {
         queue: vec![
             QueuedMessage {
+                prompt_id: None,
                 message: Message::text("Also keep the tray when a turn is stopped"),
                 parked,
             },
             QueuedMessage {
+                prompt_id: None,
                 message: Message {
                     text: text.to_owned(),
                     tokens: Vec::new(),

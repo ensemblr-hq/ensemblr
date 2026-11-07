@@ -278,12 +278,12 @@ impl SessionTimeline {
         self.apply(ops);
     }
 
-    /// The daemon recorded prompts: each takes the place of its echo, the
-    /// oldest sent no later than it was recorded with its words, in the same
-    /// frame; `AppState` lets them go on [`super::Recorded`].
+    /// The daemon recorded prompts: each takes the place of the echo sent
+    /// under its prompt id, in the same frame; `AppState` lets them go on
+    /// [`super::Recorded`]. One recorded with no id retires nothing.
     fn settle_prompts(&mut self, entries: &[TimelineEntry]) {
         let recorded = entries.iter().filter_map(|entry| match &entry.kind {
-            EntryKind::UserPrompt { text, .. } => Some((text.as_str(), entry.at)),
+            EntryKind::UserPrompt { prompt_id, .. } => *prompt_id,
             _ => None,
         });
         let gone = crate::model::chat::echo::retired(&self.echoes, recorded);

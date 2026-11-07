@@ -135,6 +135,7 @@ async fn open(
     };
     let summary = client
         .open_session(NewSession {
+            prompt_id: None,
             id: None,
             workspace,
             model: Some(model),

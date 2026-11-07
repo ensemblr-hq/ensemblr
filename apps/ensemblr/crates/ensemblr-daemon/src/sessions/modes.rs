@@ -324,7 +324,7 @@ pub(crate) async fn send(
     session: SessionId,
     message: Message,
 ) -> Result<Response, Failure> {
-    super::open::send(shared, session, message, SendHow::Auto).await
+    super::open::send(shared, session, message, (SendHow::Auto, None)).await
 }
 
 /// Opens a Session as `StartSession` does: Hand off's.

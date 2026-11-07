@@ -138,6 +138,7 @@ async fn a_session_takes_the_id_its_opener_names_once() {
     let world = World::new(fake(50.0), None).await;
     let named = ensemblr_core::SessionId::from_uuid(uuid::Uuid::from_u128(0x0195_1234));
     let new = ensemblr_client::NewSession {
+        prompt_id: None,
         id: Some(named),
         workspace: world.workspace,
         model: Some("fake/hello".to_owned()),

@@ -33,7 +33,7 @@ use ensemblr_client::{
     SessionView, TimelinePage,
 };
 use ensemblr_core::SessionId;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::{Answers, Resolver};
 use ensemblr_ui::timeline::Preset;
@@ -621,11 +621,11 @@ impl SessionTimeline {
 
     /// The echoes its rows show: a queued one only once it left the queue.
     fn shown_echoes(&self) -> impl Iterator<Item = &Echo> {
-        let queued: Vec<&str> = self
+        let queued: Vec<PromptId> = self
             .detail
             .iter()
             .flat_map(|detail| &detail.queue)
-            .map(|queued| queued.message.text.as_str())
+            .filter_map(|queued| queued.prompt_id)
             .collect();
         let at_work = self.at_work();
         self.echoes
