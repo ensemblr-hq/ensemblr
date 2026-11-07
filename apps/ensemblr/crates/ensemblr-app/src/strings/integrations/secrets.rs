@@ -84,9 +84,9 @@ pub(crate) const ACCEPT_WEAK: &str = "Use encrypted file…";
 pub(crate) const CONFIRM_WEAK: &str = "Use encrypted file";
 pub(crate) const WEAK_QUESTION: &str = "Keep secrets in an encrypted file?";
 pub(crate) const WEAK_WARNING: &str = "The file is encrypted, but its key is stored beside it. Anyone who can read both files can recover the secrets.";
-pub(crate) const IDENTITIES: &str = "Infisical machine identities";
+pub(crate) const IDENTITIES: &str = "Infisical Machine Identities";
 pub(crate) const IDENTITIES_LINE: &str = "Each identity is local to this computer and can read only the Infisical projects it was granted.";
-pub(crate) const ADD_IDENTITY: &str = "Add machine identity";
+pub(crate) const ADD_IDENTITY: &str = "Add Machine Identity";
 pub(crate) const RECHECK: &str = "Check again";
 pub(crate) const REMOVE: &str = "Remove";
 pub(crate) const REMOVE_LINE: &str =
@@ -172,11 +172,11 @@ pub(crate) const SCOPE_PROJECT: &str = "Every Workspace in this Project.";
 /// What a Workspace's Secret reaches.
 pub(crate) const SCOPE_WORKSPACE: &str = "Only the selected Workspace.";
 
-/// The empty list of machine identities.
-pub(crate) const NO_IDENTITIES: &str = "No machine identities yet";
+/// The empty list of Machine Identities.
+pub(crate) const NO_IDENTITIES: &str = "No Machine Identities yet";
 
-/// The add dialog's line: what a machine identity is for.
-pub(crate) const ADD_IDENTITY_LINE: &str = "A machine identity lets Ensemblr read your \
+/// The add dialog's line: what a Machine Identity is for.
+pub(crate) const ADD_IDENTITY_LINE: &str = "A Machine Identity lets Ensemblr read your \
      Projects' secrets from Infisical on this computer, when a terminal or script starts.";
 
 /// Under the client secret field.

@@ -131,7 +131,8 @@ pub(crate) fn workspace_notice(
             .justify_between()
             .gap_3()
             .child(div().min_w_0().child(notice))
-            .child(fix),
+            // Overhangs the text's line, so the icon stays level with it.
+            .child(div().my_neg_1().child(fix)),
         cx,
     )
 }

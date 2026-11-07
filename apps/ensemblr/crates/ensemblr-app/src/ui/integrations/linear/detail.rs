@@ -86,7 +86,20 @@ impl LinearView {
                                         cx,
                                     ))
                                     .child(state_name(detail.issue.state)),
-                            ),
+                            )
+                            // Edit belongs to the issue, so it sits with
+                            // its identity rather than under its sections.
+                            .when(!model.editing, |head| {
+                                head.child(div().flex_1()).child(
+                                    Button::new("linear-edit")
+                                        .ghost()
+                                        .dense()
+                                        .label(words::EDIT_ISSUE)
+                                        .on_click(move |_, _, cx| {
+                                            app.update(cx, |app, cx| app.edit_linear(true, cx));
+                                        }),
+                                )
+                            }),
                     )
                     .child(title)
                     .child(
@@ -111,19 +124,6 @@ impl LinearView {
                     }),
             )
             .child(comments(detail, cx))
-            .when(!model.editing, |pane| {
-                pane.child(
-                    h_flex().w_full().max_w(px(READING)).child(
-                        Button::new("linear-edit")
-                            .secondary()
-                            .dense()
-                            .label(words::EDIT)
-                            .on_click(move |_, _, cx| {
-                                app.update(cx, |app, cx| app.edit_linear(true, cx));
-                            }),
-                    ),
-                )
-            })
             .into_any_element()
     }
 
@@ -135,7 +135,9 @@ impl LinearView {
         detail: &LinearIssueDetail,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let description = description_of(detail);
+        let Some(description) = description_of(detail) else {
+            return empty(words::NO_DESCRIPTION, cx);
+        };
         let markdown = match &self.body {
             Some((text, state)) if text == description => state.clone(),
             _ => {
@@ -362,6 +364,15 @@ fn save_edits(
     });
 }
 
+/// A section with nothing in it: one quiet line where its content goes.
+fn empty(text: &'static str, cx: &App) -> AnyElement {
+    div()
+        .text_body()
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
 /// The issue's comments under its description.
 fn comments(detail: &LinearIssueDetail, cx: &App) -> AnyElement {
     v_flex()
@@ -369,6 +380,9 @@ fn comments(detail: &LinearIssueDetail, cx: &App) -> AnyElement {
         .max_w(px(READING))
         .gap_2()
         .child(section_title(words::COMMENTS))
+        .when(detail.comments.is_empty(), |section| {
+            section.child(empty(words::NO_COMMENTS, cx))
+        })
         .children(detail.comments.iter().map(|comment| {
             v_flex()
                 .gap_1()

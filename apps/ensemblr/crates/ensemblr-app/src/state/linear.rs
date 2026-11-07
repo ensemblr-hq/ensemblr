@@ -329,11 +329,7 @@ impl AppState {
         }
     }
 
-    fn load_linear_metadata(
-        &mut self,
-        detail: &LinearIssueDetail,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn load_linear_metadata(&mut self, detail: &LinearIssueDetail, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io), Some(account)) =
             (&self.client, &self.io, detail.issue.account)
         else {

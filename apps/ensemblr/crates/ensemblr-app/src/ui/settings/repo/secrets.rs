@@ -546,7 +546,9 @@ fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElemen
             .justify_between()
             .gap_3()
             .child(div().min_w_0().child(words::NO_IDENTITY))
+            // Overhangs the text's line, so the icon stays level with it.
             .child(
+                div().my_neg_1().child(
                 Button::new("secrets-add-identity")
                     .ghost()
                     .dense()
@@ -556,7 +558,7 @@ fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElemen
                             app.show(View::Settings(Route::to(Pane::Integrations)), cx);
                         });
                     }),
-            ),
+            )),
         cx,
     )
 }

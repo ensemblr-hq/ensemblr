@@ -84,7 +84,8 @@ pub(crate) const DISCONNECT_BODY: &str =
     "Its token and cached issues are removed from this machine.";
 pub(crate) const CONFIRM_DISCONNECT: &str = "Confirm disconnect";
 pub(crate) const RECONNECT: &str = "Reconnect";
-pub(crate) const EDIT: &str = "Edit";
+/// The open issue's Edit, beside its title.
+pub(crate) const EDIT_ISSUE: &str = "Edit issue";
 pub(crate) const LOADING: &str = "Loading Linear issues…";
 pub(crate) const EMPTY: &str = "No Linear issues match these filters.";
 /// Above the open issue when it replaces the list in a narrow window.
@@ -136,6 +137,7 @@ pub(crate) const fn priority(level: u8) -> &'static str {
 
 /// An issue with no description.
 pub(crate) const NO_DESCRIPTION: &str = "No description.";
+pub(crate) const NO_COMMENTS: &str = "No comments yet.";
 
 /// An issue in no Linear project.
 pub(crate) const NO_PROJECT: &str = "No Linear project";

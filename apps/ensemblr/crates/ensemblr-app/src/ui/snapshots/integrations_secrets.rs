@@ -39,6 +39,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("integrations-secrets", integrations),
         scene("repo-secrets-detected", repository_detected),
         scene("repo-secrets-committed-ambiguous", repository_committed),
+        scene("repo-secrets-no-identity", repository_no_identity),
     ]
 }
 
@@ -75,6 +76,21 @@ fn repository_committed(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
     )
 }
 
+/// A committed link no Machine Identity on this computer reads.
+fn repository_no_identity(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut fixture = fixture(LinkOrigin::Committed);
+    fixture.link.account = AccountMatch::None;
+    fixture.narrowed.clear();
+    cx.set_global(fixture);
+    shown(
+        Pane::RepoSecrets,
+        Some(project_id(PROJECT)),
+        chrome,
+        window,
+        cx,
+    )
+}
+
 fn framed(
     pane: Pane,
     project: Option<ensemblr_core::ProjectId>,
@@ -84,6 +100,17 @@ fn framed(
     cx: &mut App,
 ) -> AnyView {
     cx.set_global(fixture(origin));
+    shown(pane, project, chrome, window, cx)
+}
+
+/// `pane` about `project`, over the fixture already set.
+fn shown(
+    pane: Pane,
+    project: Option<ensemblr_core::ProjectId>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let app = cx.new(|_| crowded());
     Prefs::offline(&app, cx);
     if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
