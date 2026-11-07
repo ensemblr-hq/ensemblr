@@ -454,8 +454,8 @@ impl ModelPicker {
             .into_any_element()
     }
 
-    /// The levels column: its heading with the model's name, then its
-    /// levels.
+    /// The levels column: its heading with the model's name on the line
+    /// under it, so a long name has the column's width, then its levels.
     fn levels(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let model = self.highlighted();
@@ -465,14 +465,13 @@ impl ModelPicker {
             .w(px(LEVELS))
             .h_full()
             .child(
-                h_flex()
+                v_flex()
+                    .debug_selector(|| "model-picker-levels-heading".to_owned())
                     .h(px(HEADER))
                     .px_3()
-                    .gap_2()
-                    .justify_between()
+                    .justify_center()
                     .child(
                         div()
-                            .flex_none()
                             .text_body()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(muted)
@@ -480,6 +479,7 @@ impl ModelPicker {
                     )
                     .children(name.map(|name| {
                         div()
+                            .debug_selector(|| "model-picker-levels-model".to_owned())
                             .min_w_0()
                             .truncate()
                             .text_small()

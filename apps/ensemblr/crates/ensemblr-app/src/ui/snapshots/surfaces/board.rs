@@ -19,13 +19,20 @@ pub(super) fn scenes() -> Vec<Surface> {
     vec![
         surface("surface-board-facet", board, |d| d.click("board-facet")),
         surface("surface-board-issue-view", backlog, |d| {
-            d.click("board-issue-view");
+            d.click_or("board-issue-view", "board-filters");
         }),
-        surface("surface-board-team", teams, |d| d.click("board-team")),
+        surface("surface-board-team", teams, |d| {
+            d.click_or("board-team", "board-filters");
+        }),
         narrow("surface-board-columns-nav", |d| {
-            d.click("board-columns-nav");
+            d.click_or("board-columns-nav", "board-filters");
         }),
         narrow("surface-board-columns-done", |d| {
+            if !d.has("board-columns-nav") {
+                // The narrow Board folds Columns into Filters.
+                d.click("board-filters");
+                return;
+            }
             d.click("board-columns-nav");
             // Done, the fourth row: 4 px under the button, 4 of padding,
             // three 28 px rows, then the middle of the fourth.

@@ -379,3 +379,29 @@ fn the_list_fits_its_rows_between_the_empty_state_and_the_window() {
         "a long list scrolls past the window's share"
     );
 }
+
+#[gpui::test]
+fn the_levels_heading_puts_the_models_name_on_its_own_line(cx: &mut TestAppContext) {
+    let mut long = data(false);
+    long.models[1].name = "Default (recommended)".into();
+    let (_, _, _, cx) = open(long, cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let heading = cx
+        .debug_bounds("model-picker-levels-heading")
+        .expect("the heading");
+    let name = cx
+        .debug_bounds("model-picker-levels-model")
+        .expect("the model's name");
+    assert!(
+        name.top() > heading.top() + heading.size.height / 3.,
+        "{heading:?} {name:?}"
+    );
+    assert!(
+        (name.left() - heading.left()).abs() < gpui::px(16.),
+        "{heading:?} {name:?}"
+    );
+}

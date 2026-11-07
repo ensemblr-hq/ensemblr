@@ -74,12 +74,12 @@ fn toggle_of(turn: usize) -> &'static str {
     format!("outputs-toggle-{turn}").leak()
 }
 
-/// Whether the grid of the turn `turn` draws folded: its peek and its
-/// control show.
+/// Whether the grid of the turn `turn` draws folded: its first row alone,
+/// with its control under it.
 fn folded(turn: usize, cx: &mut VisualTestContext) -> bool {
     let control = cx.debug_bounds(toggle_of(turn));
-    let peek = cx.debug_bounds("outputs-peek");
-    control.is_some() && peek.is_some()
+    let first = cx.debug_bounds("outputs-first-0");
+    control.is_some() && first.is_some()
 }
 
 /// Presses the control under the grid of the turn `turn`.
@@ -134,7 +134,7 @@ fn the_control_shows_all_the_files_and_folds_them_again(cx: &mut TestAppContext)
     assert_eq!(grids(&view, cx), [(0, false)]);
     press(0, cx);
     assert_eq!(grids(&view, cx), [(0, true)]);
-    assert!(cx.debug_bounds("outputs-peek").is_none());
+    assert!(cx.debug_bounds("outputs-first-0").is_none());
     assert!(cx.debug_bounds("outputs-toggle-0").is_some(), "Show fewer");
     press(0, cx);
     assert_eq!(grids(&view, cx), [(0, false)]);

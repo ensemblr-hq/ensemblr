@@ -22,8 +22,8 @@ use gpui_component::{
 use super::{Column, frame};
 use crate::icon_size::Row as _;
 use crate::parts::{Dense as _, attention_card};
-use crate::status_mark::{self as marks, Tone};
-use crate::timeline::model::{Approval, ApprovalCard, Choice, ChoiceStyle, Id, WhyTone};
+use crate::status_mark::{self as marks, Shape, Tone};
+use crate::timeline::model::{Approval, ApprovalCard, Choice, ChoiceStyle, Id, ToolKind, WhyTone};
 use crate::timeline::words;
 use crate::type_ramp::TypeRamp as _;
 
@@ -167,11 +167,7 @@ fn heading(card: &ApprovalCard, cx: &App) -> Div {
                 .flex_grow_1()
                 .min_w_0()
                 .gap_2()
-                .child(
-                    frame::kind_icon(&card.kind)
-                        .medium()
-                        .text_color(cx.theme().muted_foreground),
-                )
+                .child(kind_mark(card, cx))
                 .child(
                     v_flex()
                         .min_w_0()
@@ -192,6 +188,26 @@ fn heading(card: &ApprovalCard, cx: &App) -> Div {
             card.position
                 .map(|(at, of)| frame::figure(format!("{at} of {of}"), cx)),
         )
+}
+
+/// The head's icon: the call's kind, or, for a call of no kind of its own
+/// (the Quick panel's stand-in for one it can't show), the bell in the
+/// attention colour that marks what needs the user everywhere else.
+fn kind_mark(card: &ApprovalCard, cx: &App) -> AnyElement {
+    if matches!(card.kind, ToolKind::Other) {
+        return div()
+            .debug_selector(|| "permission-bell".to_owned())
+            .child(marks::glyph(
+                Shape::NeedsYou,
+                crate::icon_size::ROW,
+                marks::tone_color(Tone::Needs, cx),
+            ))
+            .into_any_element();
+    }
+    frame::kind_icon(&card.kind)
+        .medium()
+        .text_color(cx.theme().muted_foreground)
+        .into_any_element()
 }
 
 /// "Details", which shows the call's raw input under the card, or hides it.
