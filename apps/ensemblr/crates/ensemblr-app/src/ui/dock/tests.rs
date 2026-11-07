@@ -205,3 +205,80 @@ fn without_a_setup_script_its_pane_offers_set_up_scripts(cx: &mut TestAppContext
         "the bar runs scripts, so the pane says where to set setup up"
     );
 }
+
+/// Rule 3 of `ensemblr_ui::nested`: every control in the bar (the toggle,
+/// each tab, New Terminal, both halves of the run button) is the tab
+/// pill's height, on one centre line, with even room above and below.
+#[gpui::test]
+fn every_control_in_the_bar_is_the_tabs_height_on_one_centre_line(cx: &mut TestAppContext) {
+    use ensemblr_ui::nested::BAR_CONTROL;
+    let window = dock_on(
+        DockTab::Setup,
+        facts(
+            workspace_id(1),
+            vec![terminal(3, TerminalKind::Shell { ordinal: 1 })],
+        ),
+        cx,
+    );
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let bar = window.debug_bounds("dock-bar").expect("the bar draws");
+    let controls = [
+        "dock-toggle",
+        "dock-pill-0",
+        "dock-new-terminal",
+        "dock-run",
+        "dock-run-more",
+    ];
+    for name in controls {
+        let control = window
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("{name} isn't drawn"));
+        assert_eq!(control.size.height, gpui::px(BAR_CONTROL), "{name}");
+        assert_eq!(control.center().y, bar.center().y, "{name}");
+        assert_eq!(
+            control.top() - bar.top(),
+            bar.bottom() - control.bottom(),
+            "{name}"
+        );
+    }
+}
+
+/// A Shell's tab: its × lies over the pill's end, inside it with one inset
+/// above, below and after it (its width is `tab_strip`'s test's).
+#[gpui::test]
+fn a_shells_close_sits_inside_its_tab_evenly(cx: &mut TestAppContext) {
+    use ensemblr_ui::nested;
+    let window = dock_on(
+        DockTab::Setup,
+        facts(
+            workspace_id(1),
+            vec![terminal(3, TerminalKind::Shell { ordinal: 1 })],
+        ),
+        cx,
+    );
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let pills: Vec<_> = (0..4)
+        .filter_map(|at| {
+            let name: &'static str = format!("dock-pill-{at}").leak();
+            window.debug_bounds(name).map(|bounds| (at, bounds))
+        })
+        .collect();
+    let (at, pill) = pills
+        .iter()
+        .copied()
+        .find(|(at, _)| {
+            let name: &'static str = format!("dock-close-{at}-box").leak();
+            window.debug_bounds(name).is_some()
+        })
+        .expect("the Shell's tab has a close");
+    let close_name: &'static str = format!("dock-close-{at}-box").leak();
+    let close = window.debug_bounds(close_name).unwrap();
+    let inset = gpui::px(nested::inset(nested::BAR_CONTROL));
+    assert_eq!(close.top() - pill.top(), inset);
+    assert_eq!(pill.bottom() - close.bottom(), inset);
+    assert_eq!(pill.right() - close.right(), inset);
+}

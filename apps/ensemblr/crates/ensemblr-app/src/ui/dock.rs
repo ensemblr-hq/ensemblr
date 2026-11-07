@@ -43,8 +43,9 @@ use crate::ui::chat::view::ChatTabsView;
 use crate::ui::terminal::{self, TerminalView};
 use gpui::InteractiveElement as _;
 
-/// The dock's tab bar's height, collapsed or open.
-pub(crate) const BAR: f32 = 28.;
+/// The dock's tab bar's height, collapsed or open: its controls at the
+/// tab pill's height with even room above and below (`ensemblr_ui::nested`).
+pub(crate) const BAR: f32 = ensemblr_ui::nested::bar_height(ensemblr_ui::nested::BAR_CONTROL);
 
 /// Where everything in the dock starts from its left: the marks, the
 /// headers, the sentences and the terminal's first column.

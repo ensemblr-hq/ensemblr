@@ -1,5 +1,4 @@
-//! A control that shows only under the pointer (a dock tab's close, a
-//! todo's remove): clear rather than hidden while it waits, since a hidden
+//! A control that shows only under the pointer (a todo's remove): clear rather than hidden while it waits, since a hidden
 //! control is no tab stop, and shown while the keyboard is on it, so Tab
 //! reaches it and the user sees where the keyboard went.
 
@@ -14,8 +13,6 @@ use gpui::{
 pub(crate) struct Reveal {
     id: ElementId,
     group: SharedString,
-    /// Shown whatever the pointer does: the open tab's close.
-    always: bool,
     control: AnyElement,
 }
 
@@ -29,14 +26,8 @@ impl Reveal {
         Self {
             id: id.into(),
             group,
-            always: false,
             control: control.into_any_element(),
         }
-    }
-
-    /// Shown all the time when `always`.
-    pub(crate) fn always(self, always: bool) -> Self {
-        Self { always, ..self }
     }
 }
 
@@ -49,7 +40,7 @@ impl RenderOnce for Reveal {
         let group = self.group;
         // Only the keyboard inside the slot shows it: GPUI's `in_focus`
         // also holds while a region around it has the keyboard.
-        let shown = self.always || focus.contains_focused(window, cx);
+        let shown = focus.contains_focused(window, cx);
         div()
             .id(self.id)
             .flex_none()

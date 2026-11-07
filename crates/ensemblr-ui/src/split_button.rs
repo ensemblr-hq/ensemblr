@@ -25,5 +25,18 @@ pub fn split_button(main: Button, more: Button) -> Div {
         .child(more.dense().rounded_l_none().border_l_0())
 }
 
+/// [`split_button`] at [`crate::nested::BAR_CONTROL`], for a bar of tabs
+/// such as the dock's: both halves at the small step, which is that tall
+/// with a label and without one, so they keep one height and baseline. A
+/// key chord crowds a half this short: put it in the half's tooltip.
+#[must_use]
+pub fn compact(main: Button, more: Button) -> Div {
+    use crate::nested::InBar as _;
+    h_flex()
+        .flex_none()
+        .child(main.in_bar().rounded_r_none())
+        .child(more.in_bar().rounded_l_none().border_l_0())
+}
+
 #[cfg(test)]
 mod tests;

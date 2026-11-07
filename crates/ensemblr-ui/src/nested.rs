@@ -51,6 +51,19 @@ pub const fn bar_height(control: f32) -> f32 {
     control + 2. * TIGHT
 }
 
+/// A gpui-component control at [`BAR_CONTROL`], for a labelled control in
+/// a bar of tabs (the dock's Set up scripts): its small step, which is that
+/// tall, with or without a label.
+pub trait InBar: gpui_component::Sizable + gpui::Styled + Sized {
+    /// Sets the control to the bar's height.
+    #[must_use]
+    fn in_bar(self) -> Self {
+        self.small().h(px(BAR_CONTROL))
+    }
+}
+
+impl InBar for gpui_component::button::Button {}
+
 /// The room between an inner control's visible box and its parent's edges,
 /// on every side: [`TIGHT`] in a pill, a chip or a field up to a row's
 /// height, [`INLINE`] in a full-height tab.

@@ -728,3 +728,69 @@ fn a_daemon_that_drops_the_connection_leaves_the_tabs_as_they_were(cx: &mut Test
     assert_eq!(tab_state(&chat, cx).0, before.0);
     assert_eq!(tab_state(&chat, cx).1, before.1);
 }
+
+/// `name`'s bounds, drawn first.
+fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    cx.debug_bounds(name)
+        .unwrap_or_else(|| panic!("{name} isn't drawn"))
+}
+
+#[gpui::test]
+fn the_strip_keeps_a_gap_before_n_more_and_new_tab_on_the_labels_line(cx: &mut TestAppContext) {
+    use ensemblr_ui::tab_strip::{CONTROL, CONTROL_GAP};
+    let sessions = (1..=40)
+        .map(|n| session(n, SessionState::Idle, 0))
+        .collect();
+    let app = offline(sessions, cx);
+    let (_chat, cx) = window(&app, cx);
+    let more = bounds_of("chat-tabs-more-button", cx);
+    let new = bounds_of("chat-tabs-new", cx);
+    // The last tab the strip shows: the rightmost one drawn left of "N more".
+    let last = (0..40)
+        .filter_map(|at| {
+            let name: &'static str = format!("chat-tab-{at}").leak();
+            cx.debug_bounds(name)
+        })
+        .filter(|tab| tab.right() <= more.left())
+        .map(|tab| tab.right())
+        .max()
+        .expect("a tab shows");
+    assert_eq!(more.left() - last, gpui::px(CONTROL_GAP));
+    assert_eq!(new.left() - more.right(), gpui::px(CONTROL_GAP));
+    assert_eq!(more.size.height, gpui::px(CONTROL));
+    assert_eq!(new.size.height, gpui::px(CONTROL));
+    assert_eq!(more.center().y, new.center().y);
+}
+
+#[gpui::test]
+fn a_preview_tab_is_the_strips_tab_with_its_close_where_a_chat_tabs_is(cx: &mut TestAppContext) {
+    let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
+    let (chat, cx) = window(&app, cx);
+    let review = cx.update(|_, cx| {
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
+    });
+    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    let preview = Preview::Diff {
+        workspace: workspace_id(1),
+        source: ensemblr_core::review::DiffSource::AllChanges,
+        path: ensemblr_core::RepoPath::parse("deny.toml").unwrap(),
+    };
+    cx.update(|_, cx| review.update(cx, |review, cx| review.open(preview, cx)));
+    cx.run_until_parked();
+    let chat_tab = bounds_of("chat-tab-0", cx);
+    let preview_tab = bounds_of("preview-tab-0", cx);
+    assert_eq!(preview_tab.top(), chat_tab.top());
+    assert_eq!(preview_tab.size.height, chat_tab.size.height);
+    let chat_close = bounds_of("chat-tab-close-0-box", cx);
+    let preview_close = bounds_of("preview-tab-close-0-box", cx);
+    assert_eq!(
+        preview_tab.right() - preview_close.right(),
+        chat_tab.right() - chat_close.right()
+    );
+    assert_eq!(preview_close.top(), chat_close.top());
+    assert_eq!(preview_close.size, chat_close.size);
+}
