@@ -45,8 +45,22 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
         CheckState::Warning(CheckProblem::Harness {
             problem: HarnessProblem::Untested { .. },
         }) => UNTESTED,
-        CheckState::Warning(_) => "Works",
+        CheckState::Warning(problem) => warning(problem),
         CheckState::Failed(_) => "Needs fixing",
+    }
+}
+
+/// A warning's pill: what to look at, in two or three words. A warning
+/// still works, so the words name the catch, never "Works" alone.
+const fn warning(problem: &CheckProblem) -> &'static str {
+    match problem {
+        CheckProblem::LinearNotConnected => "Not connected",
+        CheckProblem::LinearReconnect { .. } => "Reconnect needed",
+        CheckProblem::KeyringFallback => "Using file store",
+        CheckProblem::ShellFallback => "Default PATH",
+        CheckProblem::LowDisk { .. } => "Low on space",
+        CheckProblem::RootShared { .. } => "Folder shared",
+        _ => "Works",
     }
 }
 
@@ -360,6 +374,8 @@ mod tests {
         };
 
         assert_eq!(super::state(&untested), "Works · untested version");
+        let linear = CheckState::Warning(CheckProblem::LinearNotConnected);
+        assert_eq!(super::state(&linear), "Not connected");
         assert_eq!(
             crate::strings::onboarding::state(&untested),
             super::UNTESTED
