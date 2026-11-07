@@ -8,6 +8,9 @@
 //!   neither title nor ×.
 //! - Its surface is the page's in light and a step above it in dark, where
 //!   the page and the dimmed window behind it are close.
+//! - It sits centred top to bottom, measured as it draws ([`place`]),
+//!   with a shadow the window frame lays under it; a [`Kind::Search`]
+//!   keeps the top it sets, so its field stays put as results change.
 //! - [`Size`] is a dialog's width, 440, 560 or 720, never wider than the
 //!   window allows ([`width`]); [`PADDING`] is its inset.
 //! - Its body keeps [`RING_ROOM`] above its first control and below its
@@ -140,6 +143,7 @@ pub fn open(
         let dialog = if kind == Kind::Search {
             if let Some(spot) = place::building() {
                 spot.set_foot(SEARCH_PADDING);
+                spot.set_fixed();
             }
             dialog.pt(px(SEARCH_PADDING)).pb(px(SEARCH_PADDING))
         } else {
@@ -161,6 +165,7 @@ pub fn open_with(
     build: impl Fn(Dialog, &mut Window, &mut App) -> (SharedString, Kind, Dialog) + 'static,
 ) {
     let spot = place::Spot::new(PADDING);
+    place::clear_shown(window);
     window.open_dialog(cx, move |dialog, window, cx| {
         let wide = width(size, window);
         let dialog = dialog
@@ -190,6 +195,7 @@ pub fn open_alert(
     build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static,
 ) {
     let spot = place::Spot::new(place::UNMARKED_FOOT);
+    place::clear_shown(window);
     window.open_alert_dialog(cx, move |alert, window, cx| {
         let wide = width(size, window);
         let alert = alert

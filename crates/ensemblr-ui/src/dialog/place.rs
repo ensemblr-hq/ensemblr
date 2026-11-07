@@ -45,6 +45,9 @@ struct Measure {
     foot: Pixels,
     /// Its width and left edge, as it was given them last frame.
     across: Option<(Pixels, Pixels)>,
+    /// It keeps a top of its own (a search, whose results change its
+    /// height), so it is neither centred nor shadowed here.
+    fixed: bool,
 }
 
 thread_local! {
@@ -78,15 +81,21 @@ impl Spot {
     /// Runs `build` with this spot as the one a footer marks.
     pub(super) fn building<T>(self, build: impl FnOnce() -> T) -> T {
         let outer = BUILDING.replace(Some(self));
-        let built = build();
+        let result = build();
         BUILDING.set(outer);
-        built
+        result
     }
 
     /// Sets the bottom inset under the lowest mark, for a dialog that runs
     /// a list to its foot.
     pub(super) fn set_foot(self, foot: f32) {
         update(self, |measure| measure.foot = px(foot));
+    }
+
+    /// Keeps the top the dialog sets itself: a search's field stays put as
+    /// its results grow and shrink.
+    pub(super) fn set_fixed(self) {
+        update(self, |measure| measure.fixed = true);
     }
 
     /// The top this dialog, `width` wide, takes in `window`: centred on its
@@ -103,6 +112,13 @@ impl Spot {
             measure.top = Some(top + paddings.top);
             measure.across = Some((width, left));
         });
+        // The shadow follows the new top at once, not a frame later.
+        let shown =
+            MEASURES.with_borrow(|all| all.get(&self).filter(|m| !m.fixed).and_then(laid_box));
+        if let Some(shown) = shown {
+            let id = window.window_handle().window_id();
+            SHOWN.with_borrow_mut(|all| all.insert(id, shown));
+        }
         top
     }
 
@@ -146,6 +162,11 @@ fn mark(spot: Spot, set: fn(&mut Measure, Pixels)) -> Div {
         .child(
             canvas(
                 move |bounds, window, _: &mut App| {
+                    let id = window.window_handle().window_id();
+                    if MEASURES.with_borrow(|all| all.get(&spot).is_some_and(|m| m.fixed)) {
+                        SHOWN.with_borrow_mut(|all| all.remove(&id));
+                        return;
+                    }
                     let before = MEASURES.with_borrow(|all| all.get(&spot).and_then(height));
                     update(spot, |measure| set(measure, bounds.bottom()));
                     let after = MEASURES.with_borrow(|all| all.get(&spot).and_then(height));
@@ -159,8 +180,13 @@ fn mark(spot: Spot, set: fn(&mut Measure, Pixels)) -> Div {
                     }
                     let shown = MEASURES.with_borrow(|all| all.get(&spot).and_then(laid_box));
                     if let Some(shown) = shown {
-                        let id = window.window_handle().window_id();
-                        SHOWN.with_borrow_mut(|all| all.insert(id, shown));
+                        // The frame lays the shadow before the dialog draws,
+                        // from the box it last saw: a box that moved needs
+                        // one more frame for its shadow to follow.
+                        let before = SHOWN.with_borrow_mut(|all| all.insert(id, shown));
+                        if before != Some(shown) {
+                            window.refresh();
+                        }
                     }
                 },
                 |_, (), _, _| {},
@@ -174,6 +200,13 @@ fn laid_box(measure: &Measure) -> Option<Bounds<Pixels>> {
     let (width, left) = measure.across?;
     let top = measure.top?;
     Some(Bounds::new(point(left, top), size(width, height(measure)?)))
+}
+
+/// Forgets `window`'s last dialog box, as another dialog opens, so its
+/// shadow never shows under the new one.
+pub(super) fn clear_shown(window: &Window) {
+    let id = window.window_handle().window_id();
+    SHOWN.with_borrow_mut(|all| all.remove(&id));
 }
 
 /// Where `window`'s open dialog was last laid out, for a shadow under it.
@@ -236,6 +269,7 @@ mod tests {
             footer: Some(px(300.)),
             foot: px(20.),
             across: None,
+            fixed: false,
         };
         assert_eq!(height(&measure), Some(px(220.)));
         let alert = Measure {
