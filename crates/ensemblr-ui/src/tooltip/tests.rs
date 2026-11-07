@@ -165,28 +165,26 @@ fn a_really_long_command_stops_at_the_line_limit() {
 }
 
 #[test]
-fn a_tip_on_the_title_band_sits_beside_its_control_clear_of_what_is_under_the_band() {
+fn a_tip_on_the_title_band_opens_below_the_band_under_its_control() {
     let viewport = size(px(1440.), px(900.));
     let shape = shape_of(&Tip::new("Toggle Sidebar"), 1440.);
     let band = crate::title_bar::HEIGHT;
-    let control = crate::title_bar::CONTROL_SIZE;
-    // The pointer anywhere on a 24 px control at x 26..50: the tip starts
-    // right of the control and stays on the band, centred on it.
+    // The pointer anywhere on a 24 px control at x 26..50: the tip hangs
+    // under the band, centred on the pointer, never over the breadcrumb.
     for x in [26., 38., 50.] {
         let pointer = point(px(x), px(18.));
         let tip = placed(shape, pointer, viewport);
-        assert!(tip.left() > px(26. + control), "x {x}: {tip:?}");
-        assert!(tip.bottom() <= px(band), "x {x}: {tip:?}");
-        assert!(
-            (tip.center().y - px(band / 2.)).abs() < px(1.),
-            "x {x}: {tip:?}"
-        );
+        assert!(tip.top() >= px(band), "x {x}: {tip:?}");
+        assert!(tip.top() <= px(band + 8.), "x {x}: {tip:?}");
+        assert!(tip.left() >= px(MARGIN), "x {x}: {tip:?}");
     }
-    // Near the right edge it goes to the control's left, still on the band.
+    let pointer = point(px(700.), px(18.));
+    let tip = placed(shape, pointer, viewport);
+    assert!((tip.center().x - pointer.x).abs() < px(1.), "{tip:?}");
+    // Near the right edge it stays inside the window, still below the band.
     let pointer = point(px(1420.), px(18.));
     let tip = placed(shape, pointer, viewport);
-    assert!(tip.right() < pointer.x - px(control / 2.), "{tip:?}");
-    assert!(tip.bottom() <= px(band), "{tip:?}");
+    assert!(tip.top() >= px(band), "{tip:?}");
     assert!(tip.right() <= px(1440. - MARGIN), "{tip:?}");
 }
 

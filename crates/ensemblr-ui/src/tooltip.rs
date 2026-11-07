@@ -12,11 +12,10 @@
 //! window's right edge, clamps it wrongly, so the card is drawn through
 //! [`anchored`] at the spot [`place`] picks: below the pointer, else above
 //! it, and always [`MARGIN`] inside the window's visible edges. A tip of a
-//! control on the title band sits beside it, on the band: to its right,
-//! vertically centred on the band, or to its left near the window's right
-//! edge, so it never covers what is under the band. GPUI hands a tooltip no
-//! bounds of the control it belongs to, so the band's height and a
-//! control's width ([`crate::title_bar::CONTROL_SIZE`]) stand in for them.
+//! control on the title band opens below the band, centred on the pointer,
+//! so it never covers the breadcrumb beside the control. GPUI hands a
+//! tooltip no bounds of the control it belongs to, so the band's height
+//! stands in for them.
 
 use std::cell::Cell;
 
@@ -53,10 +52,8 @@ const PAD_Y: f32 = 6.;
 const BORDER: f32 = 1.;
 /// The space between the text and the shortcut, in px.
 const SHORTCUT_GAP: f32 = 12.;
-/// How far a title-band tip starts from the pointer, in px: a whole band
-/// control and a gap, so it clears the control wherever the pointer rests
-/// on it.
-const BESIDE_POINTER: f32 = crate::title_bar::CONTROL_SIZE + 6.;
+/// How far below the title band a tip of one of its controls hangs, in px.
+const BELOW_BAND: f32 = crate::space::TIGHT;
 
 /// What a tooltip says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,7 +380,7 @@ fn max_width(viewport_width: Pixels, clear: Edges<Pixels>) -> Pixels {
 /// when it fits, else above it, else on the side with more room; starting
 /// at the pointer and shifted left to stay `clear` of the window's edges.
 /// A pointer on `band`, the title band's top and bottom edges, puts the tip
-/// beside the pointer on the band instead (see [`beside_on_band`]).
+/// under the band instead (see [`below_band`]).
 fn place(
     pointer: Point<Pixels>,
     tip: Size<Pixels>,
@@ -394,7 +391,7 @@ fn place(
     let right = viewport.width - clear.right;
     let bottom = viewport.height - clear.bottom;
     if pointer.y < band.end {
-        return beside_on_band(pointer, tip, right, clear.left, band);
+        return below_band(pointer, tip, right, clear.left, band);
     }
     let x = pointer.x.min(right - tip.width).max(clear.left);
     let below = pointer.y + px(BELOW_POINTER);
@@ -411,24 +408,21 @@ fn place(
     point(x, y.min(bottom - tip.height).max(clear.top))
 }
 
-/// A title-band tip's spot: [`BESIDE_POINTER`] right of the pointer, or
-/// as far left of it when the right has no room, vertically centred on
-/// `band`; kept between `left` and `right`.
-fn beside_on_band(
+/// A title-band tip's spot: [`BELOW_BAND`] under `band`, centred on the
+/// pointer, so it never covers the breadcrumb or another band control;
+/// kept between `left` and `right`.
+fn below_band(
     pointer: Point<Pixels>,
     tip: Size<Pixels>,
     right: Pixels,
     left: Pixels,
     band: std::ops::Range<Pixels>,
 ) -> Point<Pixels> {
-    let after = pointer.x + px(BESIDE_POINTER);
-    let x = if after + tip.width <= right {
-        after
-    } else {
-        pointer.x - px(BESIDE_POINTER) - tip.width
-    };
-    let y = band.start + (band.end - band.start - tip.height) / 2.;
-    point(x.min(right - tip.width).max(left), y.max(band.start))
+    let x = pointer.x - tip.width / 2.;
+    point(
+        x.min(right - tip.width).max(left),
+        band.end + px(BELOW_BAND),
+    )
 }
 
 #[cfg(test)]

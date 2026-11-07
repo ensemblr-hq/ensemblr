@@ -25,7 +25,7 @@ pub(crate) const fn label(command: SettingsCommand) -> &'static str {
         SettingsCommand::OpenConfigFile => "Open config.json",
         SettingsCommand::SetTheme(theme) => theme_name(theme),
         SettingsCommand::OpenInPrimary => "Open in Editor",
-        SettingsCommand::OpenInMenu => "Open In…",
+        SettingsCommand::OpenInMenu => "Open in…",
         SettingsCommand::OpenInTarget(_) => "Open In",
         SettingsCommand::CopyWorkspacePath => "Copy Path",
         SettingsCommand::OpenGithubProject => "Open GitHub Project…",

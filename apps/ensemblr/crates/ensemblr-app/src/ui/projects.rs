@@ -179,6 +179,7 @@ fn footer(confirm: Button, cx: &App) -> AnyElement {
         .gap_4()
         .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
         .child(h_flex().w_full().justify_end().child(confirm))
+        .children(ensemblr_ui::dialog::footer_mark())
         .into_any_element()
 }
 

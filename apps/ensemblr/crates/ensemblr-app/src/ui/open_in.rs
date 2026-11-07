@@ -3,7 +3,7 @@
 //! with keys 1 to 9 and Copy path.
 //!
 //! The button sits in the title band while a Workspace shows. ⌘O opens the
-//! primary; the chevron, a row's Open In… and the palette open the menu,
+//! primary; the chevron, a row's Open in… and the palette open the menu,
 //! which `state::open_in` holds so the button draws it whoever opened it.
 
 use ensemblr_ui::tooltip::Tipped as _;

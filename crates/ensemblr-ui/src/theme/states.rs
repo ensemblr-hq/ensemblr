@@ -16,6 +16,12 @@ use crate::row_fill::RowFill;
 /// The state a menu's highlighted row shows.
 const MENU_HIGHLIGHT: RowFill = RowFill::Selected;
 
+/// How much more of the selected fill a dark menu's highlight takes: the
+/// same white step reads about two thirds as strong on the menu's raised
+/// grey as on the sidebar's near black, so the keyboard's row would barely
+/// show.
+const DARK_MENU_BOOST: f32 = 1.6;
+
 /// What the secondary text a highlighted row must keep: a little over
 /// 4.5:1, so rounding never lands it under.
 const FLOOR: f64 = 4.6;
@@ -30,7 +36,8 @@ pub(super) fn paint(colors: &mut Map<String, Value>, dark: bool) {
     ) else {
         return;
     };
-    let mut strength = MENU_HIGHLIGHT.strength(dark);
+    let boost = if dark { DARK_MENU_BOOST } else { 1. };
+    let mut strength = MENU_HIGHLIGHT.strength(dark) * boost;
     let highlight = loop {
         let laid = over(fill, strength, surface);
         if strength <= 1. || contrast(secondary, laid) >= FLOOR {

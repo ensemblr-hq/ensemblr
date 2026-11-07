@@ -21,14 +21,14 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, App, ClickEvent, FontWeight, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    Styled as _, Transformation, Window, div, px, size,
 };
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use crate::menu_fit::{self, Rows};
-use crate::space;
 use crate::type_ramp::TypeRamp as _;
+use crate::{icon_size, space};
 
 /// Between a menu the app anchors itself and the window's edges.
 pub const EDGE: f32 = 12.;
@@ -52,10 +52,38 @@ impl Ink {
         cx.theme().muted_foreground
     }
 
+    /// A row's icon: muted beside its label, as the sidebar's are.
+    fn icon(cx: &App) -> gpui::Hsla {
+        cx.theme().muted_foreground
+    }
+
     /// A running row's dot.
     fn running(cx: &App) -> gpui::Hsla {
         crate::theme::accent(cx)
     }
+}
+
+/// The size a row's icon is drawn at, the sidebar's ([`icon_size::INLINE`]).
+const ICON: f32 = icon_size::INLINE;
+
+/// The slot gpui-component gives a menu icon, which it sizes itself.
+const SLOT: f32 = 12.;
+
+/// How far a slot's glyph is shifted toward the menu's edge, so the label
+/// keeps clear room beside the larger glyph.
+const SHIFT: f32 = 2.;
+
+/// `icon` for a menu's leading slot, drawn at [`ICON`], the sidebar's size.
+/// gpui-component forces the slot to [`SLOT`] after any size set here, so
+/// the glyph is scaled from the slot's centre (its stroke with it, as a
+/// 14 px Lucide icon's is) and shifted [`SHIFT`] toward the edge. Nothing
+/// moves in the layout: a row whose icon skips this lines up the same.
+#[must_use]
+pub fn slot(icon: Icon) -> Icon {
+    let scale = ICON / SLOT;
+    icon.transform(
+        Transformation::scale(size(scale, scale)).with_translation(gpui::point(px(-SHIFT), px(0.))),
+    )
 }
 
 /// What a row shows on its right besides its shortcut.
@@ -238,16 +266,13 @@ impl Row {
         let checked = self.mark == Mark::Checked;
         // A checked row's check takes the slot its icon would.
         let icon = match self.icon {
-            Some(icon) if !checked => icon,
-            _ => Icon::empty(),
+            _ if checked => slot(Icon::new(IconName::Check)).text_color(cx.theme().foreground),
+            Some(icon) if self.danger => slot(icon).text_color(Ink::danger(cx)),
+            Some(icon) => slot(icon).text_color(Ink::icon(cx)),
+            None => slot(Icon::empty()),
         };
-        let icon = if self.danger {
-            icon.text_color(Ink::danger(cx))
-        } else {
-            icon
-        };
-        let item = if checked { item } else { item.icon(icon) };
-        item.checked(checked)
+        item.icon(icon)
+            .checked(checked)
             .disabled(self.disabled)
             .when_some(self.shortcut, PopupMenuItem::action)
             .when_some(self.on_click, |item, click| {
@@ -323,7 +348,9 @@ impl Menu {
             rows.build(menu, window, cx)
         });
         self.lines.push(Line::Item(
-            PopupMenuItem::submenu(label, menu).icon(icon.unwrap_or_else(Icon::empty)),
+            PopupMenuItem::submenu(label, menu).icon(slot(icon.map_or_else(Icon::empty, |icon| {
+                icon.text_color(cx.theme().muted_foreground)
+            }))),
             0,
         ));
         self
@@ -333,7 +360,8 @@ impl Menu {
     /// keeps the icon slot and the row height of the others.
     #[must_use]
     pub fn item(mut self, item: PopupMenuItem) -> Self {
-        self.lines.push(Line::Item(item.icon(Icon::empty()), 0));
+        self.lines
+            .push(Line::Item(item.icon(slot(Icon::empty())), 0));
         self
     }
 
@@ -416,7 +444,7 @@ impl Menu {
         };
         let menu = lines.into_iter().fold(menu, |menu, line| match line {
             Line::Row(row) => menu.item(row.into_item(cx)),
-            Line::Heading(text) => menu.item(heading(text)),
+            Line::Heading(text) => menu.item(heading(text).icon(slot(Icon::empty()))),
             Line::Separator => menu.separator(),
             Line::Item(item, _) => menu.item(item),
         });

@@ -310,15 +310,29 @@ fn dialog_dim(window: &mut Window, cx: &mut App) -> AnyElement {
         return gpui::Empty.into_any_element();
     };
     let radii = layer_corners(look, window.window_decorations(), window.scale_factor());
+    let dark = cx.theme().is_dark();
+    // The dialog's shadow, under it and over the dim, so the dialog lifts
+    // off the dimmed window; gpui-component's own barely shows there.
+    let shadow = crate::dialog::shown(window).map(|shown| {
+        div()
+            .absolute()
+            .left(shown.origin.x)
+            .top(shown.origin.y)
+            .w(shown.size.width)
+            .h(shown.size.height)
+            .rounded(cx.theme().radius_lg)
+            .shadow(crate::chrome::dialog_shadow(dark))
+    });
     div()
         .debug_selector(|| "dialog-dim".to_owned())
         .absolute()
         .inset_0()
-        .bg(dim(cx.theme().is_dark(), cx.theme().foreground))
+        .bg(dim(dark, cx.theme().foreground))
         .rounded_tl(radii.top_left)
         .rounded_tr(radii.top_right)
         .rounded_bl(radii.bottom_left)
         .rounded_br(radii.bottom_right)
+        .children(shadow)
         .into_any_element()
 }
 
@@ -336,16 +350,15 @@ fn layer_corners(look: Look, decorations: Decorations, scale: f32) -> Corners<Pi
     }
 }
 
-/// How much black an open dialog lays over a dark window: the lightness
-/// step light's slate takes off its page (about 5 L*), so the dialog comes
-/// forward as far in both modes. At 0.55 a dark page went almost to black;
-/// at 0.3 it barely dimmed.
-const DARK_DIM: f32 = 0.4;
+/// How much black an open dialog lays over a dark window, the title band
+/// and sidebar included. At 0.55 a dark page went almost to black; at 0.4
+/// the dialog still read as part of a live window.
+const DARK_DIM: f32 = 0.45;
 
-/// How much a cool slate an open dialog lays over a light window: little
-/// enough that the sidebar and the content panel keep their edges. At 0.15
-/// of the warm ink both went to one flat grey.
-const LIGHT_DIM: f32 = 0.08;
+/// How much a cool slate an open dialog lays over a light window: enough
+/// that the sidebar and title band visibly step back, as dark's does. At
+/// 0.08 the light scrim barely registered.
+const LIGHT_DIM: f32 = 0.2;
 
 /// What an open dialog dims the window with: a cool slate, faintly, in
 /// light mode, and black in dark mode, where the ink is light.
@@ -639,16 +652,16 @@ mod tests {
     };
 
     #[test]
-    fn a_light_dialog_dim_keeps_the_panels_apart() {
-        // Light's panels differ by a few levels of grey: a heavy dim
-        // flattens them into one.
+    fn a_light_dialog_dim_registers_and_keeps_the_panels_apart() {
+        // About a fifth: the sidebar and title band visibly step back,
+        // while a uniform layer keeps four fifths of the panels' step.
         let dim = dim(false, gpui::black());
-        assert!(dim.a <= 0.1, "dims by {}", dim.a);
-        assert!(dim.a > 0., "a dialog still dims");
+        assert!(dim.a <= 0.25, "dims by {}", dim.a);
+        assert!(dim.a >= 0.15, "dims by only {}", dim.a);
     }
 
     #[test]
-    fn a_dark_dialog_dim_takes_lights_lightness_step() {
+    fn a_light_dialog_dim_is_never_weaker_than_darks() {
         // CIE L* of an sRGB grey from 0 to 1.
         fn lightness(value: f32) -> f32 {
             let linear = if value <= 0.040_45 {
@@ -671,8 +684,8 @@ mod tests {
         let light = lightness(light_page) - lightness(laid(light_page, dim(false, gpui::black())));
         let dark = lightness(dark_page) - lightness(laid(dark_page, dim(true, gpui::white())));
         assert!(
-            (dark - light).abs() < 1.5,
-            "dark dims {dark:.1} L*, light {light:.1}"
+            light >= dark,
+            "dark dims {dark:.1} L*, light only {light:.1}"
         );
         assert!(
             dim(true, gpui::white()).a < 0.55,

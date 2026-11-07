@@ -186,6 +186,40 @@ fn overlay_shadow(cx: &App) -> Vec<BoxShadow> {
     std::iter::once(ring).chain(dark_float_shadow()).collect()
 }
 
+/// The shadow under an open dialog, in both modes: deep in dark, where
+/// the dimmed window is near black; a soft lift in light.
+#[must_use]
+pub fn dialog_shadow(dark: bool) -> Vec<BoxShadow> {
+    if dark {
+        return dark_float_shadow()
+            .into_iter()
+            .chain(std::iter::once(BoxShadow {
+                color: hsla(0., 0., 0., 0.4),
+                offset: point(px(0.), px(16.)),
+                blur_radius: px(32.),
+                spread_radius: px(0.),
+                inset: false,
+            }))
+            .collect();
+    }
+    vec![
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.12),
+            offset: point(px(0.), px(12.)),
+            blur_radius: px(24.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.08),
+            offset: point(px(0.), px(2.)),
+            blur_radius: px(4.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+    ]
+}
+
 /// The shadow under a floating surface in dark: black strong enough to
 /// show on a near-black page, as light's soft grey shows on white.
 fn dark_float_shadow() -> Vec<BoxShadow> {

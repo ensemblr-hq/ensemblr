@@ -35,6 +35,25 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as 
 use crate::parts::Dense as _;
 use crate::tooltip::Tipped as _;
 
+mod place;
+
+pub use place::EDGE;
+
+/// Where `window`'s open dialog was last laid out, for the window frame
+/// to lay a shadow under it: gpui-component's own is too faint to show on
+/// a dimmed dark window.
+#[must_use]
+pub fn shown(window: &Window) -> Option<gpui::Bounds<Pixels>> {
+    place::shown(window)
+}
+
+/// A mark for a footer [`footer`] doesn't build, so the dialog counts it
+/// when it centres itself: add it to the footer's children.
+#[must_use]
+pub fn footer_mark() -> Option<Div> {
+    place::footer_mark()
+}
+
 /// What a dialog is for, which says whether it has a close ×.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -119,6 +138,9 @@ pub fn open(
     open_with(size, window, cx, move |dialog, window, cx| {
         // No title above the field: the ring's room comes out of the inset.
         let dialog = if kind == Kind::Search {
+            if let Some(spot) = place::building() {
+                spot.set_foot(SEARCH_PADDING);
+            }
             dialog.pt(px(SEARCH_PADDING)).pb(px(SEARCH_PADDING))
         } else {
             dialog
@@ -138,16 +160,19 @@ pub fn open_with(
     cx: &mut App,
     build: impl Fn(Dialog, &mut Window, &mut App) -> (SharedString, Kind, Dialog) + 'static,
 ) {
+    let spot = place::Spot::new(PADDING);
     window.open_dialog(cx, move |dialog, window, cx| {
+        let wide = width(size, window);
         let dialog = dialog
-            .width(width(size, window))
+            .width(wide)
+            .margin_top(spot.top(wide, window))
             .p(px(PADDING))
             .bg(surface(cx))
             .border_color(edge(cx))
             .close_button(false)
             .child(room(BODY_TOP));
-        let (text, kind, dialog) = build(dialog, window, cx);
-        let dialog = dialog.child(room(BODY_FOOT));
+        let (text, kind, dialog) = spot.building(|| build(dialog, window, cx));
+        let dialog = dialog.child(room(BODY_FOOT)).child(spot.body_mark());
         if kind == Kind::Search {
             dialog
         } else {
@@ -164,14 +189,20 @@ pub fn open_alert(
     cx: &mut App,
     build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static,
 ) {
+    let spot = place::Spot::new(place::UNMARKED_FOOT);
     window.open_alert_dialog(cx, move |alert, window, cx| {
+        let wide = width(size, window);
         let alert = alert
-            .width(width(size, window))
+            .width(wide)
+            // An alert takes no top of its own; its box moves from the
+            // tenth down gpui-component puts it at.
+            .mt(spot.top(wide, window) - spot.default_top(window))
             .p(px(PADDING))
             .bg(surface(cx))
             .border_color(edge(cx))
             .close_button(false);
-        build(alert, window, cx)
+        spot.building(|| build(alert, window, cx))
+            .child(spot.body_mark())
     });
 }
 
@@ -249,6 +280,9 @@ pub fn list(list: impl IntoElement) -> Div {
 /// `dialog` with no bottom inset, for a [`list`] that runs to its foot.
 #[must_use]
 pub fn at_foot(dialog: Dialog) -> Dialog {
+    if let Some(spot) = place::building() {
+        spot.set_foot(0.);
+    }
     dialog.pb(px(0.))
 }
 
@@ -287,6 +321,7 @@ pub fn footer(cancel: impl Into<SharedString>, confirm: Button, busy: bool) -> A
                 .on_click(|_, window, cx| window.close_dialog(cx)),
         )
         .child(confirm)
+        .children(place::footer_mark())
         .into_any_element()
 }
 

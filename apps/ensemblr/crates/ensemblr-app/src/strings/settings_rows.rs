@@ -655,11 +655,10 @@ pub(crate) fn root_shared(dirs: &[ensemblr_core::root::ManagedDir]) -> String {
     let names: Vec<&str> = dirs.iter().map(|dir| dir.name()).collect();
     let one = names.len() == 1;
     format!(
-        "The {} {} already {} files. Ensemblr adds to {} and changes nothing in {}.",
+        "The {} {} already {} files; Ensemblr only adds to {}.",
         either(&names),
         if one { "folder" } else { "folders" },
         if one { "has" } else { "have" },
-        if one { "it" } else { "them" },
         if one { "it" } else { "them" },
     )
 }
