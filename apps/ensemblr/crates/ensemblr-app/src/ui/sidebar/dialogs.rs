@@ -181,6 +181,7 @@ pub(crate) fn delete_project(
         }
     });
     if live > 0 {
+        let title = from::delete_blocked_title(info.name.as_str());
         dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
             alert
                 .title(title.clone())

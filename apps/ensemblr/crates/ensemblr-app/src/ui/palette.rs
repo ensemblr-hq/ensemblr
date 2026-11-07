@@ -550,7 +550,9 @@ pub(crate) fn show(
         move |dialog, _, _| {
             (
                 SharedString::default(),
-                dialog.margin_top(top).child(shown.clone()),
+                // The field and the list run edge to edge, as a command
+                // menu's do; they inset their own rows.
+                dialog.margin_top(top).p_0().child(shown.clone()),
             )
         },
     );
