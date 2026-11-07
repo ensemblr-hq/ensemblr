@@ -17,7 +17,7 @@ use gpui::{
     Action as _, AnyElement, App, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::spinner::Spinner;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
@@ -207,8 +207,10 @@ fn problem_line(problem: SharedString, cx: &App) -> AnyElement {
         )
         .child(div().text_small().text_color(failed).child(problem))
         .child(
+            // The same small bordered button the unparseable file's banner
+            // offers.
             Button::new("row-open-config")
-                .ghost()
+                .outline()
                 .dense()
                 .label(words::OPEN_CONFIG)
                 .on_click(|_, window, cx| {
