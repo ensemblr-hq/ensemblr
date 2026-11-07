@@ -50,7 +50,7 @@ pub(crate) const HAND_OFF: &str = "Hand off";
 /// Hand off's tooltip.
 pub(crate) const HAND_OFF_DOES: &str = "A new chat in this workspace implements the plan";
 /// Hand off on this chat's model.
-pub(crate) const SAME_MODEL: &str = "Same model";
+pub(crate) const SAME_MODEL: &str = "Same Model";
 
 /// The Plan card's revision.
 pub(crate) fn revision(revision: u32) -> String {

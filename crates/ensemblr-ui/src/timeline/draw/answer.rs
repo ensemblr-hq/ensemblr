@@ -10,10 +10,11 @@ use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::{Column, ROW_GROUP, frame, text};
+use crate::menu::{Menu, Row};
 use crate::parts::Dense as _;
 use crate::timeline::actions::TextPart;
 use crate::timeline::model::{Answer, Id, Printed};
@@ -75,12 +76,14 @@ fn actions(column: &Column, id: &Id, answer: &Answer) -> AnyElement {
             .dense()
             .icon(IconName::ChevronDown)
             .tip(words::MORE_COPY)
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, cx| {
                 let (id, copy_plain) = (id.clone(), copy_plain.clone());
-                menu.item(
-                    PopupMenuItem::new(words::COPY_PLAIN)
-                        .on_click(move |_, window, cx| copy_plain(&id, window, cx)),
-                )
+                Menu::new()
+                    .row(
+                        Row::new(words::COPY_PLAIN)
+                            .on_click(move |_, window, cx| copy_plain(&id, window, cx)),
+                    )
+                    .build(menu, window, cx)
             })
     });
     h_flex()

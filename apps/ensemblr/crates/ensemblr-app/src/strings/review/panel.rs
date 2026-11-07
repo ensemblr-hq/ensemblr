@@ -17,9 +17,9 @@ pub(crate) const fn tab(tab: PanelTab) -> &'static str {
 }
 
 /// The source menu's first two items.
-pub(crate) const ALL_CHANGES: &str = "All changes";
+pub(crate) const ALL_CHANGES: &str = "All Changes";
 /// The uncommitted changes, as the source menu names them.
-pub(crate) const UNCOMMITTED: &str = "Uncommitted changes";
+pub(crate) const UNCOMMITTED: &str = "Uncommitted Changes";
 /// The source menu's group of commits.
 pub(crate) const COMMITS: &str = "Commits";
 

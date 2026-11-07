@@ -142,14 +142,14 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     opened.redraw();
     match scene {
         Scene::Section => opened.click(170., 58.),
-        Scene::Model => opened.click(1021., 1130.),
-        Scene::Harness => opened.click(1010., 1130.),
-        Scene::Thinking => opened.click(1034., 1194.),
+        // The Model row's picker, which a Harness choice replaces.
+        Scene::Model | Scene::Harness => opened.click(1005., 1104.),
+        Scene::Thinking => opened.click(1005., 1169.),
         Scene::DefaultAccount => opened.click(987., 177.),
-        Scene::StorageProject => opened.click(654., 540.),
-        Scene::SkillAccount => opened.click(645., 289.),
+        Scene::StorageProject => opened.click(663., 494.),
+        Scene::SkillAccount => opened.click(585., 271.),
         Scene::SignOutTarget => opened.click(637., 303.),
-        Scene::MoveTarget => opened.click(602., 136.),
+        Scene::MoveTarget => opened.click(566., 153.),
     }
     opened.save(path);
 }

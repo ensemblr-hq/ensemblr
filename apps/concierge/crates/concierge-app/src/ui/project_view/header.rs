@@ -2,6 +2,7 @@
 //! New Task and the menu beside it, and under them how many Folders, Tasks
 //! and Automations it has.
 
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -13,7 +14,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -135,41 +136,44 @@ impl ProjectView {
             .ghost()
             .icon(IconName::Ellipsis)
             .tip("Project actions")
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, cx| {
                 let rename = view.clone();
                 let (app, name) = (app.clone(), name.clone());
-                menu.item(PopupMenuItem::new("Rename").icon(Lucide::Pencil).on_click(
-                    move |_, window, cx| {
-                        let view = rename.clone();
-                        // After the menu has closed and given focus back,
-                        // so the name keeps it.
-                        window.defer(cx, move |window, cx| {
-                            // The view is gone only when its window closed.
-                            let _gone = view.update(cx, |this, cx| {
-                                this.start_renaming(window, cx);
+                Menu::new()
+                    .row(
+                        Row::new("Rename")
+                            .icon(Lucide::Pencil)
+                            .on_click(move |_, window, cx| {
+                                let view = rename.clone();
+                                // After the menu has closed and given focus back,
+                                // so the name keeps it.
+                                window.defer(cx, move |window, cx| {
+                                    // The view is gone only when its window closed.
+                                    let _gone = view.update(cx, |this, cx| {
+                                        this.start_renaming(window, cx);
+                                    });
+                                });
+                            }),
+                    )
+                    .row(Row::new("Delete…").icon(Lucide::Trash).danger().on_click(
+                        move |_, window, cx| {
+                            let (app, name) = (app.clone(), name.clone());
+                            // After the menu has closed, so the question takes
+                            // the focus.
+                            window.defer(cx, move |window, cx| {
+                                confirm_delete(
+                                    deletion_question(&name).into(),
+                                    DELETION_NOTE.into(),
+                                    move |cx| {
+                                        app.update(cx, |app, cx| app.delete_project(project, cx));
+                                    },
+                                    window,
+                                    cx,
+                                );
                             });
-                        });
-                    },
-                ))
-                .separator()
-                .item(PopupMenuItem::new("Delete…").icon(Lucide::Trash).on_click(
-                    move |_, window, cx| {
-                        let (app, name) = (app.clone(), name.clone());
-                        // After the menu has closed, so the question takes
-                        // the focus.
-                        window.defer(cx, move |window, cx| {
-                            confirm_delete(
-                                deletion_question(&name).into(),
-                                DELETION_NOTE.into(),
-                                move |cx| {
-                                    app.update(cx, |app, cx| app.delete_project(project, cx));
-                                },
-                                window,
-                                cx,
-                            );
-                        });
-                    },
-                ))
+                        },
+                    ))
+                    .build(menu, window, cx)
             })
     }
 }

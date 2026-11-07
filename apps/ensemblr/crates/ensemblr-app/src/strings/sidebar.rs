@@ -11,8 +11,8 @@ use crate::model::workspace_mark::{Git, WorkspaceMark};
 /// The raised button at the top, and its menu's other two ways to add a
 /// Project (Open project… is [`OPEN_PROJECT`]).
 pub(crate) const NEW_PROJECT: &str = "New project";
-pub(crate) const OPEN_GITHUB_PROJECT: &str = "Open GitHub project…";
-pub(crate) const QUICK_START: &str = "Quick start…";
+pub(crate) const OPEN_GITHUB_PROJECT: &str = "Open GitHub Project…";
+pub(crate) const QUICK_START: &str = "Quick Start…";
 /// The search button's tooltip.
 pub(crate) const SEARCH: &str = "Search workspaces";
 /// The filter field's placeholder.
@@ -35,6 +35,8 @@ pub(crate) const ROW_MENU: &str = "More";
 pub(crate) const NO_PROJECTS: &str = "No projects yet.";
 /// Its action.
 pub(crate) const OPEN_PROJECT: &str = "Open project…";
+/// New project's menu item that opens a folder.
+pub(crate) const OPEN_PROJECT_ITEM: &str = "Open Project…";
 /// The folder picker's button.
 pub(crate) const OPEN_PROJECT_PROMPT: &str = "Open";
 /// A filter that matches nothing.

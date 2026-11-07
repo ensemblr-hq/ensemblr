@@ -230,6 +230,18 @@ fn every_state_fill_is_a_token() {
 }
 
 #[test]
+fn every_menu_is_built_from_menu_rows() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let found = ensemblr_ui::source_scan::foreign_menus_under(&manifest.join("src")).unwrap();
+    assert!(
+        found.is_empty(),
+        "build menus from ensemblr_ui::menu's Menu and Row, finished with `.build(..)`, which \
+         keep the icon slot, the destructive look and menu_fit's scrolling:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
 fn no_refresh_button_swaps_its_icon_for_a_spinner() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let found = ensemblr_ui::source_scan::spinner_refreshes_under(&manifest.join("src")).unwrap();
@@ -238,6 +250,110 @@ fn no_refresh_button_swaps_its_icon_for_a_spinner() {
         "`.loading(..)` swaps the refresh icon for a spinner; use \
          ensemblr_ui::refresh::Refresh, which turns the icon:\n{}",
         found.join("\n")
+    );
+}
+
+#[test]
+fn every_dialog_opens_through_the_shell() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let found = ensemblr_ui::source_scan::foreign_dialogs_under(&manifest.join("src")).unwrap();
+    assert!(
+        found.is_empty(),
+        "open dialogs through ensemblr_ui::dialog::open or open_alert, which set the width, \
+         inset, surface and the close × by the dialog's kind:\n{}",
+        found.join("\n")
+    );
+}
+
+/// Buttons say what they do in sentence case ("Copy path"), as
+/// Ensemblr's do: only a glossary term or a product keeps its capitals.
+#[test]
+fn every_button_is_in_sentence_case() {
+    use ensemblr_ui::source_scan::{PROPER, capitalised_buttons_under, glossary_words};
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut proper: Vec<String> = PROPER.iter().map(|word| (*word).to_owned()).collect();
+    proper.extend(glossary_words(&manifest.join("../../../../GLOSSARY.md")).unwrap());
+    let proper: Vec<&str> = proper.iter().map(String::as_str).collect();
+    let found = capitalised_buttons_under(&manifest.join("src"), None, &proper).unwrap();
+    assert!(
+        found.is_empty(),
+        "buttons are in sentence case; keep a glossary term's capitals:\n{}",
+        found.join("\n")
+    );
+}
+
+/// The labels menus build with a literal, `Row::new("…")`, in Concierge's
+/// views: `path:line: label`.
+fn row_labels(views: &[(PathBuf, String)]) -> Vec<(String, String)> {
+    const CALL: &str = "Row::new(\"";
+    let mut found = Vec::new();
+    for (file, source) in views {
+        let shown = file.display().to_string();
+        if !shown.contains("concierge-app") {
+            continue;
+        }
+        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        for (at, _) in code.match_indices(CALL) {
+            let rest = &code[at + CALL.len()..];
+            let label = &rest[..rest.find('"').unwrap_or(rest.len())];
+            let line = code[..at].lines().count();
+            found.push((format!("{shown}:{line}"), label.to_owned()));
+        }
+    }
+    found
+}
+
+/// The menu labels that don't come from a literal at the row: the file
+/// menu's items, the places a Task opens, the reach menu's rows and the
+/// submenus'.
+fn named_labels() -> Vec<String> {
+    use crate::model::file_menu::{FileItem, TaskPlace};
+    use concierge_core::{AccessLevel, ApprovalMode};
+    let mut labels: Vec<String> = [
+        FileItem::Open,
+        FileItem::ShowInFolder,
+        FileItem::OpenWith,
+        FileItem::CopyPath,
+        FileItem::CopyImage,
+        FileItem::AddToSkills,
+    ]
+    .iter()
+    .map(|item| item.label().to_owned())
+    .collect();
+    labels.extend([
+        TaskPlace::Scratch.label(),
+        TaskPlace::ProjectDirectory.label(),
+    ]);
+    labels.push(crate::ui::folders::OPEN_SCRATCH.to_owned());
+    // The value after the colon is a glossary name and keeps its case.
+    labels.extend(
+        [
+            crate::model::grants::access_row(AccessLevel::FullAccess),
+            crate::model::grants::approval_row(ApprovalMode::Ask),
+            crate::model::grants::grants_row(&[]),
+        ]
+        .map(|row| row.split(':').next().unwrap_or_default().to_owned()),
+    );
+    labels.push("Move to Project".to_owned());
+    labels
+}
+
+#[test]
+fn every_menu_label_is_in_title_case() {
+    let mut offenders: Vec<String> = row_labels(&views())
+        .into_iter()
+        .filter(|(_, label)| !ensemblr_ui::menu::is_title_case(label))
+        .map(|(at, label)| format!("{at}: {label}"))
+        .collect();
+    offenders.extend(
+        named_labels()
+            .into_iter()
+            .filter(|label| !ensemblr_ui::menu::is_title_case(label)),
+    );
+    assert!(
+        offenders.is_empty(),
+        "menu labels are in Title Case (a user's own name keeps its case):\n{}",
+        offenders.join("\n")
     );
 }
 

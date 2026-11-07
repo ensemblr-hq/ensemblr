@@ -28,6 +28,7 @@ mod charts;
 mod code;
 mod contrast;
 mod palette;
+mod states;
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -169,7 +170,8 @@ pub fn init_with(look: Look, cx: &mut App) {
     }
     let applied = cx.try_global::<Applied>().copied().unwrap_or_default();
     cx.set_global(Applied { look, ..applied });
-    match serde_json::from_str::<ThemeSet>(look.themes()) {
+    // Painted as `apply` paints them, so the state fills are set here too.
+    match themed(look, Palette::Default, Contrast::Normal) {
         Ok(set) => install(set, look.mono(), fonts.is_ok(), cx),
         Err(error) => tracing::error!(%error, ?look, "couldn't read the themes"),
     }
@@ -341,6 +343,7 @@ pub(crate) fn painted(
                 palette.paint_accent(colors, dark);
             }
             contrast.raise(colors, dark);
+            states::paint(colors, dark);
         }
     }
     Ok(set)
@@ -661,6 +664,12 @@ mod tests {
             "background",
         ),
         ("accent.foreground", "accent.background", "background"),
+        // A menu row's reason, under the highlight.
+        (
+            "muted.foreground",
+            "accent.background",
+            "popover.background",
+        ),
         ("primary.foreground", "primary.background", "background"),
         (
             "primary.foreground",
@@ -1039,6 +1048,53 @@ mod tests {
         assert!(
             misses.is_empty(),
             "a state vanishes:\n{}",
+            misses.join("\n")
+        );
+    }
+
+    /// A menu's highlighted row, the pointer's or the keyboard's, is the
+    /// selected row's fill laid on the menu, so arrowing through a menu
+    /// reads like selecting in the sidebar. It eases off only as far as
+    /// keeps a choice's secondary line at 4.5:1 (checked with the text
+    /// colours above).
+    #[test]
+    fn the_menu_highlight_is_the_selected_row_fill() {
+        use crate::row_fill::RowFill;
+        let mut misses = Vec::new();
+        for (variant, colors) in variants() {
+            let dark = variant.ends_with("\"dark\"");
+            let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+            let menu = hex(&color("popover.background"));
+            let selected = over(
+                &stronger(
+                    &color("sidebar.accent.background"),
+                    RowFill::Selected.strength(dark),
+                ),
+                menu,
+            );
+            let highlight = over(&color("accent.background"), menu);
+            let (want, shown) = (contrast(selected, menu), contrast(highlight, menu));
+            // Eased: within one of `states`' 0.1 steps of the secondary
+            // text's 4.6:1, which a full-strength fill would break.
+            let eased = contrast(hex(&color("muted.foreground")), highlight) < 5.;
+            // 2%: one level of grey, which rounding the fill's alpha to a
+            // byte here, and the blend to hex there, can part by.
+            if shown * 1.02 < want && !eased {
+                misses.push(format!(
+                    "{variant}: {shown:.3} against {want:.3} ({} {} {} {})",
+                    color("accent.background"),
+                    color("sidebar.accent.background"),
+                    color("popover.background"),
+                    color("muted.foreground")
+                ));
+            }
+            if shown <= 1. {
+                misses.push(format!("{variant}: no highlight"));
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "the menu highlight:\n{}",
             misses.join("\n")
         );
     }

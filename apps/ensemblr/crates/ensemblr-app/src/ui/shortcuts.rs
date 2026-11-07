@@ -13,13 +13,10 @@ use gpui::{
     Subscription, Window, div, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::shortcuts::{self, Shortcut};
 use crate::strings::shortcuts as words;
-
-/// The dialog's width (the design language, §4.1: 720).
-const WIDTH: f32 = 720.;
 
 /// A row's height.
 const ROW: f32 = ensemblr_ui::space::rows::DENSE;
@@ -223,10 +220,13 @@ pub(crate) fn show(
         });
     }
     let shown = dialog.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(48.));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(words::TITLE).w(width).child(shown.clone())
-    });
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Info,
+        ensemblr_ui::dialog::Size::Large,
+        window,
+        cx,
+        move |dialog, _, _| (words::TITLE.into(), dialog.child(shown.clone())),
+    );
     // The dialog takes the keyboard as it opens, and a menu it came from
     // gives it back as it closes: the field takes it once both are done.
     let filter = dialog.read(cx).filter.clone();

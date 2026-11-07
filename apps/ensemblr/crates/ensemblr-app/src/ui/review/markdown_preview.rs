@@ -45,33 +45,34 @@ pub(crate) fn preview(review: &Entity<ReviewState>, doc: &CodeDoc, cx: &App) -> 
         }
         None => split.body.to_owned().into(),
     };
-    let view = TextView::markdown(SharedString::from(format!("preview-{}", doc.title())), body)
-        .scrollable(true)
-        .on_link_click(move |url, _, _, cx| {
-            let Some(document) = &document else { return };
-            match markdown_doc::resolve(document, url) {
-                Target::Web(url) => cx.open_url(&url),
-                Target::Workspace(path) => opener.update(cx, |review, cx| {
-                    review.open(
-                        Preview::File {
-                            workspace,
-                            file: FileRef::Workspace { path },
-                        },
-                        cx,
-                    );
-                }),
-                Target::Outside(path) => opener.update(cx, |review, cx| {
-                    review.open(
-                        Preview::File {
-                            workspace,
-                            file: FileRef::External { path: path.into() },
-                        },
-                        cx,
-                    );
-                }),
-                Target::Plain => {}
-            }
-        });
+    let view = TextView::markdown(SharedString::from(format!("preview-{}", doc.title())), body);
+    // A text view's own scrolling, named so the menu scan, which looks for
+    // a menu's scroll flag, can tell it apart.
+    let view = TextView::scrollable(view, true).on_link_click(move |url, _, _, cx| {
+        let Some(document) = &document else { return };
+        match markdown_doc::resolve(document, url) {
+            Target::Web(url) => cx.open_url(&url),
+            Target::Workspace(path) => opener.update(cx, |review, cx| {
+                review.open(
+                    Preview::File {
+                        workspace,
+                        file: FileRef::Workspace { path },
+                    },
+                    cx,
+                );
+            }),
+            Target::Outside(path) => opener.update(cx, |review, cx| {
+                review.open(
+                    Preview::File {
+                        workspace,
+                        file: FileRef::External { path: path.into() },
+                    },
+                    cx,
+                );
+            }),
+            Target::Plain => {}
+        }
+    });
     v_flex()
         .size_full()
         .children((!split.frontmatter.is_empty()).then(|| band(&split.frontmatter, cx)))

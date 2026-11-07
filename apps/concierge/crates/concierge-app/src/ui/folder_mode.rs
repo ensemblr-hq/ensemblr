@@ -14,7 +14,8 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_component::{Disableable as _, Icon};
 
 use crate::model::folder_mode::{ModeChoice, attach_choices};
-use crate::ui::access::choice;
+use crate::ui::access::{choice, choice_extra};
+use ensemblr_ui::menu::Menu;
 
 /// How wide the menu is: room for the longest line under a choice.
 const MENU_WIDTH: f32 = 300.;
@@ -31,24 +32,32 @@ pub(crate) const MODE_TOOLTIP: &str = "Read and write or read only";
 pub(crate) fn mode_menu(
     menu: PopupMenu,
     choices: [ModeChoice; 2],
+    window: &Window,
+    cx: &App,
     pick: impl Fn(FolderMode, &mut Window, &mut App) + 'static,
 ) -> PopupMenu {
     let pick = Rc::new(pick);
-    let menu = menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH));
-    choices.into_iter().fold(menu, |menu, mode| {
-        let item = choice(
-            MENU_WIDTH,
-            mode.label(),
-            mode.detail,
-            mode.checked,
-            !mode.enabled,
-        );
-        if mode.checked {
-            return menu.item(item);
-        }
-        let pick = pick.clone();
-        menu.item(item.on_click(move |_, window, cx| pick(mode.mode, window, cx)))
-    })
+    choices
+        .into_iter()
+        .fold(Menu::new(), |rows, mode| {
+            let extra = choice_extra(MENU_WIDTH, 0., mode.detail);
+            let item = choice(
+                MENU_WIDTH,
+                mode.label(),
+                mode.detail,
+                mode.checked,
+                !mode.enabled,
+            );
+            if mode.checked {
+                return rows.tall_item(item, extra);
+            }
+            let pick = pick.clone();
+            rows.tall_item(
+                item.on_click(move |_, window, cx| pick(mode.mode, window, cx)),
+                extra,
+            )
+        })
+        .build(menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)), window, cx)
 }
 
 /// The leading button of an attached Folder's chip: its folder, or the lock
@@ -82,10 +91,16 @@ pub(crate) fn attach_menu_button(
     let attach = Rc::new(attach);
     button
         .disabled(disabled)
-        .dropdown_menu_with_anchor(anchor, move |menu, _, _| {
+        .dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
             let attach = attach.clone();
-            mode_menu(menu, attach_choices(), move |mode, window, cx| {
-                attach(mode, window, cx);
-            })
+            mode_menu(
+                menu,
+                attach_choices(),
+                window,
+                cx,
+                move |mode, window, cx| {
+                    attach(mode, window, cx);
+                },
+            )
         })
 }

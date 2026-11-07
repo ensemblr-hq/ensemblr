@@ -5,14 +5,15 @@
 
 use std::rc::Rc;
 
+use ensemblr_ui::menu::{Menu, Row};
 use gpui::base::TextSelection;
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Div, Entity, InteractiveElement as _, IntoElement,
     StatefulInteractiveElement as _, WeakEntity, Window,
 };
+use gpui_component::IconName;
 use gpui_component::input::{Copy, SelectAll as SelectAllText};
-use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_component::{Icon, IconName};
+use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 
 use crate::ui::file_menu::{file_items, take_pressed};
 use crate::ui::task_view::TaskView;
@@ -50,7 +51,7 @@ fn transcript_menu(
         && let Some(view) = view.upgrade()
     {
         let app = view.read(cx).model.read(cx).app().clone();
-        return file_items(menu, &file, &app, cx);
+        return file_items(menu, &file, &app, window, cx);
     }
     let selected = TextSelection::selected_text(window, cx);
     let view = view.clone();
@@ -61,6 +62,8 @@ fn transcript_menu(
             // The view is gone only when its window closed.
             let _gone = view.update(cx, |view, cx| view.select_message(item, window, cx));
         }),
+        window,
+        cx,
     )
 }
 
@@ -70,26 +73,29 @@ pub(crate) fn transcript_items(
     menu: PopupMenu,
     selected: &str,
     select_all: SelectAll,
+    window: &Window,
+    cx: &App,
 ) -> PopupMenu {
-    menu.item(copy_item(selected))
-        .item(select_all_item(select_all))
+    Menu::new()
+        .row(copy_item(selected))
+        .row(select_all_item(select_all))
+        .build(menu, window, cx)
 }
 
 /// Copy, for the text that was selected when the menu opened. It copies
 /// what Ctrl+C (⌘C on macOS) would: the selection without the space around
 /// it.
-pub(super) fn copy_item(selected: &str) -> PopupMenuItem {
+pub(super) fn copy_item(selected: &str) -> Row {
     let text = selected.trim().to_owned();
-    PopupMenuItem::new("Copy")
+    Row::new("Copy")
         .icon(IconName::Copy)
-        .action(Box::new(Copy))
+        .shortcut(Box::new(Copy))
         .disabled(text.is_empty())
         .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
 }
 
-fn select_all_item(select_all: SelectAll) -> PopupMenuItem {
-    PopupMenuItem::new("Select All")
-        .icon(Icon::empty())
-        .action(Box::new(SelectAllText))
+fn select_all_item(select_all: SelectAll) -> Row {
+    Row::new("Select All")
+        .shortcut(Box::new(SelectAllText))
         .on_click(move |_, window, cx| select_all(window, cx))
 }

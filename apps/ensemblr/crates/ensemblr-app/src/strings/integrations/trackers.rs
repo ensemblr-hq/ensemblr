@@ -36,7 +36,7 @@ pub(crate) const DISMISSED: &str = "Issue hidden from this computer's Backlog.";
 /// The source facet's choices.
 pub(crate) const fn source(facet: SourceFacet) -> &'static str {
     match facet {
-        SourceFacet::All => "All issues",
+        SourceFacet::All => "All Issues",
         SourceFacet::Linear => "Linear",
         SourceFacet::Github => "GitHub",
     }
@@ -46,7 +46,7 @@ pub(crate) const fn source(facet: SourceFacet) -> &'static str {
 pub(crate) const fn sort(sort: Sort) -> &'static str {
     match sort {
         Sort::Priority => "Priority",
-        Sort::Updated => "Last updated",
+        Sort::Updated => "Last Updated",
     }
 }
 
@@ -58,6 +58,12 @@ pub(crate) const ME: &str = "Me";
 pub(crate) const UNASSIGNED: &str = "Unassigned";
 /// The Assignee menu's heading over the people.
 pub(crate) const ASSIGNEE: &str = "Assignee";
+
+/// The issue view menu's heading over its sources.
+pub(crate) const SOURCE: &str = "Source";
+
+/// The issue view menu's heading over its sorts.
+pub(crate) const SORT_BY: &str = "Sort by";
 /// Refresh, the toolbar's.
 pub(crate) const REFRESH: &str = "Refresh issues";
 /// The stamp before the sources answered once.

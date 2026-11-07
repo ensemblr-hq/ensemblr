@@ -2,8 +2,8 @@
 //! Machine, so it is asked first. Cancel, Escape or clicking away deletes
 //! nothing.
 
+use ensemblr_ui::dialog::{self, Size};
 use gpui::{App, Entity, Window};
-use gpui_component::WindowExt as _;
 use gpui_component::button::ButtonVariant;
 
 use crate::model::skills::deleting;
@@ -18,7 +18,7 @@ pub(super) fn confirm_delete(
     cx: &mut App,
 ) {
     let (title, description) = deleting(&name);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let (model, name) = (model.clone(), name.clone());
         alert
             .confirm()

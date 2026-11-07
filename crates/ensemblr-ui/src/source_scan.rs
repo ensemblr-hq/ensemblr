@@ -159,6 +159,340 @@ pub fn foreign_tooltips_under(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(found)
 }
 
+/// The calls that build a menu item or set a menu's scrolling past
+/// [`crate::menu`]: an item without its icon slot, a Title Case check or
+/// its destructive look, or a menu that scrolls when its items fit.
+const FOREIGN_MENUS: [&str; 8] = [
+    "PopupMenuItem::new(",
+    "PopupMenuItem::label(",
+    "PopupMenuItem::separator(",
+    "PopupMenuItem::link(",
+    ".menu_with_",
+    ".menu_element",
+    ".submenu_with_icon(",
+    ".scrollable(",
+];
+
+/// Where in `source` (the file `name`) a menu is built past
+/// [`crate::menu`]: `name:line: call`. Only the code before the file's own
+/// tests counts.
+#[must_use]
+pub fn foreign_menus(name: &str, source: &str) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    FOREIGN_MENUS
+        .iter()
+        .flat_map(|call| {
+            code.match_indices(call)
+                .map(move |(at, _)| format!("{name}:{}: {call}", code[..at].lines().count()))
+        })
+        .collect()
+}
+
+/// [`foreign_menus`] in every `.rs` file under `dir`, but the menu parts
+/// and this scan, which name the calls.
+///
+/// # Errors
+///
+/// When `dir` or a file in it can't be read.
+pub fn foreign_menus_under(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if !path.ends_with("snapshots") {
+                found.extend(foreign_menus_under(&path)?);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !path.ends_with("ensemblr-ui/src/menu.rs")
+            && !path.ends_with("ensemblr-ui/src/menu_fit.rs")
+            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
+            && !path.ends_with("tests.rs")
+        {
+            let source = std::fs::read_to_string(&path)?;
+            found.extend(foreign_menus(&path.display().to_string(), &source));
+        }
+    }
+    Ok(found)
+}
+
+/// The calls that open a dialog past [`crate::dialog`]'s shell, which sets
+/// its width, inset, surface and close × by its kind.
+const FOREIGN_DIALOGS: [&str; 3] = [".open_dialog(", ".open_alert_dialog(", ".close_button("];
+
+/// Where in `source` (the file `name`) a dialog opens past
+/// [`crate::dialog`]: `name:line: call`. Only the code before the file's
+/// own tests counts.
+#[must_use]
+pub fn foreign_dialogs(name: &str, source: &str) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    FOREIGN_DIALOGS
+        .iter()
+        .flat_map(|call| {
+            code.match_indices(call)
+                .map(move |(at, _)| format!("{name}:{}: {call}", code[..at].lines().count()))
+        })
+        .collect()
+}
+
+/// [`foreign_dialogs`] in every `.rs` file under `dir`, but the shell and
+/// this scan, which name the calls, and snapshot scenes and tests.
+///
+/// # Errors
+///
+/// When `dir` or a file in it can't be read.
+pub fn foreign_dialogs_under(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if !path.ends_with("snapshots") && !path.ends_with("tests") {
+                found.extend(foreign_dialogs_under(&path)?);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !path.ends_with("ensemblr-ui/src/dialog.rs")
+            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
+            && !path.ends_with("tests.rs")
+        {
+            let source = std::fs::read_to_string(&path)?;
+            found.extend(foreign_dialogs(&path.display().to_string(), &source));
+        }
+    }
+    Ok(found)
+}
+
+/// Words a button keeps capitalised mid-label in both apps: names of
+/// products, platforms and keys. Each app adds its glossary's terms.
+pub const PROPER: [&str; 26] = [
+    "AFK",
+    "Anthropic",
+    "Claude",
+    "Code",
+    "Codex",
+    "Concierge",
+    "Console",
+    "Ctrl",
+    "Diagnostics",
+    "Ensemblr",
+    "Enter",
+    "Esc",
+    "Finder",
+    "Git",
+    "GitHub",
+    "Infisical",
+    "Linear",
+    "Linux",
+    "Mac",
+    "Markdown",
+    "Mode",
+    "OK",
+    "Pi",
+    "Plan",
+    "Sync",
+    "Terminal",
+];
+
+/// The words of every term `glossary` (a `GLOSSARY.md`) defines, as it
+/// spells them: a button keeps them capitalised.
+///
+/// # Errors
+///
+/// When the file can't be read.
+pub fn glossary_words(glossary: &Path) -> std::io::Result<Vec<String>> {
+    let text = std::fs::read_to_string(glossary)?;
+    Ok(text
+        .lines()
+        .filter_map(|line| line.strip_prefix("**")?.split_once("**:"))
+        .flat_map(|(term, _)| {
+            term.split([' ', '/'])
+                .map(|word| word.trim_matches(['(', ')']).to_owned())
+                .collect::<Vec<_>>()
+        })
+        .filter(|word| !word.is_empty())
+        .collect())
+}
+
+/// The arguments of every `.label(..)` in the chain that starts at `at`.
+fn labels(code: &str, at: usize) -> Vec<&str> {
+    let bytes = code.as_bytes();
+    let mut depth = 0usize;
+    let mut i = at;
+    let mut found = Vec::new();
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    let rest = code[i + 1..].trim_start();
+                    let Some(next) = rest.strip_prefix('.') else {
+                        break;
+                    };
+                    let end = next
+                        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .unwrap_or(next.len());
+                    let open = code.len() - next.len() + end;
+                    if !next[end..].starts_with('(') {
+                        break;
+                    }
+                    if next.starts_with("label(") {
+                        found.extend(argument(code, open));
+                    }
+                    i = open;
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    found
+}
+
+/// The argument of the call whose `(` is at `open`.
+fn argument(code: &str, open: usize) -> Option<&str> {
+    let mut depth = 0usize;
+    for (offset, byte) in code.as_bytes()[open..].iter().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(code[open + 1..open + offset].trim());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// What each `crate::strings` module a file names is called in it: the
+/// alias, and the module's path under `strings/`.
+fn string_modules(code: &str) -> Vec<(String, Vec<String>)> {
+    let mut found = Vec::new();
+    for (at, _) in code.match_indices("use crate::strings") {
+        let Some(end) = code[at..].find(';') else {
+            continue;
+        };
+        let rest = &code[at + "use crate::strings".len()..at + end];
+        let (prefix, items) = match rest.split_once('{') {
+            Some((prefix, items)) => (prefix, items.trim_end_matches('}').split(',').collect()),
+            None => ("", vec![rest]),
+        };
+        let segments = |path: &str| -> Vec<String> {
+            path.split("::")
+                .map(str::trim)
+                .filter(|segment| !segment.is_empty())
+                .map(str::to_owned)
+                .collect()
+        };
+        for item in items {
+            let (path, alias) = match item.split_once(" as ") {
+                Some((path, alias)) => (path, Some(alias.trim())),
+                None => (item, None),
+            };
+            let path = [segments(prefix), segments(path)].concat();
+            let alias = alias.map(str::to_owned).or_else(|| path.last().cloned());
+            if let Some(alias) = alias.filter(|alias| !alias.is_empty()) {
+                found.push((alias, path));
+            }
+        }
+    }
+    found
+}
+
+/// The text of the `&str` constant `name` in the strings module `path`.
+fn constant(strings: &Path, path: &[String], name: &str) -> Option<String> {
+    let file = path
+        .iter()
+        .fold(strings.to_path_buf(), |dir, segment| dir.join(segment));
+    let text = std::fs::read_to_string(file.with_extension("rs"))
+        .or_else(|_| std::fs::read_to_string(file.join("mod.rs")))
+        .ok()?;
+    let start = text.find(&format!("const {name}: &str"))?;
+    let quoted = &text[start..];
+    let open = quoted.find('"')? + 1;
+    let close = quoted[open..].find('"')?;
+    Some(quoted[open..open + close].to_owned())
+}
+
+/// What `argument` says, when it is a literal or a constant of a strings
+/// module the file names.
+fn label_text(
+    argument: &str,
+    modules: &[(String, Vec<String>)],
+    strings: Option<&Path>,
+) -> Option<String> {
+    let argument = argument.trim_end_matches(".into()");
+    if let Some(literal) = argument.strip_prefix('"') {
+        return literal.split('"').next().map(str::to_owned);
+    }
+    let (alias, name) = argument.split_once("::")?;
+    let constant_name = name
+        .chars()
+        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    if !constant_name {
+        return None;
+    }
+    let (_, path) = modules.iter().find(|(known, _)| known == alias)?;
+    constant(strings?, path, name)
+}
+
+/// Where in `source` (the file `name`) a `Button`'s label isn't in
+/// sentence case: `name:line: label`. Literal labels count, and constants
+/// of `strings` modules the file names; `proper` words stay capitalised.
+#[must_use]
+pub fn capitalised_buttons(
+    name: &str,
+    source: &str,
+    strings: Option<&Path>,
+    proper: &[&str],
+) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let modules = string_modules(code);
+    code.match_indices("Button::new(")
+        .flat_map(|(at, _)| {
+            labels(code, at)
+                .into_iter()
+                .filter_map(|argument| label_text(argument, &modules, strings))
+                .filter(|label| !crate::menu::is_sentence_case(label, proper))
+                .map(move |label| format!("{name}:{}: {label}", code[..at].lines().count()))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// [`capitalised_buttons`] in every `.rs` file under `dir`, but snapshot
+/// scenes and tests.
+///
+/// # Errors
+///
+/// When `dir` or a file in it can't be read.
+pub fn capitalised_buttons_under(
+    dir: &Path,
+    strings: Option<&Path>,
+    proper: &[&str],
+) -> std::io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if !path.ends_with("snapshots") && !path.ends_with("tests") {
+                found.extend(capitalised_buttons_under(&path, strings, proper)?);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("tests.rs") {
+            let source = std::fs::read_to_string(&path)?;
+            found.extend(capitalised_buttons(
+                &path.display().to_string(),
+                &source,
+                strings,
+                proper,
+            ));
+        }
+    }
+    Ok(found)
+}
+
 /// Where in `source` (the file `name`) a button with the refresh icon is
 /// made `loading`, which swaps the icon for a spinner: `name:line`. Only
 /// the code before the file's own tests counts.
@@ -387,8 +721,10 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        ad_hoc_state_fills, ad_hoc_state_fills_under, foreign_tooltips, foreign_tooltips_under,
-        framed_scrollers, framed_scrollers_under, spinner_refreshes, spinner_refreshes_under,
+        PROPER, ad_hoc_state_fills, ad_hoc_state_fills_under, capitalised_buttons,
+        capitalised_buttons_under, foreign_dialogs, foreign_dialogs_under, foreign_menus,
+        foreign_menus_under, foreign_tooltips, foreign_tooltips_under, framed_scrollers,
+        framed_scrollers_under, glossary_words, spinner_refreshes, spinner_refreshes_under,
     };
 
     #[test]
@@ -409,6 +745,92 @@ mod tests {
             found.is_empty(),
             "`.loading(..)` swaps the refresh icon for a spinner; use \
              ensemblr_ui::refresh::Refresh, which turns the icon:\n{}",
+            found.join("\n")
+        );
+    }
+
+    #[test]
+    fn a_menu_on_the_plain_scroll_flag_is_found() {
+        let source =
+            "fn items(menu: PopupMenu) {\n    menu.min_w(px(200.))\n        .scrollable(true)\n}\n";
+        assert_eq!(foreign_menus("m.rs", source), ["m.rs:3: .scrollable("]);
+    }
+
+    #[test]
+    fn a_title_case_button_is_found_and_a_sentence_case_one_is_not() {
+        let source = "fn b() {\n    Button::new(\"add\")\n        .label(\"Add Machine Identity\")\n        .outline();\n    Button::new(\"copy\").label(\"Copy path\");\n    Button::new(\"gh\").label(\"Open in GitHub\");\n}\n";
+        assert_eq!(
+            capitalised_buttons("b.rs", source, None, &PROPER),
+            ["b.rs:2: Add Machine Identity"]
+        );
+    }
+
+    #[test]
+    fn a_label_from_a_strings_module_is_read_through_its_alias() {
+        let modules = super::string_modules(
+            "use crate::strings::review::{checks as checks_words, dialogs as words, said};",
+        );
+        assert!(modules.contains(&(
+            "words".to_owned(),
+            vec!["review".to_owned(), "dialogs".to_owned()]
+        )));
+        assert!(modules.contains(&(
+            "said".to_owned(),
+            vec!["review".to_owned(), "said".to_owned()]
+        )));
+    }
+
+    /// The public side's buttons say what they do in sentence case, as
+    /// Concierge's do in its tests: only a glossary term or a product keeps
+    /// its capitals.
+    #[test]
+    fn every_shared_or_ensemblr_button_is_in_sentence_case() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut proper: Vec<String> = PROPER.iter().map(|word| (*word).to_owned()).collect();
+        proper.extend(glossary_words(&root.join("apps/ensemblr/GLOSSARY.md")).unwrap());
+        proper.extend(glossary_words(&root.join("GLOSSARY.md")).unwrap());
+        let proper: Vec<&str> = proper.iter().map(String::as_str).collect();
+        let app = root.join("apps/ensemblr/crates/ensemblr-app/src");
+        let mut found = capitalised_buttons_under(&root.join("crates"), None, &proper).unwrap();
+        found.extend(capitalised_buttons_under(&app, Some(&app.join("strings")), &proper).unwrap());
+        assert!(
+            found.is_empty(),
+            "buttons are in sentence case; keep a glossary term's capitals:\n{}",
+            found.join("\n")
+        );
+    }
+
+    #[test]
+    fn a_dialog_opened_past_the_shell_is_found() {
+        let source = "fn ask(window: &mut Window) {\n    window.open_dialog(cx, |d, _, _| d)\n}\n";
+        assert_eq!(foreign_dialogs("d.rs", source), ["d.rs:2: .open_dialog("]);
+    }
+
+    /// The public side's dialogs; Concierge's run the same scan in its
+    /// tests.
+    #[test]
+    fn every_shared_or_ensemblr_dialog_opens_through_the_shell() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut found = foreign_dialogs_under(&root.join("crates")).unwrap();
+        found.extend(foreign_dialogs_under(&root.join("apps/ensemblr/crates")).unwrap());
+        assert!(
+            found.is_empty(),
+            "open dialogs through ensemblr_ui::dialog::open or open_alert, which set the \
+             width, inset, surface and the close × by the dialog's kind:\n{}",
+            found.join("\n")
+        );
+    }
+
+    /// The public side's menus; Concierge's run the same scan in its tests.
+    #[test]
+    fn every_shared_or_ensemblr_menu_is_built_from_menu_rows() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut found = foreign_menus_under(&root.join("crates")).unwrap();
+        found.extend(foreign_menus_under(&root.join("apps/ensemblr/crates")).unwrap());
+        assert!(
+            found.is_empty(),
+            "build menus from ensemblr_ui::menu's Row and Menu, which keep the icon slot, \
+             the destructive look and menu_fit's scrolling:\n{}",
             found.join("\n")
         );
     }

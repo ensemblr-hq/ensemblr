@@ -167,6 +167,12 @@ fn base_said(base: &LocalBaseSync) -> Option<String> {
     Some(said.to_owned())
 }
 
+/// The discard dialog's title once it couldn't ask: the daemon is gone.
+pub(crate) const DISCARD_FAILED: &str = "Couldn't discard changes";
+
+/// The merge dialog's title once its summary couldn't be made.
+pub(crate) const MERGE_FAILED: &str = "Couldn't prepare the merge";
+
 /// The discard dialog's title, for one file or every uncommitted change.
 pub(crate) fn discard_title(file: Option<&str>) -> String {
     file.map_or_else(
@@ -174,10 +180,6 @@ pub(crate) fn discard_title(file: Option<&str>) -> String {
         |file| format!("Discard changes to {file}?"),
     )
 }
-
-/// The discard dialog's title once it can't say what a discard would do:
-/// it no longer asks a question it can't act on.
-pub(crate) const DISCARD_UNAVAILABLE: &str = "Couldn't check what to discard";
 
 /// What a discard would do.
 pub(crate) fn discard_body(tracked: u32, untracked: u32) -> String {

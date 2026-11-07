@@ -9,6 +9,7 @@
 
 use ensemblr_core::SessionId;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
@@ -336,14 +337,20 @@ fn close_button(
         )
 }
 
-/// "N more"'s menu: the tabs that didn't fit, each with its icon.
-pub(super) fn more_menu(menu: PopupMenu, more: &[TabFacts], tabs: &Entity<TabsModel>) -> PopupMenu {
-    more.iter().fold(
-        menu.min_w(px(200.)).max_w(px(320.)).scrollable(true),
-        |menu, facts| {
+/// "N more"'s menu: the tabs that didn't fit, each with its icon,
+/// scrolling only when they outgrow the window.
+pub(super) fn more_menu(
+    menu: PopupMenu,
+    more: &[TabFacts],
+    tabs: &Entity<TabsModel>,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
+    more.iter()
+        .fold(Menu::new(), |rows, facts| {
             let (facts, tabs) = (facts.clone(), tabs.clone());
             let key = facts.key;
-            menu.item(
+            rows.item_with_icon(
                 PopupMenuItem::element(move |_, cx| {
                     h_flex()
                         .w_full()
@@ -371,36 +378,44 @@ pub(super) fn more_menu(menu: PopupMenu, more: &[TabFacts], tabs: &Entity<TabsMo
                 })
                 .on_click(move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.activate(key, cx))),
             )
-        },
-    )
+        })
+        .build(menu.min_w(px(200.)).max_w(px(320.)), window, cx)
 }
 
-/// A tab's own menu: Rename (a Session's) and Close.
+/// A tab's own menu: Rename (a Session's) and Close, with Close's chord.
 pub(super) fn tab_menu(
     menu: PopupMenu,
     key: TabKey,
     tabs: &Entity<TabsModel>,
     strip: &WeakEntity<TabStrip>,
+    window: &Window,
+    cx: &App,
 ) -> PopupMenu {
-    let menu = match key {
+    let rows = match key {
         TabKey::Session(session) => {
             let strip = strip.clone();
-            menu.item(
-                PopupMenuItem::new(words::RENAME).on_click(move |_, window, cx| {
-                    let _gone =
-                        strip.update(cx, |strip, cx| strip.start_rename(session, window, cx));
-                }),
+            Menu::new().row(
+                Row::new(words::RENAME)
+                    .icon(Icon::default().path("icons/pencil.svg"))
+                    .on_click(move |_, window, cx| {
+                        let _gone =
+                            strip.update(cx, |strip, cx| strip.start_rename(session, window, cx));
+                    }),
             )
         }
-        TabKey::Draft(_) => menu,
+        TabKey::Draft(_) => Menu::new(),
     };
     let tabs = tabs.clone();
-    menu.item(
-        PopupMenuItem::new(crate::strings::chat::label(
-            crate::command::chat::ChatTabCommand::CloseTab,
-        ))
-        .on_click(move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)),
+    let close = crate::command::chat::ChatTabCommand::CloseTab;
+    rows.row(
+        Row::new(crate::strings::chat::label(close))
+            .icon(IconName::Close)
+            .shortcut(crate::command::action(crate::command::CommandId::ChatTab(
+                close,
+            )))
+            .on_click(move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)),
     )
+    .build(menu, window, cx)
 }
 
 /// The strip's room after its last control: a Session tab dropped there

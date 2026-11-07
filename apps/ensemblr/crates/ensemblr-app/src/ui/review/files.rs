@@ -112,7 +112,7 @@ impl FilesTab {
             event.position,
             window,
             cx,
-            move |menu, _, cx| menus::file_row(menu, &review, entry.path, folder, cx),
+            move |menu, window, cx| menus::file_row(menu, &review, entry.path, folder, window, cx),
             |this: &mut Self, cx| {
                 this.menu = None;
                 cx.notify();

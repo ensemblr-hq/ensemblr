@@ -108,7 +108,7 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
     });
     let window = cx
         .open_window(size(px(780.), px(420.)), |window, cx| {
-            let access = PopupMenu::build(window, cx, |menu, _, _| {
+            let access = PopupMenu::build(window, cx, |menu, window, cx| {
                 access_menu(
                     menu,
                     SUBMENU_WIDTH,
@@ -120,9 +120,11 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
                     Some(access_change_note(Harness::ClaudeCode).into()),
                     false,
                     |_, _| {},
+                    window,
+                    cx,
                 )
             });
-            let grants = PopupMenu::build(window, cx, |menu, _, _| {
+            let grants = PopupMenu::build(window, cx, |menu, window, cx| {
                 grant_menu(
                     menu,
                     SUBMENU_WIDTH,
@@ -144,6 +146,8 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
                     Some(grant_change_note(Harness::ClaudeCode).into()),
                     |_| false,
                     |_, _, _| {},
+                    window,
+                    cx,
                 )
             });
             let view = cx.new(|_| Pickers { access, grants });

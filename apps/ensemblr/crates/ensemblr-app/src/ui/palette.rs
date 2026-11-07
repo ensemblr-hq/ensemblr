@@ -39,10 +39,6 @@ use crate::state::prefs::Prefs;
 use crate::strings::{commands, palette as words};
 use crate::ui::status_mark::workspace_glyph;
 
-/// Its width, at most this share of the window's.
-const WIDTH: f32 = 640.;
-const MOST_OF_WINDOW: f32 = 0.7;
-
 /// Its top, as a share of the window's height.
 const TOP: f32 = 0.15;
 
@@ -544,18 +540,23 @@ pub(crate) fn show(
 ) -> Entity<PaletteView> {
     let view =
         cx.new(|cx| PaletteView::new(app.clone(), layout.clone(), palette.clone(), window, cx));
-    let size = window.viewport_size();
-    let width = px(WIDTH).min(size.width * MOST_OF_WINDOW);
-    let top = size.height * TOP;
+    let top = window.viewport_size().height * TOP;
     let shown = view.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .w(width)
-            .margin_top(top)
-            .close_button(false)
-            .p_0()
-            .child(shown.clone())
-    });
+    // A search over results: its field says what it is, Esc closes it.
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Search,
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, _| {
+            (
+                SharedString::default(),
+                // The field and the list run edge to edge, as a command
+                // menu's do; they inset their own rows.
+                dialog.margin_top(top).p_0().child(shown.clone()),
+            )
+        },
+    );
     // The dialog takes the keyboard as it opens, and a menu it came from
     // gives it back as it closes: the field takes it once both are done.
     let input = view.read(cx).input.clone();

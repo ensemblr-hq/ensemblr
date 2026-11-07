@@ -3,8 +3,8 @@
 //! "Use Never ask" goes ahead with the pick; Cancel, Escape or clicking away
 //! leaves the mode as it was (ADR 0084).
 
+use ensemblr_ui::dialog::{self, Size};
 use gpui::{App, Window};
-use gpui_component::WindowExt as _;
 
 use crate::model::approval::NeverAskQuestion;
 
@@ -16,7 +16,7 @@ pub(crate) fn confirm_never_ask(
     on_use: impl Fn(&mut App) + 'static,
 ) {
     let on_use = std::rc::Rc::new(on_use);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let on_use = on_use.clone();
         alert
             .confirm()

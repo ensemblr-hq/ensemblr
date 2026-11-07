@@ -1,6 +1,13 @@
-//! The dialogs both apps open: one geometry, one footer and one question
-//! before a destructive action.
+//! The dialogs both apps open: one shell, one geometry, one footer and one
+//! question before a destructive action. Every dialog opens through
+//! [`open`] or [`open_alert`] (a source scan holds both apps to it):
 //!
+//! - A [`Kind::Confirm`] asks before acting and has Cancel, so it has no
+//!   close ×; a [`Kind::Form`] or [`Kind::Info`] keeps one, drawn as a
+//!   button beside its title; a [`Kind::Search`] (the command palette) has
+//!   neither title nor ×.
+//! - Its surface is the page's in light and a step above it in dark, where
+//!   the page and the dimmed window behind it are close.
 //! - [`Size`] is a dialog's width, 440, 560 or 720, never wider than the
 //!   window allows ([`width`]); [`PADDING`] is its inset.
 //! - [`footer`] is Cancel and the dialog's own button, on the right, for
@@ -12,12 +19,134 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Window, px,
+    AnyElement, App, Hsla, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _,
+    Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant};
-use gpui_component::{Disableable as _, WindowExt as _, h_flex};
+use gpui_component::dialog::{AlertDialog, Dialog};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex};
 
 use crate::parts::Dense as _;
+use crate::tooltip::Tipped as _;
+
+/// What a dialog is for, which says whether it has a close ×.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Asks before doing something, with Cancel beside its button: no ×.
+    Confirm,
+    /// Takes input and has its own buttons: a ×.
+    Form,
+    /// Shows something to read or pick from: a ×.
+    Info,
+    /// A search field over results, as the command palette: no title and
+    /// no ×, the field says what it is and Esc closes it.
+    Search,
+}
+
+impl Kind {
+    /// Whether the dialog has a close × beside its title.
+    #[must_use]
+    pub const fn has_close(self) -> bool {
+        matches!(self, Self::Form | Self::Info)
+    }
+}
+
+/// A dialog's surface: the page's in light; one step up in dark, the
+/// popovers' surface, so it lifts off the dimmed window.
+#[must_use]
+pub fn surface(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    if theme.is_dark() {
+        theme.popover
+    } else {
+        theme.background
+    }
+}
+
+/// A dialog's title `text`, with the close × as a button beside it when
+/// `kind` has one. The dialog sets it in its one title style.
+fn title(text: SharedString, kind: Kind) -> AnyElement {
+    if !kind.has_close() {
+        return text.into_any_element();
+    }
+    h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(div().min_w_0().flex_1().child(text))
+        .child(
+            Button::new("dialog-close")
+                .outline()
+                .dense()
+                .icon(IconName::Close)
+                .tip(CLOSE)
+                .on_click(|_, window, cx| window.close_dialog(cx)),
+        )
+        .into_any_element()
+}
+
+/// The close button's tooltip.
+const CLOSE: &str = "Close";
+
+/// Opens a dialog of `kind`, `size` wide. `build` fills it and names its
+/// title, each time it draws, so a title can follow its state: a failed
+/// action retitles the dialog to say so.
+pub fn open(
+    kind: Kind,
+    size: Size,
+    window: &mut Window,
+    cx: &mut App,
+    build: impl Fn(Dialog, &mut Window, &mut App) -> (SharedString, Dialog) + 'static,
+) {
+    open_with(size, window, cx, move |dialog, window, cx| {
+        let (title, dialog) = build(dialog, window, cx);
+        (title, kind, dialog)
+    });
+}
+
+/// [`open`], with the kind named each draw too: a form that turns into a
+/// question ("Remove grace@example.com?") becomes a [`Kind::Confirm`] and
+/// loses its ×, and one that must not close yet (a recovery key showing
+/// once) can drop it.
+pub fn open_with(
+    size: Size,
+    window: &mut Window,
+    cx: &mut App,
+    build: impl Fn(Dialog, &mut Window, &mut App) -> (SharedString, Kind, Dialog) + 'static,
+) {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let dialog = dialog
+            .width(width(size, window))
+            .p(px(PADDING))
+            .bg(surface(cx))
+            .close_button(false);
+        let (text, kind, dialog) = build(dialog, window, cx);
+        if kind == Kind::Search {
+            dialog
+        } else {
+            dialog.title(title(text, kind))
+        }
+    });
+}
+
+/// Opens a confirmation `size` wide: its title, what follows, Cancel and
+/// its button on the right, and no ×.
+pub fn open_alert(
+    size: Size,
+    window: &mut Window,
+    cx: &mut App,
+    build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static,
+) {
+    window.open_alert_dialog(cx, move |alert, window, cx| {
+        let alert = alert
+            .width(width(size, window))
+            .p(px(PADDING))
+            .bg(surface(cx))
+            .close_button(false);
+        build(alert, window, cx)
+    });
+}
 
 /// A dialog's width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,7 +230,7 @@ pub fn confirm(
     cx: &mut App,
 ) {
     let act = Rc::new(act);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    open_alert(Size::Small, window, cx, move |alert, _, _| {
         let act = Rc::clone(&act);
         alert
             .confirm()

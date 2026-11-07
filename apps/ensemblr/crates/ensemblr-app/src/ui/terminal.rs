@@ -147,7 +147,7 @@ impl TerminalView {
     ) -> gpui_component::menu::PopupMenu
     + 'static {
         let (app, layout, model) = (self.app.clone(), self.layout.clone(), self.model.clone());
-        move |menu, _, cx| {
+        move |menu, window, cx| {
             let mut ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
             // Copy and Attach Selection need something selected here.
             ctx.terminals.terminal &= model.read(cx).has_selection();
@@ -158,7 +158,7 @@ impl TerminalView {
                 // The rest run as their commands do, through the dock.
                 other => window.dispatch_action(crate::command::terminals::action(other), cx),
             });
-            menus::terminal_items(menu, &ctx, &run)
+            menus::terminal_items(menu, &ctx, &run, window, cx)
         }
     }
 }

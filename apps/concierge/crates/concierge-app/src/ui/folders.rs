@@ -11,15 +11,16 @@ use std::path::Path;
 
 use concierge_client::{FolderPlace, FolderTarget, ProjectInfo, TaskInfo};
 use concierge_core::{FolderMode, TaskId};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{
     Anchor, AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, div, px,
+    SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenu;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use crate::model::file_menu::{TaskPlace, task_places};
@@ -105,8 +106,8 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
                 .ghost()
                 .dropdown_caret(true)
                 .tip(OPEN_PLACE)
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                    places_menu(menu, task, &places, &app, cx)
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+                    places_menu(menu, task, &places, &app, window, cx)
                 }),
         )
         .into_any_element()
@@ -131,29 +132,26 @@ pub(crate) fn places_menu(
     task: TaskId,
     places: &[TaskPlace],
     app: &Entity<AppState>,
+    window: &Window,
     cx: &App,
 ) -> PopupMenu {
     let (own, folders): (Vec<&TaskPlace>, Vec<&TaskPlace>) = places
         .iter()
         .partition(|place| !matches!(place, TaskPlace::Folder(_)));
-    let item = |place: &TaskPlace| {
+    let row = |place: &TaskPlace| {
         let (app, place) = (app.clone(), place.clone());
-        PopupMenuItem::new(place.label())
+        Row::new(place.label())
             .icon(place_icon(&place, cx))
             .on_click(move |_, window, cx| {
                 let place = place.clone();
                 app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
             })
     };
-    let menu = own
-        .into_iter()
-        .fold(menu.scrollable(true), |menu, place| menu.item(item(place)));
-    if folders.is_empty() {
-        return menu;
-    }
-    folders
-        .into_iter()
-        .fold(menu.separator(), |menu, place| menu.item(item(place)))
+    Menu::new()
+        .rows(own.into_iter().map(row))
+        .separator()
+        .rows(folders.into_iter().map(row))
+        .build(menu, window, cx)
 }
 
 /// A place's icon. The Project's directory has the Project's own, as the
@@ -400,13 +398,19 @@ impl Chip<'_> {
             glyph.text_color(cx.theme().muted_foreground),
             false,
             Anchor::BottomLeft,
-            move |menu, _, cx| {
+            move |menu, window, cx| {
                 let held_back = model.read(cx).held_back(cx);
                 let (model, folder) = (model.clone(), folder.clone());
-                mode_menu(menu, setting.choices(held_back), move |mode, _, cx| {
-                    let folder = folder.clone();
-                    model.update(cx, |model, cx| model.set_folder_mode(folder, mode, cx));
-                })
+                mode_menu(
+                    menu,
+                    setting.choices(held_back),
+                    window,
+                    cx,
+                    move |mode, _, cx| {
+                        let folder = folder.clone();
+                        model.update(cx, |model, cx| model.set_folder_mode(folder, mode, cx));
+                    },
+                )
             },
         )
     }

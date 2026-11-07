@@ -6,8 +6,8 @@
 //! the old one stops working.
 
 use concierge_core::{AccountId, MachineId};
+use ensemblr_ui::dialog::{self, Size};
 use gpui::{App, Entity, Window};
-use gpui_component::WindowExt as _;
 use gpui_component::button::ButtonVariant;
 
 use crate::model::keys::{NEW_KEY_NOTE, NEW_KEY_TITLE};
@@ -22,7 +22,7 @@ pub(super) fn sign_out_machine(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let model = model.clone();
         alert
             .confirm()
@@ -49,7 +49,7 @@ pub(super) fn new_recovery_key(
     cx: &mut App,
 ) {
     let description = format!("For {email}. {NEW_KEY_NOTE}");
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let model = model.clone();
         alert
             .confirm()
@@ -75,7 +75,7 @@ pub(super) fn remove_here(
     cx: &mut App,
 ) {
     let title = format!("Remove {email} from this Machine?");
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let model = model.clone();
         alert
             .confirm()
@@ -101,7 +101,7 @@ pub(super) fn forget_here(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let model = model.clone();
         alert
             .confirm()

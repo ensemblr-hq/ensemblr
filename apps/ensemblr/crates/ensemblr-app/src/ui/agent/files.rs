@@ -17,10 +17,11 @@ mod tests;
 
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_ui::menu::Menu;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, px};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenuItem;
 use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -45,23 +46,24 @@ pub(crate) struct RestorePoint {
     pub(crate) turn: TurnId,
 }
 
-/// `menu` with a prompt's "Restore files to before this turn…" item,
-/// disabled with its reason while a turn runs or once the ref is pruned.
-pub(crate) fn restore_item(
-    menu: PopupMenu,
-    point: RestorePoint,
-    window: &Window,
-    cx: &App,
-) -> PopupMenu {
+/// `rows` with a prompt's "Restore files to before this turn…" item,
+/// disabled with its reason under it while a turn runs or once the ref is
+/// pruned: a sentence, too long to sit beside the label.
+pub(crate) fn restore_item(rows: Menu, point: RestorePoint, window: &Window, cx: &App) -> Menu {
     // Off, it takes no click and the keyboard skips it, as it looks.
     let off = why_not(point, window, cx).is_some();
-    menu.separator().item(
+    rows.separator().tall_item(
         PopupMenuItem::element(move |window, cx| item(point, window, cx))
             .icon(Icon::new(IconName::Undo2))
             .disabled(off)
             .on_click(move |_, window, cx| restore_to(point, window, cx)),
+        // The reason's line under the label, when it shows.
+        if off { REASON_LINE } else { 0 },
     )
 }
+
+/// The pixels the Restore item's reason takes under its label.
+const REASON_LINE: u32 = 18;
 
 /// Why `point` can't be restored now, if it can't.
 pub(crate) fn why_not(point: RestorePoint, window: &Window, cx: &App) -> Option<Blocked> {

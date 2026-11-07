@@ -9,13 +9,14 @@
 use std::rc::Rc;
 
 use ensemblr_core::RepoPath;
+use ensemblr_ui::menu::{Menu, Row};
 use gpui::{App, Context, Entity, Window};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenu;
 
 use super::commands::{on_file, on_thread};
 use crate::command::menus::{Entry, entries};
 use crate::command::review::{ReviewCommand, ReviewPlace};
-use crate::command::{CommandId, Ctx, MenuPlace, availability};
+use crate::command::{CommandId, Ctx, MenuPlace, action, availability};
 use crate::state::layout::SavedLayout;
 use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::commands::label;
@@ -33,8 +34,12 @@ pub(crate) fn item_label(command: ReviewCommand, on: bool) -> &'static str {
     }
 }
 
-/// `menu` with `place`'s items, each running `pick`; disabled where `ctx`
-/// says so.
+/// `menu` with `place`'s items, each running `pick` and showing its
+/// command's chord; disabled where `ctx` says so.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the menu, its place and the window it fits in"
+)]
 fn items(
     menu: PopupMenu,
     place: ReviewPlace,
@@ -42,30 +47,31 @@ fn items(
     pick: &Pick,
     skip: impl Fn(ReviewCommand) -> bool,
     on: bool,
+    window: &Window,
     cx: &App,
 ) -> PopupMenu {
-    let mut menu = menu;
+    let mut rows = Menu::new();
     for entry in shown(place, &skip) {
-        menu = match entry {
+        rows = match entry {
             Entry::Command(CommandId::Review(command)) => {
                 let pick = Rc::clone(pick);
-                let label = item_label(command, on);
-                let item = if destroys(command) {
-                    crate::ui::destructive::menu_item(label, cx)
+                let id = CommandId::Review(command);
+                let row = Row::new(item_label(command, on))
+                    .shortcut(action(id))
+                    .disabled(!availability(id, ctx).is_live())
+                    .on_click(move |_, window, cx| pick(command, window, cx));
+                rows.row(if destroys(command) {
+                    crate::ui::destructive::menu_row(row)
                 } else {
-                    PopupMenuItem::new(label)
-                };
-                menu.item(
-                    item.disabled(!availability(CommandId::Review(command), ctx).is_live())
-                        .on_click(move |_, window, cx| pick(command, window, cx)),
-                )
+                    row
+                })
             }
-            Entry::Separator => menu.separator(),
+            Entry::Separator => rows.separator(),
             // The bar's own entries never sit in a panel's menu.
-            _ => menu,
+            _ => rows,
         };
     }
-    menu
+    rows.build(menu, window, cx)
 }
 
 /// Whether `command` destroys work: its item wears the danger ink.
@@ -110,7 +116,7 @@ pub(crate) fn change_row(
     menu: PopupMenu,
     review: &Entity<ReviewState>,
     path: RepoPath,
-    _: &mut Window,
+    window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
@@ -126,6 +132,7 @@ pub(crate) fn change_row(
         &pick,
         |_| false,
         viewed,
+        window,
         cx,
     )
 }
@@ -136,6 +143,7 @@ pub(crate) fn file_row(
     review: &Entity<ReviewState>,
     path: RepoPath,
     folder: bool,
+    window: &Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
@@ -145,7 +153,16 @@ pub(crate) fn file_row(
         on_file(command, &review, path.clone(), window, cx);
     });
     let skip = move |command| folder && command == ReviewCommand::OpenFile;
-    items(menu, ReviewPlace::FileRow, &ctx, &pick, skip, viewed, cx)
+    items(
+        menu,
+        ReviewPlace::FileRow,
+        &ctx,
+        &pick,
+        skip,
+        viewed,
+        window,
+        cx,
+    )
 }
 
 /// A thread's menu: GitHub's has Open on GitHub and Add to chat only;
@@ -154,6 +171,7 @@ pub(crate) fn thread(
     menu: PopupMenu,
     review: &Entity<ReviewState>,
     thread: ThreadRef,
+    window: &Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
@@ -181,7 +199,16 @@ pub(crate) fn thread(
             command == ReviewCommand::OpenOnGithub
         }
     };
-    items(menu, ReviewPlace::Thread, &ctx, &pick, skip, resolved, cx)
+    items(
+        menu,
+        ReviewPlace::Thread,
+        &ctx,
+        &pick,
+        skip,
+        resolved,
+        window,
+        cx,
+    )
 }
 
 /// Whether `path` is marked viewed.

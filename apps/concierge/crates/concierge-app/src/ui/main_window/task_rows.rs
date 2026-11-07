@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use concierge_client::{AccountThing, TaskInfo};
 use concierge_core::{AccountChoice, ProjectId, TaskId};
+use ensemblr_ui::menu::{Menu, Row};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -18,7 +19,7 @@ use gpui::{
     Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
-use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 
 use super::confirm::confirm_delete_task;
@@ -377,45 +378,44 @@ fn task_menu(
 ) -> PopupMenu {
     let task = target.task;
     let view = target.view.clone();
-    let rename =
-        PopupMenuItem::new("Rename")
-            .icon(Lucide::Pencil)
-            .on_click(move |_, window, cx| {
-                let view = view.clone();
-                // After the menu has closed and given focus back, so the box
-                // keeps it.
-                window.defer(cx, move |window, cx| {
-                    // The window is gone only when it closed.
-                    let _gone = view.update(cx, |this, cx| this.start_renaming(task, window, cx));
-                });
+    let rename = Row::new("Rename")
+        .icon(Lucide::Pencil)
+        .on_click(move |_, window, cx| {
+            let view = view.clone();
+            // After the menu has closed and given focus back, so the box
+            // keeps it.
+            window.defer(cx, move |window, cx| {
+                // The window is gone only when it closed.
+                let _gone = view.update(cx, |this, cx| this.start_renaming(task, window, cx));
             });
+        });
     let app = target.app.clone();
     let pin = if target.pinned {
-        PopupMenuItem::new("Unpin")
+        Row::new("Unpin")
             .icon(Lucide::PinOff)
             .on_click(move |_, _, cx| app.update(cx, |app, cx| app.unpin_task(task, cx)))
     } else {
-        PopupMenuItem::new("Pin")
+        Row::new("Pin")
             .icon(Lucide::Pin)
             .on_click(move |_, _, cx| app.update(cx, |app, cx| app.pin_task(task, None, cx)))
     };
     let moves = target.clone();
     let (app, title) = (target.app.clone(), target.title.clone());
-    let delete =
-        PopupMenuItem::new("Delete…")
-            .icon(Lucide::Trash)
-            .on_click(move |_, window, cx| {
-                let (app, title) = (app.clone(), title.clone());
-                // After the menu has closed, so the question takes the focus.
-                window.defer(cx, move |window, cx| {
-                    ask_to_delete(app, task, title, window, cx);
-                });
+    let delete = Row::new("Delete…")
+        .icon(Lucide::Trash)
+        .danger()
+        .on_click(move |_, window, cx| {
+            let (app, title) = (app.clone(), title.clone());
+            // After the menu has closed, so the question takes the focus.
+            window.defer(cx, move |window, cx| {
+                ask_to_delete(app, task, title, window, cx);
             });
+        });
     // Only a Task outside a Project moves on its own; one in a Project
     // moves with it.
     let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
     let (move_app, move_title, from) = (target.app.clone(), target.title.clone(), target.account);
-    let move_to = PopupMenuItem::new("Move to Account…")
+    let move_to = Row::new("Move to Account…")
         .icon(Lucide::ArrowRightLeft)
         .on_click(move |_, window, cx| {
             let (app, title) = (move_app.clone(), move_title.clone());
@@ -434,72 +434,76 @@ fn task_menu(
         });
     // Three groups: the Task itself, where it is and where it goes, and
     // Delete apart.
-    let menu = menu.item(rename).item(pin).separator();
-    places_items(menu, target, cx)
-        .submenu_with_icon(
-            Some(Icon::new(Lucide::FolderInput)),
+    let places = places_rows(target, cx);
+    let rows = Menu::new()
+        .row(rename)
+        .row(pin)
+        .separator()
+        .rows(places)
+        .submenu(
             "Move to Project",
+            Some(Icon::new(Lucide::FolderInput)),
             window,
             cx,
-            move |menu, _, _| project_menu(menu, &moves),
+            |rows| project_rows(rows, &moves),
         )
-        .when(offers_move, |menu| menu.item(move_to))
-        .separator()
-        .item(delete)
+        .rows(offers_move.then_some(move_to));
+    rows.row(delete).build(menu, window, cx)
 }
 
-/// The items that open the Task's Scratch, and its Project's directory when
+/// The rows that open the Task's Scratch, and its Project's directory when
 /// it is in a Project, in the file manager.
-fn places_items(mut menu: PopupMenu, target: &MenuTarget, cx: &App) -> PopupMenu {
+fn places_rows(target: &MenuTarget, cx: &App) -> Vec<Row> {
     let task = target.task;
     let places = [
         Some((TaskPlace::Scratch, OPEN_SCRATCH)),
         target
             .project
-            .map(|_| (TaskPlace::ProjectDirectory, "Open Project directory")),
+            .map(|_| (TaskPlace::ProjectDirectory, "Open Project Directory")),
     ];
-    for (place, label) in places.into_iter().flatten() {
-        let app = target.app.clone();
-        menu = menu.item(
-            PopupMenuItem::new(label)
+    places
+        .into_iter()
+        .flatten()
+        .map(|(place, label)| {
+            let app = target.app.clone();
+            Row::new(label)
                 .icon(place_icon(&place, cx))
                 .on_click(move |_, window, cx| {
                     let place = place.clone();
                     app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
-                }),
-        );
-    }
-    menu
+                })
+        })
+        .collect()
 }
 
 /// The Projects a Task can move into, its own checked, and a way out of
 /// its Project when it's in one.
-fn project_menu(menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
+fn project_rows(rows: Menu, target: &MenuTarget) -> Menu {
     let task = target.task;
-    let mut menu = menu.scrollable(true);
     if target.projects.is_empty() {
-        return menu.item(PopupMenuItem::label("No Projects yet"));
+        return rows.row(Row::new("No Projects Yet").disabled(true));
     }
-    for (project, name) in target.projects.iter() {
+    let rows = target.projects.iter().fold(rows, |rows, (project, name)| {
         let project = *project;
         let app = target.app.clone();
-        menu = menu.item(
-            PopupMenuItem::new(name.clone())
+        rows.row(
+            Row::new(name.clone())
                 .icon(Lucide::Box)
                 .checked(target.project == Some(project))
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| app.move_task(task, Some(project), cx));
                 }),
-        );
+        )
+    });
+    if target.project.is_none() {
+        return rows;
     }
-    if target.project.is_some() {
-        let app = target.app.clone();
-        menu = menu.separator().item(
-            PopupMenuItem::new("Remove from Project")
-                .on_click(move |_, _, cx| app.update(cx, |app, cx| app.move_task(task, None, cx))),
-        );
-    }
-    menu
+    let app = target.app.clone();
+    // It moves the Task out, it destroys nothing: a plain row.
+    rows.separator().row(
+        Row::new("Remove from Project")
+            .on_click(move |_, _, cx| app.update(cx, |app, cx| app.move_task(task, None, cx))),
+    )
 }
 
 /// Asks whether to delete `task`, once the daemon said whether it is a Run

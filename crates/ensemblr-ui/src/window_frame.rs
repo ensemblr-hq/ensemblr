@@ -341,13 +341,18 @@ fn layer_corners(look: Look, decorations: Decorations, scale: f32) -> Corners<Pi
 /// 0.55 a dark page went almost to black.
 const DARK_DIM: f32 = 0.3;
 
-/// What an open dialog dims the window with: the theme's `ink`, faintly, in
+/// How much a cool slate an open dialog lays over a light window: little
+/// enough that the sidebar and the content panel keep their edges. At 0.15
+/// of the warm ink both went to one flat grey.
+const LIGHT_DIM: f32 = 0.08;
+
+/// What an open dialog dims the window with: a cool slate, faintly, in
 /// light mode, and black in dark mode, where the ink is light.
-fn dim(dark: bool, ink: Hsla) -> Hsla {
+fn dim(dark: bool, _ink: Hsla) -> Hsla {
     if dark {
         hsla(0., 0., 0., DARK_DIM)
     } else {
-        ink.opacity(0.15)
+        hsla(220. / 360., 0.25, 0.2, LIGHT_DIM)
     }
 }
 
@@ -631,6 +636,15 @@ mod tests {
         Look, RADIUS, ResizeEdge, SHADOW_INSET, corners, dim, layer_corners, resize_edge,
         see_through_when,
     };
+
+    #[test]
+    fn a_light_dialog_dim_keeps_the_panels_apart() {
+        // Light's panels differ by a few levels of grey: a heavy dim
+        // flattens them into one.
+        let dim = dim(false, gpui::black());
+        assert!(dim.a <= 0.1, "dims by {}", dim.a);
+        assert!(dim.a > 0., "a dialog still dims");
+    }
 
     #[test]
     fn a_dark_dialog_dim_keeps_the_page_behind_legible() {

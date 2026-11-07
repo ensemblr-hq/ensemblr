@@ -13,6 +13,7 @@ use std::path::Path;
 use ensemblr_client::settings::OpenTarget;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::desktop_entry::TargetKind;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -149,7 +150,7 @@ pub(crate) fn button(
                         deferred(
                             anchored()
                                 .anchor(Anchor::TopRight)
-                                .snap_to_window_with_margin(px(8.))
+                                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
                                 .child(menu_frame(&open_in, workspace, menu)),
                         )
                         .with_priority(POPUP),
@@ -201,7 +202,7 @@ pub(crate) fn show_menu(
         )
     };
     let (app, held) = (app.clone(), open_in.clone());
-    let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+    let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
         let shown = Shown {
             app: &app,
             open_in: &held,
@@ -212,6 +213,8 @@ pub(crate) fn show_menu(
             &shown,
             &targets,
             primary.as_deref(),
+            window,
+            cx,
         )
     });
     // The keyboard goes back to what had it once the menu closes, as the
@@ -239,27 +242,30 @@ struct Shown<'a> {
 }
 
 /// The menu's items: each target with its number, then Copy path and
-/// Refresh.
+/// Refresh. Every row draws its own icon column, the targets' app icons
+/// and the two glyphs alike, so every row's words start on one edge.
 fn items(
     menu: PopupMenu,
     shown: &Shown<'_>,
     targets: &[OpenTarget],
     primary: Option<&str>,
+    window: &Window,
+    cx: &App,
 ) -> PopupMenu {
     let workspace = shown.workspace;
-    let mut menu = menu;
+    let mut rows = Menu::new();
     if targets.is_empty() {
-        menu = menu.label(words::NONE_FOUND);
+        rows = rows.row(Row::new(words::NONE_FOUND).disabled(true));
     }
     for entry in entries(targets, primary) {
-        menu = match entry {
-            Entry::Separator => menu.separator(),
+        rows = match entry {
+            Entry::Separator => rows.separator(),
             Entry::Target { index, key, .. } => {
                 let Some(target) = targets.get(usize::from(index)).cloned() else {
                     continue;
                 };
                 let open_in = shown.open_in.clone();
-                menu.item(
+                rows.item_with_icon(
                     PopupMenuItem::element(move |_, cx| {
                         h_flex()
                             .w_full()
@@ -290,17 +296,18 @@ fn items(
         };
     }
     let (app, refresh) = (shown.app.clone(), shown.open_in.clone());
-    menu.separator()
-        .item(
+    rows.separator()
+        .item_with_icon(
             PopupMenuItem::element(|_, cx| glyph_row(IconName::Copy, words::COPY_PATH, cx))
                 .on_click(move |_, window, cx| copy_path(&app, workspace, window, cx)),
         )
-        .item(
+        .item_with_icon(
             PopupMenuItem::element(|_, cx| glyph_row(IconName::RefreshCw, words::REFRESH, cx))
                 .on_click(move |_, _, cx| {
                     refresh.update(cx, |open_in, cx| open_in.refresh(true, cx));
                 }),
         )
+        .build(menu, window, cx)
 }
 
 /// A menu row with a glyph in the targets' icon column, so every row's

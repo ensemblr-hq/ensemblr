@@ -9,13 +9,14 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::{Column, frame, text};
+use crate::menu::{Menu, Row};
 use crate::parts::Dense as _;
 use crate::settings_parts::choices as pick;
 use crate::status_mark::{self as marks, Shape, Tone};
@@ -304,7 +305,7 @@ fn menu(
     button
         .probe("recovery-menu")
         .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, _| {
+        .dropdown_menu(move |menu, window, cx| {
             let detailed = choices.iter().any(|choice| choice.detail.is_some());
             let width = px(pick::MENU_WIDTH);
             let menu = if detailed {
@@ -312,23 +313,34 @@ fn menu(
             } else {
                 menu
             };
-            choices.iter().fold(menu, |menu, choice| {
-                let (id, picked, recover) = (id.clone(), choice.id.clone(), recover.clone());
-                let item = match &choice.detail {
-                    Some(detail) => pick::choice(
-                        pick::MENU_WIDTH,
-                        choice.label.clone(),
-                        detail.clone(),
-                        choice.checked,
-                        false,
-                    ),
-                    None => PopupMenuItem::new(choice.label.clone()).checked(choice.checked),
-                };
-                menu.item(item.on_click(move |_, window, cx| {
-                    if let Some(recover) = &recover {
-                        recover(&id, &picked, window, cx);
+            choices
+                .iter()
+                .fold(Menu::new(), |rows, choice| {
+                    let (id, picked, recover) = (id.clone(), choice.id.clone(), recover.clone());
+                    let pick = move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+                        if let Some(recover) = &recover {
+                            recover(&id, &picked, window, cx);
+                        }
+                    };
+                    match &choice.detail {
+                        Some(detail) => rows.tall_item(
+                            pick::choice(
+                                pick::MENU_WIDTH,
+                                choice.label.clone(),
+                                detail.clone(),
+                                choice.checked,
+                                false,
+                            )
+                            .on_click(pick),
+                            pick::choice_extra(pick::MENU_WIDTH, 0., detail),
+                        ),
+                        None => rows.row(
+                            Row::new(choice.label.clone())
+                                .checked(choice.checked)
+                                .on_click(pick),
+                        ),
                     }
-                }))
-            })
+                })
+                .build(menu, window, cx)
         })
 }

@@ -8,6 +8,7 @@ use std::path::Path;
 
 use concierge_client::ProjectInfo;
 use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
@@ -15,7 +16,7 @@ use gpui::{
     ParentElement as _, SharedString, Styled as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
@@ -174,27 +175,29 @@ impl AutomationView {
             .label(label)
             .dropdown_caret(true)
             .disabled(!editable)
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, cx| {
                 let none = model.clone();
-                let menu = menu.scrollable(true).item(
-                    PopupMenuItem::new("No Project")
-                        .checked(current.is_none())
-                        .on_click(move |_, _, cx| {
+                let rows =
+                    Menu::new().row(Row::new("No Project").checked(current.is_none()).on_click(
+                        move |_, _, cx| {
                             none.update(cx, |model, cx| model.edit(|d| d.set_project(None), cx));
-                        }),
-                );
-                projects.iter().fold(menu, |menu, (id, name)| {
-                    let (model, id) = (model.clone(), *id);
-                    menu.item(
-                        PopupMenuItem::new(name.clone())
-                            .checked(current == Some(id))
-                            .on_click(move |_, _, cx| {
-                                model.update(cx, |model, cx| {
-                                    model.edit(|d| d.set_project(Some(id)), cx);
-                                });
-                            }),
-                    )
-                })
+                        },
+                    ));
+                projects
+                    .iter()
+                    .fold(rows, |rows, (id, name)| {
+                        let (model, id) = (model.clone(), *id);
+                        rows.row(
+                            Row::new(name.clone())
+                                .checked(current == Some(id))
+                                .on_click(move |_, _, cx| {
+                                    model.update(cx, |model, cx| {
+                                        model.edit(|d| d.set_project(Some(id)), cx);
+                                    });
+                                }),
+                        )
+                    })
+                    .build(menu, window, cx)
             })
     }
 
@@ -273,13 +276,22 @@ impl AutomationView {
             .label(current.to_string())
             .dropdown_caret(true)
             .disabled(!editable)
-            .dropdown_menu(move |menu, _, cx| {
+            .dropdown_menu(move |menu, window, cx| {
                 // The draft's Grants, so a lower level says which it drops.
                 let items = access_items(current, &model.read(cx).draft().grants);
                 let model = model.clone();
-                access_menu(menu, MENU_WIDTH, items, None, false, move |level, cx| {
-                    model.update(cx, |model, cx| model.edit(|d| d.set_access(level), cx));
-                })
+                access_menu(
+                    menu,
+                    MENU_WIDTH,
+                    items,
+                    None,
+                    false,
+                    move |level, cx| {
+                        model.update(cx, |model, cx| model.edit(|d| d.set_access(level), cx));
+                    },
+                    window,
+                    cx,
+                )
             })
     }
 
@@ -400,14 +412,20 @@ impl Chip<'_> {
             glyph.text_color(cx.theme().muted_foreground),
             !editable,
             Anchor::TopLeft,
-            move |menu, _, _| {
+            move |menu, window, cx| {
                 let (model, folder) = (model.clone(), folder.clone());
-                mode_menu(menu, setting.choices(false), move |mode, _, cx| {
-                    let folder = folder.clone();
-                    model.update(cx, |model, cx| {
-                        model.edit(|d| d.set_folder_mode(&folder, mode), cx);
-                    });
-                })
+                mode_menu(
+                    menu,
+                    setting.choices(false),
+                    window,
+                    cx,
+                    move |mode, _, cx| {
+                        let folder = folder.clone();
+                        model.update(cx, |model, cx| {
+                            model.edit(|d| d.set_folder_mode(&folder, mode), cx);
+                        });
+                    },
+                )
             },
         )
     }

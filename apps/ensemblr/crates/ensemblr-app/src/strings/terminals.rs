@@ -167,15 +167,19 @@ pub(crate) fn not_running(script: &str) -> String {
 /// A run script this Machine isn't offered.
 pub(crate) const NOT_AVAILABLE_HERE: &str = "Not available on this machine";
 
-/// A run script's item in the run menu: why it is greyed when this
-/// machine isn't offered it.
-pub(crate) fn run_item(script: &str, offered: bool, running: Option<&str>) -> String {
-    let label = script_label(script);
+/// Why a run script's item in the run menu can't be picked: this machine
+/// isn't offered it, or another script runs. The running one has none: its
+/// dot says so.
+pub(crate) fn run_unavailable(
+    script: &str,
+    offered: bool,
+    running: Option<&str>,
+) -> Option<String> {
     match running {
-        _ if !offered => format!("{label} · not on this machine"),
-        Some(running) if running == script => format!("{label} · running"),
-        Some(running) => format!("{label} · stop {} first", script_label(running)),
-        None => label,
+        _ if !offered => Some("Not on this machine".to_owned()),
+        Some(running) if running == script => None,
+        Some(running) => Some(format!("Stop {} first", script_label(running))),
+        None => None,
     }
 }
 
@@ -222,7 +226,7 @@ mod tests {
     use ensemblr_client::TerminalFailure;
     use ensemblr_core::terminal::{SpawnFailure, TerminalId};
 
-    use super::{failure, run_item, tab};
+    use super::{failure, run_unavailable, tab};
     use crate::model::dock::Label;
 
     #[test]
@@ -265,16 +269,19 @@ mod tests {
 
     #[test]
     fn a_script_this_machine_isnt_offered_says_so_in_the_run_menu() {
-        assert_eq!(run_item("dev-server", true, None), "Dev server");
-        assert_eq!(run_item("e2e", false, None), "E2e · not on this machine");
+        assert_eq!(run_unavailable("dev-server", true, None), None);
+        assert_eq!(
+            run_unavailable("e2e", false, None).as_deref(),
+            Some("Not on this machine")
+        );
     }
 
     #[test]
     fn while_a_run_script_runs_the_menu_says_why_the_others_wait() {
-        assert_eq!(run_item("serve", true, Some("serve")), "Serve · running");
+        assert_eq!(run_unavailable("serve", true, Some("serve")), None);
         assert_eq!(
-            run_item("e2e", true, Some("serve")),
-            "E2e · stop Serve first"
+            run_unavailable("e2e", true, Some("serve")).as_deref(),
+            Some("Stop Serve first")
         );
     }
 }

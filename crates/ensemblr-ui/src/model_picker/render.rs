@@ -20,8 +20,8 @@ use super::{
 };
 use crate::parts::{keycap, picked_segment};
 use crate::row_fill::RowFill;
-use crate::state::Fill;
 use crate::space::{self, rows};
+use crate::state::Fill;
 use crate::tooltip::Tipped;
 use crate::type_ramp::TypeRamp as _;
 

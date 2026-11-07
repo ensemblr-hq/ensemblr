@@ -11,6 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ensemblr_ui::menu::{Menu, Row};
 use gpui::assets::IconName as Lucide;
 use gpui::{
     AnyElement, App, ClipboardItem, Entity, Global, IntoElement, MouseButton, ParentElement,
@@ -122,7 +123,7 @@ where
         MenuHost::Own => {
             let app = app.clone();
             element
-                .context_menu(move |menu, _, cx| file_items(menu, &target, &app, cx))
+                .context_menu(move |menu, window, cx| file_items(menu, &target, &app, window, cx))
                 .into_any_element()
         }
         MenuHost::Row(row) => element
@@ -148,35 +149,28 @@ pub(crate) fn file_items(
     menu: PopupMenu,
     target: &FileTarget,
     app: &Entity<AppState>,
+    window: &Window,
     cx: &App,
 ) -> PopupMenu {
     let plan = file_menu(&target.path, target.copies_image, target.path.exists());
-    let item = |item: FileItem| {
+    let row = |item: FileItem| {
         let (path, app) = (target.path.clone(), app.clone());
-        PopupMenuItem::new(item.label())
+        Row::new(item.label())
             .icon(icon(item))
             .disabled(plan.missing)
             .on_click(move |_, window, cx| run(item, &path, &app, window, cx))
     };
-    let menu = if plan.missing {
-        menu.item(missing_note(cx)).separator()
+    let rows = if plan.missing {
+        Menu::new().item_with_icon(missing_note(cx)).separator()
     } else {
-        menu
+        Menu::new()
     };
-    let menu = plan
-        .opening
-        .iter()
-        .fold(menu, |menu, opening| menu.item(item(*opening)));
-    let menu = plan
-        .copying
-        .iter()
-        .fold(menu.separator(), |menu, copying| menu.item(item(*copying)));
-    if plan.adding.is_empty() {
-        return menu;
-    }
-    plan.adding
-        .iter()
-        .fold(menu.separator(), |menu, adding| menu.item(item(*adding)))
+    rows.rows(plan.opening.iter().map(|opening| row(*opening)))
+        .separator()
+        .rows(plan.copying.iter().map(|copying| row(*copying)))
+        .separator()
+        .rows(plan.adding.iter().map(|adding| row(*adding)))
+        .build(menu, window, cx)
 }
 
 /// The line that says the file is gone. Nothing to click, but it reads as

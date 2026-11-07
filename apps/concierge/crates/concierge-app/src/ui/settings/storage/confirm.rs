@@ -3,6 +3,7 @@
 //! before it runs. Deleting the picked Tasks asks the same way, Task by
 //! Task (ADR 0101).
 
+use ensemblr_ui::dialog::{self, Size};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -13,7 +14,6 @@ use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, px,
 };
-use gpui_component::WindowExt as _;
 use gpui_component::button::ButtonVariant;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -24,9 +24,6 @@ use crate::model::previews::size;
 use crate::model::storage::bulk::BulkDeletion;
 use crate::model::storage::{Batch, kind_label};
 use crate::state::storage::StorageModel;
-
-/// How wide the question is.
-const WIDTH: f32 = 560.;
 
 /// How tall the list of paths gets before it scrolls.
 const LIST_HEIGHT: f32 = 240.;
@@ -51,12 +48,11 @@ pub(crate) fn confirm_trash(
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let batch = Batch::of(&question.items.iter().collect::<Vec<_>>());
     let question = Rc::new(question);
-    window.open_alert_dialog(cx, move |alert, _, cx| {
+    dialog::open_alert(Size::Medium, window, cx, move |alert, _, cx| {
         let paths = batch.paths.clone();
         let model = model.clone();
         alert
             .confirm()
-            .width(px(WIDTH))
             .title(question.title.clone())
             .description(body(&question, &batch, home.as_deref(), cx))
             .ok_text("Move to trash")
@@ -137,11 +133,10 @@ pub(crate) fn confirm_delete_tasks(
 ) {
     let (title, description) = bulk.question();
     let bulk = Rc::new(bulk);
-    window.open_alert_dialog(cx, move |alert, _, cx| {
+    dialog::open_alert(Size::Medium, window, cx, move |alert, _, cx| {
         let (chosen, model) = (Rc::clone(&bulk), model.clone());
         alert
             .confirm()
-            .width(px(WIDTH))
             .title(title.clone())
             .description(tasks_body(description.clone(), &bulk, cx))
             .ok_text("Delete")

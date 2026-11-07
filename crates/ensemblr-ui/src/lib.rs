@@ -35,6 +35,7 @@ pub mod highlight;
 pub mod icon_size;
 pub mod ink;
 pub mod markdown;
+pub mod menu;
 pub mod menu_fit;
 mod model;
 pub mod model_picker;

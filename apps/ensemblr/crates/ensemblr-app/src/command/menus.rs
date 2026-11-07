@@ -7,8 +7,9 @@
 //! built from it. Only a command with a global chord, or none, sits in the
 //! menu bar: AppKit claims an item's key before the view sees it, so a
 //! context chord there would win everywhere (Ensemblr 0.2 ADR 0046). A
-//! Workspace menu's items act on their own Workspace through `on_click`
-//! and carry no action, so they show no key either.
+//! Workspace menu's items act on their own Workspace through `on_click`;
+//! each names its command's action only to show its chord. Every popup
+//! menu here is built from `ensemblr_ui::menu`'s rows.
 //!
 //! View holds a Run submenu with one item a run script of the Workspace on
 //! screen (phase 9): the in-app menu builds it as it opens, and the menu
@@ -23,9 +24,10 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::script_label;
+use ensemblr_ui::menu::{Menu as Rows, Row};
 use gpui::{App, Context, Global, Menu, MenuItem, OsAction, SharedString, SystemMenuType, Window};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenu;
 use gpui_component::{Icon, IconName};
 
 use super::integrations::IntegrationsCommand;
@@ -333,69 +335,59 @@ pub(crate) fn main_menu(
     window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
-    BAR.iter().fold(menu, |menu, &(name, place)| {
-        let ctx = ctx.clone();
-        menu.submenu(name, window, cx, move |menu, window, cx| match place {
-            Some(place) => in_app_items(menu, place, &ctx, window, cx),
-            None => in_app_items(
-                edit_items(menu).separator(),
+    let rows = BAR.iter().fold(Rows::new(), |rows, &(name, place)| {
+        let inner = match place {
+            Some(place) => in_app_rows(Rows::new(), place, ctx, window, cx),
+            None => in_app_rows(
+                edit_rows(Rows::new()).separator(),
                 MenuPlace::Edit,
-                &ctx,
+                ctx,
                 window,
                 cx,
             ),
-        })
-    })
+        };
+        rows.submenu(name, None, window, cx, |_| inner)
+    });
+    rows.build(menu, window, cx)
 }
 
 /// A place's commands in an in-app menu: each dispatches its action, so
 /// the menu shows its global chord; disabled ones say why nowhere but
 /// the palette (phase 15).
-fn in_app_items(
-    menu: PopupMenu,
-    place: MenuPlace,
-    ctx: &Ctx,
-    window: &mut Window,
-    cx: &mut Context<'_, PopupMenu>,
-) -> PopupMenu {
+fn in_app_rows(rows: Rows, place: MenuPlace, ctx: &Ctx, window: &mut Window, cx: &mut App) -> Rows {
     let checks = Checks::now(cx);
-    let item = move |id: CommandId, ctx: &Ctx| {
-        PopupMenuItem::new(label(id))
-            .action(action(id))
+    let row = move |id: CommandId, ctx: &Ctx| {
+        Row::new(label(id))
+            .shortcut(action(id))
             .checked(checks.of(id))
             .disabled(!availability(id, ctx).is_live())
     };
-    let mut menu = menu;
+    let mut rows = rows;
     for entry in entries(place) {
-        menu = match entry {
-            Entry::Command(id) if on_linux(id) => menu.item(item(id, ctx)),
-            Entry::RunScripts if ctx.terminals.scripts.is_empty() => menu,
+        rows = match entry {
+            Entry::Command(id) if on_linux(id) => rows.row(row(id, ctx)),
+            Entry::RunScripts if ctx.terminals.scripts.is_empty() => rows,
             Entry::RunScripts => {
-                let scripts = ctx.terminals.scripts.clone();
                 let docked = availability(RUN_GATE, ctx).is_live();
-                menu.submenu(RUN_MENU, window, cx, move |menu, _, _| {
-                    scripts.iter().fold(menu, |menu, (script, offered)| {
-                        menu.item(
-                            PopupMenuItem::new(script_label(script))
-                                .action(Box::new(RunScript {
-                                    script: script.clone(),
-                                }))
-                                .disabled(!(docked && *offered)),
-                        )
-                    })
+                let scripts = &ctx.terminals.scripts;
+                rows.submenu(RUN_MENU, None, window, cx, |rows| {
+                    rows.rows(scripts.iter().map(|(script, offered)| {
+                        Row::new(script_label(script))
+                            .shortcut(Box::new(RunScript {
+                                script: script.clone(),
+                            }))
+                            .disabled(!(docked && *offered))
+                    }))
                 })
             }
-            Entry::Separator => menu.separator(),
-            Entry::Submenu(name, ids) => {
-                let ctx = ctx.clone();
-                menu.submenu(name, window, cx, move |menu, _, _| {
-                    ids.iter().fold(menu, |menu, id| menu.item(item(*id, &ctx)))
-                })
-            }
-            Entry::Command(_) | Entry::Services => menu,
+            Entry::Separator => rows.separator(),
+            Entry::Submenu(name, ids) => rows.submenu(name, None, window, cx, |rows| {
+                rows.rows(ids.iter().map(|id| row(*id, ctx)))
+            }),
+            Entry::Command(_) | Entry::Services => rows,
         };
     }
-    menu
+    rows
 }
 
 /// The command whose availability says a run script can start: a new
@@ -406,35 +398,52 @@ const RUN_GATE: CommandId = CommandId::Terminal(TerminalCommand::NewTerminal);
 pub(crate) type RunTerminal = std::rc::Rc<dyn Fn(TerminalCommand, &mut Window, &mut App)>;
 
 /// `menu` with a terminal's context menu: Copy, Paste, Attach selection
-/// to chat, each through `run`; one that can't run now is disabled.
-pub(crate) fn terminal_items(menu: PopupMenu, ctx: &Ctx, run: &RunTerminal) -> PopupMenu {
-    let mut menu = menu;
+/// to chat, each through `run` and showing its chord; one that can't run
+/// now is disabled.
+pub(crate) fn terminal_items(
+    menu: PopupMenu,
+    ctx: &Ctx,
+    run: &RunTerminal,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
+    let mut rows = Rows::new();
     for entry in entries(MenuPlace::Terminal) {
-        menu = match entry {
+        rows = match entry {
             Entry::Command(id @ CommandId::Terminal(command)) => {
                 let run = std::rc::Rc::clone(run);
-                menu.item(
-                    PopupMenuItem::new(label(id))
+                rows.row(
+                    Row::new(label(id))
+                        .icon_opt(terminal_icon(command))
+                        .shortcut(action(id))
                         .disabled(!availability(id, ctx).is_live())
                         .on_click(move |_, window, cx| run(command, window, cx)),
                 )
             }
-            Entry::Separator => menu.separator(),
-            Entry::Command(_) | Entry::Services | Entry::Submenu(..) | Entry::RunScripts => menu,
+            Entry::Separator => rows.separator(),
+            Entry::Command(_) | Entry::Services | Entry::Submenu(..) | Entry::RunScripts => rows,
         };
     }
-    menu
+    rows.build(menu, window, cx)
+}
+
+/// The icon a terminal menu's item shows.
+fn terminal_icon(command: TerminalCommand) -> Option<Icon> {
+    match command {
+        TerminalCommand::TerminalCopy => Some(IconName::Copy.into()),
+        _ => None,
+    }
 }
 
 /// Edit, in an in-app menu.
-fn edit_items(menu: PopupMenu) -> PopupMenu {
-    menu.menu(words::UNDO, Box::new(Undo))
-        .menu(words::REDO, Box::new(Redo))
+fn edit_rows(rows: Rows) -> Rows {
+    rows.row(Row::new(words::UNDO).shortcut(Box::new(Undo)))
+        .row(Row::new(words::REDO).shortcut(Box::new(Redo)))
         .separator()
-        .menu(words::CUT, Box::new(Cut))
-        .menu(words::COPY, Box::new(Copy))
-        .menu(words::PASTE, Box::new(Paste))
-        .menu(words::SELECT_ALL, Box::new(SelectAll))
+        .row(Row::new(words::CUT).shortcut(Box::new(Cut)))
+        .row(Row::new(words::COPY).shortcut(Box::new(Copy)))
+        .row(Row::new(words::PASTE).shortcut(Box::new(Paste)))
+        .row(Row::new(words::SELECT_ALL).shortcut(Box::new(SelectAll)))
 }
 
 /// What a Workspace's menu does when an item is picked.
@@ -485,8 +494,9 @@ fn submenu_icon(name: &str) -> Option<Icon> {
 /// `menu` with `workspace`'s row and card menu: Open and the two Open in
 /// items; Pin or Unpin, Rename and Copy ▸; Move to ▸ the five columns,
 /// Repository ▸ and Sync ▸; Archive. Each item runs on `workspace`
-/// through `run`; one that can't is disabled, and a submenu none of whose
-/// items can is left out, so a Machine without Sync shows no Sync ▸.
+/// through `run` and shows its command's chord; one that can't is
+/// disabled, and a submenu none of whose items can is left out, so a
+/// Machine without Sync shows no Sync ▸.
 pub(crate) fn workspace_items(
     menu: PopupMenu,
     ctx: &Ctx,
@@ -497,7 +507,7 @@ pub(crate) fn workspace_items(
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx.for_workspace(workspace);
-    let item = |id: CommandId, inside: bool| {
+    let row = |id: CommandId, inside: bool| {
         let run = std::rc::Rc::clone(run);
         let text: SharedString = match id {
             CommandId::PinWorkspace => words::pin(pinned).into(),
@@ -507,38 +517,29 @@ pub(crate) fn workspace_items(
                 .unwrap_or_else(|| label(id))
                 .into(),
         };
-        let item = PopupMenuItem::new(text)
+        Row::new(text)
+            .icon_opt(workspace_icon(id, pinned))
+            .shortcut(action(id))
             .disabled(!availability(id, &ctx).is_live())
-            .on_click(move |_, window, cx| run(id, workspace, window, cx));
-        match workspace_icon(id, pinned) {
-            Some(icon) => item.icon(icon),
-            None => item,
-        }
+            .on_click(move |_, window, cx| run(id, workspace, window, cx))
     };
-    let mut menu = menu;
+    let mut rows = Rows::new();
     for entry in entries(MenuPlace::Workspace) {
-        menu = match entry {
-            Entry::Command(id) if runs_on_workspace_row(id) => menu.item(item(id, false)),
-            Entry::Command(_) | Entry::Services | Entry::RunScripts => menu,
-            Entry::Separator => menu.separator(),
+        rows = match entry {
+            Entry::Command(id) if runs_on_workspace_row(id) => rows.row(row(id, false)),
+            Entry::Command(_) | Entry::Services | Entry::RunScripts => rows,
+            Entry::Separator => rows.separator(),
             Entry::Submenu(_, ids) if !ids.iter().any(|id| availability(*id, &ctx).is_live()) => {
-                menu
+                rows
             }
             Entry::Submenu(name, ids) => {
-                let items: Vec<PopupMenuItem> = ids.into_iter().map(|id| item(id, true)).collect();
-                let items = std::cell::RefCell::new(Some(items));
-                menu.submenu_with_icon(submenu_icon(name), name, window, cx, move |menu, _, _| {
-                    items
-                        .borrow_mut()
-                        .take()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .fold(menu, PopupMenu::item)
+                rows.submenu(name, submenu_icon(name), window, cx, |rows| {
+                    rows.rows(ids.into_iter().map(|id| row(id, true)))
                 })
             }
         };
     }
-    menu
+    rows.build(menu, window, cx)
 }
 
 #[cfg(test)]

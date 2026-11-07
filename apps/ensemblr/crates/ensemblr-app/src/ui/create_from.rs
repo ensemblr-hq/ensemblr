@@ -12,6 +12,7 @@ use std::rc::Rc;
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -22,7 +23,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
@@ -35,14 +36,9 @@ use crate::strings::{create_from as words, failures};
 use crate::ui::avatar::project_mark;
 use crate::ui::projects::Loaded;
 
-/// The dialog's width, as 0.2's.
-const WIDTH: f32 = 720.;
-
-/// Between the dialog and the window's sides at the least.
-const SIDES: f32 = 48.;
-
-/// The dialog's padding, which the rule under the tabs crosses.
-const PADDING: f32 = 12.;
+/// The dialog's padding, which the rule under the tabs crosses: the
+/// shell's.
+const PADDING: f32 = ensemblr_ui::dialog::PADDING;
 
 /// A row's height.
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
@@ -103,14 +99,14 @@ pub(crate) fn open(
 ) -> Entity<CreateFrom> {
     let view = cx.new(|cx| CreateFrom::new(app.clone(), project, window, cx));
     let shown = view.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .w(width)
-            .p(px(PADDING))
-            .close_button(false)
-            .child(shown.clone())
-    });
+    // A search over results: its field says what it is, Esc closes it.
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Search,
+        ensemblr_ui::dialog::Size::Large,
+        window,
+        cx,
+        move |dialog, _, _| (SharedString::default(), dialog.child(shown.clone())),
+    );
     // The dialog takes focus as it opens, and a menu it came from gives it
     // back to what it interrupted as it closes, after this step: the
     // search takes it once both are done.
@@ -433,7 +429,7 @@ impl CreateFrom {
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
         let avatar = project_mark(self.project, &name, px(AVATAR), cx);
-        let picker = cx.entity().downgrade();
+        let (picker, chosen) = (cx.entity().downgrade(), self.project);
         Button::new("create-from-project")
             .ghost()
             .dense()
@@ -444,13 +440,19 @@ impl CreateFrom {
                     .child(div().font_weight(FontWeight::MEDIUM).child(name))
                     .child(Icon::new(IconName::ChevronsUpDown).small()),
             )
-            .dropdown_menu(move |menu, _, _| {
-                projects.iter().fold(menu, |menu, (id, name)| {
-                    let (id, picker) = (*id, picker.clone());
-                    menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                        let _gone = picker.update(cx, |picker, cx| picker.choose_project(id, cx));
-                    }))
-                })
+            .dropdown_menu(move |menu, window, cx| {
+                projects
+                    .iter()
+                    .fold(Menu::new(), |rows, (id, name)| {
+                        let (id, picker) = (*id, picker.clone());
+                        rows.row(Row::new(name.clone()).checked(id == chosen).on_click(
+                            move |_, _, cx| {
+                                let _gone =
+                                    picker.update(cx, |picker, cx| picker.choose_project(id, cx));
+                            },
+                        ))
+                    })
+                    .build(menu, window, cx)
             })
             .into_any_element()
     }

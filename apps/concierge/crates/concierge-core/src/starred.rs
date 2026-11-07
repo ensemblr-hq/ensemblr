@@ -83,8 +83,9 @@ mod tests {
 
     #[test]
     fn nothing_stored_from_before_stars_is_none_starred() {
-        assert_eq!(StarredModels::from_stored(None).keys(), []);
-        assert_eq!(StarredModels::from_stored(Some("")).keys(), []);
+        let none: [String; 0] = [];
+        assert_eq!(StarredModels::from_stored(None).keys(), none);
+        assert_eq!(StarredModels::from_stored(Some("")).keys(), none);
     }
 
     #[test]

@@ -2,12 +2,13 @@
 //! schedule's cron line as they are picked. A cron line the picker can't
 //! show stays in the cron field, which is under Advanced otherwise.
 
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::{Dense as _, SmallText as _};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, Context, Entity, IntoElement, ParentElement as _, Styled as _, div};
 use gpui_component::button::{Button, ButtonGroup};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex, v_flex};
 
 use super::AutomationView;
@@ -113,17 +114,17 @@ fn time(
                 .dropdown_caret(true)
                 .disabled(!editable)
                 .tip("Hour")
-                .dropdown_menu(move |menu, _, _| {
-                    (0..24).fold(menu.scrollable(true), |menu, hour| {
-                        let model = hours.clone();
-                        menu.item(
-                            PopupMenuItem::new(format!("{hour:02}"))
+                .dropdown_menu(move |menu, window, cx| {
+                    Menu::new()
+                        .rows((0..24).map(|hour| {
+                            let model = hours.clone();
+                            Row::new(format!("{hour:02}"))
                                 .checked(hour == schedule.hour)
                                 .on_click(move |_, _, cx| {
                                     write(&model, schedule.at(hour, schedule.minute), cx);
-                                }),
-                        )
-                    })
+                                })
+                        }))
+                        .build(menu, window, cx)
                 }),
         )
         .child(div().child(":"))
@@ -135,22 +136,22 @@ fn time(
                 .dropdown_caret(true)
                 .disabled(!editable)
                 .tip("Minute")
-                .dropdown_menu(move |menu, _, _| {
+                .dropdown_menu(move |menu, window, cx| {
                     let mut offered = MINUTES.to_vec();
                     if !offered.contains(&schedule.minute) {
                         offered.push(schedule.minute);
                         offered.sort_unstable();
                     }
-                    offered.into_iter().fold(menu, |menu, minute| {
-                        let model = minutes.clone();
-                        menu.item(
-                            PopupMenuItem::new(format!("{minute:02}"))
+                    Menu::new()
+                        .rows(offered.into_iter().map(|minute| {
+                            let model = minutes.clone();
+                            Row::new(format!("{minute:02}"))
                                 .checked(minute == schedule.minute)
                                 .on_click(move |_, _, cx| {
                                     write(&model, schedule.at(schedule.hour, minute), cx);
-                                }),
-                        )
-                    })
+                                })
+                        }))
+                        .build(menu, window, cx)
                 }),
         )
 }

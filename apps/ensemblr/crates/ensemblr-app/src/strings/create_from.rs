@@ -94,6 +94,12 @@ pub(crate) fn delete_body(path: &str, archived: usize) -> String {
     )
 }
 
+/// The delete dialog's title while live Workspaces block it: it says
+/// what holds instead of asking what it can't do.
+pub(crate) fn delete_blocked_title(project: &str) -> String {
+    format!("Can't delete {project} yet")
+}
+
 /// Why a Project with live Workspaces can't be deleted yet.
 pub(crate) fn delete_blocked(live: usize) -> String {
     match live {

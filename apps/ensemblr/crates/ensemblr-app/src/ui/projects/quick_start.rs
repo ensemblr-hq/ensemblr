@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use ensemblr_client::ClientError;
 use ensemblr_client::settings::{GhOwners, OwnerKind};
+use ensemblr_ui::menu::Menu;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
@@ -160,24 +161,33 @@ impl QuickStartDialog {
         };
         let this = cx.entity().downgrade();
         let app = self.app.clone();
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             owners
                 .iter()
-                .fold(menu.min_w(px(MENU_WIDTH)), |menu, owner| {
+                .fold(Menu::new(), |rows, owner| {
                     let login = owner.login.clone();
-                    let label = match (owner.kind, owner.blocked) {
-                        (OwnerKind::User, _) => format!("{} ({})", owner.login, words::YOU),
-                        (_, Some(block)) => format!("{} · {}", owner.login, words::blocked(block)),
-                        (_, None) => owner.login.clone(),
+                    let label = match owner.kind {
+                        OwnerKind::User => format!("{} ({})", owner.login, words::YOU),
+                        OwnerKind::Organization => owner.login.clone(),
                     };
+                    // A blocked owner's reason, beside its name in the muted ink.
+                    let reason = owner.blocked.map(words::blocked);
                     let (this, app, shown) = (this.clone(), app.clone(), login.clone());
-                    menu.item(
+                    rows.item_with_icon(
                         // Each owner with its avatar, as the select shows it.
                         PopupMenuItem::element(move |_, cx| {
                             h_flex()
                                 .gap_2()
                                 .child(owner_avatar(&app, &shown, px(OWNER_AVATAR), cx))
                                 .child(label.clone())
+                                .when_some(reason, |row, reason| {
+                                    row.child(
+                                        div()
+                                            .text_small()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(reason),
+                                    )
+                                })
                         })
                         .checked(owner.login == selected)
                         .disabled(owner.blocked.is_some())
@@ -190,6 +200,7 @@ impl QuickStartDialog {
                         }),
                     )
                 })
+                .build(menu.min_w(px(MENU_WIDTH)), window, cx)
         });
         menu.focus_handle(cx).focus(window, cx);
         let dismissed = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
@@ -339,7 +350,7 @@ impl QuickStartDialog {
                         deferred(
                             anchored()
                                 .anchor(Anchor::TopLeft)
-                                .snap_to_window_with_margin(px(8.))
+                                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
                                 .child(div().mt_1().child(menu.clone())),
                         )
                         .with_priority(crate::ui::open_in::POPUP),

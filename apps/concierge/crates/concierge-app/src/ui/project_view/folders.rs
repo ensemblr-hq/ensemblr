@@ -176,14 +176,20 @@ impl ProjectView {
             .label(mode.label())
             .dropdown_caret(true)
             .disabled(!connected)
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, cx| {
                 let (app, folder) = (app.clone(), folder.clone());
-                mode_menu(menu, modes.choices(held_back), move |mode, _, cx| {
-                    let folder = folder.clone();
-                    app.update(cx, |app, cx| {
-                        app.set_project_folder_mode(project, folder, mode, cx);
-                    });
-                })
+                mode_menu(
+                    menu,
+                    modes.choices(held_back),
+                    window,
+                    cx,
+                    move |mode, _, cx| {
+                        let folder = folder.clone();
+                        app.update(cx, |app, cx| {
+                            app.set_project_folder_mode(project, folder, mode, cx);
+                        });
+                    },
+                )
             })
     }
 

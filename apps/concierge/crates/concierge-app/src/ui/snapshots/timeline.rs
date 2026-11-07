@@ -469,8 +469,8 @@ fn render_menu(mode: ThemeMode, path: &Path) {
     });
     let window = cx
         .open_window(size(px(320.), px(160.)), |window, cx| {
-            let menu = PopupMenu::build(window, cx, |menu, _, _| {
-                transcript_items(menu, "Revenue is up 14%", Rc::new(|_, _| {}))
+            let menu = PopupMenu::build(window, cx, |menu, window, cx| {
+                transcript_items(menu, "Revenue is up 14%", Rc::new(|_, _| {}), window, cx)
             });
             let view = cx.new(|_| MessageMenu { menu });
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
