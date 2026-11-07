@@ -62,6 +62,11 @@ async fn start(fixture: &Fixture) -> World {
 
 /// Runs every step on `harness`.
 pub(crate) async fn smoke(harness: &Harness) {
+    // The daemon's log, for the branch's step timings.
+    let _logged = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .with_test_writer()
+        .try_init();
     let fixture = Fixture::new();
     let world = start(&fixture).await;
     ready(&world.client, harness.id).await;
@@ -330,7 +335,9 @@ async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry]
         .filter(|entry| matches!(entry.kind, EntryKind::UserPrompt { .. }))
         .nth(1)
         .expect("the second prompt");
+    let asked = std::time::Instant::now();
     let branch = client.branch_session(session, second.seq).await.unwrap();
+    eprintln!("branch answered in {} ms", asked.elapsed().as_millis());
     let entries = exchange(
         client,
         branch.id,

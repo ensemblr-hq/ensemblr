@@ -108,6 +108,7 @@ fn lines_of(rows: &[Row], running: Option<u32>, detail: &SessionDetail, opened: 
             calls_open: false,
             flipped: &flipped,
             turns_flipped: &turns,
+            branch: None,
         },
     )
 }

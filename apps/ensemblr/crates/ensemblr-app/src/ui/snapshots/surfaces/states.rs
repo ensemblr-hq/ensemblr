@@ -92,6 +92,10 @@ fn states() -> Vec<Surface> {
         surface("hover-chat-tab", super::on("timeline-kinds"), |d| {
             d.hover("chat-tab-1");
         }),
+        // The pointer on a prompt shows its Branch from here.
+        surface("hover-timeline-prompt", super::on("timeline-kinds"), |d| {
+            d.hover("prompt-24");
+        }),
         surface("pressed-dock-tab", super::on("dock-terminal"), |d| {
             d.hold("dock-tab-1");
         }),

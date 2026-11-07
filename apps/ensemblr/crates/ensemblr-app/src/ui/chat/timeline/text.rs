@@ -105,14 +105,14 @@ fn prompt_menu(
     seq: TimelineSeq,
     cx: &App,
 ) -> (
-    Option<(ensemblr_core::SessionId, TimelineSeq)>,
+    Option<(Entity<SessionTimeline>, TimelineSeq)>,
     Option<RestorePoint>,
 ) {
     let read = timeline.read(cx);
     let branch = read
         .detail()
         .is_some_and(|detail| detail.can_branch)
-        .then(|| (read.session(), seq));
+        .then(|| (timeline.clone(), seq));
     let checkpoint = row::entry_of(read, seq).and_then(|entry| match &entry.entry.kind {
         EntryKind::UserPrompt { checkpoint, .. } => *checkpoint,
         _ => None,

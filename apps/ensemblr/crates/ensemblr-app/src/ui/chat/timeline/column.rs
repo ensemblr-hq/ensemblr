@@ -44,8 +44,7 @@ pub(super) fn column(
         copy_plain: Some(copy(timeline, view, true)),
         branch: Some(on(timeline, |timeline, id, window, cx| {
             if let Some(Source::Entry(seq)) = Source::of(id) {
-                let session = timeline.read(cx).session();
-                menu::branch(session, seq, window, cx);
+                menu::branch(timeline, seq, window, cx);
             }
         })),
         restore: Some(on(timeline, restore)),

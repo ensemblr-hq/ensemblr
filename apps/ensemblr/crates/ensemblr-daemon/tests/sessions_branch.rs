@@ -148,3 +148,41 @@ async fn a_branch_keeps_history_up_to_the_prompt() {
     );
     world.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_branch_takes_the_id_the_app_gave_it() {
+    let world = World::new(branching(), None).await;
+    let parent = world.open("hello", "go").await.id;
+    world.follow(parent).await.until_idle().await;
+    let named = ensemblr_core::SessionId::from_uuid(uuid::Uuid::now_v7());
+
+    let branch = world
+        .client
+        .branch_session_as(parent, TimelineSeq(1), named)
+        .await
+        .unwrap();
+
+    assert_eq!(branch.id, named);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_branch_named_for_a_session_that_exists_is_refused() {
+    let world = World::new(branching(), None).await;
+    let parent = world.open("hello", "go").await.id;
+    world.follow(parent).await.until_idle().await;
+
+    let refused = world
+        .client
+        .branch_session_as(parent, TimelineSeq(1), parent)
+        .await;
+
+    assert!(
+        matches!(
+            refused,
+            Err(ClientError::Daemon(Failure::InvalidRequest { ref field })) if field == "id"
+        ),
+        "{refused:?}"
+    );
+    world.shutdown().await;
+}

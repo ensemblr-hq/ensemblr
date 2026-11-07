@@ -162,7 +162,7 @@ pub(crate) async fn open(
 }
 
 /// Whether a Session has `id` already, live or recorded.
-fn taken(shared: &Shared, id: SessionId) -> bool {
+pub(super) fn taken(shared: &Shared, id: SessionId) -> bool {
     shared.live.hub.session(id).is_some()
         || shared
             .state
@@ -297,7 +297,7 @@ fn pinned(shared: &Shared, harness: HarnessId, lineage: Lineage) -> Lineage {
 
 /// Records the id a Harness that picks its own gave the conversation,
 /// before anything is sent (Concierge ADR 0087).
-fn named(
+pub(super) fn named(
     shared: &Shared,
     workspace: WorkspaceId,
     session: SessionId,
