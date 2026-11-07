@@ -271,8 +271,10 @@ impl MainWindow {
             saved.sidebar_width,
             (saved.open.sidebar, saved.open.right_panel && workspace),
             saved.right_panel_width,
-            // Checks reads in sentences: give it the room the chat leaves.
-            self.review.read(cx).view().tab == crate::model::review::PanelTab::Checks,
+            // Checks reads in sentences, and an empty chat tab needs only
+            // its composer: give the panel the room the chat leaves.
+            self.review.read(cx).view().tab == crate::model::review::PanelTab::Checks
+                || chat_is_empty(app),
         );
         (regions, workspace)
     }
@@ -510,4 +512,11 @@ pub(super) fn region(view: impl Into<AnyView>) -> AnyElement {
     view.into()
         .cached(StyleRefinement::default().size_full())
         .into_any_element()
+}
+
+/// Whether the selected Workspace's open chat tab is a draft: no Session,
+/// nothing to read yet.
+fn chat_is_empty(app: &AppState) -> bool {
+    let chat = crate::model::chat::ChatCtx::of(app.store(), app.chat(), app.selected());
+    matches!(chat.active, Some(crate::model::chat::TabKey::Draft(_)))
 }

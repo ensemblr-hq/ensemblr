@@ -79,8 +79,8 @@ pub(crate) fn both_fit(window_width: f32, sidebar_width: f32) -> bool {
 /// and the right panel waits for a wider window. The right panel takes
 /// `right_width` when the user dragged it, else its share of the window,
 /// and never so much that the centre runs under [`CENTRE_MIN`]. Below
-/// [`RIGHT_ROOMY_FROM`] a `roomy` panel (Checks shown) takes all the room
-/// the centre leaves, unless the user dragged it.
+/// [`RIGHT_ROOMY_FROM`] a `roomy` panel (Checks shown, or the chat tab
+/// empty) takes all the room the centre leaves, unless the user dragged it.
 pub(crate) fn regions(
     window_width: f32,
     window_height: f32,
