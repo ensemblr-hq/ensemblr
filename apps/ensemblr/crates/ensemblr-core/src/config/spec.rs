@@ -72,6 +72,9 @@ settings! {
     ReviewThinkingLevel = "app.models.reviewThinkingLevel",
     /// Model ids the pickers leave out.
     HiddenModels = "app.models.hiddenModels",
+    /// Model ids the user starred, in the order starred: the model
+    /// picker's Favorites (ADR 0144).
+    StarredModels = "app.models.starredModels",
     /// Agents may delegate to another Harness.
     AllowCrossRuntimeDelegation = "app.models.allowCrossRuntimeDelegation",
     /// Agents delegate on their own, or when asked.
@@ -332,6 +335,7 @@ pub const SPECS: &[Spec] = &[
     spec(S::ReviewModel, Kind::ModelId, NULL, ReadWrite),
     spec(S::ReviewThinkingLevel, Kind::ThinkingId, NULL, ReadWrite),
     spec(S::HiddenModels, Strings, EMPTY_LIST, ReadWrite),
+    spec(S::StarredModels, Strings, EMPTY_LIST, ReadWrite),
     spec(S::AllowCrossRuntimeDelegation, Bool, OFF, ReadWrite),
     spec(
         S::DelegationInitiative,
@@ -494,6 +498,8 @@ pub enum HiddenWhy {
     ConciergeBridge,
     /// It takes one value only.
     OneValue,
+    /// The model picker's stars set it, where the models are (ADR 0144).
+    ModelPicker,
 }
 
 /// The settings kept on every write but given no row, each with why
@@ -504,6 +510,7 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
     (S::ConciergeThinkingLevel, HiddenWhy::ConciergeBridge),
     (S::ConciergeAutoClearAtPercent, HiddenWhy::ConciergeBridge),
     (S::DictationLanguage, HiddenWhy::OneValue),
+    (S::StarredModels, HiddenWhy::ModelPicker),
 ];
 
 /// The settings nothing in this build reads yet, shown disabled with "No

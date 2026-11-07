@@ -20,7 +20,7 @@ use super::{
 use crate::parts::{keycap, picked_segment};
 use crate::row_fill::RowFill;
 use crate::space::{self, rows};
-use crate::tooltip::Tipped as _;
+use crate::tooltip::Tipped;
 use crate::type_ramp::TypeRamp as _;
 
 /// The picker's width where the window has the room.
@@ -88,7 +88,7 @@ impl Render for ModelPicker {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(self.search(cx))
+                            .child(self.search_field(cx))
                             .child(div().h(px(1.)).w_full().bg(border))
                             .child(self.list(list, cx)),
                     )
@@ -221,7 +221,7 @@ impl ModelPicker {
     }
 
     /// The search, its rule lit while it has the keyboard.
-    fn search(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn search_field(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         h_flex()
             .h(px(HEADER))
@@ -343,6 +343,7 @@ impl ModelPicker {
         };
         h_flex()
             .id(("model-picker-row", row))
+            .w_full()
             .h(px(rows::ROW))
             .px_2()
             .gap_2()
@@ -383,12 +384,12 @@ impl ModelPicker {
                     }),
             )
             .when(starred || highlighted, |row_el| {
-                row_el.child(self.star(row, model, starred, cx))
+                row_el.child(Self::star(row, model, starred, cx))
             })
             .when(row < SHORTCUTS, |row_el| {
                 row_el.child(keycap(shortcut_label(row + 1), cx))
             })
-            .when_some(held, |row, held| row.tip(held))
+            .when_some(held, Tipped::tip)
             .on_mouse_move(cx.listener(move |this, _, _, cx| this.highlight(row, cx)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.choose(model, None, window, cx);
@@ -398,7 +399,6 @@ impl ModelPicker {
 
     /// A row's star: outlined to add, filled to take off.
     fn star(
-        &self,
         row: usize,
         model: usize,
         starred: bool,
@@ -568,7 +568,7 @@ impl ModelPicker {
             .px_2()
             .gap_2()
             .justify_between()
-            .child(h_flex().children(self.data.fast.map(|fast| self.speed(fast, cx))))
+            .child(h_flex().children(self.data.fast.map(|fast| Self::speed(fast, cx))))
             .child(
                 h_flex()
                     .gap_1()
@@ -577,7 +577,7 @@ impl ModelPicker {
     }
 
     /// Standard and Fast as two segments.
-    fn speed(&self, fast: bool, cx: &mut Context<'_, Self>) -> AnyElement {
+    fn speed(fast: bool, cx: &mut Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
         let (picked_fill, picked_ink) = picked_segment(cx);
         let segment =

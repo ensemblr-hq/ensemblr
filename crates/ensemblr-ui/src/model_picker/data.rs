@@ -178,7 +178,7 @@ impl PickerData {
                     .then(|| (!name.starts_with(&query), at))
             })
             .collect();
-        found.sort();
+        found.sort_unstable();
         found.into_iter().map(|(_, at)| at).collect()
     }
 }
@@ -251,7 +251,7 @@ mod tests {
         assert_eq!(data.rows(Tab::Favorites, "codex"), [2]);
         assert_eq!(data.rows(Tab::Harness(1), "SON"), [1]);
         assert_eq!(data.rows(Tab::Harness(0), "claude op"), [0]);
-        assert!(data.rows(Tab::Harness(0), "llama").is_empty());
+        assert_eq!(data.rows(Tab::Harness(0), "llama"), [0_usize; 0]);
     }
 
     #[test]

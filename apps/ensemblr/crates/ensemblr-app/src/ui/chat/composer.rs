@@ -31,7 +31,6 @@ use gpui::{
     ScrollHandle, Styled as _, Subscription, Window, canvas, div, px,
 };
 use gpui_component::input::{InputEvent, Position, Textarea, TextareaState};
-use gpui_component::menu::PopupMenu;
 use gpui_component::text::TextViewState;
 use gpui_component::{ActiveTheme as _, v_flex};
 
@@ -96,9 +95,7 @@ pub(crate) struct ComposerView {
     /// The draft, read-only as Markdown, while the preview is on.
     preview: Option<Entity<TextViewState>>,
     /// The model picker, while open.
-    picker: Option<Entity<PopupMenu>>,
-    /// The Thinking picker, while open.
-    thinking: Option<Entity<PopupMenu>>,
+    picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
     /// The gauge's popover is open.
     gauge_open: bool,
     /// Where the caret was when the field last told the state.
@@ -164,7 +161,6 @@ impl ComposerView {
             facts: Facts::default(),
             preview: None,
             picker: None,
-            thinking: None,
             gauge_open: false,
             caret: 0,
             height: 0.,

@@ -180,6 +180,11 @@ impl ComposerState {
         &self.app
     }
 
+    /// The Workspace the tab is in.
+    pub(crate) const fn workspace(&self) -> WorkspaceId {
+        self.workspace
+    }
+
     /// The tab's timeline, while it has a Session.
     pub(crate) const fn timeline(&self) -> Option<&Entity<SessionTimeline>> {
         self.timeline.as_ref()

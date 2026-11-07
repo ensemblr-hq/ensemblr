@@ -247,6 +247,13 @@ impl ModelPicker {
         self.show_tab(tab, cx);
     }
 
+    /// Puts `text` in the search, as typing it would.
+    pub fn search(&mut self, text: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.query
+            .update(cx, |query, cx| query.set_value(text.to_owned(), window, cx));
+        self.refilter(cx);
+    }
+
     /// The tabs in the rail's order.
     fn tabs(&self) -> Vec<Tab> {
         std::iter::once(Tab::Favorites)

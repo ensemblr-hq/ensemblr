@@ -72,16 +72,17 @@ fn data(codex_held: bool) -> PickerData {
     }
 }
 
+/// What a picker picked, in order.
+type Picks = Rc<RefCell<Vec<Pick>>>;
+
+/// How often it closed.
+type Dismissals = Rc<RefCell<u32>>;
+
 /// The picker of `data` in a window, focused, with what it picked.
 fn open(
     data: PickerData,
     cx: &mut TestAppContext,
-) -> (
-    Entity<ModelPicker>,
-    Rc<RefCell<Vec<Pick>>>,
-    Rc<RefCell<u32>>,
-    &mut VisualTestContext,
-) {
+) -> (Entity<ModelPicker>, Picks, Dismissals, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         crate::theme::init(cx);
@@ -206,7 +207,7 @@ fn typing_searches_every_harness(cx: &mut TestAppContext) {
         assert_eq!(picker.highlighted(), Some(3));
     });
     cx.simulate_input("zz");
-    picker.read_with(cx, |picker, _| assert!(picker.rows().is_empty()));
+    picker.read_with(cx, |picker, _| assert_eq!(picker.rows(), [0_usize; 0]));
 }
 
 #[gpui::test]

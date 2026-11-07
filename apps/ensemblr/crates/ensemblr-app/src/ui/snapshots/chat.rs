@@ -6,6 +6,7 @@
 pub(super) mod code;
 pub(super) mod composer;
 pub(crate) mod fixtures;
+mod picker;
 mod rich;
 mod tabs;
 pub(crate) mod timeline;
@@ -18,6 +19,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         timeline::scenes(),
         rich::scenes(),
         composer::scenes(),
+        picker::scenes(),
         tabs::scenes(),
     ]
     .into_iter()

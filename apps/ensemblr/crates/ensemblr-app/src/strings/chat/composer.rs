@@ -94,10 +94,6 @@ pub(crate) const LATER: &str = "Move down";
 pub(crate) const DEFAULT_MODEL: &str = "Default model";
 /// The model picker's accessible name.
 pub(crate) const PICK_MODEL: &str = "Choose model";
-/// The thinking submenu's default row.
-pub(crate) const DEFAULT_LEVEL: &str = "Default";
-/// The thinking submenu's title.
-pub(crate) const THINKING: &str = "Thinking";
 /// The catalogue not there yet.
 pub(crate) const NO_MODELS: &str = "Models load once the daemon answers";
 

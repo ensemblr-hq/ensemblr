@@ -161,6 +161,14 @@
 								"type": "string"
 							}
 						},
+						"starredModels": {
+							"type": "array",
+							"default": [],
+							"description": "Model ids starred in the model picker, in the order starred. The picker's Favorites lists them across Harnesses; a model no Harness offers any more is skipped.",
+							"items": {
+								"type": "string"
+							}
+						},
 						"allowCrossRuntimeDelegation": {
 							"type": "boolean",
 							"default": false,

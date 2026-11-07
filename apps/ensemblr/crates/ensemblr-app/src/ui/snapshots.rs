@@ -49,6 +49,8 @@ pub(super) enum Chromes {
     Both,
     /// Linux's only: the title-band menu, which macOS doesn't have.
     Linux,
+    /// The Mac's only: a part drawn the same on both, rendered once.
+    Mac,
 }
 
 /// One scene: a view in a state.
@@ -128,6 +130,7 @@ impl Chromes {
         match self {
             Self::Both => vec![("linux", linux), ("mac", mac)],
             Self::Linux => vec![("linux", linux)],
+            Self::Mac => vec![("mac", mac)],
         }
     }
 }
