@@ -343,7 +343,7 @@ pub(crate) fn painted(
                 palette.paint_accent(colors, dark);
             }
             contrast.raise(colors, dark);
-            states::paint(colors, dark);
+            states::paint(colors, dark, look == Look::Ensemblr);
         }
     }
     Ok(set)

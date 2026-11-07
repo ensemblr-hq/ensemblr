@@ -34,7 +34,7 @@ use crate::store::TimelineRow;
 mod points;
 mod usage;
 
-use self::usage::{cost_after, is_delta};
+use self::usage::is_delta;
 
 /// How many commands may wait for an actor.
 const COMMANDS: usize = 64;
@@ -153,7 +153,6 @@ pub(crate) fn spawn(
         state,
         resumable: spawn.resumable,
         unkept: Vec::new(),
-        costed: false,
     };
     let actor = Actor { session, out, gate };
     actor.detail(spawn.can_branch);
@@ -204,8 +203,14 @@ pub(super) struct Publisher {
     /// The prompts sent since the Harness last replayed one, oldest first:
     /// a branch at the first of them forks at the replay's point.
     pub(super) unkept: Vec<u64>,
-    /// This Harness process has reported a cost.
-    costed: bool,
+}
+
+/// Sleeps until `deadline`, or for ever without one.
+async fn until(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
 }
 
 /// What a prompt's turn started with (phase 11).
@@ -249,6 +254,7 @@ impl Actor {
                     Some(event) => self.event(event).await,
                     None => break Ending::Exited,
                 },
+                () = until(self.gate.next_deadline()) => self.refuse_unanswered().await,
             }
             if self.gate.closing && !self.out.turn_open {
                 break Ending::Finished(None);
@@ -555,23 +561,10 @@ impl Actor {
             }
             Change::Kept { branch_point } => self.out.kept(branch_point),
             Change::Tail { point } => self.out.tail(&point),
-            Change::Usage {
-                context,
-                cost_micros,
-                plan,
-            } => {
-                let first = cost_micros.is_some() && !std::mem::replace(&mut self.out.costed, true);
-                self.out.feed.update_summary(hub, |summary| {
-                    if context.is_some() {
-                        summary.context = context;
-                    }
-                    if let Some(cost) = cost_micros {
-                        summary.cost_micros = Some(cost_after(summary.cost_micros, cost, first));
-                    }
-                    if plan.is_some() {
-                        summary.plan = plan;
-                    }
-                });
+            Change::Usage(context) => {
+                self.out
+                    .feed
+                    .update_summary(hub, |summary| summary.context = Some(context));
             }
             Change::Offered {
                 model: _,

@@ -20,7 +20,7 @@ mod voice;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
-use ensemblr_client::{ContextUsage, PlanUsage, QueuedMessage, SessionState};
+use ensemblr_client::{ContextUsage, QueuedMessage, SessionState};
 use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_ui::grow::GrowCap;
@@ -88,17 +88,24 @@ struct Facts {
     parked: bool,
     /// `app.dictation.enabled`: the microphone shows.
     dictation: bool,
+    /// The Session's Connectors, so a list that arrives later redraws
+    /// the trigger.
+    connectors: Option<crate::model::agent::connectors::Connectors>,
+    /// What went wrong with the Workspace's Secrets at its last launch.
+    secrets: Option<String>,
 }
 
 /// What the gauge and its popover say.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Gauge {
     usage: Option<ContextUsage>,
-    plan: Option<PlanUsage>,
-    cost: Option<u64>,
 }
 
 /// One tab's composer.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each popover's own open flag, open independently, not one state"
+)]
 pub(crate) struct ComposerView {
     state: Entity<ComposerState>,
     /// Its tab, which never changes: a draft tab centres its heading.
@@ -122,6 +129,8 @@ pub(crate) struct ComposerView {
     reported: Option<ComposerHeight>,
     /// The gauge's popover is open.
     gauge_open: bool,
+    /// The Connectors panel is open, in this window only.
+    connectors_open: bool,
     /// Where the caret was when the field last told the state.
     caret: usize,
     /// How tall it last drew.
@@ -201,6 +210,7 @@ impl ComposerView {
             overlay: 0.,
             reported: None,
             gauge_open: false,
+            connectors_open: false,
             caret: 0,
             height: 0.,
             grow,
@@ -412,8 +422,6 @@ impl ComposerView {
             })
             .map(|summary| Gauge {
                 usage: summary.context,
-                plan: summary.plan.clone(),
-                cost: summary.cost_micros,
             });
         Facts {
             running,
@@ -427,6 +435,8 @@ impl ComposerView {
                 .unwrap_or_default(),
             parked: detail.is_some_and(|detail| detail.queue.iter().any(|queued| queued.parked)),
             dictation: preferences.dictation,
+            connectors: crate::state::agent::connectors::facts(&self.state, cx),
+            secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
         }
     }
 
@@ -449,7 +459,7 @@ impl ComposerView {
         state.popup().is_some()
             || self.picker.is_some()
             || self.gauge_open
-            || crate::ui::agent::connectors::is_open(self.tab, cx)
+            || self.connectors_open
             || crate::ui::agent::files::menu_open(&self.state, cx)
     }
 
@@ -632,6 +642,9 @@ impl Render for ComposerView {
                     .is_visible()
                     .then(|| crate::ui::sync::banner(self.sync_banner.clone(), cx)),
             )
+            .children(self.facts.secrets.clone().map(|notice| {
+                crate::ui::integrations::secrets::workspace_notice(&self.state, notice, cx)
+            }))
             .children(parts::queue_strip(
                 &self.facts.queue,
                 self.facts.parked,
@@ -725,6 +738,12 @@ impl ComposerView {
         self.renders.get()
     }
 
+    /// The Connectors it last drew the trigger from.
+    #[cfg(test)]
+    pub(crate) const fn connectors(&self) -> Option<&crate::model::agent::connectors::Connectors> {
+        self.facts.connectors.as_ref()
+    }
+
     /// Draws the border a drag of files lights, for the snapshots.
     pub(crate) fn show_drop(&mut self, cx: &mut Context<'_, Self>) {
         self.dropping = true;
@@ -734,6 +753,12 @@ impl ComposerView {
     /// Opens the gauge's popover, for the snapshots.
     pub(crate) fn show_gauge(&mut self, cx: &mut Context<'_, Self>) {
         self.gauge_open = true;
+        cx.notify();
+    }
+
+    /// Opens the Connectors panel, for the snapshots.
+    pub(crate) fn show_connectors(&mut self, cx: &mut Context<'_, Self>) {
+        self.connectors_open = true;
         cx.notify();
     }
 }

@@ -234,6 +234,8 @@ pub(crate) struct TaskView {
     /// The Connectors the Task gets, and its list in the context line's panel.
     connectors: Entity<ConnectorsModel>,
     connector_list: Entity<ConnectorList>,
+    /// Other Connectors, in the panel's footer.
+    connector_others: Entity<ConnectorList>,
     /// Whether the context line's Connectors panel is open.
     connectors_open: bool,
     /// Lifts the Connectors panel above the composer.
@@ -283,6 +285,8 @@ impl TaskView {
             )
         });
         let connector_list = cx.new(|cx| ConnectorList::new(connectors.clone(), Place::Task, cx));
+        let connector_others =
+            cx.new(|cx| ConnectorList::others(connectors.clone(), Place::Task, cx));
         let invite = cx.new(|cx| InputState::new(window, cx).placeholder(INVITE_PLACEHOLDER));
         let subscriptions = vec![
             // A new address makes the last refusal stale, and Enter invites.
@@ -362,6 +366,7 @@ impl TaskView {
             clearing: None,
             connectors,
             connector_list,
+            connector_others,
             connectors_open: false,
             connectors_lift,
             connectors_room: 0.,

@@ -95,7 +95,7 @@ impl Fill {
     /// not show what is behind it, or that replaces a fill of its own.
     #[must_use]
     pub fn on(self, base: Hsla, cx: &App) -> Hsla {
-        Hsla { a: 1., ..base }.blend(self.color(cx))
+        laid(base, self.color(cx), theme::look(cx))
     }
 
     /// The fill laid on the sidebar as the chrome paints it, opaque: what
@@ -106,6 +106,19 @@ impl Fill {
     #[must_use]
     pub fn on_sidebar(self, cx: &App) -> Hsla {
         crate::nav_row::on_sidebar(self.color(cx), cx)
+    }
+}
+
+/// `fill` laid on `base` as one opaque colour, in `look`'s hue. Concierge's
+/// keeps the warm grey its surfaces give it. Ensemblr's is a neutral grey of
+/// the same lightness: its chrome shows the cool desktop through the blur,
+/// and a fill that took the warm base's hue read grey-brown on it.
+#[must_use]
+pub fn laid(base: Hsla, fill: Hsla, look: theme::Look) -> Hsla {
+    let laid = Hsla { a: 1., ..base }.blend(fill);
+    match look {
+        theme::Look::Concierge => laid,
+        theme::Look::Ensemblr => Hsla { s: 0., ..laid },
     }
 }
 

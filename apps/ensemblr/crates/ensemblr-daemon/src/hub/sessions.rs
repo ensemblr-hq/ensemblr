@@ -21,7 +21,7 @@
 //! The summary reaches every summaries subscriber through the [`Hub`], the
 //! latest value: a change that alters it tells the hub once, until the hub
 //! reads it again ([`SessionFeed::read_summary`]). A change of nothing but
-//! the last line, the context, the cost or the plan tells it as quiet,
+//! the last line or the context tells it as quiet,
 //! which the hub sends at most every [`super::QUIET`]; any other, such as
 //! the state, goes the next frame (phase 6). A watcher's `Detail` changes
 //! keep only the latest one pending.
@@ -98,7 +98,7 @@ enum Altered {
     /// Not at all.
     #[default]
     Nothing,
-    /// Only its last line, context, cost or plan: it can wait.
+    /// Only its last line or context: it can wait.
     Quietly,
     /// Anything else: its state, unread count, name, queue.
     Loudly,
@@ -120,8 +120,6 @@ impl Altered {
             last_line,
             queued,
             context,
-            cost_micros,
-            plan,
             rank,
             modes,
         } = after;
@@ -141,14 +139,7 @@ impl Altered {
             || modes != &before.modes
         {
             Self::Loudly
-        } else if (last_line, context, cost_micros, plan)
-            != (
-                &before.last_line,
-                &before.context,
-                &before.cost_micros,
-                &before.plan,
-            )
-        {
+        } else if (last_line, context) != (&before.last_line, &before.context) {
             Self::Quietly
         } else {
             Self::Nothing

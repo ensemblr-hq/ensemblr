@@ -198,6 +198,7 @@ pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
         RefuseReason::Descendant => "only the main agent submits plans or asks you",
         RefuseReason::Unreachable => "Ensemblr couldn't check it",
         RefuseReason::ConnectorOff => "you turned its Connector off for this Session",
+        RefuseReason::Unanswered => "nobody answered in time",
     };
     format!("{tool} was refused: {why}.")
 }

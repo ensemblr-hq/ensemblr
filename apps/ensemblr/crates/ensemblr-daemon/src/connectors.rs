@@ -8,13 +8,14 @@
 //!
 //! The list comes from the Harness when it says: a full status report
 //! after each `Init` ([`after_init`]), the `Init`'s own names and words
-//! until it answers. Before the Harness starts, it is what the Harness's
-//! settings name ([`config`]), status unknown.
+//! until it answers. Before the Harness starts, it is what the
+//! repository's `.mcp.json` names ([`config`]), status unknown, or no
+//! list yet when that names nothing.
 
 mod config;
 mod fold;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -155,12 +156,14 @@ pub(crate) fn listed(
     harness: HarnessId,
     worktree: &Path,
 ) -> Vec<McpServerInfo> {
-    let listed = config::listed(harness, worktree, &home());
+    let listed = config::listed(harness, worktree);
     fold::of_listed(harness, listed, &choices(shared, session))
 }
 
-/// A Session's actor starts: its feed lists what the Harness's settings
-/// name until the Harness says more.
+/// A Session's actor starts: its feed lists what the repository names
+/// until the Harness says more. Pi's list is final; for the others an
+/// empty one is left unsaid, so the app shows the list as still coming,
+/// not as none.
 pub(crate) fn starting(shared: &Shared, session: SessionId, harness: HarnessId, worktree: &Path) {
     let Some(feed) = shared.live.hub.session(session) else {
         return;
@@ -169,6 +172,9 @@ pub(crate) fn starting(shared: &Shared, session: SessionId, harness: HarnessId, 
         return;
     }
     let servers = listed(shared, session, harness, worktree);
+    if servers.is_empty() && harness != HarnessId::Pi {
+        return;
+    }
     feed.update_detail(|detail| detail.mcp_servers = Some(servers));
 }
 
@@ -185,9 +191,14 @@ pub(crate) fn after_init(
     let shared = Arc::clone(shared);
     tokio::spawn(async move {
         let Ok(report) = pending.await else { return };
-        // A Harness that lists nothing (Pi, the fake) keeps its settings'
-        // list.
+        // A Harness that lists nothing (Pi, the fake) keeps the
+        // repository's list, or now says it has none.
         if report.is_empty() {
+            if let Some(feed) = shared.live.hub.session(session) {
+                feed.update_detail(|detail| {
+                    detail.mcp_servers.get_or_insert_with(Vec::new);
+                });
+            }
             return;
         }
         let servers = fold::of_status(harness, &report, &choices(&shared, session));
@@ -206,10 +217,4 @@ pub(crate) fn after_init(
             let _gone = commands.send(refresh).await;
         }
     });
-}
-
-/// The user's home directory, where Claude Code and Codex keep their
-/// settings.
-fn home() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }

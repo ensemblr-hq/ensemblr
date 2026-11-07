@@ -5,6 +5,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::Product;
@@ -42,6 +43,10 @@ pub struct Config {
     /// default reaches nothing and keeps secrets in memory; `main.rs` sets
     /// [`crate::IntegrationsConfig::production`].
     pub integrations: crate::IntegrationsConfig,
+    /// How long a tool call's gate may wait for the user before the daemon
+    /// refuses it: [`ensemblr_harness::TOOL_GATE_HOLD`], which tests
+    /// shorten.
+    pub tool_gate_hold: Duration,
 }
 
 impl Config {
@@ -58,6 +63,7 @@ impl Config {
             fake: None,
             harnesses: true,
             integrations: crate::IntegrationsConfig::default(),
+            tool_gate_hold: ensemblr_harness::TOOL_GATE_HOLD,
         }
     }
 }

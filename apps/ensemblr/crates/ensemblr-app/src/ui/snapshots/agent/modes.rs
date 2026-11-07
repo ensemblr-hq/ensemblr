@@ -212,6 +212,24 @@ pub(super) fn shown(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    shown_then(app, rows, detail, open, chrome, window, cx, |_, _| {})
+}
+
+/// [`shown`], then `then` on its composer.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shown's arguments and the step after"
+)]
+pub(super) fn shown_then(
+    app: AppState,
+    rows: Vec<Row>,
+    detail: SessionDetail,
+    open: &[TimelineSeq],
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&gpui::Entity<crate::ui::chat::composer::ComposerView>, &mut App),
+) -> AnyView {
     let app = cx.new(|_| app);
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
@@ -229,6 +247,7 @@ pub(super) fn shown(
     if let Some(composer) = chat.read(cx).composer().cloned() {
         let state = composer.read(cx).state().clone();
         state.update(cx, |state, _| state.set_catalogue(catalogue()));
+        then(&composer, cx);
     }
     main.into()
 }

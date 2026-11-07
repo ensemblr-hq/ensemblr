@@ -157,6 +157,11 @@ pub(crate) fn tokens(used: u64, window: u64) -> String {
     format!("{} of {}", thousands(used), thousands(window))
 }
 
+/// The share used, as the gauge's button shows it.
+pub(crate) fn percent(percent: u8) -> String {
+    format!("{percent}%")
+}
+
 /// The share used.
 pub(crate) fn percent_used(percent: u8) -> String {
     format!("{percent}% used")
@@ -168,24 +173,6 @@ pub(crate) fn gauge(percent: Option<u8>) -> String {
         || format!("{CONTEXT}: {NOT_MEASURED}"),
         |percent| format!("{CONTEXT}: {percent}% used"),
     )
-}
-
-/// How much of a plan window is used, or a dash when the Harness doesn't
-/// say.
-pub(crate) fn plan_percent(percent: Option<u8>) -> String {
-    percent.map_or_else(|| "\u{2014}".to_owned(), |percent| format!("{percent}%"))
-}
-
-/// The plan windows' heading.
-pub(crate) const PLAN: &str = "Plan usage";
-
-/// What the Session's turns cost so far.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a cost in millionths of a dollar is far below 2^52"
-)]
-pub(crate) fn cost(micros: u64) -> String {
-    format!("${:.2} so far", micros as f64 / 1e6)
 }
 
 /// `n` with thin thousands separators: `128,000`.
@@ -203,13 +190,12 @@ fn thousands(n: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{cost, queued, tokens};
+    use super::{queued, tokens};
 
     #[test]
     fn numbers_read_as_people_write_them() {
         assert_eq!(tokens(92_431, 200_000), "92,431 of 200,000");
         assert_eq!(tokens(7, 1_000), "7 of 1,000");
-        assert_eq!(cost(1_240_000), "$1.24 so far");
         assert_eq!(queued(1), "1 queued message");
         assert_eq!(queued(3), "3 queued messages");
     }

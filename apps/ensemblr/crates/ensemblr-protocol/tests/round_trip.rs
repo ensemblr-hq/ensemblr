@@ -40,12 +40,12 @@ use ensemblr_protocol::{
     ChatTabResponse, ClientFrame, ContextUsage, CutoverFailure, CutoverRequest, CutoverResponse,
     DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus, GhCommand, GitCommand,
     HarnessInfo, IndexState, KeptBecause, LineCounts, LiveBlock, LiveKind, McpServerInfo,
-    NewSession, NewWorkspace, Notice, Outcome, PendingApproval, PendingQuestion, PlanUsage,
-    PlanWindow, ProjectInfo, PullRequestInfo, QuestionAnswer, QuestionReply, QueuedMessage,
-    Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response, ResumeProblem,
-    ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate, ServerFrame, SessionChange,
-    SessionDetail, SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo,
-    SourceRequest, TimelinePage, Update, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+    NewSession, NewWorkspace, Notice, Outcome, PendingApproval, PendingQuestion, ProjectInfo,
+    PullRequestInfo, QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip,
+    ReplyProblem, Request, RequestId, Response, ResumeProblem, ReviewFailure, ReviewRequest,
+    ReviewResponse, ReviewUpdate, ServerFrame, SessionChange, SessionDetail, SessionState,
+    SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, Update,
+    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -92,14 +92,6 @@ fn session_summary(state: SessionState) -> SessionSummary {
         context: Some(ContextUsage {
             used: 12_000,
             window: 200_000,
-        }),
-        cost_micros: Some(41_500),
-        plan: Some(PlanUsage {
-            windows: vec![PlanWindow {
-                window: "five_hour".to_owned(),
-                percent: Some(40),
-                resets_at: Some(1_700_000_360_000),
-            }],
         }),
         ..SessionSummary::new(
             session(),
@@ -406,4 +398,22 @@ fn a_summary_from_a_daemon_without_the_pull_request_number_still_reads() {
     let read: WorkspaceSummary = serde_json::from_value(json).unwrap();
     assert_eq!(read.pr_number, None);
     assert_eq!(read.pr, summary().pr);
+}
+
+#[test]
+fn a_summary_from_a_daemon_that_sent_plan_usage_and_cost_still_loads() {
+    let summary = session_summary(SessionState::Idle);
+    let mut old = serde_json::to_value(&summary).unwrap();
+    let fields = old.as_object_mut().unwrap();
+    fields.insert("cost_micros".to_owned(), serde_json::json!(890_000));
+    fields.insert(
+        "plan".to_owned(),
+        serde_json::json!({"windows": [
+            {"window": "five_hour", "percent": null, "resets_at": 1_700_000_360_000_i64}
+        ]}),
+    );
+
+    let loaded: SessionSummary = serde_json::from_value(old).unwrap();
+
+    assert_eq!(loaded, summary);
 }

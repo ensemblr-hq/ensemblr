@@ -57,6 +57,9 @@ const DEFAULT: &str = "Default";
 pub(crate) struct ConnectorList {
     model: Entity<ConnectorsModel>,
     place: Place,
+    /// It draws Other Connectors alone: the Task panel's footer, outside
+    /// its scrolling list, so it always shows.
+    others_only: bool,
     _following: Subscription,
 }
 
@@ -70,7 +73,25 @@ impl ConnectorList {
             _following: cx.observe(&model, |_, _, cx| cx.notify()),
             model,
             place,
+            others_only: false,
         }
+    }
+
+    /// Other Connectors alone, for the Task panel's footer.
+    pub(crate) fn others(
+        model: Entity<ConnectorsModel>,
+        place: Place,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        Self {
+            others_only: true,
+            ..Self::new(model, place, cx)
+        }
+    }
+
+    /// The Task's panel keeps Other Connectors in its footer.
+    const fn footer_holds_others(&self) -> bool {
+        matches!(self.place, Place::Task)
     }
 
     /// The row for `info`: its icon, title and kind, what the default comes
@@ -191,6 +212,10 @@ impl ConnectorList {
 impl Render for ConnectorList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
+        // The list says why nothing shows; the footer says nothing.
+        if self.others_only && model.shown().is_none() {
+            return v_flex();
+        }
         let refusal = model.refusal().map(|refusal| {
             alert(
                 IconName::CircleAlert,
@@ -210,6 +235,11 @@ impl Render for ConnectorList {
             return list.child(not_shown(&self.model, cx));
         };
         let locked = model.is_locked(cx);
+        if self.others_only {
+            return v_flex()
+                .w_full()
+                .child(self.others_row(&report, locked, cx));
+        }
         let held_back = model
             .is_held_back(cx)
             .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx));
@@ -221,7 +251,9 @@ impl Render for ConnectorList {
         if rows.is_empty() {
             rows.push(empty(EMPTY, cx));
         }
-        rows.push(self.others_row(&report, locked, cx));
+        if !self.footer_holds_others() {
+            rows.push(self.others_row(&report, locked, cx));
+        }
         if self.place.scrolls() {
             // The scrolling box draws the border; the alerts lead its rows.
             let alerts = refusal

@@ -14,7 +14,7 @@ use crate::command::integrations::{IntegrationsCommand, IntegrationsReason};
 /// What a phase 14 command is called in every menu.
 pub(crate) const fn label(id: IntegrationsCommand) -> &'static str {
     match id {
-        IntegrationsCommand::ShowLinear => "Linear",
+        IntegrationsCommand::ShowLinear => "Go to Linear",
         IntegrationsCommand::ConnectLinear => "Connect Linear…",
         IntegrationsCommand::AddInfisicalAccount => "Add Infisical Machine Identity…",
         IntegrationsCommand::ShowRepoSecrets => "Repository Secrets…",
@@ -68,6 +68,18 @@ pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
         | F::LinearAssetHostRefused => linear::failure(failure),
         F::NoLinkedIssue | F::IssueNotTaken { .. } => trackers::failure(failure),
     }
+}
+
+/// Whether `notice` is about Secrets (Infisical or the keyring), which
+/// belong with the Workspace and the Project's Secrets, not with Linear.
+pub(crate) const fn about_secrets(notice: &IntegrationsNotice) -> bool {
+    matches!(
+        notice,
+        IntegrationsNotice::InfisicalFallbackUsed { .. }
+            | IntegrationsNotice::InfisicalUnavailable
+            | IntegrationsNotice::InfisicalNoAccountForLink
+            | IntegrationsNotice::WeakSecretStoreInUse
+    )
 }
 
 /// What a phase 14 notice says, in a toast or a banner.

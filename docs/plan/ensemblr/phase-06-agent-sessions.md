@@ -38,7 +38,7 @@ The daemon runs agent sessions in Workspaces on Claude Code, Codex and Pi as equ
 
    Pending approvals are daemon state with Allow / Allow for this session / Deny. The shared Pi driver's extension already sends every tool call to the daemon as a permission request, so Pi runs all three modes, as Claude Code and Codex do (phase 6 Q1).
 8. Follow-up behaviour Steer / Queue / Block, from `config.json`. Queued messages are daemon state and survive an app restart.
-9. Context usage and plan usage or cost where the Harness reports them, sent as summary fields so they cost the app nothing for hidden workspaces.
+9. Context usage where the Harness reports it, sent as a summary field so it costs the app nothing for hidden workspaces. Plan usage and cost were shown here too until ADR 0141 removed them.
 10. Failure rows as codes:
     - `rate-limit`, with the reset time when one is named;
     - `refusal`, `crash`, `disconnected` and `billing`;

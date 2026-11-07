@@ -371,6 +371,13 @@ impl SessionTimeline {
         self.detail.as_ref()
     }
 
+    /// Takes `detail` as if the daemon sent it.
+    #[cfg(test)]
+    pub(crate) fn set_detail(&mut self, detail: SessionDetail, cx: &mut Context<'_, Self>) {
+        self.detail = Some(detail);
+        cx.notify();
+    }
+
     /// Its rows, in the list's order.
     pub(crate) fn rows(&self) -> &[Row] {
         &self.rows

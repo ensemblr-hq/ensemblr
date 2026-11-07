@@ -2,6 +2,8 @@
 //! refuses the Connector's tools, Ask first asks the user once even when
 //! both Claude Code's hook and its permission request reach the daemon,
 //! and Allowed lets the call run, on the same Session, turn after turn.
+//! A call held on the hook that nobody answers is refused before the
+//! hook's timeout would let it run.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
@@ -126,6 +128,55 @@ async fn ensemblrs_own_server_cant_be_set() {
             )))
         ),
         "{refused:?}"
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_first_call_nobody_answers_is_refused_never_run() {
+    let world = World::tweaked(fake(50.0), None, |config| {
+        config.tool_gate_hold = std::time::Duration::from_millis(300);
+    })
+    .await;
+    let session = world.open("mcp", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow.until_idle().await;
+    world
+        .client
+        .set_session_connector(session, "notes".to_owned(), ConnectorSetting::AskFirst)
+        .await
+        .unwrap();
+    let seen = follow.kinds().len();
+    world.client.send_message(session, "again").await.unwrap();
+
+    follow
+        .until(|view| view.summary.state == SessionState::AwaitingApproval)
+        .await;
+    let asked = follow.view.detail.approvals[0].request.clone();
+    follow.until_idle().await;
+
+    assert!(follow.view.detail.approvals.is_empty(), "the card stayed");
+    let after: Vec<&EntryKind> = follow.kinds().into_iter().skip(seen).collect();
+    assert!(
+        after.iter().any(|kind| matches!(
+            kind,
+            EntryKind::ApprovalWithdrawn { request } if *request == asked
+        )),
+        "{after:?}"
+    );
+    assert_eq!(
+        last_call(&follow, seen),
+        Some(Outcome::Refused(RefuseReason::Unanswered))
+    );
+    assert!(
+        !after.iter().any(|kind| matches!(
+            kind,
+            EntryKind::ToolResult {
+                is_error: false,
+                ..
+            }
+        )),
+        "the held call ran: {after:?}"
     );
     world.shutdown().await;
 }

@@ -88,18 +88,30 @@ pub(crate) struct World {
     pub(crate) client: Client,
     pub(crate) workspace: WorkspaceId,
     fake: FakeConfig,
+    /// What the test changes in the daemon's configuration.
+    tweak: fn(&mut Config),
 }
 
 impl World {
     /// `fake` with config.json holding `config_json`, if any.
     pub(crate) async fn new(fake: FakeConfig, config_json: Option<&str>) -> Self {
+        Self::tweaked(fake, config_json, |_| {}).await
+    }
+
+    /// [`World::new`], with `tweak` applied to the daemon's configuration
+    /// at every start.
+    pub(crate) async fn tweaked(
+        fake: FakeConfig,
+        config_json: Option<&str>,
+        tweak: fn(&mut Config),
+    ) -> Self {
         let fixture = Fixture::new();
         if let Some(text) = config_json {
             let path = fixture.places.config_file();
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let daemon = Daemon::start(config(&fixture, &fake)).await.unwrap();
+        let daemon = Daemon::start(config(&fixture, &fake, tweak)).await.unwrap();
         let client = Client::connect(daemon.socket(), "session test")
             .await
             .unwrap();
@@ -123,6 +135,7 @@ impl World {
             client,
             workspace,
             fake,
+            tweak,
         }
     }
 
@@ -135,7 +148,7 @@ impl World {
         if let Some(fake) = fake {
             self.fake = fake;
         }
-        let daemon = Daemon::start(config(&self.fixture, &self.fake))
+        let daemon = Daemon::start(config(&self.fixture, &self.fake, self.tweak))
             .await
             .unwrap();
         self.client = Client::connect(daemon.socket(), "session test")
@@ -181,11 +194,13 @@ impl World {
     }
 }
 
-fn config(fixture: &Fixture, fake: &FakeConfig) -> Config {
-    Config {
+fn config(fixture: &Fixture, fake: &FakeConfig, tweak: fn(&mut Config)) -> Config {
+    let mut config = Config {
         fake: Some(fake.clone()),
         ..fixture.config()
-    }
+    };
+    tweak(&mut config);
+    config
 }
 
 /// A Session subscription, and its view folded from its changes.
