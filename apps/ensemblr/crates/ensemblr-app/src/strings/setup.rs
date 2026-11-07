@@ -42,11 +42,39 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
         CheckState::Pending => "Not checked",
         CheckState::Running => "Checking",
         CheckState::Passed => "Ready",
-        CheckState::Warning(CheckProblem::Harness {
-            problem: HarnessProblem::Untested { .. },
-        }) => UNTESTED,
-        CheckState::Warning(_) => "Works",
+        // A warning says what it warns of: "Works" beside a warning mark
+        // read as two answers.
+        CheckState::Warning(problem) => problem_word(problem),
         CheckState::Failed(_) => "Needs fixing",
+    }
+}
+
+/// A check's problem in a pill's few words, the same in Setup, Diagnostics
+/// and the wizard.
+pub(crate) const fn problem_word(problem: &CheckProblem) -> &'static str {
+    match problem {
+        CheckProblem::Harness { problem } => match problem {
+            HarnessProblem::NotInstalled => "Not installed",
+            HarnessProblem::NotExecutable { .. } => "Can't be run",
+            HarnessProblem::VersionUnreadable => "Version unknown",
+            HarnessProblem::NotSignedIn => "Not signed in",
+            HarnessProblem::NoModels => "No models",
+            HarnessProblem::ProbeTimedOut => "Didn't answer",
+            HarnessProblem::Untested { .. } => UNTESTED,
+        },
+        CheckProblem::ConfigUnparseable { .. } => "Doesn't read",
+        CheckProblem::Root { .. } => "Can't be used",
+        CheckProblem::RootShared { .. } => "Folder in use",
+        CheckProblem::ShellFallback => "Default PATH",
+        CheckProblem::LowDisk { .. } => "Low on space",
+        CheckProblem::KeyringUnavailable => "Not answering",
+        CheckProblem::KeyringFallback => "Kept in a file",
+        CheckProblem::GitMissing | CheckProblem::GhMissing => "Not installed",
+        CheckProblem::GhSignedOut => "Not signed in",
+        CheckProblem::LinearNotConnected => "Not connected",
+        CheckProblem::LinearReconnect { .. } => "Needs signing in again",
+        CheckProblem::TimedOut => "Didn't answer",
+        CheckProblem::Exited { .. } => "Failed",
     }
 }
 
@@ -343,6 +371,23 @@ pub(crate) const YOU: &str = "you";
 #[cfg(test)]
 mod tests {
     use super::bytes;
+
+    #[test]
+    fn a_warning_says_what_it_warns_of_never_works() {
+        use ensemblr_core::setup::{CheckProblem, CheckState};
+        for problem in [
+            CheckProblem::LowDisk { free: 1 },
+            CheckProblem::ShellFallback,
+            CheckProblem::KeyringFallback,
+            CheckProblem::LinearNotConnected,
+            CheckProblem::LinearReconnect { count: 1 },
+            CheckProblem::RootShared { dirs: Vec::new() },
+        ] {
+            let said = super::state(&CheckState::Warning(problem.clone()));
+            assert_ne!(said, "Works", "{problem:?}");
+            assert_eq!(said, super::problem_word(&problem));
+        }
+    }
 
     #[test]
     fn an_untested_harness_reads_the_same_in_setup_diagnostics_and_settings() {

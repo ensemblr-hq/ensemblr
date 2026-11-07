@@ -157,6 +157,14 @@ impl Places {
         self.data_dir.join("daemon.log")
     }
 
+    /// Why the daemon last refused to start, which it writes as it stops
+    /// and removes once it starts: under launchd a client can't read the
+    /// daemon's exit status, so it reads this instead.
+    #[must_use]
+    pub fn refusal_file(&self) -> PathBuf {
+        self.data_dir.join("daemon-refusal")
+    }
+
     /// The app's own view state: what is open, the sidebar's order and
     /// collapse, the window's size (ADR 0105: the app keeps only view
     /// state).

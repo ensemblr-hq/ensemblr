@@ -7,6 +7,8 @@ pub(crate) const TITLE: &str = "Move from Ensemblr 0.2";
 pub(crate) const CLOSE: &str = "Close";
 pub(crate) const COPY_REPORT: &str = "Copy report";
 pub(crate) const RUN: &str = "Run cutover";
+/// Leaves a review with nothing left to run.
+pub(crate) const DONE: &str = "Done";
 pub(crate) const SCANNING: &str = "Checking the existing installation…";
 pub(crate) const APPLYING: &str = "Moving the reviewed items…";
 pub(crate) const READY: &str = "Ready to move";

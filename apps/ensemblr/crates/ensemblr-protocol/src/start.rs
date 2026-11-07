@@ -1,6 +1,12 @@
 //! Why the daemon refused to start, carried by its exit status: a client
 //! that spawned it has no socket to hear it on, and its standard error
-//! goes to its log.
+//! goes to its log. A daemon launchd started has no parent to read that
+//! status, so the daemon also writes the refusal to a file
+//! (`Places::refusal_file`) and removes it once a start succeeds.
+
+use std::io::{self, ErrorKind};
+use std::path::Path;
+use std::time::SystemTime;
 
 /// A reason the daemon stops as it starts, one exit status each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,9 +68,74 @@ impl StartRefusal {
     }
 }
 
+/// Writes `refusal` to `file`, the daemon's last word as it stops.
+///
+/// # Errors
+///
+/// When the file can't be written.
+pub fn write_refusal(file: &Path, refusal: StartRefusal) -> io::Result<()> {
+    std::fs::write(file, format!("{}\n", refusal.code()))
+}
+
+/// Removes `file` after a good start; one that isn't there is fine.
+///
+/// # Errors
+///
+/// When it is there and can't be removed.
+pub fn clear_refusal(file: &Path) -> io::Result<()> {
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// The refusal `file` holds, if it was written at or after `since` (any
+/// time when `None`) and reads as one.
+#[must_use]
+pub fn read_refusal(file: &Path, since: Option<SystemTime>) -> Option<StartRefusal> {
+    let written = std::fs::metadata(file)
+        .and_then(|meta| meta.modified())
+        .ok()?;
+    if since.is_some_and(|since| written < since) {
+        return None;
+    }
+    let code = std::fs::read_to_string(file).ok()?.trim().parse().ok()?;
+    StartRefusal::from_code(code)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::StartRefusal;
+    use std::time::{Duration, SystemTime};
+
+    use super::{StartRefusal, clear_refusal, read_refusal, write_refusal};
+
+    #[test]
+    fn a_refusal_written_to_its_file_reads_back_until_a_good_start_clears_it() {
+        let dir = std::env::temp_dir().join(format!("ensemblr-refusal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("daemon-refusal");
+        clear_refusal(&file).unwrap();
+        assert_eq!(read_refusal(&file, None), None);
+        let before = SystemTime::now() - Duration::from_secs(1);
+        write_refusal(&file, StartRefusal::ForbiddenPlace).unwrap();
+        assert_eq!(
+            read_refusal(&file, Some(before)),
+            Some(StartRefusal::ForbiddenPlace)
+        );
+        // A refusal from before the client asked is an old one.
+        let later = SystemTime::now() + Duration::from_secs(60);
+        assert_eq!(read_refusal(&file, Some(later)), None);
+        assert_eq!(
+            read_refusal(&file, None),
+            Some(StartRefusal::ForbiddenPlace)
+        );
+        clear_refusal(&file).unwrap();
+        clear_refusal(&file).unwrap();
+        assert_eq!(read_refusal(&file, None), None);
+        std::fs::write(&file, "nonsense").unwrap();
+        assert_eq!(read_refusal(&file, None), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn every_refusal_reads_back_from_its_own_exit_status() {
