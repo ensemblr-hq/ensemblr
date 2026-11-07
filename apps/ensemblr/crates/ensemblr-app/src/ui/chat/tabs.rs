@@ -35,7 +35,7 @@ use gpui_component::{ActiveTheme as _, IconName, h_flex};
 
 use crate::model::chat::TabKey;
 use crate::model::chat::previews;
-use crate::model::chat::tabs::{self, Fit, fit, tab_width};
+use crate::model::chat::tabs::{self, Fit, fit, tab_width, tab_width_for};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
@@ -171,7 +171,7 @@ impl TabStrip {
                 let label = words::label(summary).to_owned();
                 TabFacts {
                     key: *key,
-                    width: tab_width(&label),
+                    width: measured_width(&label, cx),
                     label: label.into(),
                     mark: summary.map_or(Mark::Idle, |summary| {
                         tabs::mark(summary.state, summary.unread > 0)
@@ -200,7 +200,7 @@ impl TabStrip {
             .map(|tab| {
                 let (label, path) = previews::label(&tab.preview);
                 PreviewFacts {
-                    width: tab_width(&label),
+                    width: measured_width(&label, cx),
                     label: label.into(),
                     path: path.into(),
                     kept: tab.kept,
@@ -528,6 +528,28 @@ impl TabStrip {
     pub(crate) fn show_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.open_more(window, cx);
     }
+}
+
+/// How wide a tab labelled `label` is, its label measured in the tab's
+/// own type: body size at the medium weight. The estimate stands in only
+/// where the font can't be found.
+fn measured_width(label: &str, cx: &gpui::App) -> f32 {
+    let font = gpui::Font {
+        weight: gpui::FontWeight::MEDIUM,
+        ..gpui::font(cx.theme().font_family.clone())
+    };
+    let text = cx.text_system();
+    let id = text.resolve_font(&font);
+    let size = gpui::px(ensemblr_ui::type_ramp::BODY.size);
+    let advances: Option<f32> = label
+        .chars()
+        .map(|ch| {
+            text.advance(id, size, ch)
+                .ok()
+                .map(|advance| f32::from(advance.width))
+        })
+        .sum();
+    advances.map_or_else(|| tab_width(label), tab_width_for)
 }
 
 #[cfg(test)]
