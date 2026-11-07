@@ -170,9 +170,9 @@ pub(crate) const SCOPE_WORKSPACE: &str = "Only the selected Workspace.";
 /// The empty list of machine identities.
 pub(crate) const NO_IDENTITIES: &str = "No machine identities yet";
 
-/// Under the Infisical instance field.
-pub(crate) const INSTANCE_HINT: &str =
-    "Choose the US or EU cloud address, or replace it with your own HTTPS instance.";
+/// The add dialog's line: what a machine identity is for.
+pub(crate) const ADD_IDENTITY_LINE: &str = "A machine identity lets Ensemblr read your \
+     Projects' secrets from Infisical on this computer, when a terminal or script starts.";
 
 /// Under the client secret field.
 pub(crate) const SECRET_ONCE: &str = "It is sent once and never shown again.";
