@@ -31,7 +31,8 @@
 //! can't act now is drawn at [`DISABLED_OPACITY`]. A control that closes or
 //! destroys turns [`danger_hover`] under the pointer; a ghost one in the
 //! danger ink keeps the neutral fills, as Concierge's Never ask button keeps
-//! them in the warning ink.
+//! them in the warning ink; a quiet one, neutral at rest, takes
+//! [`danger_tint`] under the pointer.
 //!
 //! gpui-component's own buttons, switches, checkboxes, radios, inputs and
 //! segmented controls take their states from the theme's keys, which both
@@ -176,6 +177,30 @@ pub struct PrimaryFills {
 #[must_use]
 pub fn danger_hover(cx: &App) -> (Hsla, Hsla) {
     (cx.theme().danger, cx.theme().danger_foreground)
+}
+
+/// The fills of a quiet control that destroys, such as a list row's
+/// Delete, which rests neutral among its neighbours: under the pointer the
+/// danger colour at the [`LIT_ALPHA`] a lit toggle takes the accent at,
+/// and pressed at twice that, so the press reads past the hover as
+/// [`Fill::QuietPressed`] does past [`Fill::Quiet`]. Its label keeps its
+/// ink.
+#[must_use]
+pub fn danger_tint(cx: &App) -> DangerTint {
+    let danger = cx.theme().danger;
+    DangerTint {
+        hover: danger.opacity(LIT_ALPHA),
+        pressed: danger.opacity(LIT_ALPHA * 2.),
+    }
+}
+
+/// [`danger_tint`]'s two fills.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DangerTint {
+    /// Under the pointer.
+    pub hover: Hsla,
+    /// Held down.
+    pub pressed: Hsla,
 }
 
 #[cfg(test)]

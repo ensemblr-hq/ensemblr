@@ -2,7 +2,8 @@ use gpui::TestAppContext;
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 
 use super::{
-    DISABLED_OPACITY, Fill, QUIET_ALPHA, danger_hover, disabled_primary, focus_ring, primary_fills,
+    DISABLED_OPACITY, Fill, QUIET_ALPHA, danger_hover, danger_tint, disabled_primary, focus_ring,
+    primary_fills,
 };
 use crate::theme::{self, HOVER_ALPHA, Look};
 
@@ -93,6 +94,34 @@ fn a_hovered_or_pressed_primary_never_looks_off(cx: &mut TestAppContext) {
                         "{at}: the accent's hue"
                     );
                 }
+            });
+        }
+    }
+}
+
+/// A quiet Delete under the pointer and pressed takes the danger colour,
+/// faint enough that its label in the text ink stays readable, and the
+/// press a step past the hover, in both looks and modes; it never takes a
+/// neutral fill, which would hide what it does.
+#[gpui::test]
+fn a_quiet_destructive_control_turns_danger_only_under_the_pointer(cx: &mut TestAppContext) {
+    for look in [Look::Concierge, Look::Ensemblr] {
+        cx.update(|cx| theme::init_with(look, cx));
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            cx.update(|cx| {
+                Theme::change(mode, None, cx);
+                let at = format!("{look:?} {mode:?}");
+                let tint = danger_tint(cx);
+                let danger = cx.theme().danger;
+                for fill in [tint.hover, tint.pressed] {
+                    assert!((fill.h - danger.h).abs() < f32::EPSILON, "{at}: the hue");
+                    assert!(fill.a > 0. && fill.a < 0.5, "{at}: faint, {fill:?}");
+                    assert!(
+                        !Fill::ALL.map(|neutral| neutral.color(cx)).contains(&fill),
+                        "{at}: a neutral fill"
+                    );
+                }
+                assert!(tint.pressed.a > tint.hover.a, "{at}: the press");
             });
         }
     }

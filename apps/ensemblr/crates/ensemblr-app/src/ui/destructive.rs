@@ -31,14 +31,17 @@ pub(crate) fn ghost(button: Button, cx: &App) -> Button {
 }
 
 /// `button`, a ghost action in a list where every row repeats it: in the
-/// text ink, so a column of them doesn't read as a column of warnings; its
-/// confirmation says what it destroys.
+/// text ink at rest, so a column of them doesn't read as a column of
+/// warnings, and on the danger tint under the pointer and pressed, so the
+/// one about to be clicked says what it does; its confirmation says what
+/// it destroys.
 pub(crate) fn quiet_ghost(button: Button, cx: &App) -> Button {
+    let tint = ensemblr_ui::state::danger_tint(cx);
     button.custom(
         ButtonCustomVariant::new(cx)
             .foreground(cx.theme().foreground)
-            .hover(Fill::Quiet.color(cx))
-            .active(Fill::QuietPressed.color(cx)),
+            .hover(tint.hover)
+            .active(tint.pressed),
     )
 }
 
