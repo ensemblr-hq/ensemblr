@@ -1,14 +1,16 @@
-//! The chat tabs' scenes of part C (phase 8): the strip in overflow with every mark, and renaming (B1–B2).
+//! The chat tabs' scenes of part C (phase 8): the strip in overflow with every mark, and renaming (B1–B2);
+//! and the Closed tabs button at rest and its list open (climb 3, round 12).
 
 use ensemblr_client::{SessionDetail, SessionState, SessionSummary};
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::snapshots::{FROZEN_AT, SIZES};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
 use super::super::{Chromes, Scene};
 use super::composer::{app_with, chat_window, open_session, session, session_id};
 use crate::model::chat::TabKey;
+use crate::state::app::AppState;
 
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
@@ -21,6 +23,8 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("tabs-overflow", overflow),
         scene("tabs-rename", rename),
+        scene("tabs-closed", closed),
+        scene("tabs-closed-open", closed_open),
     ]
 }
 
@@ -103,6 +107,59 @@ fn rename(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                 strip.update(cx, |strip, cx| {
                     strip.start_rename(session_id(2), window, cx);
                 });
+            }
+        },
+    )
+}
+
+/// Four open tabs, and three closed ones: two days, three hours and four
+/// minutes ago, one with a name too long for the list.
+fn with_closed() -> AppState {
+    let now = i64::try_from(FROZEN_AT).unwrap_or(i64::MAX);
+    let closed = |n, name, ago: i64| SessionSummary {
+        closed_at: Some(now - ago),
+        ..session(n, name, SessionState::Closed, 0)
+    };
+    let sessions = fourteen()
+        .into_iter()
+        .take(4)
+        .chain([
+            closed(21, "Dataset sync rule", 2 * 86_400_000),
+            closed(
+                22,
+                "Gated content UI (what the success redirect sends to HubSpot)",
+                3 * 3_600_000,
+            ),
+            closed(23, "Bench the switch time", 4 * 60_000),
+        ])
+        .collect();
+    app_with(sessions, TabKey::Session(open_session()), None)
+}
+
+/// The Closed tabs button at the strip's far right, at rest.
+fn closed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    chat_window(
+        with_closed(),
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, _, _, _| {},
+    )
+}
+
+/// Its list open: newest first, each with its icon, name, time and the
+/// restore icon.
+fn closed_open(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    chat_window(
+        with_closed(),
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |chat, _, window, cx| {
+            if let Some(strip) = chat.read(cx).strip().cloned() {
+                strip.update(cx, |strip, cx| strip.show_closed(window, cx));
             }
         },
     )

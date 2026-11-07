@@ -21,7 +21,7 @@ use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription};
 
 use crate::model::chat::previews::Previews;
-use crate::model::chat::{TabKey, tabs};
+use crate::model::chat::{TabKey, closed, tabs};
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::SessionTimeline;
@@ -281,6 +281,8 @@ impl TabsModel {
                         this.changed(
                             SessionSummary {
                                 state: ensemblr_client::SessionState::Closed,
+                                // The daemon's own time follows in its summary.
+                                closed_at: i64::try_from(ensemblr_ui::clock::now_ms(cx)).ok(),
                                 ..summary
                             },
                             cx,
@@ -309,6 +311,42 @@ impl TabsModel {
         });
         self.activate(TabKey::Session(session), cx);
         cx.emit(TabsEvent::Failed(why.into()));
+    }
+
+    /// The Workspace's closed tabs, newest first (the Closed tabs list).
+    pub(crate) fn closed_tabs(&self, cx: &gpui::App) -> Vec<closed::ClosedTab> {
+        let app = self.app.read(cx);
+        closed::closed(app.store(), app.chat(), self.workspace)
+    }
+
+    /// Reopen Closed Tab (⌘⇧T): the newest closed tab comes back.
+    pub(crate) fn reopen_last(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(newest) = self.closed_tabs(cx).first() {
+            self.reopen(newest.session, cx);
+        }
+    }
+
+    /// Reopens closed `session` in a tab, last, and brings it to the
+    /// front once the daemon answers; a refusal is told.
+    pub(crate) fn reopen(&mut self, session: SessionId, cx: &mut Context<'_, Self>) {
+        let Some(reopening) = self.client_work(cx, move |client| async move {
+            client.reopen_session(session).await
+        }) else {
+            let offline = failures::of(&ensemblr_client::ClientError::Disconnected);
+            cx.emit(TabsEvent::Failed(offline.into()));
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let answer = reopening.await;
+            this.update(cx, |this, cx| match answer {
+                Ok(summary) => {
+                    this.changed(summary, cx);
+                    this.activate(TabKey::Session(session), cx);
+                }
+                Err(error) => cx.emit(TabsEvent::Failed(failures::of(&error).into())),
+            })
+        })
+        .detach();
     }
 
     /// Names `session`'s tab.

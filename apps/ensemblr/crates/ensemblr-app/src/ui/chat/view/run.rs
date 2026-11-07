@@ -31,6 +31,7 @@ impl ChatTabsView {
                     crate::ui::chat::tabs::close_front(&tabs, window, cx);
                 }
             }
+            ChatTabCommand::ReopenClosedTab => self.on_tabs(cx, TabsModel::reopen_last),
             ChatTabCommand::NextTab => self.on_tabs(cx, |tabs, cx| tabs.step(true, cx)),
             ChatTabCommand::PreviousTab => self.on_tabs(cx, |tabs, cx| tabs.step(false, cx)),
             ChatTabCommand::GoToTab(n) => self.on_tabs(cx, |tabs, cx| tabs.go_to(n, cx)),

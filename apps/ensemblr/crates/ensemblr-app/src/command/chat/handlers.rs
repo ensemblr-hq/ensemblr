@@ -8,7 +8,7 @@ use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt};
 use gpui::{Div, Entity};
 
 use super::{
-    AttachFile, ChatTabCommand, CloseTab, CollapseToolCalls, CycleThinking, FocusComposer,
+    AttachFile, ChatTabCommand, CloseTab, ReopenClosedTab, CollapseToolCalls, CycleThinking, FocusComposer,
     GoToLastTab, GoToTab, JumpToLatest, NewChatTab, NextTab, PreviousTab, QueueMessage,
     SendMessage, SendNow, StopTurn, ToggleModelPicker,
 };
@@ -32,6 +32,10 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, view: &Entity<ChatTabsView>) -> Div {
     let root = on(root, id(ChatTabCommand::CloseTab), ctx, {
         let run = run(ChatTabCommand::CloseTab);
         move |_: &CloseTab, window, cx| run(window, cx)
+    });
+    let root = on(root, id(ChatTabCommand::ReopenClosedTab), ctx, {
+        let run = run(ChatTabCommand::ReopenClosedTab);
+        move |_: &ReopenClosedTab, window, cx| run(window, cx)
     });
     let root = on(root, id(ChatTabCommand::NextTab), ctx, {
         let run = run(ChatTabCommand::NextTab);

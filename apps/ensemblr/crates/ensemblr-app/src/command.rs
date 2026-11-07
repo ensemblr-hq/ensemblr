@@ -839,6 +839,8 @@ pub(crate) enum DisabledReason {
     NoChatTabs,
     /// No turn runs in the open chat tab (phase 8).
     NoTurn,
+    /// No chat tab of the shown Workspace was closed.
+    NoClosedTab,
     /// Why a terminal command can't run (phase 9, `terminals`).
     Terminal(terminals::TerminalReason),
     /// Why a review command can't run (phase 10).

@@ -259,7 +259,7 @@ pub(super) fn preview_tab(
 }
 
 /// A chat tab's icon at rest.
-fn chat_icon() -> Icon {
+pub(super) fn chat_icon() -> Icon {
     Icon::default().path("icons/message-square.svg")
 }
 
