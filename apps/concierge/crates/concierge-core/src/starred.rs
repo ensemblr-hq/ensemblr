@@ -83,8 +83,8 @@ mod tests {
 
     #[test]
     fn nothing_stored_from_before_stars_is_none_starred() {
-        assert!(StarredModels::from_stored(None).keys().is_empty());
-        assert!(StarredModels::from_stored(Some("")).keys().is_empty());
+        assert_eq!(StarredModels::from_stored(None).keys(), []);
+        assert_eq!(StarredModels::from_stored(Some("")).keys(), []);
     }
 
     #[test]
