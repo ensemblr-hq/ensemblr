@@ -39,26 +39,14 @@ pub(crate) fn owner_avatar(
     size: Pixels,
     cx: &mut App,
 ) -> AnyElement {
-    let key = owner.to_ascii_lowercase();
-    let known = cx
-        .try_global::<Avatars>()
-        .and_then(|avatars| avatars.known.get(&key).cloned())
-        .flatten();
-    let radius = size * 0.22;
-    if let Some(path) = known {
-        return img(path)
-            .flex_none()
-            .size(size)
-            .rounded(radius)
-            .object_fit(ObjectFit::Cover)
-            .into_any_element();
+    if let Some(path) = avatar_file(app, owner, cx) {
+        return picture(path, size);
     }
-    ask(app, key, cx);
     let theme = cx.theme();
     div()
         .flex_none()
         .size(size)
-        .rounded(radius)
+        .rounded(size * 0.22)
         .border_1()
         .border_color(theme.border)
         .bg(theme.muted)
@@ -74,10 +62,58 @@ pub(crate) fn owner_avatar(
         .into_any_element()
 }
 
-/// A Project's mark: its own initial on its own muted tint, the same in
-/// the sidebar, Settings, the Board and Create from. An owner's avatar
-/// told nothing apart: one user's Projects all share it.
-pub(crate) fn project_mark(id: ProjectId, name: &str, size: Pixels, cx: &App) -> AnyElement {
+/// A Project's avatar: its GitHub owner's, from the remote (`owner/repo`)
+/// it has, once the daemon has the picture; else its own mark.
+pub(crate) fn project_avatar(
+    app: &Entity<AppState>,
+    id: ProjectId,
+    size: Pixels,
+    cx: &mut App,
+) -> AnyElement {
+    let (name, owner) = app.read(cx).store().project(id).map_or_else(
+        || (String::new(), None),
+        |project| {
+            let owner = project
+                .remote
+                .as_deref()
+                .and_then(|remote| remote.split_once('/'))
+                .map(|(owner, _)| owner.to_owned());
+            (project.name.as_str().to_owned(), owner)
+        },
+    );
+    match owner.and_then(|owner| avatar_file(app, &owner, cx)) {
+        Some(path) => picture(path, size),
+        None => project_mark(id, &name, size, cx),
+    }
+}
+
+/// `owner`'s avatar as a file on this computer, once the daemon gave it;
+/// asks for it the first time.
+fn avatar_file(app: &Entity<AppState>, owner: &str, cx: &mut App) -> Option<PathBuf> {
+    let key = owner.to_ascii_lowercase();
+    let known = cx
+        .try_global::<Avatars>()
+        .and_then(|avatars| avatars.known.get(&key).cloned());
+    if let Some(path) = known {
+        return path;
+    }
+    ask(app, key, cx);
+    None
+}
+
+/// The picture at `path`, `size` square with rounded corners.
+fn picture(path: PathBuf, size: Pixels) -> AnyElement {
+    img(path)
+        .flex_none()
+        .size(size)
+        .rounded(size * 0.22)
+        .object_fit(ObjectFit::Cover)
+        .into_any_element()
+}
+
+/// A Project's own mark: its initial on its own muted tint, for a Project
+/// with no GitHub owner or until the owner's picture comes.
+fn project_mark(id: ProjectId, name: &str, size: Pixels, cx: &App) -> AnyElement {
     let (fill, ink) = tint(id, cx.theme().is_dark());
     div()
         .flex_none()
@@ -184,8 +220,38 @@ fn refresh_soon(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use ensemblr_core::ProjectId;
+    use gpui::{TestAppContext, px};
+    use serde_json::json;
 
-    use super::{initial, tint};
+    use super::{avatar_file, initial, project_avatar, tint};
+    use crate::model::workspaces::testing::project_id;
+    use crate::state::fake_daemon::{FakeDaemon, wait_until};
+    use crate::ui::chat::view::tests::{connected, fake};
+
+    #[gpui::test]
+    fn a_project_on_github_asks_for_its_owners_avatar_and_shows_it(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let picture = dir.path().join("you");
+        std::fs::write(&picture, b"\x89PNG\r\n\x1a\n").unwrap();
+        let answer = json!({"ok": {"type": "gh_avatar", "path": picture}});
+        let fake = fake(Vec::new(), move |request| {
+            (request["type"] == "gh_avatar").then(|| answer.clone())
+        });
+        let (app, _runtime) = connected(&fake, 0, cx);
+
+        // Project 1's remote is `you/ensemblr`.
+        cx.update(|cx| drop(project_avatar(&app, project_id(1), px(14.), cx)));
+        wait_until(cx, |_| !fake.requests("gh_avatar").is_empty());
+        wait_until(cx, |cx| {
+            cx.update(|cx| avatar_file(&app, "You", cx)).is_some()
+        });
+
+        let asked = fake.requests("gh_avatar");
+        assert_eq!(asked.len(), 1, "asked again: {asked:?}");
+        assert_eq!(asked[0]["owner"], "you");
+        assert_eq!(cx.update(|cx| avatar_file(&app, "you", cx)), Some(picture));
+    }
 
     /// WCAG 2's contrast ratio between two colours.
     fn contrast(one: gpui::Hsla, other: gpui::Hsla) -> f32 {

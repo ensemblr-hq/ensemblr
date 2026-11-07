@@ -349,6 +349,7 @@ fn message() -> Message {
 /// What `start_session` opens a fake Session with.
 fn new_session(thinking: Option<ThinkingLevel>) -> NewSession {
     NewSession {
+        id: None,
         workspace: workspace(),
         model: Some("fake/mix-a".to_owned()),
         thinking,

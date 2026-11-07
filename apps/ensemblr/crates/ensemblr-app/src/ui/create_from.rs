@@ -31,7 +31,7 @@ use crate::model::create_from::{self, Pick, Tab};
 use crate::model::trackers::{self, AssigneeFilter};
 use crate::state::app::AppState;
 use crate::strings::{create_from as words, failures};
-use crate::ui::avatar::project_mark;
+use crate::ui::avatar::project_avatar;
 use crate::ui::projects::Loaded;
 
 /// The dialog's width, as 0.2's.
@@ -431,7 +431,7 @@ impl CreateFrom {
             .project(self.project)
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
-        let avatar = project_mark(self.project, &name, px(AVATAR), cx);
+        let avatar = project_avatar(&self.app.clone(), self.project, px(AVATAR), cx);
         let picker = cx.entity().downgrade();
         Button::new("create-from-project")
             .ghost()

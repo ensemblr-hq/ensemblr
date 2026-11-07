@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use ensemblr_client::{SessionDetail, SessionState};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::followup::FollowUp;
+use ensemblr_core::message::Message;
 use ensemblr_core::{SessionId, WorkspaceId};
 use serde_json::Value;
 
@@ -158,6 +159,9 @@ pub(crate) struct ChatTabs {
     pub(crate) workspaces: HashMap<WorkspaceId, tabs::WorkspaceTabs>,
     /// Each tab's draft.
     pub(crate) drafts: HashMap<TabKey, draft::Draft>,
+    /// Messages refused after their tab changed hands, with why, for that
+    /// tab's composer to take back once it is open.
+    pub(crate) given_back: HashMap<TabKey, (Message, String)>,
 }
 
 /// What the chat tab commands' availability depends on (`command::chat`).

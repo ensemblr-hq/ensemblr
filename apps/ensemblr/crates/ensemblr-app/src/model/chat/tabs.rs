@@ -6,9 +6,10 @@
 //! last; next and previous wrap.
 
 use ensemblr_client::SessionState;
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_core::{SessionId, WorkspaceId};
 
+use super::draft::Draft;
 use super::{ChatTabs, TabKey};
 use crate::model::workspaces::Store;
 
@@ -35,6 +36,108 @@ pub(crate) struct WorkspaceTabs {
     pub(crate) active: Option<TabKey>,
     /// Its draft tabs, in the order they were opened (`TabKey::Draft`).
     pub(crate) drafts: Vec<u32>,
+    /// Draft tabs whose first message is opening a Session, until the
+    /// daemon answers.
+    pub(crate) opening: Vec<Opening>,
+}
+
+/// A draft tab whose first message opens the Session the app named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Opening {
+    /// The draft tab (`TabKey::Draft`).
+    pub(crate) draft: u32,
+    /// The Session it opens.
+    pub(crate) session: SessionId,
+    /// The tab became the Session's.
+    pub(crate) adopted: bool,
+}
+
+impl ChatTabs {
+    /// `workspace`'s draft tab `draft` is opening `session`.
+    pub(crate) fn opening(&mut self, workspace: WorkspaceId, draft: u32, session: SessionId) {
+        let tabs = self.workspaces.entry(workspace).or_default();
+        let known = |opening: &Opening| opening.draft == draft && opening.session == session;
+        if tabs.opening.iter().any(known) {
+            return;
+        }
+        tabs.opening.retain(|opening| opening.draft != draft);
+        tabs.opening.push(Opening {
+            draft,
+            session,
+            adopted: false,
+        });
+    }
+
+    /// Every draft tab whose Session `store` now holds becomes its tab,
+    /// open if the draft tab was, keeping what was typed meanwhile: the
+    /// Session's summary may land before the daemon answers, or with no
+    /// answer at all, and must never show as a tab of its own.
+    pub(crate) fn adopt(&mut self, store: &Store) {
+        let mut moved = Vec::new();
+        for tabs in self.workspaces.values_mut() {
+            for opening in &mut tabs.opening {
+                let draft = opening.draft;
+                if opening.adopted
+                    || !store.sessions.contains_key(&opening.session)
+                    || !tabs.drafts.contains(&draft)
+                {
+                    continue;
+                }
+                opening.adopted = true;
+                tabs.drafts.retain(|kept| *kept != draft);
+                let (from, to) = (TabKey::Draft(draft), TabKey::Session(opening.session));
+                if tabs.active == Some(from) {
+                    tabs.active = Some(to);
+                }
+                moved.push((from, to));
+            }
+        }
+        for (from, to) in moved {
+            let Some(typed) = self.drafts.remove(&from) else {
+                continue;
+            };
+            if !typed.message.is_blank() && !self.drafts.contains_key(&to) {
+                let draft = Draft {
+                    message: typed.message,
+                    cursor: typed.cursor,
+                    ..Draft::default()
+                };
+                self.drafts.insert(to, draft);
+            }
+        }
+    }
+
+    /// The daemon answered draft tab `draft`'s first message, which
+    /// `opened` its Session or was refused. The tab the message belongs to
+    /// now: the Session's once the draft tab became it, else the draft
+    /// tab. A refused one keeps waiting until its draft tab became the
+    /// Session's: the daemon may have recorded the Session before its
+    /// start failed, and its summary may still be on its way.
+    pub(crate) fn settle(&mut self, workspace: WorkspaceId, draft: u32, opened: bool) -> TabKey {
+        let Some(tabs) = self.workspaces.get_mut(&workspace) else {
+            return TabKey::Draft(draft);
+        };
+        let Some(at) = tabs
+            .opening
+            .iter()
+            .position(|opening| opening.draft == draft)
+        else {
+            return TabKey::Draft(draft);
+        };
+        let opening = tabs.opening.get(at).copied();
+        match opening {
+            Some(opening) if opening.adopted => {
+                tabs.opening.remove(at);
+                TabKey::Session(opening.session)
+            }
+            _ => {
+                if opened {
+                    tabs.opening.remove(at);
+                }
+                TabKey::Draft(draft)
+            }
+        }
+    }
 }
 
 /// `workspace`'s tabs in the strip's order: its Sessions that aren't
