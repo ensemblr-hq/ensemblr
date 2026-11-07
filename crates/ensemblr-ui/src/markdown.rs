@@ -30,7 +30,7 @@ pub use self::rich::{
     forget_answers, is_web, name_of,
 };
 use self::table::Surface;
-pub use self::verbatim::verbatim;
+pub use self::verbatim::{fenced, verbatim};
 
 /// The style every `TextView` of Claude's text starts from: headings on
 /// the type ramp, h1 and h2 at its title, the rest at its heading, and code
