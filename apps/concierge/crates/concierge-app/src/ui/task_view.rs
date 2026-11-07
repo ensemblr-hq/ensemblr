@@ -325,7 +325,9 @@ impl TaskView {
             }),
             follow_presence(&presence, cx),
         ];
-        let connectors_lift = composer.read(cx).sibling_lift();
+        // Its own top: a waiting permission card's, when one shows, so the
+        // panel rises above the card rather than over it.
+        let connectors_lift = ensemblr_ui::model_picker::Lift::default();
         let mut view = Self {
             rebuilds: model.read(cx).rebuilds(),
             model,
@@ -655,13 +657,17 @@ impl TaskView {
             // A permission request gives way too, scrolling inside its own
             // box, so a composer whose chips wrap in a narrow window stays
             // whole.
-            .children(prompts.iter().map(|prompt| {
+            .children(prompts.iter().enumerate().map(|(at, prompt)| {
                 readable(
                     div()
                         .id(SharedString::from(format!(
                             "permission-scroll-{}",
                             prompt.request
                         )))
+                        .relative()
+                        // The first card's top is where the Connectors
+                        // panel rises from.
+                        .when(at == 0, |card| card.child(self.connectors_lift.field()))
                         .min_h_0()
                         .overflow_y_scroll()
                         // The scroll box clips: room for the card's shadow.
@@ -700,7 +706,11 @@ impl TaskView {
                         .child(
                             div()
                                 .debug_selector(|| "task-composer".to_owned())
-                                .child(self.composer.clone()),
+                                .relative()
+                                .child(self.composer.clone())
+                                .when(prompts.is_empty(), |composer| {
+                                    composer.child(self.connectors_lift.field())
+                                }),
                         )
                         .children(model.info().map(|info| self.context_line(info, cx))),
                 )

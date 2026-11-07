@@ -35,7 +35,7 @@ use gpui_component::{ActiveTheme as _, IconName, h_flex};
 
 use crate::model::chat::TabKey;
 use crate::model::chat::previews;
-use crate::model::chat::tabs::{self, Fit, fit, tab_width};
+use crate::model::chat::tabs::{self, Fit, fit, tab_width, tab_width_for};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
@@ -169,14 +169,15 @@ impl TabStrip {
                     TabKey::Draft(_) => None,
                 };
                 let label = words::label(summary).to_owned();
+                let unread = summary.is_some_and(|summary| summary.unread > 0);
                 TabFacts {
                     key: *key,
-                    width: tab_width(&label),
+                    width: measured_width(&label, unread, cx),
                     label: label.into(),
                     mark: summary.map_or(Mark::Idle, |summary| {
                         tabs::mark(summary.state, summary.unread > 0)
                     }),
-                    unread: summary.is_some_and(|summary| summary.unread > 0),
+                    unread,
                     tooltip: summary.map(|summary| words::tooltip(summary).into()),
                     modes: summary.map_or_else(
                         || {
@@ -200,7 +201,7 @@ impl TabStrip {
             .map(|tab| {
                 let (label, path) = previews::label(&tab.preview);
                 PreviewFacts {
-                    width: tab_width(&label),
+                    width: measured_width(&label, false, cx),
                     label: label.into(),
                     path: path.into(),
                     kept: tab.kept,
@@ -528,6 +529,38 @@ impl TabStrip {
     pub(crate) fn show_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.open_more(window, cx);
     }
+}
+
+/// How wide a tab labelled `label` is, its label measured in the tab's
+/// own type: body size at the medium weight, with an `unread` dot's room
+/// after it. The estimate stands in only where the font can't be found.
+fn measured_width(label: &str, unread: bool, cx: &gpui::App) -> f32 {
+    let font = gpui::Font {
+        weight: gpui::FontWeight::MEDIUM,
+        ..gpui::font(cx.theme().font_family.clone())
+    };
+    let text = cx.text_system();
+    let id = text.resolve_font(&font);
+    let size = gpui::px(ensemblr_ui::type_ramp::BODY.size);
+    let advances: Option<f32> = label
+        .chars()
+        .map(|ch| {
+            text.advance(id, size, ch)
+                .ok()
+                .map(|advance| f32::from(advance.width))
+        })
+        .sum();
+    // Shaping kerns and rounds past the sum of advances: a word's room, so
+    // the title never ends in an ellipsis it doesn't need.
+    let dot = if unread {
+        ensemblr_ui::tab_strip::UNREAD_DOT + ensemblr_ui::space::TIGHT
+    } else {
+        0.
+    };
+    advances.map_or_else(
+        || tab_width(label),
+        |width| tab_width_for(width + dot + ensemblr_ui::space::INLINE),
+    )
 }
 
 #[cfg(test)]

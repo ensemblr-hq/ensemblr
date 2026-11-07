@@ -27,7 +27,7 @@ use gpui::{
     IntoElement, ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::input::Input;
 use gpui_component::scroll::{ScrollableElement as _, ScrollbarAxis};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
@@ -431,10 +431,9 @@ struct Choice {
     lit: bool,
 }
 
-/// The frame every choice's row shares: its leading cell, the 7% ink fill
-/// and an ink edge while the keyboard is on it, a neutral hover.
+/// The frame every choice's row shares: its leading cell, the selected
+/// fill alone while the keyboard is on it, a neutral hover.
 fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
-    let theme = cx.theme();
     let hover = Fill::Hover.color(cx);
     h_flex()
         .id(("question-choice", choice.index))
@@ -448,7 +447,7 @@ fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
         .cursor_pointer()
         .map(|row| {
             if choice.lit {
-                row.border_color(theme.foreground.opacity(0.35))
+                row.border_color(gpui::transparent_black())
                     .bg(Fill::Selected.color(cx))
             } else {
                 row.border_color(gpui::transparent_black())
@@ -532,10 +531,8 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
     // secondary grey: the input border is under 3:1 on the card.
     let edge = if choice.picked || choice.lit {
         theme.foreground
-    } else if choice.multi {
-        theme.muted_foreground
     } else {
-        theme.input
+        theme.muted_foreground
     };
     let check = || {
         Icon::new(IconName::Check)
@@ -567,22 +564,24 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
             )
             .into_any_element();
     }
+    // Every number is the same keycap, the one the hints draw; the row's
+    // fill alone says which one the keyboard is on.
     frame
-        .rounded(px(4.))
+        .rounded(theme.radius * 0.5)
         .border_1()
-        .border_color(edge)
         .map(|frame| {
             if choice.picked {
-                frame.bg(theme.primary).child(check())
+                frame
+                    .border_color(theme.foreground)
+                    .bg(theme.primary)
+                    .child(check())
             } else {
                 frame
-                    .font_family(theme.mono_font_family.clone())
+                    .border_color(theme.border)
+                    .bg(theme.secondary)
                     .text_small()
-                    .text_color(if choice.lit {
-                        theme.foreground
-                    } else {
-                        theme.muted_foreground
-                    })
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.secondary_foreground)
                     .child((choice.index + 1).to_string())
             }
         })
@@ -728,14 +727,7 @@ fn footer(
             h_flex()
                 .flex_none()
                 .gap_2()
-                .child(
-                    Button::new("question-decline")
-                        .outline()
-                        .dense()
-                        .label(words::DECLINE)
-                        .disabled(sending)
-                        .on_click(cx.listener(|card, _: &ClickEvent, _, cx| card.decline(cx))),
-                )
+                .child(decline_button(card.armed.is_some(), sending, cx))
                 .when(back, |footer| {
                     footer.child(
                         Button::new("question-back")
@@ -763,6 +755,43 @@ fn footer(
                         })),
                 ),
         )
+        .into_any_element()
+}
+
+/// Decline. Armed by a first Esc, it takes the danger tint and the
+/// focus ring, so the second Esc's target is on screen, not only in the
+/// hint; the ring's room is kept at rest, so arming moves nothing.
+fn decline_button(armed: bool, sending: bool, cx: &mut Context<'_, AttentionCard>) -> AnyElement {
+    let (danger, radius) = (cx.theme().danger, cx.theme().radius);
+    let ring = ensemblr_ui::state::focus_ring(cx);
+    let tint = ensemblr_ui::state::danger_tint(cx);
+    let button = Button::new("question-decline")
+        .dense()
+        .label(words::DECLINE)
+        .disabled(sending)
+        .on_click(cx.listener(|card, _: &ClickEvent, _, cx| card.decline(cx)));
+    let button = if armed {
+        button.custom(
+            ButtonCustomVariant::new(cx)
+                .color(tint.hover)
+                .foreground(danger)
+                .hover(tint.pressed)
+                .active(tint.pressed),
+        )
+    } else {
+        button.outline()
+    };
+    div()
+        .flex_none()
+        .p(px(1.))
+        .rounded(radius + px(2.))
+        .border_1()
+        .border_color(if armed {
+            ring
+        } else {
+            gpui::transparent_black()
+        })
+        .child(button)
         .into_any_element()
 }
 

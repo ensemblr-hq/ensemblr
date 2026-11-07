@@ -181,17 +181,21 @@ pub(crate) const fn mark(state: SessionState, unread: bool) -> Mark {
     }
 }
 
-/// How wide a tab labelled `label` is: its label's estimated width, plus
-/// its chrome, between [`TAB_MIN`] and [`TAB_MAX`].
-// shortcut: estimates the label at 7.4 px a character; measure with the
-// text system if tabs ever look wrongly spaced with long labels.
+/// How wide a tab labelled `label` is, where nothing can measure it: its
+/// label estimated at [`CHAR_WIDTH`] a character (`tab_width_for`).
 #[expect(
     clippy::cast_precision_loss,
     reason = "a label's length is far below 2^23"
 )]
 pub(crate) fn tab_width(label: &str) -> f32 {
-    let chars = label.chars().count() as f32;
-    (TAB_CHROME + chars * CHAR_WIDTH).clamp(TAB_MIN, TAB_MAX)
+    tab_width_for(label.chars().count() as f32 * CHAR_WIDTH)
+}
+
+/// How wide a tab whose label is `label` px wide is: the label plus its
+/// chrome, between [`TAB_MIN`] and [`TAB_MAX`], so a tab is as wide as
+/// its title and no wider.
+pub(crate) fn tab_width_for(label: f32) -> f32 {
+    (TAB_CHROME + label).clamp(TAB_MIN, TAB_MAX)
 }
 
 /// Which tabs the strip shows and which go in "N more", by index into the

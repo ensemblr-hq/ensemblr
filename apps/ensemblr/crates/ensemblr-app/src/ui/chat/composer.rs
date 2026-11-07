@@ -160,10 +160,7 @@ impl ComposerView {
         let grow = GrowCap::for_window(window, LINE);
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(match tab {
-                    TabKey::Draft(_) => words::PLACEHOLDER_NEW,
-                    TabKey::Session(_) => words::PLACEHOLDER,
-                })
+                .placeholder(words::PLACEHOLDER)
                 .submit_on_enter(false)
                 .auto_grow(1, grow.rows())
         });
@@ -544,6 +541,19 @@ impl ComposerView {
         (draft && fits).then_some(empty::HEADING_ROOM)
     }
 
+    /// A draft tab's heading, centred over the composer while it fits.
+    fn heading(&self, cx: &App) -> Option<gpui::AnyElement> {
+        self.heading_room().map(|_| {
+            let state = self.state.read(cx);
+            empty::heading(
+                state.app().read(cx),
+                state.workspace(),
+                self.picked_harness(cx),
+                cx,
+            )
+        })
+    }
+
     /// The box: the field, the problem, and the toolbar.
     fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
@@ -640,10 +650,7 @@ impl Render for ComposerView {
                 .size_full(),
             );
         let column = cx.entity().downgrade();
-        let heading = self.heading_room().map(|_| {
-            let state = self.state.read(cx);
-            empty::heading(state.app().read(cx), state.workspace(), cx)
-        });
+        let heading = self.heading(cx);
         let centred = heading.is_some();
         // The root takes no pointer events, so the timeline under its
         // empty top scrolls and clicks as if nothing were there.

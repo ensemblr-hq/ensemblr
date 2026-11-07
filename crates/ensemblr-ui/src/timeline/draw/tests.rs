@@ -144,6 +144,7 @@ fn every_kind() -> Vec<Line> {
             "f",
             Entry::Failure(Failure {
                 title: "Rate limited".into(),
+                command: None,
                 next: Some("It goes on once the limit lifts.".into()),
                 recoveries: Vec::new(),
                 resets_at: Some(10_000),

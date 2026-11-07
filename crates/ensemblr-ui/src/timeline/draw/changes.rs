@@ -243,7 +243,10 @@ fn diff_summary(column: &Column, id: &Id, files: &[FileDiff], cx: &App) -> AnyEl
                     .flex_1()
                     .text_color(cx.theme().foreground),
             )
-            .child(frame::plus_minus(file.added, file.removed, cx));
+            .child(frame::plus_minus(file.added, file.removed, cx))
+            // The chevron's place, so its counts end where every line's
+            // durations and marks do.
+            .child(frame::chevron_slot());
             match column.actions.file.clone() {
                 Some(act) => {
                     let (id, path) = (id.clone(), std::path::PathBuf::from(file.path.as_ref()));

@@ -86,6 +86,17 @@ impl ComposerView {
         div().relative().child(popover).child(self.lift.trigger())
     }
 
+    /// The Harness of the model the picker's button shows, once the
+    /// catalogue names it: what a draft tab's heading says it talks to.
+    pub(super) fn picked_harness(&self, cx: &App) -> Option<HarnessId> {
+        let state = self.state.read(cx);
+        let (model, _) = state.model(cx);
+        state
+            .catalogue()
+            .and_then(|catalogue| find(catalogue, model.as_deref()))
+            .map(|entry| entry.harness)
+    }
+
     /// Opens the picker on the tab's catalogue, stars and Permission mode,
     /// the keyboard in its search.
     pub(super) fn open_picker(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {

@@ -24,8 +24,9 @@ use crate::state::chat::composer::ComposerState;
 use crate::strings::chat::composer as words;
 
 /// The gauge's bar: short and flat, so it reads as a level and never as
-/// the working spinner a ring with an arc looks like beside Send.
-const BAR_WIDTH: f32 = 18.;
+/// the working spinner a ring with an arc looks like beside Send. Its
+/// percentage beside it says what it measures.
+const BAR_WIDTH: f32 = 16.;
 
 /// The gauge's bar's height.
 const BAR_HEIGHT: f32 = 4.;
@@ -77,7 +78,16 @@ impl ComposerView {
                                 cx,
                             )),
                     )
-                    .children(crate::ui::agent::modes::toggles(&self.state, cx))
+                    // How it runs, after a hairline from what goes in.
+                    .children(crate::ui::agent::modes::toggles(&self.state, cx).map(
+                        |toggles| {
+                            h_flex()
+                                .flex_none()
+                                .gap(px(GROUP_GAP))
+                                .child(ensemblr_ui::composer_frame::group_rule(cx))
+                                .child(toggles)
+                        },
+                    ))
                     .child(
                         h_flex()
                             .flex_none()
@@ -148,18 +158,21 @@ impl ComposerView {
             }))
     }
 
-    /// The gauge: a short bar that fills with the context window, and
-    /// its popover. It shows only once there is usage (`shows_gauge`).
+    /// The gauge: a short bar that fills with the context window, its
+    /// share beside it ("71%"), all in the muted ink so it never outweighs
+    /// Stop or Send, and its popover. It shows only once there is usage
+    /// (`shows_gauge`).
     fn gauge(&self, gauge: Gauge, cx: &Context<'_, Self>) -> impl IntoElement {
         let share = gauge.usage.map(fullness);
         let percent = share.map(percent);
         let muted = cx.theme().muted_foreground;
         let bar = div()
             .relative()
+            .flex_none()
             .w(px(BAR_WIDTH))
             .h(px(BAR_HEIGHT))
             .rounded_full()
-            .bg(muted.opacity(if share.is_some() { 0.25 } else { 0.45 }))
+            .bg(muted.opacity(0.25))
             .when_some(share, |bar, share| {
                 #[expect(clippy::cast_possible_truncation, reason = "a share from 0 to 1")]
                 let share = share.clamp(0., 1.) as f32;
@@ -172,9 +185,19 @@ impl ComposerView {
                         // Never thinner than its own round end.
                         .w(px((BAR_WIDTH * share).max(BAR_HEIGHT)))
                         .rounded_full()
-                        .bg(cx.theme().foreground),
+                        .bg(muted),
                 )
             });
+        let meter = h_flex()
+            .gap(px(ensemblr_ui::space::TIGHT))
+            .child(bar)
+            .children(percent.map(|percent| {
+                div()
+                    .text_small()
+                    .text_color(muted)
+                    .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+                    .child(words::plan_percent(Some(percent)))
+            }));
         let popover = ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
             .anchor(Anchor::BottomRight)
             .offset(self.gauge_lift.offset())
@@ -186,7 +209,7 @@ impl ComposerView {
                     .compact()
                     .tip(words::gauge(percent))
                     .accessibility_label(words::gauge(percent))
-                    .child(bar),
+                    .child(meter),
             )
             .open(self.gauge_open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {

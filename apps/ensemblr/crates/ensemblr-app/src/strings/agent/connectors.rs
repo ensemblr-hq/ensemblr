@@ -11,8 +11,8 @@ use crate::strings::sidebar::harness;
 pub(crate) const HEADING: &str = "Connectors for this Session";
 
 /// What the settings do, under the heading.
-pub(crate) const ABOUT: &str = "Off refuses a Connector's tools. Ask first asks you before each \
-     call. A change applies to this Session alone, from its next tool call.";
+pub(crate) const ABOUT: &str = "Off: the agent can't use it. Ask first: you approve each call. \
+     A change applies to this Session from its next tool call.";
 
 /// The list when the Harness loads none.
 pub(crate) fn none(agent: HarnessId) -> String {

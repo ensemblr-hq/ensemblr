@@ -169,6 +169,14 @@ impl PickerData {
         }
     }
 
+    /// Whether the rows of `tab` with `query` carry their Harness's mark:
+    /// where rows of several Harnesses can mix, Favorites and a search. A
+    /// Harness's own tab names it in the rail already.
+    #[must_use]
+    pub fn rows_show_marks(tab: Tab, query: &str) -> bool {
+        tab == Tab::Favorites || !query.trim().is_empty()
+    }
+
     /// The models every word of `query` is in, by name, detail or Harness,
     /// ignoring case; those whose name starts with the query first.
     fn search(&self, query: &str) -> Vec<usize> {
@@ -241,6 +249,14 @@ mod tests {
             starred: vec!["gpt".into(), "opus".into()],
             ..PickerData::default()
         }
+    }
+
+    #[test]
+    fn rows_carry_their_harness_mark_only_where_harnesses_mix() {
+        assert!(!PickerData::rows_show_marks(Tab::Harness(0), ""));
+        assert!(!PickerData::rows_show_marks(Tab::Harness(1), "  "));
+        assert!(PickerData::rows_show_marks(Tab::Favorites, ""));
+        assert!(PickerData::rows_show_marks(Tab::Harness(0), "opus"));
     }
 
     #[test]
