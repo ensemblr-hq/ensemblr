@@ -102,34 +102,14 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
         CheckState::Pending => "Not checked yet",
         CheckState::Running => "Checking…",
         CheckState::Passed => "Ready",
-        CheckState::Warning(problem) | CheckState::Failed(problem) => problem_word(problem),
+        CheckState::Warning(problem) | CheckState::Failed(problem) => {
+            crate::strings::setup::problem_word(problem)
+        }
     }
 }
 
 /// The pill of a Harness that isn't needed because another is ready.
 pub(crate) const OPTIONAL: &str = "Optional";
-
-/// A check's problem in a pill's few words.
-const fn problem_word(problem: &CheckProblem) -> &'static str {
-    match problem {
-        CheckProblem::Harness { problem } => match problem {
-            HarnessProblem::NotInstalled => "Not installed",
-            HarnessProblem::NotExecutable { .. } => "Can't be run",
-            HarnessProblem::VersionUnreadable => "Version unknown",
-            HarnessProblem::NotSignedIn => "Not signed in",
-            HarnessProblem::NoModels => "No models",
-            HarnessProblem::ProbeTimedOut => "Didn't answer",
-            HarnessProblem::Untested { .. } => crate::strings::setup::UNTESTED,
-        },
-        CheckProblem::GhMissing => "Not installed",
-        CheckProblem::GhSignedOut => "Not signed in",
-        CheckProblem::LinearNotConnected => "Not connected",
-        CheckProblem::LinearReconnect { .. } => "Needs signing in again",
-        CheckProblem::TimedOut => "Didn't answer",
-        CheckProblem::Exited { .. } => "Failed",
-        _ => "Needs attention",
-    }
-}
 
 /// What a Harness card says when its program isn't there.
 pub(crate) const NO_PROGRAM: &str = "Not found on PATH";
