@@ -336,7 +336,15 @@ fn button(control: Control, shown: Shown, id: SharedString, cx: &App) -> AnyElem
         Control::DangerGhost => Button::new(id).label("Delete"),
         _ => Button::new(id).label("Refresh"),
     };
-    let custom = |fill: Hsla, ink: Hsla| ButtonCustomVariant::new(cx).color(fill).foreground(ink);
+    // The cell's state held still: its fill at rest, under the pointer and
+    // pressed alike, or a custom variant lightens and darkens it again.
+    let custom = |fill: Hsla, ink: Hsla| {
+        ButtonCustomVariant::new(cx)
+            .color(fill)
+            .hover(fill)
+            .active(fill)
+            .foreground(ink)
+    };
     let button = match (control, shown) {
         (Control::Primary, Shown::Hover) => {
             base.custom(custom(theme.primary_hover, theme.primary_foreground))
