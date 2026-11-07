@@ -333,6 +333,11 @@ impl CodeDoc {
         self.width
     }
 
+    /// One column's width in the code face, in px.
+    pub(crate) const fn advance(&self) -> f32 {
+        self.advance
+    }
+
     /// The sideways scroll's reach: the widest line, in pixels.
     pub(crate) fn widest_px(&self) -> f32 {
         f32::from(u16::try_from(self.widest).unwrap_or(u16::MAX)) * self.advance

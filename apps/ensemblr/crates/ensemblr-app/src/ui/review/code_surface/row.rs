@@ -12,7 +12,8 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, Entity, HighlightStyle, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, SharedString, Styled as _, StyledText, div, px,
+    IntoElement, MouseButton, ParentElement as _, SharedString, Styled as _, StyledText, div,
+    linear_color_stop, linear_gradient, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex};
@@ -84,9 +85,9 @@ fn sign(kind: Kind, first: bool, colors: &DiffColors) -> Div {
 }
 
 /// `piece` of `side`'s text as styled runs.
-pub(super) fn text(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> StyledText {
+pub(super) fn text(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> (StyledText, u32) {
     let Some(lines) = paint.doc.lines(side) else {
-        return StyledText::new("");
+        return (StyledText::new(""), 0);
     };
     let raw = lines.line(piece.line);
     let max = if piece.cut.is_some() {
@@ -137,7 +138,8 @@ pub(super) fn text(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> St
         .map(|range| (range.clone(), dim))
         .collect();
     let runs = runs::merge(drawn.text.len(), &[&syntax, &words, &marks]);
-    match &piece.cut {
+    let columns = drawn.columns;
+    let styled = match &piece.cut {
         None => StyledText::new(drawn.text).with_highlights(runs),
         Some(cut) => {
             let text = drawn.text.get(cut.clone()).unwrap_or_default().to_owned();
@@ -150,12 +152,22 @@ pub(super) fn text(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> St
                 .collect::<Vec<_>>();
             StyledText::new(text).with_highlights(shifted)
         }
-    }
+    };
+    (styled, columns)
 }
 
 /// The text column: clipped, scrolled sideways by the shared offset.
 fn text_column(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> Div {
+    let (styled, columns) = text(paint, side, piece, cx);
+    // A line that runs on past the column's right edge fades there, on the
+    // row's own fill, so a cut token reads as more to scroll to.
+    let area = super::text_area(paint.doc, paint.prefs.split && paint.doc.can_split());
+    let drawn = f32::from(u16::try_from(columns).unwrap_or(u16::MAX)) * paint.doc.advance();
+    let clipped = piece.cut.is_none() && drawn - paint.doc.offset() > area;
+    let ground = cx.theme().background;
+    let fill = line_tint(piece.kind, &paint.colors).map_or(ground, |tint| ground.blend(tint));
     div()
+        .relative()
         .flex_1()
         .min_w_0()
         .h_full()
@@ -165,9 +177,31 @@ fn text_column(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> Div {
             div()
                 .ml(px(-paint.doc.offset()))
                 .whitespace_nowrap()
-                .child(text(paint, side, piece, cx)),
+                .child(styled),
         )
+        .when(clipped, |column| {
+            column.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .h_full()
+                    .w(px(CLIP_FADE))
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(fill.opacity(0.), 0.),
+                        linear_color_stop(fill, 1.),
+                    )),
+            )
+        })
 }
+
+/// The fade over a line cut at its column's right edge.
+const CLIP_FADE: f32 = 32.;
+
+/// Room past the widest line at the sideways scroll's end, so its last
+/// character never sits on the edge.
+pub(super) const RIGHT_GUTTER: f32 = 12.;
 
 /// A unified row: both numbers, the sign, the text.
 pub(super) fn unified(

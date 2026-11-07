@@ -86,7 +86,7 @@ pub fn verbatim(text: &str) -> String {
 /// three lines or more, not a list, with lines indented under the first or
 /// mostly lines that don't end as a sentence does (a log, a stack trace).
 #[must_use]
-pub fn pasted(paragraph: &str) -> bool {
+pub(super) fn pasted(paragraph: &str) -> bool {
     let lines: Vec<&str> = paragraph.lines().collect();
     if lines.len() < 3 {
         return false;

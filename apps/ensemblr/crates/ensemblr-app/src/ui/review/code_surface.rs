@@ -477,7 +477,7 @@ impl Render for CodeSurface {
                     scrolled.update(cx, |doc, cx| {
                         if !prefs.wrap {
                             let area = text_area(doc, prefs.split && doc.can_split());
-                            doc.scroll_x(delta, doc.widest_px(), area, cx);
+                            doc.scroll_x(delta, doc.widest_px() + row::RIGHT_GUTTER, area, cx);
                         }
                     });
                 }
