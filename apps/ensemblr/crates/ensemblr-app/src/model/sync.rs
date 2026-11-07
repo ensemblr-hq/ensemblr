@@ -291,7 +291,10 @@ mod tests {
                 parked: Some("2 messages wait to be sent here".to_owned()),
             })
         );
-        assert_eq!(pill(&asking).unwrap().words, words::PILL_WAITING);
+        assert_eq!(
+            pill(&asking).unwrap().words,
+            crate::strings::sync::PILL_WAITING
+        );
     }
 
     #[test]

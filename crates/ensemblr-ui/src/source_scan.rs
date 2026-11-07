@@ -897,8 +897,9 @@ mod tests {
             super::lowercased_terms("Two chat tabs and two harnesses.", &terms),
             ["Chat tab", "Harness"]
         );
-        assert!(
-            super::lowercased_terms("Open this Workspace in plan mode", &terms) == ["Plan Mode"]
+        assert_eq!(
+            super::lowercased_terms("Open this Workspace in plan mode", &terms),
+            ["Plan Mode"]
         );
         for fine in [
             "{workspace} is busy",

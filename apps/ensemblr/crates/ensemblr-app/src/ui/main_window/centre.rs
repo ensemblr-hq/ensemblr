@@ -6,7 +6,7 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::parts::{Dense as _, PrimaryAction as _};
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -16,7 +16,7 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
@@ -236,29 +236,7 @@ fn failure(
     // The log's last lines, under Details: the sentence above says what
     // happened in words, the raw lines are for a report.
     let open = details.as_ref().is_none_or(|details| details.open);
-    let toggle = details.filter(|_| !log.is_empty()).map(|details| {
-        let Details { open, main } = details;
-        Button::new("failure-details")
-            .ghost()
-            .dense()
-            .icon(if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .label(if open {
-                shell::HIDE_DETAILS
-            } else {
-                shell::DETAILS
-            })
-            .on_click(move |_, _, cx| {
-                main.update(cx, |main, cx| {
-                    main.log_details = !main.log_details;
-                    cx.notify();
-                })
-                .ok();
-            })
-    });
+    let toggle = details.filter(|_| !log.is_empty()).map(details_toggle);
     let tail = (!log.is_empty() && open).then(|| {
         v_flex()
             .debug_selector(|| "failure-log".to_owned())
@@ -372,6 +350,31 @@ struct Shown {
 struct Details {
     open: bool,
     main: gpui::WeakEntity<MainWindow>,
+}
+
+/// Details or Hide details over the log's lines; the window keeps which.
+fn details_toggle(details: Details) -> Button {
+    let Details { open, main } = details;
+    Button::new("failure-details")
+        .ghost()
+        .dense()
+        .icon(if open {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        })
+        .label(if open {
+            shell::HIDE_DETAILS
+        } else {
+            shell::DETAILS
+        })
+        .on_click(move |_, _, cx| {
+            main.update(cx, |main, cx| {
+                main.log_details = !main.log_details;
+                cx.notify();
+            })
+            .ok();
+        })
 }
 
 /// Recovery help, when the daemon couldn't open its database: shows the

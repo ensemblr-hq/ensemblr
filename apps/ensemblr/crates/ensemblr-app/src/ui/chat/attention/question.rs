@@ -121,7 +121,7 @@ pub(super) fn card(
         )
         .children(card.failed.then(|| {
             div().flex_none().child(ensemblr_ui::settings_parts::alert(
-                gpui_component::IconName::CircleX,
+                IconName::CircleX,
                 ensemblr_ui::theme::hues(cx).failed,
                 words::NOT_SENT,
                 cx,

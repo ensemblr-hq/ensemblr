@@ -251,7 +251,7 @@ mod tests {
         };
         assert_eq!(
             title(Asker::Terminal, &unknown),
-            "An agent in a terminal wants to change something in this workspace"
+            "An agent in a terminal wants to change something in this Workspace"
         );
         assert_eq!(detail(&unknown).as_deref(), Some("somethingNew"));
         let settings = ConfirmationKind::AppSettings {

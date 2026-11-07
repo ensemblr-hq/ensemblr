@@ -437,7 +437,7 @@ fn row_view(
         .child(
             div()
                 .when(row.disabled.is_none(), |label| label.flex_1().min_w_0().truncate())
-                .when(row.disabled.is_some(), |label| label.flex_none())
+                .when(row.disabled.is_some(), gpui::Styled::flex_none)
                 .text_body()
                 .text_color(label_color)
                 .child(highlighted(&row.label, &row.label_hits)),

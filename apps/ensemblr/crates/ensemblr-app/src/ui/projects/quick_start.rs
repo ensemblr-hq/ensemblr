@@ -377,7 +377,7 @@ impl Render for QuickStartDialog {
         // banner over the form says why, and Create waits.
         let offline = (!online).then(|| {
             ensemblr_ui::settings_parts::alert(
-                gpui_component::IconName::CircleAlert,
+                IconName::CircleAlert,
                 ensemblr_ui::theme::hues(cx).attention,
                 failures::of(&ClientError::Disconnected),
                 cx,

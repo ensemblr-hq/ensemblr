@@ -94,6 +94,9 @@ fn menu_labels() -> Vec<&'static str> {
             trackers::ME,
             trackers::UNASSIGNED,
             trackers::sort(Sort::Priority),
+            super::review::MENU_PULL_REQUEST,
+            // An app's submenu under Open In…, built per target.
+            "Open In",
         ])
         .collect()
 }
@@ -249,6 +252,13 @@ fn every_other_short_label_is_sentence_case() {
     for glossary in ["apps/ensemblr/GLOSSARY.md", "GLOSSARY.md"] {
         proper.extend(ensemblr_ui::source_scan::glossary_words(&root.join(glossary)).unwrap());
     }
+    // A term keeps its capital in its plural and possessive too, and the
+    // Settings window and a byte count's unit are names.
+    let proper: Vec<String> = proper
+        .iter()
+        .flat_map(|word| ["", "s", "es", "'s", "s'"].map(|end| format!("{word}{end}")))
+        .chain(["Settings", "B"].map(str::to_owned))
+        .collect();
     let proper: Vec<&str> = proper.iter().map(String::as_str).collect();
     let menus = menu_labels();
     let broken: Vec<String> = literals(&["strings"])
@@ -264,7 +274,10 @@ fn every_other_short_label_is_sentence_case() {
             let text = NAMED
                 .iter()
                 .fold(text.clone(), |text, name| text.replace(name, "named"));
-            !ensemblr_ui::menu::is_sentence_case(&text, &proper)
+            // Each sentence starts with its own capital.
+            !text
+                .split(". ")
+                .all(|sentence| ensemblr_ui::menu::is_sentence_case(sentence, &proper))
         })
         .map(|(at, text)| format!("{at}: {text}"))
         .collect();

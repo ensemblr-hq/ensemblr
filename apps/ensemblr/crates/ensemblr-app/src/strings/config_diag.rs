@@ -132,7 +132,7 @@ mod tests {
         assert!(problem(&version, None).starts_with("schema version 2 isn't"));
         assert_eq!(
             toml_text(&DiagnosticCode::SecondDefault),
-            "Ignored: another run script is already the default."
+            "Ignored: another Run script is already the default."
         );
     }
 }
