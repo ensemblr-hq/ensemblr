@@ -282,3 +282,33 @@ fn a_shells_close_sits_inside_its_tab_evenly(cx: &mut TestAppContext) {
     assert_eq!(pill.bottom() - close.bottom(), inset);
     assert_eq!(pill.right() - close.right(), inset);
 }
+
+/// The run button's halves are 24 px, their hit targets the 28 px floor:
+/// a press just above the chevron's visible box opens its menu.
+#[gpui::test]
+fn a_press_beside_the_run_chevron_inside_the_floor_opens_its_menu(cx: &mut TestAppContext) {
+    use ensemblr_ui::nested::{BAR_CONTROL, HIT};
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.open.dock = true, cx);
+    });
+    let (dock, window) =
+        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    state.update(window, |state, cx| {
+        state.show_offline(facts(workspace_id(1), Vec::new()), Vec::new(), cx);
+    });
+    window.run_until_parked();
+    let chevron = window
+        .debug_bounds("dock-run-more")
+        .expect("the bar shows the run scripts' chevron");
+    let room = (HIT - BAR_CONTROL) / 2.;
+    let at = gpui::point(chevron.center().x, chevron.top() - gpui::px(room - 0.5));
+    window.simulate_mouse_move(at, None, Modifiers::none());
+    window.run_until_parked();
+    window.simulate_click(at, Modifiers::none());
+    window.run_until_parked();
+    assert!(window.update(|_, cx| dock.read(cx).run_menu.is_some()));
+}

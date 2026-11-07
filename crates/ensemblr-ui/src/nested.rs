@@ -27,6 +27,7 @@ use gpui_component::{ActiveTheme as _, GlobalState, Icon, Selectable, Sizable as
 
 use crate::focus::Reach as _;
 use crate::icon_size;
+use crate::probe::Probe as _;
 use crate::space::{INLINE, TIGHT, rows};
 use crate::state::Fill;
 use crate::tooltip::{Tip, Tipped as _};
@@ -63,6 +64,18 @@ pub trait InBar: gpui_component::Sizable + gpui::Styled + Sized {
 }
 
 impl InBar for gpui_component::button::Button {}
+
+/// The hit target round a control drawn `visible` px tall, as the dock's
+/// 24 px run button: a zone [`HIT`] tall whose padding a negative margin
+/// takes back, so the layout keeps the control's height. Put the control's
+/// click on the zone, never on the control: a press in the padding counts
+/// too, and a gpui-component `Button` with no click of its own lets the
+/// press through to the zone.
+#[must_use]
+pub fn hit_zone(id: impl Into<ElementId>, visible: f32) -> gpui::Stateful<gpui::Div> {
+    let pull = ((HIT - visible) / 2.).max(0.);
+    div().id(id).flex_none().py(px(pull)).my(px(-pull))
+}
 
 /// The room between an inner control's visible box and its parent's edges,
 /// on every side: [`TIGHT`] in a pill, a chip or a field up to a row's
@@ -276,7 +289,10 @@ impl RenderOnce for Inner {
             .group_hover(group.clone(), move |style| style.bg(hover))
             .group_active(group.clone(), move |style| style.bg(pressed))
             .when_some(selector, |visible, name| {
-                visible.debug_selector(move || name.to_string())
+                let probed = name.clone();
+                visible
+                    .debug_selector(move || name.to_string())
+                    .probe(probed)
             });
         // An icon's hit target is square, whatever its parent's layout.
         let square = matches!(face, Face::Icon(_)).then(|| size + 2. * pull);

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use ensemblr_ui::menu::{Menu, Row};
+use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
@@ -38,6 +39,9 @@ const MENU_MIN: f32 = 220.;
 const MENU_MAX: f32 = 320.;
 /// A linked directory's chip, as tall as a token.
 const CHIP_HEIGHT: f32 = 22.;
+
+/// The folder icon before a linked directory's path.
+const CHIP_ICON: f32 = 13.;
 /// The widest chip.
 const CHIP_MAX: f32 = 280.;
 
@@ -259,8 +263,10 @@ fn chip(
     h_flex()
         .h(px(CHIP_HEIGHT))
         .max_w(px(CHIP_MAX))
-        .pl_2()
-        .pr_0p5()
+        // Its icon's ink as far in as its ×'s, the × one inset from every
+        // edge (`ensemblr_ui::nested`).
+        .pl(px(nested::lead(CHIP_HEIGHT, CHIP_ICON).round()))
+        .pr(px(nested::inset(CHIP_HEIGHT)))
         .gap_1()
         .rounded_full()
         .border_1()
@@ -268,7 +274,7 @@ fn chip(
         .bg(theme.muted)
         .child(
             Icon::new(IconName::Folder)
-                .size(px(13.))
+                .size(px(CHIP_ICON))
                 .text_color(theme.muted_foreground),
         )
         .child(
@@ -280,12 +286,14 @@ fn chip(
                 .child(shown_path(dir, home())),
         )
         .child(
-            Button::new(("composer-unlink", ix))
-                .ghost()
-                .dense()
-                .icon(IconName::Close)
-                .tip(words::UNLINK)
-                .on_click(move |_, window, cx| unlink(&composer, &gone, window, cx)),
+            Inner::icon(
+                ("composer-unlink", ix),
+                IconName::Close,
+                nested::size(CHIP_HEIGHT),
+            )
+            .selector("composer-unlink")
+            .tip(words::UNLINK)
+            .on_click(move |_, window, cx| unlink(&composer, &gone, window, cx)),
         )
 }
 

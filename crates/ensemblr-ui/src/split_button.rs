@@ -7,7 +7,7 @@
 //! beside 28 px, since gpui-component sizes a labelled small button and an
 //! icon-only dense one differently.
 
-use gpui::{Div, ParentElement as _, Styled as _};
+use gpui::{Div, ElementId, ParentElement as _, Stateful, Styled as _};
 use gpui_component::button::Button;
 use gpui_component::h_flex;
 
@@ -25,17 +25,37 @@ pub fn split_button(main: Button, more: Button) -> Div {
         .child(more.dense().rounded_l_none().border_l_0())
 }
 
-/// [`split_button`] at [`crate::nested::BAR_CONTROL`], for a bar of tabs
-/// such as the dock's: both halves at the small step, which is that tall
+/// Which half of a [`compact`] split button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Half {
+    /// The action.
+    Main,
+    /// The chevron that opens its menu.
+    More,
+}
+
+/// One half of a [`compact`] split button: `button` at
+/// [`crate::nested::BAR_CONTROL`], its seam's corners squared, inside a
+/// [`crate::nested::hit_zone`] that reaches the 28 px floor. Put the half's
+/// click (and any press listener) on the returned zone, not on `button`;
+/// its tooltip, probe and selector stay on `button`.
+#[must_use]
+pub fn compact_half(id: impl Into<ElementId>, button: Button, half: Half) -> Stateful<Div> {
+    use crate::nested::InBar as _;
+    let button = match half {
+        Half::Main => button.in_bar().rounded_r_none(),
+        Half::More => button.in_bar().rounded_l_none().border_l_0(),
+    };
+    crate::nested::hit_zone(id, crate::nested::BAR_CONTROL).child(button)
+}
+
+/// A split button for a bar of tabs, such as the dock's, from two
+/// [`compact_half`]s: both halves at the small step, which is that tall
 /// with a label and without one, so they keep one height and baseline. A
 /// key chord crowds a half this short: put it in the half's tooltip.
 #[must_use]
-pub fn compact(main: Button, more: Button) -> Div {
-    use crate::nested::InBar as _;
-    h_flex()
-        .flex_none()
-        .child(main.in_bar().rounded_r_none())
-        .child(more.in_bar().rounded_l_none().border_l_0())
+pub fn compact(main: Stateful<Div>, more: Stateful<Div>) -> Div {
+    h_flex().flex_none().child(main).child(more)
 }
 
 #[cfg(test)]
