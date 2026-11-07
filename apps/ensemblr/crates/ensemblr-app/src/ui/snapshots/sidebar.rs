@@ -1,8 +1,9 @@
 //! The sidebar scenes (phase 7, Builder B): the footer's health popover
 //! and a Workspace row's menu, from the command table (plan §4.1 #6, #7);
-//! a Project header's menu and its Create from… on pull requests and on
-//! branches.
+//! a Project header's menu and its Create from… on pull requests, on
+//! branches and on a Backlog long enough to scroll, its search focused.
 
+use ensemblr_client::integrations::TrackersEvent;
 use ensemblr_client::{BranchInfo, PullRequestInfo};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -33,6 +34,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         }),
         scene("create-from-branches", |chrome, window, cx| {
             create_from(Tab::Branches, 2, chrome, window, cx)
+        }),
+        scene("create-from-issues", |chrome, window, cx| {
+            create_from(Tab::Issues, 0, chrome, window, cx)
         }),
     ]
 }
@@ -82,6 +86,16 @@ fn create_from(
     cx: &mut App,
 ) -> AnyView {
     let app = cx.new(|_| crowded());
+    // Twice the issues the list shows, so the Issues tab scrolls.
+    app.update(cx, |app, _| {
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            TrackersEvent::Resubscribed {
+                issues: crate::ui::create_from::testing::long_backlog(),
+                freshness: Vec::new(),
+            },
+        );
+    });
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
     let held = held_branch(&app, cx);
@@ -147,6 +161,16 @@ fn sources(held: &str) -> (Vec<BranchInfo>, Vec<PullRequestInfo>) {
 /// A crowded main window shared by the sidebar overlays.
 pub(super) fn main_window(chrome: Chrome, window: &mut Window, cx: &mut App) -> Entity<MainWindow> {
     let app = cx.new(|_| crowded());
+    // Twice the issues the list shows, so the Issues tab scrolls.
+    app.update(cx, |app, _| {
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            TrackersEvent::Resubscribed {
+                issues: crate::ui::create_from::testing::long_backlog(),
+                freshness: Vec::new(),
+            },
+        );
+    });
     let layout = cx.new(|_| Layout::in_memory());
     cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))
 }

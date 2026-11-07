@@ -569,7 +569,13 @@ pub(crate) fn show(
                 SharedString::default(),
                 // The field and the list run edge to edge, as a command
                 // menu's do; they inset their own rows.
-                dialog.margin_top(top).p_0().child(shown.clone()),
+                // Its field draws no ring, so it gives back the body's
+                // ring room and sits flush with the dialog's top and foot.
+                dialog.margin_top(top).p_0().child(
+                    div()
+                        .my(px(-ensemblr_ui::dialog::RING_ROOM))
+                        .child(shown.clone()),
+                ),
             )
         },
     );
