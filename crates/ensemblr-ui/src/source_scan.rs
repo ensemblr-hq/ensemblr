@@ -153,13 +153,90 @@ pub fn foreign_tooltips_under(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(found)
 }
 
+/// The calls that build a menu item or set a menu's scrolling past
+/// [`crate::menu`]: an item without its icon slot, a Title Case check or
+/// its destructive look, or a menu that scrolls when its items fit.
+const FOREIGN_MENUS: [&str; 8] = [
+    "PopupMenuItem::new(",
+    "PopupMenuItem::label(",
+    "PopupMenuItem::separator(",
+    "PopupMenuItem::link(",
+    ".menu_with_",
+    ".menu_element",
+    ".submenu_with_icon(",
+    ".scrollable(",
+];
+
+/// Where in `source` (the file `name`) a menu is built past
+/// [`crate::menu`]: `name:line: call`. Only the code before the file's own
+/// tests counts.
+#[must_use]
+pub fn foreign_menus(name: &str, source: &str) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    FOREIGN_MENUS
+        .iter()
+        .flat_map(|call| {
+            code.match_indices(call)
+                .map(move |(at, _)| format!("{name}:{}: {call}", code[..at].lines().count()))
+        })
+        .collect()
+}
+
+/// [`foreign_menus`] in every `.rs` file under `dir`, but the menu parts
+/// and this scan, which name the calls.
+///
+/// # Errors
+///
+/// When `dir` or a file in it can't be read.
+pub fn foreign_menus_under(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if !path.ends_with("snapshots") {
+                found.extend(foreign_menus_under(&path)?);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !path.ends_with("ensemblr-ui/src/menu.rs")
+            && !path.ends_with("ensemblr-ui/src/menu_fit.rs")
+            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
+            && !path.ends_with("tests.rs")
+        {
+            let source = std::fs::read_to_string(&path)?;
+            found.extend(foreign_menus(&path.display().to_string(), &source));
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use super::{
-        foreign_tooltips, foreign_tooltips_under, framed_scrollers, framed_scrollers_under,
+        foreign_menus, foreign_menus_under, foreign_tooltips, foreign_tooltips_under,
+        framed_scrollers, framed_scrollers_under,
     };
+
+    #[test]
+    fn a_menu_on_the_plain_scroll_flag_is_found() {
+        let source = "fn items(menu: PopupMenu) {\n    menu.min_w(px(200.))\n        .scrollable(true)\n}\n";
+        assert_eq!(foreign_menus("m.rs", source), ["m.rs:3: .scrollable("]);
+    }
+
+    /// The public side's menus; Concierge's run the same scan in its tests.
+    #[test]
+    fn every_shared_or_ensemblr_menu_is_built_from_menu_rows() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut found = foreign_menus_under(&root.join("crates")).unwrap();
+        found.extend(foreign_menus_under(&root.join("apps/ensemblr/crates")).unwrap());
+        assert!(
+            found.is_empty(),
+            "build menus from ensemblr_ui::menu's Row and Menu, which keep the icon slot, \
+             the destructive look and menu_fit's scrolling:\n{}",
+            found.join("\n")
+        );
+    }
 
     #[test]
     fn a_buttons_own_tooltip_is_found() {

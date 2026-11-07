@@ -11,7 +11,7 @@ use gpui_component::menu::PopupMenu;
 /// A default-size item's height: `PopupMenu::render_item`'s 26 px. A label
 /// has no height of its own and comes out shorter; counted as an item it
 /// errs toward scrolling, which a menu that fits never shows.
-const ITEM: f32 = 26.;
+pub const ITEM: f32 = 26.;
 /// A separator: its 2 px bottom border and `my_0p5` above and below.
 const SEPARATOR: f32 = 2. + 2. * 2.;
 /// The items' box: `p_1` on every side.
@@ -29,6 +29,9 @@ pub struct Rows {
     pub items: usize,
     /// Separators between them.
     pub separators: usize,
+    /// Whole pixels past [`ITEM`] that taller items take, a two-line
+    /// choice say, summed.
+    pub extra: u32,
 }
 
 impl Rows {
@@ -45,6 +48,7 @@ impl Rows {
             + self.items as f32 * ITEM
             + self.separators as f32 * SEPARATOR
             + gaps as f32 * GAP
+            + self.extra as f32
     }
 
     /// Whether these rows outgrow `cap`, so the menu must scroll.
@@ -79,6 +83,7 @@ mod tests {
                 !Rows {
                     items: n + 1,
                     separators: 0,
+                    ..Rows::default()
                 }
                 .overflow(cap)
             })
@@ -92,14 +97,16 @@ mod tests {
         assert!(
             !Rows {
                 items: fits,
-                separators: 0
+                separators: 0,
+                ..Rows::default()
             }
             .overflow(cap)
         );
         assert!(
             Rows {
                 items: fits + 1,
-                separators: 0
+                separators: 0,
+                ..Rows::default()
             }
             .overflow(cap)
         );
@@ -111,7 +118,8 @@ mod tests {
         assert!(
             (Rows {
                 items: 2,
-                separators: 1
+                separators: 1,
+                ..Rows::default()
             }
             .height()
                 - 70.)
@@ -128,14 +136,16 @@ mod tests {
         assert!(
             !Rows {
                 items: 15,
-                separators: 0
+                separators: 0,
+                ..Rows::default()
             }
             .overflow(cap)
         );
         assert!(
             Rows {
                 items: 15,
-                separators: 1
+                separators: 1,
+                ..Rows::default()
             }
             .overflow(cap)
         );

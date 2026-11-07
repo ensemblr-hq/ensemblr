@@ -172,7 +172,7 @@ pub const COPY: &str = "Copy";
 /// See [`COPY`].
 pub const COPIED: &str = "Copied";
 /// See [`COPY`].
-pub const COPY_PLAIN: &str = "Copy as plain text";
+pub const COPY_PLAIN: &str = "Copy as Plain Text";
 /// See [`COPY`].
 pub const MORE_COPY: &str = "More ways to copy";
 

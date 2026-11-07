@@ -641,6 +641,8 @@ mod tests {
             "background",
         ),
         ("accent.foreground", "accent.background", "background"),
+        // A menu row's reason, under the highlight.
+        ("muted.foreground", "accent.background", "popover.background"),
         ("primary.foreground", "primary.background", "background"),
         (
             "primary.foreground",
@@ -899,6 +901,25 @@ mod tests {
             }
         }
         assert!(misses.is_empty(), "faint row fills:\n{}", misses.join("\n"));
+    }
+
+    /// A menu's highlighted row, the pointer's or the keyboard's, stands
+    /// out from the menu about as the sidebar's selected row does from
+    /// the sidebar, so arrowing through a menu is easy to follow.
+    #[test]
+    fn the_menu_highlight_reads_like_a_selected_row() {
+        let mut misses = Vec::new();
+        for (variant, colors) in variants() {
+            let dark = variant.ends_with("\"dark\"");
+            let color = |key: &str| colors[key].as_str().unwrap().to_owned();
+            let menu = hex(&color("popover.background"));
+            let shown = contrast(over(&color("accent.background"), menu), menu);
+            let floor = if dark { 1.5 } else { 1.25 };
+            if shown < floor {
+                misses.push(format!("{variant}: {shown:.2}"));
+            }
+        }
+        assert!(misses.is_empty(), "faint menu highlight:\n{}", misses.join("\n"));
     }
 
     #[test]

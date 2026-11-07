@@ -1,0 +1,548 @@
+//! Every popup, context and dropdown menu in both apps, built one way.
+//!
+//! A [`Row`] is one item: its label in Title Case, an icon in the leading
+//! slot (blank when it has none, the same width in every menu), the
+//! command's shortcut on the right, and one of a few looks: destructive in
+//! the danger ink, unavailable in the muted ink with its reason beside it,
+//! checked with a check in the icon slot, running with a dot on the right.
+//!
+//! A [`Menu`] lays rows out on a gpui-component `PopupMenu`: a separator
+//! above every destructive row, none first, last or doubled, group
+//! [`Menu::heading`]s in one caption style, and scrolling only when the
+//! rows outgrow the window ([`crate::menu_fit`]). Rows are gpui-component's
+//! own, so every menu has one row height, one padding and one highlight
+//! (the theme's `accent`, at the sidebar's selected-row strength).
+//!
+//! Menus the app anchors itself keep [`EDGE`] from the window's edges.
+
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, App, ClickEvent, FontWeight, IntoElement as _, ParentElement as _,
+    SharedString, Styled as _, Window, div, px,
+};
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::{ActiveTheme as _, Icon, h_flex};
+
+use crate::menu_fit::{self, Rows};
+use crate::space;
+use crate::type_ramp::TypeRamp as _;
+
+/// Between a menu the app anchors itself and the window's edges.
+pub const EDGE: f32 = 12.;
+
+/// The running dot's size.
+const DOT: f32 = 6.;
+
+/// What a row shows on its right besides its shortcut.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mark {
+    /// Nothing.
+    #[default]
+    None,
+    /// The choice in use: a check, in the icon slot.
+    Checked,
+    /// Something that runs now, a script say: a dot in the accent.
+    Running,
+}
+
+/// What a row does when picked.
+type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// One menu item.
+#[expect(
+    missing_debug_implementations,
+    reason = "its action and click are closures"
+)]
+pub struct Row {
+    label: SharedString,
+    icon: Option<Icon>,
+    shortcut: Option<Box<dyn Action>>,
+    danger: bool,
+    reason: Option<SharedString>,
+    disabled: bool,
+    mark: Mark,
+    on_click: Option<Click>,
+}
+
+impl Row {
+    /// A row labelled `label`, in Title Case for a command; a name the
+    /// user gave (a Project, a script, a branch) keeps its own case.
+    #[must_use]
+    pub fn new(label: impl Into<SharedString>) -> Self {
+        Self {
+            label: label.into(),
+            icon: None,
+            shortcut: None,
+            danger: false,
+            reason: None,
+            disabled: false,
+            mark: Mark::None,
+            on_click: None,
+        }
+    }
+
+    /// Its icon, in the leading slot.
+    #[must_use]
+    pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    /// Its icon, when it has one.
+    #[must_use]
+    pub fn icon_opt(mut self, icon: Option<Icon>) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    /// The action whose key binding the row shows on its right. With no
+    /// [`Self::on_click`], picking the row dispatches it.
+    #[must_use]
+    pub fn shortcut(mut self, action: Box<dyn Action>) -> Self {
+        self.shortcut = Some(action);
+        self
+    }
+
+    /// Destroys something: the danger ink, and a separator above it.
+    #[must_use]
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+
+    /// Can't be picked now, for `reason`, which the row says beside its
+    /// label in the muted ink.
+    #[must_use]
+    pub fn unavailable(mut self, reason: impl Into<SharedString>) -> Self {
+        self.disabled = true;
+        self.reason = Some(reason.into());
+        self
+    }
+
+    /// Can't be picked when `disabled`; its reason is plain from the menu.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Says something beside the label in the muted ink, a version or a
+    /// path, while the row can still be picked.
+    #[must_use]
+    pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
+        self.reason = Some(detail.into());
+        self
+    }
+
+    /// Checked when `checked`.
+    #[must_use]
+    pub fn checked(mut self, checked: bool) -> Self {
+        if checked {
+            self.mark = Mark::Checked;
+        }
+        self
+    }
+
+    /// Its mark on the right.
+    #[must_use]
+    pub fn mark(mut self, mark: Mark) -> Self {
+        self.mark = mark;
+        self
+    }
+
+    /// What picking it does.
+    #[must_use]
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// Whether it destroys something.
+    #[must_use]
+    pub const fn is_danger(&self) -> bool {
+        self.danger
+    }
+
+    /// Its label.
+    #[must_use]
+    pub fn label(&self) -> &SharedString {
+        &self.label
+    }
+
+    /// The gpui-component item that draws it.
+    #[must_use]
+    pub fn into_item(self, cx: &App) -> PopupMenuItem {
+        let plain = !self.danger && self.reason.is_none() && self.mark != Mark::Running;
+        let item = if plain {
+            PopupMenuItem::new(self.label)
+        } else {
+            let (label, reason, danger, mark) = (self.label, self.reason, self.danger, self.mark);
+            PopupMenuItem::element(move |_, cx| {
+                let theme = cx.theme();
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap(px(space::STACK))
+                    .justify_between()
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .gap(px(space::INLINE))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .when(danger, |this| this.text_color(theme.danger))
+                                    .child(label.clone()),
+                            )
+                            .when_some(reason.clone(), |this, reason| {
+                                this.child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_small()
+                                        .text_color(theme.muted_foreground)
+                                        .child(reason),
+                                )
+                            }),
+                    )
+                    .when(mark == Mark::Running, |this| {
+                        this.child(
+                            div()
+                                .flex_none()
+                                .size(px(DOT))
+                                .rounded_full()
+                                .bg(crate::theme::accent(cx)),
+                        )
+                    })
+            })
+        };
+        let checked = self.mark == Mark::Checked;
+        // A checked row's check takes the slot its icon would.
+        let icon = match self.icon {
+            Some(icon) if !checked => icon,
+            _ => Icon::empty(),
+        };
+        let icon = if self.danger {
+            icon.text_color(cx.theme().danger)
+        } else {
+            icon
+        };
+        let item = if checked { item } else { item.icon(icon) };
+        item.checked(checked)
+            .disabled(self.disabled)
+            .when_some(self.shortcut, PopupMenuItem::action)
+            .when_some(self.on_click, |item, click| {
+                item.on_click(move |event, window, cx| click(event, window, cx))
+            })
+    }
+}
+
+/// One line of a [`Menu`].
+enum Line {
+    Row(Row),
+    Heading(SharedString),
+    Separator,
+    /// An item drawn its own way, and the pixels it takes past a row.
+    Item(PopupMenuItem, u32),
+}
+
+/// A menu's lines, laid out by [`Menu::build`].
+#[derive(Default)]
+#[expect(
+    missing_debug_implementations,
+    reason = "its rows hold closures"
+)]
+pub struct Menu {
+    lines: Vec<Line>,
+}
+
+impl Menu {
+    /// A menu with nothing in it.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `row`, after the lines so far.
+    #[must_use]
+    pub fn row(mut self, row: Row) -> Self {
+        self.lines.push(Line::Row(row));
+        self
+    }
+
+    /// `rows`, in order.
+    #[must_use]
+    pub fn rows(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
+        self.lines.extend(rows.into_iter().map(Line::Row));
+        self
+    }
+
+    /// A group's heading, in the caption style; a separator goes above it
+    /// unless it opens the menu.
+    #[must_use]
+    pub fn heading(mut self, text: impl Into<SharedString>) -> Self {
+        self.lines.push(Line::Heading(text.into()));
+        self
+    }
+
+    /// A line between two groups.
+    #[must_use]
+    pub fn separator(mut self) -> Self {
+        self.lines.push(Line::Separator);
+        self
+    }
+
+    /// A submenu labelled `label`, its rows from `build`.
+    #[must_use]
+    pub fn submenu(
+        mut self,
+        label: impl Into<SharedString>,
+        icon: Option<Icon>,
+        window: &mut Window,
+        cx: &mut App,
+        build: impl FnOnce(Self) -> Self,
+    ) -> Self {
+        let rows = build(Self::new());
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| rows.build(menu, window, cx));
+        self.lines.push(Line::Item(
+            PopupMenuItem::submenu(label, menu).icon(icon.unwrap_or_else(Icon::empty)),
+            0,
+        ));
+        self
+    }
+
+    /// An item drawn its own way, an avatar or a two-line choice say. It
+    /// keeps the icon slot and the row height of the others.
+    #[must_use]
+    pub fn item(mut self, item: PopupMenuItem) -> Self {
+        self.lines.push(Line::Item(item.icon(Icon::empty()), 0));
+        self
+    }
+
+    /// An item drawn its own way, with its own icon or none.
+    #[must_use]
+    pub fn item_with_icon(mut self, item: PopupMenuItem) -> Self {
+        self.lines.push(Line::Item(item, 0));
+        self
+    }
+
+    /// An item drawn its own way that is `extra` pixels taller than a row,
+    /// a two-line choice say, so the menu scrolls only when it must. An
+    /// overestimate errs toward scrolling, never off the window.
+    #[must_use]
+    pub fn tall_item(mut self, item: PopupMenuItem, extra: u32) -> Self {
+        self.lines.push(Line::Item(item, extra));
+        self
+    }
+
+    /// Whether it has no row.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        !self
+            .lines
+            .iter()
+            .any(|line| matches!(line, Line::Row(_) | Line::Item(..)))
+    }
+
+    /// The lines as they are drawn: a separator above a destructive row and
+    /// above a heading, none first, last or twice in a row.
+    fn laid_out(self) -> Vec<Line> {
+        let mut out: Vec<Line> = Vec::with_capacity(self.lines.len() + 2);
+        for line in self.lines {
+            let wants_separator = match &line {
+                Line::Row(row) => {
+                    row.danger
+                        && !matches!(out.last(), Some(Line::Row(previous)) if previous.danger)
+                }
+                Line::Heading(_) => true,
+                Line::Separator | Line::Item(..) => false,
+            };
+            let after_separator = matches!(out.last(), None | Some(Line::Separator));
+            match line {
+                Line::Separator if after_separator => {}
+                line => {
+                    if wants_separator && !after_separator {
+                        out.push(Line::Separator);
+                    }
+                    out.push(line);
+                }
+            }
+        }
+        while matches!(out.last(), Some(Line::Separator)) {
+            out.pop();
+        }
+        out
+    }
+
+    /// `menu` with these lines, scrolling only when they outgrow the
+    /// window.
+    #[must_use]
+    pub fn build(self, menu: PopupMenu, window: &Window, cx: &App) -> PopupMenu {
+        let lines = self.laid_out();
+        let rows = Rows {
+            items: lines
+                .iter()
+                .filter(|line| !matches!(line, Line::Separator))
+                .count(),
+            separators: lines
+                .iter()
+                .filter(|line| matches!(line, Line::Separator))
+                .count(),
+            extra: lines
+                .iter()
+                .map(|line| match line {
+                    Line::Item(_, extra) => *extra,
+                    _ => 0,
+                })
+                .sum(),
+        };
+        let menu = lines
+            .into_iter()
+            .fold(menu, |menu, line| match line {
+                Line::Row(row) => menu.item(row.into_item(cx)),
+                Line::Heading(text) => menu.item(heading(text)),
+                Line::Separator => menu.separator(),
+                Line::Item(item, _) => menu.item(item),
+            });
+        menu_fit::fit(menu, rows, window)
+    }
+}
+
+/// A group's heading: the caption style, never picked.
+fn heading(text: SharedString) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        div()
+            .text_small()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(cx.theme().muted_foreground)
+            .child(text.clone())
+            .into_any_element()
+    })
+    .disabled(true)
+}
+
+/// Words a Title Case label leaves in lower case unless they open it.
+const SMALL_WORDS: [&str; 17] = [
+    "a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "of", "on", "or",
+    "the", "to", "with",
+];
+
+/// Whether `label` is in Title Case: every word capitalised but the small
+/// ones inside it. A word that doesn't open with a letter (`~/Work`,
+/// `…`, a number) passes.
+#[must_use]
+pub fn is_title_case(label: &str) -> bool {
+    label.split_whitespace().enumerate().all(|(at, word)| {
+        let word = word.trim_start_matches(['(', '"', '“', '‘', '\'']);
+        let Some(first) = word.chars().next() else {
+            return true;
+        };
+        if !first.is_alphabetic() {
+            return true;
+        }
+        let bare = word.trim_end_matches(|c: char| !c.is_alphanumeric());
+        first.is_uppercase() || (at > 0 && SMALL_WORDS.contains(&bare))
+    })
+}
+
+/// Whether `label` is in sentence case: only its first word capitalised,
+/// with `proper` words (product and glossary terms, acronyms) kept as
+/// they are spelled.
+#[must_use]
+pub fn is_sentence_case(label: &str, proper: &[&str]) -> bool {
+    label
+        .split_whitespace()
+        .skip(1)
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .all(|word| {
+            let mut chars = word.chars();
+            let first = chars.next().unwrap_or_default();
+            !first.is_uppercase()
+                || proper.contains(&word)
+                // An acronym or a name with inner capitals: GitHub, URL.
+                || chars.any(char::is_uppercase)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(menu: Menu) -> Vec<&'static str> {
+        menu.laid_out()
+            .iter()
+            .map(|line| match line {
+                Line::Row(row) if row.danger => "danger",
+                Line::Row(_) => "row",
+                Line::Heading(_) => "heading",
+                Line::Separator => "separator",
+                Line::Item(..) => "item",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_destructive_row_gets_a_separator_above_it_once() {
+        let menu = Menu::new()
+            .row(Row::new("Open"))
+            .row(Row::new("Delete").danger())
+            .row(Row::new("Delete All").danger());
+        assert_eq!(kinds(menu), ["row", "separator", "danger", "danger"]);
+        let menu = Menu::new()
+            .row(Row::new("Open"))
+            .separator()
+            .row(Row::new("Delete").danger());
+        assert_eq!(kinds(menu), ["row", "separator", "danger"]);
+    }
+
+    #[test]
+    fn no_separator_opens_closes_or_doubles() {
+        let menu = Menu::new()
+            .separator()
+            .row(Row::new("Open"))
+            .separator()
+            .separator()
+            .row(Row::new("Copy"))
+            .separator();
+        assert_eq!(kinds(menu), ["row", "separator", "row"]);
+    }
+
+    #[test]
+    fn a_heading_starts_its_own_group() {
+        let menu = Menu::new()
+            .heading("Source")
+            .row(Row::new("All Issues"))
+            .heading("Sort By")
+            .row(Row::new("Priority"));
+        assert_eq!(
+            kinds(menu),
+            ["heading", "row", "separator", "heading", "row"]
+        );
+    }
+
+    #[test]
+    fn title_case_capitalises_every_word_but_the_small_ones_inside() {
+        assert!(is_title_case("Open in Editor"));
+        assert!(is_title_case("Discard All Uncommitted Changes…"));
+        assert!(is_title_case("Copy Path"));
+        assert!(is_title_case("Use ~/Work as Root"));
+        assert!(!is_title_case("Copy path"));
+        assert!(!is_title_case("in Editor"));
+    }
+
+    #[test]
+    fn sentence_case_keeps_proper_words_and_acronyms() {
+        let proper = ["Workspace", "Linear"];
+        assert!(is_sentence_case("Add machine identity", &proper));
+        assert!(is_sentence_case("Open in GitHub", &proper));
+        assert!(is_sentence_case("Archive Workspace", &proper));
+        assert!(is_sentence_case("Copy URL", &proper));
+        assert!(!is_sentence_case("Add Machine Identity", &proper));
+    }
+}
