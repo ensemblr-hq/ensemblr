@@ -230,3 +230,128 @@ fn row_actions_sit_inside_their_rows(cx: &mut TestAppContext) {
         window.update(|window, _| window.remove_window());
     }
 }
+
+/// [`sidebar`]'s list with Project 1 folded, and the layout.
+fn folded(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<Layout>, Entity<Sidebar>) {
+    let (app, sidebar) = sidebar(cx);
+    let layout = sidebar.read_with(cx, |sidebar, _| sidebar.layout.clone());
+    layout.update(cx, |layout, cx| {
+        layout.update(
+            |saved| {
+                saved
+                    .collapsed
+                    .insert(crate::model::workspaces::testing::project_id(1));
+            },
+            cx,
+        );
+    });
+    (app, layout, sidebar)
+}
+
+fn is_folded(layout: &Entity<Layout>, cx: &mut TestAppContext) -> bool {
+    layout.read_with(cx, |layout, _| {
+        layout
+            .saved()
+            .collapsed
+            .contains(&crate::model::workspaces::testing::project_id(1))
+    })
+}
+
+#[gpui::test]
+fn a_workspace_made_elsewhere_unfolds_its_project_and_is_selected(cx: &mut TestAppContext) {
+    let (app, layout, _sidebar) = folded(cx);
+
+    // The CLI or an agent made it: the daemon tells this client.
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(3, 1, "Three"))),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert!(!is_folded(&layout, cx), "its Project unfolded");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected()),
+        Some(workspace_id(3))
+    );
+}
+
+#[gpui::test]
+fn the_first_list_and_a_reconnect_move_nothing(cx: &mut TestAppContext) {
+    let (app, layout, _sidebar) = folded(cx);
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected()),
+        None,
+        "the first list selects nothing"
+    );
+
+    // A reconnect's list holds a Workspace made while away.
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![
+                    workspace(1, 1, "One"),
+                    workspace(2, 1, "Two"),
+                    workspace(4, 1, "Made while away"),
+                ],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert!(is_folded(&layout, cx), "the Project stays folded");
+    assert_eq!(app.read_with(cx, |app, _| app.selected()), None);
+}
+
+#[gpui::test]
+fn a_workspace_made_while_the_user_writes_unfolds_but_keeps_the_selection(cx: &mut TestAppContext) {
+    let (app, layout, _sidebar) = folded(cx);
+    let tab = crate::model::chat::TabKey::Draft(1);
+    app.update(cx, |app, cx| {
+        app.select(workspace_id(1), cx);
+        let chat = app.chat_mut();
+        chat.workspaces.entry(workspace_id(1)).or_default().active = Some(tab);
+        chat.drafts.entry(tab).or_default().message.text = "Half a sentence".to_owned();
+    });
+
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(3, 1, "Three"))),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert!(!is_folded(&layout, cx), "its row shows");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected()),
+        Some(workspace_id(1)),
+        "the user stays where they write"
+    );
+}
+
+#[gpui::test]
+fn a_workspace_made_from_settings_unfolds_but_stays_in_settings(cx: &mut TestAppContext) {
+    let (app, layout, _sidebar) = folded(cx);
+    let settings = crate::model::View::Settings(crate::model::settings::Route::to(
+        crate::model::settings::Pane::General,
+    ));
+    app.update(cx, |app, cx| app.show(settings, cx));
+
+    // Settings › Scripts' empty state made it, and writes to it next.
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(3, 1, "Three"))),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert!(!is_folded(&layout, cx));
+    assert_eq!(app.read_with(cx, |app, _| app.view()), settings);
+}
