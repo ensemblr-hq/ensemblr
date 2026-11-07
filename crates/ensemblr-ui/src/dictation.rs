@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
-    px,
+    AnyElement, App, Context, Div, Entity, EntityId, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::progress::Progress;
@@ -166,6 +166,56 @@ pub fn microphone(voice: &Voice, owner: Owner, toggle: Action, cx: &App) -> AnyE
         })
         .child(button)
         .into_any_element()
+}
+
+/// An app's dictation model, as a composer reads it: both apps keep their
+/// own model and draw it through [`microphone_of`] and [`status_of`].
+pub trait Source: Sized + 'static {
+    /// Dictation can't run here, so no microphone shows.
+    fn hidden(&self) -> bool;
+    /// `owner`'s microphone answers: it started the dictation, or none runs.
+    fn answers_to(&self, owner: EntityId) -> bool;
+    /// `owner` started the dictation that runs.
+    fn owned_by(&self, owner: EntityId) -> bool;
+    /// Its state as the shared parts draw it.
+    fn voice(&self) -> Voice;
+    /// The microphone was pressed in `owner`.
+    fn toggle_for(&mut self, owner: EntityId, cx: &mut Context<'_, Self>);
+    /// What the status line's buttons do for `owner`.
+    fn actions(model: &Entity<Self>, owner: EntityId) -> Actions;
+}
+
+/// `owner`'s microphone button for `model`; `None` where dictation can't
+/// run.
+pub fn microphone_of<S: Source>(
+    model: &Entity<S>,
+    owner: EntityId,
+    cx: &App,
+) -> Option<AnyElement> {
+    let read = model.read(cx);
+    if read.hidden() {
+        return None;
+    }
+    let who = Owner {
+        answers: read.answers_to(owner),
+        owns: read.owned_by(owner),
+    };
+    let voice = read.voice();
+    let model = model.clone();
+    let toggle: Action = Rc::new(move |_, cx| {
+        model.update(cx, |model, cx| model.toggle_for(owner, cx));
+    });
+    Some(microphone(&voice, who, toggle, cx))
+}
+
+/// The status line for the dictation `owner` started in `model`; `None`
+/// when there is nothing to say.
+pub fn status_of<S: Source>(model: &Entity<S>, owner: EntityId, cx: &App) -> Option<AnyElement> {
+    let read = model.read(cx);
+    if !read.owned_by(owner) {
+        return None;
+    }
+    status(&read.voice(), &S::actions(model, owner), cx)
 }
 
 /// The status line for `voice`; `None` when there is nothing to say.

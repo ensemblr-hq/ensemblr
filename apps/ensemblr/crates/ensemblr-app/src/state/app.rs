@@ -14,14 +14,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::PathBuf;
 
 use ensemblr_client::{
     Client, ClientError, Notice, WorkspaceSummary, WorkspacesEvent, connect_or_start,
     daemon_program,
 };
 use ensemblr_core::paths::Places;
-use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
+use ensemblr_core::{ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 
 use crate::model::board::Direction;
@@ -88,7 +87,7 @@ pub(crate) enum Ask {
         /// The card.
         workspace: WorkspaceId,
         /// The column it is over.
-        column: BoardColumn,
+        column: ensemblr_core::BoardColumn,
         /// Where its placeholder goes.
         index: usize,
     },
@@ -549,129 +548,6 @@ impl AppState {
             }
         })
     }
-
-    /// Moves `workspace` to `column`, before `before` there or last.
-    pub(crate) fn set_column(
-        &self,
-        workspace: WorkspaceId,
-        column: BoardColumn,
-        before: Option<WorkspaceId>,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .set_column(workspace, column, before)
-                    .await
-                    .map(changed)
-            },
-            window,
-            cx,
-        )
-    }
-
-    /// Pins or unpins `workspace`.
-    pub(crate) fn set_pinned(
-        &self,
-        workspace: WorkspaceId,
-        pinned: bool,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move { client.set_pinned(workspace, pinned).await.map(changed) },
-            window,
-            cx,
-        )
-    }
-
-    /// Renames `workspace` as the user does: its branch follows when the
-    /// Workspace cut it (ADR 0043 §6).
-    pub(crate) fn rename(
-        &self,
-        workspace: WorkspaceId,
-        name: String,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .rename_workspace(workspace, Some(name), None)
-                    .await
-                    .map(changed)
-            },
-            window,
-            cx,
-        )
-    }
-
-    /// Archives `workspace`: keeps its work, removes its worktree.
-    pub(crate) fn archive(
-        &self,
-        workspace: WorkspaceId,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .archive_workspace(workspace)
-                    .await
-                    .map(|archived| (Some(archived.summary), archived.notices))
-            },
-            window,
-            cx,
-        )
-    }
-
-    /// Puts archived `workspace`'s worktree back.
-    pub(crate) fn restore(
-        &self,
-        workspace: WorkspaceId,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move { client.restore_workspace(workspace).await.map(changed) },
-            window,
-            cx,
-        )
-    }
-
-    /// Deletes `workspace` for good; the summaries say it's gone.
-    pub(crate) fn delete(
-        &self,
-        workspace: WorkspaceId,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .delete_workspace(workspace)
-                    .await
-                    .map(|()| (None, Vec::new()))
-            },
-            window,
-            cx,
-        )
-    }
-
-    /// Opens the checkout at `path` as a Project.
-    pub(crate) fn add_project(
-        &self,
-        path: PathBuf,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move { client.add_project(path).await.map(|_| (None, Vec::new())) },
-            window,
-            cx,
-        )
-    }
 }
 
 /// Says in `window`, in a toast, why the daemon refused or couldn't be
@@ -755,6 +631,7 @@ async fn subscribe(
     Ok((client, subscription))
 }
 
+mod actions;
 mod arrival;
 mod chat;
 mod create;

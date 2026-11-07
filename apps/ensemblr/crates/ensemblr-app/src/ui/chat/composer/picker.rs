@@ -147,7 +147,7 @@ impl ComposerView {
             .as_ref()
             .and_then(|id| models.iter().position(|entry| entry.id == *id));
         let current_level = current_at.and_then(|at| {
-            let entry = &models[at];
+            let entry = models.get(at)?;
             let running = level.or(entry.default_level)?;
             entry.levels.iter().position(|offered| *offered == running)
         });

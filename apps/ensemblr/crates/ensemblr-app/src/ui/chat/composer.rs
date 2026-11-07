@@ -102,9 +102,12 @@ struct Gauge {
 }
 
 /// One tab's composer.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each popover's own open flag, open independently, not one state"
+#[cfg_attr(
+    any(test, feature = "ui-snapshots"),
+    expect(
+        clippy::struct_excessive_bools,
+        reason = "each popover's own open flag, open independently, plus the scenes' drop cue"
+    )
 )]
 pub(crate) struct ComposerView {
     state: Entity<ComposerState>,
