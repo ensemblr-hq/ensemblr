@@ -222,7 +222,7 @@ fn merge_summary(
     let (verdict, details) = words::merge_summary(&facts);
     Some(
         v_flex()
-            .gap_0p5()
+            .gap_1()
             .child(
                 div()
                     .text_body()

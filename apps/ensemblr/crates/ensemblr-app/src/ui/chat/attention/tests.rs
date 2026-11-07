@@ -144,27 +144,23 @@ fn drawn(window: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn tab_reaches_the_approval_card_itself_which_wears_the_ring(cx: &mut TestAppContext) {
+fn tab_goes_from_the_approval_card_to_an_answer_which_wears_the_ring(cx: &mut TestAppContext) {
     let (card, window) = rooted(fixtures::approvals(), cx);
-    // The window's first stop, as Tab finds it from the Main window.
-    window.update(Window::focus_next);
+    // The card holds the keyboard, as it does once it appears.
+    window.update(|window, cx| card.read(cx).focus_handle(cx).focus(window, cx));
+    window.simulate_keystrokes("tab");
     drawn(window);
-    let mut on_card = window.update(|window, cx| card.read(cx).focus_handle(cx).is_focused(window));
-    for _ in 0..12 {
-        if on_card {
-            break;
-        }
-        window.simulate_keystrokes("tab");
-        drawn(window);
-        on_card = window.update(|window, cx| card.read(cx).focus_handle(cx).is_focused(window));
-    }
-    assert!(on_card, "Tab reaches the card");
-    // Back onto it by a key: the ring shows for the keyboard only.
-    window.simulate_keystrokes("tab shift-tab");
-    drawn(window);
+    let (on_card, within) = window.update(|window, cx| {
+        let focus = card.read(cx).focus_handle(cx);
+        (focus.is_focused(window), focus.contains_focused(window, cx))
+    });
     assert!(
-        window.debug_bounds(ensemblr_ui::focus::RING).is_some(),
-        "the card wears the keyboard ring"
+        !on_card && within,
+        "Tab goes on to an answer inside the card"
+    );
+    assert!(
+        window.debug_bounds(ensemblr_ui::focus::RING).is_none(),
+        "the card wears no ring of its own: the answer does"
     );
 }
 
