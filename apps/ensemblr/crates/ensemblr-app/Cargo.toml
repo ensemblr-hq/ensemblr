@@ -18,7 +18,6 @@ bench = ["gpui/profiler", "dep:rustix"]
 ui-snapshots = [
     "dep:chrono",
     "dep:image",
-    "dep:uuid",
     "ensemblr-ui/test-support",
     "gpui/test-support",
 ]
@@ -51,7 +50,8 @@ tracing.workspace = true
 ensemblr-desktop.workspace = true
 rustix = { workspace = true, features = ["time"], optional = true }
 tracing-subscriber.workspace = true
-uuid = { workspace = true, optional = true }
+# A draft tab names the Session its first message opens.
+uuid = { workspace = true, features = ["v7"] }
 # Phase 10, C: the code surface's wrap columns (a wide character takes two).
 unicode-width.workspace = true
 # The binary's global allocator, and tree-sitter's (ADR 0120).

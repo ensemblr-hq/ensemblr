@@ -45,6 +45,7 @@ fn open(fixture: &Fixture) -> InProcess {
 
 async fn session(daemon: &InProcess, workspace: WorkspaceId) -> SessionId {
     let new = NewSession {
+        id: None,
         workspace,
         model: Some("fake/hello".to_owned()),
         thinking: None,

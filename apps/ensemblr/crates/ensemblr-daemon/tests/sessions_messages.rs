@@ -78,6 +78,7 @@ async fn the_harness_gets_the_composed_prompt() {
     let session = world
         .client
         .open_session(NewSession {
+            id: None,
             workspace: world.workspace,
             model: Some("fake/hello".to_owned()),
             thinking: None,

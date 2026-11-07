@@ -240,6 +240,7 @@ impl TabsModel {
             if let (TabKey::Draft(number), Some(tabs)) = (key, chat.workspaces.get_mut(&workspace))
             {
                 tabs.drafts.retain(|draft| *draft != number);
+                tabs.opening.retain(|opening| opening.draft != number);
             }
         });
         if let TabKey::Session(session) = key {
@@ -396,6 +397,23 @@ impl TabsModel {
             cx.notify();
         }
         self.clear_unread(cx);
+        self.take_back(cx);
+    }
+
+    /// Hands the open tab's composer a message refused while another
+    /// composer held it.
+    fn take_back(&self, cx: &mut Context<'_, Self>) {
+        let Some(open) = self.open.as_ref().filter(|_| !self.suspended) else {
+            return;
+        };
+        let key = open.key;
+        let given = self
+            .app
+            .update(cx, |app, _| app.chat_mut().given_back.remove(&key));
+        if let Some((message, why)) = given {
+            open.composer
+                .update(cx, |composer, cx| composer.take_back(message, why, cx));
+        }
     }
 
     /// Opens `key`'s timeline and composer, dropping the open tab's.

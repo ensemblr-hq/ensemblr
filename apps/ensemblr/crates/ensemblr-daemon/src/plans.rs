@@ -203,6 +203,7 @@ async fn open_implementer(
         ..Message::text(IMPLEMENT)
     };
     let new = NewSession {
+        id: None,
         workspace,
         model: model.or_else(|| record.model.clone()),
         thinking: None,
