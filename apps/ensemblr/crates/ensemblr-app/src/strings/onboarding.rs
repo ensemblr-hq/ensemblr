@@ -81,8 +81,9 @@ pub(crate) const LATER: &str = "Do this later";
 pub(crate) const CHECK_AGAIN: &str = "Check again";
 /// Goes on.
 pub(crate) const CONTINUE: &str = "Continue";
-/// Welcome without a pick: the setup steps go on.
-pub(crate) const DECIDE_LATER: &str = "Continue without picking";
+/// Welcome without a pick: the setup steps go on, and Ready opens the app
+/// with no Project added.
+pub(crate) const DECIDE_LATER: &str = "Continue without a project";
 /// Finishes the wizard at once, leaving every step.
 pub(crate) const SKIP: &str = "Skip setup";
 
@@ -94,9 +95,6 @@ pub(crate) const fn blocked(step: Step) -> &'static str {
         Step::Welcome | Step::Linear | Step::Ready => "",
     }
 }
-
-/// Why Continue is off on Welcome.
-pub(crate) const PICK_FIRST: &str = "Pick how to start, or continue without picking.";
 
 /// A Harness card's pill: what its check says.
 pub(crate) const fn state(state: &CheckState) -> &'static str {
