@@ -239,6 +239,23 @@ fn every_dialog_opens_through_the_shell() {
     );
 }
 
+/// Buttons say what they do in sentence case ("Copy path"), as
+/// Ensemblr's do: only a glossary term or a product keeps its capitals.
+#[test]
+fn every_button_is_in_sentence_case() {
+    use ensemblr_ui::source_scan::{PROPER, capitalised_buttons_under, glossary_words};
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut proper: Vec<String> = PROPER.iter().map(|word| (*word).to_owned()).collect();
+    proper.extend(glossary_words(&manifest.join("../../../../GLOSSARY.md")).unwrap());
+    let proper: Vec<&str> = proper.iter().map(String::as_str).collect();
+    let found = capitalised_buttons_under(&manifest.join("src"), None, &proper).unwrap();
+    assert!(
+        found.is_empty(),
+        "buttons are in sentence case; keep a glossary term's capitals:\n{}",
+        found.join("\n")
+    );
+}
+
 /// The labels menus build with a literal, `Row::new("…")`, in Concierge's
 /// views: `path:line: label`.
 fn row_labels(views: &[(PathBuf, String)]) -> Vec<(String, String)> {
