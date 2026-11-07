@@ -95,6 +95,18 @@ impl<'a> Driver<'a> {
         self.settle();
     }
 
+    /// Whether a control probed as `name` is on screen.
+    pub(super) fn has(&self, name: &str) -> bool {
+        probe::bounds(name).is_some()
+    }
+
+    /// Clicks the control probed as `name`, or `fallback` where a narrow
+    /// layout folds it into another (the Board's Filters menu).
+    pub(super) fn click_or(&mut self, name: &str, fallback: &str) {
+        let target = if self.has(name) { name } else { fallback };
+        self.click(target);
+    }
+
     /// Where the control probed as `probe` is; panics, naming the scene and
     /// what was probed, when it isn't on screen.
     pub(super) fn find(&self, name: &str) -> Bounds<Pixels> {
