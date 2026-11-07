@@ -558,20 +558,7 @@ impl Composer {
                     .flex_none()
                     .ml_auto()
                     .gap_1()
-                    .children(task.context_window().map(|usage| {
-                        let meter = context_window_meter::meter(usage, task.harness(), cx)
-                            .offset(self.meter_lift.offset())
-                            .open(self.meter_open)
-                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                                this.meter_open = *open;
-                                cx.notify();
-                            }))
-                            .child(self.overlay_probe(true, cx));
-                        div()
-                            .relative()
-                            .child(meter)
-                            .child(self.meter_lift.trigger())
-                    }))
+                    .children(task.context_window().map(|usage| self.meter(usage, task.harness(), cx)))
                     .children(
                         self.dictation
                             .as_ref()
@@ -622,6 +609,27 @@ impl Composer {
         self.state.read(cx).popup().is_some() || self.picker.is_some() || self.meter_open
     }
 
+    /// The context window meter, its panel opening above the composer.
+    fn meter(
+        &self,
+        usage: concierge_client::ContextWindowUsage,
+        harness: Harness,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let meter = context_window_meter::meter(usage, harness, cx)
+            .offset(self.meter_lift.offset())
+            .open(self.meter_open)
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.meter_open = *open;
+                cx.notify();
+            }))
+            .child(Self::overlay_probe(true, cx));
+        div()
+            .relative()
+            .child(meter)
+            .child(self.meter_lift.trigger())
+    }
+
     /// Tells the Task's view the room the open popup takes, when that
     /// changed.
     fn report(&mut self, cx: &mut Context<'_, Self>) {
@@ -639,7 +647,7 @@ impl Composer {
     /// A probe for a popup's box that keeps how far it rises: a
     /// Popover's frame sits its gap and ring above the composer, the "/"
     /// "@" list its gap.
-    fn overlay_probe(&self, popover: bool, cx: &Context<'_, Self>) -> impl IntoElement + use<> {
+    fn overlay_probe(popover: bool, cx: &Context<'_, Self>) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
         ensemblr_ui::model_picker::height_probe(move |height, cx| {
             let rise = if popover {
@@ -662,7 +670,7 @@ impl Render for Composer {
         self.fit_rows(window, cx);
         let view = cx.entity().downgrade();
         let popup = self.state.read(cx).popup().map(|popup| {
-            let probe = self.overlay_probe(false, cx).into_any_element();
+            let probe = Self::overlay_probe(false, cx).into_any_element();
             popup::popup(
                 popup,
                 &self.popup_scroll,

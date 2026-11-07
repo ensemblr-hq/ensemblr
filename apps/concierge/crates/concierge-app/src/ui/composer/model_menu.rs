@@ -61,7 +61,7 @@ impl Composer {
             .anchor(Anchor::BottomLeft)
             .offset(self.lift.offset())
             .p_0()
-            .child(self.overlay_probe(true, cx))
+            .child(Self::overlay_probe(true, cx))
             .trigger(trigger)
             .open(open.is_some())
             .on_open_change(cx.listener(|this, open: &bool, window, cx| {

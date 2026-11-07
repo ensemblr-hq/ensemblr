@@ -85,6 +85,32 @@ const READING_WIDTH: f32 = ensemblr_ui::timeline::READING_WIDTH;
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
 
+/// A file that went or came back is previewed again, and its chip turns
+/// off or on.
+fn follow_presence(presence: &Entity<Presence>, cx: &mut Context<'_, TaskView>) -> Subscription {
+    cx.subscribe(presence, |this, _, Flipped(paths), cx| {
+        this.previews.update(cx, |previews, cx| {
+            for path in paths {
+                previews.refresh(path, cx);
+            }
+        });
+        this.lay_out_again(cx);
+        cx.notify();
+    })
+}
+
+/// A popup over the history: the history keeps its room, and its last line
+/// moves above it while the history follows its end.
+fn follow_overlay(composer: &Entity<Composer>, cx: &mut Context<'_, TaskView>) -> Subscription {
+    cx.subscribe(composer, |this, _, ComposerOverlay(room), cx| {
+        this.overlay = *room;
+        if this.rows.read(cx).is_following_tail() {
+            this.rows.update(cx, MessageScrollerState::scroll_to_end);
+        }
+        cx.notify();
+    })
+}
+
 /// The footer's room above the composer (`pt_1`): a popup rising from the
 /// composer covers that much before it reaches the history.
 const FOOTER_TOP: f32 = ensemblr_ui::space::TIGHT;
@@ -269,29 +295,12 @@ impl TaskView {
                 this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
             cx.observe(&read_pictures, |this, _, cx| this.redraw_history(cx)),
-            // A popup over the history: its last line moves above it.
-            cx.subscribe(&composer, |this, _, ComposerOverlay(room), cx| {
-                this.overlay = *room;
-                if this.rows.read(cx).is_following_tail() {
-                    this.rows.update(cx, MessageScrollerState::scroll_to_end);
-                }
-                cx.notify();
-            }),
+            follow_overlay(&composer, cx),
             cx.observe(&previews, |this, _, cx| {
                 this.measure_outputs(cx);
                 cx.notify();
             }),
-            // A file that went or came back is previewed again, and its chip
-            // turns off or on.
-            cx.subscribe(&presence, |this, _, Flipped(paths), cx| {
-                this.previews.update(cx, |previews, cx| {
-                    for path in paths {
-                        previews.refresh(path, cx);
-                    }
-                });
-                this.lay_out_again(cx);
-                cx.notify();
-            }),
+            follow_presence(&presence, cx),
         ];
         let mut view = Self {
             rebuilds: model.read(cx).rebuilds(),

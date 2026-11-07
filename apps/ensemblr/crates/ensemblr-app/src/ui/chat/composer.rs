@@ -484,11 +484,7 @@ impl ComposerView {
     /// A probe for a popup's box that keeps how far it rises: a
     /// Popover's frame sits its gap and ring above the composer, while
     /// the `@` `/` list's box holds its own gap.
-    pub(super) fn overlay_probe(
-        &self,
-        popover: bool,
-        cx: &Context<'_, Self>,
-    ) -> impl IntoElement + use<> {
+    pub(super) fn overlay_probe(popover: bool, cx: &Context<'_, Self>) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
         ensemblr_ui::model_picker::height_probe(move |height, cx| {
             let rise = if popover {
