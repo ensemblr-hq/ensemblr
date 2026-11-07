@@ -38,6 +38,8 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("linear-view", linear_view),
         scene("linear-editor", linear_editor),
+        scene("linear-view-empty-issue", linear_view_empty_issue),
+        scene("workspace-secrets-notice", workspace_secrets_notice),
         scene("integrations-linear-confirm", integrations_confirm),
         scene("workspace-linked-issue", linked_issue),
     ]
@@ -211,6 +213,39 @@ fn main_with(
 
 fn linear_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_with(fixture(false), View::Linear, chrome, window, cx).0
+}
+
+/// An issue with no description and no comments, after a Workspace's
+/// launch reported a Secrets link no Machine Identity reads: the Issues
+/// view shows no Secrets banner.
+fn linear_view_empty_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut model = fixture(false);
+    if let Some(detail) = model.detail.as_mut() {
+        detail.description = None;
+        detail.comments.clear();
+    }
+    let (view, app) = main_with(model, View::Linear, chrome, window, cx);
+    secrets_notice(&app, cx);
+    view
+}
+
+/// The selected Workspace after its launch reported a Secrets link no
+/// Machine Identity reads: the notice above its composer.
+fn workspace_secrets_notice(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let (view, app) = main_with(fixture(false), View::Workspace, chrome, window, cx);
+    secrets_notice(&app, cx);
+    view
+}
+
+fn secrets_notice(app: &gpui::Entity<AppState>, cx: &mut App) {
+    app.update(cx, |app, cx| {
+        let workspace = app.selected();
+        app.take_integrations_notice(
+            workspace,
+            &ensemblr_client::integrations::IntegrationsNotice::InfisicalNoAccountForLink,
+        );
+        cx.notify();
+    });
 }
 
 fn linear_editor(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

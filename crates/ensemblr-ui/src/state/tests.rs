@@ -47,18 +47,28 @@ fn each_state_is_stronger_than_the_last() {
     const { assert!(DISABLED_OPACITY > 0. && DISABLED_OPACITY < 1.) };
 }
 
-/// A fill laid opaque on a surface is the see-through fill over it.
+/// A fill laid opaque on a surface is the see-through fill over it:
+/// Concierge's exactly, Ensemblr's as a grey of the same lightness.
 #[gpui::test]
 fn a_fill_laid_on_a_surface_is_opaque(cx: &mut TestAppContext) {
-    cx.update(|cx| theme::init_with(Look::Ensemblr, cx));
-    cx.update(|cx| {
-        let base = cx.theme().background;
-        for fill in Fill::ALL {
-            let on = fill.on(base, cx);
-            assert!((on.a - 1.).abs() < f32::EPSILON, "{fill:?}");
-            assert_eq!(on, base.blend(fill.color(cx)));
-        }
-    });
+    for look in [Look::Concierge, Look::Ensemblr] {
+        cx.update(|cx| theme::init_with(look, cx));
+        cx.update(|cx| {
+            let base = cx.theme().background;
+            for fill in Fill::ALL {
+                let on = fill.on(base, cx);
+                let over = base.blend(fill.color(cx));
+                assert!((on.a - 1.).abs() < f32::EPSILON, "{look:?} {fill:?}");
+                match look {
+                    Look::Concierge => assert_eq!(on, over),
+                    Look::Ensemblr => {
+                        assert!(on.s.abs() < f32::EPSILON, "{fill:?}: neutral");
+                        assert!((on.l - over.l).abs() < f32::EPSILON, "{fill:?}");
+                    }
+                }
+            }
+        });
+    }
 }
 
 /// A primary under the pointer or held down keeps the accent and its
