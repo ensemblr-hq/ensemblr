@@ -32,7 +32,11 @@ pub fn now_ms(cx: &App) -> u64 {
     }
 }
 
-/// Freezes the app's clock at `ms`.
+/// Freezes the app's clock at `ms`, and with it the scrollbars' idle
+/// (see [`crate::scrollbars`]).
 pub fn freeze(ms: u64, cx: &mut App) {
     cx.set_global(Clock::Frozen(ms));
+    if cx.has_global::<gpui::base::Theme>() {
+        crate::scrollbars::keep_idle(cx);
+    }
 }
