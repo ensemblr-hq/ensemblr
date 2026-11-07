@@ -9,19 +9,19 @@ use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
-use ensemblr_ui::settings_parts::section;
+use ensemblr_ui::settings_parts::{group, section};
 use ensemblr_ui::theme::CodeTheme;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    linear_color_stop, linear_gradient, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use serde_json::json;
 
 use super::pane::{Blank, PaneContext};
 use super::row::form::{Form, config_of, stack};
-use super::row::setting_row;
+use super::row::setting_row_over;
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
 use crate::strings::appearance as words;
@@ -60,14 +60,7 @@ impl std::fmt::Debug for AppearancePane {
 
 impl Render for AppearancePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let mut sections = Vec::new();
-        for id in [GroupId::Theme, GroupId::Colour, GroupId::Motion] {
-            sections.push(match id {
-                GroupId::Colour => self.colour(window, cx),
-                _ => self.form.group(id, window, cx),
-            });
-        }
-        sections.push(self.code(window, cx));
+        let mut sections = vec![self.interface(window, cx), self.code(window, cx)];
         sections.push(self.form.group(GroupId::Timeline, window, cx));
         sections.push(self.terminal(window, cx));
         // The system's title bar is a Linux choice: macOS always has its own.
@@ -79,49 +72,40 @@ impl Render for AppearancePane {
 }
 
 impl AppearancePane {
-    /// Colour: the palettes with the status colours as they look now right
-    /// under them, then contrast.
-    fn colour(&self, window: &Window, cx: &App) -> AnyElement {
-        let body = v_flex()
-            .gap_3()
-            .child(
-                self.form
-                    .body(&[SettingId::AccessibleColors], Vec::new(), window, cx),
-            )
-            .child(ensemblr_ui::settings_parts::group(vec![swatches(cx)], cx))
-            .child(
-                self.form
-                    .body(&[SettingId::IncreaseContrast], Vec::new(), window, cx),
-            );
-        section(
-            rows::group(GroupId::Colour),
-            rows::group_line(GroupId::Colour),
-            body,
-            cx,
-        )
-        .into_any_element()
+    /// The interface: the theme, the status colours with how they look
+    /// now under their picker, contrast and motion, one short row each, so
+    /// the whole card shows in the first screen.
+    fn interface(&self, window: &Window, cx: &App) -> AnyElement {
+        let rows = [
+            SettingId::Theme,
+            SettingId::AccessibleColors,
+            SettingId::IncreaseContrast,
+            SettingId::ReduceMotion,
+        ]
+        .into_iter()
+        .filter_map(|id| self.form.row(id, cx))
+        .map(|row| {
+            let extra = (row.id == SettingId::AccessibleColors).then(|| swatches(cx));
+            self.form.setting_over(&row, extra, window, cx)
+        })
+        .collect();
+        section(rows::group(GroupId::Theme), None, group(rows, cx), cx).into_any_element()
     }
 
-    /// Code: the theme with its preview, then the font and ligatures.
+    /// Code: the theme with its preview under its picker, then the font,
+    /// its warning, and ligatures, in one card.
     fn code(&self, window: &Window, cx: &App) -> AnyElement {
-        let extra = self
-            .font_warning(SettingId::MonoFont, cx)
-            .into_iter()
+        let font = |id| {
+            self.form
+                .row(id, cx)
+                .map(|row| self.form.setting(&row, window, cx))
+        };
+        let rows = std::iter::once(self.code_theme(cx))
+            .chain(font(SettingId::MonoFont))
+            .chain(self.font_warning(SettingId::MonoFont, cx))
+            .chain(font(SettingId::CodeLigatures))
             .collect();
-        let body = v_flex()
-            .gap_3()
-            .child(ensemblr_ui::settings_parts::group(
-                vec![self.code_theme(cx)],
-                cx,
-            ))
-            .child(preview(self.family(cx), cx))
-            .child(self.form.body(
-                &[SettingId::MonoFont, SettingId::CodeLigatures],
-                extra,
-                window,
-                cx,
-            ));
-        section(rows::group(GroupId::Code), None, body, cx).into_any_element()
+        section(rows::group(GroupId::Code), None, group(rows, cx), cx).into_any_element()
     }
 
     /// The terminal's font, size and scrollback, with the font's warning.
@@ -182,11 +166,12 @@ impl AppearancePane {
             },
         )
         .into_any_element();
-        setting_row(
+        setting_row_over(
             rows::label(SettingId::CodeTheme),
             Some(words::CODE_THEME_LINE.into()),
             control,
             &self.form.state(&row, cx),
+            Some(preview(family, cx)),
             cx,
         )
     }
@@ -239,11 +224,11 @@ fn swatches(cx: &App) -> AnyElement {
             .child(text)
     };
     h_flex()
+        .debug_selector(|| "status-swatches".to_owned())
         .flex_wrap()
         .gap_x_4()
         .gap_y_2()
-        .px_4()
-        .py_2()
+        .pt_1()
         .child(
             div()
                 .text_small()
@@ -335,24 +320,41 @@ const SAMPLE: [&[Token]; 8] = [
     &[("}", "punctuation")],
 ];
 
+/// How narrow a cut of the preview gets beside the other before the two
+/// stack, each the row's full width.
+const CUT_MIN_WIDTH: f32 = 280.;
+
+/// The fade at a cut's right edge, over a line too long for the cut.
+const CUT_FADE: f32 = 24.;
+
 /// The preview: the sample in the family's dark and light cuts side by
-/// side, so both are seen whatever the mode.
+/// side, the one the app shows now first, so both are seen whatever the
+/// mode. They stack when the row is too narrow for both.
 fn preview(family: CodeTheme, cx: &App) -> AnyElement {
+    let dark = cx.theme().is_dark();
     h_flex()
+        .debug_selector(|| "code-preview".to_owned())
+        .w_full()
         .flex_wrap()
         .gap_3()
-        .child(cut(family, true, cx))
-        .child(cut(family, false, cx))
+        .pt_2()
+        .child(cut(family, dark, cx))
+        .child(cut(family, !dark, cx))
         .into_any_element()
 }
 
-/// One cut of the preview.
+/// One cut of the preview. Its lines never cross its edge: a line longer
+/// than the cut, in a wide code font or a narrow window, is clipped under
+/// a fade into the cut's background, inside its padding.
 fn cut(family: CodeTheme, dark: bool, cx: &App) -> AnyElement {
     let color = |key: &str| family.color(dark, key);
     let foreground = color("editor.foreground").unwrap_or(cx.theme().foreground);
     let numbers = color("editor.line_number").unwrap_or(cx.theme().muted_foreground);
+    let ground = color("editor.background").unwrap_or(cx.theme().muted);
     let lines = SAMPLE.iter().enumerate().map(|(index, tokens)| {
         h_flex()
+            .flex_none()
+            .whitespace_nowrap()
             .child(
                 div()
                     .w(px(24.))
@@ -366,18 +368,45 @@ fn cut(family: CodeTheme, dark: bool, cx: &App) -> AnyElement {
                 } else {
                     color(scope).unwrap_or(foreground)
                 };
-                div().text_color(tint).child(*text)
+                div().flex_none().text_color(tint).child(*text)
             }))
     });
+    let code = div()
+        .debug_selector(move || {
+            format!("code-preview-lines-{}", if dark { "dark" } else { "light" })
+        })
+        .relative()
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .child(v_flex().gap_1().children(lines))
+        .child(
+            div()
+                .debug_selector(move || {
+                    format!("code-preview-fade-{}", if dark { "dark" } else { "light" })
+                })
+                .absolute()
+                .top_0()
+                .right_0()
+                .h_full()
+                .w(px(CUT_FADE))
+                .bg(linear_gradient(
+                    90.,
+                    linear_color_stop(ground.opacity(0.), 0.),
+                    linear_color_stop(ground, 1.),
+                )),
+        );
     v_flex()
+        .debug_selector(move || format!("code-preview-cut-{}", if dark { "dark" } else { "light" }))
         .flex_1()
-        .min_w(px(280.))
+        .min_w(px(CUT_MIN_WIDTH))
+        .overflow_hidden()
         .gap_1()
         .p_3()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(color("editor.background").unwrap_or(cx.theme().muted))
+        .bg(ground)
         .font_family(cx.theme().mono_font_family.clone())
         .text_small()
         .child(
@@ -386,9 +415,70 @@ fn cut(family: CodeTheme, dark: bool, cx: &App) -> AnyElement {
                 .text_color(numbers)
                 .child(words::cut_name(family, dark)),
         )
-        .children(lines)
-        .when(dark, |cut| {
-            cut.debug_selector(|| "code-preview-dark".to_owned())
-        })
+        .child(code)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_ui::theme::CodeTheme;
+    use gpui::{
+        AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
+        TestAppContext, Window, div, px,
+    };
+    use gpui_component::Root;
+
+    /// The preview in a column `width` wide.
+    struct Column {
+        width: f32,
+    }
+
+    impl Render for Column {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            div()
+                .debug_selector(|| "column".to_owned())
+                .w(px(self.width))
+                .child(super::preview(CodeTheme::default(), cx))
+        }
+    }
+
+    /// Every cut and its clipped lines sit inside the column, the lines
+    /// inside the cut's padding with the fade at their right edge, whatever
+    /// the column's width.
+    #[gpui::test]
+    fn a_code_preview_never_runs_past_its_cut_at_any_width(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        for width in [300., 420., 560., 728., 1100.] {
+            let (_, cx) = cx.add_window_view(|window, cx| {
+                let view = cx.new(|_| Column { width });
+                Root::new(view, window, cx)
+            });
+            cx.run_until_parked();
+            let column = cx.debug_bounds("column").expect("the column draws");
+            for (mode, cut, lines, fade) in [
+                (
+                    "dark",
+                    "code-preview-cut-dark",
+                    "code-preview-lines-dark",
+                    "code-preview-fade-dark",
+                ),
+                (
+                    "light",
+                    "code-preview-cut-light",
+                    "code-preview-lines-light",
+                    "code-preview-fade-light",
+                ),
+            ] {
+                let cut = cx.debug_bounds(cut).expect("the cut draws");
+                let lines = cx.debug_bounds(lines).expect("the lines draw");
+                let fade = cx.debug_bounds(fade).expect("the fade draws");
+                assert!(cut.right() <= column.right(), "{mode} cut at {width}");
+                assert!(
+                    lines.right() <= cut.right() - px(12.),
+                    "{mode} lines at {width}: {lines:?} in {cut:?}"
+                );
+                assert_eq!(fade.right(), lines.right(), "{mode} fade at {width}");
+            }
+        }
+    }
 }

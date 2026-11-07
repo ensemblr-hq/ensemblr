@@ -60,7 +60,7 @@ const GROUPS: &[(GroupId, &str)] = &[
     (GroupId::AfterMerge, "After merge"),
     (GroupId::Push, "Push"),
     (GroupId::Commits, "Commits"),
-    (GroupId::Theme, "Theme"),
+    (GroupId::Theme, "Interface"),
     (GroupId::Colour, "Colour"),
     (GroupId::Motion, "Motion"),
     (GroupId::Code, "Code"),
@@ -210,6 +210,10 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     ),
     (S::ReduceMotion, "Stops the working marks and fades."),
     (
+        S::AccessibleColors,
+        "Only the status and diff colours change; shapes stay.",
+    ),
+    (
         S::LoadImagesFromWeb,
         "Shows the pictures an answer links to over https. Off, each waits for Load image.",
     ),
@@ -260,9 +264,9 @@ pub(crate) fn description(id: S) -> Option<&'static str> {
 /// Each choice's name, by setting and value.
 const OPTIONS: &[(S, &str, &str)] = &[
     (S::Language, "system", "Match system"),
-    (S::Theme, "system", "Match system"),
-    (S::IncreaseContrast, "system", "Match system"),
-    (S::ReduceMotion, "system", "Match system"),
+    (S::Theme, "system", "System"),
+    (S::IncreaseContrast, "system", "System"),
+    (S::ReduceMotion, "system", "System"),
     (S::SendShortcut, "enter", "Return"),
     (S::FollowUpBehavior, "steer", "Steers the agent"),
     (
@@ -352,7 +356,7 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
     (S::BranchPrefixSource, "github-username", "you/fix-login"),
     (S::BranchPrefixSource, "custom", "Your own, below."),
     (S::BranchPrefixSource, "none", "fix-login"),
-    (S::Theme, "system", "Light or dark as the desktop is."),
+    (S::Theme, "system", "Use the system setting."),
     (S::AccessibleColors, "default", "Blue, red and green."),
     (
         S::AccessibleColors,
@@ -369,12 +373,8 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
         "tritanopia",
         "Blue and red, for blue-yellow.",
     ),
-    (
-        S::IncreaseContrast,
-        "system",
-        "As the desktop's setting is.",
-    ),
-    (S::ReduceMotion, "system", "As the desktop's setting is."),
+    (S::IncreaseContrast, "system", "Use the system setting."),
+    (S::ReduceMotion, "system", "Use the system setting."),
     (
         S::MarkdownStyle,
         "default",
