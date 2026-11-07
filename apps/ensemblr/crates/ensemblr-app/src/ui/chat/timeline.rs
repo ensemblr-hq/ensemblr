@@ -271,6 +271,14 @@ impl TimelineView {
     }
 }
 
+impl TimelineView {
+    /// Its rail, for scenes that draw it awake.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn rail(&self) -> &Entity<Rail> {
+        &self.rail
+    }
+}
+
 impl Render for TimelineView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.refresh(cx);
@@ -331,7 +339,9 @@ fn jump(unseen: u32, cx: &App) -> impl IntoElement {
         .bg(gpui::linear_gradient(
             180.,
             gpui::linear_color_stop(background.opacity(0.), 0.),
-            gpui::linear_color_stop(background, 0.45),
+            // Solid from a third down: a line never shows half faded
+            // beside the button.
+            gpui::linear_color_stop(background, 0.3),
         ))
         .child(button)
 }

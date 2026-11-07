@@ -78,3 +78,53 @@ fn a_collapsed_column_lists_its_cards(cx: &mut TestAppContext) {
         );
     });
 }
+
+#[gpui::test]
+fn the_column_navigator_reaches_every_well_on_the_narrowest_board(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![workspace(1, 1, "Build")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    let shown = app.clone();
+    let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    // 960×600's panel.
+    cx.simulate_resize(gpui::size(gpui::px(660.), gpui::px(600.)));
+    cx.run_until_parked();
+    let width = board.read_with(cx, |board, _| board.width.get());
+    for column in crate::model::board::COLUMNS {
+        board.update(cx, |board, cx| board.reveal_column(column, cx));
+        cx.run_until_parked();
+        board.read_with(cx, |board, _| {
+            let start = -f32::from(board.columns_scroll.offset().x);
+            let left = super::column::left_of(board, column);
+            let well = super::column::widths(board)[super::column::position(column)]
+                .unwrap_or(crate::model::board::COLLAPSED);
+            assert!(
+                left >= start - 0.5 && left + well <= start + width + 0.5,
+                "{column:?} from {left} to {} isn't in view from {start} at {width} (max {:?})",
+                left + well,
+                board.columns_scroll.max_offset()
+            );
+        });
+    }
+    // From the start, revealing Done leaves Canceled past the right edge:
+    // both edges fade.
+    board.update(cx, |board, cx| {
+        board.columns_scroll.set_offset(gpui::Point::default());
+        board.reveal_column(BoardColumn::Done, cx);
+    });
+    cx.run_until_parked();
+    let edges = board.read_with(cx, |board, _| super::column::overflow(board));
+    assert_eq!(edges, (true, true));
+}

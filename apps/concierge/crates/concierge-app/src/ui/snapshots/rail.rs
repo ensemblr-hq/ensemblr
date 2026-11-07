@@ -1,5 +1,6 @@
 //! The history's rail of prompts (`ensemblr_ui::timeline::rail`): a few
-//! prompts with the last one current; the same with the pointer on a tick
+//! prompts at rest, the rail hidden; the same with the pointer on the
+//! rail's strip, the last one current; the same with the pointer on a tick
 //! and its card showing; a long conversation scrolled to its middle, the
 //! ticks that fit around the current one and the cut ends faded; and a
 //! window too narrow for the rail, which draws none.
@@ -22,6 +23,8 @@ struct Scene {
     long: bool,
     /// The prompt whose tick the pointer is on.
     hovered: Option<usize>,
+    /// Whether the pointer is on the rail's strip.
+    awake: bool,
     /// The prompt the history is scrolled to; at its end without one.
     at: Option<usize>,
 }
@@ -32,6 +35,7 @@ impl Scene {
             width,
             long: false,
             hovered: None,
+            awake: false,
             at: None,
         }
     }
@@ -136,6 +140,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         .unwrap();
         settle(&main, &mut cx);
     }
+    if scene.awake {
+        cx.update(|cx| rail.update(cx, |rail, cx| rail.wake(true, cx)));
+    }
     if let Some(hovered) = scene.hovered {
         cx.update(|cx| rail.update(cx, |rail, cx| rail.hover(hovered, true, cx)));
     }
@@ -187,6 +194,13 @@ pub(super) fn render_the_rail() {
             (Scene::few(1440.), "rail"),
             (
                 Scene {
+                    awake: true,
+                    ..Scene::few(1440.)
+                },
+                "rail-awake",
+            ),
+            (
+                Scene {
                     hovered: Some(2),
                     ..Scene::few(1440.)
                 },
@@ -195,6 +209,7 @@ pub(super) fn render_the_rail() {
             (
                 Scene {
                     long: true,
+                    awake: true,
                     at: Some(60),
                     ..Scene::few(1440.)
                 },

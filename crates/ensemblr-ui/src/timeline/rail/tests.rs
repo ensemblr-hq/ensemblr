@@ -303,3 +303,29 @@ fn a_narrow_window_draws_no_rail(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("timeline-rail").is_some());
 }
+
+#[gpui::test]
+fn the_rail_hides_at_rest_and_shows_on_its_strip(cx: &mut TestAppContext) {
+    let (rail, _offset, cx) = history(30, 1200., cx);
+    assert!(!rail.read_with(cx, |rail, _| rail.visible()));
+    let strip = cx.debug_bounds("timeline-rail").unwrap();
+    // The strip's top, above the ticks: the whole strip wakes it.
+    let top = point(strip.center().x, strip.origin.y + px(2.));
+    cx.simulate_mouse_move(top, None, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert!(rail.read_with(cx, |rail, _| rail.visible()));
+    cx.simulate_mouse_move(point(px(1100.), px(300.)), None, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert!(!rail.read_with(cx, |rail, _| rail.visible()));
+}
+
+#[gpui::test]
+fn a_jump_from_the_keyboard_shows_the_rail_for_a_moment(cx: &mut TestAppContext) {
+    let (rail, _offset, cx) = history(30, 1200., cx);
+    cx.update(|window, cx| rail.update(cx, |rail, cx| rail.jump(Step::Next, window, cx)));
+    cx.run_until_parked();
+    assert!(rail.read_with(cx, |rail, _| rail.visible()));
+    cx.executor().advance_clock(PREVIEW_FOR);
+    cx.run_until_parked();
+    assert!(!rail.read_with(cx, |rail, _| rail.visible()));
+}

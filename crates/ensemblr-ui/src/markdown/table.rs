@@ -37,7 +37,7 @@ use gpui_component::{ActiveTheme as _, IconName};
 
 use self::measure::{Measured, measure};
 use crate::model::table::{
-    Align, Cell, ColumnNeeds, ColumnWidths, Table, WORD_FLOOR_MAX, column_widths,
+    Align, Cell, ColumnNeeds, ColumnWidths, Table, WORD_FLOOR_MAX, column_widths, edge_fade,
 };
 use crate::parts::Dense as _;
 
@@ -53,8 +53,8 @@ const BORDER: f32 = 1.;
 /// goes.
 const SCROLLBAR_ROOM: f32 = 12.;
 
-/// How wide the fade is at a table's right edge while it has more columns
-/// to scroll to.
+/// The least fade at a table's right edge while it has more columns to
+/// scroll to; it grows to cover a column the edge cuts (`edge_fade`).
 const EDGE_FADE: f32 = 28.;
 /// The hover group of a table's box, which shows its "Copy table".
 const GROUP: &str = "concierge-table";
@@ -231,6 +231,18 @@ fn frame(
     // More columns to the right: the scrollbar may sit below the part of a
     // tall table in view, so the edge says so too.
     let more = layout.scrolls && -scroll.offset().x < scroll.max_offset().x - px(1.);
+    // The view's width: the box's inside, as the scroll measured it.
+    let view = f32::from(scroll.bounds().size.width);
+    let fade = if view > 0. {
+        edge_fade(
+            &layout.widths,
+            f32::from(-scroll.offset().x),
+            view,
+            EDGE_FADE,
+        )
+    } else {
+        EDGE_FADE
+    };
     let track = div()
         .flex()
         .flex_col()
@@ -300,12 +312,15 @@ fn frame(
                     .absolute()
                     .top_0()
                     .right_0()
-                    .h_full()
-                    .w(px(EDGE_FADE))
+                    // Clear of the scrollbar's room, so its thumb shows whole.
+                    .bottom(px(SCROLLBAR_ROOM))
+                    .w(px(fade))
+                    // A short fade, then the ground over the rest of a cut
+                    // column: the table ends on a column edge.
                     .bg(linear_gradient(
                         90.,
                         linear_color_stop(ground.opacity(0.), 0.),
-                        linear_color_stop(ground, 1.),
+                        linear_color_stop(ground, (EDGE_FADE / fade).min(1.)),
                     )),
             )
         })

@@ -6,7 +6,7 @@
 //! the filter narrows, so the toolbar fits the narrowest window.
 
 use ensemblr_client::integrations::TrackerSource;
-use ensemblr_core::ProjectId;
+use ensemblr_core::{BoardColumn, ProjectId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -85,6 +85,7 @@ pub(super) fn toolbar(
                 .prefix(Icon::new(IconName::Search).small()),
         )
         .child(facet_button(view, cx))
+        .when(overflowing(view), |bar| bar.child(columns_button(view, cx)))
         .when(has_issues(view, cx), |bar| {
             bar.child(issue_view_button(view, cx))
         })
@@ -100,6 +101,56 @@ pub(super) fn toolbar(
                 .label(words::NEW_WORKSPACE)
                 .on_click(|_, window, cx| window.dispatch_action(NewWorkspace.boxed_clone(), cx)),
         )
+}
+
+/// Whether the wells run past either edge of the Board.
+fn overflowing(view: &BoardView) -> bool {
+    let (left, right) = super::column::overflow(view);
+    left || right
+}
+
+/// The column navigator: each column's name and how many cards it holds;
+/// picking one scrolls its well wholly into view. Only where the wells
+/// don't all fit.
+fn columns_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
+    let counts: Vec<(BoardColumn, usize)> = view
+        .columns
+        .iter()
+        .map(|column| (column.kind, column.cards.len()))
+        .collect();
+    let board = cx.entity().downgrade();
+    Button::new("board-columns-nav")
+        .outline()
+        .dense()
+        .label(words::COLUMNS)
+        .dropdown_caret(true)
+        .tip(words::COLUMNS_TIP)
+        .probe("board-columns-nav")
+        .dropdown_menu(move |menu, window, cx| {
+            counts
+                .iter()
+                .fold(Menu::new(), |rows, (kind, count)| {
+                    let (board, kind, count) = (board.clone(), *kind, *count);
+                    rows.item_with_icon(
+                        PopupMenuItem::element(move |_, cx| {
+                            h_flex()
+                                .w_full()
+                                .gap_4()
+                                .justify_between()
+                                .child(words::column(kind))
+                                .child(
+                                    div()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(count.to_string()),
+                                )
+                        })
+                        .on_click(move |_, _, cx| {
+                            let _gone = board.update(cx, |board, cx| board.reveal_column(kind, cx));
+                        }),
+                    )
+                })
+                .build(menu, window, cx)
+        })
 }
 
 /// A Project in the facet: its id, name and GitHub remote, if it has one.

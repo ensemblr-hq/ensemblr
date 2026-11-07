@@ -25,6 +25,11 @@ pub(crate) const fn empty(column: BoardColumn) -> &'static str {
     }
 }
 
+/// The column navigator, shown where the columns don't all fit.
+pub(crate) const COLUMNS: &str = "Columns";
+/// The column navigator's tooltip.
+pub(crate) const COLUMNS_TIP: &str = "Scroll to a column";
+
 /// The toolbar's filter placeholder.
 pub(crate) const FILTER_PLACEHOLDER: &str = "Filter cards";
 /// The project facet with none chosen.

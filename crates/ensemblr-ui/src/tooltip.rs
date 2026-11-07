@@ -11,7 +11,11 @@
 //! The tip places itself. GPUI puts a tooltip at the pointer and, near the
 //! window's right edge, clamps it wrongly, so the card is drawn through
 //! [`anchored`] at the spot [`place`] picks: below the pointer, else above
-//! it, and always [`MARGIN`] inside the window's visible edges.
+//! it, and always [`MARGIN`] inside the window's visible edges. A tip of a
+//! control on the title band hangs under the band, centred under the
+//! pointer, [`MARGIN`] clear of the band's edge, so it never sits flush on
+//! what is under the band. GPUI hands a tooltip no bounds of the control it
+//! belongs to, so the band, whose height is known, stands in for them.
 
 use std::cell::Cell;
 
@@ -135,7 +139,8 @@ impl Tip {
             })
         };
         let shape = self.shape(max_width(viewport.width, clear), measure);
-        let origin = place(pointer, shape.size(), viewport, clear);
+        let band = clear.top - px(MARGIN) + px(crate::title_bar::HEIGHT);
+        let origin = place(pointer, shape.size(), viewport, clear, band);
         anchored()
             .position_mode(AnchoredPositionMode::Window)
             .position(origin)
@@ -370,14 +375,24 @@ fn max_width(viewport_width: Pixels, clear: Edges<Pixels>) -> Pixels {
 /// Where a tip of `tip` size goes for a pointer at `pointer`: below it
 /// when it fits, else above it, else on the side with more room; starting
 /// at the pointer and shifted left to stay `clear` of the window's edges.
+/// A pointer above `band`, the title band's bottom edge, hangs the tip
+/// under the band instead, centred under the pointer.
 fn place(
     pointer: Point<Pixels>,
     tip: Size<Pixels>,
     viewport: Size<Pixels>,
     clear: Edges<Pixels>,
+    band: Pixels,
 ) -> Point<Pixels> {
     let right = viewport.width - clear.right;
     let bottom = viewport.height - clear.bottom;
+    if pointer.y < band {
+        let x = (pointer.x - tip.width / 2.)
+            .min(right - tip.width)
+            .max(clear.left);
+        let y = (band + px(MARGIN)).min(bottom - tip.height).max(clear.top);
+        return point(x, y);
+    }
     let x = pointer.x.min(right - tip.width).max(clear.left);
     let below = pointer.y + px(BELOW_POINTER);
     let above = pointer.y - px(ABOVE_POINTER) - tip.height;
