@@ -61,7 +61,7 @@ fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
             settings::open(Settings::AccountSignOutFailed, mode),
             (671., 464.),
         ),
-        Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1120., 641.)),
+        Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1120., 660.)),
     }
 }
 

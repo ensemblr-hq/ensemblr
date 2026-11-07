@@ -410,7 +410,7 @@ impl ModelPicker {
                 row_el.child(Self::star(row, model, starred, cx))
             })
             .when(row < SHORTCUTS, |row_el| {
-                row_el.child(keycap(shortcut_label(row + 1), cx))
+                row_el.child(keycap(shortcut_label(row + 1, cx), cx))
             })
             .when_some(held, Tipped::tip)
             .on_mouse_move(cx.listener(move |this, _, _, cx| this.highlight(row, cx)))

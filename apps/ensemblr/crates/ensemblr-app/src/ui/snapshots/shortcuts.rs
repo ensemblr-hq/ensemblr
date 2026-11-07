@@ -9,7 +9,8 @@ use super::fixtures::crowded;
 use super::{Chromes, Scene};
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
-use crate::ui::shortcuts::{self, KeyStyle};
+use crate::ui::shortcuts;
+use ensemblr_ui::keys::KeyStyle;
 
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {
