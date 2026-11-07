@@ -9,7 +9,7 @@ use gpui::SharedString;
 use crate::model::board::{CardRef, Column, before};
 
 /// A card being dragged, and what its preview shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DraggedCard {
     /// The card.
     pub(crate) workspace: WorkspaceId,
@@ -17,6 +17,10 @@ pub(crate) struct DraggedCard {
     pub(crate) from: BoardColumn,
     /// Its name, for the preview.
     pub(crate) name: SharedString,
+    /// The app, so the preview draws the whole card.
+    pub(crate) app: gpui::Entity<crate::state::app::AppState>,
+    /// The card's width as it was laid out, for the preview.
+    pub(crate) width: f32,
 }
 
 /// Where a dragged or dropped card sits for now.

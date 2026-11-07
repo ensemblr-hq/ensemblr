@@ -3,7 +3,7 @@
 //! tall as its content; a collapsed one, 132 wide, lists its cards compactly, a
 //! mark and a name on a 28 px pitch, under a header whose chevron says a
 //! click opens it, and still takes a drop. An empty expanded one says so
-//! in a 38 px dashed box.
+//! in muted text, no frame, so it never reads as a button.
 
 use ensemblr_core::BoardColumn;
 use ensemblr_ui::state::Fill;
@@ -23,8 +23,8 @@ use super::BoardView;
 use super::issue::DraggedIssue;
 use super::{card, issue};
 use crate::model::board::{
-    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, GAP, PADDING, Page, RAIL, content_width,
-    drop_index, expanded, expanded_width, is_expanded,
+    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, EXPANDED_MIN, GAP, PADDING, Page, RAIL,
+    content_width, drop_index, expanded, expanded_width, is_expanded,
 };
 use crate::state::board::DraggedCard;
 use crate::strings::board as words;
@@ -50,6 +50,16 @@ pub(super) fn widths(view: &BoardView) -> [Option<f32>; 5] {
     let opened_extra = view.opened.is_some_and(|column| !is_expanded(column, base));
     let width = expanded_width(inner, base + u8::from(opened_extra));
     COLUMNS.map(|kind| (is_expanded(kind, base) || view.opened == Some(kind)).then_some(width))
+}
+
+/// How wide a card in `column`'s well is: the well inside its insets, or,
+/// for a collapsed well, the narrowest an expanded one gets.
+pub(super) fn card_width(view: &BoardView, column: BoardColumn) -> f32 {
+    let well = paged(view).map_or_else(
+        || widths(view)[position(column)].unwrap_or(EXPANDED_MIN),
+        |page| page.width,
+    );
+    well - 2. * INSET
 }
 
 /// `column`'s place among the five.
@@ -164,7 +174,7 @@ fn paged_columns(view: &BoardView, page: Page, cx: &Context<'_, BoardView>) -> A
         .enumerate()
         .filter(|(at, _)| page.shows(*at))
         .map(|(_, (column, handles))| well(view, column, handles, Some(page.width), cx));
-    h_flex()
+    let row = h_flex()
         .id("board-columns")
         .flex_1()
         .min_h_0()
@@ -188,7 +198,12 @@ fn paged_columns(view: &BoardView, page: Page, cx: &Context<'_, BoardView>) -> A
                 true,
                 cx,
             ))
-        })
+        });
+    v_flex()
+        .flex_1()
+        .min_h_0()
+        .child(super::selector::selector(view, page, cx))
+        .child(row)
         .into_any_element()
 }
 
@@ -479,11 +494,6 @@ fn empty(says: &'static str, cx: &Context<'_, BoardView>) -> impl IntoElement {
             .justify_center()
             .text_center()
             .whitespace_normal()
-            .rounded_lg()
-            .border_1()
-            .border_dashed()
-            // A dash reads as one in both themes: the muted ink, faint.
-            .border_color(cx.theme().muted_foreground.opacity(0.4))
             .text_small()
             .text_color(cx.theme().muted_foreground)
             // A width of its own, so the words wrap inside the box.

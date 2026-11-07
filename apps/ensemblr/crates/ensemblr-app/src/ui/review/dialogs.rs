@@ -5,6 +5,7 @@
 
 use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, ReviewFailure};
 use ensemblr_core::review::CommentId;
+use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::parts::Dense as _;
@@ -706,11 +707,17 @@ pub(crate) fn reply(
     )));
     let input = cx.new(|cx| {
         TextareaState::new(window, cx)
-            .placeholder(surface::REPLY)
+            .placeholder(surface::REPLY_PLACEHOLDER)
             .submit_on_enter(false)
             .auto_grow(REPLY_ROWS, cap.get().rows().max(REPLY_ROWS))
     });
     let quoted = quote(&review, comment, cx);
+    let title: SharedString = author_of(&review, comment, cx)
+        .map_or_else(
+            || surface::REPLY.to_owned(),
+            |author| surface::reply_to(&author),
+        )
+        .into();
     // ⌘↵ sends from the field; Enter alone starts a new line.
     {
         // The callback gets its field as the emitter: holding a handle of
@@ -751,7 +758,7 @@ pub(crate) fn reply(
                 });
             let field = Textarea::new(&shown);
             (
-                surface::REPLY.into(),
+                title.clone(),
                 dialog
                     .children(
                         quoted
@@ -793,6 +800,30 @@ fn quote(
         .line
         .map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"));
     Some((place.into(), view.comment.body.clone().into()))
+}
+
+/// Who wrote `comment`, as its thread names them.
+fn author_of(review: &Entity<ReviewState>, comment: CommentId, cx: &App) -> Option<String> {
+    let state = review.read(cx);
+    let author = &state
+        .shown()
+        .review
+        .comments
+        .iter()
+        .find(|view| view.comment.id == comment)?
+        .comment
+        .author;
+    let session = match author {
+        CommentAuthor::Agent { session } => state
+            .app()
+            .read(cx)
+            .store()
+            .sessions
+            .get(session)
+            .and_then(|summary| summary.name.clone()),
+        _ => None,
+    };
+    Some(checks_words::author(author, session.as_deref()))
 }
 
 /// The quoted comment over the reply field, its words cut at four lines.

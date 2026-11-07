@@ -313,6 +313,8 @@ pub(crate) fn fold(fold: crate::model::review::checks::Fold) -> String {
         Fold::Passed(count) => format!("{count} passed or skipped"),
         Fold::Resolved(1) => "1 resolved thread".to_owned(),
         Fold::Resolved(count) => format!("{count} resolved threads"),
+        Fold::Details { preview: false } => "Branch".to_owned(),
+        Fold::Details { preview: true } => "Branch and preview".to_owned(),
     }
 }
 

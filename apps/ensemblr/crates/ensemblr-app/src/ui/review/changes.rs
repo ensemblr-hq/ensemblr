@@ -458,32 +458,48 @@ impl ChangesTab {
                         },
                         cx,
                     )))
+                    // The words and the button share a row while the words
+                    // keep room to read; narrower, the button takes its own
+                    // row under them.
                     .child(
-                        v_flex()
+                        h_flex()
                             .flex_1()
                             .min_w_0()
+                            .flex_wrap()
+                            .items_start()
+                            .gap_2()
                             .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(words::operation(operation)),
+                                v_flex()
+                                    .flex_1()
+                                    .min_w(px(BANNER_TEXT_MIN))
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(words::operation(operation)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(words::OPERATION_NEXT),
+                                    ),
                             )
-                            .child(
-                                div()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(words::OPERATION_NEXT),
-                            ),
+                            .child({
+                                // The banner's one action: the agent resolves them.
+                                let review = self.review.clone();
+                                Button::new("changes-resolve")
+                                    .outline()
+                                    .dense()
+                                    .label(crate::strings::review::checks::RESOLVE)
+                                    .on_click(move |_, window, cx| {
+                                        commands::run(
+                                            ReviewCommand::ResolveConflicts,
+                                            &review,
+                                            window,
+                                            cx,
+                                        );
+                                    })
+                            }),
                     )
-                    .child({
-                        // The banner's one action: the agent resolves them.
-                        let review = self.review.clone();
-                        Button::new("changes-resolve")
-                            .outline()
-                            .dense()
-                            .label(crate::strings::review::checks::RESOLVE)
-                            .on_click(move |_, window, cx| {
-                                commands::run(ReviewCommand::ResolveConflicts, &review, window, cx);
-                            })
-                    })
                     .into_any_element(),
             );
         }
@@ -494,6 +510,10 @@ impl ChangesTab {
         })
     }
 }
+
+/// The least width the stopped operation's words keep beside its button;
+/// under it the button wraps to its own row.
+const BANNER_TEXT_MIN: f32 = 240.;
 
 /// A group's heading row.
 fn heading(group: changes::Group, count: u32, cx: &App) -> AnyElement {
