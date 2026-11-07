@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{Bounds, IntoElement, Pixels, Styled as _, canvas, px};
+use gpui::{App, Bounds, IntoElement, Pixels, Styled as _, canvas, px};
 
 /// The two tops the picker's offset comes from. Clones share them.
 #[derive(Clone, Debug, Default)]
@@ -49,6 +49,27 @@ impl Lift {
         };
         rise + px(crate::parts::POPOVER_OFFSET)
     }
+}
+
+/// The room a popup opened from the composer takes above the composer's
+/// top edge: its box drawn `height` tall, plus the gap and its ring.
+#[must_use]
+pub fn rise(height: Pixels) -> f32 {
+    f32::from(height) + crate::parts::POPOVER_OFFSET
+}
+
+/// A probe that hands `report` the height of the box it lies in each time
+/// that box paints. Laid in a Popover (`.child(..)`), it measures the
+/// popover's whole frame, its padding included, and only while it is open.
+pub fn height_probe(report: impl Fn(Pixels, &mut App) + 'static) -> impl IntoElement {
+    canvas(
+        move |bounds: Bounds<Pixels>, _, cx| report(bounds.size.height, cx),
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 fn probe(top: Rc<Cell<Option<Pixels>>>) -> impl IntoElement {

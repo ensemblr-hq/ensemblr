@@ -54,10 +54,16 @@ pub(super) const BOTTOM: f32 = 16.;
 /// The space the timeline keeps between its last row and the composer.
 pub(super) const ABOVE: f32 = 12.;
 
-/// How tall the composer drew: the Main window keeps that room under the
-/// timeline.
+/// How tall the composer drew, with the popup open above it: the Main
+/// window keeps that room under the timeline, so its last line ends above
+/// the popup, and fades the timeline's bottom edge while `overlay`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ComposerHeight(pub(crate) f32);
+pub(crate) struct ComposerHeight {
+    /// The room, from the bottom of the chat's column.
+    pub(crate) height: f32,
+    /// A popup is open over the timeline.
+    pub(crate) overlay: bool,
+}
 
 /// What the composer shows from the summaries, the preferences and the
 /// timeline.
@@ -106,6 +112,14 @@ pub(crate) struct ComposerView {
     lift: ensemblr_ui::model_picker::Lift,
     /// The same for the attach menu.
     attach_lift: ensemblr_ui::model_picker::Lift,
+    /// The same for the gauge's popover.
+    gauge_lift: ensemblr_ui::model_picker::Lift,
+    /// The same for the Connectors panel.
+    connectors_lift: ensemblr_ui::model_picker::Lift,
+    /// How far the open popup last rose above the composer's top edge.
+    overlay: f32,
+    /// What it last told the Main window.
+    reported: Option<ComposerHeight>,
     /// The gauge's popover is open.
     gauge_open: bool,
     /// Where the caret was when the field last told the state.
@@ -185,6 +199,10 @@ impl ComposerView {
             picker: None,
             lift: lift.clone(),
             attach_lift: lift.sibling(),
+            gauge_lift: lift.sibling(),
+            connectors_lift: lift.sibling(),
+            overlay: 0.,
+            reported: None,
             gauge_open: false,
             caret: 0,
             height: 0.,
@@ -421,10 +439,65 @@ impl ComposerView {
             self.width = width;
             cx.notify();
         }
-        if (self.height - height).abs() > 0.5 {
-            self.height = height;
-            cx.emit(ComposerHeight(height));
+        self.height = height;
+        self.report(cx);
+    }
+
+    /// Whether a popup is open over the timeline: the `@` `/` list, the
+    /// model picker, the gauge, the Connectors panel or the attach menu.
+    fn overlay_open(&self, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        state.popup().is_some()
+            || self.picker.is_some()
+            || self.gauge_open
+            || crate::ui::agent::connectors::is_open(self.tab, cx)
+            || crate::ui::agent::files::menu_open(&self.state, cx)
+    }
+
+    /// Keeps how far the open popup rises, from its probe.
+    pub(super) fn overlay_measured(&mut self, rise: f32, cx: &mut Context<'_, Self>) {
+        if (self.overlay - rise).abs() > 0.5 {
+            self.overlay = rise;
+            self.report(cx);
         }
+    }
+
+    /// Tells the Main window the room to keep, when that changed: the
+    /// composer's, and with a popup open, up to the popup's top.
+    fn report(&mut self, cx: &mut Context<'_, Self>) {
+        let overlay = self.overlay_open(cx) && self.overlay > 0.;
+        let height = if overlay {
+            self.height - ABOVE + self.overlay
+        } else {
+            self.height
+        };
+        let now = ComposerHeight { height, overlay };
+        let same = self.reported.is_some_and(|was| {
+            was.overlay == now.overlay && (was.height - now.height).abs() <= 0.5
+        });
+        if !same {
+            self.reported = Some(now);
+            cx.emit(now);
+        }
+    }
+
+    /// A probe for a popup's box that keeps how far it rises: a
+    /// Popover's frame sits its gap and ring above the composer, while
+    /// the `@` `/` list's box holds its own gap.
+    pub(super) fn overlay_probe(
+        &self,
+        popover: bool,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement + use<> {
+        let view = cx.entity().downgrade();
+        ensemblr_ui::model_picker::height_probe(move |height, cx| {
+            let rise = if popover {
+                ensemblr_ui::model_picker::rise(height)
+            } else {
+                f32::from(height)
+            };
+            let _gone = view.update(cx, |this, cx| this.overlay_measured(rise, cx));
+        })
     }
 
     /// The room the tray has now.

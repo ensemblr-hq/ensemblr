@@ -146,6 +146,28 @@ pub fn overlay<E: Styled>(popover: E, cx: &App) -> E {
     }
 }
 
+/// How tall the fade is where content ends above an open popup.
+pub const OVERLAY_FADE: f32 = crate::space::CARD;
+
+/// A fade into the background over the last [`OVERLAY_FADE`] of what
+/// scrolls above a popup, laid at that content's bottom edge, so a line
+/// running under the popup dissolves instead of being sliced. It takes no
+/// clicks.
+#[must_use]
+pub fn overlay_fade(cx: &App) -> gpui::Div {
+    let background = cx.theme().background;
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .h(px(OVERLAY_FADE))
+        .bg(gpui::linear_gradient(
+            180.,
+            gpui::linear_color_stop(background.opacity(0.), 0.),
+            gpui::linear_color_stop(background, 1.),
+        ))
+}
+
 /// [`overlay`]'s shadow: the ring, then [`dark_float_shadow`].
 fn overlay_shadow(cx: &App) -> Vec<BoxShadow> {
     let ring = BoxShadow {

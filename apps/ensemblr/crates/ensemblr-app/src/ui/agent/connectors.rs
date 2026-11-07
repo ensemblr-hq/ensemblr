@@ -39,7 +39,12 @@ impl Global for OpenPanels {}
 
 /// The trigger and its panel, for a Session tab whose Session lists its
 /// Connectors; nothing for a draft tab.
-pub(crate) fn trigger(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
+pub(crate) fn trigger(
+    composer: &Entity<ComposerState>,
+    lift: &ensemblr_ui::model_picker::Lift,
+    probe: AnyElement,
+    cx: &App,
+) -> Option<AnyElement> {
     let facts = state::facts(composer, cx)?;
     let tab = composer.read(cx).tab();
     let count = facts.count();
@@ -49,9 +54,7 @@ pub(crate) fn trigger(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         .label(count.to_string())
         .tip(words::count_tip(count))
         .probe("composer-connectors");
-    let shown = cx
-        .try_global::<OpenPanels>()
-        .is_some_and(|open| open.0.contains(&tab));
+    let shown = is_open(tab, cx);
     let (opener, composer_for_content) = (composer.clone(), composer.clone());
     let popover = ensemblr_ui::chrome::overlay(
         panel::popover(
@@ -68,7 +71,9 @@ pub(crate) fn trigger(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
                 opener.update(cx, |_, cx| cx.notify());
             },
             move |window, cx| content(&composer_for_content, window, cx),
-        ),
+        )
+        .offset(lift.offset())
+        .child(probe),
         cx,
     );
     // The watch tells the composer, a cached view, when the list changes.
@@ -91,8 +96,15 @@ pub(crate) fn trigger(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
             .flex_none()
             .child(popover)
             .child(watch)
+            .child(lift.trigger())
             .into_any_element(),
     )
+}
+
+/// Whether `tab`'s panel is open.
+pub(crate) fn is_open(tab: TabKey, cx: &App) -> bool {
+    cx.try_global::<OpenPanels>()
+        .is_some_and(|open| open.0.contains(&tab))
 }
 
 /// Opens `tab`'s panel, for a scene.

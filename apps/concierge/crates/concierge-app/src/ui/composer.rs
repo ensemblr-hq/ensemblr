@@ -78,6 +78,14 @@ pub(crate) struct Composer {
     picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
     /// Where the picker opens: above the composer, clear of its field.
     lift: ensemblr_ui::model_picker::Lift,
+    /// The same for the context window meter's panel.
+    meter_lift: ensemblr_ui::model_picker::Lift,
+    /// The meter's panel is open.
+    meter_open: bool,
+    /// How far the open popup last rose above the composer's top edge.
+    overlay: f32,
+    /// What it last told the Task's view.
+    reported: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -160,6 +168,7 @@ impl Composer {
         let paste = PasteCatcher::new(input.clone(), move |pasted, cx| {
             pasted_into.update(cx, |state, cx| state.take_in(pasted, cx));
         });
+        let lift = ensemblr_ui::model_picker::Lift::default();
         let this = Self {
             task,
             state,
@@ -170,7 +179,11 @@ impl Composer {
             popup_scroll: ScrollHandle::new(),
             max_rows: GrowCap::new(START_ROWS),
             picker: None,
-            lift: ensemblr_ui::model_picker::Lift::default(),
+            lift: lift.clone(),
+            meter_lift: lift.sibling(),
+            meter_open: false,
+            overlay: 0.,
+            reported: 0.,
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
@@ -545,10 +558,20 @@ impl Composer {
                     .flex_none()
                     .ml_auto()
                     .gap_1()
-                    .children(
-                        task.context_window()
-                            .map(|usage| context_window_meter::meter(usage, task.harness(), cx)),
-                    )
+                    .children(task.context_window().map(|usage| {
+                        let meter = context_window_meter::meter(usage, task.harness(), cx)
+                            .offset(self.meter_lift.offset())
+                            .open(self.meter_open)
+                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                this.meter_open = *open;
+                                cx.notify();
+                            }))
+                            .child(self.overlay_probe(true, cx));
+                        div()
+                            .relative()
+                            .child(meter)
+                            .child(self.meter_lift.trigger())
+                    }))
                     .children(
                         self.dictation
                             .as_ref()
@@ -584,15 +607,73 @@ impl Composer {
     }
 }
 
+/// How far the popup open over the history rises above the composer's
+/// top edge, while one is open: the history keeps that room, so its last
+/// line ends above the popup, and fades its bottom edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ComposerOverlay(pub(crate) f32);
+
+impl gpui::EventEmitter<ComposerOverlay> for Composer {}
+
+impl Composer {
+    /// Whether a popup is open over the history: the "/" "@" list, the
+    /// model picker or the meter's panel.
+    fn overlay_open(&self, cx: &App) -> bool {
+        self.state.read(cx).popup().is_some() || self.picker.is_some() || self.meter_open
+    }
+
+    /// Tells the Task's view the room the open popup takes, when that
+    /// changed.
+    fn report(&mut self, cx: &mut Context<'_, Self>) {
+        let room = if self.overlay_open(cx) {
+            self.overlay
+        } else {
+            0.
+        };
+        if (room - self.reported).abs() > 0.5 {
+            self.reported = room;
+            cx.emit(ComposerOverlay(room));
+        }
+    }
+
+    /// A probe for a popup's box that keeps how far it rises: a
+    /// Popover's frame sits its gap and ring above the composer, the "/"
+    /// "@" list its gap.
+    fn overlay_probe(&self, popover: bool, cx: &Context<'_, Self>) -> impl IntoElement + use<> {
+        let view = cx.entity().downgrade();
+        ensemblr_ui::model_picker::height_probe(move |height, cx| {
+            let rise = if popover {
+                ensemblr_ui::model_picker::rise(height)
+            } else {
+                f32::from(height) + popup::GAP
+            };
+            let _gone = view.update(cx, |this, cx| {
+                if (this.overlay - rise).abs() > 0.5 {
+                    this.overlay = rise;
+                    this.report(cx);
+                }
+            });
+        })
+    }
+}
+
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.fit_rows(window, cx);
         let view = cx.entity().downgrade();
         let popup = self.state.read(cx).popup().map(|popup| {
-            popup::popup(popup, &self.popup_scroll, cx, move |index, window, cx| {
-                let _gone = view.update(cx, |this, cx| this.pick(index, window, cx));
-            })
+            let probe = self.overlay_probe(false, cx).into_any_element();
+            popup::popup(
+                popup,
+                &self.popup_scroll,
+                probe,
+                cx,
+                move |index, window, cx| {
+                    let _gone = view.update(cx, |this, cx| this.pick(index, window, cx));
+                },
+            )
         });
+        self.report(cx);
         let paste = self.paste.clone();
         let warning = unmapped::strip(&self.task, &cx.entity().downgrade(), cx);
         let reach = account_reach::strip(&self.state, cx);
