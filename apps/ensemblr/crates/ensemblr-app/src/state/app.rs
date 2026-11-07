@@ -79,6 +79,8 @@ pub(crate) enum Ask {
     Move(Direction),
     /// Open the Board's selected card's menu.
     CardMenu,
+    /// Unfold a Project in the sidebar: a Workspace arrived in it.
+    Reveal(ProjectId),
     /// Draw a card lifted over a column, as a drag would: the snapshots'
     /// way to show one, as no pointer drags there.
     #[cfg(any(test, feature = "ui-snapshots"))]
@@ -351,6 +353,7 @@ impl AppState {
     pub(crate) fn receive(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
         let connected = matches!(&feed, Feed::Connected { .. });
         let before = self.selected;
+        let arrival = self.arrival(&feed);
         let changed = self.fold(feed);
         // Archived while shown: stop following the detail it no longer has.
         if let Some(left) = before.filter(|_| self.selected.is_none()) {
@@ -367,6 +370,9 @@ impl AppState {
         }
         if changed != Changed::Nothing || self.changed.is_none() {
             self.changed = Some(changed);
+        }
+        if let Some(arrival) = arrival {
+            self.arrived(arrival, cx);
         }
         crate::state::trackers::follow(self, cx);
         cx.notify();
@@ -746,6 +752,7 @@ async fn subscribe(
     Ok((client, subscription))
 }
 
+mod arrival;
 mod chat;
 mod create;
 mod dock;

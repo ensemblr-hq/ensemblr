@@ -187,6 +187,11 @@ fn caption(note: &Note, muted: gpui::Hsla, cx: &App) -> AnyElement {
                 .font_weight(FontWeight::MEDIUM)
                 .child(note.author.clone()),
         )
+        .children(note.path.as_ref().map(|path| {
+            gpui_component::Icon::new(ensemblr_ui::file_icon::file(path.file_name()))
+                .size(gpui::px(ensemblr_ui::icon_size::META))
+                .flex_none()
+        }))
         .child(
             div()
                 .min_w_0()
