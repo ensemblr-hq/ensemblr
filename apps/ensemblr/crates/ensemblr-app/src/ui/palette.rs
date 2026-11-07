@@ -20,7 +20,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
-    UniformListScrollHandle, Window, div, px, uniform_list,
+    UniformListScrollHandle, Window, div, px, relative, uniform_list,
 };
 use gpui_component::input::{
     Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp, OutdentInline,
@@ -384,6 +384,9 @@ fn heading(group: Group, cx: &App) -> AnyElement {
 /// The metadata column's width, in px.
 const DETAIL_COLUMN: f32 = 200.;
 
+/// The most of a Workspace row its title takes before it truncates.
+const WORKSPACE_TITLE: f32 = 0.72;
+
 fn row_view(
     at: usize,
     row: &Row,
@@ -399,6 +402,7 @@ fn row_view(
         theme.foreground
     };
     let mono = matches!(row.item, Item::Workspace(_) | Item::File { .. });
+    let workspace = matches!(row.item, Item::Workspace(_));
     let view = view.clone();
     h_flex()
         .id(SharedString::from(format!("palette-row-{at}")))
@@ -433,19 +437,33 @@ fn row_view(
         )
         .child(
             div()
-                .flex_1()
                 .min_w_0()
                 .truncate()
                 .text_body()
                 .text_color(label_color)
+                // A Workspace's title gets the row; its branch takes what
+                // is left.
+                .map(|label| {
+                    if workspace {
+                        label.flex_shrink_0().max_w(relative(WORKSPACE_TITLE))
+                    } else {
+                        label.flex_1()
+                    }
+                })
                 .child(highlighted(&row.label, &row.label_hits)),
         )
         // The metadata keeps one column, the same left edge on every row,
-        // in the quieter ink, so the titles scan down a steady edge.
+        // in the quieter ink, so the titles scan down a steady edge; a
+        // Workspace's branch follows its title instead.
         .child(
             div()
-                .flex_none()
-                .w(px(DETAIL_COLUMN))
+                .map(|detail| {
+                    if workspace {
+                        detail.flex_1().min_w_0()
+                    } else {
+                        detail.flex_none().w(px(DETAIL_COLUMN))
+                    }
+                })
                 .truncate()
                 .text_small()
                 .text_color(muted.opacity(0.85))
