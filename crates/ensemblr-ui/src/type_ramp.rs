@@ -78,12 +78,12 @@ pub trait TypeRamp: Styled + Sized {
         self.text_step(HEADING).font_weight(FontWeight::SEMIBOLD)
     }
 
-    /// A Settings section's heading: [`BODY`], semibold. A row's size, so
-    /// the page's [`TITLE`] leads by a clear step and the section reads by
-    /// its weight and the room above it.
+    /// A Settings section's heading: [`HEADING`], semibold. A step over its
+    /// rows' labels and a clear step under the page's [`TITLE`], so the
+    /// page reads in groups.
     #[must_use]
     fn text_section(self) -> Self {
-        self.text_step(BODY).font_weight(FontWeight::SEMIBOLD)
+        self.text_heading()
     }
 
     /// [`READING`].

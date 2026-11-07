@@ -99,6 +99,7 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
     } else {
         let tone = match check.state {
             CheckState::Passed => PillTone::Finished,
+            _ if crate::model::setup::not_connected(&check.state) => PillTone::Neutral,
             CheckState::Failed(_) => PillTone::Failed,
             _ => PillTone::Neutral,
         };
@@ -117,8 +118,9 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
                 .flex_none()
                 .pt(px(4.))
                 .when(dimmed, |mark| mark.opacity(DIMMED))
-                .child(if dimmed {
-                    // An optional Harness's mark stays grey, never red.
+                .child(if dimmed || crate::model::setup::not_connected(&check.state) {
+                    // An optional Harness's mark, or an optional service's
+                    // left unconnected, stays grey, never red.
                     mark(&CheckState::Pending, cx)
                 } else {
                     mark(&check.state, cx)

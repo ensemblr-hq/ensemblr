@@ -27,7 +27,7 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 use serde_json::{Value, json};
 
-use super::{RowState, heading, setting_row_over};
+use super::{Off, RowState, heading, setting_row_over};
 use crate::model::settings::Pane;
 use crate::model::settings::panes::{self, GroupId};
 use crate::model::settings::rows::{self, Facts, RowModel};
@@ -221,10 +221,14 @@ impl Form {
         let state = self.state(row, cx);
         let line = words::description(row.id).or(words::group_line(id));
         let head = heading(words::group(id), line, true, &state, cx);
+        // An inert setting's radios would offer a choice that does nothing.
+        let inert = state.off == Some(Off::Inert);
         v_flex()
             .gap_3()
             .child(head)
-            .child(self.radio_list(row, window, cx))
+            .when(!inert, |block| {
+                block.child(self.radio_list(row, window, cx))
+            })
             .when_some(state.problem, |block, problem| {
                 block.child(problem_note(problem, cx))
             })
@@ -412,13 +416,13 @@ impl Form {
     fn radio_block(&self, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
         let id = row.id;
         let state = self.state(row, cx);
-        let list = self.radio_list(row, window, cx);
+        let inert = state.off == Some(Off::Inert);
         let head = heading(words::label(id), words::description(id), false, &state, cx);
         v_flex()
             .gap_2()
             // The label line sits on the pane, the radios in their box.
             .child(head)
-            .child(list)
+            .when(!inert, |block| block.child(self.radio_list(row, window, cx)))
             .when_some(state.problem, |block, problem| {
                 block.child(problem_note(problem, cx))
             })
@@ -615,8 +619,7 @@ impl gpui::Render for FormPane {
 
 /// A pane's sections, one under the other.
 pub(crate) fn stack(sections: Vec<AnyElement>) -> gpui::Div {
-    v_flex().gap(px(SECTION_GAP)).children(sections)
+    v_flex()
+        .gap(px(ensemblr_ui::settings_parts::SECTION_GAP))
+        .children(sections)
 }
-
-/// The space between a pane's sections.
-pub(crate) const SECTION_GAP: f32 = 28.;

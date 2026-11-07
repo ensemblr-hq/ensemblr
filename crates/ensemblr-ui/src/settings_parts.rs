@@ -104,10 +104,15 @@ pub fn page_sized(
     )
 }
 
+/// The room between two of a page's sections: a section step and a line's
+/// more, so each heading starts a group of its own and the page doesn't
+/// read as one flat list.
+pub const SECTION_GAP: f32 = space::SECTION + space::INLINE;
+
 /// A page's sections, one under the other.
 #[must_use]
 pub fn sections() -> Div {
-    v_flex().w_full().gap(px(space::SECTION))
+    v_flex().w_full().gap(px(SECTION_GAP))
 }
 
 /// A section: its heading and an optional muted line under it, over
@@ -206,14 +211,59 @@ pub fn dimmable_row(
     enabled: bool,
     cx: &App,
 ) -> AnyElement {
-    let label = div()
+    marked_row(label, None, description, control, below, enabled, cx)
+}
+
+/// A [`dimmable_row`] with `mark` right after its label: a small muted
+/// sign of where the value comes from, such as [`file_mark`], so it stays
+/// with the words and never competes with the control.
+pub fn marked_row(
+    label: impl Into<SharedString>,
+    mark: Option<AnyElement>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    below: Option<AnyElement>,
+    enabled: bool,
+    cx: &App,
+) -> AnyElement {
+    let text = div()
         .text_body()
         .font_weight(FontWeight::MEDIUM)
         .when(!enabled, |label| {
             label.text_color(cx.theme().muted_foreground)
         })
         .child(label.into());
+    let label = match mark {
+        Some(mark) => div().child(
+            h_flex()
+                .gap(px(space::TIGHT))
+                .items_center()
+                .child(text)
+                .child(mark),
+        ),
+        None => text,
+    };
     row_of(label, description, control, below, cx)
+}
+
+/// A small muted file icon that names, in its tooltip, the file a value
+/// is set in: "Set in config.json".
+pub fn file_mark(
+    id: impl Into<SharedString>,
+    tip: impl Into<SharedString>,
+    cx: &App,
+) -> AnyElement {
+    use crate::tooltip::Tipped as _;
+    div()
+        .id(gpui::ElementId::Name(id.into()))
+        .flex_none()
+        .child(
+            Icon::new(IconName::FileText)
+                .size(px(crate::icon_size::META))
+                .text_color(cx.theme().muted_foreground),
+        )
+        .tip(tip.into())
+        .into_any_element()
 }
 
 /// A [`row`] whose label is one line, cut short with an ellipsis rather

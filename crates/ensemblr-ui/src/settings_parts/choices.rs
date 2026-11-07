@@ -130,25 +130,30 @@ pub fn radios(
         .map(|(index, choice)| {
             let choose = choose.clone();
             let clicked = Rc::clone(&focus.ring);
+            let checked = chosen == Some(index);
+            let enabled = enabled.get(index).copied().unwrap_or(false);
+            // A locked list keeps its chosen value at full strength, so it
+            // reads; only the other choices dim. It takes no click.
+            let readable = enabled || (locked && checked);
             let radio = Radio::new(ElementId::from((id, index)))
                 .label(choice.label)
                 .when(!choice.detail.is_empty(), |radio| {
                     radio.child(note(choice.detail, cx))
                 })
-                .checked(chosen == Some(index))
-                .disabled(!enabled.get(index).copied().unwrap_or(false))
+                .checked(checked)
+                .disabled(!readable)
                 .tab_stop(false)
                 .when(ringed == Some(index), |radio| {
                     radio.focus_ring_style(window, cx)
                 })
                 // The ring follows a click, so Enter after it means this
                 // choice and not one the arrows left the ring on.
-                .on_click(move |_, window, cx| {
-                    clicked.set(Some(index));
-                    choose(index, window, cx);
+                .when(enabled, |radio| {
+                    radio.on_click(move |_, window, cx| {
+                        clicked.set(Some(index));
+                        choose(index, window, cx);
+                    })
                 });
-            let checked = chosen == Some(index);
-            let enabled = enabled.get(index).copied().unwrap_or(false);
             div()
                 .px(px(crate::space::CARD))
                 .py_3()
