@@ -222,6 +222,31 @@ impl ConfigModel {
         .detach();
     }
 
+    /// `id`'s list of strings as shown: the change on its way, else the
+    /// daemon's; empty before either.
+    pub(crate) fn strings(&self, id: SettingId) -> Vec<String> {
+        let value = match self.changes.get(&id) {
+            Some(change) => change.value.clone(),
+            None => self.snapshot().and_then(|snapshot| {
+                snapshot
+                    .values
+                    .iter()
+                    .find(|resolved| resolved.id == id)
+                    .map(|resolved| resolved.value.clone())
+            }),
+        };
+        value
+            .as_ref()
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The models the Harnesses offer, once loaded.
     pub(crate) const fn catalogue(&self) -> Option<&Catalogue> {
         self.catalogue.as_ref()
