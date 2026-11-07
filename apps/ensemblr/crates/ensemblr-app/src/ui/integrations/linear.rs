@@ -62,6 +62,8 @@ struct EditorFields {
     description: Entity<TextareaState>,
     /// Enter in the title saves it.
     _enter: Subscription,
+    /// Typing in either field moves the draft on.
+    _changes: [Subscription; 2],
 }
 
 impl std::fmt::Debug for LinearView {
@@ -556,16 +558,17 @@ pub(crate) fn run(
 }
 
 /// An issue's description, or the line saying it has none.
-fn description_of(detail: &LinearIssueDetail) -> &str {
+/// The issue's description, when it has one with anything in it.
+fn description_of(detail: &LinearIssueDetail) -> Option<&str> {
     detail
         .description
         .as_deref()
-        .unwrap_or(words::NO_DESCRIPTION)
+        .filter(|text| !text.trim().is_empty())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::list_shown;
+    use super::{description_of, list_shown};
 
     #[test]
     fn a_narrow_window_reads_the_open_issue_in_place_of_the_list() {
@@ -573,5 +576,43 @@ mod tests {
         assert!(list_shown(960., false));
         assert!(list_shown(1200., true));
         assert!(list_shown(1440., true));
+    }
+
+    #[test]
+    fn a_blank_description_is_no_description() {
+        use ensemblr_core::integrations::{
+            IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
+        };
+        let mut detail = ensemblr_client::integrations::LinearIssueDetail {
+            issue: TrackerIssue {
+                key: TrackerKey::Linear {
+                    organization: LinearOrganizationId::new("o"),
+                    issue: LinearIssueId::new("i"),
+                },
+                identifier: "AA-100".to_owned(),
+                title: "Scan weho.org for business pages".to_owned(),
+                url: "https://linear.app/aa/issue/AA-100".to_owned(),
+                team: None,
+                project_name: None,
+                priority: 0,
+                state: IssueState::Canceled,
+                assignee: None,
+                organization_name: None,
+                account: None,
+                takers: Vec::new(),
+                updated_at: String::new(),
+            },
+            state_id: "canceled".to_owned(),
+            state_name: "Canceled".to_owned(),
+            description: None,
+            comments: Vec::new(),
+            cycle: None,
+            branch_name: None,
+        };
+        assert_eq!(description_of(&detail), None);
+        detail.description = Some(" \n".to_owned());
+        assert_eq!(description_of(&detail), None);
+        detail.description = Some("## Goal".to_owned());
+        assert_eq!(description_of(&detail), Some("## Goal"));
     }
 }

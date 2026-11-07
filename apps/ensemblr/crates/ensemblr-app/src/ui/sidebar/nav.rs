@@ -1,6 +1,7 @@
 //! The sidebar's top: New project and search, raised off the chrome as
-//! Concierge's are, the filter field while searching, then Board, History
-//! and Needs you, the one row with colour (the design language, §3.5).
+//! Concierge's are, the filter field while searching, then Board, History,
+//! Linear while an account is connected, and Needs you, the one row with
+//! colour (the design language, §3.5).
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::menu::{Menu, Row};
@@ -20,6 +21,7 @@ use gpui_component::{
 };
 
 use super::Sidebar;
+use crate::command::integrations::ShowLinear;
 use crate::command::settings::{OpenGithubProject, QuickStartProject};
 use crate::command::{CommandId, JumpToNeedsYou, OpenProject, ShowBoard, ShowHistory, find};
 use crate::model::{Connection, View};
@@ -121,7 +123,8 @@ pub(super) fn top(
         })
 }
 
-/// Board, History and, while any waits, Needs you.
+/// Board, History, Linear while an account is connected, and, while any
+/// waits, Needs you.
 pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
     let view = app.view();
     let live = app.connection() == Connection::Ready;
@@ -147,6 +150,16 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
             ShowHistory.boxed_clone(),
             cx,
         ))
+        .when(app.linear().connected(), |nav| {
+            nav.child(nav_row(
+                "nav-linear",
+                Icon::default().path("icons/list-checks.svg"),
+                words::LINEAR,
+                (view == View::Linear, live),
+                ShowLinear.boxed_clone(),
+                cx,
+            ))
+        })
         .when(waiting > 0, |nav| nav.child(needs_you(waiting, cx)))
 }
 

@@ -128,6 +128,9 @@ pub(crate) struct AppState {
     sync: crate::model::sync::SyncModel,
     /// Linear's accounts, rows and detail (phase 14).
     pub(super) linear: LinearModel,
+    /// What the Secrets of each Workspace's last launch went wrong with,
+    /// shown in that Workspace until the Integrations change.
+    pub(super) secrets_notices: BTreeMap<WorkspaceId, String>,
     /// The Integrations feed, once connected.
     pub(super) integrations_pump: Option<Task<()>>,
     /// The Backlog's Tracker issues (phase 14, `state::trackers`).

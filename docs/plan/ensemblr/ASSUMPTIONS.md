@@ -43,6 +43,12 @@ Newest first.
 - **How to undo:** `ComposerState::picked_harness`, `empty::heading` and the chat view's `picked`. Minutes.
 - **ADR:** none.
 
+### 2026-11-07 · UI climb 3, round 12: the sidebar's Linear row (TSC-312)
+- **Decision:** The sidebar's top nav shows a Linear row under Board and History only while a Linear account is on this computer (signed in or due to sign in again). With none, there is no row and no connect state: Settings → Integrations and the View menu's Go to Linear (⌘⇧L, Ctrl+Shift+L) stay the way in. Its icon is Lucide's `list-checks`, which already marks Linear issues in Create from, not Linear's logomark.
+- **Why:** a connect row would sit in every user's nav for an integration many never use, and the Issues view can do nothing without an account. Linear's brand guidelines (https://linear.app/brand) call its graphics proprietary, forbid altering them or combining them with other graphics without written consent, and want monochrome use in their own two colours; a nav icon tinted like its neighbours would alter it, and bundling the file would put a proprietary asset into the Apache-2.0 tree.
+- **How to undo:** `ui/sidebar/nav.rs`'s `.when(app.linear().connected(), ..)`; drop the condition and give the row a connect action when none is connected, about an hour with its scene.
+- **ADR:** none.
+
 ### 2026-11-07 · Bug fixes: avatars and tabs (TSC-312)
 - **Decision:** A draft tab's first message names its Session's id in `NewSession.id`, and the draft tab becomes that Session's tab as soon as its summary arrives, before or without the daemon's answer. The daemon refuses an id another Session has. Protocol version 13 adds the field.
 - **Why:** the daemon records a new Session, which every client hears about, then starts its Harness and only then answers. Until the answer the app couldn't tell the new Session was the draft tab's, so it showed it as a second, unfocused tab. When the start failed the tab stayed, and each retry opened another. Guessing from "a Session that appeared in this Workspace meanwhile" would adopt agents' sub-agent tabs too.
