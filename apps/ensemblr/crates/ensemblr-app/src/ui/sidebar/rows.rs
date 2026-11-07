@@ -490,9 +490,13 @@ fn workspace_row(
         .rounded_md()
         .cursor_pointer()
         .text_color(cx.theme().sidebar_foreground)
-        // Where the user is: a fill clearly past hover's, and the name in
-        // semibold.
-        .when(selected, |row| row.bg(selected_fill(cx)))
+        // Where the user is: a fill clearly past hover's, the accent mark
+        // and the name in semibold.
+        .relative()
+        .when(selected, |row| {
+            row.bg(selected_fill(cx))
+                .child(ensemblr_ui::nav_row::selected_mark(cx))
+        })
         .when(!selected && targeted, |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
         .child(

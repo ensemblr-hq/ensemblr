@@ -10,7 +10,7 @@
 //! the fills from here.
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{App, Div, FontWeight, Hsla, Styled as _, px};
+use gpui::{App, Div, FontWeight, Hsla, ParentElement as _, Styled as _, div, px};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::type_ramp::TypeRamp as _;
@@ -71,6 +71,25 @@ pub fn hover_bg(cx: &App) -> Hsla {
     on_sidebar(crate::theme::hover_fill(cx), cx)
 }
 
+/// How wide the selected row's [`selected_mark`] is.
+pub const MARK_WIDTH: f32 = 2.;
+
+/// The selected row's second cue, one the pointer never gives: a short
+/// bar in the app's accent against the row's left edge, so a selected row
+/// beside a hovered one reads apart by more than a fill step and a
+/// weight. Add it as a child of a `relative` row ([`frame`] does).
+#[must_use]
+pub fn selected_mark(cx: &App) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .top(px(crate::space::INLINE))
+        .bottom(px(crate::space::INLINE))
+        .w(px(MARK_WIDTH))
+        .rounded_full()
+        .bg(crate::theme::accent(cx))
+}
+
 /// Rows stacked [`GAP`] apart, in rems as Concierge's Task list is.
 #[must_use]
 pub fn list() -> Div {
@@ -78,7 +97,7 @@ pub fn list() -> Div {
 }
 
 /// A one-line row's frame: height, inset, corners, body text in its ink
-/// and the selected fill. The caller adds the hover ([`hover_bg`], on an
+/// and the selected fill and [`selected_mark`]. The caller adds the hover ([`hover_bg`], on an
 /// unselected row) and the content.
 #[must_use]
 pub fn frame(selected: bool, cx: &App) -> Div {
@@ -89,8 +108,11 @@ pub fn frame(selected: bool, cx: &App) -> Div {
         .pr_2()
         .rounded_md()
         .text_body()
+        .relative()
         .text_color(ink(selected, cx))
-        .when(selected, |row| row.bg(selected_bg(cx)))
+        .when(selected, |row| {
+            row.bg(selected_bg(cx)).child(selected_mark(cx))
+        })
 }
 
 #[cfg(test)]
