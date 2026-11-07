@@ -76,8 +76,7 @@ pub(super) fn thread(
     };
     let (menu, thread) = (surface.clone(), shown.thread.clone());
     under
-        .frame(shown.side)
-        .child(card)
+        .frame(shown.side, card, cx)
         .on_mouse_down(MouseButton::Right, move |event, window, cx| {
             cx.stop_propagation();
             let thread = thread.clone();
@@ -311,10 +310,7 @@ pub(super) fn composer(
     let (cancel, submit) = (surface.clone(), surface.clone());
     let escape = surface.clone();
     let chord = crate::strings::commands::chord("secondary-enter");
-    under
-        .frame(composer.side)
-        .child(
-            card(cx)
+    let card = card(cx)
                 .key_context(COMPOSER_CONTEXT)
                 .capture_action(move |action: &Enter, window, cx| {
                     if action.secondary {
@@ -371,7 +367,8 @@ pub(super) fn composer(
                                     });
                                 }),
                         ),
-                ),
-        )
+                );
+    under
+        .frame(composer.side, card, cx)
         .into_any_element()
 }

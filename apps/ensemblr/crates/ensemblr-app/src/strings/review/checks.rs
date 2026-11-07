@@ -157,9 +157,79 @@ pub(crate) fn uncommitted(files: u32) -> String {
     }
 }
 
-/// What the pull request leaves out, beside its merge controls: local work
-/// a merge won't carry; `None` when there is none.
-pub(crate) fn excluded(files: u32, commits: u32) -> Option<String> {
+/// What a merge decision rests on, counted.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct MergeFacts<'a> {
+    /// Commits ahead of the base, and the base.
+    pub(crate) ahead: u32,
+    pub(crate) base: &'a str,
+    /// The checks.
+    pub(crate) checks: Tally,
+    /// Files that conflict.
+    pub(crate) conflicts: usize,
+    /// Local work a merge won't carry.
+    pub(crate) uncommitted: u32,
+    pub(crate) unpushed: u32,
+    /// The user's todos not done yet.
+    pub(crate) open_todos: usize,
+    /// Threads not resolved.
+    pub(crate) unresolved: usize,
+}
+
+/// The merge decision in one place, above the pull request's actions:
+/// what blocks it or what it merges, then what it leaves open.
+pub(crate) fn merge_summary(facts: &MergeFacts<'_>) -> (String, Option<String>) {
+    let plural = |n: usize, one: &str, many: &str| {
+        if n == 1 {
+            format!("1 {one}")
+        } else {
+            format!("{n} {many}")
+        }
+    };
+    let failing = facts.checks.failing as usize;
+    let running = facts.checks.running as usize;
+    let verdict = if facts.conflicts > 0 {
+        format!(
+            "Blocked by {}",
+            plural(facts.conflicts, "conflicting file", "conflicting files")
+        )
+    } else if failing > 0 {
+        format!(
+            "Blocked by {}",
+            plural(failing, "failing check", "failing checks")
+        )
+    } else if running > 0 {
+        format!(
+            "Waiting for {}",
+            plural(running, "running check", "running checks")
+        )
+    } else {
+        format!(
+            "Merges {} into {}",
+            plural(facts.ahead as usize, "commit", "commits"),
+            facts.base
+        )
+    };
+    let left = [
+        excluded_parts(facts.uncommitted, facts.unpushed).map(|parts| format!("leaves out {parts}")),
+        (facts.open_todos > 0).then(|| plural(facts.open_todos, "open todo", "open todos")),
+        (facts.unresolved > 0)
+            .then(|| plural(facts.unresolved, "unresolved comment", "unresolved comments")),
+    ];
+    let left: Vec<String> = left.into_iter().flatten().collect();
+    let details = (!left.is_empty()).then(|| {
+        let line = left.join(" \u{b7} ");
+        let mut chars = line.chars();
+        chars.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(chars).collect()
+        })
+    });
+    (verdict, details)
+}
+
+/// Local work a merge won't carry, `None` when there is none:
+/// `3 uncommitted files and 1 unpushed commit`.
+fn excluded_parts(files: u32, commits: u32) -> Option<String> {
     let files = match files {
         0 => None,
         1 => Some("1 uncommitted file".to_owned()),
@@ -171,7 +241,13 @@ pub(crate) fn excluded(files: u32, commits: u32) -> Option<String> {
         n => Some(format!("{n} unpushed commits")),
     };
     let parts: Vec<String> = [files, commits].into_iter().flatten().collect();
-    (!parts.is_empty()).then(|| format!("Not in this merge: {}.", parts.join(" and ")))
+    (!parts.is_empty()).then(|| parts.join(" and "))
+}
+
+/// What the pull request leaves out, beside its merge controls: local work
+/// a merge won't carry; `None` when there is none.
+pub(crate) fn excluded(files: u32, commits: u32) -> Option<String> {
+    excluded_parts(files, commits).map(|parts| format!("Not in this merge: {parts}."))
 }
 
 /// Commits the upstream doesn't have.
@@ -250,6 +326,51 @@ mod tests {
     }
 
     use crate::model::review::checks::Tally;
+
+    #[test]
+    fn the_merge_summary_says_what_blocks_then_what_stays_open() {
+        let facts = super::MergeFacts {
+            ahead: 6,
+            base: "main",
+            checks: Tally {
+                passed: 6,
+                skipped: 1,
+                ..Tally::default()
+            },
+            uncommitted: 3,
+            unpushed: 2,
+            open_todos: 2,
+            unresolved: 4,
+            ..super::MergeFacts::default()
+        };
+        assert_eq!(
+            super::merge_summary(&facts),
+            (
+                "Merges 6 commits into main".to_owned(),
+                Some(
+                    "Leaves out 3 uncommitted files and 2 unpushed commits \u{b7} 2 open todos \u{b7} 4 unresolved comments"
+                        .to_owned()
+                )
+            )
+        );
+        let failing = super::MergeFacts {
+            checks: Tally {
+                failing: 1,
+                running: 2,
+                ..Tally::default()
+            },
+            ..super::MergeFacts::default()
+        };
+        assert_eq!(
+            super::merge_summary(&failing),
+            ("Blocked by 1 failing check".to_owned(), None)
+        );
+        let conflicted = super::MergeFacts {
+            conflicts: 2,
+            ..failing
+        };
+        assert_eq!(super::merge_summary(&conflicted).0, "Blocked by 2 conflicting files");
+    }
 
     use super::{tally, unpushed};
 
