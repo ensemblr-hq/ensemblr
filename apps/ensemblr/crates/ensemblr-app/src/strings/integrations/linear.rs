@@ -88,6 +88,8 @@ pub(crate) const EDIT: &str = "Edit";
 pub(crate) const CLOSE_EDITOR: &str = "Close editor";
 pub(crate) const LOADING: &str = "Loading Linear issues…";
 pub(crate) const EMPTY: &str = "No Linear issues match these filters.";
+/// Above the open issue when it replaces the list in a narrow window.
+pub(crate) const BACK: &str = "Back to issues";
 pub(crate) const PICK: &str = "Choose an issue to read its details.";
 pub(crate) const COMMENTS: &str = "Comments";
 pub(crate) const DESCRIPTION: &str = "Description";

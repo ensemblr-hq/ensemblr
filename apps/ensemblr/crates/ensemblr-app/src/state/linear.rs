@@ -356,6 +356,16 @@ impl AppState {
         .detach();
     }
 
+    /// Closes the open issue, so a narrow window shows the list again.
+    pub(crate) fn close_linear_issue(&mut self, cx: &mut Context<'_, Self>) {
+        // A late answer for the closed issue must not reopen it.
+        self.linear.detail_request = self.linear.detail_request.wrapping_add(1);
+        self.linear.detail = None;
+        self.linear.editing = false;
+        self.linear.loading = false;
+        cx.notify();
+    }
+
     /// Shows or hides the editor rail.
     pub(crate) fn edit_linear(&mut self, editing: bool, cx: &mut Context<'_, Self>) {
         self.linear.editing = editing;
