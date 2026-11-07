@@ -64,17 +64,17 @@ const fn part_name(part: TextPart) -> &'static str {
     }
 }
 
-/// How a prompt is drawn: its text is fenced as a code block so it shows as
-/// typed (`markdown::verbatim`), drawn as the bubble's plain text rather
-/// than as code. A prompt with a link is a paragraph instead, and its view
-/// takes the bubble's ink as its text colour.
+/// How a prompt is drawn (`markdown::verbatim`): what the user typed as
+/// paragraphs, which take the bubble's ink from the view's text colour,
+/// and what they pasted, a log or a stack trace, as a code block in the
+/// code face, its breaks and indents kept, on the bubble's own fill.
 #[must_use]
 pub fn verbatim_style(cx: &App) -> TextViewStyle {
     let block = StyleRefinement::default()
         .p_0()
         .bg(transparent_black())
-        .font_family(cx.theme().font_family.clone())
-        .text_reading()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_small()
         .text_color(cx.theme().secondary_foreground);
     TextViewStyle::default().code_block(block)
 }

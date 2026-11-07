@@ -45,23 +45,71 @@ const CODE_INSET: f32 = 12.;
 /// breaks, spaces and `*`, `_` or `#` stay what they are, and selecting it
 /// copies the same text back.
 ///
-/// Text without a link becomes a code block, whose fence is longer than any
-/// run of backticks in `text`, so nothing in it closes the block. Text with
-/// one ([`super::links`]) becomes one paragraph instead, a code block having
-/// no links: every punctuation mark escaped, each line break a hard break,
-/// the spaces that start a line written as character references so they
-/// keep their place, and each link a Markdown link to where it goes.
+/// What the user wrote becomes paragraphs: every punctuation mark escaped,
+/// each line break a hard break, the spaces that start a line written as
+/// character references so they keep their place, and each link
+/// ([`super::links`]) a Markdown link to where it goes. What they pasted, a
+/// log or a stack trace ([`pasted`]), becomes a code block, whose fence is
+/// longer than any run of backticks in it, so nothing in it closes the
+/// block; the style draws it in the code face.
 ///
 /// Draw it with a `TextViewStyle` of its own, never through
 /// [`super::Answer`] or [`super::History`], which would give a code block a
 /// header.
 #[must_use]
 pub fn verbatim(text: &str) -> String {
-    let found = super::links::find(text);
-    if !found.is_empty() {
-        return linked(text, &found);
+    let mut parts: Vec<(bool, String)> = Vec::new();
+    for paragraph in text.split("\n\n") {
+        let code = pasted(paragraph);
+        match parts.last_mut() {
+            Some((kind, run)) if *kind == code => {
+                run.push_str("\n\n");
+                run.push_str(paragraph);
+            }
+            _ => parts.push((code, paragraph.to_owned())),
+        }
     }
-    fenced(text)
+    parts
+        .iter()
+        .map(|(code, run)| {
+            if *code {
+                fenced(run)
+            } else {
+                linked(run, &super::links::find(run))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Whether a paragraph of a message reads as pasted rather than typed:
+/// three lines or more, not a list, with lines indented under the first or
+/// mostly lines that don't end as a sentence does (a log, a stack trace).
+#[must_use]
+pub fn pasted(paragraph: &str) -> bool {
+    let lines: Vec<&str> = paragraph.lines().collect();
+    if lines.len() < 3 {
+        return false;
+    }
+    let listed = |line: &&str| {
+        let line = line.trim_start();
+        line.starts_with(['-', '*', '+'])
+            || line
+                .split_once(['.', ')'])
+                .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    };
+    if lines.iter().all(listed) {
+        return false;
+    }
+    let indented = lines
+        .iter()
+        .skip(1)
+        .any(|line| line.starts_with([' ', '\t']) && !line.trim().is_empty());
+    let sentences = lines
+        .iter()
+        .filter(|line| line.trim_end().ends_with(['.', '?', '!', ',']))
+        .count();
+    indented || sentences * 2 < lines.len()
 }
 
 /// `text` as one code block, links and all, its fence longer than any run

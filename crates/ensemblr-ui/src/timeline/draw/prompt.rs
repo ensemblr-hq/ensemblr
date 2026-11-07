@@ -210,6 +210,7 @@ fn stored(stored: &[Stored], cx: &App) -> Div {
                 .children(stored.preview.lines().take(2).map(|line| {
                     div()
                         .truncate()
+                        .font_family(cx.theme().mono_font_family.clone())
                         .text_color(cx.theme().muted_foreground)
                         .child(SharedString::from(line.to_owned()))
                 }))
