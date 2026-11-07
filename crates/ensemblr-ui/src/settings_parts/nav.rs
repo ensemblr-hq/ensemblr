@@ -6,7 +6,6 @@
 
 pub mod icons;
 
-use gpui::base::ScrollbarMode;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
@@ -32,8 +31,8 @@ const HEADING_HEIGHT: f32 = 24.;
 /// [`gap`]s between groups) scrolling under it at the minimum height,
 /// [`nav_row::GAP`] apart so neighbouring fills never touch. While the
 /// list runs past its foot, as the Repository panes do at 960x600, its
-/// scrollbar stays shown and its foot fades into the chrome, so the panes
-/// below the fold read as there.
+/// foot fades into the chrome, so the panes below the fold read as there;
+/// its scrollbar hides at rest, as every bar does.
 #[must_use]
 pub fn column(back: AnyElement, items: Vec<AnyElement>) -> Column {
     Column { back, items }
@@ -89,9 +88,8 @@ impl RenderOnce for Column {
                     .when(more, |list| {
                         list.child(crate::chrome::fade_into(chrome).bottom_0())
                     })
-                    .when(scroll.max_offset().y > px(0.), |list| {
-                        list.child(Scrollbar::vertical(&scroll).mode(ScrollbarMode::Always))
-                    }),
+                    // Hidden at rest as every bar is; the fade is the cue.
+                    .child(Scrollbar::vertical(&scroll)),
             )
     }
 }
