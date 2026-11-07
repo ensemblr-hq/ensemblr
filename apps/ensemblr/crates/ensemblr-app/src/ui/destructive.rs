@@ -30,6 +30,19 @@ pub(crate) fn ghost(button: Button, cx: &App) -> Button {
     )
 }
 
+/// `button`, a ghost action in a list where every row repeats it: in the
+/// text ink at rest, so a column of them doesn't read as a column of
+/// warnings, and on the danger tint under the pointer and pressed.
+pub(crate) fn quiet_ghost(button: Button, cx: &App) -> Button {
+    let theme = cx.theme();
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .foreground(theme.foreground)
+            .hover(theme.danger.opacity(0.12))
+            .active(theme.danger.opacity(0.2)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::AssetSource as _;
