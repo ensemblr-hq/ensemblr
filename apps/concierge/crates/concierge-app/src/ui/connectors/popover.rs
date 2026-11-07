@@ -19,13 +19,16 @@ use crate::ui::parts::quiet;
 
 /// The button and its panel, once the daemon has said which Connectors
 /// the Task gets. `open` is whether the panel shows; `on_open_change`
-/// hears the user open or close it.
+/// hears the user open or close it. `rising` is the composer's lift: the
+/// list takes the room above the composer, which the caller raises the
+/// panel into, as Ensemblr's opens.
 pub(crate) fn connectors_popover(
     model: &Entity<ConnectorsModel>,
     list: &Entity<ConnectorList>,
     harness: Harness,
     open: bool,
     on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    rising: &ensemblr_ui::model_picker::Lift,
     cx: &App,
 ) -> Option<Popover> {
     let report = model.read(cx).shown()?;
@@ -33,6 +36,7 @@ pub(crate) fn connectors_popover(
     // tooltip says what it counts.
     let count = allowed_count(&report);
     let (list, app) = (list.clone(), model.read(cx).app().clone());
+    let rising = rising.clone();
     let trigger = quiet(Button::new("task-connectors-button"), cx)
         .dense()
         .icon(CONNECTORS_GLYPH)
@@ -61,7 +65,7 @@ pub(crate) fn connectors_popover(
                 Some(defaults),
                 task_note(harness),
                 ("task-connectors-list", list.clone().into_any_element()),
-                None,
+                rising.top(),
                 window,
                 cx,
             )

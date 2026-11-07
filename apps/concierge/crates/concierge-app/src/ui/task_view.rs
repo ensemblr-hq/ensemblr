@@ -104,11 +104,30 @@ fn follow_presence(presence: &Entity<Presence>, cx: &mut Context<'_, TaskView>) 
 fn follow_overlay(composer: &Entity<Composer>, cx: &mut Context<'_, TaskView>) -> Subscription {
     cx.subscribe(composer, |this, _, ComposerOverlay(room), cx| {
         this.overlay = *room;
-        if this.rows.read(cx).is_following_tail() {
-            this.rows.update(cx, MessageScrollerState::scroll_to_end);
+        this.overlay_changed(cx);
+    })
+}
+
+impl TaskView {
+    /// The room a popup open over the history takes: the composer's, or
+    /// the context line's Connectors panel, which rises above the composer
+    /// the same way.
+    fn overlay_room(&self) -> f32 {
+        if self.connectors_open {
+            self.overlay.max(self.connectors_room)
+        } else {
+            self.overlay
+        }
+    }
+
+    /// The history's last line moves above an opened or resized popup
+    /// while the history follows its end.
+    fn overlay_changed(&mut self, cx: &mut Context<'_, Self>) {
+        if self.rows.read(cx).is_following_tail() {
+            self.rows.update(cx, MessageScrollerState::scroll_to_end);
         }
         cx.notify();
-    })
+    }
 }
 
 /// The footer's room above the composer (`pt_1`): a popup rising from the
@@ -217,6 +236,10 @@ pub(crate) struct TaskView {
     connector_list: Entity<ConnectorList>,
     /// Whether the context line's Connectors panel is open.
     connectors_open: bool,
+    /// Lifts the Connectors panel above the composer.
+    connectors_lift: ensemblr_ui::model_picker::Lift,
+    /// The room the open Connectors panel takes above the composer.
+    connectors_room: f32,
     /// The address field of the header's Collaborators panel.
     invite: Entity<InputState>,
     /// Whether the header's Collaborators panel is open.
@@ -302,6 +325,7 @@ impl TaskView {
             }),
             follow_presence(&presence, cx),
         ];
+        let connectors_lift = composer.read(cx).sibling_lift();
         let mut view = Self {
             rebuilds: model.read(cx).rebuilds(),
             model,
@@ -337,6 +361,8 @@ impl TaskView {
             connectors,
             connector_list,
             connectors_open: false,
+            connectors_lift,
+            connectors_room: 0.,
             invite,
             collaborators_open: false,
             publish_open: false,
@@ -777,7 +803,7 @@ impl Render for TaskView {
                         )
                         .into_any_element()
                     } else {
-                        let room = self.overlay;
+                        let room = self.overlay_room();
                         div()
                             .relative()
                             .size_full()
