@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-07 · UI climb 3, removals (TSC-312)
+- **Decision:** "The composer's preview feature" the owner asked to remove is the composer's Markdown preview: its Preview toggle and the Toggle Markdown Preview command. The review's preview tabs, where Changes opens a file or a diff, stay, with Keep Preview Tab Open.
+- **Why:** only the Markdown preview belongs to the composer. The preview tabs are how every file and diff opens; removing them would leave the Changes panel with nowhere to open anything.
+- **How to undo:** restore the composer's `preview` field, toggle and command from the commit that removed them, about an hour. The entries on Terminal agents and the architecture diagram below are superseded by ADR 0141.
+- **ADR:** 0141.
+
 ### 2026-11-06 · UI climb 2, rich answers (TSC-312)
 - **Decision:** Ensemblr's daemon resolves an answer's pictures as Concierge's does, through the shared `ensemblr-media` crate, with two differences. A local file shows only inside the Workspace's worktree (not its linked directories), and Concierge's rule that a Task below Full access gets no picture fetched unasked has no twin: an Ensemblr Session isn't sandboxed from the network. The switch is the new `config.json` key `app.appearance.loadImagesFromWeb`, on by default as Concierge's is, in Appearance's Timeline group. Fetched pictures are kept under the data directory's `cache/media/<session>`. Protocol version 11 adds `Request::Media` and `Response::Media`.
 - **Why:** the task named the worktree as the reach; a linked directory is a read grant for the agent, not for the UI. The Access level rule exists to stop a fetch carrying what a sandboxed Task wrote past its sandbox, and nothing in Ensemblr sandboxes the network.

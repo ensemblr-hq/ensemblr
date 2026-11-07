@@ -302,7 +302,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   Both the OS sandbox and Claude Code's deny rules come from it; don't build
   either from a list of its own.
 - Only `ensemblr-terminal` uses `portable-pty` and `alacritty_terminal`, and
-  every terminal, setup and run script and Terminal agent starts through the
+  every terminal and setup and run script starts through the
   daemon's `terminals` module, never through `spawn::command`, whose quieting
   variables mustn't reach a terminal (ADR 0114).
 - Every agent tool call, on every Harness, goes through `ensemblr_policy::gate`
