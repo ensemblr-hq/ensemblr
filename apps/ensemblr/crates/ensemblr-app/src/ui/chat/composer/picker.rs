@@ -82,10 +82,7 @@ impl ComposerView {
                     div().probe("composer-picker-menu").child(picker.clone())
                 })
             });
-        div()
-            .relative()
-            .child(popover)
-            .child(self.lift.trigger())
+        div().relative().child(popover).child(self.lift.trigger())
     }
 
     /// Opens the picker on the tab's catalogue, stars and Permission mode,

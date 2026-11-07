@@ -73,10 +73,7 @@ impl Composer {
             .when_some(open, |popover, picker| {
                 popover.content(move |_, _, _| div().child(picker.clone()))
             });
-        div()
-            .relative()
-            .child(popover)
-            .child(self.lift.trigger())
+        div().relative().child(popover).child(self.lift.trigger())
     }
 
     /// Opens the picker on the Task's models, every installed Harness's

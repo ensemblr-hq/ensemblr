@@ -211,10 +211,16 @@ pub(crate) fn merge_summary(facts: &MergeFacts<'_>) -> (String, Option<String>) 
         )
     };
     let left = [
-        excluded_parts(facts.uncommitted, facts.unpushed).map(|parts| format!("leaves out {parts}")),
+        excluded_parts(facts.uncommitted, facts.unpushed)
+            .map(|parts| format!("leaves out {parts}")),
         (facts.open_todos > 0).then(|| plural(facts.open_todos, "open todo", "open todos")),
-        (facts.unresolved > 0)
-            .then(|| plural(facts.unresolved, "unresolved comment", "unresolved comments")),
+        (facts.unresolved > 0).then(|| {
+            plural(
+                facts.unresolved,
+                "unresolved comment",
+                "unresolved comments",
+            )
+        }),
     ];
     let left: Vec<String> = left.into_iter().flatten().collect();
     let details = (!left.is_empty()).then(|| {
@@ -369,7 +375,10 @@ mod tests {
             conflicts: 2,
             ..failing
         };
-        assert_eq!(super::merge_summary(&conflicted).0, "Blocked by 2 conflicting files");
+        assert_eq!(
+            super::merge_summary(&conflicted).0,
+            "Blocked by 2 conflicting files"
+        );
     }
 
     use super::{tally, unpushed};

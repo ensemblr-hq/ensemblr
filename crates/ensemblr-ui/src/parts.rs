@@ -70,6 +70,21 @@ pub fn picked_segment(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
 /// composer: a permission request or Claude's Questions. It is the
 /// composer's neutral surface, so the two read as one place to answer in;
 /// the accent is left to what the user acts on inside it.
+/// What a Popover's `offset` must be for an 8 px gap between it and its
+/// trigger: gpui-component draws the popover's 1 px ring outside its box.
+pub const POPOVER_OFFSET: f32 = crate::space::INLINE + 1.;
+
+/// The sunken step a card's code or command sits on: the code block's
+/// `muted` in light; in dark, where `muted` is barely a step from a raised
+/// card, the page under it.
+pub fn sunken(cx: &App) -> gpui::Hsla {
+    if cx.theme().is_dark() {
+        cx.theme().background
+    } else {
+        cx.theme().muted
+    }
+}
+
 pub fn attention_card(cx: &App) -> gpui::Div {
     gpui_component::v_flex()
         .gap_3()

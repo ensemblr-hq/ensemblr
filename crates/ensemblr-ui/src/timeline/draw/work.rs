@@ -6,9 +6,11 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Styled as _, div,
+    IntoElement, ParentElement as _, Styled as _, div, px,
 };
-use gpui_component::{ActiveTheme as _, IconName, h_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+
+use crate::type_ramp::TypeRamp as _;
 
 use super::{Column, frame};
 use crate::status_mark::{self as marks, Shape, Tone};
@@ -45,17 +47,25 @@ pub(super) fn work(column: &Column, id: &Id, work: &WorkLine, cx: &App) -> AnyEl
                         .flex_none()
                         .text_color(failed)
                         .child(format!("· {failed_calls}"))
-                }))
-                .children(work.failure.clone().map(|failure| {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(failed)
-                        .child(format!("· {failure}"))
                 })),
         );
-    frame::toggles(line, column, id, cx).into_any_element()
+    let line = frame::toggles(line, column, id, cx);
+    // The reason wraps on a line of its own, under the words, so a narrow
+    // column never cuts it.
+    match work.failure.clone() {
+        None => line.into_any_element(),
+        Some(failure) => v_flex()
+            .child(line)
+            .child(
+                div()
+                    .pl(px(frame::INDENT))
+                    .pb_1()
+                    .text_body()
+                    .text_color(failed)
+                    .child(failure),
+            )
+            .into_any_element(),
+    }
 }
 
 /// The working row: the mark, what is under way and for how long. While

@@ -8,11 +8,6 @@ use std::rc::Rc;
 
 use gpui::{Bounds, IntoElement, Pixels, Styled as _, canvas, px};
 
-use crate::space;
-
-/// gpui-component's Popover draws its 1 px ring outside its box.
-const RING: f32 = 1.;
-
 /// The two tops the picker's offset comes from. Clones share them.
 #[derive(Clone, Debug, Default)]
 pub struct Lift {
@@ -52,7 +47,7 @@ impl Lift {
             (Some(field), Some(trigger)) => (trigger - field).max(px(0.)),
             _ => px(0.),
         };
-        rise + px(space::INLINE + RING)
+        rise + px(crate::parts::POPOVER_OFFSET)
     }
 }
 
@@ -77,6 +72,10 @@ mod tests {
         assert_eq!(lift.offset(), px(9.), "before a paint, the gap alone");
         lift.field.set(Some(px(600.)));
         lift.trigger.set(Some(px(680.)));
-        assert_eq!(lift.offset(), px(89.), "80 up to the top, 8 of gap, 1 of ring");
+        assert_eq!(
+            lift.offset(),
+            px(89.),
+            "80 up to the top, 8 of gap, 1 of ring"
+        );
     }
 }

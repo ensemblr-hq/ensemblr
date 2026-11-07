@@ -367,7 +367,15 @@ fn the_longest_list_is_the_longest_tab_or_ladder() {
 #[test]
 fn the_list_fits_its_rows_between_the_empty_state_and_the_window() {
     use super::render::fitted_rows;
-    assert_eq!(fitted_rows(5, 9), 5, "five levels: five rows, no empty band");
+    assert_eq!(
+        fitted_rows(5, 9),
+        5,
+        "five levels: five rows, no empty band"
+    );
     assert_eq!(fitted_rows(1, 9), 4, "the empty states keep their room");
-    assert_eq!(fitted_rows(30, 6), 6, "a long list scrolls past the window's share");
+    assert_eq!(
+        fitted_rows(30, 6),
+        6,
+        "a long list scrolls past the window's share"
+    );
 }

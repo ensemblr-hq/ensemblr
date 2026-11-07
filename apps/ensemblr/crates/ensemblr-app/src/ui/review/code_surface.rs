@@ -416,8 +416,18 @@ impl Under {
         let filler = row::empty_side(cx).w(relative(0.5));
         let rule = div().w(px(1.)).flex_none().bg(cx.theme().border);
         match side {
-            Side::Old => h_flex().w_full().items_stretch().child(half).child(rule).child(filler),
-            Side::New => h_flex().w_full().items_stretch().child(filler).child(rule).child(half),
+            Side::Old => h_flex()
+                .w_full()
+                .items_stretch()
+                .child(half)
+                .child(rule)
+                .child(filler),
+            Side::New => h_flex()
+                .w_full()
+                .items_stretch()
+                .child(filler)
+                .child(rule)
+                .child(half),
         }
     }
 }

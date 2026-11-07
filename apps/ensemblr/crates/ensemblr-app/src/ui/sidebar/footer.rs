@@ -64,6 +64,7 @@ pub(super) fn footer(
         .child(trigger_mark(health::tone(phrase), cx));
     let popover = Popover::new("health-popover")
         .anchor(Anchor::BottomLeft)
+        .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
         .open(sidebar.health_open)
         .on_open_change(cx.listener(|this, open: &bool, _, cx| this.set_health_open(*open, cx)))
         .trigger(trigger)

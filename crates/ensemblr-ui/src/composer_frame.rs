@@ -4,9 +4,7 @@
 //! toolbar's groups sit [`GROUP_GAP`] apart, their controls
 //! [`CONTROL_GAP`] apart, every control at the default button size.
 
-use gpui::{
-    App, Div, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _, div,
-};
+use gpui::{App, Div, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _, div};
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::type_ramp::TypeRamp as _;

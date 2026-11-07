@@ -487,7 +487,9 @@ impl ComposerView {
             })
             .children(self.dictation_status(cx))
             .child(self.toolbar(window, cx))
-            .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(lit, cx))
+            .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(
+                lit, cx,
+            ))
     }
 }
 

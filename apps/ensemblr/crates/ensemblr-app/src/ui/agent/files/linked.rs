@@ -69,24 +69,24 @@ pub(crate) fn attach_button(
         .overlay_closable(false)
         .anchor(Anchor::BottomLeft)
         .offset(lift.offset())
-            .trigger(
-                Button::new("composer-attach-more-button")
-                    .ghost()
-                    .icon(Icon::new(gpui::assets::IconName::FolderPlus))
-                    .tip(words::MENU)
-                    .probe("composer-attach-more-button"),
-            )
-            .open(open.is_some())
-            .on_open_change(move |open: &bool, window, cx| {
-                if *open {
-                    open_menu(&composer, window, cx);
-                } else {
-                    menu_closed(&composer, cx);
-                }
-            })
-            .when_some(open, |popover, menu| {
-                popover.content(move |_, _, _| menu.clone())
-            });
+        .trigger(
+            Button::new("composer-attach-more-button")
+                .ghost()
+                .icon(Icon::new(gpui::assets::IconName::FolderPlus))
+                .tip(words::MENU)
+                .probe("composer-attach-more-button"),
+        )
+        .open(open.is_some())
+        .on_open_change(move |open: &bool, window, cx| {
+            if *open {
+                open_menu(&composer, window, cx);
+            } else {
+                menu_closed(&composer, cx);
+            }
+        })
+        .when_some(open, |popover, menu| {
+            popover.content(move |_, _, _| menu.clone())
+        });
     Some(
         div()
             .relative()

@@ -330,8 +330,7 @@ pub(crate) fn tools(tab: &Entity<ChecksTab>, cx: &App) -> Option<AnyElement> {
         ),
         Some(pr) => {
             let url = pr.pr.url.clone();
-            row.child(refresh)
-            .child(
+            row.child(refresh).child(
                 icon(
                     "pr-open",
                     IconName::ExternalLink.into(),

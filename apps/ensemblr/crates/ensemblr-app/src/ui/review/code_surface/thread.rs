@@ -311,64 +311,62 @@ pub(super) fn composer(
     let escape = surface.clone();
     let chord = crate::strings::commands::chord("secondary-enter");
     let card = card(cx)
-                .key_context(COMPOSER_CONTEXT)
-                .capture_action(move |action: &Enter, window, cx| {
-                    if action.secondary {
-                        cx.stop_propagation();
-                        window.dispatch_action(Box::new(SubmitComment), cx);
-                    }
-                })
-                .capture_action(move |_: &Escape, window, cx| {
-                    cx.stop_propagation();
-                    escape.update(cx, |surface, cx| surface.cancel_comment(window, cx));
-                })
-                .when(composer.line.is_none(), |card| {
-                    card.child(
-                        div()
-                            .text_small()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(words::ON_FILE),
-                    )
-                })
+        .key_context(COMPOSER_CONTEXT)
+        .capture_action(move |action: &Enter, window, cx| {
+            if action.secondary {
+                cx.stop_propagation();
+                window.dispatch_action(Box::new(SubmitComment), cx);
+            }
+        })
+        .capture_action(move |_: &Escape, window, cx| {
+            cx.stop_propagation();
+            escape.update(cx, |surface, cx| surface.cancel_comment(window, cx));
+        })
+        .when(composer.line.is_none(), |card| {
+            card.child(
+                div()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(words::ON_FILE),
+            )
+        })
+        .child(
+            div()
+                .text_body()
+                .child(Textarea::new(&composer.input).appearance(false)),
+        )
+        .child(
+            h_flex()
+                .gap_2()
+                .child(div().flex_1())
+                .child(parts::quiet(chord, cx).px_0().py_0().text_small())
                 .child(
-                    div()
-                        .text_body()
-                        .child(Textarea::new(&composer.input).appearance(false)),
+                    Button::new("composer-cancel")
+                        .dense()
+                        .outline()
+                        .label(words::CANCEL)
+                        .on_click(move |_, window, cx| {
+                            cancel.update(cx, |surface, cx| {
+                                surface.cancel_comment(window, cx);
+                            });
+                        }),
                 )
                 .child(
-                    h_flex()
-                        .gap_2()
-                        .child(div().flex_1())
-                        .child(parts::quiet(chord, cx).px_0().py_0().text_small())
-                        .child(
-                            Button::new("composer-cancel")
-                                .dense()
-                                .outline()
-                                .label(words::CANCEL)
-                                .on_click(move |_, window, cx| {
-                                    cancel.update(cx, |surface, cx| {
-                                        surface.cancel_comment(window, cx);
-                                    });
-                                }),
-                        )
-                        .child(
-                            Button::new("composer-post")
-                                .dense()
-                                .primary()
-                                .label(if composer.sending {
-                                    words::POSTING
-                                } else {
-                                    words::POST
-                                })
-                                .disabled(composer.sending)
-                                .on_click(move |_, window, cx| {
-                                    submit.update(cx, |surface, cx| {
-                                        surface.submit_comment(window, cx);
-                                    });
-                                }),
-                        ),
-                );
-    under
-        .frame(composer.side, card, cx)
-        .into_any_element()
+                    Button::new("composer-post")
+                        .dense()
+                        .primary()
+                        .label(if composer.sending {
+                            words::POSTING
+                        } else {
+                            words::POST
+                        })
+                        .disabled(composer.sending)
+                        .on_click(move |_, window, cx| {
+                            submit.update(cx, |surface, cx| {
+                                surface.submit_comment(window, cx);
+                            });
+                        }),
+                ),
+        );
+    under.frame(composer.side, card, cx).into_any_element()
 }

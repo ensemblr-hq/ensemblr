@@ -67,7 +67,11 @@ impl ComposerView {
                                         window.dispatch_action(Box::new(AttachFile), cx);
                                     }),
                             )
-                            .children(crate::ui::agent::files::attach_button(&self.state, &self.attach_lift, cx))
+                            .children(crate::ui::agent::files::attach_button(
+                                &self.state,
+                                &self.attach_lift,
+                                cx,
+                            ))
                             .children(self.microphone(cx))
                             .children(connectors_slot()),
                     )
