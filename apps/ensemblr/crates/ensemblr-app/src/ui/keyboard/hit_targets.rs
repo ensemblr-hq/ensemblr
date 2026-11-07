@@ -89,8 +89,12 @@ fn chain(source: &str, at: usize) -> &str {
 /// tooltip to name it. `ensemblr_ui::refresh::Refresh` always shows its
 /// icon.
 fn unnamed_icon_buttons(source: &str) -> Vec<usize> {
-    let buttons = source.match_indices("Button::new(").map(|(at, _)| (at, false));
-    let refreshes = source.match_indices("Refresh::new(").map(|(at, _)| (at, true));
+    let buttons = source
+        .match_indices("Button::new(")
+        .map(|(at, _)| (at, false));
+    let refreshes = source
+        .match_indices("Refresh::new(")
+        .map(|(at, _)| (at, true));
     buttons
         .chain(refreshes)
         .filter(|(at, iconed)| {
