@@ -110,7 +110,10 @@ pub(crate) struct LinearModel {
     pub(crate) editing: bool,
     /// The Save whose answer closes the editor; a refused one leaves it
     /// open, the fields as typed, with the failure on it.
-    pub(crate) saving: Option<u64>,
+    pub(crate) saving: Option<Saving>,
+    /// The editor's draft: one more each time its title or description
+    /// changes, so a Save's answer knows whether more was typed since.
+    pub(crate) draft: u64,
     /// The last request's user-facing failure.
     pub(crate) failure: Option<String>,
     /// The latest non-fatal integration notice.
@@ -296,6 +299,16 @@ const fn state_rank(state: ensemblr_core::integrations::IssueState) -> u8 {
         IssueState::Canceled => 5,
         IssueState::Open => 6,
     }
+}
+
+/// A Save on its way to Linear: its request, and the draft it sent. Its
+/// answer closes the editor only while the draft is still that one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Saving {
+    /// The edit request that carries it.
+    pub(crate) request: u64,
+    /// [`LinearModel::draft`] when it was sent.
+    pub(crate) draft: u64,
 }
 
 #[cfg(test)]

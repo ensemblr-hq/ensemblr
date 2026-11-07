@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsInfo, IssuePatch, LinearAccountInfo, LinearScope,
+    IntegrationsEvent, IntegrationsInfo, IssuePatch, LinearAccountInfo, LinearIssueDetail,
+    LinearScope,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, SignInId, TrackerKey};
@@ -13,7 +14,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::AppState;
 use crate::model::View;
-use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue};
+use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue, Saving};
 use crate::strings::failures;
 use crate::strings::integrations;
 
@@ -373,10 +374,19 @@ impl AppState {
     }
 
     /// The editor's Save: writes `patch` and leaves editing once Linear
-    /// took it; refused, the editor stays open with the failure.
+    /// took it, unless more was typed meanwhile; refused, the editor stays
+    /// open with the failure.
     pub(crate) fn save_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
         self.update_linear_issue(patch, cx);
-        self.linear.saving = Some(self.linear.edit_request);
+        self.linear.saving = Some(Saving {
+            request: self.linear.edit_request,
+            draft: self.linear.draft,
+        });
+    }
+
+    /// The editor's title or description changed.
+    pub(crate) fn linear_draft_changed(&mut self) {
+        self.linear.draft = self.linear.draft.wrapping_add(1);
     }
 
     /// Changes one field optimistically; a refusal restores the detail.
@@ -394,7 +404,6 @@ impl AppState {
         };
         let issue = issue.clone();
         let previous = detail;
-        let edited_key = previous.issue.key.clone();
         self.linear.edit_request = self.linear.edit_request.wrapping_add(1);
         let request = self.linear.edit_request;
         self.linear.failure = None;
@@ -406,39 +415,57 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
-                if app.linear.edit_request != request
-                    || app
-                        .linear
-                        .detail
-                        .as_ref()
-                        .is_none_or(|detail| detail.issue.key != edited_key)
-                {
-                    return;
-                }
-                let saved = app.linear.saving == Some(request);
-                if saved {
-                    app.linear.saving = None;
-                }
-                match answer {
-                    Ok(detail) => {
-                        if saved {
-                            app.linear.editing = false;
-                        }
-                        app.linear.failure = None;
-                        app.linear.detail = Some(detail.clone());
-                        let request = app.linear.detail_request;
-                        app.load_linear_assets(&detail, request, cx);
-                        app.load_linear_metadata(&detail, cx);
-                    }
-                    Err(error) => {
-                        app.linear.detail = Some(previous);
-                        app.linear.failure = Some(failures::of(&error).clone());
-                    }
-                }
-                cx.notify();
+                app.answer_linear_edit(request, previous, answer, cx);
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Linear's answer to edit `request`, made on `previous`. A later edit,
+    /// or another issue, has moved on and it is dropped. The Save it
+    /// carried closes the editor only if the draft is still the one it
+    /// sent: what was typed meanwhile stays in the fields, now set against
+    /// the saved issue, for the next Save.
+    pub(crate) fn answer_linear_edit(
+        &mut self,
+        request: u64,
+        previous: LinearIssueDetail,
+        answer: Result<LinearIssueDetail, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.linear.edit_request != request
+            || self
+                .linear
+                .detail
+                .as_ref()
+                .is_none_or(|detail| detail.issue.key != previous.issue.key)
+        {
+            return;
+        }
+        let saving = self
+            .linear
+            .saving
+            .filter(|saving| saving.request == request);
+        if saving.is_some() {
+            self.linear.saving = None;
+        }
+        match answer {
+            Ok(detail) => {
+                if saving.is_some_and(|saving| saving.draft == self.linear.draft) {
+                    self.linear.editing = false;
+                }
+                self.linear.failure = None;
+                self.linear.detail = Some(detail.clone());
+                let request = self.linear.detail_request;
+                self.load_linear_assets(&detail, request, cx);
+                self.load_linear_metadata(&detail, cx);
+            }
+            Err(error) => {
+                self.linear.detail = Some(previous);
+                self.linear.failure = Some(failures::of(&error).clone());
+            }
+        }
         cx.notify();
     }
 
@@ -580,6 +607,9 @@ fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
         )
     })
 }
+
+#[cfg(test)]
+mod save_tests;
 
 #[cfg(test)]
 mod tests {

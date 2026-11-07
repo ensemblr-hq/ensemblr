@@ -62,6 +62,8 @@ struct EditorFields {
     description: Entity<TextareaState>,
     /// Enter in the title saves it.
     _enter: Subscription,
+    /// Typing in either field moves the draft on.
+    _changes: [Subscription; 2],
 }
 
 impl std::fmt::Debug for LinearView {

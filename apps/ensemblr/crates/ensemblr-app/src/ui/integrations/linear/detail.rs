@@ -40,6 +40,11 @@ impl LinearView {
         let Some(detail) = &model.detail else {
             return quiet(words::PICK, cx);
         };
+        // Closed, the fields go: the next Edit starts from the issue, not
+        // from a cancelled draft.
+        if !model.editing {
+            self.fields = None;
+        }
         let fields = model.editing.then(|| {
             let fields = self.editor_fields(detail, window, cx);
             (fields.title.clone(), fields.description.clone())
@@ -102,8 +107,7 @@ impl LinearView {
                     .child(section_title(words::DESCRIPTION))
                     .child(description)
                     .when_some(fields.clone(), |body, (title, description)| {
-                        let was = Original::of(detail);
-                        body.child(self.editor_foot(title, description, was, cx))
+                        body.child(self.editor_foot(title, description, cx))
                     }),
             )
             .child(comments(detail, cx))
@@ -200,7 +204,6 @@ impl LinearView {
         &self,
         title: Entity<InputState>,
         description: Entity<TextareaState>,
-        was: Original,
         cx: &App,
     ) -> AnyElement {
         let (cancel_app, save_app) = (self.app.clone(), self.app.clone());
@@ -238,7 +241,7 @@ impl LinearView {
                     .dense()
                     .label(words::SAVE)
                     .on_click(move |_, _, cx| {
-                        save_edits(&save_app, &title, &description, &was, cx);
+                        save_edits(&save_app, &title, &description, cx);
                     }),
             )
             .into_any_element()
@@ -281,17 +284,29 @@ impl LinearView {
             description.update(cx, |input, cx| {
                 input.set_value(detail.description.clone().unwrap_or_default(), window, cx);
             });
-            let (body, was) = (description.clone(), Original::of(detail));
+            let body = description.clone();
             let enter = cx.subscribe(&title, move |_, field, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
-                    save_edits(&app, &field, &body, &was, cx);
+                    save_edits(&app, &field, &body, cx);
                 }
             });
+            let draft = |this: &mut Self, event: &InputEvent, cx: &mut Context<'_, Self>| {
+                if matches!(event, InputEvent::Change) {
+                    this.app.update(cx, |app, _| app.linear_draft_changed());
+                }
+            };
+            let changes = [
+                cx.subscribe(&title, move |this, _, event, cx| draft(this, event, cx)),
+                cx.subscribe(&description, move |this, _, event, cx| {
+                    draft(this, event, cx)
+                }),
+            ];
             EditorFields {
                 identifier: detail.issue.identifier.clone(),
                 title,
                 description,
                 _enter: enter,
+                _changes: changes,
             }
         })
     }
@@ -326,17 +341,20 @@ fn edits(was: &Original, title: String, description: String) -> Option<IssuePatc
     })
 }
 
-/// Save: writes what changed in the fields, then leaves editing.
+/// Save: writes what changed in the fields against the issue as it
+/// stands, which an earlier Save may have moved on, then leaves editing.
 fn save_edits(
     app: &Entity<crate::state::app::AppState>,
     title: &Entity<InputState>,
     description: &Entity<TextareaState>,
-    was: &Original,
     cx: &mut App,
 ) {
+    let Some(was) = app.read(cx).linear().detail.as_ref().map(Original::of) else {
+        return;
+    };
     let title = title.read(cx).value().to_string();
     let description = description.read(cx).value().to_string();
-    let patch = edits(was, title, description);
+    let patch = edits(&was, title, description);
     app.update(cx, |app, cx| match patch {
         // Leaves editing once Linear took it; refused, the editor stays.
         Some(patch) => app.save_linear_issue(patch, cx),
