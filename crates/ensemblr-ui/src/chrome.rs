@@ -7,7 +7,9 @@
 //! through. Controls on the chrome are raised off it.
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{AnyElement, App, Hsla, IntoElement, ParentElement as _, Styled as _, div, hsla, px};
+use gpui::{
+    AnyElement, App, BoxShadow, Hsla, IntoElement, ParentElement as _, Styled, div, hsla, point, px,
+};
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 
@@ -109,4 +111,40 @@ pub fn raised_edge(cx: &App) -> Hsla {
     } else {
         hsla(0., 0., 0., 0.12)
     }
+}
+
+/// A surface that floats over the window (a tooltip, a popover, a dialog)
+/// in dark: its edge in the input's stronger grey and a deeper shadow,
+/// since the border and light's faint shadow vanish between two
+/// near-blacks. Light keeps what the surface set, so it can't change.
+#[must_use]
+pub fn floating<E: Styled>(surface: E, cx: &App) -> E {
+    if cx.theme().is_dark() {
+        surface
+            .border_color(cx.theme().input)
+            .shadow(dark_float_shadow())
+    } else {
+        surface
+    }
+}
+
+/// The shadow under a floating surface in dark: black strong enough to
+/// show on a near-black page, as light's soft grey shows on white.
+fn dark_float_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.5),
+            offset: point(px(0.), px(6.)),
+            blur_radius: px(16.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.35),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(3.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+    ]
 }

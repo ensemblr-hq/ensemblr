@@ -230,7 +230,7 @@ impl From<SharedString> for Tip {
 /// puts its own content on it and places it itself.
 pub fn surface(cx: &App) -> Div {
     let theme = cx.theme();
-    div()
+    let card = div()
         .px(px(PAD_X))
         .py(px(PAD_Y))
         .bg(theme.popover)
@@ -238,7 +238,8 @@ pub fn surface(cx: &App) -> Div {
         .border(px(BORDER))
         .border_color(theme.border)
         .rounded(theme.radius)
-        .shadow_md()
+        .shadow_md();
+    crate::chrome::floating(card, cx)
 }
 
 /// How far the pointer moves from where it pressed the element before the

@@ -16,7 +16,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InlineTokenContext, TextareaState};
-use gpui_component::{ActiveTheme as _, Icon, IconName, ThemeStyled as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::ComposerView;
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, TrayItem, popup_label};
@@ -459,7 +459,13 @@ impl ComposerView {
                         .track_scroll(&self.popup_scroll)
                         .p_1()
                         .gap_y_1()
-                        .popover_style(cx)
+                        .rounded(cx.theme().radius)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().popover)
+                        .text_color(cx.theme().popover_foreground)
+                        .shadow_md()
+                        .map(|popup| ensemblr_ui::chrome::floating(popup, cx))
                         .children(rows)
                         .when_some(footer, |list, footer| {
                             list.child(

@@ -84,6 +84,7 @@ pub(super) fn popup(
         .bg(cx.theme().popover)
         .text_color(cx.theme().popover_foreground)
         .shadow_md()
+        .map(|popup| ensemblr_ui::chrome::floating(popup, cx))
         .occlude()
         .children(rows)
         .into_any_element()

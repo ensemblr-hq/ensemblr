@@ -336,10 +336,11 @@ fn layer_corners(look: Look, decorations: Decorations, scale: f32) -> Corners<Pi
     }
 }
 
-/// How much black an open dialog lays over a dark window: enough to set the
-/// dialog forward, little enough that the page behind stays legible. At
-/// 0.55 a dark page went almost to black.
-const DARK_DIM: f32 = 0.3;
+/// How much black an open dialog lays over a dark window: the lightness
+/// step light's slate takes off its page (about 5 L*), so the dialog comes
+/// forward as far in both modes. At 0.55 a dark page went almost to black;
+/// at 0.3 it barely dimmed.
+const DARK_DIM: f32 = 0.4;
 
 /// How much a cool slate an open dialog lays over a light window: little
 /// enough that the sidebar and the content panel keep their edges. At 0.15
@@ -647,11 +648,36 @@ mod tests {
     }
 
     #[test]
-    fn a_dark_dialog_dim_keeps_the_page_behind_legible() {
-        // The page keeps at least two thirds of its brightness under it.
-        let alpha = dim(true, gpui::white()).a;
-        assert!(alpha <= 1. / 3., "dims by {alpha}");
-        assert!(dim(true, gpui::white()).a > 0., "a dialog still dims");
+    fn a_dark_dialog_dim_takes_lights_lightness_step() {
+        // CIE L* of an sRGB grey from 0 to 1.
+        fn lightness(value: f32) -> f32 {
+            let linear = if value <= 0.040_45 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            };
+            if linear > 0.008_856 {
+                116. * linear.cbrt() - 16.
+            } else {
+                903.3 * linear
+            }
+        }
+        // Each mode's page, under its dim.
+        let laid = |page: f32, dim: gpui::Hsla| {
+            let tint = gpui::Rgba::from(dim);
+            page * (1. - dim.a) + tint.g * dim.a
+        };
+        let (light_page, dark_page) = (252. / 255., 27. / 255.);
+        let light = lightness(light_page) - lightness(laid(light_page, dim(false, gpui::black())));
+        let dark = lightness(dark_page) - lightness(laid(dark_page, dim(true, gpui::white())));
+        assert!(
+            (dark - light).abs() < 1.5,
+            "dark dims {dark:.1} L*, light {light:.1}"
+        );
+        assert!(
+            dim(true, gpui::white()).a < 0.55,
+            "the page behind stays legible"
+        );
     }
 
     /// A view with nothing in it, for a window to frame.

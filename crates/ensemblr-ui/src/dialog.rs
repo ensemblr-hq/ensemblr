@@ -63,6 +63,17 @@ pub fn surface(cx: &App) -> Hsla {
     }
 }
 
+/// A dialog's edge: the border, and in dark the input's stronger grey, as
+/// every floating surface takes ([`crate::chrome::floating`]). The
+/// dialog's own animation sets its shadow.
+fn edge(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        cx.theme().input
+    } else {
+        cx.theme().border
+    }
+}
+
 /// A dialog's title `text`, with the close × as a button beside it when
 /// `kind` has one. The dialog sets it in its one title style.
 fn title(text: SharedString, kind: Kind) -> AnyElement {
@@ -120,6 +131,7 @@ pub fn open_with(
             .width(width(size, window))
             .p(px(PADDING))
             .bg(surface(cx))
+            .border_color(edge(cx))
             .close_button(false);
         let (text, kind, dialog) = build(dialog, window, cx);
         if kind == Kind::Search {
@@ -143,6 +155,7 @@ pub fn open_alert(
             .width(width(size, window))
             .p(px(PADDING))
             .bg(surface(cx))
+            .border_color(edge(cx))
             .close_button(false);
         build(alert, window, cx)
     });
