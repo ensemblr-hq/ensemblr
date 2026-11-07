@@ -57,7 +57,7 @@ impl Composer {
             "The model and thinking level this Task runs on, from its next message".to_owned()
         });
         let open = self.picker.clone();
-        let popover = Popover::new("model-picker")
+        let popover = ensemblr_ui::chrome::overlay(Popover::new("model-picker"), cx)
             .anchor(Anchor::BottomLeft)
             .offset(self.lift.offset())
             .p_0()

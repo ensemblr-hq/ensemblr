@@ -11,6 +11,7 @@ use ensemblr_core::plan::PlanDecision;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -150,12 +151,11 @@ fn pending(
                         )
                         .child(
                             Button::new("plan-approve")
-                                .primary()
+                                .primary_action(!deciding, cx)
                                 .dense()
                                 .label(words::APPROVE)
                                 .tip(words::APPROVE_DOES)
                                 .loading(deciding)
-                                .disabled(deciding)
                                 .on_click(answer(PlanAnswer::Approve { message: None })),
                         ),
                 ),

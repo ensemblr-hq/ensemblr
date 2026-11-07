@@ -68,7 +68,7 @@ pub(crate) fn collaborators_button(
         None => (sharing.collaborators.len(), "Collaborators".to_owned()),
     };
     let (model, invite) = (model.clone(), invite.clone());
-    let popover = Popover::new("task-collaborators")
+    let popover = ensemblr_ui::chrome::overlay(Popover::new("task-collaborators"), cx)
         .anchor(Anchor::TopRight)
         .open(open)
         .on_open_change(on_open_change)

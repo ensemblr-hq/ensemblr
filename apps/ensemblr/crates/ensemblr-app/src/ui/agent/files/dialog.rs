@@ -4,6 +4,7 @@
 //! right-aligned. Each is a view that notifies itself when the daemon
 //! answers; the dialog layer only frames it.
 
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
@@ -21,9 +22,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 
@@ -323,13 +322,12 @@ impl Render for Restore {
             .child(
                 h_flex().justify_end().gap_2().child(cancel()).child(
                     Button::new("restore-files")
-                        .primary()
+                        .primary_action(can, cx)
                         .label(if self.restoring {
                             words::RESTORING
                         } else {
                             words::RESTORE
                         })
-                        .disabled(!can)
                         .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
                 ),
             )

@@ -485,7 +485,7 @@ mod tests {
         let (border, danger, info, sidebar, dark) = shown(cx);
         assert!(dark, "the mode stays dark");
         assert_ne!(border, before.0, "the edges are raised");
-        assert_eq!(danger, gpui::rgb(0x00f0_5560).into());
+        assert_eq!(danger, gpui::rgb(0x00f3_606a).into());
         assert_eq!(info, gpui::rgb(0x004e_bdf7).into());
         assert!(
             (sidebar.a - 1.).abs() < f32::EPSILON,
@@ -910,6 +910,55 @@ mod tests {
             "attention too faint:\n{}",
             misses.join("\n")
         );
+    }
+
+    /// In dark every menu, popover and dropdown is one raised surface: a
+    /// clear step above the panel and above the cards and wells it opens
+    /// over (Board cards, the composer's grey), since gpui-component's
+    /// menus can't take an edge of their own and its 10% ring is about
+    /// 1.3:1 there.
+    #[test]
+    fn a_dark_overlay_sits_a_step_above_what_it_opens_over() {
+        let mut misses = Vec::new();
+        for (variant, colors) in variants() {
+            if !variant.ends_with("\"dark\"") {
+                continue;
+            }
+            let overlay = hex_of(&colors, "popover.background");
+            for (under, floor) in [
+                ("background", 1.18),
+                ("group_box.background", 1.12),
+                ("muted.background", 1.07),
+            ] {
+                let ratio = contrast(overlay, hex_of(&colors, under));
+                if ratio < floor {
+                    misses.push(format!("{variant}: over {under} is {ratio:.2}"));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "{}", misses.join("\n"));
+    }
+
+    /// An off primary action (`state::disabled_primary`) is one neutral
+    /// fill, `secondary`, with its label in the 3:1 control grey, in both
+    /// looks, every palette, contrast and mode; and the fill stays a
+    /// step off the panel, so the button still reads as a button.
+    #[test]
+    fn an_off_primarys_label_holds_three_to_one_on_its_neutral_fill() {
+        let mut misses = Vec::new();
+        for (variant, colors) in variants() {
+            let dark = variant.ends_with("\"dark\"");
+            let fill = hex_of(&colors, "secondary.background");
+            let ink = hex(super::contrast::edge(dark));
+            let ratio = contrast(ink, fill);
+            if ratio < 3. {
+                misses.push(format!("{variant}: label on the fill is {ratio:.2}"));
+            }
+            if contrast(fill, hex_of(&colors, "background")) <= 1.05 {
+                misses.push(format!("{variant}: the fill vanishes on the panel"));
+            }
+        }
+        assert!(misses.is_empty(), "{}", misses.join("\n"));
     }
 
     #[test]

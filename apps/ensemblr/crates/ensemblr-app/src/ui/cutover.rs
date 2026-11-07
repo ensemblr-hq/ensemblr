@@ -7,6 +7,7 @@ use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -397,10 +398,9 @@ impl CutoverView {
                             .on_click(move |_, _, cx| leave.update(cx, AppState::back))
                     } else {
                         Button::new("cutover-run")
-                            .primary()
+                            .primary_action(can_apply && !busy, cx)
                             .label(words::RUN)
                             .loading(model.stage() == CutoverStage::Applying)
-                            .disabled(!can_apply || busy)
                             .on_click(move |_, _, cx| {
                                 crate::state::cutover::apply(&app, cx);
                             })

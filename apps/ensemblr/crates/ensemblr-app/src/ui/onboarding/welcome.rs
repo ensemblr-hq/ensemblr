@@ -77,7 +77,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                         row.child(
                             Icon::new(IconName::Check)
                                 .small()
-                                .text_color(cx.theme().foreground),
+                                .text_color(ensemblr_ui::theme::accent(cx)),
                         )
                     }),
             )

@@ -3,16 +3,16 @@
 //! disabled on a refusal, then `SetRoot`.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{App, Entity, ParentElement as _, PathPromptOptions, Styled as _, Window, div, px};
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::notification::Notification;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::model::settings::root::Confirm;
@@ -94,9 +94,8 @@ pub(crate) fn open(
                 words::CANCEL,
                 Button::new("root-use")
                     .dense()
-                    .primary()
+                    .primary_action(usable, cx)
                     .label(words::ROOT_USE)
-                    .disabled(!usable)
                     .on_click({
                         let (config, path) = (config.clone(), path.clone());
                         move |_, window, cx| use_root(&config, &path, window, cx)

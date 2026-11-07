@@ -15,7 +15,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::progress::ProgressCircle;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::{ComposerView, Gauge};
@@ -24,8 +23,12 @@ use crate::model::chat::composer::fullness;
 use crate::state::chat::composer::ComposerState;
 use crate::strings::chat::composer as words;
 
-/// The gauge's ring.
-const RING: f32 = 15.;
+/// The gauge's bar: short and flat, so it reads as a level and never as
+/// the working spinner a ring with an arc looks like beside Send.
+const BAR_WIDTH: f32 = 18.;
+
+/// The gauge's bar's height.
+const BAR_HEIGHT: f32 = 4.;
 
 /// The gauge's popover's width.
 const GAUGE_WIDTH: f32 = 260.;
@@ -139,38 +142,34 @@ impl ComposerView {
             }))
     }
 
-    /// The gauge: a ring that fills with the context window, and its
-    /// popover. It shows only once there is usage (`shows_gauge`).
+    /// The gauge: a short bar that fills with the context window, and
+    /// its popover. It shows only once there is usage (`shows_gauge`).
     fn gauge(&self, gauge: Gauge, cx: &Context<'_, Self>) -> impl IntoElement {
         let share = gauge.usage.map(fullness);
         let percent = share.map(percent);
         let muted = cx.theme().muted_foreground;
-        let ring = div()
+        let bar = div()
             .relative()
-            .size(px(RING))
-            .child(
-                ProgressCircle::new("composer-gauge-track")
-                    .value(100.)
-                    .color(muted.opacity(if share.is_some() { 0.18 } else { 0.45 }))
-                    .absolute()
-                    .size(px(RING)),
-            )
-            .when_some(share, |ring, share| {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "a share from 0 to 1, as a percent"
-                )]
-                let value = (share * 100.) as f32;
-                ring.child(
-                    ProgressCircle::new("composer-gauge-fill")
-                        .value(value)
-                        .color(cx.theme().foreground)
-                        .accessibility_label(words::gauge(percent))
+            .w(px(BAR_WIDTH))
+            .h(px(BAR_HEIGHT))
+            .rounded_full()
+            .bg(muted.opacity(if share.is_some() { 0.25 } else { 0.45 }))
+            .when_some(share, |bar, share| {
+                #[expect(clippy::cast_possible_truncation, reason = "a share from 0 to 1")]
+                let share = share.clamp(0., 1.) as f32;
+                bar.child(
+                    div()
                         .absolute()
-                        .size(px(RING)),
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        // Never thinner than its own round end.
+                        .w(px((BAR_WIDTH * share).max(BAR_HEIGHT)))
+                        .rounded_full()
+                        .bg(cx.theme().foreground),
                 )
             });
-        Popover::new("composer-gauge")
+        ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
             .anchor(Anchor::BottomRight)
             .trigger(
                 Button::new("composer-gauge-button")
@@ -178,7 +177,8 @@ impl ComposerView {
                     .dense()
                     .compact()
                     .tip(words::gauge(percent))
-                    .child(ring),
+                    .accessibility_label(words::gauge(percent))
+                    .child(bar),
             )
             .open(self.gauge_open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {

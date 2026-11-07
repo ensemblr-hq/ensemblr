@@ -62,7 +62,7 @@ pub(super) fn footer(
         .w(px(ensemblr_ui::parts::DENSE_CONTROL))
         .tip(words::health(phrase))
         .child(trigger_mark(health::tone(phrase), cx));
-    let popover = Popover::new("health-popover")
+    let popover = ensemblr_ui::chrome::overlay(Popover::new("health-popover"), cx)
         .anchor(Anchor::BottomLeft)
         .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
         .open(sidebar.health_open)

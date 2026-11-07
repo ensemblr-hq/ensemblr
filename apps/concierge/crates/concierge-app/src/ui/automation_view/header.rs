@@ -6,6 +6,7 @@
 use chrono::Local;
 use concierge_client::{list_names, run_machines_note};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
@@ -195,7 +196,7 @@ impl AutomationView {
         let save = self.model.clone();
         Button::new("save-automation")
             .dense()
-            .primary()
+            .primary_action(model.can_save(cx), cx)
             .icon(IconName::Check)
             .label("Save")
             .tip(if held_back {
@@ -204,7 +205,6 @@ impl AutomationView {
                 save_keys()
             })
             .loading(model.pending() == Some(Pending::Saving))
-            .disabled(!model.can_save(cx))
             .on_click(move |_, _, cx| save.update(cx, AutomationModel::save))
     }
 

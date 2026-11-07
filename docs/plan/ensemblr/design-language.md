@@ -213,7 +213,7 @@ neutrals, shapes, blur and layout stay. Blue means "needs you" in every set.
 | Protanopia, Deuteranopia | light | `#2b64c3` | `#9a5503` | `#1b575a` | `#2b64c3` | `#9a5503` |
 | Protanopia, Deuteranopia | dark | `#4693f1` / `#5f9df2` | `#e39849` | `#70c0c9` | `#4693f1` | `#e39849` |
 | Tritanopia | light | `#1d4a93` | `#b52f1f` | `#753b07` | `#1d4a93` | `#b52f1f` |
-| Tritanopia | dark | `#4ebdf7` | `#f05560` / `#ff7a83` | `#ddae6c` | `#4ebdf7` | `#f05560` |
+| Tritanopia | dark | `#4ebdf7` | `#f3606a` / `#ff7a83` | `#ddae6c` | `#4ebdf7` | `#f3606a` |
 
 Revision 2 darkened two light-mode failed marks (`#aa5f04` → `#9a5503`, `#d33d2c` → `#b52f1f`) so
 they keep 3:1 on blurred chrome. Separation, Machado 2009 at severity 1.0, OKLab distance (0.10 is

@@ -4,6 +4,7 @@
 
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
@@ -15,9 +16,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::ProjectView;
 use crate::model::grants::HELD_BACK;
@@ -107,7 +106,7 @@ impl ProjectView {
         let start = self.app.clone();
         Button::new("project-new-task")
             .dense()
-            .primary()
+            .primary_action(!blocked, cx)
             .icon(IconName::Plus)
             .label("New Task")
             .tip(if held_back {
@@ -116,7 +115,6 @@ impl ProjectView {
                 "Starts a Task in this Project, with its Folders and Instructions"
             })
             .loading(app.is_creating())
-            .disabled(blocked)
             .on_click(move |_, _, cx| {
                 start.update(cx, |app, cx| app.new_project_task(project, cx));
             })

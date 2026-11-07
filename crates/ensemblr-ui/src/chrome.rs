@@ -128,6 +128,36 @@ pub fn floating<E: Styled>(surface: E, cx: &App) -> E {
     }
 }
 
+/// A gpui-component `Popover` (or anything drawn with its
+/// `popover_style`) raised like every other overlay in dark: a crisp ring
+/// in the input's stronger edge where gpui-component draws its 10% ink ring
+/// (about 1.3:1, lost over cards), and the deeper shadow. The ring sits
+/// outside the surface, as gpui-component's does, so nothing moves. Light
+/// keeps gpui-component's ring and shadow.
+///
+/// gpui-component's `PopupMenu` can't be styled from outside; it gets the
+/// raised dark `popover.background` only.
+#[must_use]
+pub fn overlay<E: Styled>(popover: E, cx: &App) -> E {
+    if cx.theme().is_dark() {
+        popover.shadow(overlay_shadow(cx))
+    } else {
+        popover
+    }
+}
+
+/// [`overlay`]'s shadow: the ring, then [`dark_float_shadow`].
+fn overlay_shadow(cx: &App) -> Vec<BoxShadow> {
+    let ring = BoxShadow {
+        color: cx.theme().input,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(1.),
+        inset: false,
+    };
+    std::iter::once(ring).chain(dark_float_shadow()).collect()
+}
+
 /// The shadow under a floating surface in dark: black strong enough to
 /// show on a near-black page, as light's soft grey shows on white.
 fn dark_float_shadow() -> Vec<BoxShadow> {

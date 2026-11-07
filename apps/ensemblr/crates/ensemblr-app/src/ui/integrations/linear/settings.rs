@@ -3,6 +3,7 @@
 use ensemblr_client::integrations::LinearAccountState;
 use ensemblr_core::integrations::{LinearAccountId, SignInId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -10,7 +11,7 @@ use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
 };
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _};
 
 use crate::command::integrations::IntegrationsCommand;
@@ -176,7 +177,7 @@ fn connect_row(
         words::SIGN_IN,
         blocked.map(SharedString::from),
         Button::new("linear-connect-settings")
-            .primary()
+            .primary_action(!(starting || (blocked.is_some() && sign_in.is_none())), cx)
             .dense()
             .label(if starting {
                 words::STARTING
@@ -185,7 +186,6 @@ fn connect_row(
             } else {
                 words::CONNECT
             })
-            .disabled(starting || (blocked.is_some() && sign_in.is_none()))
             .on_click(move |_, window, cx| {
                 connect.update(cx, |app, cx| {
                     if let Some(attempt) = sign_in {
