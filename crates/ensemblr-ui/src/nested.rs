@@ -294,8 +294,14 @@ impl RenderOnce for Inner {
                     .debug_selector(move || name.to_string())
                     .probe(probed)
             });
-        // An icon's hit target is square, whatever its parent's layout.
-        let square = matches!(face, Face::Icon(_)).then(|| size + 2. * pull);
+        let is_icon = matches!(face, Face::Icon(_));
+        // An icon's box sits in its hit target, which lies over the room
+        // round it; a label's hit target pads it instead.
+        let visible = if is_icon {
+            visible.absolute().top(px(pull)).left(px(pull))
+        } else {
+            visible
+        };
         let visible: AnyElement = match face {
             Face::Icon(_) if busy => visible
                 .w(px(size))
@@ -318,16 +324,24 @@ impl RenderOnce for Inner {
                 .children(trailing.map(|icon| icon.size(px(icon_size::META))))
                 .into_any_element(),
         };
-        div()
-            .id(id)
-            .group(group)
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(pull))
-            .m(px(-pull))
-            .when_some(square, |hit, side| hit.w(px(side)))
+        let hit = div().id(id).group(group).flex_none();
+        // An icon's hit target is laid over its place, absolutely: an
+        // element measured at its content's width (a text field's inline
+        // chip) would otherwise count the target's padding against its
+        // margins and come out 1 px wide.
+        let hit = if is_icon {
+            hit.absolute()
+                .top(px(-pull))
+                .left(px(-pull))
+                .size(px(size + 2. * pull))
+        } else {
+            hit.flex()
+                .items_center()
+                .justify_center()
+                .p(px(pull))
+                .m(px(-pull))
+        };
+        let hit = hit
             .when_some(hit_selector, |hit, name| hit.debug_selector(move || name))
             .cursor_pointer()
             // No press on it starts a text selection.
@@ -346,7 +360,17 @@ impl RenderOnce for Inner {
             })
             .when_some(tip, |hit, tip| hit.tip(tip))
             .child(visible)
-            .reachable()
+            .reachable();
+        if is_icon {
+            div()
+                .relative()
+                .flex_none()
+                .size(px(size))
+                .child(hit)
+                .into_any_element()
+        } else {
+            hit.into_any_element()
+        }
     }
 }
 

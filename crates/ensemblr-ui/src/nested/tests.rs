@@ -149,3 +149,33 @@ fn a_bar_of_tabs_keeps_even_room_round_its_controls() {
     assert!(crate::space::SCALE.contains(&room));
     assert!(bar_height(BAR_CONTROL) >= HIT);
 }
+
+/// A chip with an inner control in a container that shrink-wraps it, laid
+/// out at its content's width as a text field lays out its inline chips.
+struct ShrinkWrapped;
+
+impl Render for ShrinkWrapped {
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        div().relative().size_full().child(
+            div().absolute().top(px(40.)).left(px(40.)).child(
+                h_flex()
+                    .debug_selector(|| "chip".to_owned())
+                    .h(px(22.))
+                    .pl(px(8.))
+                    .pr(px(inset(22.)))
+                    .child("notes.md")
+                    .child(Inner::icon("x", IconName::Close, size(22.)).tip("Remove")),
+            ),
+        )
+    }
+}
+
+#[gpui::test]
+fn a_chip_measured_at_its_content_width_keeps_its_width(cx: &mut TestAppContext) {
+    cx.update(crate::theme::init);
+    let (_, cx) = cx.add_window_view(|_, _| ShrinkWrapped);
+    cx.run_until_parked();
+    let chip = cx.debug_bounds("chip").unwrap();
+    // Its label, its padding and the ×'s box: well past a few pixels.
+    assert!(chip.size.width > px(40.), "{chip:?}");
+}
