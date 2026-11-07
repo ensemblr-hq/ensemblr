@@ -161,7 +161,7 @@ pub fn radios(
                     div()
                         .relative()
                         .child(radio)
-                        .when(!checked && enabled, |cell| cell.child(edge(cx))),
+                        .when(!checked, |cell| cell.child(edge(cx))),
                 )
                 .into_any_element()
         })

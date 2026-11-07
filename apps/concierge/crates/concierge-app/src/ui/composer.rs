@@ -14,6 +14,7 @@
 
 use concierge_client::TaskStatus;
 use concierge_core::Harness;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -26,9 +27,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{
     Enter, Escape, IndentInline, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState,
 };
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use ensemblr_ui::grow::GrowCap;
 
@@ -568,7 +567,7 @@ impl Composer {
                     })
                     .child(
                         Button::new("send")
-                            .primary()
+                            .primary_action(can_send || sending, cx)
                             .icon(IconName::ArrowUp)
                             .label("Send")
                             .tip({
@@ -576,7 +575,6 @@ impl Composer {
                                 format!("{}. {}", key.hint_in(style), key.detail_in(style))
                             })
                             .loading(sending)
-                            .disabled(!can_send && !sending)
                             .on_click(move |_, _, cx| {
                                 // The view is gone only when its window closed.
                                 let _gone = view.update(cx, |this, cx| this.send(cx));

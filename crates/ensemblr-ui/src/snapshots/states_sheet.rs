@@ -16,9 +16,10 @@ use gpui_component::checkbox::Checkbox;
 use gpui_component::radio::Radio;
 use gpui_component::switch::Switch;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, Selectable as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, Selectable as _, ThemeStyled as _, h_flex, v_flex,
 };
 
+use crate::parts::PrimaryAction as _;
 use crate::space;
 use crate::state::{self, Fill};
 use crate::type_ramp::TypeRamp as _;
@@ -86,10 +87,11 @@ enum Control {
     Checkbox,
     Radio,
     Link,
+    Overlay,
 }
 
 impl Control {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::NavRow,
         Self::MenuRow,
         Self::QuietRow,
@@ -106,6 +108,7 @@ impl Control {
         Self::Checkbox,
         Self::Radio,
         Self::Link,
+        Self::Overlay,
     ];
 
     const fn label(self) -> &'static str {
@@ -126,6 +129,7 @@ impl Control {
             Self::Checkbox => "Checkbox",
             Self::Radio => "Radio",
             Self::Link => "Link",
+            Self::Overlay => "Menu or popover",
         }
     }
 
@@ -141,7 +145,12 @@ impl Control {
     const fn selects(self) -> bool {
         !matches!(
             self,
-            Self::QuietRow | Self::Chip | Self::DangerGhost | Self::Close | Self::Link
+            Self::QuietRow
+                | Self::Chip
+                | Self::DangerGhost
+                | Self::Close
+                | Self::Link
+                | Self::Overlay
         )
     }
 }
@@ -286,12 +295,15 @@ fn cell(control: Control, shown: Shown, index: usize, cx: &App) -> AnyElement {
             .disabled(shown == Shown::Disabled)
             .into_any_element(),
         Control::Link => link(shown, cx),
+        Control::Overlay => return overlay(shown, cx),
     };
     let held = cell_box().child(element);
     match shown {
         Shown::Focus => cell_box()
             .child(ringed(div().p(px(2.)).child(held), cx))
             .into_any_element(),
+        // An off primary draws its own neutral look, not a faded accent.
+        Shown::Disabled if matches!(control, Control::Primary) => held.into_any_element(),
         Shown::Disabled => held.opacity(state::DISABLED_OPACITY).into_any_element(),
         _ => held.into_any_element(),
     }
@@ -313,9 +325,13 @@ fn drawn(control: Control, shown: Shown, cx: &App) -> Div {
         .px(px(space::INLINE))
         .rounded_md()
         .text_body()
+        .relative()
         .when(selected, |row| row.font_weight(FontWeight::MEDIUM))
         .when_some(token_fill(control, shown), |row, fill| {
             row.bg(fill.color(cx))
+        })
+        .when(selected && matches!(control, Control::NavRow), |row| {
+            row.child(crate::nav_row::selected_mark(cx))
         })
         .child(div().truncate().child(words))
 }
@@ -346,12 +362,11 @@ fn button(control: Control, shown: Shown, id: SharedString, cx: &App) -> AnyElem
             .foreground(ink)
     };
     let button = match (control, shown) {
-        (Control::Primary, Shown::Hover) => {
-            base.custom(custom(theme.primary_hover, theme.primary_foreground))
-        }
-        (Control::Primary, Shown::Pressed) => {
-            base.custom(custom(theme.primary_active, theme.primary_foreground))
-        }
+        // The primary look with its hover or press fill set on it: a
+        // custom variant fades the accent.
+        (Control::Primary, Shown::Hover) => base.primary().bg(theme.primary_hover),
+        (Control::Primary, Shown::Pressed) => base.primary().bg(theme.primary_active),
+        (Control::Primary, Shown::Disabled) => base.primary_action(false, cx),
         (Control::Primary, _) => base.primary(),
         (Control::DangerGhost, Shown::Hover) => {
             base.custom(custom(Fill::Quiet.color(cx), theme.danger))
@@ -369,6 +384,32 @@ fn button(control: Control, shown: Shown, id: SharedString, cx: &App) -> AnyElem
         _ => base.ghost(),
     };
     button.disabled(shown == Shown::Disabled).into_any_element()
+}
+
+/// A menu or popover, raised as every overlay is: gpui-component's
+/// surface with [`crate::chrome::overlay`]'s dark edge and shadow, at rest
+/// and with its highlighted row (`accent.background`, the menu's own).
+fn overlay(shown: Shown, cx: &App) -> AnyElement {
+    if !matches!(shown, Shown::Rest | Shown::Hover) {
+        return none(cx);
+    }
+    let theme = cx.theme();
+    let row = h_flex()
+        .h(px(20.))
+        .w_full()
+        .px(px(space::TIGHT))
+        .rounded_sm()
+        .text_small()
+        .when(shown == Shown::Hover, |row| row.bg(theme.accent))
+        .child("Rename");
+    let surface = crate::chrome::overlay(div().popover_style(cx), cx)
+        .w_full()
+        .p(px(2.))
+        .child(row);
+    cell_box()
+        .pr(px(space::INLINE))
+        .child(surface)
+        .into_any_element()
 }
 
 /// A window control that closes: red under the pointer.

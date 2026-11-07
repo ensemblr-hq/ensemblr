@@ -232,7 +232,7 @@
         "primary.hover.background": "#356bf7",
         "primary.active.background": "#2253d2",
         "primary.foreground": "#ffffff",
-        "popover.background": "#262523",
+        "popover.background": "#2a2927",
         "popover.foreground": "#ebeae7",
         "accordion.background": "#1b1a19",
         "group_box.background": "#201f1d",

@@ -8,6 +8,7 @@ use ensemblr_core::review::CommentId;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -49,6 +50,9 @@ pub(crate) enum MergeStep {
 /// The merge dialog's content.
 pub(crate) struct MergeDialog {
     review: Entity<ReviewState>,
+    /// The window the dialog is open in: a summary that can't be made
+    /// closes it and lands under Merge… in Checks instead.
+    window: Option<gpui::AnyWindowHandle>,
     step: MergeStep,
     method: MergeMethod,
     ticked: bool,
@@ -56,7 +60,9 @@ pub(crate) struct MergeDialog {
 
 /// Opens the merge dialog: its summary first, from a fresh refresh.
 pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
-    let view = cx.new(|cx| MergeDialog::new(review, cx));
+    review.update(cx, |review, cx| review.set_merge_failure(None, cx));
+    let handle = window.window_handle();
+    let view = cx.new(|cx| MergeDialog::new(review, Some(handle), cx));
     dialog_kit::open(
         Kind::Form,
         Size::Medium,
@@ -91,9 +97,14 @@ pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut A
 
 impl MergeDialog {
     /// The dialog for `review`'s pull request, its summary on its way.
-    pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
+    pub(crate) fn new(
+        review: Entity<ReviewState>,
+        window: Option<gpui::AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let mut dialog = Self {
             review,
+            window,
             step: MergeStep::Preparing,
             method: MergeMethod::default(),
             ticked: false,
@@ -122,6 +133,7 @@ impl MergeDialog {
         let method = methods(&preview)[0];
         Self {
             review,
+            window: None,
             step: MergeStep::Summary(Box::new(preview)),
             method,
             ticked: false,
@@ -152,7 +164,18 @@ impl MergeDialog {
                 self.method = methods(&preview).first().copied().unwrap_or_default();
                 MergeStep::Summary(preview)
             }
-            Err(error) => MergeStep::Failed(failures::of(&error).into()),
+            Err(error) => {
+                let why: SharedString = failures::of(&error).into();
+                self.review.update(cx, |review, cx| {
+                    review.set_merge_failure(Some(why.clone()), cx);
+                });
+                if let Some(handle) = self.window {
+                    cx.defer(move |cx| {
+                        let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
+                    });
+                }
+                MergeStep::Failed(why)
+            }
         };
         cx.notify();
     }
@@ -197,7 +220,7 @@ impl MergeDialog {
                     })),
                 ) => {
                     toast(handle, Notification::info(failures::of(&error)), cx);
-                    *dialog = Self::new(dialog.review.clone(), cx);
+                    *dialog = Self::new(dialog.review.clone(), dialog.window, cx);
                     cx.notify();
                 }
                 Err(error) => {
@@ -354,7 +377,7 @@ impl MergeDialog {
                 if check.danger() {
                     button.with_variant(ButtonVariant::Danger)
                 } else {
-                    button.primary()
+                    button.primary_action(!merging && check.allowed(), cx)
                 }
             })
             .on_click(cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)));

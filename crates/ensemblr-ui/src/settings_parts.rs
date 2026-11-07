@@ -273,8 +273,8 @@ pub fn marked_row(
     row_of(label, description, control, below, cx)
 }
 
-/// A small muted file icon that names, in its tooltip, the file a value
-/// is set in: "Set in config.json".
+/// A small muted circled i that names, in its tooltip, the file a value
+/// is set in: "Set in config.json". Every settings note uses this glyph.
 pub fn file_mark(
     id: impl Into<SharedString>,
     tip: impl Into<SharedString>,
@@ -286,7 +286,7 @@ pub fn file_mark(
         .flex_none()
         .child(
             // META, beside the label's small step.
-            Icon::new(IconName::FileText)
+            Icon::new(IconName::Info)
                 .xsmall()
                 .text_color(cx.theme().muted_foreground),
         )

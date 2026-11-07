@@ -86,3 +86,58 @@ fn dismiss_esc_closes_the_cutover_review(cx: &mut TestAppContext) {
         crate::model::View::Cutover
     );
 }
+
+/// A review with `model` in a Main window.
+fn opened(model: CutoverModel, cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
+    cx.update(|cx| theme::init_with(Look::Ensemblr, cx));
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| app.set_cutover_fixture(model, cx));
+    let chrome = Chrome::Linux {
+        controls: WindowControls::default(),
+        decorated: true,
+    };
+    let layout = cx.new(|_| Layout::in_memory());
+    let (_, cx) = cx.add_window_view(|window, cx| MainWindow::new(app, layout, chrome, window, cx));
+    cx.run_until_parked();
+    cx
+}
+
+#[gpui::test]
+fn close_stays_while_there_is_something_to_run(cx: &mut TestAppContext) {
+    let mut scanning = CutoverModel::default();
+    scanning.begin_scan();
+    let cx = opened(scanning, cx);
+    assert!(cx.debug_bounds("cutover-close").is_some());
+}
+
+#[gpui::test]
+fn close_leaves_the_header_once_nothing_is_left_to_run(cx: &mut TestAppContext) {
+    use ensemblr_core::cutover::{
+        ConfigDigest, CutoverFacts, CutoverPath, CutoverPlaces, CutoverPlan,
+    };
+    let path = |path: &str| CutoverPath::from_path(std::path::Path::new(path)).unwrap();
+    let plan = CutoverPlan::from_facts(CutoverFacts {
+        places: CutoverPlaces {
+            source_root: path("/home/p/Ensemblr"),
+            source_config: path("/home/p/.config/ensemblr"),
+            destination_root: path("/home/p/Ensemblr-release"),
+            destination_config: path("/home/p/.config/ensemblr-release"),
+            destination_data: path("/home/p/.local/share/ensemblr"),
+        },
+        config_digest: ConfigDigest::of(b"nothing to move"),
+        projects: Vec::new(),
+        workspaces: Vec::new(),
+        sessions: Vec::new(),
+        skips: Vec::new(),
+        not_migrated: Vec::new(),
+    })
+    .unwrap();
+    let mut empty = CutoverModel::default();
+    let request = empty.begin_scan();
+    assert!(empty.finish_scan(request, Ok(plan)));
+    let cx = opened(empty, cx);
+    assert!(
+        cx.debug_bounds("cutover-close").is_none(),
+        "Done is the one way out"
+    );
+}

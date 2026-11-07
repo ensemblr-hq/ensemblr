@@ -6,6 +6,7 @@
 use concierge_client::AccountEntry;
 use concierge_core::AccountId;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::InteractiveElement as _;
@@ -13,7 +14,7 @@ use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, SharedString,
     Styled as _, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::clipboard::Clipboard;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex};
@@ -87,9 +88,8 @@ impl AccountPane {
         let unlocking = model.busy() == Some(Action::Unlock(account));
         let unlock = Button::new(SharedString::from(format!("unlock-account-{account}")))
             .dense()
-            .primary()
+            .primary_action(model.can_unlock(account), cx)
             .label(if unlocking { "Unlocking…" } else { "Unlock" })
-            .disabled(!model.can_unlock(account))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.model.update(cx, |model, cx| model.unlock(account, cx));
             }));

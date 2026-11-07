@@ -6,6 +6,7 @@ use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -19,8 +20,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::model::trackers::{self, AssigneeFilter};
@@ -362,10 +362,9 @@ impl Render for IssuePicker {
                     )
                     .child(
                         Button::new("issue-create")
-                            .primary()
+                            .primary_action(can_create, cx)
                             .dense()
                             .label(words::PICKER_CREATE)
-                            .disabled(!can_create)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.create(window, cx);
                             })),

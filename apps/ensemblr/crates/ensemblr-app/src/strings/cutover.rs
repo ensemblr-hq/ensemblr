@@ -18,7 +18,7 @@ pub(crate) const BLOCKED_DETAIL: &str =
     "Ensemblr will check again after the older app and its daemon have stopped.";
 pub(crate) const EMPTY: &str = "Nothing to move";
 pub(crate) const EMPTY_DETAIL: &str =
-    "No projects, workspaces or resumable sessions were found in the Ensemblr 0.2 folders.";
+    "No Projects, Workspaces or resumable Sessions were found in the Ensemblr 0.2 folders.";
 pub(crate) const FAILED: &str = "Ensemblr couldn't check the existing installation.";
 pub(crate) const APPLIED: &str = "Cutover complete";
 pub(crate) const REPEATED: &str = "Everything was already in place";
@@ -31,7 +31,7 @@ pub(crate) const SOURCE: &str = "Ensemblr 0.2";
 pub(crate) const DESTINATION: &str = "Release";
 pub(crate) const PROJECTS: &str = "Projects";
 pub(crate) const WORKSPACES: &str = "Workspaces";
-pub(crate) const SESSIONS: &str = "Resumable sessions";
+pub(crate) const SESSIONS: &str = "Resumable Sessions";
 pub(crate) const SKIPPED: &str = "Left in Ensemblr 0.2";
 pub(crate) const NOT_MIGRATED: &str = "Not moved";
 pub(crate) const ADOPT: &str = "Will move";
@@ -40,7 +40,10 @@ pub(crate) const ADOPTED: &str = "Moved";
 pub(crate) const ALREADY_PRESENT: &str = "Already present";
 /// The summary's labels, read after their number: "3 will move".
 pub(crate) const ALREADY_PRESENT_COUNT: &str = "already present";
-pub(crate) const SKIPPED_COUNT: &str = "left in Ensemblr 0.2";
+pub(crate) const SKIPPED_COUNT: &str = "left in 0.2";
+/// The summary's two rows: what the scan found, and what happens to it.
+pub(crate) const FOUND: &str = "Found";
+pub(crate) const OUTCOME: &str = "Outcome";
 pub(crate) const NOT_MIGRATED_COUNT: &str = "not moved";
 
 /// The summary's label for the items cutover moves, in the plan's tense
@@ -50,36 +53,36 @@ pub(crate) const fn adopt_count(moved: bool) -> &'static str {
 }
 
 pub(crate) const fn project_count(count: usize) -> &'static str {
-    if count == 1 { "project" } else { "projects" }
+    if count == 1 { "Project" } else { "Projects" }
 }
 
 pub(crate) const fn workspace_count(count: usize) -> &'static str {
     if count == 1 {
-        "workspace"
+        "Workspace"
     } else {
-        "workspaces"
+        "Workspaces"
     }
 }
 
 pub(crate) const fn session_count(count: usize) -> &'static str {
     if count == 1 {
-        "resumable session"
+        "resumable Session"
     } else {
-        "resumable sessions"
+        "resumable Sessions"
     }
 }
 
 pub(crate) fn applied(projects: u32, workspaces: u32, sessions: u32) -> String {
-    let project = if projects == 1 { "project" } else { "projects" };
+    let project = if projects == 1 { "Project" } else { "Projects" };
     let workspace = if workspaces == 1 {
-        "workspace"
+        "Workspace"
     } else {
-        "workspaces"
+        "Workspaces"
     };
     let session = if sessions == 1 {
-        "resumable session"
+        "resumable Session"
     } else {
-        "resumable sessions"
+        "resumable Sessions"
     };
     format!("Moved {projects} {project}, {workspaces} {workspace} and {sessions} {session}.")
 }
@@ -87,17 +90,17 @@ pub(crate) fn applied(projects: u32, workspaces: u32, sessions: u32) -> String {
 pub(crate) const fn not_migrated(kind: NotMigratedKind) -> &'static str {
     match kind {
         NotMigratedKind::Board => "Board columns and ordering",
-        NotMigratedKind::Pins => "Pinned workspaces",
-        NotMigratedKind::ChatTabs => "Open chat tabs and their order",
+        NotMigratedKind::Pins => "Pinned Workspaces",
+        NotMigratedKind::ChatTabs => "Open Chat tabs and their order",
         NotMigratedKind::UiPreferences => "Window and interface preferences",
     }
 }
 
 pub(crate) const fn not_counted_label(categories: usize) -> &'static str {
     if categories == 1 {
-        "category not counted"
+        "kind not counted"
     } else {
-        "categories not counted"
+        "kinds not counted"
     }
 }
 
@@ -115,8 +118,8 @@ pub(crate) const fn skip(reason: &CutoverSkipReason) -> &'static str {
         CutoverSkipReason::NotDirectory => "Expected a folder",
         CutoverSkipReason::NotRepository => "No supported Git repository",
         CutoverSkipReason::BrokenWorktree => "Broken Git worktree",
-        CutoverSkipReason::BranchCollision => "Branch already used by another workspace",
-        CutoverSkipReason::SessionCollision => "Session already belongs to another workspace",
+        CutoverSkipReason::BranchCollision => "Branch already used by another Workspace",
+        CutoverSkipReason::SessionCollision => "Session already belongs to another Workspace",
         CutoverSkipReason::MalformedConfig => "Config could not be read safely",
     }
 }
@@ -149,22 +152,22 @@ mod tests {
     fn applied_counts_agree_with_their_nouns() {
         assert_eq!(
             super::applied(1, 1, 1),
-            "Moved 1 project, 1 workspace and 1 resumable session."
+            "Moved 1 Project, 1 Workspace and 1 resumable Session."
         );
         assert_eq!(
             super::applied(2, 3, 4),
-            "Moved 2 projects, 3 workspaces and 4 resumable sessions."
+            "Moved 2 Projects, 3 Workspaces and 4 resumable Sessions."
         );
     }
 
     #[test]
     fn summary_counts_agree_with_their_nouns() {
-        assert_eq!(super::project_count(1), "project");
-        assert_eq!(super::project_count(2), "projects");
-        assert_eq!(super::workspace_count(1), "workspace");
-        assert_eq!(super::workspace_count(2), "workspaces");
-        assert_eq!(super::session_count(1), "resumable session");
-        assert_eq!(super::session_count(2), "resumable sessions");
+        assert_eq!(super::project_count(1), "Project");
+        assert_eq!(super::project_count(2), "Projects");
+        assert_eq!(super::workspace_count(1), "Workspace");
+        assert_eq!(super::workspace_count(2), "Workspaces");
+        assert_eq!(super::session_count(1), "resumable Session");
+        assert_eq!(super::session_count(2), "resumable Sessions");
     }
 
     #[test]

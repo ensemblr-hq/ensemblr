@@ -8,6 +8,7 @@ use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::{Comment, CommentAuthor};
 use ensemblr_core::review::pr::GithubThread;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -17,7 +18,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Escape, Textarea};
 use gpui_component::text::TextView;
-use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{CodeSurface, Under};
 use crate::command::review::{COMPOSER_CONTEXT, ReviewCommand, SubmitComment};
@@ -267,7 +268,7 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
         .into_any_element()
 }
 
-/// A resolved thread: one struck-through line and Reopen.
+/// A resolved thread: one muted line under its Resolved pill, and Reopen.
 fn collapsed(shown: &Shown, by: &str, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
     let first = shown.body.lines().next().unwrap_or_default().to_owned();
     let local = matches!(shown.thread, ThreadRef::Local(_));
@@ -279,14 +280,7 @@ fn collapsed(shown: &Shown, by: &str, review: &Entity<ReviewState>, cx: &App) ->
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(parts::pill(parts::Tone::Finished, words::resolved(by), cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .line_through()
-                        .child(first),
-                )
+                .child(div().flex_1().min_w_0().truncate().child(first))
                 .when(local, |row| {
                     row.child(action(
                         &shown.id,
@@ -354,13 +348,12 @@ pub(super) fn composer(
                 .child(
                     Button::new("composer-post")
                         .dense()
-                        .primary()
+                        .primary_action(!composer.sending, cx)
                         .label(if composer.sending {
                             words::POSTING
                         } else {
                             words::POST
                         })
-                        .disabled(composer.sending)
                         .on_click(move |_, window, cx| {
                             submit.update(cx, |surface, cx| {
                                 surface.submit_comment(window, cx);

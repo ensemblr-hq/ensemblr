@@ -6,12 +6,13 @@
 
 use concierge_client::AccountsStatus;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
@@ -66,10 +67,9 @@ impl AccountPane {
             }));
         let done = Button::new("recovery-key-done")
             .dense()
-            .primary()
+            .primary_action(model.can_finish_key(), cx)
             .label("Done")
             .loading(saving)
-            .disabled(!model.can_finish_key())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, AccountModel::finish_key);
             }));

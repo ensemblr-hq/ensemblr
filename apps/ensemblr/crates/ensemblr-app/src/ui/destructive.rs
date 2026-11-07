@@ -30,6 +30,18 @@ pub(crate) fn ghost(button: Button, cx: &App) -> Button {
     )
 }
 
+/// `button`, a ghost action in a list where every row repeats it: in the
+/// text ink, so a column of them doesn't read as a column of warnings; its
+/// confirmation says what it destroys.
+pub(crate) fn quiet_ghost(button: Button, cx: &App) -> Button {
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .foreground(cx.theme().foreground)
+            .hover(Fill::Quiet.color(cx))
+            .active(Fill::QuietPressed.color(cx)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::AssetSource as _;

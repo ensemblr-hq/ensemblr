@@ -87,7 +87,7 @@ pub(crate) fn locked(lock: ConnectorLock, agent: HarnessId) -> String {
 }
 
 /// What each setting does, in its picker.
-pub(crate) const ALLOWED_DOES: &str = "Its tools run as the workspace's Permission mode allows";
+pub(crate) const ALLOWED_DOES: &str = "Its tools run as the Workspace's Permission mode allows";
 /// Ask first.
 pub(crate) const ASK_FIRST_DOES: &str = "You approve each call, in every Permission mode";
 /// Off.

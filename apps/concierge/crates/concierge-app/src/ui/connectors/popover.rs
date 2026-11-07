@@ -38,7 +38,7 @@ pub(crate) fn connectors_popover(
         .icon(CONNECTORS_GLYPH)
         .label(count.to_string())
         .tip(connectors_tooltip(&count_label(count), harness));
-    Some(ensemblr_ui::connectors::popover(
+    let popover = ensemblr_ui::connectors::popover(
         "task-connectors",
         trigger,
         open,
@@ -66,5 +66,6 @@ pub(crate) fn connectors_popover(
             )
             .into_any_element()
         },
-    ))
+    );
+    Some(ensemblr_ui::chrome::overlay(popover, cx))
 }

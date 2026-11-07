@@ -29,11 +29,11 @@ pub(crate) const fn label(command: TerminalCommand) -> &'static str {
 /// Why a terminal command can't run now.
 pub(crate) const fn reason(reason: TerminalReason) -> &'static str {
     match reason {
-        TerminalReason::NoDock => "Works in a workspace's dock.",
+        TerminalReason::NoDock => "Works in a Workspace's Dock.",
         TerminalReason::NoTerminal => "Works in a terminal tab.",
-        TerminalReason::NoRunScripts => "This workspace has no run script for this machine.",
-        TerminalReason::NothingRuns => "No run script is running.",
-        TerminalReason::NoSetupScript => "This workspace has no setup script.",
+        TerminalReason::NoRunScripts => "This Workspace has no Run script for this machine.",
+        TerminalReason::NothingRuns => "No Run script is running.",
+        TerminalReason::NoSetupScript => "This Workspace has no Setup script.",
         TerminalReason::SetupRuns => "Setup is running.",
     }
 }
@@ -50,12 +50,12 @@ pub(crate) fn failure(failure: &TerminalFailure) -> String {
     match failure {
         TerminalFailure::UnknownTerminal { .. } => "That terminal has closed.".to_owned(),
         TerminalFailure::Conflict { .. } => {
-            "A script of that kind is already running in this workspace.".to_owned()
+            "A script of that kind is already running in this Workspace.".to_owned()
         }
-        TerminalFailure::NoSetupScript => "This workspace has no setup script.".to_owned(),
-        TerminalFailure::NoRunScripts => "This workspace has no run scripts.".to_owned(),
+        TerminalFailure::NoSetupScript => "This Workspace has no Setup script.".to_owned(),
+        TerminalFailure::NoRunScripts => "This Workspace has no Run scripts.".to_owned(),
         TerminalFailure::UnknownRunScript { name } => {
-            format!("There's no run script called {}.", script_label(name))
+            format!("There's no Run script called {}.", script_label(name))
         }
         TerminalFailure::NotAvailableLocally { name } => {
             format!("{} isn't available on this machine.", script_label(name))
@@ -129,13 +129,13 @@ pub(crate) const WAITING_FOR_PASSWORD: &str = "Waiting for a password";
 pub(crate) const SETUP_NOT_RUN: &str = "Not run yet";
 
 /// What the Setup pane says before its script has run here.
-pub(crate) const SETUP_NOT_RUN_BODY: &str = "Setup hasn't run in this workspace.";
+pub(crate) const SETUP_NOT_RUN_BODY: &str = "Setup hasn't run in this Workspace.";
 
 /// No setup script is set: this, then [`SETTINGS_FILE`] in the code face.
-pub(crate) const NO_SETUP_SCRIPT: &str = "No setup script in";
+pub(crate) const NO_SETUP_SCRIPT: &str = "No Setup script in";
 
 /// No run scripts are set: this, then [`SETTINGS_FILE`] in the code face.
-pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts in";
+pub(crate) const NO_RUN_SCRIPTS: &str = "No Run scripts in";
 
 /// Where a Repository's scripts are set.
 pub(crate) const SETTINGS_FILE: &str = ".ensemblr/settings.toml";
@@ -147,7 +147,7 @@ pub(crate) const START: &str = "Start";
 pub(crate) const SET_UP_SCRIPTS: &str = "Set up scripts";
 
 /// Runs the setup script.
-pub(crate) const RUN_SETUP: &str = "Run setup script";
+pub(crate) const RUN_SETUP: &str = "Run Setup script";
 
 /// Stops a script.
 pub(crate) const STOP: &str = "Stop";
@@ -189,8 +189,8 @@ pub(crate) fn open_port(port: u16) -> String {
 }
 
 /// Above a Shell that came back after a daemon restart: the history above
-/// the line is the last session's.
-pub(crate) const RESTORED: &str = "Restored from the previous session";
+/// the line is from before the restart.
+pub(crate) const RESTORED: &str = "Restored from before the restart";
 
 /// What the masked field holds before the user types.
 pub(crate) const PASSWORD: &str = "Password";
@@ -215,9 +215,9 @@ pub(crate) const CONFIGURE: &str = "Configure";
 /// The dock's toggle, by whether it's open.
 pub(crate) const fn toggle(open: bool) -> &'static str {
     if open {
-        "Hide the dock"
+        "Hide the Dock"
     } else {
-        "Show the dock"
+        "Show the Dock"
     }
 }
 

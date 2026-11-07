@@ -4,6 +4,7 @@ use ensemblr_client::integrations::{AccountMatch, LinkOrigin};
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, chips, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
@@ -350,12 +351,11 @@ impl SecretsPane {
             .unwrap_or_default();
         let dismiss = self.state.clone();
         let save = Button::new("secrets-link-save")
-            .primary()
+            .primary_action(!busy && !no_projects && self.can_save(cx), cx)
             .dense()
             .label(words::SAVE_LINK)
             // Off until a project and an environment are chosen: then a
             // click always saves something.
-            .disabled(busy || no_projects || !self.can_save(cx))
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
         let mut rows = vec![
             row(words::WORKSPACE, None, self.workspace_picker(cx), None, cx),

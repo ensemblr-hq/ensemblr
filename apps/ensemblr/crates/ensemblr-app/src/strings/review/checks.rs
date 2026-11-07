@@ -167,9 +167,6 @@ pub(crate) struct MergeFacts<'a> {
     pub(crate) checks: Tally,
     /// Files that conflict.
     pub(crate) conflicts: usize,
-    /// Local work a merge won't carry.
-    pub(crate) uncommitted: u32,
-    pub(crate) unpushed: u32,
     /// The user's todos not done yet.
     pub(crate) open_todos: usize,
     /// Threads not resolved.
@@ -177,7 +174,8 @@ pub(crate) struct MergeFacts<'a> {
 }
 
 /// The merge decision in one place, above the pull request's actions:
-/// what blocks it or what it merges, then what it leaves open.
+/// what blocks it or what it merges, then what it leaves open. Local work
+/// the merge won't carry is the callout's beside Merge, said once.
 pub(crate) fn merge_summary(facts: &MergeFacts<'_>) -> (String, Option<String>) {
     let plural = |n: usize, one: &str, many: &str| {
         if n == 1 {
@@ -211,8 +209,6 @@ pub(crate) fn merge_summary(facts: &MergeFacts<'_>) -> (String, Option<String>) 
         )
     };
     let left = [
-        excluded_parts(facts.uncommitted, facts.unpushed)
-            .map(|parts| format!("leaves out {parts}")),
         (facts.open_todos > 0).then(|| plural(facts.open_todos, "open todo", "open todos")),
         (facts.unresolved > 0).then(|| {
             plural(
@@ -343,8 +339,6 @@ mod tests {
                 skipped: 1,
                 ..Tally::default()
             },
-            uncommitted: 3,
-            unpushed: 2,
             open_todos: 2,
             unresolved: 4,
             ..super::MergeFacts::default()
@@ -353,10 +347,7 @@ mod tests {
             super::merge_summary(&facts),
             (
                 "Merges 6 commits into main".to_owned(),
-                Some(
-                    "Leaves out 3 uncommitted files and 2 unpushed commits \u{b7} 2 open todos \u{b7} 4 unresolved comments"
-                        .to_owned()
-                )
+                Some("2 open todos \u{b7} 4 unresolved comments".to_owned())
             )
         );
         let failing = super::MergeFacts {

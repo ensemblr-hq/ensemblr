@@ -12,6 +12,7 @@
 //! once it has a door the palette can reach). Each pick goes to Recent.
 
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
@@ -30,7 +31,7 @@ use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
 use crate::command::review::ShowAllFiles;
-use crate::command::{self, Ctx};
+use crate::command::{self, Ctx, DisabledReason};
 use crate::model::chat::TabKey;
 use crate::model::palette::{Group, Item, Line, Pick, Row, remembered};
 use crate::state::app::AppState;
@@ -453,12 +454,14 @@ fn row_view(
                 .justify_center()
                 .child(icon(row, cx)),
         )
+        // A command that can't run keeps its whole name: the reason after it
+        // gives way instead, whole in its tooltip.
         .child({
             let label = div()
-                .min_w_0()
-                .truncate()
                 .text_body()
                 .text_color(label_color)
+                .when(row.disabled.is_some(), gpui::Styled::flex_none)
+                .when(row.disabled.is_none(), |label| label.min_w_0().truncate())
                 .child(highlighted(&row.label, &row.label_hits));
             // The metadata, in the quieter ink: a Workspace's branch on
             // its own line under its title; any other row's in one column,
@@ -475,7 +478,9 @@ fn row_view(
                 .when_some(row.detail.as_ref(), |detail, text| {
                     detail.child(highlighted(text, &row.detail_hits))
                 });
-            if workspace {
+            if row.disabled.is_some() {
+                label.into_any_element()
+            } else if workspace {
                 v_flex()
                     .flex_1()
                     .min_w_0()
@@ -493,17 +498,7 @@ fn row_view(
                     .into_any_element()
             }
         })
-        .when_some(row.disabled, |line, why| {
-            line.child(
-                div()
-                    .flex_none()
-                    .max_w(px(240.))
-                    .truncate()
-                    .text_small()
-                    .text_color(muted)
-                    .child(commands::reason(why)),
-            )
-        })
+        .when_some(row.disabled, |line, why| line.child(reason(at, why, muted)))
         .when(row.disabled.is_none(), |line| {
             line.when_some(row.keys, |line, keys| {
                 line.child(
@@ -517,6 +512,21 @@ fn row_view(
             })
         })
         .into_any_element()
+}
+
+/// Why a palette command can't run, after its name: it gives way first,
+/// whole in its tooltip.
+fn reason(at: usize, why: DisabledReason, muted: gpui::Hsla) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("palette-reason-{at}")))
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_right()
+        .text_small()
+        .text_color(muted)
+        .tip(commands::reason(why))
+        .child(commands::reason(why))
 }
 
 /// A row's leading mark: a Workspace's status, an icon for the rest.

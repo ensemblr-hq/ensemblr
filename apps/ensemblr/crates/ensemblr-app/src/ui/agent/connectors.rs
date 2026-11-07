@@ -53,20 +53,23 @@ pub(crate) fn trigger(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         .try_global::<OpenPanels>()
         .is_some_and(|open| open.0.contains(&tab));
     let (opener, composer_for_content) = (composer.clone(), composer.clone());
-    let popover = panel::popover(
-        "composer-connectors-popover",
-        button,
-        shown,
-        move |now, _, cx| {
-            let open = &mut cx.default_global::<OpenPanels>().0;
-            if *now {
-                open.insert(tab);
-            } else {
-                open.remove(&tab);
-            }
-            opener.update(cx, |_, cx| cx.notify());
-        },
-        move |window, cx| content(&composer_for_content, window, cx),
+    let popover = ensemblr_ui::chrome::overlay(
+        panel::popover(
+            "composer-connectors-popover",
+            button,
+            shown,
+            move |now, _, cx| {
+                let open = &mut cx.default_global::<OpenPanels>().0;
+                if *now {
+                    open.insert(tab);
+                } else {
+                    open.remove(&tab);
+                }
+                opener.update(cx, |_, cx| cx.notify());
+            },
+            move |window, cx| content(&composer_for_content, window, cx),
+        ),
+        cx,
     );
     // The watch tells the composer, a cached view, when the list changes.
     let watch = {
