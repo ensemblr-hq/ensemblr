@@ -43,6 +43,36 @@ const ONE_LINE_STRIP_HEIGHT: f32 = 40.;
 const TWO_LINE_STRIP_HEIGHT: f32 = 56.;
 const STRIP_GAP: f32 = 8.;
 
+/// Below this composer width the waiting banner's two actions go on a row
+/// under its words, which may wrap to two lines.
+const STACK_BELOW: f32 = 640.;
+/// A stacked strip's padding above, between and below its rows.
+const STACK_PAD: f32 = ensemblr_ui::space::INLINE;
+/// The body line, as `text_body` sets it.
+const BODY_LINE: f32 = 20.;
+/// The quiet second line and its gap, as `text_small` sets it.
+const SECOND_LINE: f32 = 18. + ensemblr_ui::space::TIGHT;
+/// The icon's side and its gap: the words and the actions start past it.
+const ICON_SLOT: f32 = 16. + ensemblr_ui::space::INLINE;
+/// What a stacked strip's frame takes from the width: padding and border.
+const STRIP_INSET: f32 = 2. * ensemblr_ui::space::STACK + 2.;
+/// About how wide a body character sets, to tell one line from two.
+const BODY_CHAR: f32 = 7.;
+
+/// How many lines `text` takes in a strip `width` wide: one or two.
+fn wrapped_lines(text: &str, width: f32) -> usize {
+    let room = (width - STRIP_INSET - ICON_SLOT).max(1.);
+    let chars = f32::from(u16::try_from(text.chars().count()).unwrap_or(u16::MAX));
+    if chars * BODY_CHAR > room { 2 } else { 1 }
+}
+
+/// A stacked strip's height: its words, the quiet line, then the actions.
+fn stacked_height(lines: usize, second: bool) -> f32 {
+    let lines = if lines > 1 { 2. } else { 1. };
+    let second = if second { SECOND_LINE } else { 0. };
+    STACK_PAD * 3. + lines * BODY_LINE + second + ensemblr_ui::parts::DENSE_CONTROL
+}
+
 /// The icon a Machine is drawn with.
 fn machine_icon() -> Icon {
     Icon::new(gpui::assets::IconName::Monitor)
@@ -161,6 +191,8 @@ impl Shown {
 pub(crate) struct BannerView {
     composer: Entity<ComposerState>,
     shown: Shown,
+    /// The composer's width; 0 until measured, which keeps one row.
+    width: f32,
     #[cfg(test)]
     renders: Rc<Cell<u32>>,
     _app: Subscription,
@@ -174,6 +206,7 @@ impl BannerView {
         Self {
             composer,
             shown,
+            width: 0.,
             #[cfg(test)]
             renders: Rc::default(),
             _app: cx.observe(&app, |this: &mut Self, app, cx| {
@@ -192,6 +225,26 @@ impl BannerView {
         cx.notify();
     }
 
+    /// Follows the composer's width: a narrow one stacks the waiting
+    /// banner's actions under its words.
+    pub(crate) fn set_width(&mut self, width: f32, cx: &mut Context<'_, Self>) {
+        let before = self.stacked_lines();
+        self.width = width;
+        if self.stacked_lines() != before {
+            cx.notify();
+        }
+    }
+
+    /// While the waiting banner stacks: how many lines its words take.
+    fn stacked_lines(&self) -> Option<usize> {
+        match self.shown.banner.as_ref() {
+            Some(Banner::Waiting { text, .. }) if self.width > 0. && self.width < STACK_BELOW => {
+                Some(wrapped_lines(text, self.width))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether the composer has a banner or an Orphaned-ref notice.
     pub(crate) const fn is_visible(&self) -> bool {
         self.shown.banner.is_some() || self.shown.notice.is_some()
@@ -203,8 +256,11 @@ impl BannerView {
         self.renders.get()
     }
 
-    const fn height(&self) -> f32 {
+    fn height(&self) -> f32 {
         let banner = match self.shown.banner.as_ref() {
+            Some(Banner::Waiting { parked, .. }) if self.stacked_lines().is_some() => {
+                stacked_height(self.stacked_lines().unwrap_or(1), parked.is_some())
+            }
             Some(
                 Banner::Elsewhere { .. }
                 | Banner::Free
@@ -232,7 +288,9 @@ impl Render for BannerView {
         let shown = self.shown.clone();
         let view = cx.entity();
         let strips: Vec<AnyElement> = [
-            shown.banner.map(|banner| strip_of(&banner, cx)),
+            shown
+                .banner
+                .map(|banner| strip_of(&banner, self.stacked_lines(), cx)),
             shown
                 .notice
                 .zip(shown.workspace)
@@ -315,8 +373,63 @@ fn strip(
         .into_any_element()
 }
 
-/// The lease's banner.
-fn strip_of(banner: &Banner, cx: &App) -> AnyElement {
+/// A narrow strip: the icon and its words, wrapping to two lines, then
+/// the buttons on a row under them.
+fn stacked_strip(
+    icon: Icon,
+    text: String,
+    second: Option<String>,
+    buttons: Vec<Button>,
+    lines: usize,
+    cx: &App,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    v_flex()
+        .w_full()
+        .h(px(stacked_height(lines, second.is_some())))
+        .gap(px(STACK_PAD))
+        .px_3()
+        .py(px(STACK_PAD))
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .child(
+            h_flex()
+                .items_start()
+                .gap_2()
+                // The icon centres on the first line.
+                .child(div().flex_none().pt(px(2.)).child(icon.size(px(16.)).text_color(muted)))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(
+                            div()
+                                .line_clamp(2)
+                                .text_body()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(SharedString::from(text)),
+                        )
+                        .when_some(second, |words, second| {
+                            words.child(
+                                div()
+                                    .truncate()
+                                    .text_small()
+                                    .text_color(muted)
+                                    .child(SharedString::from(second)),
+                            )
+                        }),
+                ),
+        )
+        .child(h_flex().pl(px(ICON_SLOT)).gap_1().children(buttons))
+        .into_any_element()
+}
+
+/// The lease's banner; `stacked` holds its words' lines while a narrow
+/// composer stacks the waiting banner's actions.
+fn strip_of(banner: &Banner, stacked: Option<usize>, cx: &App) -> AnyElement {
     let move_here = || {
         Button::new("sync-banner-move-here")
             .dense()
@@ -339,11 +452,8 @@ fn strip_of(banner: &Banner, cx: &App) -> AnyElement {
             vec![move_here()],
             cx,
         ),
-        Banner::Waiting { text, parked } => strip(
-            machine_icon(),
-            text.clone(),
-            parked.clone(),
-            vec![
+        Banner::Waiting { text, parked } => {
+            let buttons = vec![
                 Button::new("sync-banner-stop")
                     .dense()
                     .outline()
@@ -358,9 +468,19 @@ fn strip_of(banner: &Banner, cx: &App) -> AnyElement {
                     .on_click(|_, window, cx| {
                         window.dispatch_action(KeepWorkspaceThere.boxed_clone(), cx);
                     }),
-            ],
-            cx,
-        ),
+            ];
+            match stacked {
+                Some(lines) => stacked_strip(
+                    machine_icon(),
+                    text.clone(),
+                    parked.clone(),
+                    buttons,
+                    lines,
+                    cx,
+                ),
+                None => strip(machine_icon(), text.clone(), parked.clone(), buttons, cx),
+            }
+        }
         Banner::Moving { text } => strip(machine_icon(), text.clone(), None, Vec::new(), cx),
     }
 }
@@ -397,4 +517,24 @@ fn notice_strip(
         ],
         cx,
     )
+}
+
+#[cfg(test)]
+mod narrow_tests {
+    use super::{ONE_LINE_STRIP_HEIGHT, TWO_LINE_STRIP_HEIGHT, stacked_height, wrapped_lines};
+
+    #[test]
+    fn a_long_waiting_line_wraps_to_two_in_a_narrow_composer() {
+        let text = "Waiting for brahms (dev is running · setup is running)";
+        assert_eq!(wrapped_lines(text, 480.), 1);
+        assert_eq!(wrapped_lines(text, 360.), 2);
+        assert_eq!(wrapped_lines("Waiting for brahms to finish", 480.), 1);
+    }
+
+    #[test]
+    fn a_stacked_strip_is_taller_than_the_row_it_replaces() {
+        assert!(stacked_height(1, false) > ONE_LINE_STRIP_HEIGHT);
+        assert!(stacked_height(2, true) > TWO_LINE_STRIP_HEIGHT);
+        assert!(stacked_height(2, false) > stacked_height(1, false));
+    }
 }
