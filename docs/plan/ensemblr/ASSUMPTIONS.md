@@ -19,6 +19,30 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-07 · Text generation model (TSC-312)
+- **Decision:** The Text generation model titles Sessions only. Ensemblr asked no model for text before: tab titles and Workspace names came from the first line, and nothing wrote commit messages, pull request bodies or summaries. Workspace names keep coming from the first line.
+- **Why:** the brief asked to cover every existing generated-text path and invent none. The owner asked for chat titles from a separate model, so a title is the one new path.
+- **How to undo:** drop the `titles::generate` call in `ensemblr-daemon`'s `sessions/naming.rs`.
+- **ADR:** 0146.
+
+### 2026-11-07 · Text generation model (TSC-312)
+- **Decision:** With no small model on any ready Harness, no model is asked and the first line stays. The Session's own model is asked only after a chosen model failed.
+- **Why:** the brief's default order ends on "the Session's own model, which is today's behaviour"; today's behaviour asks no model. Asking the Session's model by default spends its most expensive model on a title, and a fake Session would replay its script under `just bench`.
+- **How to undo:** in `sessions/titles.rs`'s `asks`, push the Session's own ask when nothing was chosen.
+- **ADR:** 0146.
+
+### 2026-11-07 · Text generation model (TSC-312)
+- **Decision:** The app resolves the default it shows with `ensemblr_core::text_generation::default_model` on the catalogue it already has; the protocol gains nothing. Title instructions over 500 characters are kept as written and cut where the daemon uses them.
+- **Why:** the UI climb branch takes protocol version 14; a second bump for one derived field would conflict. A refusal on save needs a new diagnostic code, which is a protocol change too.
+- **How to undo:** add the default to `Response::Models` and a length diagnostic to `config::patch`, with a protocol bump.
+- **ADR:** 0146.
+
+### 2026-11-07 · Text generation model (TSC-312)
+- **Decision:** The ADR is 0146, not 0144, master's next free number.
+- **Why:** `ui-climb/ensemblr-9.5` already holds 0144 and 0145 and merges first.
+- **How to undo:** rename the file and the references.
+- **ADR:** 0146.
+
 ### 2026-11-07 · Bug fixes: avatars and tabs (TSC-312)
 - **Decision:** A draft tab's first message names its Session's id in `NewSession.id`, and the draft tab becomes that Session's tab as soon as its summary arrives, before or without the daemon's answer. The daemon refuses an id another Session has. Protocol version 13 adds the field.
 - **Why:** the daemon records a new Session, which every client hears about, then starts its Harness and only then answers. Until the answer the app couldn't tell the new Session was the draft tab's, so it showed it as a second, unfocused tab. When the start failed the tab stayed, and each retry opened another. Guessing from "a Session that appeared in this Workspace meanwhile" would adopt agents' sub-agent tabs too.

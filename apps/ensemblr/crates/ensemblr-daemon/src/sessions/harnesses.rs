@@ -556,7 +556,7 @@ fn home() -> PathBuf {
 
 /// Removes every `ENSEMBLR_*` this process inherited from what a Harness
 /// gets (ADR 0106).
-fn without_inherited_ensemblr() -> Vec<(OsString, Option<OsString>)> {
+pub(super) fn without_inherited_ensemblr() -> Vec<(OsString, Option<OsString>)> {
     std::env::vars_os()
         .map(|(name, _)| name)
         .filter(|name| is_inherited_ensemblr(name))

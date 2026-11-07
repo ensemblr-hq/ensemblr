@@ -12,6 +12,26 @@ use crate::workspace::{Ownership, WORKSPACE_NAME_MAX, Workspace, WorkspaceName};
 /// The longest slug, in characters, cut back to a word boundary.
 pub const SLUG_MAX: usize = 40;
 
+/// The most characters a Session's tab name from text keeps.
+pub const TAB_TITLE_MAX: usize = 40;
+
+/// A Session's tab name from `text`: its first line with something on
+/// it, cut to [`TAB_TITLE_MAX`] characters at a word where it can be.
+/// `None` for text with nothing on it.
+#[must_use]
+pub fn tab_title(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let Some((end, _)) = line.char_indices().nth(TAB_TITLE_MAX) else {
+        return Some(line.to_owned());
+    };
+    let cut = line.get(..end).unwrap_or(line);
+    let at_word = cut
+        .rfind(char::is_whitespace)
+        .filter(|space| *space > 0)
+        .map_or(cut, |space| cut.get(..space).unwrap_or(cut));
+    Some(at_word.trim_end().to_owned())
+}
+
 /// `text` as a branch slug: kebab-case, lower case, at most [`SLUG_MAX`]
 /// characters cut at a word boundary, no stop words dropped. "Add a dark
 /// mode toggle to the settings page" is `add-a-dark-mode-toggle-to-the-settings`.
@@ -365,5 +385,26 @@ mod tests {
 
         assert!(may_name(&fresh));
         assert!(!may_name(&named(&fresh, NamedBy::Agent)));
+    }
+
+    #[test]
+    fn a_tab_title_is_the_first_line_with_something_on_it() {
+        assert_eq!(
+            super::tab_title("\n  Fix the parser  \nthen the tests").as_deref(),
+            Some("Fix the parser")
+        );
+        assert_eq!(super::tab_title(" \n\t\n"), None);
+    }
+
+    #[test]
+    fn a_long_line_is_cut_at_a_word() {
+        let long = "Rewrite the session manager so that every Harness resumes the same way";
+
+        let cut = super::tab_title(long).unwrap();
+
+        assert_eq!(cut, "Rewrite the session manager so that");
+        assert!(cut.chars().count() <= 40);
+        let unbroken = "x".repeat(60);
+        assert_eq!(super::tab_title(&unbroken).unwrap().chars().count(), 40);
     }
 }

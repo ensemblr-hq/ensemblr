@@ -52,6 +52,7 @@ mod notes;
 mod open;
 pub(crate) mod tabs;
 mod timeline;
+mod titles;
 mod writer;
 
 use std::collections::HashMap;

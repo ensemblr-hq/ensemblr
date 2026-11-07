@@ -1,8 +1,9 @@
 //! Naming from the first message (spec 11, plan §3.13): a Session's chat
-//! tab takes the first line of its first message, on every Harness alike
-//! (no Harness's own title request, phase 6 Q10); and the first message of
-//! a Workspace names the Workspace provisionally, once, as phase 4's
-//! `ProposeName` does.
+//! tab takes the first line of its first message at once, on every Harness
+//! alike (no Harness's own title request, phase 6 Q10), until the Text
+//! generation model's title replaces it (`titles`, ADR 0146); and the
+//! first message of a Workspace names the Workspace provisionally, once,
+//! as phase 4's `ProposeName` does.
 
 use std::sync::Arc;
 
@@ -11,25 +12,6 @@ use ensemblr_core::{SessionId, WorkspaceId, naming};
 
 use crate::shared::Shared;
 use crate::workspaces;
-
-/// The most characters a tab name from a message keeps.
-const TITLE_MAX: usize = 40;
-
-/// A tab name for a Session whose first message is `text`: its first line
-/// with something on it, cut to [`TITLE_MAX`] characters at a word where
-/// it can be. `None` for a message with nothing on it.
-pub(super) fn title(text: &str) -> Option<String> {
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
-    let Some((end, _)) = line.char_indices().nth(TITLE_MAX) else {
-        return Some(line.to_owned());
-    };
-    let cut = line.get(..end).unwrap_or(line);
-    let at_word = cut
-        .rfind(char::is_whitespace)
-        .filter(|space| *space > 0)
-        .map_or(cut, |space| cut.get(..space).unwrap_or(cut));
-    Some(at_word.trim_end().to_owned())
-}
 
 /// `session` of `workspace` was sent `text`: if it has no name, it takes
 /// one from it, and if it is the Workspace's first message, the Workspace
@@ -60,21 +42,15 @@ pub(super) fn first_message(
     if !unnamed {
         return;
     }
-    let Some(name) = title(text) else {
+    let Some(name) = naming::tab_title(text) else {
         return;
     };
-    let event = WorkspaceEvent::SessionRenamed {
-        session,
-        name: name.clone(),
-    };
-    if let Err(failure) = workspaces::record(shared, workspace, &event, |_| Ok(())) {
-        tracing::warn!(%session, ?failure, "couldn't name a Session");
+    if !apply(shared, workspace, session, &name) {
         return;
     }
-    // Not the user's choice, so an agent's `set_name` may replace it.
-    crate::control::ops::conversation::named(shared, session, &name);
-    if let Some(feed) = shared.live.hub.session(session) {
-        feed.update_summary(&shared.live.hub, |summary| summary.name = Some(name));
+    // A slash command is no subject to title.
+    if !text.trim_start().starts_with('/') {
+        super::titles::generate(shared, workspace, session, text, name);
     }
     if first && nameable {
         let naming = Arc::clone(shared);
@@ -88,28 +64,43 @@ pub(super) fn first_message(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::title;
-
-    #[test]
-    fn a_title_is_the_first_line_with_something_on_it() {
-        assert_eq!(
-            title("\n  Fix the parser  \nthen the tests").as_deref(),
-            Some("Fix the parser")
-        );
-        assert_eq!(title(" \n\t\n"), None);
+/// Names `session` `name`: records it, and tells the control layer and
+/// the Session's feed. Whether it was recorded.
+fn apply(shared: &Shared, workspace: WorkspaceId, session: SessionId, name: &str) -> bool {
+    let event = WorkspaceEvent::SessionRenamed {
+        session,
+        name: name.to_owned(),
+    };
+    if let Err(failure) = workspaces::record(shared, workspace, &event, |_| Ok(())) {
+        tracing::warn!(%session, ?failure, "couldn't name a Session");
+        return false;
     }
+    // Not the user's choice, so an agent's `set_name` may replace it.
+    crate::control::ops::conversation::named(shared, session, name);
+    if let Some(feed) = shared.live.hub.session(session) {
+        let name = name.to_owned();
+        feed.update_summary(&shared.live.hub, |summary| summary.name = Some(name));
+    }
+    true
+}
 
-    #[test]
-    fn a_long_line_is_cut_at_a_word() {
-        let long = "Rewrite the session manager so that every Harness resumes the same way";
-
-        let cut = title(long).unwrap();
-
-        assert_eq!(cut, "Rewrite the session manager so that");
-        assert!(cut.chars().count() <= 40);
-        let unbroken = "x".repeat(60);
-        assert_eq!(title(&unbroken).unwrap().chars().count(), 40);
+/// Names `session` `name`, a generated title, if it is still called
+/// `provisional`: a user's or an agent's name since then stays.
+pub(super) fn rename_if(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    session: SessionId,
+    provisional: &str,
+    name: &str,
+) {
+    let current = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .and_then(|entry| entry.workspace.sessions.get(&session))
+        .and_then(|record| record.name.clone());
+    if current.as_deref() == Some(provisional) && name != provisional {
+        apply(shared, workspace, session, name);
     }
 }
