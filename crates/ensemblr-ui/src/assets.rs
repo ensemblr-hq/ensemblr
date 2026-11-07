@@ -363,6 +363,19 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/circle-dot-dashed.svg",
         include_bytes!("../assets/icons/circle-dot-dashed.svg"),
     ),
+    // A Linear issue's state in its list.
+    (
+        "icons/circle.svg",
+        include_bytes!("../assets/icons/circle.svg"),
+    ),
+    (
+        "icons/circle-dot.svg",
+        include_bytes!("../assets/icons/circle-dot.svg"),
+    ),
+    (
+        "icons/circle-slash.svg",
+        include_bytes!("../assets/icons/circle-slash.svg"),
+    ),
     // The dock's and chat tabs'.
     (
         "icons/message-square.svg",
