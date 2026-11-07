@@ -362,10 +362,11 @@ fn button(control: Control, shown: Shown, id: SharedString, cx: &App) -> AnyElem
             .foreground(ink)
     };
     let button = match (control, shown) {
-        // The primary look with its hover or press fill set on it: a
-        // custom variant fades the accent.
-        (Control::Primary, Shown::Hover) => base.primary().bg(theme.primary_hover),
-        (Control::Primary, Shown::Pressed) => base.primary().bg(theme.primary_active),
+        // The primary look with its hover or press fill set on it, as the
+        // button takes under the pointer: a custom variant fades the
+        // accent.
+        (Control::Primary, Shown::Hover) => base.primary().bg(state::primary_fills(cx).hover),
+        (Control::Primary, Shown::Pressed) => base.primary().bg(state::primary_fills(cx).pressed),
         (Control::Primary, Shown::Disabled) => base.primary_action(false, cx),
         (Control::Primary, _) => base.primary(),
         (Control::DangerGhost, Shown::Hover) => {

@@ -961,6 +961,35 @@ mod tests {
         assert!(misses.is_empty(), "{}", misses.join("\n"));
     }
 
+    /// A primary under the pointer or held down (gpui-component's
+    /// `button.primary.hover` and `.active`, which fall back to
+    /// `primary.hover` and `primary.active`) stays a clear step from the
+    /// neutral off primary, `secondary`, in both looks, every palette,
+    /// contrast and mode, so a hovered Merge never reads as an off one.
+    #[test]
+    fn a_hovered_or_pressed_primary_stays_apart_from_the_off_one() {
+        let mut misses = Vec::new();
+        for (variant, colors) in variants() {
+            let off = hex_of(&colors, "secondary.background");
+            for state in ["hover", "active"] {
+                let key = format!("button.primary.{state}.background");
+                let fallback = format!("primary.{state}.background");
+                let fill = if colors.contains_key(&key) {
+                    hex_of(&colors, &key)
+                } else {
+                    hex_of(&colors, &fallback)
+                };
+                let ratio = contrast(fill, off);
+                if ratio < 1.5 {
+                    misses.push(format!(
+                        "{variant}: {state} is {ratio:.2} from the off fill"
+                    ));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "{}", misses.join("\n"));
+    }
+
     #[test]
     fn focus_rings_and_marks_stand_out() {
         let misses = under(MARKS_ON_SURFACES, 3.);
