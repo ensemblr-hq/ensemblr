@@ -160,3 +160,37 @@ async fn a_session_takes_the_id_its_opener_names_once() {
     );
     world.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_session_keeps_its_close_time_across_a_restart_and_reopens_last() {
+    let mut world = World::new(fake(50.0), None).await;
+    let first = world.open("hello", "go").await.id;
+    let second = world.open("hello", "go").await.id;
+    world.follow(first).await.until_idle().await;
+    world.follow(second).await.until_idle().await;
+    world.client.close_session(first).await.unwrap();
+
+    world.restart(None).await;
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let closed = session_in(summaries.sessions(), first).unwrap();
+    assert_eq!(closed.state, SessionState::Closed);
+    assert!(closed.closed_at.is_some(), "{closed:?}");
+    drop(summaries);
+
+    let reopened = world.client.reopen_session(first).await.unwrap();
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let open = session_in(summaries.sessions(), second).unwrap();
+    assert_eq!((reopened.state, reopened.closed_at), (SessionState::Idle, None));
+    assert!(reopened.rank > open.rank, "its tab comes back last");
+    drop(summaries);
+    // A closed Session refuses a message; a reopened one resumes on it.
+    world.client.send_message(first, "again").await.unwrap();
+    world.follow(first).await.until_idle().await;
+
+    world.restart(None).await;
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let after = session_in(summaries.sessions(), first).unwrap();
+    assert_eq!((after.state, after.closed_at), (SessionState::Idle, None));
+    drop(summaries);
+    world.shutdown().await;
+}

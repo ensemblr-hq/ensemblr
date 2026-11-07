@@ -86,8 +86,13 @@ pub struct SessionRecord {
     /// The last entry the user has read, so the unread count is what
     /// follows it.
     pub read_through: TimelineSeq,
-    /// It was closed: its Harness doesn't run again.
+    /// It was closed: its Harness doesn't run again until it is reopened.
     pub closed: bool,
+    /// When it was last closed, in milliseconds since the Unix epoch, for
+    /// the Closed tabs list; `None` while open, or closed before this was
+    /// recorded.
+    #[serde(default)]
+    pub closed_at: Option<i64>,
     /// Its chat tab's place among its Workspace's: a rank as the Board's
     /// ([`crate::board::rank_between`]); tabs sort by `(rank, id)`, so the
     /// empty rank of a tab never moved sorts first, by creation (phase 8).
@@ -119,6 +124,7 @@ impl SessionRecord {
             name: None,
             read_through: TimelineSeq(0),
             closed: false,
+            closed_at: None,
             rank: String::new(),
             modes: SessionModes::OFF,
             plan: None,

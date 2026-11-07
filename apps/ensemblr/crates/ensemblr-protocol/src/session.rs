@@ -62,6 +62,11 @@ pub struct SessionSummary {
     /// toggles.
     #[serde(default)]
     pub modes: SessionModes,
+    /// When it was closed, in milliseconds since the Unix epoch, for the
+    /// Closed tabs list; `None` while open, or closed before the daemon
+    /// recorded the time.
+    #[serde(default)]
+    pub closed_at: Option<i64>,
 }
 
 impl SessionSummary {
@@ -90,6 +95,7 @@ impl SessionSummary {
             plan: None,
             rank: String::new(),
             modes: SessionModes::OFF,
+            closed_at: None,
         }
     }
 }

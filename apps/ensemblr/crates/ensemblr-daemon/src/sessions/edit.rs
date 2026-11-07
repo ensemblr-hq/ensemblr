@@ -1,5 +1,5 @@
 //! The requests that change a Session's record or stop it: stop the turn,
-//! close, move to another model or thinking level, rename, mark read. Each
+//! close, reopen, move to another model or thinking level, rename, mark read. Each
 //! records its event and puts the change in the Session's summary; a
 //! running Session's Harness is told through its actor.
 
@@ -72,12 +72,10 @@ pub(crate) async fn close_when_idle(
     } else {
         crate::compute_queue::session_ended(shared, session);
     }
-    let event = WorkspaceEvent::SessionClosed { session };
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    record_closed(shared, workspace, session)?;
     followup::clear(shared, session)?;
     if let Some(feed) = shared.live.hub.session(session) {
         followup::publish(shared, &feed);
-        feed.set_state(&shared.live.hub, SessionState::Closed);
     }
     Ok(false)
 }
@@ -96,15 +94,59 @@ pub(super) async fn close(shared: &Arc<Shared>, session: SessionId) -> Result<Re
             let _ended = stopped.await;
         }
     }
-    let event = WorkspaceEvent::SessionClosed { session };
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    record_closed(shared, workspace, session)?;
     crate::compute_queue::session_ended(shared, session);
     let dropped = followup::clear(shared, session)?;
     if let Some(feed) = shared.live.hub.session(session) {
         followup::publish(shared, &feed);
-        feed.set_state(&shared.live.hub, SessionState::Closed);
     }
     Ok(Response::Closed { dropped })
+}
+
+/// Records `session` closed now, and shows it closed, with the time, in
+/// its summary.
+fn record_closed(shared: &Shared, workspace: WorkspaceId, session: SessionId) -> Result<(), Failure> {
+    let at = chrono::Utc::now().timestamp_millis();
+    let event = WorkspaceEvent::SessionClosed {
+        session,
+        at: Some(at),
+    };
+    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    if let Some(feed) = shared.live.hub.session(session) {
+        feed.update_summary(&shared.live.hub, |summary| {
+            summary.state = SessionState::Closed;
+            summary.closed_at = Some(at);
+        });
+    }
+    Ok(())
+}
+
+/// `ReopenSession`: a closed Session is recorded open again, idle, its
+/// tab last among its Workspace's; its Harness resumes on its next
+/// message → `Session`. An open one answers as it is.
+///
+/// # Errors
+///
+/// `unknown_session`, or what recording fails with.
+pub(super) fn reopen(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
+    let (workspace, record) = super::recorded(shared, session)?;
+    let hub = &shared.live.hub;
+    let feed = hub
+        .session(session)
+        .ok_or(Failure::UnknownSession { session })?;
+    if !record.closed {
+        return Ok(Response::Session {
+            summary: feed.summary(),
+        });
+    }
+    let event = WorkspaceEvent::SessionReopened { session };
+    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    feed.update_summary(hub, |summary| {
+        summary.state = SessionState::Idle;
+        summary.closed_at = None;
+    });
+    let summary = super::tabs::move_session(shared, session, None)?;
+    Ok(Response::Session { summary })
 }
 
 /// `SetSessionModel`: another model of the same Harness → `Session`.
