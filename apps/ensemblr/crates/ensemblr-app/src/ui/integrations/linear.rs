@@ -238,7 +238,8 @@ impl Render for LinearView {
                     .on_click(move |_, _, cx| app.update(cx, AppState::close_linear_issue)),
             )
         });
-        let failure = model.failure.clone().map(|failure| {
+        // While editing, the editor's foot says it instead.
+        let failure = model.failure.clone().filter(|_| !model.editing).map(|failure| {
             div()
                 .px_3()
                 .py_2()
@@ -466,7 +467,8 @@ fn labelled(label: &'static str, control: impl IntoElement, cx: &App) -> AnyElem
         .gap_1()
         .items_start()
         .child(note(label, cx))
-        .child(control)
+        // The ghost picker's words, not its padding, sit under the label.
+        .child(div().ml(px(-ensemblr_ui::space::INLINE)).child(control))
         .into_any_element()
 }
 
