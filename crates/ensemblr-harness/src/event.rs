@@ -35,12 +35,12 @@ pub use partial::{Delta, MessageDelta, StreamEvent};
 /// How long a Harness waits for the answer to an [`Event::ToolGate`]
 /// before it gives up. Claude Code then lets the call through, so the
 /// gate must answer every one well before.
-pub const TOOL_GATE_TIMEOUT: Duration = Duration::from_secs(86_400);
+pub const TOOL_GATE_TIMEOUT: Duration = Duration::from_hours(24);
 
 /// How long the daemon may hold an [`Event::ToolGate`] for the user: an
 /// hour short of [`TOOL_GATE_TIMEOUT`], so a held call is refused, never
 /// let through by the timeout.
-pub const TOOL_GATE_HOLD: Duration = TOOL_GATE_TIMEOUT.saturating_sub(Duration::from_secs(3_600));
+pub const TOOL_GATE_HOLD: Duration = TOOL_GATE_TIMEOUT.saturating_sub(Duration::from_hours(1));
 
 /// One message from a running `claude` process.
 #[derive(Debug, Clone, PartialEq)]

@@ -100,6 +100,10 @@ struct Gauge {
 }
 
 /// One tab's composer.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each popover's own open flag, open independently, not one state"
+)]
 pub(crate) struct ComposerView {
     state: Entity<ComposerState>,
     /// Its tab, which never changes: a draft tab centres its heading.

@@ -97,8 +97,11 @@ fn content(
         words::HEADING,
         None,
         about,
-        ("composer-connectors-list", list),
-        None,
+        panel::List {
+            id: "composer-connectors-list",
+            rows: list,
+            footer: None,
+        },
         above,
         window,
         cx,

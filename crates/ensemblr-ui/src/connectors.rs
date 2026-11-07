@@ -237,6 +237,26 @@ fn scroll_box(
         .child(Scrollbar::vertical(&scroll))
 }
 
+/// The panel's list: its rows in a scrolling box named `id`, and a
+/// footer under the box, outside it, so it always shows.
+pub struct List {
+    /// The scrolling box's element id.
+    pub id: &'static str,
+    /// The rows.
+    pub rows: AnyElement,
+    /// What stays under the rows, if anything.
+    pub footer: Option<AnyElement>,
+}
+
+impl std::fmt::Debug for List {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("List")
+            .field("id", &self.id)
+            .field("footer", &self.footer.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 /// The panel's content: `heading` with `action` at its end, `about` under
 /// both, and `list` in its scrolling box, as tall as `window` allows, or
 /// when it rises above the composer, as the room over `above` (the
@@ -246,8 +266,7 @@ pub fn panel(
     heading: impl Into<SharedString>,
     action: Option<AnyElement>,
     about: impl Into<SharedString>,
-    list: (&'static str, AnyElement),
-    footer: Option<AnyElement>,
+    list: List,
     above: Option<Pixels>,
     window: &mut Window,
     cx: &mut App,
@@ -255,13 +274,13 @@ pub fn panel(
     let room = above.map_or_else(
         || window.viewport_size().height - px(WINDOW_ROOM),
         |top| top - px(ABOVE_ROOM),
-    ) - if footer.is_some() {
+    ) - if list.footer.is_some() {
         px(FOOTER_ROOM)
     } else {
         px(0.)
     };
     let most = px(LIST_HEIGHT).min(room).max(px(LIST_MIN));
-    let (id, list) = list;
+    let List { id, rows, footer } = list;
     v_flex()
         .w(px(PANEL_WIDTH))
         .gap_3()
@@ -286,7 +305,7 @@ pub fn panel(
                 )
                 .child(note(about, cx)),
         )
-        .child(scroll_box(id, most, list, false, window, cx))
+        .child(scroll_box(id, most, rows, false, window, cx))
         // Outside the scrolling list, so it always shows; ruled off from
         // it, its inset the rows'.
         .children(footer.map(|footer| {
