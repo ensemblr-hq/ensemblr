@@ -46,8 +46,12 @@ pub const READING_WIDTH: f32 = 720.;
 /// The history's gutter on either side of the column, in px.
 pub const GUTTER: f32 = crate::space::PAGE;
 
-/// How far an opened ledger's steps sit in from their head.
-pub const STEP_INDENT: f32 = crate::space::STACK;
+/// How far an opened ledger's steps sit in from their head, its guide line
+/// included: one step at every depth.
+pub const STEP_INDENT: f32 = crate::space::CARD;
+
+/// The guide line down the left of an opened ledger's steps.
+const GUIDE: f32 = 2.;
 
 /// How the app's timeline draws: its preset and its callbacks.
 #[derive(Debug, Clone)]
@@ -190,8 +194,8 @@ impl Column {
 fn step(content: AnyElement, room: f32, cx: &App) -> AnyElement {
     div()
         .pt(px(room))
-        .pl(px(STEP_INDENT))
-        .border_l_2()
+        .pl(px(STEP_INDENT - GUIDE))
+        .border_l(px(GUIDE))
         .border_color(cx.theme().border)
         .child(content)
         .into_any_element()

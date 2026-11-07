@@ -407,6 +407,9 @@ pub struct Failure {
     pub title: SharedString,
     /// What happens next.
     pub next: Option<SharedString>,
+    /// A command `next` asks the user to run, set apart in a code chip
+    /// with its Copy, never inside the sentence.
+    pub command: Option<SharedString>,
     /// Only the recoveries this failure earns.
     pub recoveries: Vec<Recovery>,
     /// When a rate limit lifts, in milliseconds since the Unix epoch: the

@@ -175,15 +175,17 @@ pub(super) fn timed(figure: Div, column: &Column) -> Div {
     }
 }
 
-/// The mark a call or a card in `state` shows, if any: done carries none.
+/// The mark a call or a card in `state` shows, if any: done carries none,
+/// and neither does one still running. The working row and a running task
+/// are the column's only spinners; a running line ends in its time so far
+/// where it has one, still, so a busy turn doesn't spin in six places.
 pub(super) fn state_mark(state: &CallState, cx: &App) -> Option<AnyElement> {
     let (shape, tone) = match state {
-        CallState::Running => (Shape::Working, Tone::Ink),
+        CallState::Running | CallState::Done => return None,
         CallState::Failed { .. } => (Shape::Failed, Tone::Failed),
         CallState::AwaitingApproval => (Shape::NeedsYou, Tone::Needs),
         CallState::Stopped => (Shape::Stopped, Tone::Idle),
         CallState::Refused => (Shape::Refused, Tone::Idle),
-        CallState::Done => return None,
     };
     Some(marks::mark(shape, tone, cx))
 }
