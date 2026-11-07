@@ -156,14 +156,16 @@ pub(super) fn text(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> (S
     (styled, columns)
 }
 
-/// The text column: clipped, scrolled sideways by the shared offset.
+/// The text column: clipped, scrolled sideways by its side's offset.
 fn text_column(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> Div {
     let (styled, columns) = text(paint, side, piece, cx);
     // A line that runs on past the column's right edge fades there, on the
     // row's own fill, so a cut token reads as more to scroll to.
-    let area = super::text_area(paint.doc, paint.prefs.split && paint.doc.can_split());
+    let split = paint.prefs.split && paint.doc.can_split();
+    let area = super::text_area(paint.doc, split);
+    let offset = paint.doc.offset(side, split);
     let drawn = f32::from(u16::try_from(columns).unwrap_or(u16::MAX)) * paint.doc.advance();
-    let clipped = piece.cut.is_none() && drawn - paint.doc.offset() > area;
+    let clipped = piece.cut.is_none() && drawn - offset > area;
     let ground = cx.theme().background;
     let fill = line_tint(piece.kind, &paint.colors).map_or(ground, |tint| ground.blend(tint));
     div()
@@ -173,12 +175,7 @@ fn text_column(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> Div {
         .h_full()
         .overflow_hidden()
         .pl(px(PAD))
-        .child(
-            div()
-                .ml(px(-paint.doc.offset()))
-                .whitespace_nowrap()
-                .child(styled),
-        )
+        .child(div().ml(px(-offset)).whitespace_nowrap().child(styled))
         .when(clipped, |column| {
             column.child(
                 div()

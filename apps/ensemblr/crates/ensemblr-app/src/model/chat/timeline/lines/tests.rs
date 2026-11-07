@@ -411,7 +411,7 @@ fn a_refused_tools_permission_menu_names_the_modes_as_settings_does() {
         [
             (
                 "Workspace trusted",
-                Some("Work inside the workspace runs freely; leaving it asks first.")
+                Some("Work inside the Workspace runs freely; leaving it asks first.")
             ),
             ("Approval required", Some("Every write asks first.")),
             ("Read only", Some("Agents change nothing.")),
@@ -448,7 +448,7 @@ fn a_refused_call_says_its_own_reason_and_only_read_only_offers_the_mode_menu() 
     assert!(read_only.contains("Read only"), "{read_only}");
     assert_eq!(offers, 1);
     let (queued, offers) = refused(RefuseReason::ComputeQueue);
-    assert!(queued.contains("compute queue"), "{queued}");
+    assert!(queued.contains("Compute queue"), "{queued}");
     assert_eq!(offers, 0);
 }
 

@@ -77,7 +77,7 @@ pub(crate) const TIMELINE: &str = "Timeline";
 pub(crate) const fn answered(answer: ApprovalAnswer) -> &'static str {
     match answer {
         ApprovalAnswer::Allow => "Allowed",
-        ApprovalAnswer::AllowForSession => "Allowed for this session",
+        ApprovalAnswer::AllowForSession => "Allowed for this Session",
         ApprovalAnswer::Deny => "Denied",
     }
 }
@@ -180,12 +180,12 @@ pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
 /// A tool call the daemon refused without asking, and why.
 pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
     let why = match reason {
-        RefuseReason::ReadOnly => "this workspace is Read only",
+        RefuseReason::ReadOnly => "this Workspace is Read only",
         RefuseReason::PlanMode => "Plan Mode only reads",
         RefuseReason::Unvouched => "Ensemblr can't vouch for this tool",
         RefuseReason::Afk => "AFK is on, so nothing can wait for you",
         RefuseReason::AfkHistory => "AFK is on, and this merges or rewrites history",
-        RefuseReason::ComputeQueue => "heavy commands run through the compute queue",
+        RefuseReason::ComputeQueue => "heavy commands run through the Compute queue",
         RefuseReason::LinkedDirectory => "linked directories are read only",
         RefuseReason::NotPlanning => "Plan Mode is off",
         RefuseReason::PlanEnter => "only you turn Plan Mode on",
@@ -215,8 +215,8 @@ pub(crate) fn wants_to_use(agent: Option<HarnessId>, tool: &str) -> String {
 /// Why the user is asked.
 pub(crate) const fn why(reason: AskReason) -> &'static str {
     match reason {
-        AskReason::ApprovalRequired => "This workspace asks before a tool writes.",
-        AskReason::OutsideWorkspace => "It would write outside the workspace.",
+        AskReason::ApprovalRequired => "This Workspace asks before a tool writes.",
+        AskReason::OutsideWorkspace => "It would write outside the Workspace.",
         AskReason::ConnectorAskFirst => "You set this Connector to Ask first.",
     }
 }
@@ -228,7 +228,7 @@ pub(crate) fn position(index: usize, of: usize) -> String {
 
 /// The approval card's buttons.
 pub(crate) const ALLOW: &str = "Allow";
-pub(crate) const ALLOW_FOR_SESSION: &str = "Allow for this session";
+pub(crate) const ALLOW_FOR_SESSION: &str = "Allow for this Session";
 pub(crate) const DENY: &str = "Deny";
 
 /// The question card's title with one Question.
@@ -254,12 +254,17 @@ pub(crate) const DECLINE: &str = "Decline";
 pub(crate) const BACK: &str = "Back";
 /// The last step's tab.
 pub(crate) const REVIEW: &str = "Review";
+
+/// A Question's step whose header is too long for a tab: "Question 2".
+pub(crate) fn step_title(index: usize) -> String {
+    format!("Question {}", index + 1)
+}
 /// After a first Esc.
 pub(crate) const ESC_AGAIN: &str = "Press Esc again to decline";
 /// The answers didn't reach the agent.
 pub(crate) const NOT_SENT: &str = "Couldn't send your answers. Try again.";
 /// An approval's answer didn't reach the agent.
-pub(crate) const APPROVAL_NOT_SENT: &str = "Couldn't send your answer. Try again.";
+pub(crate) const APPROVAL_NOT_SENT: &str = "Couldn't send your answer. Choose again.";
 
 /// What the button that goes on says.
 pub(crate) const fn next(step: Next) -> &'static str {

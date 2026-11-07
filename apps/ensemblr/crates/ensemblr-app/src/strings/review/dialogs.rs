@@ -91,9 +91,9 @@ pub(crate) fn base_sync(plan: BaseSyncPlan, base: &str) -> String {
 /// The Workspace's step.
 pub(crate) const fn archive(archive: bool) -> &'static str {
     if archive {
-        "The workspace is archived."
+        "The Workspace is archived."
     } else {
-        "The workspace stays open."
+        "The Workspace stays open."
     }
 }
 
@@ -129,7 +129,7 @@ pub(crate) fn merged(outcome: &MergeOutcome) -> String {
             said.extend(issue_said(*issue).map(str::to_owned));
             said.extend(base_said(base));
             if *archived {
-                said.push("The workspace is archived.".to_owned());
+                said.push("The Workspace is archived.".to_owned());
             }
             said.join(" ")
         }
@@ -172,6 +172,8 @@ pub(crate) const DISCARD_FAILED: &str = "Couldn't discard changes";
 
 /// The merge dialog's title once its summary couldn't be made.
 pub(crate) const MERGE_FAILED: &str = "Couldn't prepare the merge";
+/// The same, leading the reason under Merge… in Checks.
+pub(crate) const MERGE_FAILED_LINE: &str = "Couldn't prepare the merge.";
 
 /// The discard dialog's title, for one file or every uncommitted change.
 pub(crate) fn discard_title(file: Option<&str>) -> String {
@@ -201,9 +203,9 @@ pub(crate) fn discard_body(tracked: u32, untracked: u32) -> String {
 pub(crate) fn running(sessions: u32) -> Option<String> {
     match sessions {
         0 => None,
-        1 => Some("An agent is working in this workspace and may write again.".to_owned()),
+        1 => Some("An agent is working in this Workspace and may write again.".to_owned()),
         sessions => Some(format!(
-            "{sessions} agents are working in this workspace and may write again."
+            "{sessions} agents are working in this Workspace and may write again."
         )),
     }
 }

@@ -5,8 +5,8 @@ use ensemblr_core::timeline::TurnFailure;
 
 use super::testing::{exited, facts, script, terminal, terminal_id};
 use super::{
-    DockTab, Label, RunActions, RunButton, SetupAction, Shown, TabIcon, empty_pane_offers_set_up,
-    mark, run_actions, run_button, setup_action, shown, step, tabs,
+    DockTab, Label, RunActions, RunButton, SetupAction, Shown, TabIcon, bar_shows_run_button, mark,
+    pane_offers_set_up, run_actions, run_button, setup_action, shown, step, tabs,
 };
 use crate::model::workspaces::testing::workspace_id;
 
@@ -242,14 +242,21 @@ fn the_run_pane_runs_the_default_and_stops_the_one_running() {
 }
 
 #[test]
-fn the_dock_offers_set_up_scripts_once() {
-    // No scripts at all: the bar's button is the one.
+fn the_dock_offers_set_up_scripts_once_under_the_empty_message() {
+    // No scripts at all: an open empty pane offers it, and the bar doesn't.
     let mut bare = facts(workspace_id(1), Vec::new());
     bare.scripts = Scripts::default();
     assert_eq!(run_button(&bare), RunButton::SetUp);
-    assert!(!empty_pane_offers_set_up(&bare));
-    // Run scripts but no setup script: the bar runs, so the Setup pane offers it.
+    for shown in [Shown::Setup, Shown::Run] {
+        assert!(pane_offers_set_up(&bare, shown));
+        assert!(!bar_shows_run_button(&bare, shown, true));
+    }
+    // A terminal or a closed dock: the bar's is the only one.
+    assert!(bar_shows_run_button(&bare, Shown::NewShell, true));
+    assert!(bar_shows_run_button(&bare, Shown::Run, false));
+    // Run scripts but no setup script: the bar runs, the Setup pane offers it.
     let mut no_setup = facts(workspace_id(1), Vec::new());
     no_setup.scripts.setup = None;
-    assert!(empty_pane_offers_set_up(&no_setup));
+    assert!(pane_offers_set_up(&no_setup, Shown::Setup));
+    assert!(bar_shows_run_button(&no_setup, Shown::Setup, true));
 }

@@ -17,7 +17,7 @@ pub(crate) const fn trouble(trouble: Trouble) -> &'static str {
         }
         Trouble::AudioServer => {
             "Couldn't connect to PipeWire. Dictation records through PipeWire; check that it's \
-             running in your session."
+             running in your login session."
         }
         Trouble::MicrophoneStopped => {
             "The recording stopped. Check that the microphone is still connected, and try again."

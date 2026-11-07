@@ -66,7 +66,6 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         | S::PermissionMode
         | S::BranchPrefixSource
         | S::MarkdownStyle
-        | S::TitleBar
         | S::DelegationInitiative
         | S::ClaudeSubagentMode => Control::Radios,
         S::Theme | S::IncreaseContrast | S::ReduceMotion => Control::Segmented,
@@ -220,9 +219,14 @@ impl Form {
     fn radio_section(&self, id: GroupId, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
         let state = self.state(row, cx);
         let line = words::description(row.id).or(words::group_line(id));
+        // An inert setting's radios would offer a choice that does nothing:
+        // it is one disabled row in a card under the group's title.
+        if state.off == Some(Off::Inert) {
+            let body = group(vec![self.setting(row, window, cx)], cx);
+            return section(words::group(id), line, body, cx).into_any_element();
+        }
         let head = heading(words::group(id), line, true, &state, cx);
-        // An inert setting's radios would offer a choice that does nothing.
-        let inert = state.off == Some(Off::Inert);
+        let inert = false;
         v_flex()
             .gap_3()
             .child(head)
@@ -252,6 +256,10 @@ impl Form {
             };
             match control_of(id) {
                 Control::Pane => {}
+                // An inert radio setting is a disabled row with the others.
+                Control::Radios if self.state(&row, cx).off == Some(Off::Inert) => {
+                    boxed.push(self.setting(&row, window, cx));
+                }
                 Control::Radios => {
                     if !boxed.is_empty() {
                         blocks.push(group(std::mem::take(&mut boxed), cx).into_any_element());
@@ -282,6 +290,15 @@ impl Form {
         window: &Window,
         cx: &App,
     ) -> AnyElement {
+        let state = self.state(row, cx);
+        // An inert setting with a sentence of its own says it whole, with no
+        // "Not available yet" beside it.
+        if state.off == Some(Off::Inert)
+            && let Some(sentence) = words::inert_sentence(row.id)
+        {
+            let state = RowState { off: None, ..state };
+            return setting_row_over(sentence, None, div().into_any_element(), &state, extra, cx);
+        }
         let key = row.id.key();
         let control = div()
             .debug_selector(move || format!("control-{key}"))
@@ -291,7 +308,7 @@ impl Form {
             words::label(row.id),
             words::description(row.id).map(SharedString::from),
             control,
-            &self.state(row, cx),
+            &state,
             extra,
             cx,
         )

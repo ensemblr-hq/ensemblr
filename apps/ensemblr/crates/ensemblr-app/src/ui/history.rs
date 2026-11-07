@@ -270,7 +270,9 @@ fn history_row(
 /// [`history_row`]'s content, below its hairline.
 fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
     let muted = ensemblr_ui::ink::meta(cx);
+    let group = SharedString::from(format!("history-row-{}", row.id));
     h_flex()
+        .group(group.clone())
         .w_full()
         .h(px(ROW))
         .px(px(ensemblr_ui::space::CARD))
@@ -324,7 +326,13 @@ fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl Into
                 entries(MenuPlace::Archived)
                     .into_iter()
                     .filter_map(|entry| match entry {
-                        Entry::Command(id) => Some(action(id, row.id, ctx, app, cx)),
+                        // Shown under the pointer or the keyboard, so the list
+                        // reads as names, not as a column of buttons.
+                        Entry::Command(id) => Some(crate::ui::reveal::Reveal::new(
+                            SharedString::from(format!("history-{id:?}-{}", row.id)),
+                            group.clone(),
+                            action(id, row.id, ctx, app, cx),
+                        )),
                         _ => None,
                     }),
             ),
@@ -332,8 +340,8 @@ fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl Into
 }
 
 /// One of a row's actions, run on its own Workspace, a ghost that fills
-/// under the pointer; Delete in the danger ink, as every destructive
-/// action is. One that can't run now shows disabled, with the reason (ADR
+/// under the pointer; Delete in the text ink until the pointer is on it,
+/// then on the danger tint. One that can't run now shows disabled, with the reason (ADR
 /// 0116).
 fn action(
     id: CommandId,
@@ -348,7 +356,7 @@ fn action(
         .ghost()
         .label(label);
     let button = if id == CommandId::DeleteWorkspace {
-        crate::ui::destructive::ghost(button, cx)
+        crate::ui::destructive::quiet_ghost(button, cx)
     } else {
         button
     };

@@ -19,8 +19,8 @@ const fn app_name(product: Product) -> &'static str {
 pub(crate) fn waiting(waiting: u32) -> Option<String> {
     match waiting {
         0 => None,
-        1 => Some("A workspace needs you".to_owned()),
-        waiting => Some(format!("{waiting} workspaces need you")),
+        1 => Some("A Workspace needs you".to_owned()),
+        waiting => Some(format!("{waiting} Workspaces need you")),
     }
 }
 
@@ -70,8 +70,8 @@ pub(crate) const fn needs_you(why: NeedsYou) -> &'static str {
 pub(crate) fn stop_all_title(sessions: u32) -> String {
     match sessions {
         0 => "Stop the daemon and quit?".to_owned(),
-        1 => "Stop 1 session and quit?".to_owned(),
-        sessions => format!("Stop {sessions} sessions and quit?"),
+        1 => "Stop 1 Session and quit?".to_owned(),
+        sessions => format!("Stop {sessions} Sessions and quit?"),
     }
 }
 
@@ -95,10 +95,10 @@ mod tests {
     #[test]
     fn the_counts_are_said_in_words_that_agree_with_them() {
         assert_eq!(waiting(0), None);
-        assert_eq!(waiting(1).as_deref(), Some("A workspace needs you"));
-        assert_eq!(waiting(3).as_deref(), Some("3 workspaces need you"));
-        assert_eq!(stop_all_title(1), "Stop 1 session and quit?");
-        assert_eq!(stop_all_title(7), "Stop 7 sessions and quit?");
+        assert_eq!(waiting(1).as_deref(), Some("A Workspace needs you"));
+        assert_eq!(waiting(3).as_deref(), Some("3 Workspaces need you"));
+        assert_eq!(stop_all_title(1), "Stop 1 Session and quit?");
+        assert_eq!(stop_all_title(7), "Stop 7 Sessions and quit?");
         assert_eq!(
             still_running(1).1,
             "1 agent keeps working. Open it again from the tray."

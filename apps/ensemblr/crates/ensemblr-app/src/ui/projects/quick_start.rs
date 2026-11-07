@@ -373,16 +373,18 @@ impl Render for QuickStartDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let online = self.online(cx);
+        // Without the daemon nothing can be made, local or not: a warning
+        // banner over the form says why, and Create waits.
+        let offline = (!online).then(|| {
+            ensemblr_ui::settings_parts::alert(
+                IconName::CircleAlert,
+                ensemblr_ui::theme::hues(cx).attention,
+                failures::of(&ClientError::Disconnected),
+                cx,
+            )
+        });
         let owner = match self.choice() {
-            // Without the daemon nothing can be made, local or not: the
-            // cause leads, and Create waits.
-            _ if !online => Some(
-                div()
-                    .text_body()
-                    .text_color(muted)
-                    .child(failures::of(&ClientError::Disconnected))
-                    .into_any_element(),
-            ),
+            _ if !online => None,
             OwnerChoice::Picker { selected, .. } => {
                 Some(field(words::OWNER, self.owner_select(selected, cx)).into_any_element())
             }
@@ -402,6 +404,7 @@ impl Render for QuickStartDialog {
             .w_full()
             .gap_4()
             .capture_action(cx.listener(Self::on_enter))
+            .children(offline)
             .child(
                 div()
                     .text_body()

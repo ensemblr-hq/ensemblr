@@ -25,7 +25,7 @@ pub(crate) const SOURCE: &str = "Source";
 pub(crate) const PREVIEW: &str = "Preview";
 
 /// A file outside the worktree: read-only.
-pub(crate) const OUTSIDE: &str = "Outside workspace";
+pub(crate) const OUTSIDE: &str = "Outside Workspace";
 
 /// A side over the display limit.
 pub(crate) fn truncated(lines: u32) -> String {

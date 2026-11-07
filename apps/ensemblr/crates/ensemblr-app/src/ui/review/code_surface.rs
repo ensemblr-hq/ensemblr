@@ -3,7 +3,7 @@
 //! a uniform height hint, so only the rows on screen are built and the
 //! scrollbar is right from the first frame; threads, the composer and
 //! wrapped pieces replace the hint once measured. The gutter stays put
-//! while the text scrolls sideways under one shared offset; split pairs
+//! while the text scrolls sideways, each split column on its own; split pairs
 //! old and new from 900 px; wrap cuts by columns; File mode is the whole
 //! file. A Markdown file shows its preview unless Source is on.
 //!
@@ -47,6 +47,9 @@ pub(crate) struct CodeSurface {
     menu: Option<OpenMenu>,
     /// The most lines the comment composer grows to, from the window.
     grow: GrowCap,
+    /// The body's left edge in the window, measured each frame: which
+    /// split column the wheel is over.
+    left: std::rc::Rc<std::cell::Cell<f32>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -81,6 +84,7 @@ impl CodeSurface {
             doc,
             menu: None,
             grow: GrowCap::new(1),
+            left: std::rc::Rc::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -288,8 +292,10 @@ impl CodeSurface {
     fn measure(&self, cx: &Context<'_, Self>) -> AnyElement {
         let doc = self.doc.downgrade();
         let mono = cx.theme().mono_font_family.clone();
+        let left = self.left.clone();
         canvas(
             move |bounds, window, cx| {
+                left.set(bounds.origin.x.as_f32());
                 let font = Font {
                     family: mono,
                     ..Font::default()
@@ -443,6 +449,7 @@ impl Render for CodeSurface {
         let notices = header::notices(doc, &self.review, cx);
         let (review, active) = (self.review.clone(), self.doc.clone());
         let (scrolled, scroll_review) = (self.doc.clone(), self.review.clone());
+        let left = self.left.clone();
         v_flex()
             .size_full()
             .bg(cx.theme().background)
@@ -455,6 +462,7 @@ impl Render for CodeSurface {
             })
             .on_key_down(cx.listener(Self::key))
             .on_scroll_wheel(move |event: &ScrollWheelEvent, _, cx| {
+                let pointer = event.position.x.as_f32() - left.get();
                 let delta = match event.delta {
                     ScrollDelta::Pixels(delta) => delta.x.as_f32(),
                     ScrollDelta::Lines(lines) => lines.x * 20.,
@@ -476,8 +484,17 @@ impl Render for CodeSurface {
                     let prefs = scroll_review.read(cx).prefs();
                     scrolled.update(cx, |doc, cx| {
                         if !prefs.wrap {
-                            let area = text_area(doc, prefs.split && doc.can_split());
-                            doc.scroll_x(delta, doc.widest_px() + row::RIGHT_GUTTER, area, cx);
+                            let split = prefs.split && doc.can_split();
+                            // A split diff scrolls the column under the pointer.
+                            let side = if split && pointer > doc.width() / 2. {
+                                Side::New
+                            } else {
+                                Side::Old
+                            };
+                            let area = text_area(doc, split);
+                            let widest = doc.widest_px(side, split) + row::RIGHT_GUTTER;
+                            let slot = crate::state::review::code_doc::scroll_slot(side, split);
+                            doc.scroll_x(slot, delta, widest, area, cx);
                         }
                     });
                 }

@@ -6,7 +6,7 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::parts::{Dense as _, PrimaryAction as _};
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -16,7 +16,7 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
@@ -43,6 +43,8 @@ impl MainWindow {
                 let log = app.daemon_down().log().map(std::path::Path::to_path_buf);
                 let words = shell::down(app.daemon_down(), tail);
                 let report = shell::diagnostics(&words, log.as_deref(), tail);
+                let mut actions = log_actions(log.clone(), report);
+                actions.extend(recovery_help(words.store.clone()));
                 let path = words.path.map(|path| Shown {
                     // The log's own path needs no Copy path: Open log and
                     // Copy diagnostics carry it.
@@ -50,11 +52,15 @@ impl MainWindow {
                     text: path.display().to_string().into(),
                     copied: shell::PATH_COPIED,
                 });
+                let details = Details {
+                    open: self.log_details,
+                    main: cx.entity().downgrade(),
+                };
                 failure(
                     (words.what.into(), words.next.into()),
                     path,
-                    tail,
-                    log_actions(log, report),
+                    (tail, Some(details)),
+                    actions,
                     ctx,
                     cx,
                 )
@@ -67,7 +73,7 @@ impl MainWindow {
                     copy: Some(shell::COPY_COMMAND),
                     copied: shell::COMMAND_COPIED,
                 }),
-                &[],
+                (&[], None),
                 Vec::new(),
                 ctx,
                 cx,
@@ -222,14 +228,16 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
 fn failure(
     (what, next): (SharedString, SharedString),
     recovery: Option<Shown>,
-    log: &[String],
+    (log, details): (&[String], Option<Details>),
     actions: Vec<AnyElement>,
     ctx: &Ctx,
     cx: &App,
 ) -> impl IntoElement {
-    // The log's last lines under its path, so "its log says why" can be
-    // read where it is said.
-    let tail = (!log.is_empty()).then(|| {
+    // The log's last lines, under Details: the sentence above says what
+    // happened in words, the raw lines are for a report.
+    let open = details.as_ref().is_none_or(|details| details.open);
+    let toggle = details.filter(|_| !log.is_empty()).map(details_toggle);
+    let tail = (!log.is_empty() && open).then(|| {
         v_flex()
             .debug_selector(|| "failure-log".to_owned())
             .mt_1()
@@ -304,6 +312,7 @@ fn failure(
                             .child(next),
                     )
                     .children(shown)
+                    .children(toggle.map(|toggle| h_flex().w_full().justify_start().child(toggle)))
                     .children(tail)
                     .child(
                         h_flex()
@@ -334,6 +343,54 @@ struct Shown {
     text: SharedString,
     copy: Option<&'static str>,
     copied: &'static str,
+}
+
+/// Whether the no-daemon screen shows the log's lines, and the window
+/// that keeps that.
+struct Details {
+    open: bool,
+    main: gpui::WeakEntity<MainWindow>,
+}
+
+/// Details or Hide details over the log's lines; the window keeps which.
+fn details_toggle(details: Details) -> Button {
+    let Details { open, main } = details;
+    Button::new("failure-details")
+        .ghost()
+        .dense()
+        .icon(if open {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        })
+        .label(if open {
+            shell::HIDE_DETAILS
+        } else {
+            shell::DETAILS
+        })
+        .on_click(move |_, _, cx| {
+            main.update(cx, |main, cx| {
+                main.log_details = !main.log_details;
+                cx.notify();
+            })
+            .ok();
+        })
+}
+
+/// Recovery help, when the daemon couldn't open its database: shows the
+/// file in the file manager, to move aside.
+fn recovery_help(store: Option<std::path::PathBuf>) -> Vec<AnyElement> {
+    store
+        .map(|store| {
+            Button::new("recovery-help")
+                .outline()
+                .label(shell::RECOVERY_HELP)
+                .tip(Tip::code(store.display().to_string()))
+                .on_click(move |_, _, cx| cx.reveal_path(&store))
+                .into_any_element()
+        })
+        .into_iter()
+        .collect()
 }
 
 /// Open log and Copy diagnostics, when the daemon left a log.

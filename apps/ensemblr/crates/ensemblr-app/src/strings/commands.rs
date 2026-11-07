@@ -154,21 +154,21 @@ const fn column_label(column: BoardColumn) -> &'static str {
 pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
     match reason {
         DisabledReason::Disconnected => "Ensemblr isn't connected to its daemon.",
-        DisabledReason::NothingSelected => "Select a workspace first.",
+        DisabledReason::NothingSelected => "Select a Workspace first.",
         DisabledReason::NoWindow => "Open the Ensemblr window first.",
         DisabledReason::NotOnBoard => "Works on the Board.",
         DisabledReason::NoSidebar => "This view has no sidebar.",
         DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",
-        DisabledReason::NoChatTabs => "Works in a workspace's chat tabs.",
+        DisabledReason::NoChatTabs => "Works in a Workspace's Chat tabs.",
         DisabledReason::NoTurn => "No turn is running in this tab.",
         DisabledReason::Terminal(reason) => super::terminals::reason(reason),
         DisabledReason::Review(reason) => super::review::reason(reason),
         DisabledReason::Sync(why) => super::sync::reason(why),
         DisabledReason::Integrations(why) => super::integrations::reason(why),
         DisabledReason::NoPlan => "No plan is waiting for review in this tab.",
-        DisabledReason::TurnsRunning => "Wait for this workspace's agents to finish.",
+        DisabledReason::TurnsRunning => "Wait for this Workspace's agents to finish.",
     }
 }
 

@@ -16,11 +16,11 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::BoardView;
@@ -28,7 +28,7 @@ use crate::command::NewWorkspace;
 use crate::command::integrations::RefreshIssues;
 use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, SourceFacet, Team};
 use crate::strings::board as words;
-use crate::strings::integrations::linear::ALL_TEAMS;
+use crate::strings::integrations::linear::{ALL_TEAMS, TEAM};
 use crate::strings::integrations::trackers as said;
 use crate::ui::avatar::project_avatar;
 
@@ -48,6 +48,13 @@ const TEAM_NARROW: f32 = 96.;
 
 /// The Board's width from which the stamp shows beside Refresh.
 const WIDE: f32 = 1000.;
+
+/// Below this Board width the issue view, the team facet and the column
+/// navigator fold into one Filters menu, so the filter keeps its width.
+const ROOMY: f32 = 1100.;
+
+/// The least the filter takes, at any width.
+const FILTER_LEAST: f32 = 160.;
 
 /// The toolbar's height.
 pub(super) const HEIGHT: f32 = 52.;
@@ -72,6 +79,7 @@ pub(super) fn toolbar(
     cx: &mut Context<'_, BoardView>,
 ) -> impl IntoElement {
     let wide = view.width.get() >= WIDE;
+    let roomy = view.width.get() >= ROOMY;
     h_flex()
         .flex_none()
         .h(px(HEIGHT))
@@ -81,15 +89,20 @@ pub(super) fn toolbar(
             Input::new(filter)
                 .dense()
                 .w(px(if wide { FILTER_WIDTH } else { FILTER_NARROW }))
+                .min_w(px(FILTER_LEAST))
+                .flex_shrink_0()
                 .cleanable(true)
                 .prefix(Icon::new(IconName::Search).small()),
         )
         .child(facet_button(view, cx))
-        .when(overflowing(view), |bar| bar.child(columns_button(view, cx)))
-        .when(has_issues(view, cx), |bar| {
-            bar.child(issue_view_button(view, cx))
+        .when(roomy, |bar| {
+            bar.when(overflowing(view), |bar| bar.child(columns_button(view, cx)))
+                .when(has_issues(view, cx), |bar| {
+                    bar.child(issue_view_button(view, cx))
+                })
+                .children(team_button(view, wide, cx))
         })
-        .children(team_button(view, wide, cx))
+        .when(!roomy, |bar| bar.children(filters_button(view, cx)))
         .child(h_flex().flex_1())
         .children(stamp(view, wide, cx))
         .child(refresh_button(view, wide, cx))
@@ -113,11 +126,7 @@ fn overflowing(view: &BoardView) -> bool {
 /// picking one scrolls its well wholly into view. Only where the wells
 /// don't all fit.
 fn columns_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
-    let counts: Vec<(BoardColumn, usize)> = view
-        .columns
-        .iter()
-        .map(|column| (column.kind, column.cards.len()))
-        .collect();
+    let counts = column_counts(view);
     let board = cx.entity().downgrade();
     Button::new("board-columns-nav")
         .outline()
@@ -127,30 +136,82 @@ fn columns_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoEle
         .tip(words::COLUMNS_TIP)
         .probe("board-columns-nav")
         .dropdown_menu(move |menu, window, cx| {
-            counts
-                .iter()
-                .fold(Menu::new(), |rows, (kind, count)| {
-                    let (board, kind, count) = (board.clone(), *kind, *count);
-                    rows.item_with_icon(
-                        PopupMenuItem::element(move |_, cx| {
-                            h_flex()
-                                .w_full()
-                                .gap_4()
-                                .justify_between()
-                                .child(words::column(kind))
-                                .child(
-                                    div()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(count.to_string()),
-                                )
-                        })
-                        .on_click(move |_, _, cx| {
-                            let _gone = board.update(cx, |board, cx| board.reveal_column(kind, cx));
-                        }),
-                    )
-                })
-                .build(menu, window, cx)
+            column_rows(Menu::new(), &counts, &board).build(menu, window, cx)
         })
+}
+
+/// Each column and how many cards it holds.
+fn column_counts(view: &BoardView) -> Vec<(BoardColumn, usize)> {
+    view.columns
+        .iter()
+        .map(|column| (column.kind, column.cards.len()))
+        .collect()
+}
+
+/// The column navigator's rows: picking one pages its well into view.
+fn column_rows(
+    rows: Menu,
+    counts: &[(BoardColumn, usize)],
+    board: &gpui::WeakEntity<BoardView>,
+) -> Menu {
+    counts.iter().fold(rows, |rows, (kind, count)| {
+        let (board, kind, count) = (board.clone(), *kind, *count);
+        rows.item_with_icon(
+            PopupMenuItem::element(move |_, cx| {
+                h_flex()
+                    .w_full()
+                    .gap_4()
+                    .justify_between()
+                    .child(words::column(kind))
+                    .child(
+                        div()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(count.to_string()),
+                    )
+            })
+            .on_click(move |_, _, cx| {
+                let _gone = board.update(cx, |board, cx| board.reveal_column(kind, cx));
+            }),
+        )
+    })
+}
+
+/// Below [`ROOMY`]: the issue view, the team facet and the column
+/// navigator in one menu, each under its heading. None when none applies.
+fn filters_button(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyElement> {
+    let backlog = &view.app.read(cx).trackers.backlog;
+    let filters = backlog.board.clone();
+    let issues = has_issues(view, cx);
+    let people = trackers::assignees(backlog.issues());
+    let teams = trackers::teams(backlog.issues());
+    let teams = trackers::offers_teams(&teams, &filters).then_some(teams);
+    let counts = overflowing(view).then(|| column_counts(view));
+    if !issues && teams.is_none() && counts.is_none() {
+        return None;
+    }
+    let board = cx.entity().downgrade();
+    Some(
+        Button::new("board-filters")
+            .outline()
+            .dense()
+            .label(words::FILTERS)
+            .dropdown_caret(true)
+            .probe("board-filters")
+            .dropdown_menu(move |menu, window, cx| {
+                let mut rows = Menu::new();
+                if issues {
+                    rows = issue_view_rows(rows, &filters, &people, &board);
+                }
+                if let Some(teams) = &teams {
+                    rows = team_rows(rows.heading(TEAM), &filters, teams, &board, false);
+                }
+                if let Some(counts) = &counts {
+                    rows = column_rows(rows.heading(words::COLUMNS), counts, &board);
+                }
+                rows.build(menu, window, cx)
+            })
+            .into_any_element(),
+    )
 }
 
 /// A Project in the facet: its id, name and GitHub remote, if it has one.
@@ -249,20 +310,18 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
         .dropdown_caret(true)
         .probe("board-issue-view")
         .dropdown_menu(move |menu, window, cx| {
-            issue_view_menu(menu, &filters, &people, &board, window, cx)
+            issue_view_rows(Menu::new(), &filters, &people, &board).build(menu, window, cx)
         })
 }
 
-/// The issue view's menu: a section each for source, Assignee and sort,
+/// The issue view's rows: a section each for source, Assignee and sort,
 /// each under its heading.
-fn issue_view_menu(
-    menu: PopupMenu,
+fn issue_view_rows(
+    rows: Menu,
     filters: &Filters,
     people: &[ensemblr_core::integrations::Person],
     board: &gpui::WeakEntity<BoardView>,
-    window: &Window,
-    cx: &App,
-) -> PopupMenu {
+) -> Menu {
     let row = |label: SharedString, checked: bool, change: Filters| {
         let board = board.clone();
         Row::new(label).checked(checked).on_click(move |_, _, cx| {
@@ -275,7 +334,7 @@ fn issue_view_menu(
         change(&mut next);
         next
     };
-    let mut rows = Menu::new().heading(said::SOURCE);
+    let mut rows = rows.heading(said::SOURCE);
     for facet in [SourceFacet::All, SourceFacet::Linear, SourceFacet::Github] {
         rows = rows.row(row(
             said::source(facet).into(),
@@ -314,7 +373,7 @@ fn issue_view_menu(
             with(&|next| next.sort = sort),
         ));
     }
-    rows.build(menu, window, cx)
+    rows
 }
 
 /// The Linear team facet, built as the Project facet is: on a Board with
@@ -344,21 +403,21 @@ fn team_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> Opt
             .dropdown_caret(true)
             .probe("board-team")
             .dropdown_menu(move |menu, window, cx| {
-                team_menu(menu, &filters, &teams, &board, window, cx)
+                team_rows(Menu::new(), &filters, &teams, &board, true).build(menu, window, cx)
             })
             .into_any_element(),
     )
 }
 
-/// The team facet's menu: every team, then each team by key.
-fn team_menu(
-    menu: PopupMenu,
+/// The team facet's rows: every team, then each team by key, with a
+/// separator between when the menu holds nothing else.
+fn team_rows(
+    rows: Menu,
     filters: &Filters,
     teams: &[Team],
     board: &gpui::WeakEntity<BoardView>,
-    window: &Window,
-    cx: &App,
-) -> PopupMenu {
+    separate: bool,
+) -> Menu {
     let row = |label: SharedString, team: Option<Team>| {
         let board = board.clone();
         let checked =
@@ -369,13 +428,11 @@ fn team_menu(
             let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
         })
     };
-    teams
-        .iter()
-        .fold(
-            Menu::new().row(row(ALL_TEAMS.into(), None)).separator(),
-            |rows, team| rows.row(row(team.label.clone().into(), Some(team.clone()))),
-        )
-        .build(menu, window, cx)
+    let rows = rows.row(row(ALL_TEAMS.into(), None));
+    let rows = if separate { rows.separator() } else { rows };
+    teams.iter().fold(rows, |rows, team| {
+        rows.row(row(team.label.clone().into(), Some(team.clone())))
+    })
 }
 
 /// "Updated 4 min ago", tinted when a source's rows are stale: on a wide

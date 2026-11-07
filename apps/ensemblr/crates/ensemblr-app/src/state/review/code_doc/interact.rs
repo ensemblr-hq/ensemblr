@@ -197,19 +197,23 @@ impl CodeDoc {
         Some(text)
     }
 
-    /// Scrolls sideways by `delta`, within `widest` columns of `column`
-    /// pixels in a text area `area` wide.
+    /// Scrolls `slot`'s text ([`super::scroll_slot`]) sideways by
+    /// `delta`, within `widest` pixels of text in an area `area` wide.
     pub(crate) fn scroll_x(
         &mut self,
+        slot: usize,
         delta: f32,
         widest: f32,
         area: f32,
         cx: &mut Context<'_, Self>,
     ) {
+        let Some(current) = self.offset.get_mut(slot) else {
+            return;
+        };
         let most = (widest - area).max(0.);
-        let offset = (self.offset - delta).clamp(0., most);
-        if (offset - self.offset).abs() > f32::EPSILON {
-            self.offset = offset;
+        let offset = (*current - delta).clamp(0., most);
+        if (offset - *current).abs() > f32::EPSILON {
+            *current = offset;
             cx.notify();
         }
     }
