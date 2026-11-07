@@ -358,6 +358,12 @@ pub(crate) fn run_actions(facts: &DockFacts) -> RunActions {
     })
 }
 
+/// Whether an empty Setup or Run pane offers Set up scripts itself: only
+/// when the bar doesn't already, so the dock shows the control once.
+pub(crate) fn empty_pane_offers_set_up(facts: &DockFacts) -> bool {
+    run_button(facts) != RunButton::SetUp
+}
+
 /// What the bar's run button does: Run or Stop the default script
 /// (`RunOrStopDefaultScript`), or set scripts up when there are none.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -143,6 +143,10 @@ impl Render for RightPanel {
             .into_iter()
             .map(|tab| self.tab(tab, shown, cx).into_any_element())
             .collect();
+        // The pull request's tools sit at the strip's end while Checks shows.
+        let tools = (shown == PanelTab::Checks)
+            .then(|| super::checks::tools(&self.checks, cx))
+            .flatten();
         let body = match shown {
             PanelTab::AllFiles => self.files.clone().into_any_element(),
             PanelTab::Changes => self.changes.clone().into_any_element(),
@@ -156,7 +160,10 @@ impl Render for RightPanel {
                     .flex_none()
                     .px_2()
                     .gap_1()
-                    .children(tabs),
+                    .children(tabs)
+                    .children(
+                        tools.map(|tools| h_flex().flex_1().min_w_0().justify_end().child(tools)),
+                    ),
             )
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()

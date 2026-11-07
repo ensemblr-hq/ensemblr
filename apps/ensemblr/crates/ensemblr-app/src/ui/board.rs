@@ -20,8 +20,9 @@ use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render,
-    ScrollStrategy, Styled as _, Subscription, UniformListScrollHandle, Window, canvas, px,
+    InteractiveElement as _, IntoElement, ListAlignment, ListState, MouseButton,
+    ParentElement as _, Pixels, Point, Render, ScrollStrategy, Styled as _, Subscription,
+    UniformListScrollHandle, Window, canvas, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
@@ -46,9 +47,14 @@ pub(crate) struct BoardView {
     facet: Option<ProjectId>,
     /// A collapsed column the user opened.
     opened: Option<BoardColumn>,
+    /// A collapsed well's compact list.
     scrolls: [UniformListScrollHandle; 5],
+    /// An expanded well's cards, each as tall as its content.
+    lists: [ListState; 5],
     /// The Board's own width, measured each frame.
     width: Rc<Cell<f32>>,
+    /// The Board's top left corner in the window, measured each frame.
+    origin: Rc<Cell<Point<Pixels>>>,
     focus: FocusHandle,
     menu: Option<OpenMenu>,
     menu_asked: bool,
@@ -85,7 +91,9 @@ impl BoardView {
             facet: None,
             opened: None,
             scrolls: std::array::from_fn(|_| UniformListScrollHandle::new()),
+            lists: std::array::from_fn(|_| ListState::new(0, ListAlignment::Top, px(200.))),
             width: Rc::new(Cell::new(0.)),
+            origin: Rc::default(),
             focus: cx.focus_handle(),
             menu: None,
             menu_asked: false,
@@ -117,6 +125,10 @@ impl BoardView {
         );
         self.columns = board::with_issues(columns, &issues);
         self.revision = Some(revision);
+        // A card's content may have changed its height.
+        for list in &self.lists {
+            list.remeasure();
+        }
     }
 
     /// What a command asked of the Board.
@@ -148,10 +160,13 @@ impl BoardView {
         let Some(next) = board::step(&self.columns, from, direction) else {
             return;
         };
-        if let Some((at, index)) = board::position(&self.columns, next)
-            && let Some(scroll) = self.scrolls.get(at)
-        {
-            scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        if let Some((at, index)) = board::position(&self.columns, next) {
+            if let Some(scroll) = self.scrolls.get(at) {
+                scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+            }
+            if let Some(list) = self.lists.get(at) {
+                list.scroll_to_reveal_item(index);
+            }
         }
         self.app
             .update(cx, |app, cx| app.set_cursor(Some(next), cx));
@@ -364,9 +379,11 @@ impl Render for BoardView {
             );
         }
         let width = self.width.clone();
+        let origin = self.origin.clone();
         let entity = cx.entity().downgrade();
         let measure = canvas(
             move |bounds, _, cx| {
+                origin.set(bounds.origin);
                 let measured = f32::from(bounds.size.width);
                 if (width.get() - measured).abs() > 0.5 {
                     width.set(measured);
