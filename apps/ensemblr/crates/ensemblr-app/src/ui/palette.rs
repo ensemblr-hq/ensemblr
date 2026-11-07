@@ -30,7 +30,7 @@ use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
 use crate::command::review::ShowAllFiles;
-use crate::command::{self, Ctx};
+use crate::command::{self, Ctx, DisabledReason};
 use crate::model::chat::TabKey;
 use crate::model::palette::{Group, Item, Line, Pick, Row, remembered};
 use crate::state::app::AppState;
