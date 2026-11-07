@@ -158,10 +158,16 @@ fn window_holding(
                         project: project_id(1),
                         repo: Some("ensemblr-hq/ensemblr".to_owned()),
                     },
-                    fetched_at: Some(1_793_088_000_000),
+                    // A failing source last answered before it began to fail.
+                    fetched_at: Some(if failed {
+                        i64::try_from(ensemblr_ui::snapshots::FROZEN_AT).unwrap() - 4 * 60_000
+                    } else {
+                        1_793_088_000_000
+                    }),
                     refreshing: false,
                     failure: failed.then_some(SourceProblem::GhNotAuthenticated),
-                    failure_since: failed.then_some(1_793_088_000_000),
+                    failure_since: failed
+                        .then(|| i64::try_from(ensemblr_ui::snapshots::FROZEN_AT).unwrap()),
                 }],
             },
         );

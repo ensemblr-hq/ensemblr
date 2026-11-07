@@ -69,9 +69,14 @@ pub(crate) const REFRESH: &str = "Refresh issues";
 /// The stamp before the sources answered once.
 pub(crate) const NEVER_UPDATED: &str = "Not updated yet";
 
-/// The freshness stamp: "Updated 4 min ago".
-pub(crate) fn updated(ago: &str) -> String {
-    format!("Updated {ago}")
+/// The freshness stamp: "Updated 4 min ago" while every source answers,
+/// "Last fetched 4 min ago" once one fails and the rows are the cache's.
+pub(crate) fn updated(ago: &str, stale: bool) -> String {
+    if stale {
+        format!("Last fetched {ago}")
+    } else {
+        format!("Updated {ago}")
+    }
 }
 
 /// One banner: the sources folded, and why they couldn't be read.

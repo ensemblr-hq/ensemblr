@@ -356,7 +356,10 @@ fn stamp_text(view: &BoardView, cx: &App) -> String {
         || said::NEVER_UPDATED.to_owned(),
         |at| {
             let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
-            said::updated(&crate::strings::review::ago(at, now))
+            said::updated(
+                &crate::strings::review::ago(at, now),
+                trackers::stale(backlog.freshness()),
+            )
         },
     )
 }
