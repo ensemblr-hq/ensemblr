@@ -1,12 +1,12 @@
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::settings::{RunIcon, Scripts};
-use ensemblr_core::terminal::{SpawnFailure, TerminalKind, TerminalState, TuiHarness};
+use ensemblr_core::terminal::{SpawnFailure, TerminalKind, TerminalState};
 use ensemblr_core::timeline::TurnFailure;
 
 use super::testing::{exited, facts, script, terminal, terminal_id};
 use super::{
-    DockTab, Label, RunActions, RunButton, SetupAction, Shown, TabIcon, mark, run_actions,
-    run_button, setup_action, shown, step, tabs,
+    DockTab, Label, RunActions, RunButton, SetupAction, Shown, TabIcon, empty_pane_offers_set_up,
+    mark, run_actions, run_button, setup_action, shown, step, tabs,
 };
 use crate::model::workspaces::testing::workspace_id;
 
@@ -56,12 +56,6 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
             run(2, "dev-server"),
             terminal(3, TerminalKind::Shell { ordinal: 1 }),
             titled,
-            terminal(
-                5,
-                TerminalKind::Agent {
-                    harness: TuiHarness::Codex,
-                },
-            ),
         ],
     );
     let all = tabs(&dock);
@@ -73,11 +67,10 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
             &Label::Run,
             &Label::Shell(1),
             &Label::Title("vim pricing.tsx".to_owned()),
-            &Label::Agent(TuiHarness::Codex),
         ]
     );
     let closes: Vec<bool> = all.iter().map(|tab| tab.closes).collect();
-    assert_eq!(closes, [false, false, true, true, true]);
+    assert_eq!(closes, [false, false, true, true]);
     let icons: Vec<TabIcon> = all.iter().map(|tab| tab.icon).collect();
     assert_eq!(
         icons,
@@ -86,14 +79,13 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
             TabIcon::Run(RunIcon::Globe),
             TabIcon::Shell,
             TabIcon::Shell,
-            TabIcon::Agent(TuiHarness::Codex),
         ]
     );
     // Setup or a run script that runs works; a shell that runs is idle.
     assert_eq!(all[0].mark, Mark::Working);
     assert_eq!(all[1].mark, Mark::Working);
     assert_eq!(all[2].mark, Mark::Idle);
-    assert_eq!(all[4].mark, Mark::Idle);
+    assert_eq!(all[3].mark, Mark::Idle);
 }
 
 #[test]
@@ -247,4 +239,17 @@ fn the_run_pane_runs_the_default_and_stops_the_one_running() {
     assert_eq!(tabs(&ended)[1].mark, Mark::Finished);
     // With no run scripts the Run tab wears play.
     assert_eq!(tabs(&none)[1].icon, TabIcon::Run(RunIcon::Play));
+}
+
+#[test]
+fn the_dock_offers_set_up_scripts_once() {
+    // No scripts at all: the bar's button is the one.
+    let mut bare = facts(workspace_id(1), Vec::new());
+    bare.scripts = Scripts::default();
+    assert_eq!(run_button(&bare), RunButton::SetUp);
+    assert!(!empty_pane_offers_set_up(&bare));
+    // Run scripts but no setup script: the bar runs, so the Setup pane offers it.
+    let mut no_setup = facts(workspace_id(1), Vec::new());
+    no_setup.scripts.setup = None;
+    assert!(empty_pane_offers_set_up(&no_setup));
 }

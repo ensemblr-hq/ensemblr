@@ -9,6 +9,7 @@ use crate::agent::AgentResponse;
 use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
 use crate::cutover::CutoverResponse;
+use crate::dictation::DictationStatus;
 use crate::harness::HarnessInfo;
 use crate::info::{
     BranchInfo, DaemonStatus, ProjectInfo, PullRequestInfo, WorkspaceDetail, WorkspaceSummary,
@@ -156,6 +157,16 @@ pub enum Response {
     Media {
         /// It.
         media: Media,
+    },
+    /// Where dictation stands.
+    Dictation {
+        /// Its status.
+        status: DictationStatus,
+    },
+    /// What a recording said.
+    Transcribed {
+        /// The words, trimmed.
+        text: String,
     },
     /// Phase 15's answers.
     #[serde(untagged)]

@@ -116,16 +116,6 @@ Closes a chat tab of your Workspace by its `chatTabId`: the tab goes now, and a 
 | --- | --- | --- | --- |
 | `chatTabId` | string | yes | The chat tab to close. |
 
-### `ensemblr_launch_harness`
-
-Op `launchHarness`. Gate: write, spawn. Withheld from sub-agents; the Concierge; everyone while `app.experimental.tuiHarnesses` is off.
-
-Starts a Terminal agent (`claude`, `codex` or `vibe`) in a new dock terminal of your Workspace and answers `{chatTabId, terminalId}`. It has no chat tab, no Plan Mode and none of Ensemblr's turn context, and it spends your tree's spawn budget. Refused while planning.
-
-| Argument | Type | Required | What it is |
-| --- | --- | --- | --- |
-| `harnessId` | string | yes | The Terminal agent to open: `claude`, `codex` or `vibe`. |
-
 ### `ensemblr_start_terminal`
 
 Op `startTerminal`. Gate: write, terminal. Withheld from sub-agents; the Concierge.
@@ -383,24 +373,6 @@ Records what this Session has covered: a `title` (at most 80 characters) and a `
 | --- | --- | --- | --- |
 | `summary` | string | yes | What was done, at most 4000 characters. |
 | `title` | string | yes | A short title, at most 80 characters. |
-
-### `ensemblr_get_architecture_diagram`
-
-Op `getArchitectureDiagram`. Gate: read. Withheld from sub-agents; the Concierge; everyone while `app.experimental.architectureDiagram` is off.
-
-Reads your Workspace's architecture diagram: `{diagram, message}`, with `diagram` null when there is none. Store a new one with `ensemblr_update_architecture_diagram`.
-
-No arguments.
-
-### `ensemblr_update_architecture_diagram`
-
-Op `updateArchitectureDiagram`. Gate: write. Withheld from sub-agents; the Concierge; everyone while `app.experimental.architectureDiagram` is off.
-
-Stores your Workspace's architecture diagram whole: `diagram` is an object, or a JSON string of one. At most 64 components, 160 connections and 24 boundaries. Answers `{stored, message}`. `ensemblr_get_architecture_diagram` reads it back. Refused while planning.
-
-| Argument | Type | Required | What it is |
-| --- | --- | --- | --- |
-| `diagram` | JSON | yes | The whole diagram, as an object or its JSON text. |
 
 ### `ensemblr_get_conversation_status`
 

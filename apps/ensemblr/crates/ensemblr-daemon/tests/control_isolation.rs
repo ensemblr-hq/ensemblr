@@ -53,8 +53,6 @@ async fn a_session_sees_the_daemons_control_variables_and_no_others() {
     }
     assert_eq!(found.variables["ENSEMBLR_CONTROL_ROLE"], "orchestrator");
     assert_eq!(found.variables["ENSEMBLR_CONTROL_DEPTH"], "0");
-    assert_eq!(found.variables["ENSEMBLR_CONTROL_TUI_HARNESSES"], "0");
-    assert_eq!(found.variables["ENSEMBLR_CONTROL_ARCHITECTURE"], "0");
     let dumped: Vec<&String> = found.variables.keys().collect();
     assert!(
         !dumped.iter().any(|name| name.starts_with("ENSEMBLR_NEXT_")),

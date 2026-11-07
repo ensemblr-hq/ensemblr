@@ -35,7 +35,7 @@ pub(super) fn scenes() -> Vec<Surface> {
             on("review-checks-ready"),
             |d| {
                 // A thread opens in place to its whole body and its actions.
-                d.scroll_down("pr-merge", 360.);
+                d.scroll_down("checks-list", 360.);
                 d.click("thread-You");
             },
         ),
@@ -83,6 +83,6 @@ pub(super) fn scenes() -> Vec<Surface> {
 /// Right-clicks a comment of the user's in the Checks tab, its list
 /// scrolled first so the comments show on the smallest window.
 fn open_thread_menu(d: &mut Driver<'_>) {
-    d.scroll_down("pr-merge", 360.);
+    d.scroll_down("checks-list", 360.);
     d.right_click("thread-You");
 }

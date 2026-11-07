@@ -11,8 +11,9 @@ use ensemblr_core::plan::{PlanRecord, PlanState};
 use ensemblr_policy::brief::{BriefFacts, Mechanism, compose_turn, delivery_block, preamble};
 use ensemblr_policy::{Role, Spelling};
 
-/// Phase 12's 54 MCP tools, `ensemblr_<op>` without the prefix.
-const TOOLS: [&str; 54] = [
+/// Phase 12's 54 MCP tools less ADR 0141's three, `ensemblr_<op>` without
+/// the prefix.
+const TOOLS: [&str; 51] = [
     "spawn_chat_tab",
     "start_conversation",
     "send_follow_up",
@@ -21,7 +22,6 @@ const TOOLS: [&str; 54] = [
     "message_concierge",
     "list_models",
     "close_tab",
-    "launch_harness",
     "start_terminal",
     "list_run_scripts",
     "stop_terminal",
@@ -46,8 +46,6 @@ const TOOLS: [&str; 54] = [
     "set_name",
     "set_branch_name",
     "set_summary",
-    "get_architecture_diagram",
-    "update_architecture_diagram",
     "get_conversation_status",
     "get_last_message",
     "read_conversation",
@@ -90,14 +88,13 @@ const NATIVE: [&str; 6] = [
     "start_review",
 ];
 
-/// What a leaf doesn't hold (23), and `list_run_scripts`, left out for
+/// What a leaf doesn't hold (20), and `list_run_scripts`, left out for
 /// every descendant.
-const LEAF: [&str; 24] = [
+const LEAF: [&str; 21] = [
     "spawn_chat_tab",
     "start_conversation",
     "start_review",
     "send_follow_up",
-    "launch_harness",
     "list_models",
     "start_terminal",
     "stop_terminal",
@@ -108,8 +105,6 @@ const LEAF: [&str; 24] = [
     "set_branch_name",
     "set_workspace_status",
     "merge_pull_request",
-    "get_architecture_diagram",
-    "update_architecture_diagram",
     "ask_user_question",
     "exit_plan_mode",
     "linear_create_comment",

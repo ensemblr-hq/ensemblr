@@ -14,6 +14,7 @@ use crate::agent::AgentFailure;
 use crate::chat_tab::AttachmentProblem;
 use crate::control::ControlFailure;
 use crate::cutover::CutoverFailure;
+use crate::dictation::DictationProblem;
 use crate::integrations::IntegrationsFailure;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
@@ -121,6 +122,12 @@ pub enum Failure {
     /// A phase 17 cutover code.
     #[error(transparent)]
     Cutover(CutoverFailure),
+    /// Dictation couldn't download its model or transcribe (ADR 0142).
+    #[error("{problem}")]
+    Dictation {
+        /// What went wrong.
+        problem: DictationProblem,
+    },
     /// No such Project.
     #[error("no Project {project}")]
     UnknownProject {

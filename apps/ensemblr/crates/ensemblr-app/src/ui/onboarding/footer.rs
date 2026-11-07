@@ -1,9 +1,11 @@
 //! The wizard's footer: the way back (or out) on the left, and on the right
 //! Do this later, Check again and the one primary, Continue or what Ready
-//! does. A Continue that is off says why.
+//! does. A Continue that is off says why at the head of the buttons; on
+//! Welcome it shows only once a start is picked.
 
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Action as _, AnyElement, App, Entity, IntoElement as _, ParentElement as _, Styled as _, div,
     px,
@@ -48,14 +50,17 @@ pub(super) fn footer(
                     onboarding.proceed(cx);
                 },
             ));
-            right.push(proceed(
-                entity,
-                wizard.start.is_some(),
-                words::PICK_FIRST,
-                cx,
-            ));
+            // Continue goes on with the picked start, so it shows only once
+            // there is one: three ways past one choice read as a puzzle.
+            if wizard.start.is_some() {
+                right.push(proceed(entity, true, "", cx));
+            }
         }
         Step::Harness | Step::Github | Step::Linear => {
+            let live = wizard.can_continue(onboarding.report());
+            if !live {
+                right.push(reason(words::blocked(step), cx));
+            }
             right.push(ghost("do-later", words::LATER, entity, Onboarding::defer));
             right.push(
                 Button::new("check-again")
@@ -66,12 +71,7 @@ pub(super) fn footer(
                     })
                     .into_any_element(),
             );
-            right.push(proceed(
-                entity,
-                wizard.can_continue(onboarding.report()),
-                words::blocked(step),
-                cx,
-            ));
+            right.push(proceed(entity, live, words::blocked(step), cx));
         }
         Step::Ready => {
             if wizard.start.is_some() {
@@ -106,7 +106,14 @@ pub(super) fn footer(
         .justify_between()
         .gap_2()
         .child(left)
-        .child(h_flex().gap_2().children(right))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .justify_end()
+                .gap_2()
+                .children(right),
+        )
         .into_any_element()
 }
 
@@ -125,7 +132,8 @@ fn ghost(
         .into_any_element()
 }
 
-/// Continue: on when `live`, else off with `why` in its tooltip.
+/// Continue: on when `live`, else off with `why` in its tooltip; the
+/// footer also says `why` beside the buttons.
 fn proceed(entity: &Entity<Onboarding>, live: bool, why: &'static str, cx: &App) -> AnyElement {
     let entity = entity.clone();
     let button = Button::new("wizard-continue")
@@ -137,4 +145,16 @@ fn proceed(entity: &Entity<Onboarding>, live: bool, why: &'static str, cx: &App)
     } else {
         div().child(button.tip(why)).into_any_element()
     }
+}
+
+/// Why Continue is off, in quiet text at the head of the footer's buttons.
+fn reason(why: &'static str, cx: &App) -> AnyElement {
+    // It wraps before it pushes a button out at the minimum window.
+    div()
+        .min_w_0()
+        .text_right()
+        .text_small()
+        .text_color(ensemblr_ui::ink::meta(cx))
+        .child(why)
+        .into_any_element()
 }

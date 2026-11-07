@@ -1,9 +1,10 @@
-//! A Board card, 120 px on a 128 px pitch: the mark and the name on up to
-//! two lines, the agent's last line on up to two, then the Project and the
-//! change stats.
-//! A card that needs the user wears the accent's soft edge and tint;
-//! nothing else changes a card's frame. The selection adds the shared selected fill and a
-//! neutral inset edge, so blue keeps meaning "needs you".
+//! A Board card, as tall as its content: the mark and the name on up to
+//! two lines, the agent's last line on one, then the Project and the
+//! change stats, which wrap under the Project when both don't fit.
+//! A card that needs the user wears the attention edge and tint; nothing
+//! else changes a card's frame. The selection lays the light hover fill on
+//! and a neutral inset edge, so the attention colour keeps meaning "needs
+//! you" and the selection never outweighs it.
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::Mark;
@@ -19,21 +20,24 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::BoardView;
 use super::column::{HEADER, INSET};
-use crate::model::board::{CARD_HEIGHT, PITCH};
+use crate::model::board::{CARD_GAP, CARD_MIN_HEIGHT};
 use crate::model::status::{self, Tone, Weight};
 use crate::model::workspace_mark::WorkspaceMark;
 use crate::state::board::DraggedCard;
 use crate::ui::status_mark::{color, workspace_status_mark};
 
 /// The selected card's inset edge: the ink at this strength.
-const SELECTED_EDGE: f32 = 0.55;
+const SELECTED_EDGE: f32 = 0.5;
+
+/// The selected card's edge width.
+const SELECTED_EDGE_WIDTH: f32 = 1.5;
 
 /// How strongly a card that needs the user takes the accent's tint.
 const NEEDS_TINT: f32 = 0.06;
 
 /// A card's padding above and below, and between its lines.
-const PAD_Y: f32 = 8.;
-const LINE_GAP: f32 = 4.;
+const PAD_Y: f32 = ensemblr_ui::space::INLINE;
+const LINE_GAP: f32 = ensemblr_ui::space::TIGHT;
 
 /// Where the name starts, past the mark.
 const NAME_INDENT: f32 = 12. + 8.;
@@ -45,7 +49,7 @@ pub(super) fn selected_edge(cx: &App) -> Vec<BoxShadow> {
         color: cx.theme().foreground.opacity(SELECTED_EDGE),
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
-        spread_radius: px(2.),
+        spread_radius: px(SELECTED_EDGE_WIDTH),
         inset: true,
     }]
 }
@@ -57,8 +61,6 @@ struct Face {
     mark: (WorkspaceMark, SharedString),
     unread: bool,
     second: gpui::Div,
-    /// The second line is the agent's words, not the branch's name.
-    said: bool,
     project: SharedString,
     stats: Option<gpui::Div>,
 }
@@ -72,7 +74,6 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
         mark: crate::ui::status_mark::of_workspace(summary),
         unread: summary.activity.unread,
         second: crate::ui::sync::second_line(view.app.read(cx), summary, cx),
-        said: summary.activity.last_line.is_some(),
         project: store
             .project(summary.project)
             .map(|project| project.name.as_str().to_owned())
@@ -82,10 +83,9 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
     })
 }
 
-/// A card's surface: the name on up to two lines, then the agent's last
-/// line, inside a fixed frame so the list keeps one pitch. The name starts
-/// at the same inset on every card and the Project's line sits at the
-/// foot, so names and feet line up across the columns.
+/// A card's surface: the name on up to two lines, the agent's last line on
+/// one, and the Project's line right under it, so a card holds no blank
+/// band. The name starts at the same inset on every card.
 fn surface(face: Face, cx: &App) -> gpui::Div {
     let needs = matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. }));
     let weight = match status::weight(face.unread) {
@@ -93,7 +93,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
         Weight::Unread => FontWeight::SEMIBOLD,
     };
     v_flex()
-        .h(px(CARD_HEIGHT))
+        .min_h(px(CARD_MIN_HEIGHT))
         .gap(px(LINE_GAP))
         .px_3()
         .py(px(PAD_Y))
@@ -131,27 +131,20 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                         .child(face.name.clone()),
                 ),
         )
-        // The agent's last line may take two lines (what it ran or why it
-        // failed is the part a cut hides); a branch's name stays on one.
-        .child(if face.said {
-            face.second
-                .pl(px(NAME_INDENT))
-                .whitespace_normal()
-                .line_clamp(2)
-                .text_ellipsis()
-        } else {
-            face.second.pl(px(NAME_INDENT))
-        })
+        // One line of status: the name leads, and the card stays compact.
+        .child(face.second.pl(px(NAME_INDENT)))
+        // The Project and the stats share a line when they fit; else the
+        // stats wrap under the Project, which then shows whole.
         .child(
             h_flex()
-                .mt_auto()
-                .pl(px(NAME_INDENT))
-                .gap_2()
+                .flex_wrap()
                 .justify_between()
+                .gap_x_2()
+                .pl(px(NAME_INDENT))
                 .text_small()
                 .text_color(ensemblr_ui::ink::meta(cx))
-                .child(div().min_w_0().truncate().child(face.project.clone()))
-                .children(face.stats),
+                .child(div().max_w_full().truncate().child(face.project.clone()))
+                .children(face.stats.map(gpui::Styled::flex_none)),
         )
 }
 
@@ -171,7 +164,7 @@ fn card_fill(needs: bool, cx: &App) -> gpui::Hsla {
 /// right click opens its menu, and it drags to another place.
 pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView>) -> AnyElement {
     let Some(face) = face(view, id, cx) else {
-        return div().h(px(PITCH)).into_any_element();
+        return div().h(px(CARD_MIN_HEIGHT)).into_any_element();
     };
     let app = view.app.read(cx);
     let selected = app.cursor() == Some(id);
@@ -194,7 +187,6 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
     let focus = view.focus.clone();
     let drag_focus = view.focus.clone();
     div()
-        .h(px(PITCH))
         .child(
             surface(face, cx)
                 .id(ElementId::from(SharedString::from(format!("card-{id}"))))
@@ -205,7 +197,9 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
                         .bg(RowFill::Hover.on(rest, cx))
                 })
                 .when(selected, |card| {
-                    card.bg(RowFill::Selected.on(cx.theme().background, cx))
+                    // The light hover fill, not the sidebar's selected one:
+                    // the edge carries the selection.
+                    card.bg(RowFill::Hover.on(rest, cx))
                         // Inside the card, so its neighbours can't clip it.
                         .shadow(selected_edge(cx))
                         .child(
@@ -350,18 +344,15 @@ pub(super) fn compact_placeholder(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Where a dragged card would land: a dashed box of a card's size.
+/// Where a dragged card would land: a dashed box of the shortest card's
+/// size.
 pub(super) fn placeholder(cx: &App) -> AnyElement {
     div()
-        .h(px(PITCH))
-        .child(
-            div()
-                .h(px(CARD_HEIGHT))
-                .rounded_lg()
-                .border_1()
-                .border_dashed()
-                .border_color(cx.theme().input),
-        )
+        .h(px(CARD_MIN_HEIGHT))
+        .rounded_lg()
+        .border_1()
+        .border_dashed()
+        .border_color(cx.theme().input)
         .into_any_element()
 }
 
@@ -375,9 +366,29 @@ pub(super) fn lifted(view: &BoardView, cx: &App) -> AnyElement {
         return div().into_any_element();
     };
     let name = SharedString::from(summary.name.as_str().to_owned());
-    let index = f32::from(u16::try_from(spot.index).unwrap_or(u16::MAX));
-    let left = super::column::left_of(view, spot.column) + INSET + LIFT.x;
-    let top = super::toolbar::height(view, cx) + HEADER + index * PITCH + LIFT.y;
+    let at = super::column::position(spot.column);
+    let placed = view
+        .lists
+        .get(at)
+        .and_then(|list| list.bounds_for_item(spot.index));
+    // Off the placeholder as last laid out; before that, where the
+    // shortest cards would put it.
+    let (left, top) = if let Some(placed) = placed {
+        let origin = view.origin.get();
+        (
+            f32::from(placed.left() - origin.x) + INSET + LIFT.x,
+            f32::from(placed.top() - origin.y) + LIFT.y,
+        )
+    } else {
+        let index = f32::from(u16::try_from(spot.index).unwrap_or(u16::MAX));
+        (
+            super::column::left_of(view, spot.column) + INSET + LIFT.x,
+            super::toolbar::height(view, cx)
+                + HEADER
+                + index * (CARD_MIN_HEIGHT + CARD_GAP)
+                + LIFT.y,
+        )
+    };
     div()
         .absolute()
         .left(px(left))
@@ -422,14 +433,16 @@ mod tests {
     use ensemblr_ui::type_ramp::{BODY, SMALL};
 
     use super::{LINE_GAP, PAD_Y};
-    use crate::model::board::CARD_HEIGHT;
+    use crate::model::board::CARD_MIN_HEIGHT;
 
     #[test]
-    fn the_fullest_card_fits_its_height_with_nothing_to_spare() {
-        // Its edges, its padding, a two-line name, a two-line agent's line
-        // and the Project's line, with the gaps between.
-        let fullest =
-            2. + 2. * PAD_Y + 2. * BODY.line + 2. * SMALL.line + SMALL.line + 2. * LINE_GAP;
-        assert!((fullest - CARD_HEIGHT).abs() < f32::EPSILON, "{fullest}");
+    fn the_shortest_card_fits_its_minimum_with_nothing_to_spare() {
+        // Its edges, its padding, a one-line name, the status line and the
+        // Project's line, with the gaps between: no blank band in any card.
+        let shortest = 2. + 2. * PAD_Y + BODY.line + 2. * SMALL.line + 2. * LINE_GAP;
+        assert!(
+            (shortest - CARD_MIN_HEIGHT).abs() < f32::EPSILON,
+            "{shortest}"
+        );
     }
 }

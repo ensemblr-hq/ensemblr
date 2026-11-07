@@ -1,6 +1,6 @@
 //! The Board's five wells: sunken, `radius.lg`, 12 apart, full height, each
-//! a drop target. An expanded one lists its cards in a `uniform_list` on an
-//! 88 px pitch; a collapsed one, 132 wide, lists its cards compactly, a
+//! a drop target. An expanded one lists its cards in a `list`, each card as
+//! tall as its content; a collapsed one, 132 wide, lists its cards compactly, a
 //! mark and a name on a 28 px pitch, under a header whose chevron says a
 //! click opens it, and still takes a drop. An empty expanded one says so
 //! in a 38 px dashed box.
@@ -10,8 +10,8 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, DragMoveEvent, ElementId, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    UniformListScrollHandle, div, px, uniform_list,
+    IntoElement, ListState, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, UniformListScrollHandle, div, list, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -19,8 +19,8 @@ use super::BoardView;
 use super::issue::DraggedIssue;
 use super::{card, issue};
 use crate::model::board::{
-    COLLAPSED, COLUMNS, CardRef, Column, GAP, PADDING, drop_index, expanded, expanded_width,
-    is_expanded,
+    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, GAP, PADDING, drop_index, expanded,
+    expanded_width, is_expanded,
 };
 use crate::state::board::DraggedCard;
 use crate::strings::board as words;
@@ -41,6 +41,11 @@ pub(super) fn widths(view: &BoardView) -> [Option<f32>; 5] {
     let opened_extra = view.opened.is_some_and(|column| !is_expanded(column, base));
     let width = expanded_width(inner, base + u8::from(opened_extra));
     COLUMNS.map(|kind| (is_expanded(kind, base) || view.opened == Some(kind)).then_some(width))
+}
+
+/// `column`'s place among the five.
+pub(super) fn position(column: BoardColumn) -> usize {
+    COLUMNS.iter().position(|kind| *kind == column).unwrap_or(0)
 }
 
 /// Where `column`'s well starts, from the Board's left edge.
@@ -70,9 +75,9 @@ pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Int
         .children(
             view.columns
                 .iter()
-                .zip(&view.scrolls)
+                .zip(view.scrolls.iter().zip(&view.lists))
                 .zip(widths)
-                .map(|((column, scroll), width)| well(view, column, scroll, width, cx)),
+                .map(|((column, handles), width)| well(view, column, handles, width, cx)),
         )
 }
 
@@ -80,7 +85,7 @@ pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Int
 fn well(
     view: &BoardView,
     column: &Column,
-    scroll: &UniformListScrollHandle,
+    (scroll, cards): (&UniformListScrollHandle, &ListState),
     width: Option<f32>,
     cx: &Context<'_, BoardView>,
 ) -> AnyElement {
@@ -90,7 +95,7 @@ fn well(
     let collapsed = width.is_none();
     let id = ElementId::from(SharedString::from(format!("well-{kind:?}")));
     let tracked = scroll.clone();
-    let scroll = scroll.clone();
+    let measured = cards.clone();
     let drop_target = cx.theme().drop_target;
     v_flex()
         .id(id)
@@ -110,20 +115,20 @@ fn well(
                     return;
                 }
                 let dragged = event.drag(cx).workspace;
-                let offset = scroll.0.borrow().base_handle.offset().y;
-                let y = f32::from(event.event.position.y - event.bounds.top() - offset)
-                    - HEADER
-                    - INSET;
-                let others = this
-                    .state
-                    .shown(&this.columns, kind)
-                    .iter()
-                    .filter(|card| card.is_some_and(|card| card != CardRef::Workspace(dragged)))
-                    .count();
+                let y = f32::from(event.event.position.y);
+                let shown = this.state.shown(&this.columns, kind);
                 let index = if collapsed {
-                    others
+                    others(&shown, dragged).count()
                 } else {
-                    drop_index(y, others)
+                    let first = measured.logical_scroll_top().item_ix;
+                    let middles = others(&shown, dragged)
+                        .map(|at| match measured.bounds_for_item(at) {
+                            _ if at < first => f32::NEG_INFINITY,
+                            Some(bounds) => f32::from(bounds.center().y),
+                            None => f32::INFINITY,
+                        })
+                        .collect::<Vec<_>>();
+                    drop_index(y, &middles)
                 };
                 this.drag_over(dragged, kind, index, cx);
             }),
@@ -158,29 +163,56 @@ fn well(
                 return well.child(empty(says, cx));
             }
             let total = shown.len();
-            let list = uniform_list(
-                ElementId::from(SharedString::from(format!("cards-{kind:?}"))),
-                total,
-                cx.processor(
-                    move |this: &mut BoardView, range: std::ops::Range<usize>, _, cx| {
+            sync_count(cards, total);
+            let board = cx.entity().downgrade();
+            let list = list(cards.clone(), move |index, _, cx| {
+                board
+                    .update(cx, |this, cx| {
                         let shown = this.state.shown(&this.columns, kind);
-                        range
-                            .filter_map(|index| shown.get(index).copied())
-                            .map(|card| match card {
-                                Some(CardRef::Workspace(id)) => card::card(this, id, cx),
-                                Some(CardRef::Issue(index)) => issue::card(this, index, cx),
-                                None => card::placeholder(cx),
-                            })
-                            .collect::<Vec<_>>()
-                    },
-                ),
-            )
-            .track_scroll(&tracked)
-            .flex_1()
-            .px(px(INSET));
+                        let card = match shown.get(index).copied() {
+                            Some(Some(CardRef::Workspace(id))) => card::card(this, id, cx),
+                            Some(Some(CardRef::Issue(index))) => issue::card(this, index, cx),
+                            Some(None) => card::placeholder(cx),
+                            None => div().into_any_element(),
+                        };
+                        // The inset sits on each card: a `list` lays its items
+                        // out across its whole width, past its own padding.
+                        div()
+                            .px(px(INSET))
+                            .pb(px(CARD_GAP))
+                            .child(card)
+                            .into_any_element()
+                    })
+                    .unwrap_or_else(|_| div().into_any_element())
+            })
+            .flex_1();
             well.child(list)
         })
         .into_any_element()
+}
+
+/// The places in `shown` of the cards other than `dragged` and the
+/// placeholder: where a drop can land between.
+fn others(
+    shown: &[Option<CardRef>],
+    dragged: ensemblr_core::WorkspaceId,
+) -> impl Iterator<Item = usize> + '_ {
+    shown
+        .iter()
+        .enumerate()
+        .filter(move |(_, card)| card.is_some_and(|card| card != CardRef::Workspace(dragged)))
+        .map(|(at, _)| at)
+}
+
+/// Grows or shrinks `cards` to `total` at its end, so the list keeps its
+/// scroll and the heights it measured.
+fn sync_count(cards: &ListState, total: usize) {
+    let had = cards.item_count();
+    if total > had {
+        cards.splice(had..had, total - had);
+    } else if total < had {
+        cards.splice(total..had, 0);
+    }
 }
 
 /// A collapsed well's cards, compact and virtualized.

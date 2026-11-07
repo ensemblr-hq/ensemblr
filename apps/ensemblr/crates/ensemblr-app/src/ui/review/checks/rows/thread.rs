@@ -1,5 +1,5 @@
 //! A comment thread in the Checks tab: a compact row (author, place and a
-//! one-line excerpt) that opens, one at a time, to its whole body and its
+//! three-line excerpt) that opens, one at a time, to its whole body and its
 //! actions.
 
 use ensemblr_client::ReviewView;
@@ -105,7 +105,10 @@ struct Note {
     path: Option<ensemblr_core::RepoPath>,
 }
 
-/// A thread's row: compact, its caption over a one-line excerpt; or, the
+/// How many lines a compact thread's words take before the ellipsis.
+const PREVIEW_LINES: usize = 3;
+
+/// A thread's row: compact, its caption over a three-line excerpt; or, the
 /// open one, its whole body and its actions. A click opens or closes it,
 /// a right click opens its menu.
 fn note_row(
@@ -125,7 +128,7 @@ fn note_row(
     let body = if expanded {
         note.body.clone()
     } else {
-        excerpt(&note.body).to_owned()
+        excerpt(&note.body)
     };
     let actions = expanded.then(|| actions(review, note, cx));
     v_flex()
@@ -144,7 +147,9 @@ fn note_row(
         .child(
             div()
                 .text_body()
-                .when(!expanded, |body| body.line_clamp(1).text_ellipsis())
+                .when(!expanded, |body| {
+                    body.line_clamp(PREVIEW_LINES).text_ellipsis()
+                })
                 .when(note.resolved, |body| body.line_through().text_color(muted))
                 .child(body),
         )

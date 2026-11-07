@@ -44,7 +44,7 @@ pub(crate) enum After {
 #[derive(Debug, Clone, Copy)]
 struct Wanted {
     terminal: TerminalId,
-    /// Its kind takes typing: a Shell or a Terminal agent.
+    /// Its kind takes typing: a Shell.
     takes_input: bool,
     /// Its program has ended.
     ended: bool,
@@ -140,7 +140,7 @@ impl DockState {
     }
 
     /// Starts `start` in `workspace`, its tab shown in the dock and given
-    /// the keyboard once it shows: New Terminal and Launch Terminal Agent.
+    /// the keyboard once it shows: New Terminal.
     pub(crate) fn open(
         &mut self,
         workspace: WorkspaceId,
@@ -306,9 +306,7 @@ pub(crate) const fn tab_of(info: &TerminalInfo) -> DockTab {
     match info.kind {
         TerminalKind::Setup => DockTab::Setup,
         TerminalKind::Run { .. } => DockTab::Run,
-        TerminalKind::Shell { .. } | TerminalKind::Agent { .. } => {
-            DockTab::Terminal { terminal: info.id }
-        }
+        TerminalKind::Shell { .. } => DockTab::Terminal { terminal: info.id },
     }
 }
 

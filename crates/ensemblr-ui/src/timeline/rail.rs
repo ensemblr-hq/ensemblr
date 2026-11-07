@@ -34,8 +34,8 @@ use std::time::Duration;
 use gpui::{App, Context, IntoElement, Render, Task, Window, actions};
 
 pub use self::model::{
-    CLEARANCE, MIN_PROMPTS, PITCH, RAIL_WIDTH, RailPrompt, Step, current, falloff, shows, slots,
-    span, strength, target,
+    CLEARANCE, MIN_PROMPTS, PITCH, RAIL_WIDTH, RailPrompt, Step, current, falloff, left, shows,
+    slots, span, strength, target,
 };
 pub use self::probe::Probe;
 

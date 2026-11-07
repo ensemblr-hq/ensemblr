@@ -1,5 +1,5 @@
-//! Experimental (phase 15 §1.2, Builder C): terminal agents, run scripts
-//! after setup, developer mode and the architecture diagram.
+//! Experimental (phase 15 §1.2, Builder C): run scripts after setup and
+//! developer mode.
 
 use gpui::{AnyView, App, Window};
 

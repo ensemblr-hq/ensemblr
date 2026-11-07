@@ -82,6 +82,8 @@ pub(crate) struct Preferences {
     pub(crate) auto_convert_long_text: bool,
     /// `app.general.alwaysShowContextUsage`: else the gauge shows past 70%.
     pub(crate) always_show_context: bool,
+    /// `app.dictation.enabled`: the composer shows the microphone.
+    pub(crate) dictation: bool,
 }
 
 impl Default for Preferences {
@@ -96,6 +98,7 @@ impl Default for Preferences {
             },
             auto_convert_long_text: true,
             always_show_context: true,
+            dictation: true,
         }
     }
 }
@@ -131,6 +134,7 @@ impl Preferences {
                 SettingId::AlwaysShowContextUsage,
                 defaults.always_show_context,
             ),
+            dictation: flag(SettingId::DictationEnabled, defaults.dictation),
         }
     }
 }

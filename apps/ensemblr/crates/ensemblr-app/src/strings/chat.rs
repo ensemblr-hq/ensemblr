@@ -36,7 +36,6 @@ const fn view_label(id: ChatTabCommand) -> &'static str {
     match id {
         ChatTabCommand::CollapseToolCalls => "Collapse or Expand Tool Calls",
         ChatTabCommand::FocusComposer => "Focus Composer",
-        ChatTabCommand::TogglePreview => "Toggle Markdown Preview",
         ChatTabCommand::JumpToLatest => "Jump to Latest",
         ChatTabCommand::PreviousPrompt => "Previous Prompt",
         ChatTabCommand::NextPrompt => "Next Prompt",

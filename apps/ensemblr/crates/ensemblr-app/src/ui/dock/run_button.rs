@@ -9,6 +9,7 @@ use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{offered_locally, script_label};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::split_button::split_button;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -18,7 +19,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName};
 
 use super::{DockView, run_icon};
 use crate::command::settings::open_repo;
@@ -74,19 +75,23 @@ pub(super) fn run_button(
     let muted = cx.theme().muted_foreground;
     let main = main
         .outline()
-        .small()
-        .rounded_r_none()
+        .probe("dock-run")
         .when_some(keys, |button, keys| {
             button.child(div().text_color(muted).child(keys))
         })
         .on_click(|_, window, cx| window.dispatch_action(Box::new(RunOrStopDefaultScript), cx));
     let more = Button::new("dock-run-more")
         .outline()
-        .dense()
-        .rounded_l_none()
-        .border_l_0()
         .icon(IconName::ChevronDown)
         .tip(words::RUN_SCRIPTS)
+        .debug_selector(|| "dock-run-more".to_owned())
+        .probe("dock-run-more")
+        // The open menu closes itself on this press, before the click
+        // lands: note that it was open, so the click closes it rather than
+        // reopening.
+        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+            this.run_menu_was_open = this.run_menu.is_some();
+        }))
         .on_click(cx.listener(|this, _, window, cx| {
             if std::mem::take(&mut this.run_menu_was_open) {
                 this.run_menu = None;
@@ -95,19 +100,10 @@ pub(super) fn run_button(
                 this.toggle_run_menu(window, cx);
             }
         }));
-    // The open menu closes itself on this press, before the click lands:
-    // note that it was open, so the click closes it rather than reopening.
-    let more = div()
-        .debug_selector(|| "dock-run-more".to_owned())
-        .probe("dock-run-more")
-        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
-            this.run_menu_was_open = this.run_menu.is_some();
-        }))
-        .child(more);
     div()
         .relative()
         .flex_none()
-        .child(h_flex().child(main).child(more))
+        .child(split_button(main, more))
         .when_some(view.run_menu.as_ref(), |button, menu| {
             button.child(menu_at(menu, open))
         })

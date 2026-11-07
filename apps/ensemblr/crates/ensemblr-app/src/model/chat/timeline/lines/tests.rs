@@ -451,3 +451,42 @@ fn a_refused_call_says_its_own_reason_and_only_read_only_offers_the_mode_menu() 
     assert!(queued.contains("compute queue"), "{queued}");
     assert_eq!(offers, 0);
 }
+
+#[test]
+fn worked_for_leaves_out_the_time_spent_waiting_for_the_user() {
+    let at = |seq: u64, ms: i64, kind: EntryKind| TimelineEntry {
+        at: ms,
+        ..entry(seq, 1, kind)
+    };
+    let asked = |seq: u64, ms: i64, answered: i64| EntryRow {
+        entry: at(
+            seq,
+            ms,
+            EntryKind::ApprovalRequested {
+                request: format!("r{seq}"),
+                tool: "Bash".to_owned(),
+                input: json!({}),
+                reason: AskReason::default(),
+            },
+        ),
+        followers: vec![at(
+            seq + 1,
+            answered,
+            EntryKind::ApprovalAnswered {
+                request: format!("r{seq}"),
+                answer: ApprovalAnswer::Allow,
+            },
+        )],
+        steps: Vec::new(),
+    };
+    // Two waits that overlap for 2s count once: 10s to 18s.
+    let (first, second) = (asked(1, 10_000, 15_000), asked(3, 13_000, 18_000));
+    let group = [(0, &first), (1, &second)];
+    assert_eq!(super::turns::waited(&group), 8_000);
+    // A request still waiting has no end yet: nothing to leave out.
+    let open = EntryRow {
+        followers: Vec::new(),
+        ..asked(5, 20_000, 0)
+    };
+    assert_eq!(super::turns::waited(&[(0, &open)]), 0);
+}

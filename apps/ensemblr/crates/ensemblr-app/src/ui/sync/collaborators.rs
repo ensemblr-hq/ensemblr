@@ -112,19 +112,21 @@ impl CollaboratorsSheet {
         let trailing = if collaborator.removed {
             pill(PillTone::Neutral, words::REMOVED, cx).into_any_element()
         } else {
-            Button::new(SharedString::from(format!("sync-remove-{account}")))
-                .probe(format!("sync-remove-{}", collaborator.email.as_str()))
-                .ghost()
-                .dense()
-                .label(words::REMOVE)
-                .disabled(self.busy)
-                .on_click({
-                    let email = collaborator.email.as_str().to_owned();
-                    cx.listener(move |sheet, _, window, cx| {
-                        sheet.ask_remove(account, email.clone(), window, cx);
-                    })
+            crate::ui::destructive::ghost(
+                Button::new(SharedString::from(format!("sync-remove-{account}")))
+                    .probe(format!("sync-remove-{}", collaborator.email.as_str())),
+                cx,
+            )
+            .dense()
+            .label(words::REMOVE)
+            .disabled(self.busy)
+            .on_click({
+                let email = collaborator.email.as_str().to_owned();
+                cx.listener(move |sheet, _, window, cx| {
+                    sheet.ask_remove(account, email.clone(), window, cx);
                 })
-                .into_any_element()
+            })
+            .into_any_element()
         };
         v_flex()
             .px_3()

@@ -21,6 +21,7 @@ fn every_key_is_read_where_the_settings_guide_puts_it() {
         },
         "experimental": { "tuiHarnesses": true }
     }});
+    // `tuiHarnesses` is a removed setting (ADR 0141): an old file still reads.
 
     assert_eq!(
         TerminalConfig::from_raw(&raw),
@@ -30,7 +31,6 @@ fn every_key_is_read_where_the_settings_guide_puts_it() {
                 family: "Iosevka Term".to_owned(),
                 size: 14,
             },
-            tui_harnesses: true,
         }
     );
 }
@@ -53,7 +53,6 @@ fn nothing_said_is_every_default() {
     assert_eq!(defaults.scrollback_mb, DEFAULT_SCROLLBACK_MB);
     assert_eq!(defaults.font.family, DEFAULT_FONT);
     assert_eq!(defaults.font.size, DEFAULT_FONT_SIZE);
-    assert!(!defaults.tui_harnesses);
 }
 
 #[test]
@@ -105,18 +104,6 @@ fn the_font_is_any_family_named_and_a_size_from_8_to_24() {
             "{value}"
         );
     }
-}
-
-#[test]
-fn terminal_agents_are_on_only_for_a_true() {
-    let experimental = |value: Value| {
-        TerminalConfig::from_raw(&json!({ "app": { "experimental": { "tuiHarnesses": value } } }))
-    };
-
-    assert!(experimental(json!(true)).tui_harnesses);
-    assert!(!experimental(json!(false)).tui_harnesses);
-    assert!(!experimental(json!("true")).tui_harnesses);
-    assert!(!experimental(json!(1)).tui_harnesses);
 }
 
 #[test]

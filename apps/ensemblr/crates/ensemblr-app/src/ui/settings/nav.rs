@@ -26,7 +26,7 @@ use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::strings::settings as names;
 use crate::strings::settings_rows as words;
-use crate::ui::avatar::project_avatar;
+use crate::ui::avatar::project_mark;
 
 /// The Project picker's height: a raised control on the chrome.
 const PICKER_HEIGHT: f32 = 30.;
@@ -119,9 +119,9 @@ fn project_picker(
         .map(|project| (project.id, project.name.to_string(), project.remote.clone()))
         .collect();
     projects.sort_by_key(|(_, name, _)| name.to_lowercase());
-    let shown_remote = project
+    let shown_mark = project
         .and_then(|id| store.project(id))
-        .map(|project| project.remote.clone());
+        .map(|shown| (shown.id, shown.name.to_string()));
     let shown = project.and_then(|id| store.project(id)).map_or_else(
         || {
             if projects.is_empty() {
@@ -137,7 +137,7 @@ fn project_picker(
     } else {
         Pane::RepoEnvironment
     };
-    let avatar = shown_remote.map(|remote| project_avatar(app, remote.as_deref(), px(AVATAR), cx));
+    let avatar = shown_mark.map(|(id, name)| project_mark(id, &name, px(AVATAR), cx));
     let app = app.clone();
     let button = ensemblr_ui::chrome::raised(Button::new("settings-project"), cx)
         .probe("settings-project")
@@ -161,13 +161,13 @@ fn project_picker(
             let app = app.clone();
             projects.iter().fold(
                 menu.min_w(px(MENU_WIDTH)).scrollable(true),
-                |menu, (id, name, remote)| {
+                |menu, (id, name, _)| {
                     let (id, app) = (*id, app.clone());
                     let route = Route {
                         pane,
                         project: Some(id),
                     };
-                    let lead = avatar_lead(&app, remote.clone());
+                    let lead = mark_lead(id, name.clone());
                     menu.item(
                         choice_with_lead(
                             MENU_WIDTH,
@@ -185,14 +185,11 @@ fn project_picker(
     div().px_1().py_1().child(button).into_any_element()
 }
 
-/// A Project's avatar as a menu item's lead.
-fn avatar_lead(app: &Entity<AppState>, remote: Option<String>) -> Lead {
-    let app = app.clone();
+/// A Project's mark as a menu item's lead.
+fn mark_lead(id: ProjectId, name: String) -> Lead {
     Lead {
         width: AVATAR,
-        draw: std::rc::Rc::new(move |_, cx| {
-            project_avatar(&app, remote.as_deref(), px(AVATAR), cx)
-        }),
+        draw: std::rc::Rc::new(move |_, cx| project_mark(id, &name, px(AVATAR), cx)),
     }
 }
 

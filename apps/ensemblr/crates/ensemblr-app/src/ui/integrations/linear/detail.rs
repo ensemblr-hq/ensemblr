@@ -19,7 +19,7 @@ use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::{
     EditorFields, LinearView, READING, description_of, image_placeholder, labelled, pickers, quiet,
-    section_title, state_name, tag,
+    section_title, state_name, state_shape, tag,
 };
 use crate::model::linear::LinearModel;
 use crate::strings::integrations::linear as words;
@@ -75,7 +75,15 @@ impl LinearView {
                         h_flex()
                             .gap_2()
                             .child(tag(detail.issue.identifier.clone(), cx))
-                            .child(state_name(detail.issue.state)),
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(ensemblr_ui::status_mark::issue_mark(
+                                        state_shape(detail.issue.state),
+                                        cx,
+                                    ))
+                                    .child(state_name(detail.issue.state)),
+                            ),
                     )
                     .child(title)
                     .child(

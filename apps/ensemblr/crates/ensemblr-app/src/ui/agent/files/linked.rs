@@ -67,7 +67,6 @@ pub(crate) fn attach_button(composer: &Entity<ComposerState>, cx: &App) -> Optio
             .trigger(
                 Button::new("composer-attach-more-button")
                     .ghost()
-                    .dense()
                     .icon(Icon::new(gpui::assets::IconName::FolderPlus))
                     .tip(words::MENU)
                     .probe("composer-attach-more-button"),

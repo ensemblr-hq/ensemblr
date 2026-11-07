@@ -72,6 +72,9 @@ settings! {
     ReviewThinkingLevel = "app.models.reviewThinkingLevel",
     /// Model ids the pickers leave out.
     HiddenModels = "app.models.hiddenModels",
+    /// Model ids the user starred, in the order starred: the model
+    /// picker's Favorites (ADR 0144).
+    StarredModels = "app.models.starredModels",
     /// Agents may delegate to another Harness.
     AllowCrossRuntimeDelegation = "app.models.allowCrossRuntimeDelegation",
     /// Agents delegate on their own, or when asked.
@@ -127,14 +130,9 @@ settings! {
     TerminalFontSize = "app.appearance.terminalFontSize",
     /// Its scrollback, in MB.
     TerminalScrollbackMb = "app.appearance.terminalScrollbackMb",
-    /// Dictation is on.
+    /// The composer shows the microphone, which dictates on this Machine
+    /// (ADR 0142).
     DictationEnabled = "app.dictation.enabled",
-    /// The transcription endpoint.
-    DictationBaseUrl = "app.dictation.baseUrl",
-    /// The transcription model.
-    DictationModel = "app.dictation.model",
-    /// The dictation language; it has one value.
-    DictationLanguage = "app.dictation.language",
     /// Ensemblr 0.2's built-in Concierge, which the Concierge Bridge
     /// replaces (ADR 0112).
     ConciergeProvider = "app.concierge.provider",
@@ -144,14 +142,10 @@ settings! {
     ConciergeThinkingLevel = "app.concierge.thinkingLevel",
     /// When it clears its context.
     ConciergeAutoClearAtPercent = "app.concierge.autoClearAtPercent",
-    /// The architecture diagram.
-    ArchitectureDiagram = "app.experimental.architectureDiagram",
     /// Run scripts start once setup finishes.
     AutoRunAfterSetup = "app.experimental.autoRunAfterSetup",
     /// Diagnostics shows what developers need.
     DeveloperMode = "app.experimental.developerMode",
-    /// Terminal agents.
-    TuiHarnesses = "app.experimental.tuiHarnesses",
     /// The compute queue is on.
     QueueEnabled = "app.computeQueue.enabled",
     /// How many heavy commands run at once.
@@ -332,6 +326,7 @@ pub const SPECS: &[Spec] = &[
     spec(S::ReviewModel, Kind::ModelId, NULL, ReadWrite),
     spec(S::ReviewThinkingLevel, Kind::ThinkingId, NULL, ReadWrite),
     spec(S::HiddenModels, Strings, EMPTY_LIST, ReadWrite),
+    spec(S::StarredModels, Strings, EMPTY_LIST, ReadWrite),
     spec(S::AllowCrossRuntimeDelegation, Bool, OFF, ReadWrite),
     spec(
         S::DelegationInitiative,
@@ -426,20 +421,7 @@ pub const SPECS: &[Spec] = &[
         || json!(10),
         ReadWrite,
     ),
-    spec(S::DictationEnabled, Bool, OFF, Read),
-    spec(
-        S::DictationBaseUrl,
-        Kind::Uri,
-        || json!("https://api.openai.com/v1"),
-        Read,
-    ),
-    spec(
-        S::DictationModel,
-        Kind::Text,
-        || json!("gpt-4o-mini-transcribe"),
-        Read,
-    ),
-    spec(S::DictationLanguage, Choice(&["en"]), || json!("en"), Read),
+    spec(S::DictationEnabled, Bool, ON, Read),
     spec(
         S::ConciergeProvider,
         Choice(&["pi", "claude"]),
@@ -454,10 +436,8 @@ pub const SPECS: &[Spec] = &[
         || json!(0.8),
         Read,
     ),
-    spec(S::ArchitectureDiagram, Bool, OFF, ReadWrite),
     spec(S::AutoRunAfterSetup, Bool, OFF, ReadWrite),
     spec(S::DeveloperMode, Bool, OFF, ReadWrite),
-    spec(S::TuiHarnesses, Bool, OFF, ReadWrite),
     spec(S::QueueEnabled, Bool, ON, Read),
     spec(
         S::QueueConcurrency,
@@ -486,14 +466,26 @@ pub const SPECS: &[Spec] = &[
     spec(S::PiExecutablePath, Kind::Executable, NULL, Read),
 ];
 
+/// Settings a later build removed (ADR 0141): an old `config.json` that
+/// still sets one loads without a diagnostic, and nothing reads it.
+pub const RETIRED: &[&str] = &[
+    "app.experimental.architectureDiagram",
+    "app.experimental.tuiHarnesses",
+    // Dictation through an OpenAI-compatible endpoint, retired when it moved
+    // onto this Machine (ADR 0142).
+    "app.dictation.baseUrl",
+    "app.dictation.model",
+    "app.dictation.language",
+];
+
 /// Why a setting has no row in the Settings window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HiddenWhy {
     /// Ensemblr 0.2's built-in Concierge; the Concierge Bridge replaces it
     /// (ADR 0112).
     ConciergeBridge,
-    /// It takes one value only.
-    OneValue,
+    /// The model picker's stars set it, where the models are (ADR 0144).
+    ModelPicker,
 }
 
 /// The settings kept on every write but given no row, each with why
@@ -503,7 +495,7 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
     (S::ConciergeModel, HiddenWhy::ConciergeBridge),
     (S::ConciergeThinkingLevel, HiddenWhy::ConciergeBridge),
     (S::ConciergeAutoClearAtPercent, HiddenWhy::ConciergeBridge),
-    (S::DictationLanguage, HiddenWhy::OneValue),
+    (S::StarredModels, HiddenWhy::ModelPicker),
 ];
 
 /// The settings nothing in this build reads yet, shown disabled with "No
@@ -519,7 +511,6 @@ pub const INERT: &[SettingId] = &[
     S::RoleAssignments,
     S::ClaudeSubagentMode,
     S::TitleBar,
-    S::ArchitectureDiagram,
 ];
 
 #[cfg(test)]

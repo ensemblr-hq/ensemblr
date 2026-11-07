@@ -1,7 +1,6 @@
 //! The composer's pieces: an attachment's token in the field (icon, name,
 //! a remove ×, 22 px, round), the tray of stored text with its two-line
-//! previews, the queue's strip, the problem strip, the Markdown preview,
-//! and the popup over the field.
+//! previews, the queue's strip, the problem strip and the popup over the field.
 
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
@@ -12,11 +11,10 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, rems,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InlineTokenContext, TextareaState};
-use gpui_component::text::{TextView, TextViewState, TextViewStyle};
 use gpui_component::{ActiveTheme as _, Icon, IconName, ThemeStyled as _, h_flex, v_flex};
 
 use super::ComposerView;
@@ -423,35 +421,6 @@ pub(super) fn problem(
                 .tip(words::DISMISS)
                 .on_click(move |_, _, cx| state.update(cx, ComposerState::clear_problem)),
         )
-}
-
-/// The draft as Markdown, read-only.
-pub(super) fn preview(preview: &Entity<TextViewState>, empty: bool, cx: &App) -> impl IntoElement {
-    div()
-        .id("composer-preview")
-        .text_reading()
-        .min_h(px(40.))
-        .max_h(px(320.))
-        .overflow_y_scroll()
-        .py_1()
-        .child(if empty {
-            div()
-                .text_color(cx.theme().muted_foreground)
-                .child(words::PREVIEW_EMPTY)
-                .into_any_element()
-        } else {
-            TextView::new(preview)
-                .style(
-                    TextViewStyle::default()
-                        .paragraph_gap(rems(0.5))
-                        .heading_font_size(|level, base| match level {
-                            1 => base + px(3.),
-                            2 => base + px(2.),
-                            _ => base,
-                        }),
-                )
-                .into_any_element()
-        })
 }
 
 impl ComposerView {

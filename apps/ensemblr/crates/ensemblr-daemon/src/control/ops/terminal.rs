@@ -1,6 +1,5 @@
-//! The terminal ops (Builder A): Terminal agents, the setup and run
-//! scripts and shells through phase 9's terminal service, the compute
-//! queue's ops on phase 11's queue (and the heavy gate on `write_terminal`),
+//! The terminal ops (Builder A): the setup and run scripts and shells
+//! through phase 9's terminal service, the compute queue's ops on phase 11's queue (and the heavy gate on `write_terminal`),
 //! and `redactText`. The guardrails' counts of what a tree holds are here.
 //!
 //! Every start goes through `crate::terminals`, so the queue's admission,
@@ -22,12 +21,12 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use ensemblr_control::args::terminal::{
-    Args, LaunchHarness, ListTerminals, ReadTerminalOutput, ScriptKind, StartKind, StartTerminal,
-    StopTerminal, WriteTerminal,
+    Args, ListTerminals, ReadTerminalOutput, ScriptKind, StartKind, StartTerminal, StopTerminal,
+    WriteTerminal,
 };
 use ensemblr_control::fit::{self, MAX_AGENT_PAYLOAD_CHARS};
 use ensemblr_control::{Code, Envelope, Origin, Reply, Tree};
-use ensemblr_core::terminal::{Input, TerminalId, TerminalKind, TerminalState, TuiHarness};
+use ensemblr_core::terminal::{Input, TerminalId, TerminalKind, TerminalState};
 use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_policy::Spelling;
 use ensemblr_protocol::{
@@ -51,7 +50,6 @@ const RESTART_WAIT: Duration = Duration::from_secs(15);
 /// Runs a terminal op.
 pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
     match args {
-        Args::LaunchHarness(args) => launch_harness(shared, origin, &args).await,
         Args::StartTerminal(args) => start_terminal(shared, origin, args).await,
         Args::ListRunScripts(_) => list_run_scripts(shared, origin),
         Args::StopTerminal(args) => stop_terminal(shared, origin, &args).await,
@@ -122,22 +120,6 @@ fn poll_once<F: Future>(future: std::pin::Pin<&mut F>) -> Option<F::Output> {
         Poll::Ready(output) => Some(output),
         Poll::Pending => None,
     }
-}
-
-/// `launch_harness`: a Terminal agent in the caller's Workspace. Its dock
-/// tab is the tab it shows in, so its `chatTabId` is its terminal's id.
-async fn launch_harness(shared: &Arc<Shared>, origin: &Origin, args: &LaunchHarness) -> Reply {
-    let workspace = own_workspace(origin)?;
-    let harness = match args.harness_id.as_str() {
-        "claude" => TuiHarness::Claude,
-        "codex" => TuiHarness::Codex,
-        _ => TuiHarness::Vibe,
-    };
-    let info = terminals::start(shared, workspace, Start::Agent { harness })
-        .await
-        .map_err(|failure| refused(&failure, origin.spelling))?;
-    started(shared, origin, workspace, info.id);
-    Ok(json!({"chatTabId": info.id, "terminalId": info.id}))
 }
 
 /// `start_terminal`: the setup script, a run script or a shell.
@@ -254,7 +236,7 @@ async fn stop_terminal(shared: &Arc<Shared>, origin: &Origin, args: &StopTermina
 
 /// `write_terminal`: types `input`, a `\n` submitting the line. A heavy
 /// command line typed at a shell is refused, nothing typed: it goes
-/// through `run_queued`. A Terminal agent's input is never classified.
+/// through `run_queued`.
 async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTerminal) -> Reply {
     let (_, info) = find(shared, origin, Some(&args.terminal_id), None).await?;
     if info.kind.is_script() {
@@ -373,7 +355,6 @@ async fn list_terminals(shared: &Arc<Shared>, origin: &Origin, args: &ListTermin
                 TerminalKind::Setup => ("setup", None),
                 TerminalKind::Run { script } => ("run", Some(script.as_str())),
                 TerminalKind::Shell { .. } => ("shell", None),
-                TerminalKind::Agent { .. } => ("agent", None),
             };
             let exit = match info.state {
                 TerminalState::Exited { code, .. } => code,
@@ -624,19 +605,6 @@ fn terminal_refusal(failure: &TerminalFailure, spelling: Spelling) -> (Code, Str
         TerminalFailure::SpawnFailed { .. } => (
             Code::Internal,
             "The terminal didn't start. Check the Workspace before you retry.".to_owned(),
-        ),
-        TerminalFailure::AgentsDisabled => (
-            Code::DeniedScope,
-            "Terminal agents are off in Ensemblr's settings. Ask the user to turn them on."
-                .to_owned(),
-        ),
-        TerminalFailure::HarnessNotFound { harness } => (
-            Code::NotFound,
-            format!(
-                "`{}` isn't installed on this machine. Pick another, or ask the user to \
-                 install it.",
-                harness.program()
-            ),
         ),
     }
 }

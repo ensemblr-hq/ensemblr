@@ -279,7 +279,6 @@ mod tests {
                 SettingId::RoleAssignments,
                 SettingId::ClaudeSubagentMode,
                 SettingId::TitleBar,
-                SettingId::ArchitectureDiagram,
             ]
         );
     }

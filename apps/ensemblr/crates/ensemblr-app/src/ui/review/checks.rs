@@ -1,8 +1,11 @@
-//! The Checks tab (plan §1.7, §3.3): one virtualized list of section rows.
-//! Its one question is "can this be merged, and if not, what's in the
-//! way?", so it leads with the pull request, its pill and its one next
-//! action (Merge… is the needs-you move, DL §2.3), then the title and
-//! description; then what shipping turns on: the checks failing first,
+//! The Checks tab (plan §1.7, §3.3): the pull request pinned at the top,
+//! over one virtualized list of section rows. Its one question is "can
+//! this be merged, and if not, what's in the way?", so it leads with the
+//! pull request's title, its pill and its one next action (Merge… is the
+//! needs-you move, DL §2.3), held in place while the rest scrolls, with a
+//! hairline under it once something scrolls beneath; its tools sit on the
+//! tab line. The list starts with what stays on this Machine, then the
+//! title and description editor; then what shipping turns on: the checks failing first,
 //! the branch with Push and Commit and push, the conflicts and the preview;
 //! then the todos, and the comments last, unresolved first as compact rows
 //! that open one at a time. A refresh that failed says so with its time; it never
@@ -10,6 +13,12 @@
 
 mod rows;
 
+pub(crate) use rows::tools;
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use ensemblr_ui::probe::Probe as _;
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, ListAlignment, ListState, ParentElement as _,
     Pixels, Point, Render, Styled as _, Subscription, Window, list, px,
@@ -41,6 +50,8 @@ pub(crate) struct ChecksTab {
     rows: Vec<ChecksRow>,
     laid: Option<u64>,
     list: ListState,
+    /// Something has scrolled under the pinned pull request.
+    scrolled: Rc<Cell<bool>>,
     fields: Option<Fields>,
     /// The title and description editor is open over an existing pull
     /// request, whose title the head already shows.
@@ -56,11 +67,27 @@ pub(crate) struct ChecksTab {
 impl ChecksTab {
     /// The tab for `review`.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
+        let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
+        let scrolled = Rc::new(Cell::new(false));
+        let (tab, seen, watched) = (cx.entity().downgrade(), scrolled.clone(), list.clone());
+        list.set_scroll_handler(move |_, _, cx| {
+            // The list holds its own state while it calls this, so its
+            // offset is read once it lets go.
+            let (tab, seen, watched) = (tab.clone(), seen.clone(), watched.clone());
+            cx.defer(move |cx| {
+                let top = watched.logical_scroll_top();
+                let now = top.item_ix > 0 || top.offset_in_item > px(0.);
+                if seen.replace(now) != now {
+                    let _gone = tab.update(cx, |_, cx| cx.notify());
+                }
+            });
+        });
         parts::tab(review, Self::relayout, cx, |review, subscriptions| Self {
             review,
             rows: Vec::new(),
             laid: None,
-            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            list,
+            scrolled,
             fields: None,
             editing: false,
             opened: checks::Opened::default(),
@@ -280,26 +307,49 @@ impl Render for ChecksTab {
         let (title, body, todo) = self.fields(window, cx);
         let tab = cx.entity().downgrade();
         let rows = self.rows.clone();
+        let checks = self.review.read(cx).shown().checks.clone();
+        let head = rows::pull(&self.review, checks.as_deref(), cx);
+        let top = self.list.logical_scroll_top();
+        let scrolled = top.item_ix > 0 || top.offset_in_item > px(0.);
+        self.scrolled.set(scrolled);
         v_flex()
             .size_full()
+            .child({
+                // The hairline shows once a row slides under the head; its
+                // room is kept either way, so nothing shifts.
+                let pinned = parts::hairline_bottom(gpui::div().flex_none(), window, cx);
+                if scrolled {
+                    pinned.child(head)
+                } else {
+                    pinned.border_color(gpui::transparent_black()).child(head)
+                }
+            })
             .child(
-                list(self.list.clone(), move |index, window, cx| {
-                    let (Some(row), Some(tab)) = (rows.get(index), tab.upgrade()) else {
-                        return gpui::Empty.into_any_element();
-                    };
-                    let inputs = rows::Inputs {
-                        title: &title,
-                        body: &body,
-                        todo: &todo,
-                    };
-                    // A list lays a row out at its own width: rows span the tab.
-                    gpui::div()
-                        .w_full()
-                        .child(rows::row(&tab, row, &inputs, window, cx))
-                        .into_any_element()
-                })
-                .size_full()
-                .pb_3(),
+                // A wrapper, which a probe can mark: the scenes scroll it.
+                gpui::div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .probe("checks-list")
+                    .child(
+                        list(self.list.clone(), move |index, window, cx| {
+                            let (Some(row), Some(tab)) = (rows.get(index), tab.upgrade()) else {
+                                return gpui::Empty.into_any_element();
+                            };
+                            let inputs = rows::Inputs {
+                                title: &title,
+                                body: &body,
+                                todo: &todo,
+                            };
+                            // A list lays a row out at its own width: rows span the tab.
+                            gpui::div()
+                                .w_full()
+                                .child(rows::row(&tab, row, &inputs, window, cx))
+                                .into_any_element()
+                        })
+                        .size_full()
+                        .pb_3(),
+                    ),
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
     }

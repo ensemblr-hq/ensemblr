@@ -3,7 +3,7 @@
 //! actions (ADR 0115).
 
 use ensemblr_client::{TerminalFailure, TerminalInfo};
-use ensemblr_core::terminal::{MAX_PASTE, SpawnFailure, TerminalState, TuiHarness, script_label};
+use ensemblr_core::terminal::{MAX_PASTE, SpawnFailure, TerminalState, script_label};
 
 use crate::command::terminals::{TerminalCommand, TerminalReason};
 use crate::model::dock::Label;
@@ -23,7 +23,6 @@ pub(crate) const fn label(command: TerminalCommand) -> &'static str {
         TerminalCommand::AttachSelectionToChat => "Attach Selection to Chat",
         TerminalCommand::TerminalCopy => "Copy",
         TerminalCommand::TerminalPaste => "Paste",
-        TerminalCommand::LaunchTerminalAgent => "Launch Terminal Agent…",
     }
 }
 
@@ -36,7 +35,6 @@ pub(crate) const fn reason(reason: TerminalReason) -> &'static str {
         TerminalReason::NothingRuns => "No run script is running.",
         TerminalReason::NoSetupScript => "This workspace has no setup script.",
         TerminalReason::SetupRuns => "Setup is running.",
-        TerminalReason::AgentsOff => "Turn on Terminal agents in Settings first.",
     }
 }
 
@@ -69,12 +67,6 @@ pub(crate) fn failure(failure: &TerminalFailure) -> String {
         TerminalFailure::Busy => "The terminal is busy. Try again in a moment.".to_owned(),
         TerminalFailure::PasteTooLarge { limit } => too_large(usize::try_from(*limit).ok()),
         TerminalFailure::SpawnFailed { failure } => spawn(*failure).to_owned(),
-        TerminalFailure::AgentsDisabled => {
-            "Terminal agents are off. Turn them on in Settings, under Experimental.".to_owned()
-        }
-        TerminalFailure::HarnessNotFound { harness } => {
-            format!("{} isn't on this workspace's PATH.", agent(*harness))
-        }
     }
 }
 
@@ -95,15 +87,6 @@ const fn spawn(failure: SpawnFailure) -> &'static str {
     }
 }
 
-/// A Terminal agent's name.
-pub(crate) const fn agent(harness: TuiHarness) -> &'static str {
-    match harness {
-        TuiHarness::Claude => "Claude Code",
-        TuiHarness::Codex => "Codex",
-        TuiHarness::Vibe => "Vibe",
-    }
-}
-
 /// A dock tab's name.
 pub(crate) fn tab(label: &Label) -> String {
     let [setup, run, terminal] = DOCK_TABS;
@@ -112,7 +95,6 @@ pub(crate) fn tab(label: &Label) -> String {
         Label::Run => run.to_owned(),
         Label::Shell(1) => terminal.to_owned(),
         Label::Shell(ordinal) => format!("{terminal} {ordinal}"),
-        Label::Agent(harness) => agent(*harness).to_owned(),
         Label::Title(title) => title.clone(),
     }
 }
@@ -149,11 +131,17 @@ pub(crate) const SETUP_NOT_RUN: &str = "Not run yet";
 /// What the Setup pane says before its script has run here.
 pub(crate) const SETUP_NOT_RUN_BODY: &str = "Setup hasn't run in this workspace.";
 
-/// No setup script is set.
-pub(crate) const NO_SETUP_SCRIPT: &str = "No setup script in .ensemblr/settings.toml.";
+/// No setup script is set: this, then [`SETTINGS_FILE`] in the code face.
+pub(crate) const NO_SETUP_SCRIPT: &str = "No setup script in";
 
-/// No run scripts are set.
-pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts in .ensemblr/settings.toml.";
+/// No run scripts are set: this, then [`SETTINGS_FILE`] in the code face.
+pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts in";
+
+/// Where a Repository's scripts are set.
+pub(crate) const SETTINGS_FILE: &str = ".ensemblr/settings.toml";
+
+/// Starts a run script that isn't running, from its pane.
+pub(crate) const START: &str = "Start";
 
 /// The action an empty Setup or Run pane offers (phase 15's Settings).
 pub(crate) const SET_UP_SCRIPTS: &str = "Set up scripts";
@@ -164,8 +152,8 @@ pub(crate) const RUN_SETUP: &str = "Run setup script";
 /// Stops a script.
 pub(crate) const STOP: &str = "Stop";
 
-/// Stops a script and runs it again; starts a fresh Shell or Terminal
-/// agent in place of one that ended.
+/// Stops a script and runs it again; starts a fresh Shell in place of one
+/// that ended.
 pub(crate) const RESTART: &str = "Restart";
 
 /// Closes an ended Shell's tab.
@@ -232,7 +220,7 @@ pub(crate) const fn toggle(open: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use ensemblr_client::TerminalFailure;
-    use ensemblr_core::terminal::{SpawnFailure, TerminalId, TuiHarness};
+    use ensemblr_core::terminal::{SpawnFailure, TerminalId};
 
     use super::{failure, run_item, tab};
     use crate::model::dock::Label;
@@ -262,10 +250,6 @@ mod tests {
             TerminalFailure::SpawnFailed {
                 failure: SpawnFailure::ExecFailed,
             },
-            TerminalFailure::AgentsDisabled,
-            TerminalFailure::HarnessNotFound {
-                harness: TuiHarness::Vibe,
-            },
         ];
         let said: std::collections::BTreeSet<String> = all.iter().map(failure).collect();
         assert_eq!(said.len(), all.len());
@@ -277,7 +261,6 @@ mod tests {
     fn shells_count_from_the_second() {
         assert_eq!(tab(&Label::Shell(1)), "Terminal");
         assert_eq!(tab(&Label::Shell(3)), "Terminal 3");
-        assert_eq!(tab(&Label::Agent(TuiHarness::Claude)), "Claude Code");
     }
 
     #[test]

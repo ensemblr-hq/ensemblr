@@ -1,6 +1,6 @@
 //! The terminal service (phase 9, ADR 0114): the one way the daemon starts
 //! anything a person or a script watches. The dock's Shells, the setup
-//! script, run scripts and Terminal agents all start here, and phase 12's
+//! script and run scripts all start here, and phase 12's
 //! control tools and compute queue go through it too, so the guardrails,
 //! the queue, redaction and any later sandbox apply to every one.
 //!
@@ -19,7 +19,7 @@
 //!   ([`environment`]);
 //! - the setup script, which phase 4's runner hands it, and
 //!   `auto_run_after_setup`;
-//! - the scrollback of Shells and Terminal agents, saved `0600` under the
+//! - the scrollback of Shells, saved `0600` under the
 //!   worktree's `.context/terminals/<id>.log` when the daemon stops or the
 //!   Workspace is archived, and their return after a restart;
 //! - the subscriptions of the clients that show a terminal, flushed at most
@@ -40,7 +40,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -193,8 +193,8 @@ pub(crate) async fn handle(
     Ok(Response::Terminal(answer))
 }
 
-/// Runs once the daemon's state is open: brings back each kept Shell and
-/// Terminal agent of a live Workspace, its saved scrollback above a dim
+/// Runs once the daemon's state is open: brings back each kept Shell of a
+/// live Workspace, its saved scrollback above a dim
 /// rule and a fresh process below, under its old id.
 pub(crate) fn started(shared: &Arc<Shared>) {
     *lock(&shared.terminals.settings) = shared.state.user_config().terminal;
@@ -204,8 +204,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     shared.state.keep_task(task.abort_handle());
 }
 
-/// Runs as the daemon stops: saves the scrollback of every Shell and
-/// Terminal agent first, then hangs up every terminal and waits up to
+/// Runs as the daemon stops: saves the scrollback of every Shell first, then hangs up every terminal and waits up to
 /// `ensemblr_terminal::STOP_GRACE`, and the `SIGKILL` after it.
 pub(crate) fn stopping(shared: &Shared) {
     let closing = registry::drain(shared, None);
@@ -225,8 +224,7 @@ pub(crate) fn stopping(shared: &Shared) {
     }
 }
 
-/// Before `workspace` is archived or deleted: saves its Shells' and
-/// Terminal agents' scrollback into its `.context/`, stops every one of
+/// Before `workspace` is archived or deleted: saves its Shells' scrollback into its `.context/`, stops every one of
 /// its terminals and waits for them, and forgets them.
 pub(crate) async fn close_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let closing = registry::drain(shared, Some(workspace));
@@ -280,7 +278,7 @@ pub(crate) async fn exit_code(shared: &Shared, terminal: TerminalId) -> Option<i
 }
 
 /// How a Workspace's going stops one of its terminals: a hang-up for a
-/// Shell or a Terminal agent, as closing one does; `SIGTERM` for a script.
+/// Shell, as closing one does; `SIGTERM` for a script.
 const fn stop_how(kind: &TerminalKind) -> StopHow {
     if kind.is_kept() {
         StopHow::Hangup
@@ -314,11 +312,4 @@ fn worktree(shared: &Shared, workspace: WorkspaceId) -> Option<PathBuf> {
         .workspaces
         .get(&workspace)
         .map(|entry| entry.place.path.clone())
-}
-
-/// Whether `path` is a file anyone may run.
-fn executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    path.metadata()
-        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }

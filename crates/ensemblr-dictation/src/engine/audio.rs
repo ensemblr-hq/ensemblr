@@ -1,8 +1,8 @@
-//! Turning what `PipeWire` sends into what Whisper reads: 32-bit float
+//! Turning what the microphone sends into what Whisper reads: 32-bit float
 //! samples, one channel, 16 kHz.
 
 /// The sample rate Whisper reads.
-pub(super) const WHISPER_RATE: u32 = 16_000;
+pub(crate) const WHISPER_RATE: u32 = 16_000;
 
 /// Below this, in dBFS, a window counts as silence. A quiet room through a
 /// laptop microphone sits around -60 dBFS; speech across a desk well above
@@ -15,7 +15,11 @@ const SILENCE_WINDOW_MS: u32 = 30;
 /// Appends the mono mix of `bytes`, interleaved little-endian 32-bit floats
 /// in `channels` channels, to `out`. A trailing partial frame is dropped;
 /// `PipeWire` never splits one.
-pub(super) fn append_mono(bytes: &[u8], channels: usize, out: &mut Vec<f32>) {
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "Linux only; its tests run everywhere")
+)]
+pub(crate) fn append_mono(bytes: &[u8], channels: usize, out: &mut Vec<f32>) {
     let channels = channels.max(1);
     let frame_bytes = channels * size_of::<f32>();
     out.reserve(bytes.len() / frame_bytes);
@@ -36,13 +40,32 @@ pub(super) fn append_mono(bytes: &[u8], channels: usize, out: &mut Vec<f32>) {
     }
 }
 
+/// Appends the mono mix of `interleaved`, in `channels` channels, to `out`,
+/// as Core Audio hands samples over. A trailing partial frame is dropped.
+#[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "macOS only"))]
+pub(crate) fn append_mono_samples(interleaved: &[f32], channels: usize, out: &mut Vec<f32>) {
+    let channels = channels.max(1);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a channel count is far below f32's exact integers"
+    )]
+    let scale = 1.0 / channels as f32;
+    out.extend(interleaved.chunks_exact(channels).map(|frame| {
+        frame
+            .iter()
+            .map(|sample| if sample.is_finite() { *sample } else { 0.0 })
+            .sum::<f32>()
+            * scale
+    }));
+}
+
 /// `samples` at `from` Hz, resampled to `to` Hz.
 ///
 /// Downsampling averages the input each output sample covers, a box filter
 /// that keeps most of what lies above the new Nyquist rate out; upsampling
 /// interpolates linearly. Good enough for speech recognition, and
 /// `PipeWire` normally delivers 16 kHz already, which passes through.
-pub(super) fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
+pub(crate) fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
     if from == to || from == 0 || to == 0 || samples.is_empty() {
         return samples.to_vec();
     }
@@ -113,7 +136,7 @@ fn index_at(position: f64) -> usize {
 
 /// Whether nothing in `samples`, at `rate` Hz, is louder than silence: no
 /// window of [`SILENCE_WINDOW_MS`] reaches [`SILENCE_DBFS`].
-pub(super) fn is_silent(samples: &[f32], rate: u32) -> bool {
+pub(crate) fn is_silent(samples: &[f32], rate: u32) -> bool {
     let window = usize::try_from(rate * SILENCE_WINDOW_MS / 1000)
         .unwrap_or(1)
         .max(1);

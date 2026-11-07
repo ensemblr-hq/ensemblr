@@ -52,7 +52,7 @@ Agents drive Ensemblr through the same tools they use today, from all three Harn
   - Claude Code: `--mcp-config` with `{type:"http", url, headers}`, where the header value comes from the environment. Set a one-day timeout and `CLAUDE_CODE_MCP_STARTUP_WAIT_MS=0`, and wait for the `ensemblr` server alone.
   - Codex: `mcp_servers.ensemblr.url`, `bearer_token_env_var = "ENSEMBLR_CONTROL_TOKEN"` and `tool_timeout_sec`.
   - Pi: a new `ensemblr-control.ts` extension that posts to `/invoke` with `node:http` (undici's 5-minute `headersTimeout` kills long questionnaires). It registers the tools the daemon cuts for its Session and adds no hooks: Pi's calls already reach the gate through the shared permission dialog, and its per-turn blocks come in the daemon's preamble (ADR 0122).
-  - Terminal agents (Claude Code, Codex, Vibe in a terminal) get the workspace origin.
+  - Terminal agents (Claude Code, Codex, Vibe in a terminal) get the workspace origin. ADR 0141 removed them later.
   - Read each Harness's tool-name spelling from its tool inventory. If Codex's differs from `mcp__ensemblr__*`, record it in a new ADR.
 - **Playbooks and the `ensemblr` skill, written fresh.**
   - Content: the roles (Sage, Coder, Builder, Grunt, Explorer), when to delegate, how to ask questions, the role playbook, and the per-turn preamble.

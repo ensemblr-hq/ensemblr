@@ -1,6 +1,6 @@
 //! The wizard's words (phase 15, Builder C).
 
-use ensemblr_core::setup::{CheckProblem, CheckState, Fix, HarnessProblem};
+use ensemblr_core::setup::{CheckState, Fix};
 
 use crate::model::onboarding::{Consequence, Start, Step};
 
@@ -81,22 +81,21 @@ pub(crate) const LATER: &str = "Do this later";
 pub(crate) const CHECK_AGAIN: &str = "Check again";
 /// Goes on.
 pub(crate) const CONTINUE: &str = "Continue";
-/// Welcome without a pick: the setup steps go on.
-pub(crate) const DECIDE_LATER: &str = "Continue without picking";
+/// Welcome without a pick: the setup steps go on, and Ready opens the app
+/// with no Project added.
+pub(crate) const DECIDE_LATER: &str = "Continue without a project";
 /// Finishes the wizard at once, leaving every step.
 pub(crate) const SKIP: &str = "Skip setup";
 
 /// Why Continue is off on a gated step.
 pub(crate) const fn blocked(step: Step) -> &'static str {
     match step {
-        Step::Harness => "Get one agent ready first, or do this later.",
-        Step::Github => "Sign in to GitHub first, or do this later.",
+        // Beside Do this later, which says the other way on.
+        Step::Harness => "Get one agent ready first.",
+        Step::Github => "Sign in to GitHub first.",
         Step::Welcome | Step::Linear | Step::Ready => "",
     }
 }
-
-/// Why Continue is off on Welcome.
-pub(crate) const PICK_FIRST: &str = "Pick how to start, or continue without picking.";
 
 /// A Harness card's pill: what its check says.
 pub(crate) const fn state(state: &CheckState) -> &'static str {
@@ -104,34 +103,14 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
         CheckState::Pending => "Not checked yet",
         CheckState::Running => "Checking…",
         CheckState::Passed => "Ready",
-        CheckState::Warning(problem) | CheckState::Failed(problem) => problem_word(problem),
+        CheckState::Warning(problem) | CheckState::Failed(problem) => {
+            crate::strings::setup::problem_word(problem)
+        }
     }
 }
 
 /// The pill of a Harness that isn't needed because another is ready.
 pub(crate) const OPTIONAL: &str = "Optional";
-
-/// A check's problem in a pill's few words.
-const fn problem_word(problem: &CheckProblem) -> &'static str {
-    match problem {
-        CheckProblem::Harness { problem } => match problem {
-            HarnessProblem::NotInstalled => "Not installed",
-            HarnessProblem::NotExecutable { .. } => "Can't be run",
-            HarnessProblem::VersionUnreadable => "Version unknown",
-            HarnessProblem::NotSignedIn => "Not signed in",
-            HarnessProblem::NoModels => "No models",
-            HarnessProblem::ProbeTimedOut => "Didn't answer",
-            HarnessProblem::Untested { .. } => crate::strings::setup::UNTESTED,
-        },
-        CheckProblem::GhMissing => "Not installed",
-        CheckProblem::GhSignedOut => "Not signed in",
-        CheckProblem::LinearNotConnected => "Not connected",
-        CheckProblem::LinearReconnect { .. } => "Needs signing in again",
-        CheckProblem::TimedOut => "Didn't answer",
-        CheckProblem::Exited { .. } => "Failed",
-        _ => "Needs attention",
-    }
-}
 
 /// What a Harness card says when its program isn't there.
 pub(crate) const NO_PROGRAM: &str = "Not found on PATH";

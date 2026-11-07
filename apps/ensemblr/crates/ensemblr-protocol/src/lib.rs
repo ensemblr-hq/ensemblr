@@ -27,7 +27,8 @@
 //! Workspace lease, Collaborators) in `sync`, behind [`Request::Sync`] and
 //! its siblings; phase 14's (the keyring, Linear, Infisical, Secret rows,
 //! the Backlog's Tracker issues) in `integrations`, behind
-//! [`Request::Integrations`] and its siblings.
+//! [`Request::Integrations`] and its siblings; dictation's (ADR 0142) in
+//! `dictation`, behind [`Request::Dictation`].
 //!
 //! Whatever a person reads is a code with arguments, never a sentence
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
@@ -37,6 +38,7 @@ mod agent;
 mod chat_tab;
 mod control;
 mod cutover;
+mod dictation;
 mod failure;
 pub mod frame;
 pub mod handshake;
@@ -71,6 +73,10 @@ pub use control::{
 pub use cutover::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
     CutoverScanProblem,
+};
+pub use dictation::{
+    AUDIO_RATE, DictationProblem, DictationRequest, DictationStatus, SpeechModel, decode_audio,
+    encode_audio,
 };
 pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
 pub use handshake::PROTOCOL_VERSION;

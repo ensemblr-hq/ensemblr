@@ -49,6 +49,7 @@ mod client;
 mod connection;
 mod control;
 mod cutover;
+mod dictation;
 mod error;
 pub mod integrations;
 mod media;
@@ -99,6 +100,7 @@ pub use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
     CutoverScanProblem,
 };
+pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
 pub use error::ClientError;
 pub use review::{

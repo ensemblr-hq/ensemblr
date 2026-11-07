@@ -120,9 +120,10 @@ CREATE TABLE harness_catalogue (
 ) STRICT;
 ";
 
-/// Phase 9: the Shells and Terminal agents that come back after a restart,
-/// one row from start to close; never synced (ADR 0113). Script runs never
-/// come back, so they have none. `kind` is `shell` or `agent:<harness>`.
+/// Phase 9: the Shells that come back after a restart, one row from start
+/// to close; never synced (ADR 0113). Script runs never come back, so they
+/// have none. `kind` is `shell`; an `agent:<harness>` row an older build
+/// wrote is dropped at the next start (ADR 0141).
 const LOCAL_V4: &str = r"
 CREATE TABLE terminals (
     id TEXT PRIMARY KEY,

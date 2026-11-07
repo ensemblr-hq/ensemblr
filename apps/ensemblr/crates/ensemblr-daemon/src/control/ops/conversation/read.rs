@@ -77,8 +77,8 @@ const fn axis(harness: HarnessId) -> &'static str {
 }
 
 /// `list_models`: what a caller may start a conversation on, cut to its
-/// own Harness unless delegating across Harnesses is on (a Terminal agent
-/// gets every Harness), hidden models left out, each with its tier and
+/// own Harness unless delegating across Harnesses is on (a Workspace
+/// terminal gets every Harness), hidden models left out, each with its tier and
 /// the advisory roles the user gave it.
 pub(super) fn models(shared: &Shared, origin: &Origin) -> Reply {
     let caller = Caller::of(shared, origin)?;

@@ -369,6 +369,13 @@ pub(crate) fn stopped() -> AppState {
         status: Some(1),
         log: PathBuf::from("/home/me/.local/share/ensemblr-next/daemon.log"),
     }));
+    app.set_daemon_log_tail(vec![
+        "2026-11-07T09:14:02.118Z  INFO ensemblr_daemon: starting version=0.9.5".to_owned(),
+        "2026-11-07T09:14:02.140Z ERROR ensemblr_daemon: the daemon stopped error=couldn't \
+         open the store at /home/me/.local/share/ensemblr-next/store.sqlite3: database disk \
+         image is malformed"
+            .to_owned(),
+    ]);
     app
 }
 

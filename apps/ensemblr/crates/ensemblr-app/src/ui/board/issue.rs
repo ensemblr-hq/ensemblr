@@ -1,5 +1,5 @@
-//! Tracker issue cards in the Backlog. They use the same 80 px surface as
-//! Workspace cards, with the issue identifier where a Workspace has its
+//! Tracker issue cards in the Backlog. They size to their content from the
+//! same minimum as Workspace cards, with the issue identifier where a Workspace has its
 //! activity mark. A drag to a working well creates a Workspace; a drag to
 //! Canceled dismisses the issue on this Machine.
 
@@ -18,7 +18,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use super::BoardView;
 use super::card::COMPACT_PITCH;
-use crate::model::board::{CARD_HEIGHT, PITCH};
+use crate::model::board::CARD_MIN_HEIGHT;
 use crate::strings::integrations::trackers as words;
 
 /// An issue being dragged from the Backlog.
@@ -94,10 +94,11 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
             )
     };
     v_flex()
-        .h(px(CARD_HEIGHT))
+        .min_h(px(CARD_MIN_HEIGHT))
         .justify_center()
-        .gap(px(4.))
+        .gap(px(ensemblr_ui::space::TIGHT))
         .px_3()
+        .py_2()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -129,7 +130,6 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         )
         .child(
             div()
-                .h(px(40.))
                 .flex_none()
                 .min_w_0()
                 .line_clamp(2)
@@ -144,7 +144,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
 /// One full Tracker issue card.
 pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) -> AnyElement {
     let Some(face) = face(view, index, cx) else {
-        return div().h(px(PITCH)).into_any_element();
+        return div().h(px(CARD_MIN_HEIGHT)).into_any_element();
     };
     let selected = view.app.read(cx).trackers.backlog.selected.as_ref() == Some(&face.issue.key);
     let key = face.issue.key.clone();
@@ -156,7 +156,6 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
     let menu_app = view.app.clone();
     let issue_source = face.issue.key.source();
     div()
-        .h(px(PITCH))
         .child(
             surface(&face, cx)
                 .id(SharedString::from(format!(
@@ -167,7 +166,7 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
                 .cursor_pointer()
                 .hover(|style| style.border_color(cx.theme().input))
                 .when(selected, |card| {
-                    card.bg(cx.theme().background.blend(cx.theme().sidebar_accent))
+                    card.bg(ensemblr_ui::row_fill::RowFill::Hover.on(cx.theme().background, cx))
                         .shadow(super::card::selected_edge(cx))
                 })
                 .on_click(open_on_double_click(&key, cx))

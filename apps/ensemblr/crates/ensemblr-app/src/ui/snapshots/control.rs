@@ -201,7 +201,7 @@ fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
         4 => (
             turn(
                 "Look over the diff and leave comments where it needs work.",
-                "I've read the whole diff. Waiting on the terminal agent's comments before I sum up.",
+                "I've read the whole diff. Waiting on the reviewer's comments before I sum up.",
             ),
             vec![pending(6, None, write("addDiffComments"))],
         ),

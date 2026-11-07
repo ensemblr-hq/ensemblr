@@ -60,7 +60,7 @@ const GROUPS: &[(GroupId, &str)] = &[
     (GroupId::AfterMerge, "After merge"),
     (GroupId::Push, "Push"),
     (GroupId::Commits, "Commits"),
-    (GroupId::Theme, "Theme"),
+    (GroupId::Theme, "Interface"),
     (GroupId::Colour, "Colour"),
     (GroupId::Motion, "Motion"),
     (GroupId::Code, "Code"),
@@ -110,11 +110,11 @@ const LABELS: &[(S, &str)] = &[
     (S::AutomaticUpdates, "Install updates automatically"),
     (S::ToolCallCollapse, "Expand tool calls"),
     (S::DefaultModel, "Model"),
-    (S::DictationModel, "Model"),
     (S::DefaultThinkingLevel, "Thinking"),
     (S::ReviewThinkingLevel, "Thinking"),
     (S::ReviewModel, "Review model"),
     (S::HiddenModels, "Models in the pickers"),
+    (S::StarredModels, "Favorite models"),
     (S::AllowCrossRuntimeDelegation, "Delegate across Harnesses"),
     (S::DelegationInitiative, "Agents delegate"),
     (S::RoleAssignments, "Roles"),
@@ -148,16 +148,12 @@ const LABELS: &[(S, &str)] = &[
     (S::TerminalFontSize, "Size"),
     (S::TerminalScrollbackMb, "Scrollback"),
     (S::DictationEnabled, "Dictation"),
-    (S::DictationBaseUrl, "Endpoint"),
-    (S::DictationLanguage, "Language"),
     (S::ConciergeProvider, "Concierge"),
     (S::ConciergeModel, "Concierge's model"),
     (S::ConciergeThinkingLevel, "Concierge's thinking"),
     (S::ConciergeAutoClearAtPercent, "Concierge clears at"),
-    (S::ArchitectureDiagram, "Architecture diagram"),
     (S::AutoRunAfterSetup, "Start run scripts after setup"),
     (S::DeveloperMode, "Developer mode"),
-    (S::TuiHarnesses, "Terminal agents"),
     (S::QueueEnabled, "Use the compute queue"),
     (S::QueueConcurrency, "Commands at once"),
     (S::QueueNiceness, "Niceness"),
@@ -210,6 +206,10 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     ),
     (S::ReduceMotion, "Stops the working marks and fades."),
     (
+        S::AccessibleColors,
+        "Only the status and diff colours change; shapes stay.",
+    ),
+    (
         S::LoadImagesFromWeb,
         "Shows the pictures an answer links to over https. Off, each waits for Load image.",
     ),
@@ -228,10 +228,6 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     (S::QueueExtraPatterns, "One command pattern a line."),
     (S::QueueExemptPatterns, "One command pattern a line."),
     (
-        S::TuiHarnesses,
-        "Run any installed agent in a terminal tab.",
-    ),
-    (
         S::AutoRunAfterSetup,
         "A workspace's run scripts start once its setup finishes.",
     ),
@@ -240,8 +236,8 @@ const DESCRIPTIONS: &[(S, &str)] = &[
         "Diagnostics also shows the protocol, raw checks and the log.",
     ),
     (
-        S::DictationBaseUrl,
-        "An OpenAI-compatible transcription endpoint.",
+        S::DictationEnabled,
+        "The microphone in the composer. Speech is turned into text on this computer.",
     ),
     (
         S::OnboardingCompletedAt,
@@ -260,9 +256,9 @@ pub(crate) fn description(id: S) -> Option<&'static str> {
 /// Each choice's name, by setting and value.
 const OPTIONS: &[(S, &str, &str)] = &[
     (S::Language, "system", "Match system"),
-    (S::Theme, "system", "Match system"),
-    (S::IncreaseContrast, "system", "Match system"),
-    (S::ReduceMotion, "system", "Match system"),
+    (S::Theme, "system", "System"),
+    (S::IncreaseContrast, "system", "System"),
+    (S::ReduceMotion, "system", "System"),
     (S::SendShortcut, "enter", "Return"),
     (S::FollowUpBehavior, "steer", "Steers the agent"),
     (
@@ -352,7 +348,7 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
     (S::BranchPrefixSource, "github-username", "you/fix-login"),
     (S::BranchPrefixSource, "custom", "Your own, below."),
     (S::BranchPrefixSource, "none", "fix-login"),
-    (S::Theme, "system", "Light or dark as the desktop is."),
+    (S::Theme, "system", "Use the system setting."),
     (S::AccessibleColors, "default", "Blue, red and green."),
     (
         S::AccessibleColors,
@@ -369,12 +365,8 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
         "tritanopia",
         "Blue and red, for blue-yellow.",
     ),
-    (
-        S::IncreaseContrast,
-        "system",
-        "As the desktop's setting is.",
-    ),
-    (S::ReduceMotion, "system", "As the desktop's setting is."),
+    (S::IncreaseContrast, "system", "Use the system setting."),
+    (S::ReduceMotion, "system", "Use the system setting."),
     (
         S::MarkdownStyle,
         "default",
@@ -705,6 +697,15 @@ pub(crate) const OPEN_AT_LOGIN_LINE: &str = "Ensemblr starts in the tray when yo
 
 /// Why open at login can't be switched here.
 pub(crate) const LOGIN_DECIDED_ELSEWHERE: &str = "Your system decides this.";
+
+/// Under it, where a Nix configuration decides (ADR 0143).
+pub(crate) const LOGIN_MANAGED_BY_NIX: &str = "Managed by your Nix configuration.";
+
+/// What a locked setting is now.
+pub(crate) const ON: &str = "On";
+
+/// What a locked setting is now.
+pub(crate) const OFF: &str = "Off";
 
 /// The Version group's facts.
 pub(crate) const VERSION: &str = "Version";

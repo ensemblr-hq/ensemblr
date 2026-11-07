@@ -386,6 +386,9 @@ fn heading(group: Group, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The metadata column's width, in px.
+const DETAIL_COLUMN: f32 = 200.;
+
 fn row_view(
     at: usize,
     row: &Row,
@@ -435,20 +438,22 @@ fn row_view(
         )
         .child(
             div()
-                .flex_none()
-                .max_w(px(360.))
+                .flex_1()
+                .min_w_0()
                 .truncate()
                 .text_body()
                 .text_color(label_color)
                 .child(highlighted(&row.label, &row.label_hits)),
         )
+        // The metadata keeps one column, the same left edge on every row,
+        // in the quieter ink, so the titles scan down a steady edge.
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .flex_none()
+                .w(px(DETAIL_COLUMN))
                 .truncate()
                 .text_small()
-                .text_color(muted)
+                .text_color(muted.opacity(0.85))
                 .when(mono, |detail| {
                     detail.font_family(theme.mono_font_family.clone())
                 })

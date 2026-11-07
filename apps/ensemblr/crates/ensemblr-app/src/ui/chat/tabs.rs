@@ -43,7 +43,7 @@ use crate::ui::focus_set::FocusSet;
 use crate::ui::sidebar::menu::OpenMenu;
 
 /// The strip's height.
-pub(crate) const STRIP_HEIGHT: f32 = 36.;
+pub(crate) const STRIP_HEIGHT: f32 = ensemblr_ui::tab_strip::STRIP_HEIGHT;
 
 /// What one tab shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -419,7 +419,8 @@ impl Render for TabStrip {
         let tabs: Vec<_> = shown
             .into_iter()
             .filter_map(|index| self.facts.get(index).map(|facts| (index, facts)))
-            .map(|(index, facts)| {
+            .enumerate()
+            .map(|(at, (index, facts))| {
                 let active = Some(facts.key) == self.active;
                 let renaming = self
                     .renaming
@@ -431,7 +432,8 @@ impl Render for TabStrip {
                 tab::tab(
                     index,
                     facts,
-                    (active, focus),
+                    // The first tab sits in the panel's rounded corner.
+                    (active, at == 0, focus),
                     renaming,
                     &self.tabs,
                     &strip,
@@ -463,8 +465,9 @@ impl Render for TabStrip {
             .aria_label(words::STRIP)
             .size_full()
             .relative()
-            .px_2()
-            .gap_1()
+            // The first tab is flush with the panel's edge; the buttons
+            // after the tabs keep clear of its right edge.
+            .pr_2()
             .border_b_1()
             .border_color(cx.theme().border)
             .child(

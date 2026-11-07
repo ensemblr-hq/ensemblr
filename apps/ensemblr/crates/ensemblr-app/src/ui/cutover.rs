@@ -62,15 +62,10 @@ impl CutoverView {
             .justify_between()
             .items_center()
             .gap_4()
-            .child(
-                div()
-                    .text_xl()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(words::TITLE),
-            )
+            .child(div().text_title().child(words::TITLE))
             .child(
                 Button::new("cutover-close")
-                    .ghost()
+                    .outline()
                     .dense()
                     .label(words::CLOSE)
                     .on_click(move |_, _, cx| {
@@ -151,12 +146,7 @@ impl CutoverView {
                 v_flex()
                     .min_w_0()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
+                    .child(div().text_heading().child(title))
                     .children(detail.map(|detail| {
                         div()
                             .text_body()
@@ -350,6 +340,9 @@ impl CutoverView {
             model.stage(),
             CutoverStage::BlockedRunning | CutoverStage::Failed
         );
+        // Nothing left to run: the one way on is out, not a dead Run.
+        let done = finished(model);
+        let leave = self.app.clone();
         h_flex()
             .w_full()
             .justify_between()
@@ -393,7 +386,12 @@ impl CutoverView {
                                 }),
                         )
                     })
-                    .child(
+                    .child(if done {
+                        Button::new("cutover-done")
+                            .primary()
+                            .label(words::DONE)
+                            .on_click(move |_, _, cx| leave.update(cx, AppState::back))
+                    } else {
                         Button::new("cutover-run")
                             .primary()
                             .label(words::RUN)
@@ -401,8 +399,8 @@ impl CutoverView {
                             .disabled(!can_apply || busy)
                             .on_click(move |_, _, cx| {
                                 crate::state::cutover::apply(&app, cx);
-                            }),
-                    ),
+                            })
+                    }),
             )
             .into_any_element()
     }
@@ -469,6 +467,16 @@ impl Render for CutoverView {
             .size_full()
             .child(chrome::panel(true, content.into_any_element(), cx))
             .into_any_element()
+    }
+}
+
+/// Whether the review has nothing left to run: moved, already in place,
+/// or nothing found.
+fn finished(model: &CutoverModel) -> bool {
+    match model.stage() {
+        CutoverStage::Applied | CutoverStage::Repeated => true,
+        CutoverStage::Ready => model.empty(),
+        _ => false,
     }
 }
 

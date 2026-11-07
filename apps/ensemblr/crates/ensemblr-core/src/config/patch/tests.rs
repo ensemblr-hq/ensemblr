@@ -1,6 +1,6 @@
 use serde_json::{Number, Value, json};
 
-use super::{ConfigChange, PatchRefusal, apply, validate};
+use super::{ConfigChange, PatchRefusal, apply, check, validate};
 use crate::config::spec::{Kind, SPECS, SettingId};
 use crate::diagnostics::{DiagnosticCode, Format, ValueKind};
 
@@ -71,13 +71,6 @@ fn each_kind_says_what_is_wrong() {
             },
         ),
         (
-            SettingId::DictationBaseUrl,
-            json!("api.openai.com/v1"),
-            DiagnosticCode::BadFormat {
-                format: Format::Uri,
-            },
-        ),
-        (
             SettingId::OnboardingCompletedAt,
             json!("yesterday"),
             DiagnosticCode::BadFormat {
@@ -126,10 +119,6 @@ fn each_kind_says_what_is_wrong() {
 #[test]
 fn good_values_of_each_kind_pass() {
     let cases = [
-        (
-            SettingId::DictationBaseUrl,
-            json!("http://localhost:8080/v1"),
-        ),
         (
             SettingId::OnboardingCompletedAt,
             json!("2026-10-24T14:02:00Z"),
@@ -277,4 +266,18 @@ fn one_refused_change_refuses_the_patch() {
             DiagnosticCode::InvalidValue
         ))
     );
+}
+
+#[test]
+fn a_uri_needs_a_scheme_and_no_spaces() {
+    assert_eq!(check(Kind::Uri, &json!("http://localhost:8080/v1")), Ok(()));
+    for bad in ["example.com/v1", "https://a b", ":x"] {
+        assert_eq!(
+            check(Kind::Uri, &json!(bad)),
+            Err(DiagnosticCode::BadFormat {
+                format: Format::Uri
+            }),
+            "{bad}"
+        );
+    }
 }

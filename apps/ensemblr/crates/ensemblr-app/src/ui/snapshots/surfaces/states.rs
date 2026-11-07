@@ -75,6 +75,9 @@ fn states() -> Vec<Surface> {
         surface("pressed-chat-tab", super::on("timeline-kinds"), |d| {
             d.hold("chat-tab-1");
         }),
+        surface("hover-chat-tab", super::on("timeline-kinds"), |d| {
+            d.hover("chat-tab-1");
+        }),
         surface("pressed-dock-tab", super::on("dock-terminal"), |d| {
             d.hold("dock-tab-1");
         }),
@@ -94,15 +97,6 @@ fn states() -> Vec<Surface> {
             super::on("backlog-issues"),
             |d| {
                 d.right_click("issue-#327");
-            },
-        ),
-        surface(
-            "surface-dock-agent-picker",
-            super::super::terminals::agents_on,
-            |d| {
-                super::dialog(d, |d| {
-                    command(d, Box::new(crate::command::terminals::LaunchTerminalAgent));
-                });
             },
         ),
         surface("surface-sync-map", super::on("sync-board"), |d| {

@@ -6,7 +6,7 @@ use gpui::{AnyView, App, Window};
 
 use super::super::board::on_board;
 use super::super::fixtures::crowded;
-use super::super::integrations_trackers::backlog;
+use super::super::integrations_trackers::{backlog, teams};
 use super::super::surface::Surface;
 use super::surface;
 
@@ -17,6 +17,7 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-board-issue-view", backlog, |d| {
             d.click("board-issue-view");
         }),
+        surface("surface-board-team", teams, |d| d.click("board-team")),
     ]
 }
 

@@ -8,9 +8,9 @@ use ensemblr_policy::control::{
 };
 use ensemblr_policy::{Role, Spelling};
 
-/// Phase 12's 54 MCP ops and its 5 served only over `/invoke`, and the
-/// Concierge Bridge's 5 (phase 13).
-const CATALOGUE: [&str; 64] = [
+/// Phase 12's 54 MCP ops less ADR 0141's three, its 5 served only over
+/// `/invoke`, and the Concierge Bridge's 5 (phase 13).
+const CATALOGUE: [&str; 61] = [
     "spawnChatTab",
     "startConversation",
     "sendFollowUp",
@@ -19,7 +19,6 @@ const CATALOGUE: [&str; 64] = [
     "messageConcierge",
     "listModels",
     "closeTab",
-    "launchHarness",
     "startTerminal",
     "listRunScripts",
     "stopTerminal",
@@ -44,8 +43,6 @@ const CATALOGUE: [&str; 64] = [
     "setName",
     "setBranchName",
     "setSummary",
-    "getArchitectureDiagram",
-    "updateArchitectureDiagram",
     "getConversationStatus",
     "getLastMessage",
     "readConversation",
@@ -88,13 +85,11 @@ fn the_control_lists_are_the_plans() {
     assert_eq!(
         sorted(PLAN_BLOCKED),
         sorted(&[
-            "launchHarness",
             "startTerminal",
             "writeTerminal",
             "resolveDiffComments",
             "runQueued",
             "mergePullRequest",
-            "updateArchitectureDiagram",
             "linearCreateIssue",
             "linearUpdateIssue",
             "startReview",

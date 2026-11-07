@@ -32,5 +32,7 @@
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Dictation records what you say and turns it into text on this Mac. Audio never leaves it.</string>
 </dict>
 </plist>

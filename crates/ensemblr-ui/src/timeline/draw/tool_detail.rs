@@ -5,17 +5,23 @@
 //! once, and an edit's diff or a test run's failures where it has them.
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, Styled as _, div};
+use gpui::{
+    AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, StyleRefinement,
+    Styled as _, div, transparent_black,
+};
 use gpui_component::clipboard::Clipboard;
+use gpui_component::text::{TextView, TextViewStyle};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{Column, frame};
+use crate::markdown;
 use crate::status_mark::{self as marks, Tone};
 use crate::timeline::model::{
     CallInput, CallState, DiffLine, DiffSide, Id, RichResult, TestRun, ToolCall,
 };
 use crate::timeline::preset::{InputShown, RichResults};
 use crate::timeline::words;
+use crate::type_ramp::TypeRamp as _;
 
 /// The most lines of an input or of a diff an opened call shows.
 const SHOWN_LINES: usize = 40;
@@ -53,7 +59,7 @@ pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Any
         None => call
             .output_head
             .as_ref()
-            .map(|head| text_block(head, cx).into_any_element()),
+            .map(|head| text_block(id, "output-text", head, cx).into_any_element()),
     };
     frame::sunken(cx)
         .children(reason.map(|reason| {
@@ -63,7 +69,7 @@ pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Any
         }))
         // An edit whose result is its diff shows the diff once.
         .children(
-            input(&call.input, cx)
+            input(id, &call.input, cx)
                 .filter(|_| !matches!(rich, Some(RichResult::Diff(_))))
                 .map(|input| {
             v_flex()
@@ -102,28 +108,35 @@ fn copy(id: &Id, name: &'static str, text: Option<SharedString>) -> Option<Clipb
 }
 
 /// A call's input as it opens, or `None` when it has none.
-fn input(input: &CallInput, cx: &App) -> Option<AnyElement> {
+fn input(id: &Id, input: &CallInput, cx: &App) -> Option<AnyElement> {
     match input {
         CallInput::Command(text) | CallInput::Url(text) | CallInput::Json(text) => {
-            Some(text_block(text, cx).into_any_element())
+            Some(text_block(id, "input-text", text, cx).into_any_element())
         }
         CallInput::Diff(lines) => Some(diff(lines, cx).into_any_element()),
         CallInput::None => None,
     }
 }
 
-/// `text` in mono, at most [`SHOWN_LINES`] lines of it.
-fn text_block(text: &SharedString, cx: &App) -> Div {
-    let lines: Vec<SharedString> = text
+/// `text` in mono, at most [`SHOWN_LINES`] lines of it, selectable as
+/// the history's text is (ledger R.3), keyed by `name` on the line `id`.
+fn text_block(id: &Id, name: &'static str, text: &SharedString, cx: &App) -> Div {
+    let shown = text
         .lines()
         .take(SHOWN_LINES)
-        .map(|line| SharedString::from(line.to_owned()))
-        .collect();
-    v_flex()
-        .min_w_0()
+        .collect::<Vec<_>>()
+        .join("\n");
+    let block = StyleRefinement::default()
+        .p_0()
+        .bg(transparent_black())
         .font_family(cx.theme().mono_font_family.clone())
-        .text_color(cx.theme().foreground)
-        .children(lines.into_iter().map(|line| div().min_w_0().child(line)))
+        .text_small()
+        .text_color(cx.theme().foreground);
+    div().min_w_0().child(
+        TextView::markdown(frame::element_id(name, id), markdown::fenced(&shown))
+            .selectable(true)
+            .style(TextViewStyle::default().code_block(block)),
+    )
 }
 
 /// A compact −/+ diff: removed lines on a red tint, added on a green one.

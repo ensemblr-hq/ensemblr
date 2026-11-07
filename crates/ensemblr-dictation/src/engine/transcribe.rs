@@ -49,6 +49,11 @@ impl Transcriber {
         self.context().map(drop)
     }
 
+    /// Forgets the loaded model; the next use loads it again.
+    pub(crate) fn unload(&self) {
+        *self.context.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     /// The loaded model, loading it first if need be. Holds the lock while
     /// it loads, so two callers never load it twice.
     fn context(&self) -> Result<Arc<WhisperContext>, DictationError> {

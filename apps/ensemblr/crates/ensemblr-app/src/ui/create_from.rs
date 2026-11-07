@@ -31,7 +31,7 @@ use crate::model::create_from::{self, Pick, Tab};
 use crate::model::trackers::{self, AssigneeFilter};
 use crate::state::app::AppState;
 use crate::strings::{create_from as words, failures};
-use crate::ui::avatar::project_avatar;
+use crate::ui::avatar::project_mark;
 use crate::ui::projects::Loaded;
 
 /// The dialog's width, as 0.2's.
@@ -426,12 +426,12 @@ impl CreateFrom {
             .projects()
             .map(|project| (project.id, project.name.as_str().to_owned().into()))
             .collect();
-        let (name, remote) = app
+        let name = app
             .store()
             .project(self.project)
-            .map(|project| (project.name.as_str().to_owned(), project.remote.clone()))
+            .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
-        let avatar = project_avatar(&self.app, remote.as_deref(), px(AVATAR), cx);
+        let avatar = project_mark(self.project, &name, px(AVATAR), cx);
         let picker = cx.entity().downgrade();
         Button::new("create-from-project")
             .ghost()
@@ -488,7 +488,12 @@ impl CreateFrom {
                     .then(|| words::LOADING.to_owned())
             }
         };
-        waiting.unwrap_or_else(|| words::nothing(self.tab, !self.text.is_empty()).to_owned())
+        let typed = !self.text.is_empty();
+        // Like Pull requests, Issues says why a Project off GitHub lists none.
+        if self.tab == Tab::Issues && !typed && !on_github(&self.app, self.project, cx) {
+            return waiting.unwrap_or_else(|| words::NO_ISSUES_OFF_GITHUB.to_owned());
+        }
+        waiting.unwrap_or_else(|| words::nothing(self.tab, typed).to_owned())
     }
 }
 
@@ -579,8 +584,10 @@ fn row(
         .rounded(cx.theme().radius)
         .cursor_pointer()
         .when(selected, |row| row.bg(cx.theme().list_active))
+        // The pointer's row a step lighter than the keyboard's, so only one
+        // row ever reads as selected.
         .when(!selected, |row| {
-            row.hover(|row| row.bg(cx.theme().list_hover))
+            row.hover(|row| row.bg(cx.theme().list_active.opacity(0.5)))
         })
         .on_click(move |event, window, cx| {
             let _gone = pick.update(cx, |this, cx| {

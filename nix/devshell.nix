@@ -96,8 +96,14 @@ let
   };
 
   darwin = mkShellNoCC {
-    # `just bundle` draws the app's icon with resvg (ADR 0067).
-    packages = tools ++ [ resvg ];
+    packages = tools ++ [
+      # `just bundle` draws the app's icon with resvg (ADR 0067).
+      resvg
+      # whisper-rs-sys builds whisper.cpp from source with CMake, for
+      # Ensemblr's dictation on macOS (ADR 0142). The C++ compiler is
+      # Xcode's.
+      cmake
+    ];
     # The Rust toolchain goes on PATH here rather than in `packages`: as a
     # package, rust-overlay propagates Nix's clang wrapper, libiconv and
     # NIX_LDFLAGS, and Rust binaries would then link dylibs from /nix/store

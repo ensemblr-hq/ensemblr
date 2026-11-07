@@ -69,10 +69,6 @@ _Avoid_: Steal, Take over
 As in the root glossary: the agent CLI the daemon drives. In Ensemblr that is Claude Code, Codex or Pi, all equals (ADR 0110).
 _Avoid_: Agent runtime, Runtime, Provider
 
-**Terminal agent**:
-A Harness's TUI, or another agent CLI, running in a dock terminal with the Workspace's control origin. It has no chat tab.
-_Avoid_: Harness (0.2's meaning), TUI harness
-
 **Session**:
 A saved conversation with one Harness in a Workspace, pinned to that Harness for its whole life.
 _Avoid_: Chat, Thread, Conversation

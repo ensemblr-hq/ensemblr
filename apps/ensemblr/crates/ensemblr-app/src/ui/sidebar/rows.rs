@@ -27,7 +27,6 @@ use crate::model::status::{self, Weight};
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::strings::sidebar as words;
-use crate::ui::avatar::project_avatar;
 
 /// The slot a header's chevron and a row's mark sit in, so names line up.
 const SLOT: f32 = 14.;
@@ -260,9 +259,9 @@ fn preview(name: SharedString, cx: &App) -> impl IntoElement {
         .child(name)
 }
 
-/// A Project header's slot: its GitHub owner's avatar, or a folder for a
-/// Project with no GitHub remote, which the fold chevron replaces while
-/// the header (`group`) is hovered.
+/// A Project header's slot: the Project's own mark (its initial on its
+/// tint), which the fold chevron replaces while the header (`group`) is
+/// hovered or the keyboard is on it.
 fn project_mark(
     sidebar: &Sidebar,
     header: &Header,
@@ -270,13 +269,14 @@ fn project_mark(
     cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
     let (id, collapsed) = (header.id, header.collapsed);
-    let remote = sidebar
+    let name = sidebar
         .app
         .read(cx)
         .store()
         .project(id)
-        .and_then(|project| project.remote.clone());
-    let avatar = project_avatar(&sidebar.app, remote.as_deref(), px(SLOT), cx);
+        .map(|project| project.name.as_str().to_owned())
+        .unwrap_or_default();
+    let avatar = crate::ui::avatar::project_mark(id, &name, px(SLOT), cx);
     let chevron = if collapsed {
         IconName::ChevronRight
     } else {
@@ -470,7 +470,7 @@ fn workspace_row(
         sidebar,
         id,
         pinned || summary.pinned,
-        (&group, keyboard, selected),
+        (&group, keyboard),
         cx,
     );
     let hover = hover_fill(cx);
@@ -479,9 +479,6 @@ fn workspace_row(
             "workspace-{id}"
         ))))
         .probe(format!("workspace-{id}"))
-        // The branch left the second line; it shows here and in the title
-        // band.
-        .tip(Tip::code(summary.branch.as_str().to_owned()))
         .group(group.clone())
         .w_full()
         .h(px(ROW_HEIGHT))
@@ -512,11 +509,16 @@ fn workspace_row(
                 )
                 .child(
                     div()
+                        .id(ElementId::from(SharedString::from(format!("name-{id}"))))
                         .flex_1()
                         .min_w_0()
                         .truncate()
                         .text_body()
                         .font_weight(weight)
+                        // The branch left the second line; it shows on the
+                        // name, clear of the pin and menu below, and in the
+                        // title band.
+                        .tip(Tip::code(summary.branch.as_str().to_owned()))
                         .child(name),
                 ),
         )
@@ -555,14 +557,19 @@ pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
     ensemblr_ui::nav_row::selected_bg(cx)
 }
 
-/// A row's second line under its name: `line` over the row's full width,
-/// the same as the name's, with the pin and menu over its end when they
-/// show.
+/// The room the pin and menu take at a second line's end: two dense
+/// buttons and the gap between them.
+const GUTTER: f32 = 2. * ensemblr_ui::parts::DENSE_CONTROL + ensemblr_ui::space::TIGHT;
+
+/// A row's second line under its name: `line`, ending before the pin and
+/// menu's gutter whether they show or not, so pointing at a row never
+/// shortens what it says.
 fn second_row(line: gpui::Div, glyphs: impl IntoElement) -> gpui::Div {
     h_flex()
         .relative()
         .w_full()
         .pl(px(SLOT + 7.5))
+        .pr(px(GUTTER))
         .child(div().flex_1().min_w_0().child(line))
         .child(glyphs)
 }
@@ -598,11 +605,8 @@ pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
     }
 }
 
-/// How far the fade under the pin and menu runs before it is solid.
-const GLYPH_FADE: f32 = 16.;
-
 /// The pin and menu glyphs a row shows under the pointer or the keyboard,
-/// over the second line's end on a fade of the row's fill.
+/// in the gutter the second line leaves for them.
 /// They turn visible rather than appear: an element that hover takes out of
 /// `display: none` is painted in a frame that never laid it out, and GPUI
 /// panics ("must call prepaint before paint").
@@ -610,41 +614,21 @@ fn glyphs(
     sidebar: &Sidebar,
     id: WorkspaceId,
     pinned: bool,
-    (group, keyboard, selected): (&SharedString, bool, bool),
+    (group, keyboard): (&SharedString, bool),
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     let pin_app = sidebar.app.clone();
-    // The fade ends in what the row shows beneath: its selected or hover
-    // fill, which are opaque, so the fade matches them on any backdrop. A
-    // row with neither fades from the nav row's sidebar colour.
-    let rest = if selected {
-        selected_fill(cx)
-    } else {
-        ensemblr_ui::nav_row::sidebar_bg(cx)
-    };
-    let hovered = if selected { rest } else { hover_fill(cx) };
-    let solid = GLYPH_FADE / (GLYPH_FADE + 2. * ensemblr_ui::parts::DENSE_CONTROL + 4.);
-    let fade = move |fill: gpui::Hsla| {
-        gpui::linear_gradient(
-            90.,
-            gpui::linear_color_stop(fill.opacity(0.), 0.),
-            gpui::linear_color_stop(fill, solid),
-        )
-    };
     h_flex()
         .id(ElementId::from(SharedString::from(format!("glyphs-{id}"))))
         .absolute()
         .top_0()
         .bottom_0()
         .right_0()
+        .w(px(GUTTER))
         .items_center()
+        .justify_end()
         .gap_1()
-        .pl(px(GLYPH_FADE))
-        .bg(fade(rest))
-        // One group hover: a second would replace the first.
-        .group_hover(group.clone(), move |glyphs| {
-            glyphs.bg(fade(hovered)).opacity(1.)
-        })
+        .group_hover(group.clone(), |glyphs| glyphs.opacity(1.))
         // Clear, not hidden, while they wait for the pointer: a hidden
         // control is no tab stop, so Shift+Tab would pass them by.
         .when(!keyboard, |glyphs| glyphs.opacity(0.))

@@ -219,7 +219,7 @@ mod tests {
     #[gpui::test]
     fn the_switch_doesnt_move_where_something_else_decides(cx: &mut TestAppContext) {
         let items = Arc::new(Fake {
-            decided_by: Some(DecidedBy::HomeManager),
+            decided_by: Some(DecidedBy::Nix),
             ..Fake::default()
         });
         let model = cx.new(|cx| OpenAtLoginModel::new(items.clone(), cx));
