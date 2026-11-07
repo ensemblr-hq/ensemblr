@@ -5,7 +5,7 @@
 //!
 //! A warning is a neutral pill with words, never amber (the design
 //! language, §2.3); a Harness that is optional because another one is
-//! ready is dimmed and says Optional, never red.
+//! ready is dimmed and says what it is in a neutral pill, never red.
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::activity::Mark;
@@ -104,8 +104,9 @@ pub(crate) fn check_row_in_step(check: &Check, cx: &App) -> AnyElement {
 }
 
 fn row(check: &Check, dimmed: bool, own_retry: bool, cx: &App) -> AnyElement {
+    // Optional because another Harness is ready: what it is, neutral.
     let (tone, state) = if dimmed {
-        (PillTone::Neutral, words::OPTIONAL)
+        (PillTone::Neutral, words::state(&check.state))
     } else {
         let tone = match check.state {
             CheckState::Passed => PillTone::Finished,

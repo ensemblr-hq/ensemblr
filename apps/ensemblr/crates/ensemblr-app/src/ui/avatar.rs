@@ -42,14 +42,14 @@ pub(crate) fn owner_avatar(
     if let Some(path) = avatar_file(app, owner, cx) {
         return picture(path, size);
     }
-    let theme = cx.theme();
+    // Until the picture comes, the owner's own tint, as a Project's mark
+    // has, so owners tell apart before their pictures load.
+    let (fill, ink) = tint_of(&owner.to_ascii_lowercase(), cx.theme().is_dark());
     div()
         .flex_none()
         .size(size)
         .rounded(size * 0.22)
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.muted)
+        .bg(fill)
         .flex()
         .items_center()
         .justify_center()
@@ -57,7 +57,7 @@ pub(crate) fn owner_avatar(
         .text_size(size * 0.64)
         .line_height(size)
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.foreground.opacity(0.72))
+        .text_color(ink)
         .child(initial(owner))
         .into_any_element()
 }
@@ -138,9 +138,13 @@ const HUES: [f32; 6] = [20., 150., 175., 265., 295., 330.];
 /// `id`'s fill and ink, for a `dark` theme or a light one: the same hue
 /// for as long as the Project lives, whatever it is called.
 fn tint(id: ProjectId, dark: bool) -> (Hsla, Hsla) {
-    // FNV-1a over the id's text: stable across runs and builds.
-    let hash = id
-        .to_string()
+    tint_of(&id.to_string(), dark)
+}
+
+/// `key`'s fill and ink: one of [`HUES`], the same for the same key.
+fn tint_of(key: &str, dark: bool) -> (Hsla, Hsla) {
+    // FNV-1a over the key: stable across runs and builds.
+    let hash = key
         .bytes()
         .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)

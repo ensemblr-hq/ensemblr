@@ -152,6 +152,7 @@ fn github_dialog(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     window.defer(cx, move |window, cx| {
         let dialog = projects::show_github(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
+            dialog.as_online(cx);
             dialog.receive(repositories(), cx);
             dialog.set_location(PathBuf::from("/home/you/code"), cx);
         });
@@ -194,6 +195,7 @@ fn github_cloning(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
     window.defer(cx, move |window, cx| {
         let dialog = projects::show_github(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
+            dialog.as_online(cx);
             dialog.receive(repositories(), cx);
             dialog.set_location(PathBuf::from("/home/you/code"), cx);
             dialog.show_cloning(2, clone_log(), cx);
@@ -300,6 +302,7 @@ fn quick_start_with(menu: bool, chrome: Chrome, window: &mut Window, cx: &mut Ap
     window.defer(cx, move |window, cx| {
         let dialog = projects::show_quick_start(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
+            dialog.as_online(cx);
             dialog.receive(projects::testing_owners(), cx);
             dialog.fill(
                 "billing-dashboard",

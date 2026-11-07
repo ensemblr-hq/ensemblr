@@ -83,8 +83,6 @@ pub(crate) const fn problem_word(problem: &CheckProblem) -> &'static str {
 /// the same words in Setup, Diagnostics and Settings › Harnesses.
 pub(crate) const UNTESTED: &str = "Works · untested version";
 
-/// The pill of a Harness that is optional because another is ready.
-pub(crate) const OPTIONAL: &str = "Optional";
 
 /// What a check that passed found, when it says nothing else.
 pub(crate) const fn passed(id: CheckId) -> &'static str {
@@ -315,6 +313,9 @@ pub(crate) const CREATE_GOES_ON: &str =
 
 /// While the list loads.
 pub(crate) const LOADING: &str = "Asking GitHub for your repositories…";
+
+/// Recent repos while the daemon is away.
+pub(crate) const RECENT_OFFLINE: &str = "Your repositories show here once Ensemblr reconnects.";
 
 /// When the filter leaves nothing.
 pub(crate) const NO_REPOSITORIES: &str =
