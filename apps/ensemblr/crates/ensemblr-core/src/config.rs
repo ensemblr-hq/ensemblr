@@ -290,6 +290,16 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
 
 /// Keys this crate doesn't model, kept in [`Loaded::raw`] as they are.
 const ROOT_PASS_THROUGH: [&str; 2] = ["$schema", "ui"];
+
+/// Ensemblr 0.2's keys for dictation through an OpenAI-compatible endpoint,
+/// retired when dictation moved onto this Machine (ADR 0142). A file that
+/// still has them loads without a diagnostic and keeps them through a
+/// rewrite; nothing reads them.
+const RETIRED: [&str; 3] = [
+    "app.dictation.baseUrl",
+    "app.dictation.model",
+    "app.dictation.language",
+];
 const REPOSITORY_PASS_THROUGH: [&str; 10] = [
     "autoRunAfterSetup",
     "runScriptMode",
@@ -384,8 +394,10 @@ impl Reader {
             }
             for (key, value) in self.object(&path, value).into_iter().flatten() {
                 let path = child(&path, key);
-                match SettingId::from_key(&format!("app.{group}.{key}")) {
+                let dotted = format!("app.{group}.{key}");
+                match SettingId::from_key(&dotted) {
                     Some(id) => self.setting(&path, id, value),
+                    None if RETIRED.contains(&dotted.as_str()) => {}
                     None => self.notes.unknown(&path),
                 }
             }
