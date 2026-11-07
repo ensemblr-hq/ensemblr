@@ -15,12 +15,11 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
-    rems,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, Position};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::{AutomationView, INSET, field_error};
@@ -140,16 +139,7 @@ impl AutomationView {
                             )
                             .child(
                                 TextView::markdown("automation-prompt-text", text)
-                                    // Headings stay small: the screen's own
-                                    // header is the biggest text on it.
-                                    .style(
-                                        TextViewStyle::default()
-                                            .paragraph_gap(rems(0.5))
-                                            .heading_font_size(|level, base| match level {
-                                                1 | 2 => base + px(1.),
-                                                _ => base,
-                                            }),
-                                    )
+                                    .style(markdown::pane_style())
                                     .markdown_extensions(markdown::pane_tables()),
                             ),
                     ),

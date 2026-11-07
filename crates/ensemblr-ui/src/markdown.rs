@@ -49,6 +49,26 @@ fn titled_style() -> TextViewStyle {
         .code_block(verbatim::block_style())
 }
 
+/// The gap between two blocks of a long document in a pane: a heading
+/// takes this much above it and well under half below (gpui-base's own
+/// 0.3 rem plus its leading), so each section reads as one piece.
+/// Half this made the two gaps equal and the sections one run of text.
+pub const PANE_GAP: f32 = 1.;
+
+/// The style of a long Markdown document in a pane of a screen that has
+/// its own header, such as an Automation's prompt or a Project's
+/// instructions: headings stay near the body's size, so the header stays
+/// the biggest text on the screen, and [`PANE_GAP`] between blocks.
+#[must_use]
+pub fn pane_style() -> TextViewStyle {
+    TextViewStyle::default()
+        .paragraph_gap(gpui::rems(PANE_GAP))
+        .heading_font_size(|level, base| match level {
+            1 | 2 => base + gpui::px(1.),
+            _ => base,
+        })
+}
+
 /// A Markdown heading's size at `level`: under a page's own title every
 /// level takes the heading step; on its own h1 and h2 take the title's.
 const fn heading_size(titled: bool, level: u8) -> f32 {
