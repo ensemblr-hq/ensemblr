@@ -18,6 +18,7 @@ pub(crate) fn label(id: ChatTabCommand) -> &'static str {
     match id {
         ChatTabCommand::NewTab => "New Chat Tab",
         ChatTabCommand::CloseTab => "Close Tab",
+        ChatTabCommand::ReopenClosedTab => "Reopen Closed Tab",
         ChatTabCommand::NextTab => "Next Tab",
         ChatTabCommand::PreviousTab => "Previous Tab",
         ChatTabCommand::GoToTab(index) => go_to(index),

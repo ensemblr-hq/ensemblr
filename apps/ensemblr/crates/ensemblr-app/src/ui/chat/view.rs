@@ -22,6 +22,7 @@ mod run;
 
 use std::collections::VecDeque;
 
+use ensemblr_core::HarnessId;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -84,6 +85,9 @@ struct Shown {
     composer: Option<(EntityId, Entity<ComposerView>)>,
     /// What the slot under the timeline shows.
     slot: Slot,
+    /// The Harness the open tab's composer's trigger shows, for the
+    /// heading drawn while a card takes the composer's place.
+    picked: Option<HarnessId>,
     /// How tall the composer drew, kept free under the timeline, and
     /// whether a popup of its is open over the timeline.
     composer_height: ComposerHeight,
@@ -304,6 +308,7 @@ impl ChatTabsView {
             timeline: None,
             composer: None,
             slot: Slot::Composer,
+            picked: None,
             composer_height: ComposerHeight {
                 height: 0.,
                 overlay: false,
@@ -370,8 +375,10 @@ impl ChatTabsView {
             }));
             (timeline, view, card)
         });
+        let picked = picked_of(composer.as_ref(), cx);
         let composer = composer.map(|state| {
             let id = state.entity_id();
+            views.push(watch_picked(&state, cx));
             let view = cx.new(|cx| ComposerView::new(state, window, cx));
             views.push(cx.subscribe(&view, |this, _, height: &ComposerHeight, cx| {
                 if let Some(shown) = this.shown.as_mut()
@@ -435,6 +442,7 @@ impl ChatTabsView {
                 timeline,
                 composer,
                 slot,
+                picked,
                 composer_height,
                 surface,
                 _subscriptions: kept,
@@ -535,6 +543,7 @@ impl ChatTabsView {
             // The composer centres the heading over itself.
             (None, Some(TabKey::Draft(_))) if !composer => {
                 let workspace = shown.tabs.read(cx).workspace();
+                let picked = shown.picked;
                 // In the timeline's column, over the composer.
                 v_flex()
                     .size_full()
@@ -543,6 +552,7 @@ impl ChatTabsView {
                     .child(div().size_full().max_w(px(TIMELINE_MAX)).child(empty_state(
                         self.app.read(cx),
                         workspace,
+                        picked,
                         cx,
                     )))
                     .into_any_element()
@@ -687,6 +697,33 @@ fn card_slot(card: AnyElement) -> impl IntoElement {
             .pb(px(BOTTOM))
             .child(card),
     )
+}
+
+/// The Harness `composer`'s trigger shows.
+fn picked_of(composer: Option<&Entity<ComposerState>>, cx: &App) -> Option<HarnessId> {
+    composer.and_then(|state| state.read(cx).picked_harness(cx))
+}
+
+/// Follows the Harness `state`'s trigger shows: a pick, or the catalogue
+/// arriving, renames the heading drawn over a card.
+fn watch_picked(state: &Entity<ComposerState>, cx: &mut Context<'_, ChatTabsView>) -> Subscription {
+    cx.observe(state, |this, state, cx| {
+        let picked = state.read(cx).picked_harness(cx);
+        if let Some(shown) = this.shown.as_mut()
+            && shown.picked != picked
+        {
+            shown.picked = picked;
+            cx.notify();
+        }
+    })
+}
+
+#[cfg(test)]
+impl ChatTabsView {
+    /// The Harness the heading drawn over a card names.
+    pub(crate) fn picked(&self) -> Option<HarnessId> {
+        self.shown.as_ref().and_then(|shown| shown.picked)
+    }
 }
 
 #[cfg(test)]

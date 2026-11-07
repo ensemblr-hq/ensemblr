@@ -305,6 +305,14 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/test-tube.svg"),
     ),
     (
+        "icons/history.svg",
+        include_bytes!("../assets/icons/history.svg"),
+    ),
+    (
+        "icons/rotate-ccw.svg",
+        include_bytes!("../assets/icons/rotate-ccw.svg"),
+    ),
+    (
         "icons/timer.svg",
         include_bytes!("../assets/icons/timer.svg"),
     ),
