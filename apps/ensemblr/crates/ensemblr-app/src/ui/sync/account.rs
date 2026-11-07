@@ -25,15 +25,10 @@ use gpui_component::{
 };
 
 use crate::state::app::AppState;
-use crate::state::sync::account::{AccountSheet, Step};
+use crate::state::sync::account::{AccountSheet, Field, Step};
 use crate::strings::sync as words;
+use crate::ui::field_fault;
 use crate::ui::setup::{PillTone, pill};
-
-/// A field's width.
-const FIELD: f32 = 260.;
-
-/// The Recovery key field's width: the whole key shows.
-const KEY_FIELD: f32 = 380.;
 
 /// Opens the Account sheet.
 pub(crate) fn open_account(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
@@ -118,11 +113,20 @@ pub(crate) fn nav_row(app: &Entity<AppState>, cx: &App) -> AnyElement {
     .into_any_element()
 }
 
-/// A field, `width` wide.
-fn field(state: &Entity<InputState>, width: f32, busy: bool) -> AnyElement {
-    div()
-        .w(px(width))
-        .child(Input::new(state).dense().disabled(busy))
+/// A field, as wide as the sheet under its label, outlined when it is
+/// at `fault`.
+fn field(state: &Entity<InputState>, busy: bool, fault: bool, cx: &App) -> AnyElement {
+    field_fault::field(Input::new(state).dense().disabled(busy), fault, cx)
+}
+
+/// The sheet's fields, on the dialog itself: the dialog is the card, so
+/// they sit on it with no second border inside, as Add identity's do. A
+/// row keeps a card's inset; here it starts at the sheet's edge, under
+/// the line above it.
+fn fields(rows: Vec<AnyElement>) -> AnyElement {
+    v_flex()
+        .mx(px(-ensemblr_ui::space::CARD))
+        .children(rows)
         .into_any_element()
 }
 
@@ -158,26 +162,22 @@ impl AccountSheet {
             .on_click(cx.listener(|this, _, _, cx| this.send_code(cx)));
         vec![
             note(words::SIGN_IN_LINE, cx).text_body().into_any_element(),
-            group(
-                vec![
-                    row(
-                        words::SERVER,
-                        None,
-                        field(&self.server, FIELD, self.busy),
-                        None,
-                        cx,
-                    ),
-                    row(
-                        words::EMAIL,
-                        None,
-                        field(&self.email, FIELD, self.busy),
-                        None,
-                        cx,
-                    ),
-                ],
-                cx,
-            )
-            .into_any_element(),
+            fields(vec![
+                row(
+                    words::SERVER,
+                    None,
+                    field(&self.server, self.busy, false, cx),
+                    None,
+                    cx,
+                ),
+                row(
+                    words::EMAIL,
+                    None,
+                    field(&self.email, self.busy, false, cx),
+                    None,
+                    cx,
+                ),
+            ]),
             foot(None, vec![close("sync-cancel", words::CANCEL), send]),
         ]
     }
@@ -185,19 +185,32 @@ impl AccountSheet {
     /// The code, and an existing Account's Recovery key.
     fn code_step(&self, needs_key: bool, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let email = self.email.read(cx).value().to_string();
+        // A refusal of the code or the key sits under that field.
+        let why = |at: Field| {
+            self.failure
+                .clone()
+                .filter(|_| self.fault == Some(at))
+                .map(|why| field_fault::message(why, cx))
+        };
+        let at_fault = |at: Field| self.fault == Some(at) && self.failure.is_some();
         let mut rows = vec![row(
             words::CODE,
             None,
-            field(&self.code, 160., self.busy),
-            None,
+            field(&self.code, self.busy, at_fault(Field::Code), cx),
+            why(Field::Code),
             cx,
         )];
         if needs_key {
             rows.push(row(
                 words::RECOVERY_KEY,
                 Some(words::RECOVERY_KEY_LINE.into()),
-                field(&self.recovery_key, KEY_FIELD, self.busy),
-                None,
+                field(
+                    &self.recovery_key,
+                    self.busy,
+                    at_fault(Field::RecoveryKey),
+                    cx,
+                ),
+                why(Field::RecoveryKey),
                 cx,
             ));
         }
@@ -218,7 +231,7 @@ impl AccountSheet {
             note(words::code_line(&email), cx)
                 .text_body()
                 .into_any_element(),
-            group(rows, cx).into_any_element(),
+            fields(rows),
             foot(Some(back), vec![sign_in]),
         ]
     }
@@ -431,9 +444,11 @@ impl Render for AccountSheet {
             (Step::Code { needs_key }, _) => self.code_step(*needs_key, cx),
             (Step::SignOut { anyway }, Some(_)) => self.sign_out_step(*anyway, cx),
         };
+        // A failure about one field shows under it; the rest above the foot.
         let failure = self
             .failure
             .clone()
+            .filter(|_| self.fault.is_none())
             .map(|why| alert(IconName::TriangleAlert, cx.theme().danger, why, cx));
         let mut body = body;
         if let Some(failure) = failure {
