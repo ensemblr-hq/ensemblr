@@ -57,6 +57,7 @@ impl ComposerView {
             .anchor(Anchor::BottomLeft)
             .offset(self.lift.offset())
             .p_0()
+            .child(Self::overlay_probe(true, cx))
             .trigger(
                 model_trigger(
                     "composer-picker-button",

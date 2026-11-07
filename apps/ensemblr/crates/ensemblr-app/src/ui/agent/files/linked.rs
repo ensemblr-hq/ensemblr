@@ -59,6 +59,7 @@ fn home() -> Option<&'static Path> {
 pub(crate) fn attach_button(
     composer: &Entity<ComposerState>,
     lift: &ensemblr_ui::model_picker::Lift,
+    probe: AnyElement,
     cx: &App,
 ) -> Option<AnyElement> {
     let tab = composer.read(cx).tab();
@@ -69,6 +70,7 @@ pub(crate) fn attach_button(
         .overlay_closable(false)
         .anchor(Anchor::BottomLeft)
         .offset(lift.offset())
+        .child(probe)
         .trigger(
             Button::new("composer-attach-more-button")
                 .ghost()
@@ -94,6 +96,12 @@ pub(crate) fn attach_button(
             .child(lift.trigger())
             .into_any_element(),
     )
+}
+
+/// Whether the attach menu of `composer`'s tab is open.
+pub(crate) fn menu_open(composer: &Entity<ComposerState>, cx: &App) -> bool {
+    let tab = composer.read(cx).tab();
+    files(cx).is_some_and(|files| files.menu(tab).is_some())
 }
 
 /// Opens the attach menu of `composer`'s tab, the recent directories as

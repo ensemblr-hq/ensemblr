@@ -35,7 +35,7 @@ use gpui_component::input::{
 pub use data::{
     FooterMenu, FooterOption, PickerData, PickerHarness, PickerLevel, PickerModel, Tab,
 };
-pub use lift::Lift;
+pub use lift::{Lift, height_probe, rise};
 
 /// The picker's key context.
 pub const CONTEXT: &str = "ModelPicker";

@@ -45,7 +45,7 @@ use crate::state::previews::Previews;
 use crate::state::task::{Invited, Sent, TaskModel};
 use crate::state::transcript::Messages;
 use crate::ui::collaborators::INVITE_PLACEHOLDER;
-use crate::ui::composer::Composer;
+use crate::ui::composer::{Composer, ComposerOverlay};
 use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::outputs::{Outputs, outputs_fit};
@@ -84,6 +84,36 @@ const READING_WIDTH: f32 = ensemblr_ui::timeline::READING_WIDTH;
 
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
+
+/// A file that went or came back is previewed again, and its chip turns
+/// off or on.
+fn follow_presence(presence: &Entity<Presence>, cx: &mut Context<'_, TaskView>) -> Subscription {
+    cx.subscribe(presence, |this, _, Flipped(paths), cx| {
+        this.previews.update(cx, |previews, cx| {
+            for path in paths {
+                previews.refresh(path, cx);
+            }
+        });
+        this.lay_out_again(cx);
+        cx.notify();
+    })
+}
+
+/// A popup over the history: the history keeps its room, and its last line
+/// moves above it while the history follows its end.
+fn follow_overlay(composer: &Entity<Composer>, cx: &mut Context<'_, TaskView>) -> Subscription {
+    cx.subscribe(composer, |this, _, ComposerOverlay(room), cx| {
+        this.overlay = *room;
+        if this.rows.read(cx).is_following_tail() {
+            this.rows.update(cx, MessageScrollerState::scroll_to_end);
+        }
+        cx.notify();
+    })
+}
+
+/// The footer's room above the composer (`pt_1`): a popup rising from the
+/// composer covers that much before it reaches the history.
+const FOOTER_TOP: f32 = ensemblr_ui::space::TIGHT;
 
 /// How often the working row's clock moves on.
 const TICK: Duration = Duration::from_secs(1);
@@ -125,6 +155,8 @@ struct OutputsFold {
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
     composer: Entity<Composer>,
+    /// The room the composer's open popup takes over the history.
+    overlay: f32,
     /// Claude's Questions, above the composer while they wait.
     questions: Entity<QuestionCard>,
     rows: Entity<MessageScrollerState>,
@@ -263,26 +295,18 @@ impl TaskView {
                 this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
             cx.observe(&read_pictures, |this, _, cx| this.redraw_history(cx)),
+            follow_overlay(&composer, cx),
             cx.observe(&previews, |this, _, cx| {
                 this.measure_outputs(cx);
                 cx.notify();
             }),
-            // A file that went or came back is previewed again, and its chip
-            // turns off or on.
-            cx.subscribe(&presence, |this, _, Flipped(paths), cx| {
-                this.previews.update(cx, |previews, cx| {
-                    for path in paths {
-                        previews.refresh(path, cx);
-                    }
-                });
-                this.lay_out_again(cx);
-                cx.notify();
-            }),
+            follow_presence(&presence, cx),
         ];
         let mut view = Self {
             rebuilds: model.read(cx).rebuilds(),
             model,
             composer,
+            overlay: 0.,
             questions,
             rows,
             rail,
@@ -753,7 +777,19 @@ impl Render for TaskView {
                         )
                         .into_any_element()
                     } else {
-                        self.history(cx).into_any_element()
+                        let room = self.overlay;
+                        div()
+                            .relative()
+                            .size_full()
+                            .pb(px((room - FOOTER_TOP).max(0.)))
+                            .child(self.history(cx))
+                            .when(room > 0., |history| {
+                                history.child(
+                                    ensemblr_ui::chrome::overlay_fade(cx)
+                                        .bottom(px((room - FOOTER_TOP).max(0.))),
+                                )
+                            })
+                            .into_any_element()
                     }))
                     .child(self.footer(&prompts, cx)),
             )

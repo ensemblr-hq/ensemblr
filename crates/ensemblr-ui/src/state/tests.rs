@@ -1,7 +1,9 @@
 use gpui::TestAppContext;
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 
-use super::{DISABLED_OPACITY, Fill, QUIET_ALPHA, danger_hover, focus_ring};
+use super::{
+    DISABLED_OPACITY, Fill, QUIET_ALPHA, danger_hover, disabled_primary, focus_ring, primary_fills,
+};
 use crate::theme::{self, HOVER_ALPHA, Look};
 
 /// The fills are Concierge's: its Task list's selected ink, 60% of it
@@ -56,4 +58,42 @@ fn a_fill_laid_on_a_surface_is_opaque(cx: &mut TestAppContext) {
             assert_eq!(on, base.blend(fill.color(cx)));
         }
     });
+}
+
+/// A primary under the pointer or held down keeps the accent and its
+/// label, a step off its rest, in both looks and modes: it never takes a
+/// quiet fill and never nears the neutral off primary (the states sheet's
+/// Hover and Pressed cells draw these fills).
+#[gpui::test]
+fn a_hovered_or_pressed_primary_never_looks_off(cx: &mut TestAppContext) {
+    for look in [Look::Concierge, Look::Ensemblr] {
+        cx.update(|cx| theme::init_with(look, cx));
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            cx.update(|cx| {
+                Theme::change(mode, None, cx);
+                let fills = primary_fills(cx);
+                let (off, off_ink) = disabled_primary(cx);
+                let quiet = [Fill::Quiet, Fill::QuietPressed, Fill::Hover, Fill::Pressed]
+                    .map(|fill| fill.color(cx));
+                assert_eq!(
+                    fills.ink,
+                    cx.theme().primary_foreground,
+                    "{look:?} {mode:?}"
+                );
+                assert_ne!(fills.ink, off_ink, "{look:?} {mode:?}: the label");
+                for (state, fill) in [("hover", fills.hover), ("pressed", fills.pressed)] {
+                    let at = format!("{look:?} {mode:?} {state}");
+                    assert!((fill.a - 1.).abs() < f32::EPSILON, "{at}: opaque");
+                    assert_ne!(fill, fills.rest, "{at}: a step off rest");
+                    assert!(!quiet.contains(&fill), "{at}: a quiet fill");
+                    // The accent's colour, where the off fill is a grey.
+                    assert!(fill.s > off.s + 0.3, "{at}: {fill:?} near {off:?}");
+                    assert!(
+                        (fill.h - fills.rest.h).abs() < 0.05,
+                        "{at}: the accent's hue"
+                    );
+                }
+            });
+        }
+    }
 }

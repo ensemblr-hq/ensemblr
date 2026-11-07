@@ -66,10 +66,16 @@ impl ComposerView {
                             .children(crate::ui::agent::files::attach_button(
                                 &self.state,
                                 &self.attach_lift,
+                                Self::overlay_probe(true, cx).into_any_element(),
                                 cx,
                             ))
                             .children(self.microphone(cx))
-                            .children(crate::ui::agent::connectors::trigger(&self.state, cx)),
+                            .children(crate::ui::agent::connectors::trigger(
+                                &self.state,
+                                &self.connectors_lift,
+                                Self::overlay_probe(true, cx).into_any_element(),
+                                cx,
+                            )),
                     )
                     .children(crate::ui::agent::modes::toggles(&self.state, cx))
                     .child(
@@ -169,8 +175,10 @@ impl ComposerView {
                         .bg(cx.theme().foreground),
                 )
             });
-        ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
+        let popover = ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
             .anchor(Anchor::BottomRight)
+            .offset(self.gauge_lift.offset())
+            .child(Self::overlay_probe(true, cx))
             .trigger(
                 Button::new("composer-gauge-button")
                     .ghost()
@@ -185,7 +193,11 @@ impl ComposerView {
                 this.gauge_open = *open;
                 cx.notify();
             }))
-            .content(move |_, _, cx| gauge_panel(&gauge, cx))
+            .content(move |_, _, cx| gauge_panel(&gauge, cx));
+        div()
+            .relative()
+            .child(popover)
+            .child(self.gauge_lift.trigger())
     }
 }
 

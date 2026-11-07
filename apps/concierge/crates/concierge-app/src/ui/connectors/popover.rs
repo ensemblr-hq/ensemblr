@@ -61,6 +61,7 @@ pub(crate) fn connectors_popover(
                 Some(defaults),
                 task_note(harness),
                 ("task-connectors-list", list.clone().into_any_element()),
+                None,
                 window,
                 cx,
             )

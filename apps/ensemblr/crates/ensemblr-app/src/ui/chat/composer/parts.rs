@@ -528,6 +528,7 @@ impl ComposerView {
                 .right(px(24.))
                 .bottom_full()
                 .pb_2()
+                .child(Self::overlay_probe(false, cx))
                 .child(
                     v_flex()
                         .id("composer-popup")

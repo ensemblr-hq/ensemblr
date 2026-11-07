@@ -83,8 +83,9 @@ struct Shown {
     composer: Option<(EntityId, Entity<ComposerView>)>,
     /// What the slot under the timeline shows.
     slot: Slot,
-    /// How tall the composer drew, kept free under the timeline.
-    composer_height: f32,
+    /// How tall the composer drew, kept free under the timeline, and
+    /// whether a popup of its is open over the timeline.
+    composer_height: ComposerHeight,
     /// The preview tab in front's code surface, and what it shows.
     surface: Option<(Preview, Entity<CodeSurface>)>,
     _subscriptions: Vec<Subscription>,
@@ -302,7 +303,10 @@ impl ChatTabsView {
             timeline: None,
             composer: None,
             slot: Slot::Composer,
-            composer_height: 0.,
+            composer_height: ComposerHeight {
+                height: 0.,
+                overlay: false,
+            },
             surface: None,
             _subscriptions: subscriptions,
             _views: Vec::new(),
@@ -370,9 +374,9 @@ impl ChatTabsView {
             let view = cx.new(|cx| ComposerView::new(state, window, cx));
             views.push(cx.subscribe(&view, |this, _, height: &ComposerHeight, cx| {
                 if let Some(shown) = this.shown.as_mut()
-                    && (shown.composer_height - height.0).abs() > 0.5
+                    && shown.composer_height != *height
                 {
-                    shown.composer_height = height.0;
+                    shown.composer_height = *height;
                     cx.notify();
                 }
             }));
@@ -519,10 +523,10 @@ impl ChatTabsView {
     /// state, with the composer's height free under it.
     fn timeline_area(&self, shown: &Shown, composer: bool, cx: &Context<'_, Self>) -> AnyElement {
         let waits = crate::ui::control::waits(shown.tabs.read(cx).workspace(), cx);
-        let room = if shown.slot == Slot::Composer && !waits {
-            shown.composer_height
+        let (room, overlay) = if shown.slot == Slot::Composer && !waits {
+            (shown.composer_height.height, shown.composer_height.overlay)
         } else {
-            0.
+            (0., false)
         };
         let inside = match (&shown.timeline, shown.tabs.read(cx).active()) {
             (Some((_, view, _)), _) => region(view.clone()),
@@ -544,10 +548,15 @@ impl ChatTabsView {
             (None, _) => gpui::Empty.into_any_element(),
         };
         div()
+            .relative()
             .size_full()
             .pb(px(room))
             .probe("chat-timeline")
             .child(inside)
+            // A popup's top edge: the last line dissolves into it.
+            .when(overlay, |area| {
+                area.child(ensemblr_ui::chrome::overlay_fade(cx).bottom(px(room)))
+            })
             .into_any_element()
     }
 }

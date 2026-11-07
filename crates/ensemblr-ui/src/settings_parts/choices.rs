@@ -32,7 +32,7 @@ use gpui_component::{
 use super::{group, note};
 
 mod segmented;
-pub use segmented::segmented;
+pub use segmented::{INSET as SEGMENT_INSET, fills as segment_fills, segmented};
 
 /// One choice: its name, the line under it, and whether it can be chosen.
 #[derive(Debug, Clone)]

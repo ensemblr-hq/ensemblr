@@ -141,6 +141,36 @@ pub fn disabled_primary(cx: &App) -> (Hsla, Hsla) {
     (cx.theme().secondary, theme::control_edge(cx))
 }
 
+/// What a primary action that can act draws: its fill at rest, under the
+/// pointer and pressed, and its label in all three. Hovered and pressed it
+/// keeps the accent, a step lighter or darker (the theme's
+/// `primary.hover` and `primary.active`, which gpui-component's primary
+/// `Button` takes), and its label, so it never reads as the neutral
+/// [`disabled_primary`]. Never a quiet [`Fill`].
+#[must_use]
+pub fn primary_fills(cx: &App) -> PrimaryFills {
+    let theme = cx.theme();
+    PrimaryFills {
+        rest: theme.button_primary,
+        hover: theme.button_primary_hover,
+        pressed: theme.button_primary_active,
+        ink: theme.button_primary_foreground,
+    }
+}
+
+/// [`primary_fills`]' colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrimaryFills {
+    /// At rest.
+    pub rest: Hsla,
+    /// Under the pointer.
+    pub hover: Hsla,
+    /// Held down.
+    pub pressed: Hsla,
+    /// The label, in every state.
+    pub ink: Hsla,
+}
+
 /// The fill and the ink of a control that closes or destroys, under the
 /// pointer: the danger fill, as the window's Close takes it.
 #[must_use]

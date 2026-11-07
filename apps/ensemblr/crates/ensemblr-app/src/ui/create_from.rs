@@ -43,8 +43,14 @@ const PADDING: f32 = ensemblr_ui::dialog::PADDING;
 /// A row's height.
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
-/// The list's tallest: seven rows and a half, so more reads as more.
-const LIST_MAX: f32 = ROW * 7.5;
+/// The most rows the list shows at once, each whole.
+const VISIBLE: usize = 7;
+
+/// The list's frame, for the layout tests.
+const LIST: &str = "create-from-list";
+
+/// The search field, for the layout tests.
+const SEARCH: &str = "create-from-search";
 
 /// The avatar in the Project's picker.
 const AVATAR: f32 = 18.;
@@ -105,7 +111,13 @@ pub(crate) fn open(
         ensemblr_ui::dialog::Size::Large,
         window,
         cx,
-        move |dialog, _, _| (SharedString::default(), dialog.child(shown.clone())),
+        // The list runs to the dialog's foot, its own inset the foot's.
+        move |dialog, _, _| {
+            (
+                SharedString::default(),
+                ensemblr_ui::dialog::at_foot(dialog).child(shown.clone()),
+            )
+        },
     );
     // The dialog takes focus as it opens, and a menu it came from gives it
     // back to what it interrupted as it closes, after this step: the
@@ -464,7 +476,7 @@ impl CreateFrom {
         if count == 0 {
             return status(self.status(cx), cx);
         }
-        let height = (ROW * f32::from(u16::try_from(count).unwrap_or(u16::MAX))).min(LIST_MAX);
+        let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
         let selected = self.selected;
         let this = cx.entity().downgrade();
         uniform_list("create-from-rows", count, move |range, _, cx| {
@@ -473,7 +485,7 @@ impl CreateFrom {
                 .map(|(at, line)| row(at, line, at == selected, &this, cx))
                 .collect()
         })
-        .h(px(height))
+        .h(height)
         .track_scroll(&self.scroll)
         .into_any_element()
     }
@@ -510,10 +522,17 @@ impl Render for CreateFrom {
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
-            .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small()))
+            .child(
+                div()
+                    .debug_selector(|| SEARCH.to_owned())
+                    .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small())),
+            )
             .child(bar)
-            .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
-            .child(list)
+            .child(
+                v_flex()
+                    .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
+                    .child(ensemblr_ui::dialog::list(list).debug_selector(|| LIST.to_owned())),
+            )
     }
 }
 
@@ -580,6 +599,7 @@ fn row(
     let pick = this.clone();
     h_flex()
         .id(SharedString::from(format!("create-from-{at}")))
+        .debug_selector(move || format!("create-from-row-{at}"))
         .w_full()
         .h(px(ROW))
         .gap_3()
@@ -681,3 +701,9 @@ fn buttons(at: usize, act: &Act, this: &gpui::WeakEntity<CreateFrom>, cx: &App) 
     }
     .into_any_element()
 }
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) mod testing;
+
+#[cfg(test)]
+mod tests;

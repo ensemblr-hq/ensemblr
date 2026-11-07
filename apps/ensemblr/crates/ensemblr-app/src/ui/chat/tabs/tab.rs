@@ -1,6 +1,6 @@
 //! One chat tab: its icon, a chat bubble that turns into a spinner while
 //! the agent works and a glyph in the needs or failed hue when it waits or
-//! failed, and its label (600 while unread), the close button
+//! failed, and its label (one weight; the accent's dot while unread), the close button
 //! on hover and on the open tab, the 2 px ink line under the open one; a
 //! click opens it, a double click or its menu renames it, a drag moves it
 //! (`MoveSession`, a 2 px ink bar where it would land). And the menus: "N
@@ -283,13 +283,15 @@ fn underline(cx: &App) -> impl IntoElement {
         .bg(cx.theme().foreground)
 }
 
-/// The label: the strip's, 600 while unread.
+/// The label: the strip's, one weight in every state, the accent's dot
+/// after it while unread.
 fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
-    tab_strip::label(facts.label.clone(), active, cx)
+    h_flex()
         .flex_1()
-        .when(facts.unread, |label| {
-            label.font_weight(FontWeight::SEMIBOLD)
-        })
+        .min_w_0()
+        .gap_1()
+        .child(tab_strip::label(facts.label.clone(), active, cx))
+        .when(facts.unread, |label| label.child(tab_strip::unread_dot(cx)))
         .into_any_element()
 }
 
@@ -368,13 +370,9 @@ pub(super) fn more_menu(
                                 // The menu's width less its padding and the mark's.
                                 .max_w(px(MORE_LABEL))
                                 .truncate()
-                                .font_weight(if facts.unread {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::NORMAL
-                                })
                                 .child(facts.label.clone()),
                         )
+                        .when(facts.unread, |row| row.child(tab_strip::unread_dot(cx)))
                 })
                 .on_click(move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.activate(key, cx))),
             )
