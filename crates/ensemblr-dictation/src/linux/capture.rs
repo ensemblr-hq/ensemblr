@@ -26,7 +26,7 @@ use pw::spa::utils::{Direction, SpaTypes};
 use pw::stream::{StreamFlags, StreamRc, StreamState};
 
 use crate::DictationError;
-use crate::engine::audio::{WHISPER_RATE, append_mono, resample};
+use crate::engine::audio::{WHISPER_RATE, append_mono, note_failure, resample};
 use crate::engine::level::Meter;
 
 /// How long [`Capture::start`] waits for audio to flow. A stream with no
@@ -124,9 +124,7 @@ impl Recorded {
     }
 
     fn fail(&mut self, reason: String) {
-        self.failed.get_or_insert(reason);
-        // Nothing more is kept once capture failed.
-        self.full = true;
+        note_failure(&mut self.failed, &mut self.full, reason);
         self.limit = Duration::ZERO;
     }
 
