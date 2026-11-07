@@ -7,8 +7,9 @@ use gpui::prelude::FluentBuilder as _;
 use std::rc::Rc;
 
 use concierge_core::Harness;
+use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
-use gpui::{App, Entity, IntoElement, px};
+use gpui::{App, Entity, IntoElement, Window, px};
 use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
@@ -16,7 +17,7 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use crate::model::harness::{offers_harness, pick_detail};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
-use crate::ui::access::{MENU_WIDTH, choice_with_icon};
+use crate::ui::access::{ICON_LEAD, MENU_WIDTH, choice_extra, choice_with_icon};
 use crate::ui::harness_mark::harness_mark;
 
 /// What picking a Harness does.
@@ -57,7 +58,9 @@ pub(crate) fn harness_picker(
             } else {
                 format!("{current}: the agent for this Task. Set before sending.")
             })
-            .dropdown_menu(move |menu, _, _| harness_menu(menu, current, &offered, &choose)),
+            .dropdown_menu(move |menu, window, cx| {
+                harness_menu(menu, current, &offered, &choose, window, cx)
+            }),
     )
 }
 
@@ -67,18 +70,22 @@ fn harness_menu(
     current: Harness,
     offered: &[Harness],
     choose: &Choose,
+    window: &Window,
+    cx: &App,
 ) -> PopupMenu {
-    offered.iter().fold(
-        menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)),
-        |menu, &harness| {
+    offered
+        .iter()
+        .fold(Menu::new(), |rows, &harness| {
             let checked = harness == current;
             let choose = Rc::clone(choose);
-            menu.item(
+            let detail = pick_detail(harness);
+            let extra = choice_extra(MENU_WIDTH, ICON_LEAD, &detail);
+            rows.tall_item(
                 choice_with_icon(
                     MENU_WIDTH,
                     Some(harness_mark(harness)),
                     harness.to_string(),
-                    pick_detail(harness),
+                    detail,
                     checked,
                     false,
                 )
@@ -87,7 +94,8 @@ fn harness_menu(
                         choose(harness, cx);
                     }
                 }),
+                extra,
             )
-        },
-    )
+        })
+        .build(menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)), window, cx)
 }

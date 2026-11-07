@@ -21,8 +21,9 @@ use crate::model::composer::{
 use crate::model::defaults::models::THINKING_ROWS;
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
-use crate::ui::access::{MENU_WIDTH, choice};
+use crate::ui::access::{MENU_WIDTH, choice, choice_extra};
 use crate::ui::harness_mark::harness_mark;
+use ensemblr_ui::menu::Menu;
 use ensemblr_ui::settings_parts::choices::brief_choice;
 
 /// How wide the list of models is: their names, with each one's details
@@ -96,22 +97,24 @@ pub(crate) fn model_menu(
     let models = task.options().models.clone();
     if models.is_empty() {
         let agent = harness.agent();
-        return menu.min_w(px(MODELS_WIDTH)).item(note(
-            format!("The models show up once {agent} has started.").into(),
-        ));
+        let text = format!("The models show up once {agent} has started.");
+        let extra = choice_extra(MENU_WIDTH, 0., &text);
+        return Menu::new().tall_item(note(text.into()), extra).build(
+            menu.min_w(px(MODELS_WIDTH)),
+            window,
+            cx,
+        );
     }
     // The level each row is checked at: the Task's, as it runs on the
     // current model.
     let running = shown_level(&models, current.model.as_deref(), current.level);
     // Pi offers dozens of models: past half the window, the list scrolls.
-    models.into_iter().fold(
-        menu.min_w(px(MODELS_WIDTH))
-            .max_w(px(MODELS_WIDTH))
-            .scrollable(true),
-        |menu, model| {
+    models
+        .into_iter()
+        .fold(Menu::new(), |rows, model| {
             let checked = is_current_model(&model, current.model.as_deref());
             if offered_levels(&model).is_empty() {
-                return menu.item(model_item(&model, checked, state));
+                return rows.item_with_icon(model_item(&model, checked, state));
             }
             // Every row keeps the check's column, checked or not.
             let icon = if checked {
@@ -120,18 +123,14 @@ pub(crate) fn model_menu(
                 Icon::empty()
             };
             let name = shown_name(&model).to_owned();
-            let state = state.clone();
-            menu.submenu_with_icon(Some(icon), name, window, cx, move |menu, _, _| {
-                level_menu(
-                    menu,
-                    &model,
-                    harness,
-                    checked.then_some(Running(running)),
-                    &state,
-                )
-            })
-        },
-    )
+            let levels = level_rows(&model, harness, checked.then_some(Running(running)), state);
+            rows.submenu(name, Some(icon), window, cx, |_| levels)
+        })
+        .build(
+            menu.min_w(px(MODELS_WIDTH)).max_w(px(MODELS_WIDTH)),
+            window,
+            cx,
+        )
 }
 
 /// A model without thinking levels: picking it keeps the Task's level,
@@ -164,25 +163,43 @@ fn model_item(model: &ModelOption, checked: bool, state: &Entity<ComposerState>)
 /// levels `model` offers, as Settings words them. `running` is the level
 /// the Task runs at when `model` is its model; picking a row picks the
 /// model and the level together.
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn level_menu(
     menu: PopupMenu,
     model: &ModelOption,
     harness: Harness,
     running: Option<Running>,
     state: &Entity<ComposerState>,
+    window: &Window,
+    cx: &App,
 ) -> PopupMenu {
+    level_rows(model, harness, running, state).build(
+        menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)),
+        window,
+        cx,
+    )
+}
+
+/// The rows of a model's submenu of thinking levels.
+fn level_rows(
+    model: &ModelOption,
+    harness: Harness,
+    running: Option<Running>,
+    state: &Entity<ComposerState>,
+) -> Menu {
     let offered = offered_levels(model);
-    let menu = menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH));
-    let menu = if model.description.is_empty() {
-        menu
+    let rows = if model.description.is_empty() {
+        Menu::new()
     } else {
-        menu.item(note(model.description.clone().into()))
+        let extra = choice_extra(MENU_WIDTH, 0., &model.description);
+        Menu::new()
+            .tall_item(note(model.description.clone().into()), extra)
             .separator()
     };
     THINKING_ROWS
         .iter()
         .filter(|row| row.level.is_none_or(|level| offered.contains(&level)))
-        .fold(menu, |menu, row| {
+        .fold(rows, |rows, row| {
             let checked = running == Some(Running(row.level));
             let picked = model_choice(model);
             let level = row.level;
@@ -190,19 +207,27 @@ pub(crate) fn level_menu(
             let (label, detail) = row.texts_for(harness, model.default_level);
             // A level's word fits on its line; the Harness's default says a
             // sentence under its own.
-            let item = if level.is_some() {
-                brief_choice(MENU_WIDTH, label, detail, checked, false)
+            let (item, extra) = if level.is_some() {
+                let extra = choice_extra(MENU_WIDTH, 0., "");
+                (
+                    brief_choice(MENU_WIDTH, label, detail, checked, false),
+                    extra,
+                )
             } else {
-                choice(MENU_WIDTH, label, detail, checked, false)
+                let extra = choice_extra(MENU_WIDTH, 0., &detail);
+                (choice(MENU_WIDTH, label, detail, checked, false), extra)
             };
-            menu.item(item.on_click(move |_, _, cx| {
-                if !checked {
-                    let picked = picked.clone();
-                    state.update(cx, |state, cx| {
-                        state.set_model_and_level(picked, level, cx);
-                    });
-                }
-            }))
+            rows.tall_item(
+                item.on_click(move |_, _, cx| {
+                    if !checked {
+                        let picked = picked.clone();
+                        state.update(cx, |state, cx| {
+                            state.set_model_and_level(picked, level, cx);
+                        });
+                    }
+                }),
+                extra,
+            )
         })
 }
 

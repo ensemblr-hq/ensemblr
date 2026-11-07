@@ -521,8 +521,16 @@ fn menus_window(
         let models = PopupMenu::build(window, cx, |menu, window, cx| {
             model_menu(menu, state, window, cx)
         });
-        let levels = PopupMenu::build(window, cx, |menu, _, _| {
-            level_menu(menu, &opus, Harness::ClaudeCode, Some(running), state)
+        let levels = PopupMenu::build(window, cx, |menu, window, cx| {
+            level_menu(
+                menu,
+                &opus,
+                Harness::ClaudeCode,
+                Some(running),
+                state,
+                window,
+                cx,
+            )
         });
         let view = cx.new(|_| ModelMenus { models, levels });
         cx.new(|cx| gpui::base::Root::new(view, window, cx))

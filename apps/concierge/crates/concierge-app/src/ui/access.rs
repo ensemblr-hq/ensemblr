@@ -5,17 +5,24 @@
 //! choices in both apps shares (ADR 0116).
 
 use concierge_core::{AccessLevel, Grant};
+use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::SmallText as _;
-pub(crate) use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice, choice_with_icon};
-use gpui::{App, ParentElement as _, SharedString, Styled as _, div, px};
+pub(crate) use ensemblr_ui::settings_parts::choices::{
+    MENU_WIDTH, choice, choice_extra, choice_with_icon,
+};
+use gpui::{App, ParentElement as _, SharedString, Styled as _, Window, div, px};
 use gpui_component::ActiveTheme as _;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
-use crate::model::grants::{AccessItem, GrantItem};
+use crate::model::grants::{AccessItem, GrantItem, HELD_BACK};
 
 /// How wide the Task header's submenus are: narrower, so they open beside
 /// the header's menu on the right more often.
 pub(crate) const SUBMENU_WIDTH: f32 = 300.;
+
+/// What a `choice_with_icon`'s icon takes before its title: a small icon
+/// and the gap after it.
+pub(crate) const ICON_LEAD: f32 = 14. + CHECK_GAP;
 
 /// How wide the check column is: an extra-small icon, as `choice` draws
 /// it, so a note lines up with the items' text.
@@ -45,8 +52,62 @@ fn note_item(width: f32, note: SharedString) -> PopupMenuItem {
     .disabled(true)
 }
 
+/// `rows`, then `note` under a separator, in a menu `width` wide.
+fn with_note(rows: Menu, width: f32, note: Option<SharedString>) -> Menu {
+    match note {
+        Some(note) => {
+            let extra = choice_extra(width, 0., &note);
+            rows.separator().tall_item(note_item(width, note), extra)
+        }
+        None => rows,
+    }
+}
+
+/// `rows`, then why some can't be chosen while a Task uses the computer,
+/// in the muted ink under a separator, lined up with the rows' labels.
+pub(crate) fn held_back(rows: Menu) -> Menu {
+    rows.separator().item(
+        PopupMenuItem::element(|_, cx| {
+            div()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(HELD_BACK)
+        })
+        .disabled(true),
+    )
+}
+
 /// The Access levels in `items`, then `note`, in a menu `width` wide.
 /// `choose` runs with the level picked, unless it is the current one.
+pub(crate) fn access_rows(
+    width: f32,
+    items: Vec<AccessItem>,
+    note: Option<SharedString>,
+    disabled: bool,
+    choose: impl Fn(AccessLevel, &mut App) + Clone + 'static,
+) -> Menu {
+    let rows = items.into_iter().fold(Menu::new(), |rows, item| {
+        let choose = choose.clone();
+        let (level, current) = (item.level, item.current);
+        let disabled = disabled || item.held_back;
+        let detail = item.detail();
+        let extra = choice_extra(width, 0., &detail);
+        rows.tall_item(
+            choice(width, level.to_string(), detail, current, disabled).on_click(
+                move |_, _, cx| {
+                    if !current {
+                        choose(level, cx);
+                    }
+                },
+            ),
+            extra,
+        )
+    });
+    with_note(rows, width, note)
+}
+
+/// [`access_rows`] on `menu`.
+#[expect(clippy::too_many_arguments, reason = "access_rows' and the menu's")]
 pub(crate) fn access_menu(
     menu: PopupMenu,
     width: f32,
@@ -54,31 +115,47 @@ pub(crate) fn access_menu(
     note: Option<SharedString>,
     disabled: bool,
     choose: impl Fn(AccessLevel, &mut App) + Clone + 'static,
+    window: &Window,
+    cx: &App,
 ) -> PopupMenu {
-    let menu = items
-        .into_iter()
-        .fold(menu.min_w(px(width)).max_w(px(width)), |menu, item| {
-            let choose = choose.clone();
-            let (level, current) = (item.level, item.current);
-            let disabled = disabled || item.held_back;
-            menu.item(
-                choice(width, level.to_string(), item.detail(), current, disabled).on_click(
-                    move |_, _, cx| {
-                        if !current {
-                            choose(level, cx);
-                        }
-                    },
-                ),
-            )
-        });
-    match note {
-        Some(note) => menu.separator().item(note_item(width, note)),
-        None => menu,
-    }
+    access_rows(width, items, note, disabled, choose).build(
+        menu.min_w(px(width)).max_w(px(width)),
+        window,
+        cx,
+    )
 }
 
 /// The Grants in `items`, then `note`, in a menu `width` wide. `toggle` runs
 /// with the Grant clicked and whether it should now be on.
+pub(crate) fn grant_rows(
+    width: f32,
+    items: Vec<GrantItem>,
+    note: Option<SharedString>,
+    switching: impl Fn(Grant) -> bool,
+    toggle: impl Fn(Grant, bool, &mut App) + Clone + 'static,
+) -> Menu {
+    let rows = items.into_iter().fold(Menu::new(), |rows, item| {
+        let toggle = toggle.clone();
+        let (grant, on) = (item.grant, item.on);
+        let extra = choice_extra(width, 0., &item.note);
+        rows.tall_item(
+            choice(
+                width,
+                grant.to_string(),
+                item.note,
+                on,
+                !item.enabled || switching(grant),
+            )
+            .on_click(move |_, _, cx| toggle(grant, !on, cx)),
+            extra,
+        )
+    });
+    with_note(rows, width, note)
+}
+
+/// `grant_rows` on `menu`, as the snapshots draw it.
+#[cfg(any(test, feature = "ui-snapshots"))]
+#[expect(clippy::too_many_arguments, reason = "grant_rows' and the menu's")]
 pub(crate) fn grant_menu(
     menu: PopupMenu,
     width: f32,
@@ -86,27 +163,14 @@ pub(crate) fn grant_menu(
     note: Option<SharedString>,
     switching: impl Fn(Grant) -> bool,
     toggle: impl Fn(Grant, bool, &mut App) + Clone + 'static,
+    window: &Window,
+    cx: &App,
 ) -> PopupMenu {
-    let menu = items
-        .into_iter()
-        .fold(menu.min_w(px(width)).max_w(px(width)), |menu, item| {
-            let toggle = toggle.clone();
-            let (grant, on) = (item.grant, item.on);
-            menu.item(
-                choice(
-                    width,
-                    grant.to_string(),
-                    item.note,
-                    on,
-                    !item.enabled || switching(grant),
-                )
-                .on_click(move |_, _, cx| toggle(grant, !on, cx)),
-            )
-        });
-    match note {
-        Some(note) => menu.separator().item(note_item(width, note)),
-        None => menu,
-    }
+    grant_rows(width, items, note, switching, toggle).build(
+        menu.min_w(px(width)).max_w(px(width)),
+        window,
+        cx,
+    )
 }
 
 /// The menus as they would drop down, side by side, for the snapshots.

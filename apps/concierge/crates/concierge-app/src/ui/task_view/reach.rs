@@ -4,12 +4,13 @@
 
 use concierge_client::TaskInfo;
 use concierge_core::{ApprovalMode, Grant};
+use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{Anchor, App, Context, Entity, InteractiveElement as _, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Icon};
 
 use crate::model::approval::is_warning;
@@ -17,16 +18,16 @@ use crate::ui::never_ask::confirm_never_ask;
 use ensemblr_ui::settings_parts::choices::brief_choice;
 
 use crate::model::grants::{
-    HELD_BACK, access_change_note, access_items, access_row, approval_row, grant_change_note,
-    grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
+    access_change_note, access_items, access_row, approval_row, grant_change_note, grant_items,
+    grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
 };
 use crate::state::task::TaskModel;
-use crate::ui::access::{SUBMENU_WIDTH, access_menu, grant_menu};
+use crate::ui::access::{SUBMENU_WIDTH, access_rows, grant_rows, held_back as held_back_note};
 use crate::ui::parts::quiet;
 
-/// How wide the menu of the three rows is. Every row fits in it, so the
-/// menu is never wider.
-const ROWS_WIDTH: f32 = 260.;
+/// How wide the menu of the three rows is, their blank icon slot included.
+/// Every row fits in it, so the menu is never wider.
+const ROWS_WIDTH: f32 = 270.;
 
 /// The menu's `max_w`, which gpui-component also reads to choose a side
 /// for a submenu: it opens one on the right unless the menu's left edge,
@@ -93,29 +94,29 @@ fn reach_menu(
     let Some(info) = model.read(cx).info().cloned() else {
         return menu;
     };
-    let menu = menu.min_w(px(ROWS_WIDTH)).max_w(px(SUBMENU_REACH));
-    let (access, approval, grants) = (model.clone(), model.clone(), model.clone());
-    menu.submenu(access_row(info.access), window, cx, move |menu, _, cx| {
-        access_submenu(menu, &access, cx)
-    })
-    .submenu(
-        approval_row(info.approval_mode),
-        window,
-        cx,
-        move |menu, _, cx| approval_submenu(menu, &approval, cx),
-    )
-    .submenu(grants_row(&info.grants), window, cx, move |menu, _, cx| {
-        grants_submenu(menu, &grants, cx)
-    })
+    let access = access_submenu(model, cx);
+    let approval = approval_submenu(model, cx);
+    let grants = grants_submenu(model, cx);
+    Menu::new()
+        .submenu(access_row(info.access), None, window, cx, |_| access)
+        .submenu(approval_row(info.approval_mode), None, window, cx, |_| {
+            approval
+        })
+        .submenu(grants_row(&info.grants), None, window, cx, |_| grants)
+        .build(
+            menu.min_w(px(ROWS_WIDTH)).max_w(px(SUBMENU_REACH)),
+            window,
+            cx,
+        )
 }
 
 /// The Access levels. Each says what it allows and which Grants a lower
 /// one switches off; the daemon refuses a level this machine can't
 /// sandbox, and the refusal shows under the history.
-fn access_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> PopupMenu {
+fn access_submenu(model: &Entity<TaskModel>, cx: &App) -> Menu {
     let task = model.read(cx);
     let Some(info) = task.info() else {
-        return menu;
+        return Menu::new();
     };
     let mut items = access_items(info.access, &info.grants);
     if task.held_back(cx) {
@@ -123,8 +124,7 @@ fn access_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Popup
     }
     let busy = task.is_changing_access();
     let model = model.clone();
-    access_menu(
-        menu,
+    access_rows(
         SUBMENU_WIDTH,
         items,
         Some(access_change_note(task.harness()).into()),
@@ -137,39 +137,41 @@ fn access_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Popup
 
 /// Every Approval mode. While Claude uses the computer, a mode that asks
 /// less can't be chosen: its pointer could choose it. Never ask asks first.
-fn approval_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> PopupMenu {
+fn approval_submenu(model: &Entity<TaskModel>, cx: &App) -> Menu {
     let task = model.read(cx);
     let Some(current) = task.info().map(|info| info.approval_mode) else {
-        return menu;
+        return Menu::new();
     };
     let held_back = task.held_back(cx);
-    let menu = ApprovalMode::ALL.into_iter().fold(menu, |menu, mode| {
-        let model = model.clone();
-        // What each mode does in a word or two, on its own line, so the
-        // submenu keeps its height and opens beside its item.
-        menu.item(
-            brief_choice(
-                SUBMENU_WIDTH,
-                mode.to_string(),
-                approval_brief(mode),
-                mode == current,
-                held_back && widens_approval(current, mode),
+    let rows = ApprovalMode::ALL
+        .into_iter()
+        .fold(Menu::new(), |rows, mode| {
+            let model = model.clone();
+            // What each mode does in a word or two, on its own line, so the
+            // submenu keeps its height and opens beside its item.
+            rows.item_with_icon(
+                brief_choice(
+                    SUBMENU_WIDTH,
+                    mode.to_string(),
+                    approval_brief(mode),
+                    mode == current,
+                    held_back && widens_approval(current, mode),
+                )
+                .on_click(move |_, window, cx| {
+                    let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
+                    if let Some(question) = asked {
+                        let model = model.clone();
+                        confirm_never_ask(question, window, cx, move |cx| {
+                            model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
+                        });
+                    }
+                }),
             )
-            .on_click(move |_, window, cx| {
-                let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
-                if let Some(question) = asked {
-                    let model = model.clone();
-                    confirm_never_ask(question, window, cx, move |cx| {
-                        model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
-                    });
-                }
-            }),
-        )
-    });
+        });
     if held_back {
-        menu.separator().item(PopupMenuItem::label(HELD_BACK))
+        held_back_note(rows)
     } else {
-        menu
+        rows
     }
 }
 
@@ -186,10 +188,10 @@ const fn approval_brief(mode: ApprovalMode) -> &'static str {
 /// The Grants. One the Access level or this machine doesn't allow is
 /// greyed out with the reason; the daemon still has the last word, and its
 /// refusal shows under the history.
-fn grants_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> PopupMenu {
+fn grants_submenu(model: &Entity<TaskModel>, cx: &App) -> Menu {
     let task = model.read(cx);
     let Some(info) = task.info() else {
-        return menu;
+        return Menu::new();
     };
     let mut items = grant_items(
         info.access,
@@ -205,8 +207,7 @@ fn grants_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Popup
         .filter(|grant| task.is_switching(*grant))
         .collect();
     let model = model.clone();
-    grant_menu(
-        menu,
+    grant_rows(
         SUBMENU_WIDTH,
         items,
         Some(grant_change_note(task.harness()).into()),

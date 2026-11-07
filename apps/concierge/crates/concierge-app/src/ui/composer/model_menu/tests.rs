@@ -218,8 +218,8 @@ fn picking_a_level_row_asks_for_that_rows_model_and_level(cx: &mut TestAppContex
     let (fake, state, _runtime) = composer(vec![opus()], cx);
     let task = state.read_with(cx, |state, _| state.task().clone());
     let (_host, cx) = cx.add_window_view(|window, cx| {
-        let menu = PopupMenu::build(window, cx, |menu, _, _| {
-            level_menu(menu, &opus(), Harness::ClaudeCode, None, &state)
+        let menu = PopupMenu::build(window, cx, |menu, window, cx| {
+            level_menu(menu, &opus(), Harness::ClaudeCode, None, &state, window, cx)
         });
         let focus = menu.focus_handle(cx);
         window.focus(&focus, cx);

@@ -264,12 +264,12 @@ pub(crate) fn reach_label(level: AccessLevel, approval: ApprovalMode, on: &[Gran
 
 /// The row of the reach menu that opens the Access levels.
 pub(crate) fn access_row(level: AccessLevel) -> String {
-    format!("Access level: {level}")
+    format!("Access Level: {level}")
 }
 
 /// The row of the reach menu that opens the Approval modes.
 pub(crate) fn approval_row(approval: ApprovalMode) -> String {
-    format!("Approval mode: {approval}")
+    format!("Approval Mode: {approval}")
 }
 
 /// The row of the reach menu that opens the Grants: the one that is on
@@ -469,9 +469,9 @@ mod tests {
         );
         assert_eq!(
             access_row(AccessLevel::HomeAccess),
-            "Access level: Home access"
+            "Access Level: Home access"
         );
-        assert_eq!(approval_row(ApprovalMode::Ask), "Approval mode: Ask");
+        assert_eq!(approval_row(ApprovalMode::Ask), "Approval Mode: Ask");
         assert_eq!(grants_row(&[]), "Grants: None");
         assert_eq!(grants_row(&[Grant::ComputerUse]), "Grants: Computer use");
         assert_eq!(
