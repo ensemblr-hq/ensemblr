@@ -1,5 +1,5 @@
-//! The arguments of the terminal ops (Builder A): Terminal agents, the
-//! setup and run scripts, shells, the compute queue and redaction. Field
+//! The arguments of the terminal ops (Builder A): the setup and run
+//! scripts, shells, the compute queue and redaction. Field
 //! names and required flags are frozen by the conformance test; the doc
 //! comments are what the model reads, and [`Args::check`]'s rules are A's.
 
@@ -8,14 +8,6 @@ use serde::Deserialize;
 
 use super::invalid;
 use crate::envelope::Envelope;
-
-/// `ensemblr_launch_harness`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct LaunchHarness {
-    /// The Terminal agent to open: `claude`, `codex` or `vibe`.
-    pub harness_id: String,
-}
 
 /// What `start_terminal` starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -144,7 +136,6 @@ pub struct RedactText {
 /// The terminal ops' arguments, a variant per op, each its op's struct.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Args {
-    LaunchHarness(LaunchHarness),
     StartTerminal(StartTerminal),
     ListRunScripts(ListRunScripts),
     StopTerminal(StopTerminal),
@@ -157,15 +148,11 @@ pub enum Args {
     RedactText(RedactText),
 }
 
-/// The Terminal agents `launch_harness` opens.
-pub const HARNESS_IDS: [&str; 3] = ["claude", "codex", "vibe"];
-
 /// The longest text `redactText` takes, in characters.
 pub const MAX_REDACT_CHARS: usize = 500_000;
 
 impl Args {
-    /// The rules the schema can't say: a Terminal agent the launcher
-    /// knows, exactly one way to name a terminal, `scriptName` only with
+    /// The rules the schema can't say: exactly one way to name a terminal, `scriptName` only with
     /// `run`, `restart` only with `setup` or `run`, something to type or
     /// run, `cwd` relative and inside the worktree, the text's length.
     ///
@@ -180,12 +167,6 @@ impl Args {
             )),
         };
         match self {
-            Self::LaunchHarness(args) if !HARNESS_IDS.contains(&args.harness_id.as_str()) => {
-                Err(invalid(format!(
-                    "`harnessId` must be one of {}.",
-                    HARNESS_IDS.join(", ")
-                )))
-            }
             Self::StartTerminal(args) => start(args),
             Self::StopTerminal(args) => one(&args.terminal_id, &args.kind),
             Self::ReadTerminalOutput(args) => one(&args.terminal_id, &args.kind),
@@ -236,8 +217,6 @@ mod tests {
 
     #[test]
     fn the_terminal_ops_refuse_what_the_schema_cant() {
-        assert!(refused(Op::LaunchHarness, json!({"harnessId": "emacs"})));
-        assert!(parse(Op::LaunchHarness, json!({"harnessId": "codex"})).is_ok());
         assert!(refused(
             Op::StartTerminal,
             json!({"kind": "setup", "scriptName": "dev"})

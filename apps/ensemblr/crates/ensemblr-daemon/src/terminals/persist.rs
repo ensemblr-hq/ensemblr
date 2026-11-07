@@ -1,4 +1,4 @@
-//! What brings Shells and Terminal agents back after a daemon restart:
+//! What brings Shells back after a daemon restart:
 //! their rows in the local `terminals` table (never synced, ADR 0113) and
 //! their scrollback in the worktree's `.context/terminals/<id>.log`, a
 //! name built from the id alone and written `0600`, after the redactor.
@@ -9,7 +9,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_core::terminal::{TerminalId, TerminalKind, TuiHarness};
+use ensemblr_core::terminal::{TerminalId, TerminalKind};
 use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_protocol::WorkState;
 use ensemblr_terminal::Terminal;
@@ -72,11 +72,12 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
 struct Kept {
     id: TerminalId,
     workspace: WorkspaceId,
-    kind: TerminalKind,
+    /// `None` for a kind this build doesn't keep: a Terminal agent an
+    /// older build kept (ADR 0141).
+    kind: Option<TerminalKind>,
 }
 
-/// Records a new Shell or Terminal agent, so it comes back after a
-/// restart.
+/// Records a new Shell, so it comes back after a restart.
 pub(super) fn remember(
     shared: &Shared,
     terminal: TerminalId,
@@ -85,7 +86,6 @@ pub(super) fn remember(
 ) {
     let (text, ordinal) = match kind {
         TerminalKind::Shell { ordinal } => ("shell".to_owned(), *ordinal),
-        TerminalKind::Agent { harness } => (format!("agent:{}", harness.program()), 0),
         TerminalKind::Setup | TerminalKind::Run { .. } => return,
     };
     let stored = shared.state.store().local(|sql| {
@@ -107,7 +107,7 @@ pub(super) fn remember(
     }
 }
 
-/// Forgets a closed Shell or Terminal agent: its row and its scrollback.
+/// Forgets a closed Shell: its row and its scrollback.
 pub(super) fn forget(shared: &Shared, workspace: WorkspaceId, terminal: TerminalId) {
     drop_row(shared, terminal);
     if let Some(worktree) = super::worktree(shared, workspace) {
@@ -164,16 +164,7 @@ fn rows(shared: &Shared) -> Vec<Kept> {
     })
     .into_iter()
     .filter_map(|(id, workspace, kind, ordinal)| {
-        let kind = match kind.as_str() {
-            "shell" => TerminalKind::Shell { ordinal },
-            agent => {
-                let program = agent.strip_prefix("agent:")?;
-                let harness = TuiHarness::ALL
-                    .into_iter()
-                    .find(|harness| harness.program() == program)?;
-                TerminalKind::Agent { harness }
-            }
-        };
+        let kind = (kind == "shell").then_some(TerminalKind::Shell { ordinal });
         Some(Kept {
             id: id.parse().ok()?,
             workspace: workspace.parse().ok()?,
@@ -184,10 +175,15 @@ fn rows(shared: &Shared) -> Vec<Kept> {
 }
 
 /// Brings back every kept terminal of a live Workspace under its old id,
-/// its saved scrollback above the rule; forgets the rest. The log stays
-/// until the next save, so a crash after a restore loses nothing.
+/// its saved scrollback above the rule; forgets the rest, and every row
+/// of a kind this build doesn't keep, with its log. The log stays until
+/// the next save, so a crash after a restore loses nothing.
 pub(super) async fn restore(shared: &Arc<Shared>) {
     for kept in rows(shared) {
+        let Some(kind) = kept.kind else {
+            forget(shared, kept.workspace, kept.id);
+            continue;
+        };
         let Some(worktree) = live_worktree(shared, kept.workspace) else {
             drop_row(shared, kept.id);
             continue;
@@ -196,7 +192,7 @@ pub(super) async fn restore(shared: &Arc<Shared>) {
             log.extend_from_slice(&rule());
             log
         });
-        let restored = start::restore(shared, kept.workspace, kept.id, kept.kind, history).await;
+        let restored = start::restore(shared, kept.workspace, kept.id, kind, history).await;
         if let Err(failure) = restored {
             tracing::warn!(%failure, terminal = %kept.id, "couldn't bring a terminal back");
             drop_row(shared, kept.id);

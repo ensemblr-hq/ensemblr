@@ -24,26 +24,21 @@ mod tests;
 use ensemblr_client::StartTerminal;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::settings::RunIcon;
-use ensemblr_core::terminal::TuiHarness;
-use ensemblr_ui::parts::Dense as _;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window,
 };
-use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::handlers::on;
 use crate::command::terminals::{
-    AttachSelectionToChat, DOCK_CONTEXT, LaunchTerminalAgent, NewTerminal, TerminalCommand,
-    TerminalCopy, TerminalPaste,
+    AttachSelectionToChat, DOCK_CONTEXT, NewTerminal, TerminalCommand, TerminalCopy, TerminalPaste,
 };
 use crate::command::{CommandId, Ctx};
 use crate::model::dock::{self, DockFacts, Shown};
 use crate::state::app::AppState;
 use crate::state::dock::DockState;
 use crate::state::layout::Layout;
-use crate::strings::terminals as words;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::terminal::{self, TerminalView};
 use gpui::InteractiveElement as _;
@@ -233,8 +228,8 @@ pub(crate) fn run_icon(icon: RunIcon) -> SharedString {
 }
 
 /// `root`, the Main window's, with the terminal commands that need the
-/// dock's own state: New Terminal and Launch Terminal Agent, which give the
-/// new terminal the keyboard, and Copy and Paste, which act on the
+/// dock's own state: New Terminal, which gives the new terminal the
+/// keyboard, and Copy and Paste, which act on the
 /// terminal on screen.
 pub(crate) fn attach(
     root: Div,
@@ -251,13 +246,6 @@ pub(crate) fn attach(
         move |_: &NewTerminal, _, cx| {
             open(&new, StartTerminal::Shell, cx);
         },
-    );
-    let launch = dock.clone();
-    let root = on(
-        root,
-        id(TerminalCommand::LaunchTerminalAgent),
-        ctx,
-        move |_: &LaunchTerminalAgent, window, cx| pick_agent(&launch, window, cx),
     );
     let shown = |dock: &Entity<DockView>, cx: &App| dock.read(cx).state.read(cx).shown().cloned();
     let copying = dock.clone();
@@ -307,37 +295,4 @@ fn open(dock: &Entity<DockView>, start: StartTerminal, cx: &mut App) {
         return;
     };
     state.update(cx, |state, cx| state.open(workspace, start, cx));
-}
-
-/// Asks which Terminal agent to launch, then launches it.
-fn pick_agent(dock: &Entity<DockView>, window: &mut Window, cx: &mut App) {
-    let dock = dock.clone();
-    // Something to pick from: its × closes it, and each choice launches.
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Info,
-        ensemblr_ui::dialog::Size::Small,
-        window,
-        cx,
-        move |dialog, _, _| {
-            let choices = TuiHarness::ALL
-                .into_iter()
-                .fold(v_flex().gap_2(), |list, harness| {
-                    let dock = dock.clone();
-                    list.child(
-                        Button::new(SharedString::from(harness.program()))
-                            .outline()
-                            .dense()
-                            .w_full()
-                            .label(words::agent(harness))
-                            .on_click(move |_, window, cx| {
-                                open(&dock, StartTerminal::Agent { harness }, cx);
-                                window.close_dialog(cx);
-                            }),
-                    )
-                });
-            // The menu's "…" says a dialog follows; the dialog drops it.
-            let title = words::label(TerminalCommand::LaunchTerminalAgent).trim_end_matches('…');
-            (title.into(), dialog.child(choices))
-        },
-    );
 }

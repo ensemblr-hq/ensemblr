@@ -105,6 +105,70 @@ impl Shape {
     }
 }
 
+/// An issue tracker's state, as a mark in the state's fixed slot of an
+/// issue row: one outline per state, so the list scans down one column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IssueShape {
+    /// A dashed circle: in the backlog.
+    Backlog,
+    /// A dashed circle round a dot: waiting for triage.
+    Triage,
+    /// An empty circle: planned, not started.
+    Todo,
+    /// A circle round a dot: started.
+    Started,
+    /// A checked circle: done.
+    Done,
+    /// A slashed circle: canceled.
+    Canceled,
+}
+
+impl IssueShape {
+    /// Every shape, for the tests and the scenes.
+    pub const ALL: [Self; 6] = [
+        Self::Backlog,
+        Self::Triage,
+        Self::Todo,
+        Self::Started,
+        Self::Done,
+        Self::Canceled,
+    ];
+
+    /// The asset the shape's icon loads.
+    #[must_use]
+    pub const fn asset(self) -> &'static str {
+        match self {
+            Self::Backlog => "icons/circle-dashed.svg",
+            Self::Triage => "icons/circle-dot-dashed.svg",
+            Self::Todo => "icons/circle.svg",
+            Self::Started => "icons/circle-dot.svg",
+            Self::Done => "icons/circle-check.svg",
+            Self::Canceled => "icons/circle-slash.svg",
+        }
+    }
+}
+
+/// An issue's state mark: muted, except a started issue in the text's own
+/// colour, the one state a list of work is read for.
+#[must_use]
+pub fn issue_mark(shape: IssueShape, cx: &App) -> AnyElement {
+    let tone = if shape == IssueShape::Started {
+        Tone::Ink
+    } else {
+        Tone::Idle
+    };
+    div()
+        .flex_none()
+        .size(px(SIZE))
+        .child(
+            Icon::default()
+                .path(shape.asset())
+                .size(px(SIZE))
+                .text_color(tone_color(tone, cx)),
+        )
+        .into_any_element()
+}
+
 /// Which colour a mark takes: muted ink for most, attention yellow only
 /// where the user should act, the palette's red only for failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,6 +208,12 @@ pub fn tone_color(tone: Tone, cx: &App) -> Hsla {
     }
 }
 
+/// The turn every spinning icon shares: one turn in [`TURN`], synced
+/// across the window and redrawn [`FPS`] times a second.
+pub(crate) fn turning() -> Animation {
+    Animation::new(TURN).repeat_synced().with_max_fps(FPS)
+}
+
 /// A spinner `size` px across in `color`: Lucide's loader-circle turning on
 /// the marks' synced 8 frames a second.
 #[must_use]
@@ -152,11 +222,9 @@ pub fn spinner(size: f32, color: Hsla) -> impl IntoElement {
         .icon()
         .size(px(size))
         .text_color(color)
-        .with_animation(
-            "spinner",
-            Animation::new(TURN).repeat_synced().with_max_fps(FPS),
-            |icon, turned| icon.transform(Transformation::rotate(percentage(turned))),
-        )
+        .with_animation("spinner", turning(), |icon, turned| {
+            icon.transform(Transformation::rotate(percentage(turned)))
+        })
 }
 
 /// `shape` `size` px across in `color`, the spinner turning for working:
@@ -188,6 +256,23 @@ mod tests {
 
     use super::Shape;
     use crate::assets::Assets;
+
+    #[test]
+    fn every_issue_state_draws_its_own_icon_and_the_icon_loads() {
+        use super::IssueShape;
+        let assets: HashSet<&str> = IssueShape::ALL.iter().map(|shape| shape.asset()).collect();
+        assert_eq!(
+            assets.len(),
+            IssueShape::ALL.len(),
+            "two states share an icon"
+        );
+        for shape in IssueShape::ALL {
+            assert!(
+                Assets.load(shape.asset()).unwrap().is_some(),
+                "{shape:?}'s icon is missing"
+            );
+        }
+    }
 
     #[test]
     fn every_shape_draws_its_own_icon_and_the_icon_loads() {

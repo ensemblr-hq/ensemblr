@@ -7,7 +7,7 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use ensemblr_client::{FileMatch, IndexState, SEARCH_MAX, SlashCommandInfo};
+use ensemblr_client::{FileMatch, FileMatches, IndexState, SEARCH_MAX, SlashCommandInfo};
 use gpui::{Context, SharedString};
 
 use super::{ComposerEvent, ComposerState};
@@ -192,7 +192,9 @@ impl ComposerState {
             .into_iter()
             .filter_map(|index| commands.get(index).cloned().map(PopupItem::Command))
             .collect();
-        if matched.is_empty() {
+        if commands.is_empty() {
+            vec![PopupItem::Note(words::NONE_LISTED)]
+        } else if matched.is_empty() {
             vec![PopupItem::Note(words::NO_COMMANDS)]
         } else {
             matched
@@ -225,12 +227,9 @@ impl ComposerState {
                 };
                 match found {
                     Some(Ok(found)) => {
-                        popup.items = if found.matches.is_empty() {
-                            vec![PopupItem::Note(words::NO_FILES)]
-                        } else {
-                            found.matches.into_iter().map(PopupItem::File).collect()
-                        };
-                        popup.index = Some(found.state);
+                        let (items, index) = files_found(found);
+                        popup.items = items;
+                        popup.index = index;
                     }
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't search the Workspace's files");
@@ -252,5 +251,43 @@ pub(crate) fn label(item: &PopupItem) -> SharedString {
         PopupItem::File(found) => found.path.to_string_lossy().into_owned().into(),
         PopupItem::Command(command) => format!("/{}", command.name).into(),
         PopupItem::Note(note) => (*note).into(),
+    }
+}
+
+/// What a file search's answer shows: its matches and the index's state
+/// for the footer, or one note that says why there are none. While the
+/// index is still being built, an empty answer says so, not "No files
+/// match", and the footer doesn't say it again.
+fn files_found(found: FileMatches) -> (Vec<PopupItem>, Option<IndexState>) {
+    match (found.matches.is_empty(), found.state) {
+        (true, IndexState::Building) => (vec![PopupItem::Note(words::INDEXING_NONE)], None),
+        (true, state) => (vec![PopupItem::Note(words::NO_FILES)], Some(state)),
+        (false, state) => (
+            found.matches.into_iter().map(PopupItem::File).collect(),
+            Some(state),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_search_while_indexing_says_it_is_indexing_once() {
+        let (items, index) = files_found(FileMatches {
+            matches: Vec::new(),
+            state: IndexState::Building,
+        });
+        assert!(
+            matches!(items.as_slice(), [PopupItem::Note(note)] if *note == words::INDEXING_NONE)
+        );
+        assert_eq!(index, None);
+        let (items, index) = files_found(FileMatches {
+            matches: Vec::new(),
+            state: IndexState::Ready,
+        });
+        assert!(matches!(items.as_slice(), [PopupItem::Note(note)] if *note == words::NO_FILES));
+        assert_eq!(index, Some(IndexState::Ready));
     }
 }

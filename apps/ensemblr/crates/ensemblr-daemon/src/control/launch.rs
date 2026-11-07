@@ -3,8 +3,7 @@
 //! `ENSEMBLR_CONTROL_*` after every other environment layer, the MCP
 //! config that names the variable (never the value), the role playbook,
 //! the staged `ensemblr` skill and, on Pi, the extension and its tools
-//! file; an interactive shell or Terminal agent gets the Workspace's
-//! terminal origin. No token ever goes on a command line.
+//! file; an interactive shell gets the Workspace's terminal origin. No token ever goes on a command line.
 //!
 //! - Claude Code (and the fake, which plays its shape): one `--mcp-config`
 //!   with an `http` server whose header is `Bearer ${ENSEMBLR_CONTROL_TOKEN}`
@@ -15,19 +14,17 @@
 //!   multi-agent off unless native.
 //! - Pi: the staged extension and a 0600 tools file cut by the same
 //!   decision as `tools/list`.
-//! - A Terminal agent: Claude's `--mcp-config`, Codex's `-c` keys, Vibe's
-//!   `VIBE_MCP_SERVERS`, all naming the variable.
 
 mod stage;
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::time::Duration;
 
-use ensemblr_control::audience::{Audience, Features};
+use ensemblr_control::audience::Audience;
 use ensemblr_control::describe;
 use ensemblr_control::origin::{Origin, OriginKind, Token};
 use ensemblr_core::control::{Delegation, Lineage};
-use ensemblr_core::terminal::{TerminalKind, TuiHarness};
+use ensemblr_core::terminal::TerminalKind;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_harness::{McpServerState, PendingMcpStatus, Session, SpawnSettings};
 use ensemblr_policy::Spelling;
@@ -44,10 +41,6 @@ pub(crate) const TOKEN: &str = "ENSEMBLR_CONTROL_TOKEN";
 pub(crate) const ROLE: &str = "ENSEMBLR_CONTROL_ROLE";
 /// `0` to `2`.
 pub(crate) const DEPTH: &str = "ENSEMBLR_CONTROL_DEPTH";
-/// `app.experimental.tuiHarnesses`, `0` or `1`.
-pub(crate) const TUI_HARNESSES: &str = "ENSEMBLR_CONTROL_TUI_HARNESSES";
-/// `app.experimental.architectureDiagram`, `0` or `1`.
-pub(crate) const ARCHITECTURE: &str = "ENSEMBLR_CONTROL_ARCHITECTURE";
 /// Pi's tools file.
 pub(crate) const TOOLS_FILE: &str = "ENSEMBLR_CONTROL_TOOLS_FILE";
 
@@ -148,12 +141,9 @@ fn wire(
         }
     }
     // Last, over every layer, so nothing a user or repository sets wins.
-    settings.environment.extend(variables(
-        &endpoint.url,
-        token,
-        &caller.lineage,
-        audience.features,
-    ));
+    settings
+        .environment
+        .extend(variables(&endpoint.url, token, &caller.lineage));
     if let Some(file) = tools_file {
         settings
             .environment
@@ -176,13 +166,7 @@ fn appended(mut settings: SpawnSettings, paragraph: &str) -> SpawnSettings {
 }
 
 /// The variables every process that calls the server gets.
-fn variables(
-    url: &str,
-    token: Token,
-    lineage: &Lineage,
-    features: Features,
-) -> Vec<(OsString, Option<OsString>)> {
-    let flag = |on: bool| if on { "1" } else { "0" };
+fn variables(url: &str, token: Token, lineage: &Lineage) -> Vec<(OsString, Option<OsString>)> {
     let role = if lineage.depth == 0 {
         "orchestrator"
     } else {
@@ -193,8 +177,6 @@ fn variables(
         (TOKEN, token.hex()),
         (ROLE, role.to_owned()),
         (DEPTH, lineage.depth.to_string()),
-        (TUI_HARNESSES, flag(features.tui_harnesses).to_owned()),
-        (ARCHITECTURE, flag(features.architecture_diagram).to_owned()),
         (MCP_STARTUP_WAIT.0, MCP_STARTUP_WAIT.1.to_owned()),
     ]
     .into_iter()
@@ -238,85 +220,21 @@ pub(crate) fn workspace_closed(shared: &Shared, workspace: WorkspaceId) {
     server::registry(shared).release_workspace(workspace);
 }
 
-/// What an interactive shell or a Terminal agent gets: the variables, the
-/// arguments a Terminal agent adds after its own, and Vibe's servers.
-#[derive(Debug, Default)]
-pub(crate) struct TerminalControl {
-    /// Set over the terminal's environment, last.
-    pub(crate) environment: Vec<(OsString, Option<OsString>)>,
-    /// Added after the Terminal agent's own arguments.
-    pub(crate) arguments: Vec<OsString>,
-}
-
-/// The control layer's share of a `kind` terminal of `workspace`: `None`
+/// The control layer's share of a `kind` terminal of `workspace`, set over
+/// its environment last: an interactive shell's terminal origin. `None`
 /// for a script (Q7) or while the server isn't listening.
 pub(crate) fn terminal(
     shared: &Shared,
     workspace: WorkspaceId,
     kind: &TerminalKind,
-) -> Option<TerminalControl> {
-    let agent = match kind {
-        TerminalKind::Shell { .. } => None,
-        TerminalKind::Agent { harness } => Some(*harness),
-        TerminalKind::Setup | TerminalKind::Run { .. } => return None,
-    };
+) -> Option<Vec<(OsString, Option<OsString>)>> {
+    if !matches!(kind, TerminalKind::Shell { .. }) {
+        return None;
+    }
     let endpoint = server::endpoint(shared)?;
     let tree = format!("ws:{workspace}:{}", server::run_id(shared));
-    let registry = server::registry(shared);
-    let token = registry.terminal(workspace, &tree)?;
-    let origin = registry.resolve(&token.hex())?;
-    let audience = endpoint.dispatch.audience(&origin);
-    let mut control = TerminalControl {
-        environment: variables(&endpoint.url, token, &Lineage::ROOT, audience.features),
-        arguments: Vec::new(),
-    };
-    match agent {
-        Some(TuiHarness::Claude) => {
-            control
-                .arguments
-                .push(format!("--mcp-config={}", claude_config(&endpoint.url)).into());
-            let playbook = describe::instructions(&audience, Spelling::Bare);
-            // `--flag=value`, so the path stays one argument.
-            let files = [
-                (
-                    "--append-system-prompt-file=",
-                    stage::playbook(shared, workspace, &playbook),
-                ),
-                ("--plugin-dir=", stage::plugin(shared)),
-            ];
-            for (flag, path) in files {
-                if let Some(path) = path {
-                    control
-                        .arguments
-                        .push([OsStr::new(flag), path.as_os_str()].into_iter().collect());
-                }
-            }
-        }
-        Some(TuiHarness::Codex) => {
-            let keys = [
-                format!("mcp_servers.{SERVER}.url=\"{}/mcp\"", endpoint.url),
-                format!("mcp_servers.{SERVER}.bearer_token_env_var=\"{TOKEN}\""),
-                format!("mcp_servers.{SERVER}.tool_timeout_sec={}", DAY.as_secs()),
-            ];
-            for key in keys {
-                control.arguments.extend(["-c".into(), key.into()]);
-            }
-        }
-        Some(TuiHarness::Vibe) => {
-            let servers = json!([{
-                "name": SERVER,
-                "transport": "streamable-http",
-                "url": format!("{}/mcp", endpoint.url),
-                "api_key_env": TOKEN,
-                "tool_timeout_sec": DAY.as_secs(),
-            }]);
-            control
-                .environment
-                .push(("VIBE_MCP_SERVERS".into(), Some(servers.to_string().into())));
-        }
-        None => {}
-    }
-    Some(control)
+    let token = server::registry(shared).terminal(workspace, &tree)?;
+    Some(variables(&endpoint.url, token, &Lineage::ROOT))
 }
 
 /// Waits, before a new Harness's first message, until it has connected to

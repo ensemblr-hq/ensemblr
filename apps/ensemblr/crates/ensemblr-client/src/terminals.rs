@@ -15,14 +15,14 @@ use crate::error::ClientError;
 use crate::subscription::{Live, reopen};
 
 impl Client {
-    /// Starts a terminal in a live Workspace: a Shell, the setup script, a
-    /// run script or a Terminal agent.
+    /// Starts a terminal in a live Workspace: a Shell, the setup script or
+    /// a run script.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses: a
     /// script of that kind runs already (`conflict`, naming it), the run
-    /// script is unknown or not offered here, or Terminal agents are off.
+    /// script is unknown or not offered here.
     pub async fn start_terminal(
         &self,
         workspace: WorkspaceId,

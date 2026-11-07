@@ -3,6 +3,8 @@
 //! 0.2's `agent-control.md` lists them, transcribed by hand into
 //! `fixtures/tools-0.2.json`. Any difference fails, either way round, but
 //! for the Concierge Bridge's five ops, which are phase 13's (ADRs 0124 and 0126).
+//! ADR 0141 removed three of 0.2's tools, `launch_harness` and the
+//! architecture diagram's two, and their rows went from the fixture with them.
 
 use std::collections::BTreeMap;
 

@@ -7,7 +7,7 @@
 //! one whose instance matches. A link's `site_url` is only matched, never
 //! sent a request.
 //!
-//! Every terminal, run or setup script, Terminal agent and compute-queue
+//! Every terminal, run or setup script and compute-queue
 //! job resolves its link live as it launches, concurrent resolutions of
 //! one scope sharing one request, five seconds end to end; the last good
 //! values are kept in the keyring as the fallback, used with

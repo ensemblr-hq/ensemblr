@@ -12,6 +12,7 @@ use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tab_strip;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -67,7 +68,7 @@ impl Render for DraggedTab {
 pub(super) fn tab(
     index: usize,
     facts: &TabFacts,
-    (active, focus): (bool, Focus<'_>),
+    (active, corner, focus): (bool, bool, Focus<'_>),
     renaming: Option<Entity<InputState>>,
     tabs: &Entity<TabsModel>,
     strip: &WeakEntity<TabStrip>,
@@ -85,30 +86,25 @@ pub(super) fn tab(
     } else {
         facts.label.to_string()
     };
-    let element = h_flex()
-        .id(("chat-tab", index))
+    let element = tab_strip::tab(("chat-tab", index), active, cx);
+    let element = if corner {
+        tab_strip::in_corner(element)
+    } else {
+        element
+    };
+    let element = element
         .probe(format!("chat-tab-{index}"))
         .group(group.clone())
-        .relative()
-        .flex_none()
         .w(px(facts.width))
-        .h(px(STRIP_HEIGHT))
-        .role(gpui::Role::Tab)
         .aria_label(name)
-        .pl_3()
+        // The close button brings its own room.
         .pr_1()
-        .gap_2()
-        .rounded_t_md()
-        .cursor_pointer()
+        // A mode's tint marks a tab behind; the one in front keeps the
+        // shared fill under its underline.
         .when_some(
-            crate::ui::agent::modes::tab_tint(facts.modes, cx),
+            crate::ui::agent::modes::tab_tint(facts.modes, cx).filter(|_| !active),
             gpui::Styled::bg,
         )
-        // The tab in front keeps a neutral fill beside its underline; a
-        // press is a small step past hover, never stronger than the front.
-        .when(active, |tab| tab.bg(cx.theme().secondary))
-        .hover(|style| style.bg(cx.theme().list_hover))
-        .active(|style| style.bg(cx.theme().secondary_hover))
         .child(
             crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
                 .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
@@ -123,7 +119,7 @@ pub(super) fn tab(
                 move |window, cx| super::close::ask_to_close(&tabs, key, window, cx)
             },
         ))
-        .when(active, |tab| tab.child(underline(cx)))
+        .when(active, |tab| tab.child(tab_strip::underline(cx)))
         .when_some(facts.tooltip.clone(), |tab, tooltip| {
             tab.tip(tooltip.clone())
         })
@@ -284,22 +280,13 @@ fn underline(cx: &App) -> impl IntoElement {
         .bg(cx.theme().foreground)
 }
 
-/// The label: 13 px, ink on the open tab and secondary on the others, 600
-/// while unread.
+/// The label: the strip's, 600 while unread.
 fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
-    let color = ink(active, cx);
-    div()
+    tab_strip::label(facts.label.clone(), active, cx)
         .flex_1()
-        .min_w_0()
-        .truncate()
-        .text_body()
-        .font_weight(if facts.unread {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::MEDIUM
+        .when(facts.unread, |label| {
+            label.font_weight(FontWeight::SEMIBOLD)
         })
-        .text_color(color)
-        .child(facts.label.clone())
         .into_any_element()
 }
 

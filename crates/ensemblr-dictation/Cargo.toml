@@ -1,6 +1,6 @@
 [package]
 name = "ensemblr-dictation"
-description = "Dictation for the Linux UI: records the microphone and transcribes it on this machine with whisper.cpp"
+description = "Dictation: records the microphone and transcribes it on this machine with whisper.cpp"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,14 +11,20 @@ license = "Apache-2.0"
 [dependencies]
 thiserror.workspace = true
 
-# The PipeWire capture, the model download and whisper.cpp (ADR 0027). macOS
-# has the system's own dictation, so none of it builds there.
-[target.'cfg(target_os = "linux")'.dependencies]
-pipewire.workspace = true
+# The model download and whisper.cpp (ADR 0027, 0142), on Linux and macOS.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 sha2.workspace = true
 tracing.workspace = true
 ureq.workspace = true
 whisper-rs.workspace = true
+
+# The microphone: PipeWire's own API on Linux (ADR 0027), Core Audio
+# through cpal on macOS (ADR 0142).
+[target.'cfg(target_os = "linux")'.dependencies]
+pipewire.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cpal.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

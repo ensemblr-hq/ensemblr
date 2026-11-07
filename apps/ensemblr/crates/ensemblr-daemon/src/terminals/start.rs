@@ -1,6 +1,5 @@
 //! Starting a terminal: the kind's rules, its program, the queue's
-//! admission, the control layer's origin for a shell or a Terminal agent
-//! (phase 12), and the spawn, with the slot checked under the registry's
+//! admission, the control layer's origin for a shell (phase 12), and the spawn, with the slot checked under the registry's
 //! lock so two starts can't both take it.
 
 use std::collections::HashMap;
@@ -10,14 +9,14 @@ use std::sync::Arc;
 
 use ensemblr_core::settings::{RunMode, Scripts};
 use ensemblr_core::terminal::{
-    GridSize, Redactor, TerminalId, TerminalKind, TerminalState, TuiHarness, offered_locally,
+    GridSize, Redactor, TerminalId, TerminalKind, TerminalState, offered_locally,
 };
 use ensemblr_core::{Lifecycle, WorkspaceId, layers};
 use ensemblr_protocol::{Failure, StartTerminal, TerminalFailure, TerminalInfo, WorkState};
 use ensemblr_terminal::{Program, SpawnSpec, StopHow, Terminal};
 
 use super::registry::{self, Entry};
-use super::{environment, executable, persist, settle};
+use super::{environment, persist, settle};
 use crate::settings;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -51,7 +50,7 @@ pub(crate) async fn start(
     let (worktree, env) = environment(shared, workspace)
         .await
         .ok_or(Failure::UnknownWorkspace { workspace })?;
-    let (kind, program, nonconcurrent) = what(shared, workspace, start, &env).await?;
+    let (kind, program, nonconcurrent) = what(shared, workspace, start).await?;
     let plan = Plan {
         id: TerminalId::from_uuid(uuid::Uuid::now_v7()),
         kind,
@@ -72,7 +71,6 @@ async fn what(
     shared: &Shared,
     workspace: WorkspaceId,
     start: StartTerminal,
-    env: &[(OsString, Option<OsString>)],
 ) -> Result<(TerminalKind, Program, bool), Failure> {
     let (kind, program) = match start {
         StartTerminal::Shell => (
@@ -91,12 +89,6 @@ async fn what(
             script: name,
             restart,
         } => return run(shared, workspace, name, restart).await,
-        StartTerminal::Agent { harness } => {
-            if !lock(&shared.terminals.settings).tui_harnesses {
-                return Err(Failure::Terminal(TerminalFailure::AgentsDisabled));
-            }
-            agent(harness, env, false)?
-        }
     };
     Ok((kind, program, false))
 }
@@ -124,8 +116,7 @@ async fn run(
 }
 
 /// Brings back the kept terminal `id` of `workspace` with its saved
-/// `history`: a Shell anew, a Terminal agent resuming its latest
-/// conversation.
+/// `history`: a Shell anew.
 pub(super) async fn restore(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -136,14 +127,8 @@ pub(super) async fn restore(
     let (worktree, env) = environment(shared, workspace)
         .await
         .ok_or(Failure::UnknownWorkspace { workspace })?;
-    let (kind, program) = match kind {
-        TerminalKind::Agent { harness } => agent(harness, &env, true)?,
-        kind => (
-            kind,
-            Program::LoginShell {
-                shell: shared.terminals.login_shell.clone(),
-            },
-        ),
+    let program = Program::LoginShell {
+        shell: shared.terminals.login_shell.clone(),
     };
     let plan = Plan {
         id,
@@ -214,36 +199,6 @@ fn script(shared: &Shared, command: String) -> Program {
     }
 }
 
-/// `harness`'s TUI, found on the `PATH` in `env`, launched or resumed.
-fn agent(
-    harness: TuiHarness,
-    env: &[(OsString, Option<OsString>)],
-    resume: bool,
-) -> Result<(TerminalKind, Program), Failure> {
-    let path = env
-        .iter()
-        .rev()
-        .find(|(name, _)| name == "PATH")
-        .and_then(|(_, value)| value.as_deref());
-    let program = path
-        .into_iter()
-        .flat_map(std::env::split_paths)
-        .map(|directory| directory.join(harness.program()))
-        .find(|candidate| candidate.is_absolute() && executable(candidate))
-        .ok_or(Failure::Terminal(TerminalFailure::HarnessNotFound {
-            harness,
-        }))?;
-    let flags = if resume {
-        harness.resume_args()
-    } else {
-        harness.launch_args()
-    };
-    let argv = std::iter::once(program.into_os_string())
-        .chain(flags.iter().map(OsString::from))
-        .collect();
-    Ok((TerminalKind::Agent { harness }, Program::Argv(argv)))
-}
-
 /// Admits `plan`, takes its slot and starts it.
 async fn spawn(
     shared: &Arc<Shared>,
@@ -252,7 +207,7 @@ async fn spawn(
     worktree: PathBuf,
     mut env: Vec<(OsString, Option<OsString>)>,
 ) -> Result<TerminalInfo, Failure> {
-    let plan = controlled(shared, workspace, plan, &mut env);
+    controlled(shared, workspace, &mut env, &plan.kind);
     let permit = shared
         .terminals
         .admission
@@ -300,28 +255,18 @@ async fn spawn(
     Ok(info)
 }
 
-/// An interactive shell's or a Terminal agent's share of the control layer
-/// (phase 12): the Workspace's terminal origin in its environment, last,
-/// and a Terminal agent's MCP arguments after its own. A script gets none
-/// (Q7), nor does anything while the control server isn't listening.
+/// An interactive shell's share of the control layer (phase 12): the
+/// Workspace's terminal origin in its environment, last. A script gets
+/// none (Q7), nor does anything while the control server isn't listening.
 fn controlled(
     shared: &Shared,
     workspace: WorkspaceId,
-    plan: Plan,
     env: &mut Vec<(OsString, Option<OsString>)>,
-) -> Plan {
-    let Some(control) = crate::control::launch::terminal(shared, workspace, &plan.kind) else {
-        return plan;
-    };
-    env.extend(control.environment);
-    let program = match plan.program {
-        Program::Argv(mut argv) => {
-            argv.extend(control.arguments);
-            Program::Argv(argv)
-        }
-        other => other,
-    };
-    Plan { program, ..plan }
+    kind: &TerminalKind,
+) {
+    if let Some(control) = crate::control::launch::terminal(shared, workspace, kind) {
+        env.extend(control);
+    }
 }
 
 /// Takes `kind`'s slot in `workspace`: a setup or run script already

@@ -230,7 +230,9 @@ fn a_script_takes_no_typing() {
 #[test]
 fn a_paste_over_the_limit_is_refused_whole() {
     let temp = tempfile::tempdir().unwrap();
-    let shell = Program::Argv(vec!["/bin/sh".into()]);
+    let shell = Program::LoginShell {
+        shell: "/bin/sh".into(),
+    };
     let terminal = Terminal::spawn(spec(temp.path(), shell, false), quiet()).unwrap();
 
     let refused = terminal.input(Input::Paste("x".repeat(MAX_PASTE + 1)));

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use ensemblr_client::integrations::{SourceFreshness, SourceProblem, TrackerSource};
 use ensemblr_core::ProjectId;
 use ensemblr_core::attachment::Attachment;
-use ensemblr_core::integrations::{IssueSource, Person, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{IssueSource, LinearTeamId, Person, TrackerIssue, TrackerKey};
 use ensemblr_core::message::Message;
 
 use crate::model::chat::composer::{message, token_text};
@@ -154,15 +154,56 @@ pub(crate) enum Sort {
     Updated,
 }
 
+/// A Linear team as the team facet lists it: its id, and its key, with
+/// its organization when two connected organizations use the same key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Team {
+    /// Its id.
+    pub(crate) id: LinearTeamId,
+    /// `ENG`, or `ENG · Acme`.
+    pub(crate) label: String,
+}
+
 /// The Board's filters over the Backlog.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Filters {
     /// Which trackers.
     pub(crate) source: SourceFacet,
+    /// Which Linear team's issues, or every tracker's.
+    pub(crate) team: Option<Team>,
     /// Whose.
     pub(crate) assignee: AssigneeFilter,
     /// In what order.
     pub(crate) sort: Sort,
+}
+
+impl Filters {
+    /// These filters showing `source`'s issues: GitHub's have no team, so
+    /// choosing them lets the team go.
+    pub(crate) fn with_source(&self, source: SourceFacet) -> Self {
+        Self {
+            source,
+            team: if source == SourceFacet::Github {
+                None
+            } else {
+                self.team.clone()
+            },
+            ..self.clone()
+        }
+    }
+
+    /// These filters showing `team`'s issues, or every team's.
+    pub(crate) fn with_team(&self, team: Option<Team>) -> Self {
+        Self {
+            team,
+            ..self.clone()
+        }
+    }
+}
+
+/// Whether `issue` is of `team`, when one is chosen.
+fn of_team(issue: &TrackerIssue, team: Option<&Team>) -> bool {
+    team.is_none_or(|team| issue.team.as_ref().is_some_and(|its| its.id == team.id))
 }
 
 /// Whether `issue` is someone's `filter` keeps; `me` are the people the
@@ -230,6 +271,7 @@ pub(crate) fn shown(
             SourceFacet::Linear => issue.key.source() == IssueSource::Linear,
             SourceFacet::Github => issue.key.source() == IssueSource::Github,
         })
+        .filter(|(_, issue)| of_team(issue, filters.team.as_ref()))
         .filter(|(_, issue)| assigned(issue, &filters.assignee, me))
         .filter(|(_, issue)| facet.is_none_or(|facet| issue.takers.contains(&facet)))
         .filter(|(_, issue)| matches(issue, text))
@@ -268,6 +310,45 @@ pub(crate) fn assignees(issues: &[TrackerIssue]) -> Vec<Person> {
     let mut people: Vec<Person> = by_id.into_values().cloned().collect();
     people.sort_by(|a, b| a.name.cmp(&b.name));
     people
+}
+
+/// Every Linear team with an issue among `issues`, once each, by label. A
+/// key two organizations share carries its organization's name.
+pub(crate) fn teams(issues: &[TrackerIssue]) -> Vec<Team> {
+    let mut by_id: BTreeMap<&LinearTeamId, (&str, Option<&str>)> = BTreeMap::new();
+    for issue in issues {
+        if let Some(team) = &issue.team {
+            by_id
+                .entry(&team.id)
+                .or_insert((team.key.as_str(), issue.organization_name.as_deref()));
+        }
+    }
+    let shared = |key: &str| {
+        by_id
+            .values()
+            .filter(|(other, _)| other.eq_ignore_ascii_case(key))
+            .count()
+            > 1
+    };
+    let mut teams: Vec<Team> = by_id
+        .iter()
+        .map(|(id, (key, organization))| Team {
+            id: (*id).clone(),
+            label: match organization {
+                Some(organization) if shared(key) => format!("{key} \u{b7} {organization}"),
+                _ => (*key).to_owned(),
+            },
+        })
+        .collect();
+    teams.sort_by(|a, b| a.label.cmp(&b.label));
+    teams
+}
+
+/// Whether the Board offers the team facet: with a choice to make, two
+/// teams or more, or a team already chosen to go back from; never over
+/// GitHub's issues, which have no team.
+pub(crate) fn offers_teams(teams: &[Team], filters: &Filters) -> bool {
+    filters.source != SourceFacet::Github && (teams.len() > 1 || filters.team.is_some())
 }
 
 /// One banner: a failure, and every source that failed so.

@@ -45,7 +45,11 @@ fn states() -> Vec<Surface> {
             // A Project header on the keyboard shows its fold chevron.
             d.tab_to(&format!("project-{}", project_id(1)));
         }),
-        surface("hover-sidebar-row", crowded, |d| d.hover(&row(6))),
+        surface("hover-sidebar-row", crowded, |d| {
+            // Below the fold at the minimum size, as for the ring.
+            d.scroll_into_view(&row(6), "sidebar-list");
+            d.hover(&row(6));
+        }),
         surface("focus-ring-approval", super::on("approval-pending"), |d| {
             d.tab_to("approval");
         }),
@@ -68,6 +72,9 @@ fn states() -> Vec<Surface> {
         surface("pressed-chat-tab", super::on("timeline-kinds"), |d| {
             d.hold("chat-tab-1");
         }),
+        surface("hover-chat-tab", super::on("timeline-kinds"), |d| {
+            d.hover("chat-tab-1");
+        }),
         surface("pressed-dock-tab", super::on("dock-terminal"), |d| {
             d.hold("dock-tab-1");
         }),
@@ -87,15 +94,6 @@ fn states() -> Vec<Surface> {
             super::on("backlog-issues"),
             |d| {
                 d.right_click("issue-#327");
-            },
-        ),
-        surface(
-            "surface-dock-agent-picker",
-            super::super::terminals::agents_on,
-            |d| {
-                super::dialog(d, |d| {
-                    command(d, Box::new(crate::command::terminals::LaunchTerminalAgent));
-                });
             },
         ),
         surface("surface-sync-map", super::on("sync-board"), |d| {

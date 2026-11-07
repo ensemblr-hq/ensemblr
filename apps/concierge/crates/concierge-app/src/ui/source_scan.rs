@@ -228,6 +228,18 @@ fn every_menu_is_built_from_menu_rows() {
 }
 
 #[test]
+fn no_refresh_button_swaps_its_icon_for_a_spinner() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let found = ensemblr_ui::source_scan::spinner_refreshes_under(&manifest.join("src")).unwrap();
+    assert!(
+        found.is_empty(),
+        "`.loading(..)` swaps the refresh icon for a spinner; use \
+         ensemblr_ui::refresh::Refresh, which turns the icon:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
 fn every_dialog_opens_through_the_shell() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let found = ensemblr_ui::source_scan::foreign_dialogs_under(&manifest.join("src")).unwrap();

@@ -7,11 +7,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use ensemblr_client::ClientError;
+use ensemblr_core::ProjectId;
 use gpui::{
-    AnyElement, App, Entity, FontWeight, Global, IntoElement, ObjectFit, ParentElement as _,
-    Pixels, Styled as _, StyledImage as _, div, img,
+    AnyElement, App, Entity, FontWeight, Global, Hsla, IntoElement, ObjectFit, ParentElement as _,
+    Pixels, Styled as _, StyledImage as _, div, hsla, img,
 };
-use gpui_component::{ActiveTheme as _, Icon, IconName};
+use gpui_component::ActiveTheme as _;
 
 use crate::state::app::AppState;
 
@@ -73,20 +74,47 @@ pub(crate) fn owner_avatar(
         .into_any_element()
 }
 
-/// A Project's mark: the avatar of the owner its GitHub `remote`
-/// (`owner/repo`) names, or a folder for a Project with none.
-pub(crate) fn project_avatar(
-    app: &Entity<AppState>,
-    remote: Option<&str>,
-    size: Pixels,
-    cx: &mut App,
-) -> AnyElement {
-    match remote.and_then(|remote| remote.split_once('/')) {
-        Some((owner, _)) => owner_avatar(app, owner, size, cx),
-        None => Icon::new(IconName::Folder)
-            .size(size)
-            .text_color(cx.theme().muted_foreground)
-            .into_any_element(),
+/// A Project's mark: its own initial on its own muted tint, the same in
+/// the sidebar, Settings, the Board and Create from. An owner's avatar
+/// told nothing apart: one user's Projects all share it.
+pub(crate) fn project_mark(id: ProjectId, name: &str, size: Pixels, cx: &App) -> AnyElement {
+    let (fill, ink) = tint(id, cx.theme().is_dark());
+    div()
+        .flex_none()
+        .size(size)
+        .rounded(size * 0.22)
+        .bg(fill)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(size * 0.64)
+        .line_height(size)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(ink)
+        .child(initial(name))
+        .into_any_element()
+}
+
+/// The hues a Project's tint takes: none near the attention yellow, the
+/// failure red or the accent blue, so a mark never reads as a state.
+const HUES: [f32; 6] = [20., 150., 175., 265., 295., 330.];
+
+/// `id`'s fill and ink, for a `dark` theme or a light one: the same hue
+/// for as long as the Project lives, whatever it is called.
+fn tint(id: ProjectId, dark: bool) -> (Hsla, Hsla) {
+    // FNV-1a over the id's text: stable across runs and builds.
+    let hash = id
+        .to_string()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    let at = usize::try_from(hash % HUES.len() as u64).unwrap_or_default();
+    let hue = HUES.get(at).copied().unwrap_or_default() / 360.;
+    if dark {
+        (hsla(hue, 0.28, 0.27, 1.), hsla(hue, 0.55, 0.82, 1.))
+    } else {
+        (hsla(hue, 0.42, 0.87, 1.), hsla(hue, 0.5, 0.28, 1.))
     }
 }
 
@@ -155,7 +183,49 @@ fn refresh_soon(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::initial;
+    use ensemblr_core::ProjectId;
+
+    use super::{initial, tint};
+
+    /// WCAG 2's contrast ratio between two colours.
+    fn contrast(one: gpui::Hsla, other: gpui::Hsla) -> f32 {
+        let luminance = |color: gpui::Hsla| {
+            let rgb = color.to_rgb();
+            let linear = |value: f32| {
+                if value <= 0.040_45 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+        };
+        let (one, other) = (luminance(one), luminance(other));
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
+    }
+
+    #[test]
+    fn every_project_mark_reads_and_keeps_its_tint() {
+        let ids: Vec<ProjectId> = (0..24)
+            .map(|at| {
+                format!("0192f2a0-7c1e-7d3a-9b4e-{at:012x}")
+                    .parse()
+                    .unwrap()
+            })
+            .collect();
+        for id in &ids {
+            for dark in [false, true] {
+                let (fill, ink) = tint(*id, dark);
+                assert!(contrast(fill, ink) >= 4.5, "{id} dark {dark}");
+                assert_eq!(tint(*id, dark), (fill, ink));
+            }
+        }
+        let hues: std::collections::BTreeSet<u32> = ids
+            .iter()
+            .map(|id| tint(*id, false).0.h.to_bits())
+            .collect();
+        assert!(hues.len() > 1, "two dozen Projects took one tint");
+    }
 
     #[test]
     fn the_placeholder_shows_the_first_letter_capitalized() {

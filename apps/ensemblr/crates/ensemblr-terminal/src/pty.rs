@@ -85,8 +85,6 @@ fn command(spec: &SpawnSpec) -> Result<CommandBuilder, SpawnError> {
             command.args(["-c", script.as_str()]);
             command
         }
-        Program::Argv(argv) if !argv.is_empty() => CommandBuilder::from_argv(argv.clone()),
-        Program::Argv(_) => return Err(SpawnError::Exec("nothing to run".to_owned())),
     };
     command.cwd(&spec.cwd);
     for (name, value) in &spec.env {

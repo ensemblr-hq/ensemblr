@@ -12,7 +12,9 @@
 //! both step through an agent's Questions with [`question`] (phase 8). Both
 //! draw a chat's history through [`timeline`] (ADR 0131), grow their
 //! multi-line fields with [`grow`], open their dialogs and confirmations
-//! through [`dialog`], and every tooltip through [`tooltip`].
+//! through [`dialog`], every tooltip through [`tooltip`], every split
+//! button through [`split_button`], and a composer's dictation through
+//! [`dictation`].
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -20,7 +22,9 @@ pub mod assets;
 mod background_blur;
 pub mod chrome;
 pub mod clock;
+pub mod composer_frame;
 pub mod dialog;
+pub mod dictation;
 pub mod focus;
 pub mod grow;
 pub mod highlight;
@@ -30,10 +34,12 @@ pub mod markdown;
 pub mod menu;
 pub mod menu_fit;
 mod model;
+pub mod nested_scroll;
 pub mod parts;
 pub mod pill;
 pub mod probe;
 pub mod question;
+pub mod refresh;
 pub mod row_fill;
 pub mod scrollbars;
 pub mod settings_parts;
@@ -42,7 +48,9 @@ pub mod snapshots;
 #[cfg(any(test, feature = "test-support"))]
 pub mod source_scan;
 pub mod space;
+pub mod split_button;
 pub mod status_mark;
+pub mod tab_strip;
 pub mod theme;
 pub mod timeline;
 pub mod title_bar;

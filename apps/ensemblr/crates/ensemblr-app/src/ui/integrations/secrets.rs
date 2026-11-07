@@ -192,7 +192,7 @@ impl AccountsPanel {
             row(
                 account.label.clone(),
                 Some(format!("{} · {}", account.site_url, account.client_id).into()),
-                identity_controls(id, account.label.clone(), state.busy, check, remove),
+                identity_controls(id, account.label.clone(), state.busy, (check, remove), cx),
                 Some(
                     note(status, cx)
                         // A refused or unreachable identity reads as a failure.
@@ -247,8 +247,8 @@ fn identity_controls(
     id: ensemblr_core::integrations::InfisicalAccountId,
     label: String,
     busy: bool,
-    check: Entity<SecretsAccounts>,
-    remove: Entity<SecretsAccounts>,
+    (check, remove): (Entity<SecretsAccounts>, Entity<SecretsAccounts>),
+    cx: &App,
 ) -> AnyElement {
     h_flex()
         .flex_wrap()
@@ -263,25 +263,27 @@ fn identity_controls(
                 .on_click(move |_, _, cx| check.update(cx, |state, cx| state.check(id, cx))),
         )
         .child(
-            Button::new(SharedString::from(format!("infisical-remove-{id}")))
-                .ghost()
-                .dense()
-                .label(words::REMOVE)
-                .disabled(busy)
-                .on_click(move |_, window, cx| {
-                    let remove = remove.clone();
-                    confirm(
-                        Question {
-                            title: words::remove_question(&label).into(),
-                            description: words::REMOVE_LINE.into(),
-                            ok: words::REMOVE.into(),
-                            variant: ButtonVariant::Danger,
-                        },
-                        move |cx| remove.update(cx, |state, cx| state.remove(id, cx)),
-                        window,
-                        cx,
-                    );
-                }),
+            crate::ui::destructive::ghost(
+                Button::new(SharedString::from(format!("infisical-remove-{id}"))),
+                cx,
+            )
+            .dense()
+            .label(words::REMOVE)
+            .disabled(busy)
+            .on_click(move |_, window, cx| {
+                let remove = remove.clone();
+                confirm(
+                    Question {
+                        title: words::remove_question(&label).into(),
+                        description: words::REMOVE_LINE.into(),
+                        ok: words::REMOVE.into(),
+                        variant: ButtonVariant::Danger,
+                    },
+                    move |cx| remove.update(cx, |state, cx| state.remove(id, cx)),
+                    window,
+                    cx,
+                );
+            }),
         )
         .into_any_element()
 }
@@ -333,14 +335,10 @@ impl AddIdentity {
         };
         Self {
             accounts,
-            label: field(words::LABEL, window, cx),
+            label: field(words::LABEL_PLACEHOLDER, window, cx),
             site: cx.new(|cx| InputState::new(window, cx).default_value(words::US_CLOUD)),
-            client_id: field(words::CLIENT_ID, window, cx),
-            secret: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(words::CLIENT_SECRET)
-                    .masked(true)
-            }),
+            client_id: field(words::CLIENT_ID_PLACEHOLDER, window, cx),
+            secret: cx.new(|cx| InputState::new(window, cx).masked(true)),
             refused: None,
         }
     }

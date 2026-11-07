@@ -7,7 +7,7 @@
 //! The tokens live in one [`Registry`] for the daemon's run: a Session's
 //! is minted as its Harness starts (`super::launch::decorate`) and goes
 //! when the process ends; a Workspace's terminals share one, minted at its
-//! first shell or Terminal agent and gone when it is archived or deleted.
+//! first shell and gone when it is archived or deleted.
 
 use std::collections::HashMap;
 use std::fmt;

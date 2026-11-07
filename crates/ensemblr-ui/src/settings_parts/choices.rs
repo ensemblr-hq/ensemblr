@@ -31,6 +31,9 @@ use gpui_component::{
 
 use super::{group, note};
 
+mod segmented;
+pub use segmented::segmented;
+
 /// One choice: its name, the line under it, and whether it can be chosen.
 #[derive(Debug, Clone)]
 pub struct Choice {
@@ -120,12 +123,7 @@ pub fn radios(
         .iter()
         .map(|choice| choice.enabled && !locked)
         .collect();
-    let focused = focus.handle.is_focused(window);
-    if !focused {
-        // The next time the list gets the keyboard, it starts from the choice.
-        focus.ring.set(None);
-    }
-    let ringed = ring(&enabled, focus.ring.get(), chosen);
+    let ringed = ringed(focus, &enabled, chosen, window);
     let rows = choices
         .into_iter()
         .enumerate()
@@ -140,7 +138,7 @@ pub fn radios(
                 .checked(chosen == Some(index))
                 .disabled(!enabled.get(index).copied().unwrap_or(false))
                 .tab_stop(false)
-                .when(focused && ringed == Some(index), |radio| {
+                .when(ringed == Some(index), |radio| {
                     radio.focus_ring_style(window, cx)
                 })
                 // The ring follows a click, so Enter after it means this
@@ -163,7 +161,22 @@ pub fn radios(
                 .into_any_element()
         })
         .collect();
-    let keys = enabled.clone();
+    keyed(id, focus, enabled, chosen, choose)
+        .child(group(rows, cx))
+        .into_any_element()
+}
+
+/// The one Tab stop of a list of choices, radios or segments: the arrows
+/// move the focus ring over the `enabled` choices and Space or Enter runs
+/// `choose` on the ringed one.
+pub(super) fn keyed(
+    id: &'static str,
+    focus: &RadioFocus,
+    enabled: Vec<bool>,
+    chosen: Option<usize>,
+    choose: Choose,
+) -> gpui::Stateful<gpui::Div> {
+    let locked = !enabled.iter().any(|enabled| *enabled);
     let moved = Rc::clone(&focus.ring);
     div()
         .id(id)
@@ -173,10 +186,10 @@ pub fn radios(
                 return;
             };
             cx.stop_propagation();
-            let from = ring(&keys, moved.get(), chosen);
+            let from = ring(&enabled, moved.get(), chosen);
             match key {
                 RadioKey::Move(forward) => {
-                    if let Some(next) = next_choice(&keys, from, forward) {
+                    if let Some(next) = next_choice(&enabled, from, forward) {
                         moved.set(Some(next));
                         window.refresh();
                     }
@@ -188,8 +201,21 @@ pub fn radios(
                 }
             }
         })
-        .child(group(rows, cx))
-        .into_any_element()
+}
+
+/// The choice the focus ring is on, once the list has the keyboard: none
+/// while it doesn't, and the list starts from the choice the next time.
+pub(super) fn ringed(
+    focus: &RadioFocus,
+    enabled: &[bool],
+    chosen: Option<usize>,
+    window: &Window,
+) -> Option<usize> {
+    if !focus.handle.is_focused(window) {
+        focus.ring.set(None);
+        return None;
+    }
+    ring(enabled, focus.ring.get(), chosen)
 }
 
 /// What a key does to a list of radios.

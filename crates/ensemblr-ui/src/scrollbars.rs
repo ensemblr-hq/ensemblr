@@ -15,6 +15,8 @@ use gpui::base::ScrollbarMode;
 use gpui::{App, Global};
 use gpui_component::Theme;
 
+use crate::clock::Clock;
+
 /// How long a bar stays after the last scroll or hover, before it fades.
 pub const IDLE: Duration = Duration::from_secs(1);
 
@@ -57,15 +59,28 @@ struct Watching;
 impl Global for Watching {}
 
 /// gpui-component rebuilds the scrollbars' timing, with its own idle, on
-/// every theme change; this puts [`IDLE`] back.
-fn keep_idle(cx: &mut App) {
+/// every theme change; this puts [`IDLE`] back. [`crate::clock::freeze`]
+/// calls it too.
+pub(crate) fn keep_idle(cx: &mut App) {
+    let idle = idle(cx);
     let mut base = gpui::base::Theme::global(cx);
     let motion = base.scrollbar.motion();
-    if motion.idle() == IDLE {
+    if motion.idle() == idle {
         return;
     }
-    base.scrollbar = base.scrollbar.clone().with_motion(motion.with_idle(IDLE));
+    base.scrollbar = base.scrollbar.clone().with_motion(motion.with_idle(idle));
     cx.set_global(base);
+}
+
+/// [`IDLE`], or none while the clock is frozen: a bar times its idle on the
+/// system's clock, so a snapshot would show it or not by how fast the
+/// machine drew the scene. A frozen app shows its bars as they rest.
+fn idle(cx: &App) -> Duration {
+    if matches!(cx.try_global::<Clock>(), Some(Clock::Frozen(_))) {
+        Duration::ZERO
+    } else {
+        IDLE
+    }
 }
 
 #[cfg(test)]
@@ -103,6 +118,22 @@ mod tests {
 
         cx.update(|cx| auto_hide(false, cx));
         assert_eq!(shown(cx).0, ScrollbarMode::Always);
+    }
+
+    #[gpui::test]
+    fn a_frozen_clock_leaves_bars_at_rest_after_a_scroll_through_a_theme_change(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            crate::theme::init(cx);
+            auto_hide(true, cx);
+            crate::clock::freeze(0, cx);
+        });
+        assert_eq!(shown(cx), (ScrollbarMode::Hover, std::time::Duration::ZERO));
+
+        cx.update(|cx| Theme::change(ThemeMode::Dark, None, cx));
+        cx.run_until_parked();
+        assert_eq!(shown(cx), (ScrollbarMode::Hover, std::time::Duration::ZERO));
     }
 
     #[gpui::test]

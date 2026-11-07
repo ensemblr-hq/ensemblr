@@ -371,6 +371,9 @@ pub(crate) const EMAIL: &str = "Email";
 /// The email field's placeholder.
 pub(crate) const EMAIL_PLACEHOLDER: &str = "you@example.com";
 
+/// The invite field's placeholder: someone else's address.
+pub(crate) const INVITE_PLACEHOLDER: &str = "Their email, such as grace@example.com";
+
 /// The sign-in step's button.
 pub(crate) const SEND_CODE: &str = "Send code";
 

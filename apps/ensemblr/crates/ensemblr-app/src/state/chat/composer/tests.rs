@@ -37,8 +37,10 @@ fn the_popup_follows_the_word_at_the_caret(cx: &mut TestAppContext) {
     assert_eq!(issues.trigger.sigil, Sigil::Issues);
     assert_eq!(issues.items, vec![PopupItem::Note(words::NO_TRACKER)]);
     assert!(!issues.has_items(), "a note can be picked");
+    // A draft's agent has listed no commands yet: the note says so, not
+    // that none match.
     let commands = typed("/co", cx).unwrap();
-    assert_eq!(commands.items, vec![PopupItem::Note(words::NO_COMMANDS)]);
+    assert_eq!(commands.items, vec![PopupItem::Note(words::NONE_LISTED)]);
     assert_eq!(typed("fix it", cx), None);
 }
 

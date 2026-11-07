@@ -45,16 +45,23 @@ impl MainWindow {
                     copy: shell::COPY_PATH,
                     copied: shell::PATH_COPIED,
                 });
-                failure(words.what.into(), words.next.into(), path, ctx, cx).into_any_element()
+                failure(
+                    (words.what.into(), words.next.into()),
+                    path,
+                    app.daemon_log_tail(),
+                    ctx,
+                    cx,
+                )
+                .into_any_element()
             }
             Connection::Incompatible => failure(
-                shell::INCOMPATIBLE.into(),
-                shell::INCOMPATIBLE_NEXT.into(),
+                (shell::INCOMPATIBLE.into(), shell::INCOMPATIBLE_NEXT.into()),
                 Some(Shown {
                     text: shell::STOP_OLD_DAEMON.into(),
                     copy: shell::COPY_COMMAND,
                     copied: shell::COMMAND_COPIED,
                 }),
+                &[],
                 ctx,
                 cx,
             )
@@ -206,12 +213,31 @@ fn start_card(start: Start, ctx: &Ctx, cx: &App) -> AnyElement {
 /// in, what happens next, and Retry (the design language, §4.1: never a
 /// banner across the window).
 fn failure(
-    what: SharedString,
-    next: SharedString,
+    (what, next): (SharedString, SharedString),
     recovery: Option<Shown>,
+    log: &[String],
     ctx: &Ctx,
     cx: &App,
 ) -> impl IntoElement {
+    // The log's last lines under its path, so "its log says why" can be
+    // read where it is said.
+    let tail = (!log.is_empty()).then(|| {
+        v_flex()
+            .debug_selector(|| "failure-log".to_owned())
+            .mt_1()
+            .px_2()
+            .py_1p5()
+            .gap_1()
+            .rounded_md()
+            .bg(cx.theme().secondary)
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .children(
+                log.iter()
+                    .map(|line| div().child(SharedString::from(line.clone()))),
+            )
+    });
     let live = command::availability(CommandId::Retry, ctx).is_live();
     let shown = recovery.as_ref().map(|recovery| {
         div()
@@ -239,7 +265,8 @@ fn failure(
         h_flex()
             .items_start()
             .gap_2()
-            .max_w(px(440.))
+            .w_full()
+            .max_w(px(FAILURE_MAX))
             .child(div().flex_none().mt(px(4.)).child(status_mark(
                 Mark::Failed {
                     failure: TurnFailure::Disconnected,
@@ -247,7 +274,11 @@ fn failure(
                 cx,
             )))
             .child(
+                // It shrinks to the block, so a long path or log line wraps
+                // instead of running off the window.
                 v_flex()
+                    .flex_1()
+                    .min_w_0()
                     .gap_1()
                     .child(
                         div()
@@ -262,6 +293,7 @@ fn failure(
                             .child(next),
                     )
                     .children(shown)
+                    .children(tail)
                     .child(
                         h_flex().pt_1().gap_2().children(copy).child(
                             Button::new("retry-connecting")
@@ -276,6 +308,9 @@ fn failure(
             ),
     )
 }
+
+/// The widest a failure's block runs: room for a log line's start.
+const FAILURE_MAX: f32 = 560.;
 
 /// A command or path a failure shows in a code box, with the button that
 /// copies it.

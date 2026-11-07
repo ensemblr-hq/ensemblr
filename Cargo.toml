@@ -298,10 +298,13 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 # Core only parses and formats ids, so no default features and no randomness.
 # A crate that generates ids turns on `v4` or `v7` itself.
 uuid = { version = "1.27.0", default-features = false, features = ["std"] }
-# Dictation in the Linux UI (ADR 0027). whisper.cpp, built from source by
+# Dictation (ADR 0027, 0142). whisper.cpp, built from source by
 # whisper-rs-sys with CMake, a C++ compiler and bindgen; CPU only, so no GPU
 # features. `.cargo/config.toml` sets the instruction set GGML targets.
 whisper-rs = "0.16.0"
+# Dictation's microphone on macOS, through Core Audio (ADR 0142). Linux
+# records through PipeWire instead.
+cpal = "0.18.2"
 # Downloads dictation's speech model. Blocking, rustls over ring (already in
 # the tree through GPUI) with Mozilla's roots compiled in; no gzip, no
 # OpenSSL.

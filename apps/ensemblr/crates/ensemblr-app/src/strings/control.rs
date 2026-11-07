@@ -177,7 +177,6 @@ const ACTIONS: &[(&str, &str)] = &[
     ("sendFollowUp", "send a follow-up to another chat"),
     ("messageConcierge", "message the Concierge"),
     ("closeTab", "close a chat tab"),
-    ("launchHarness", "start a coding agent in a terminal"),
     ("startTerminal", "start a terminal"),
     ("stopTerminal", "stop a terminal"),
     ("writeTerminal", "type into a terminal"),
@@ -194,10 +193,6 @@ const ACTIONS: &[(&str, &str)] = &[
     ("setName", "rename its chat"),
     ("setBranchName", "rename the branch"),
     ("setSummary", "set its chat's summary"),
-    (
-        "updateArchitectureDiagram",
-        "update the architecture diagram",
-    ),
     ("addDiffComments", "add review comments"),
     ("resolveDiffComments", "resolve review comments"),
     ("startReview", "start a review"),

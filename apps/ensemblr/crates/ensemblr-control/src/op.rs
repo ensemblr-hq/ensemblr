@@ -28,8 +28,6 @@ pub enum Op {
     ListModels,
     /// `ensemblr_close_tab`.
     CloseTab,
-    /// `ensemblr_launch_harness`.
-    LaunchHarness,
     /// `ensemblr_start_terminal`.
     StartTerminal,
     /// `ensemblr_list_run_scripts`.
@@ -78,10 +76,6 @@ pub enum Op {
     SetBranchName,
     /// `ensemblr_set_summary`.
     SetSummary,
-    /// `ensemblr_get_architecture_diagram`.
-    GetArchitectureDiagram,
-    /// `ensemblr_update_architecture_diagram`.
-    UpdateArchitectureDiagram,
     /// `ensemblr_get_conversation_status`.
     GetConversationStatus,
     /// `ensemblr_get_last_message`.
@@ -145,7 +139,7 @@ pub enum Op {
 
 impl Op {
     /// Every op, in table order.
-    pub const ALL: [Self; 64] = [
+    pub const ALL: [Self; 61] = [
         Self::SpawnChatTab,
         Self::StartConversation,
         Self::SendFollowUp,
@@ -154,7 +148,6 @@ impl Op {
         Self::MessageConcierge,
         Self::ListModels,
         Self::CloseTab,
-        Self::LaunchHarness,
         Self::StartTerminal,
         Self::ListRunScripts,
         Self::StopTerminal,
@@ -179,8 +172,6 @@ impl Op {
         Self::SetName,
         Self::SetBranchName,
         Self::SetSummary,
-        Self::GetArchitectureDiagram,
-        Self::UpdateArchitectureDiagram,
         Self::GetConversationStatus,
         Self::GetLastMessage,
         Self::ReadConversation,

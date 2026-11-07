@@ -42,29 +42,38 @@ pub(crate) fn mac(cx: &App) -> bool {
         .map_or(cfg!(target_os = "macos"), |style| style.mac)
 }
 
-/// The reference, filtered by `filter`.
+/// What the reference says when the filter matches nothing.
+fn nothing(cx: &App) -> AnyElement {
+    div()
+        .py_4()
+        .text_body()
+        .text_color(cx.theme().muted_foreground)
+        .child(words::NOTHING)
+        .into_any_element()
+}
+
+/// The reference, filtered by `filter`, as the ⌘/ dialog lists it: every
+/// line, a scope's heading too, one [`ROW`] tall, so a list cut to whole
+/// rows ends on a row's edge.
 pub(crate) fn table(filter: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     let _ = window;
     let rows = shortcuts::reference(mac(cx));
     let groups = shortcuts::filtered(&rows, filter);
     let muted = cx.theme().muted_foreground;
     if groups.is_empty() {
-        return div()
-            .py_4()
-            .text_body()
-            .text_color(muted)
-            .child(words::NOTHING)
-            .into_any_element();
+        return nothing(cx);
     }
     v_flex()
         .w_full()
-        .gap_4()
         .children(groups.into_iter().map(|(scope, rows)| {
             v_flex()
                 .w_full()
                 .child(
                     div()
-                        .h(px(24.))
+                        .h(px(ROW))
+                        .flex()
+                        .items_end()
+                        .pb_1()
                         .text_small()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(muted)
@@ -75,15 +84,37 @@ pub(crate) fn table(filter: &str, window: &mut Window, cx: &mut App) -> AnyEleme
         .into_any_element()
 }
 
-/// One shortcut: what it does, then its caps.
-fn row(shortcut: &Shortcut, cx: &App) -> impl IntoElement {
+/// The reference, filtered by `filter`, as Settings shows it: each scope a
+/// section, its shortcuts rows in the standard card.
+pub(crate) fn cards(filter: &str, cx: &App) -> AnyElement {
+    use ensemblr_ui::settings_parts::{group, section, sections};
+    let rows = shortcuts::reference(mac(cx));
+    let groups = shortcuts::filtered(&rows, filter);
+    if groups.is_empty() {
+        return nothing(cx);
+    }
+    sections()
+        .children(groups.into_iter().map(|(scope, rows)| {
+            let rows = rows
+                .into_iter()
+                .map(|shortcut| {
+                    line(shortcut, cx)
+                        .px(px(ensemblr_ui::space::CARD))
+                        .py_2()
+                        .into_any_element()
+                })
+                .collect();
+            section(words::scope(scope), None, group(rows, cx), cx)
+        }))
+        .into_any_element()
+}
+
+/// What a shortcut does, then its caps, on one line.
+fn line(shortcut: &Shortcut, cx: &App) -> gpui::Div {
     h_flex()
         .w_full()
-        .h(px(ROW))
         .gap_3()
         .justify_between()
-        .border_t_1()
-        .border_color(cx.theme().border.opacity(0.6))
         .child(
             div()
                 .min_w_0()
@@ -99,6 +130,14 @@ fn row(shortcut: &Shortcut, cx: &App) -> impl IntoElement {
                     cx,
                 )),
         )
+}
+
+/// One shortcut: what it does, then its caps.
+fn row(shortcut: &Shortcut, cx: &App) -> impl IntoElement {
+    line(shortcut, cx)
+        .h(px(ROW))
+        .border_t_1()
+        .border_color(cx.theme().border.opacity(0.6))
 }
 
 /// The ⌘/ dialog: a filter over the reference, and its one line.
@@ -150,12 +189,19 @@ impl Render for ShortcutsDialog {
                 div()
                     .id("shortcut-reference")
                     .w_full()
-                    .max_h(window.viewport_size().height - px(CHROME))
+                    .max_h(whole_rows(window.viewport_size().height - px(CHROME)))
                     .overflow_y_scroll()
                     .pb_1()
                     .child(table),
             )
     }
+}
+
+/// The tallest the list can be in `room`, cut to whole rows, so at rest it
+/// ends on a row's edge rather than through one.
+fn whole_rows(room: gpui::Pixels) -> gpui::Pixels {
+    let rows = (f32::from(room) / ROW).floor().max(1.);
+    px(rows * ROW)
 }
 
 /// Opens the reference; with `filter`, already filtered (the scenes').
@@ -188,4 +234,22 @@ pub(crate) fn show(
         filter.update(cx, |filter, cx| filter.focus(window, cx));
     });
     dialog
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::px;
+
+    use super::{ROW, whole_rows};
+
+    #[test]
+    fn the_dialog_list_is_cut_to_whole_rows() {
+        for room in [100., 333., 600., 1201.5] {
+            let cut = f32::from(whole_rows(px(room)));
+            assert!(cut <= room, "{room}");
+            assert!(room - cut < ROW, "{room}");
+            assert_eq!(cut.rem_euclid(ROW), 0., "{room}");
+        }
+        assert_eq!(whole_rows(px(10.)), px(ROW));
+    }
 }

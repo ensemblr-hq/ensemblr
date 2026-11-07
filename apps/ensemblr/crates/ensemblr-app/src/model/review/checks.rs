@@ -233,13 +233,11 @@ impl<T: PartialEq> Expanded<T> {
     }
 }
 
-/// A compact thread row's excerpt: the comment's first line with words
-/// on it; the row clamps it to one line with an ellipsis.
-pub(crate) fn excerpt(body: &str) -> &str {
-    body.lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or_default()
+/// A compact thread row's excerpt: the comment's words run together on
+/// one line, its line breaks and runs of spaces closed up; the row wraps
+/// it to three lines and cuts the rest with an ellipsis.
+pub(crate) fn excerpt(body: &str) -> String {
+    body.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Whether the title and description can be written: no pull request
@@ -490,10 +488,10 @@ mod tests {
     }
 
     #[test]
-    fn a_compact_thread_shows_its_first_line_with_words() {
+    fn a_compact_thread_runs_its_lines_together() {
         assert_eq!(
-            excerpt("\n  Use the shared Lru here.\nAnd more."),
-            "Use the shared Lru here."
+            excerpt("\n  Use the shared Lru here.\n\nAnd   more."),
+            "Use the shared Lru here. And more."
         );
         assert_eq!(excerpt(""), "");
     }

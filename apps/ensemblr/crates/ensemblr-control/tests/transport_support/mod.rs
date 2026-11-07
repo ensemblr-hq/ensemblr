@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ensemblr_control::audience::{Audience, AudienceKind, Features};
+use ensemblr_control::audience::{Audience, AudienceKind};
 use ensemblr_control::origin::{Origin, OriginKind, Token};
 use ensemblr_control::registry::Registry;
 use ensemblr_control::server::{self, Config, Running};
@@ -78,7 +78,6 @@ impl Dispatch for Shared {
             has_chat_tab: origin.has_chat_tab,
             delegation: Delegation::Ensemblr,
             review: false,
-            features: Features::default(),
             retired: false,
         }
     }

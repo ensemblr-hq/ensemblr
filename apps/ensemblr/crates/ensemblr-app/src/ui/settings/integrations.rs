@@ -1,22 +1,32 @@
-//! Integrations: dictation, and phase 14's Linear and Infisical accounts,
-//! whose body phase 14 brings here (phase 15 §1.2, Builder C hosts it).
+//! Integrations: dictation and its speech model (ADR 0142), and phase 14's
+//! Linear and Infisical accounts, whose body phase 14 brings here (phase
+//! 15 §1.2, Builder C hosts it).
 
 use gpui::{AnyView, App, Context, Entity, IntoElement, Render, Subscription, Window};
 
 use super::pane::PaneContext;
 use super::row::form::{Form, pane_view, stack};
 use crate::model::settings::Pane;
+use crate::model::settings::panes::GroupId;
+use crate::state::dictation::DictationModel;
 use crate::state::app::AppState;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let app = context.app.clone();
     pane_view(window, cx, |config, window, cx| {
-        let subscription = cx.observe(&app, |_, _, cx| cx.notify());
+        let mut subscriptions = vec![cx.observe(&app, |_, _, cx| cx.notify())];
+        let dictation = crate::state::dictation::dictation(cx);
+        if let Some(dictation) = &dictation {
+            // Where the speech model is now, as the pane opens.
+            dictation.update(cx, DictationModel::refresh);
+            subscriptions.push(cx.observe(dictation, |_, _, cx| cx.notify()));
+        }
         IntegrationsPane {
             form: Form::new(Pane::Integrations, config, window, cx),
             app,
-            _app: subscription,
+            dictation,
+            _subscriptions: subscriptions,
         }
     })
 }
@@ -25,7 +35,8 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
 struct IntegrationsPane {
     form: Form,
     app: Entity<AppState>,
-    _app: Subscription,
+    dictation: Option<Entity<DictationModel>>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl std::fmt::Debug for IntegrationsPane {
@@ -36,7 +47,13 @@ impl std::fmt::Debug for IntegrationsPane {
 
 impl Render for IntegrationsPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let mut sections = self.form.groups(&[], window, cx);
+        let mut sections = vec![super::dictation::group(
+            &self.form,
+            self.dictation.as_ref(),
+            window,
+            cx,
+        )];
+        sections.extend(self.form.groups(&[GroupId::Dictation], window, cx));
         sections.extend(crate::ui::integrations::secrets::sections(
             &self.app, window, cx,
         ));

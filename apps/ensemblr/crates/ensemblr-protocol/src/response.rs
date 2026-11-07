@@ -14,6 +14,7 @@ use crate::info::{
     BranchInfo, DaemonStatus, ProjectInfo, PullRequestInfo, WorkspaceDetail, WorkspaceSummary,
 };
 use crate::integrations::IntegrationsResponse;
+use crate::dictation::DictationStatus;
 use crate::media::Media;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
@@ -156,6 +157,16 @@ pub enum Response {
     Media {
         /// It.
         media: Media,
+    },
+    /// Where dictation stands.
+    Dictation {
+        /// Its status.
+        status: DictationStatus,
+    },
+    /// What a recording said.
+    Transcribed {
+        /// The words, trimmed.
+        text: String,
     },
     /// Phase 15's answers.
     #[serde(untagged)]

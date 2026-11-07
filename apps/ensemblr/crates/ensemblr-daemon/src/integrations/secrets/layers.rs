@@ -1,6 +1,6 @@
 //! The secret layers of a process's environment (plan §2.8, G11's order):
 //! Infisical's values below the plain rows, the Secret rows above them.
-//! Every terminal, run and setup script, Terminal agent and compute-queue
+//! Every terminal, run and setup script and compute-queue
 //! job gets them through `terminals::env`, resolved as it launches; a
 //! native chat's launch (`sessions::launch`) never calls this, so Claude
 //! Code, Codex and Pi get neither (Ensemblr 0.2's ADR 0051). Each value is

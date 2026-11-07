@@ -1,6 +1,6 @@
 # Working in Ensemblr
 
-You run in a terminal of an Ensemblr Workspace, as a Terminal agent. A Workspace is a git worktree of its own, on its own branch. Ensemblr's control tools drive the app itself: Sessions in chat tabs, terminals, the diff and its review comments, the Board, Linear. The `ensemblr` skill holds the reference for `.ensemblr/settings.toml`, run scripts, Workspaces and git.
+You run in a terminal of an Ensemblr Workspace. A Workspace is a git worktree of its own, on its own branch. Ensemblr's control tools drive the app itself: Sessions in chat tabs, terminals, the diff and its review comments, the Board, Linear. The `ensemblr` skill holds the reference for `.ensemblr/settings.toml`, run scripts, Workspaces and git.
 
 Every terminal of this Workspace shares one identity, so Ensemblr can't tell which agent you are. That has three consequences:
 

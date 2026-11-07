@@ -108,7 +108,7 @@ pub struct MouseInput {
     pub mods: Mods,
 }
 
-/// Input for a terminal that takes it: a Shell or a Terminal agent.
+/// Input for a terminal that takes it: a Shell.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Input {

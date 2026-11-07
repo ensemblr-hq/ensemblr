@@ -14,8 +14,7 @@
 //! View holds a Run submenu with one item a run script of the Workspace on
 //! screen (phase 9): the in-app menu builds it as it opens, and the menu
 //! bar is set again when the scripts change ([`set_run_scripts`]), with no
-//! accelerators (guide 13). Launch Terminal Agent is absent, not disabled,
-//! while Terminal agents are off (Ensemblr 0.2's harnesses document).
+//! accelerators (guide 13).
 //!
 //! Phase 15 (Builder B) groups Settings' panes into View ▸ Settings ▸ and
 //! the themes into View ▸ Appearance ▸, the theme in use checked. The
@@ -188,10 +187,6 @@ pub(crate) fn entries(place: MenuPlace) -> Vec<Entry> {
     entries
 }
 
-/// Launch Terminal Agent, which is absent rather than disabled while
-/// Terminal agents are off.
-const LAUNCH_AGENT: CommandId = CommandId::Terminal(TerminalCommand::LaunchTerminalAgent);
-
 /// What the menu bar was last set with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct BarState {
@@ -199,8 +194,6 @@ struct BarState {
     checks: Checks,
     /// The run scripts of the Workspace on screen, by name.
     scripts: Vec<String>,
-    /// Terminal agents are on (`app.experimental.tuiHarnesses`).
-    agents: bool,
 }
 
 impl Global for BarState {}
@@ -217,15 +210,13 @@ pub(crate) fn bar(open_at_login: bool) -> Vec<Menu> {
     })
 }
 
-/// The menu bar `state` makes. Launch Terminal Agent is absent from it
-/// while Terminal agents are off.
+/// The menu bar `state` makes.
 fn bar_with(state: &BarState) -> Vec<Menu> {
     BAR.iter()
         .map(|(name, place)| {
             let items = place.map_or_else(edit, |place| {
                 entries(place)
                     .into_iter()
-                    .filter(|entry| state.agents || *entry != Entry::Command(LAUNCH_AGENT))
                     .filter_map(|entry| bar_item(&entry, state))
                     .collect()
             });
@@ -293,9 +284,8 @@ fn bar_action(id: CommandId, checks: Checks) -> MenuItem {
 
 /// Sets the macOS menu bar, with Open at Login checked when `open_at_login`
 /// says. The start calls it once, and again when that setting changes;
-/// nothing else rebuilds it but [`set_run_scripts`], [`set_theme_check`]
-/// and [`set_terminal_agents`] (AppKit asks `is_action_available` for each
-/// item).
+/// nothing else rebuilds it but [`set_run_scripts`] and [`set_theme_check`]
+/// (AppKit asks `is_action_available` for each item).
 pub(crate) fn set_menu_bar(open_at_login: bool, cx: &mut App) {
     let before = cx.try_global::<BarState>().cloned().unwrap_or_default();
     let state = BarState {
@@ -320,12 +310,6 @@ pub(crate) fn set_theme_check(theme: ThemeChoice, cx: &mut App) {
 /// changed: its Run submenu lists them (phase 9).
 pub(crate) fn set_run_scripts(scripts: Vec<String>, cx: &mut App) {
     reset_bar(cx, |state| state.scripts = scripts);
-}
-
-/// Sets the menu bar again when Terminal agents were turned on or off:
-/// Launch Terminal Agent is in it only while they are on.
-pub(crate) fn set_terminal_agents(agents: bool, cx: &mut App) {
-    reset_bar(cx, |state| state.agents = agents);
 }
 
 /// Sets the menu bar again with `change` made to what it was last set
@@ -381,7 +365,6 @@ fn in_app_rows(rows: Rows, place: MenuPlace, ctx: &Ctx, window: &mut Window, cx:
     let mut rows = rows;
     for entry in entries(place) {
         rows = match entry {
-            Entry::Command(LAUNCH_AGENT) if !ctx.terminals.agents => rows,
             Entry::Command(id) if on_linux(id) => rows.row(row(id, ctx)),
             Entry::RunScripts if ctx.terminals.scripts.is_empty() => rows,
             Entry::RunScripts => {
@@ -693,11 +676,10 @@ mod tests {
     }
 
     #[test]
-    fn view_runs_each_script_with_no_key_and_launches_no_agent_while_they_are_off() {
+    fn view_runs_each_script_with_no_key() {
         let state = super::BarState {
             checks: super::Checks::default(),
             scripts: vec!["dev-server".to_owned(), "storybook".to_owned()],
-            agents: false,
         };
         let view = &super::bar_with(&state)[3];
         let run = view.items.iter().find_map(|item| match item {
@@ -716,17 +698,6 @@ mod tests {
             })
             .unwrap_or_default();
         assert_eq!(names, ["Dev server", "Storybook"]);
-        let launches = |view: &gpui::Menu| {
-            view.items.iter().any(|item| {
-                matches!(item, MenuItem::Action { name, .. } if name.as_ref() == "Launch Terminal Agent…")
-            })
-        };
-        assert!(!launches(view));
-        let on = super::BarState {
-            agents: true,
-            ..state
-        };
-        assert!(launches(&super::bar_with(&on)[3]), "on, it is there");
         // With no scripts, no empty Run submenu.
         let none = &bar(false)[3];
         assert!(

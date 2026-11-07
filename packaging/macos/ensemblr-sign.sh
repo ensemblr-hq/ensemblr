@@ -52,7 +52,8 @@ main() {
         program=$ENSEMBLR_APP/Contents/MacOS/$name
         codesign "${options[@]}" --identifier "$(identifier "$name")" "$program"
     done
-    codesign "${options[@]}" "$ENSEMBLR_APP"
+    # The app records the microphone for dictation (ADR 0142).
+    codesign "${options[@]}" --entitlements "$here/ensemblr/app.entitlements" "$ENSEMBLR_APP"
     codesign --verify --deep --strict --verbose=2 "$ENSEMBLR_APP"
     codesign --display --verbose=2 "$ENSEMBLR_APP" 2>&1 |
         grep -E '^(Identifier|Authority|TeamIdentifier|Runtime Version|Signature)='

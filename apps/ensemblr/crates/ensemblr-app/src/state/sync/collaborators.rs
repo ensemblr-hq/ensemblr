@@ -38,7 +38,7 @@ impl CollaboratorsSheet {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let email = cx.new(|cx| InputState::new(window, cx).placeholder(words::EMAIL_PLACEHOLDER));
+        let email = cx.new(|cx| InputState::new(window, cx).placeholder(words::INVITE_PLACEHOLDER));
         Self {
             _app: cx.observe(&app, |_, _, cx| cx.notify()),
             app,

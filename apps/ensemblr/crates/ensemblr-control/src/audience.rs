@@ -1,6 +1,6 @@
 //! Who is calling and when (phase 12's §3.5–3.6), as the one decision
 //! function reads them: the [`Audience`] (static: role and depth, chat
-//! tab, delegation, review, the feature flags) cuts the tool list, and the
+//! tab, delegation, review) cuts the tool list, and the
 //! [`Moment`] (Plan Mode, AFK, the Permission mode) joins it at dispatch.
 //! The types are the lead's; [`crate::policy`] (Builder B) folds them.
 
@@ -19,23 +19,14 @@ pub enum AudienceKind {
     Manager,
     /// A sub-agent at depth 2, or one whose lineage isn't proven.
     Leaf,
-    /// A Workspace terminal's origin: a shell or a Terminal agent.
+    /// A Workspace terminal's origin: an interactive shell.
     Terminal,
     /// A Concierge Task (phase 13): no Workspace of its own, the five
-    /// Concierge-only ops, none of the 20 withheld from it.
+    /// Concierge-only ops, none of the 17 withheld from it.
     Concierge,
     /// The Concierge daemon's Bridge token (ADR 0124): no tools listed, no
     /// playbook, and only the Bridge's five ops answer it.
     Bridge,
-}
-
-/// The experimental switches the table's `flag:` rows follow, read live.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct Features {
-    /// `app.experimental.tuiHarnesses`.
-    pub tui_harnesses: bool,
-    /// `app.experimental.architectureDiagram`.
-    pub architecture_diagram: bool,
 }
 
 /// The static half of who is calling: what cuts the tool list.
@@ -51,8 +42,6 @@ pub struct Audience {
     pub delegation: Delegation,
     /// It is a review (`SpawnKind::Review`), which may not open a review.
     pub review: bool,
-    /// The feature flags.
-    pub features: Features,
     /// A retired origin (phase 13's Concierge after a handover): only the
     /// brief and the gate.
     pub retired: bool,

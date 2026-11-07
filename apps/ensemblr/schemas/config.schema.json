@@ -370,30 +370,13 @@
 				},
 				"dictation": {
 					"type": "object",
-					"description": "Voice dictation for the composer. Non-secret configuration only — the API key lives in the macOS Keychain, never here.",
+					"description": "Voice dictation for the composer. The speech model downloads to this machine and transcribes there; audio never leaves it (ADR 0142).",
 					"additionalProperties": false,
 					"properties": {
 						"enabled": {
 							"type": "boolean",
-							"default": false,
+							"default": true,
 							"description": "Show the composer's mic control and accept dictation."
-						},
-						"baseUrl": {
-							"type": "string",
-							"default": "https://api.openai.com/v1",
-							"description": "Root of any OpenAI-compatible API, so OpenAI, Groq, or a local whisper-server all work without a code change.",
-							"format": "uri"
-						},
-						"model": {
-							"type": "string",
-							"default": "gpt-4o-mini-transcribe",
-							"description": "Transcription model id sent to that endpoint."
-						},
-						"language": {
-							"type": "string",
-							"enum": ["en"],
-							"default": "en",
-							"description": "Dictation language. Ships English-only; the field exists so widening later is a value change rather than a schema migration."
 						}
 					}
 				},
@@ -432,11 +415,6 @@
 					"description": "Settings → Experimental.",
 					"additionalProperties": false,
 					"properties": {
-						"architectureDiagram": {
-							"type": "boolean",
-							"default": false,
-							"description": "Enable the workspace architecture diagram: its pane, its two agent-control ops, and the `architecture-diagram` skill."
-						},
 						"autoRunAfterSetup": {
 							"type": "boolean",
 							"default": false,
@@ -446,11 +424,6 @@
 							"type": "boolean",
 							"default": false,
 							"description": "Expose developer-facing panels and diagnostics."
-						},
-						"tuiHarnesses": {
-							"type": "boolean",
-							"default": false,
-							"description": "Enable the third-party CLI agent harnesses Ensemblr launches into a terminal tab: the launcher, its menu item and shortcut, and the `launchHarness` agent-control op."
 						}
 					}
 				},

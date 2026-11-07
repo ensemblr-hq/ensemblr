@@ -26,6 +26,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("wizard-welcome", welcome),
+        scene("wizard-welcome-picked", welcome_picked),
         scene("wizard-harness-none", harness_none),
         scene("wizard-harness-codex-only", harness_codex_only),
         scene("wizard-github-signed-out", github_signed_out),
@@ -62,6 +63,17 @@ fn wizard(
 /// Welcome: three ways to start, none picked yet.
 fn welcome(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     wizard(none_ready(), |_, _| {}, chrome, window, cx)
+}
+
+/// Welcome with a start picked: Continue joins the footer.
+fn welcome_picked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard(
+        none_ready(),
+        |onboarding, cx| onboarding.pick(Some(Start::Folder), cx),
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// No agent ready: every card says what to run.

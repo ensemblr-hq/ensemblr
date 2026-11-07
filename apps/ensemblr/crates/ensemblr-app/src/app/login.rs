@@ -1,11 +1,14 @@
 //! Opening at login (phase 7 §2.8; Concierge ADR 0081): off by default,
 //! an XDG autostart entry that starts the app hidden on Linux, and the
 //! main app's login item on macOS, whose login launch stays resident with
-//! no window. The `OpenAtLogin` command toggles it until phase 15's
-//! Settings, and the menu bar's check mark follows what the system says.
+//! no window. Where a Nix configuration starts the app, it decides instead
+//! (ADR 0143). The `OpenAtLogin` command toggles it, and the menu bar's
+//! check mark follows what the system says.
 
 use std::sync::Arc;
 
+use ensemblr_core::product::Product;
+use ensemblr_desktop::login::nix::{NixAutostart, NixOr};
 use ensemblr_desktop::login::{LoginItems, OpenAtLogin};
 use gpui::{App, AppContext as _};
 
@@ -17,7 +20,7 @@ use crate::command;
 use crate::strings;
 
 /// This build's login item: an XDG autostart entry that starts it hidden on
-/// Linux, the main app's login item on macOS.
+/// Linux, the main app's login item on macOS, unless Nix starts it.
 #[cfg_attr(
     target_os = "macos",
     expect(
@@ -36,23 +39,47 @@ pub(super) fn items() -> Option<Arc<dyn LoginItems>> {
         let contents = xdg::entry(strings::tray::APP_NAME, &program, &["--hidden"])
             .inspect_err(|error| tracing::warn!(%error, "no autostart entry"))
             .ok()?;
-        Some(Arc::new(XdgAutostart::new(entry, contents)))
+        Some(Arc::new(NixOr::new(
+            nix(),
+            XdgAutostart::new(entry, contents),
+        )))
     }
     #[cfg(target_os = "macos")]
     {
-        Some(Arc::new(
+        Some(Arc::new(NixOr::new(
+            nix(),
             ensemblr_desktop::login::main_app::MainAppItem::new(window::APP_ID),
-        ))
+        )))
     }
+}
+
+/// Where this channel's Nix module would start it: `<service>-ui.service`,
+/// as `nix/ensemblr-home-manager.nix` names it.
+fn nix() -> NixAutostart {
+    let service = Product::built().channel.spec().service_name;
+    NixAutostart::new(&format!("{service}-ui.service"))
 }
 
 /// Whether the app opens at login, as the system last said, for Settings
 /// → General (phase 15); nothing decides it where the start made no
 /// login item (snapshots, tests).
 pub(crate) fn state(cx: &App) -> OpenAtLogin {
-    cx.try_global::<Ensemblr>()
-        .map_or(OpenAtLogin::NOTHING, |ensemblr| ensemblr.open_at_login)
+    if let Some(ensemblr) = cx.try_global::<Ensemblr>() {
+        return ensemblr.open_at_login;
+    }
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    if let Some(shown) = cx.try_global::<Shown>() {
+        return shown.0;
+    }
+    OpenAtLogin::NOTHING
 }
+
+/// What Settings shows in a scene, which starts no app to ask the system.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) struct Shown(pub(crate) OpenAtLogin);
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+impl gpui::Global for Shown {}
 
 /// Reads whether the app opens at login, off the main thread, and checks
 /// the menu item to match.

@@ -38,7 +38,7 @@ Terminals that cost nothing when you can't see them. The daemon owns every PTY a
    - when the daemon stops, interactive terminals save their scrollback to `.context/terminals/`;
    - after a restart, each comes back as read-only history above a fresh shell.
 9. **Secrets:** add the output redactor as an interface now; it's a no-op until phase 14 hands it resolved secret values.
-10. **Terminal agents** (Claude Code, Codex and Vibe running in their own TUIs) start from a command behind a setting that's off by default, and run in a dock tab. Phase 12 adds the control layer's env and MCP config to them.
+10. **Terminal agents** (Claude Code, Codex and Vibe running in their own TUIs) start from a command behind a setting that's off by default, and run in a dock tab. Phase 12 adds the control layer's env and MCP config to them. ADR 0141 removed them later.
 11. **Command table:** add every command this phase creates (toggle dock, new terminal, close terminal, next and previous terminal, run or stop the default script, the per-script run commands, attach selection to chat) to phase 7's table. The macOS menu stays complete and no chord has two meanings.
 12. **Bench:**
     - The scenario gains 10 terminals across its workspaces, printing about 200 lines a second in total, one of them in the visible workspace's dock.

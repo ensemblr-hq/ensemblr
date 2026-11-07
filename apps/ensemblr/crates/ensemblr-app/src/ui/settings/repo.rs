@@ -21,13 +21,14 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, note, note_with_code, with_code};
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::InteractiveElement as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::pane::PaneContext;
 use super::row::{Badge, RowState};
@@ -209,8 +210,9 @@ fn summary(row: &KeyRow) -> Option<String> {
 }
 
 /// What a key's row says under it: its [`summary`] with the disclosure
-/// beside it and, opened, every layer, the one in effect marked, then the
-/// user's own value when a layer above hides it.
+/// beside it and, opened, every layer, the one in effect marked; then,
+/// open or not, that the user's own value, in the field beside, isn't the
+/// one in effect when a layer above wins.
 fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> Option<AnyElement> {
     let shown = |value: &serde_json::Value| words::shown(row.key, value);
     let has_layers = row.layers.len() > 1;
@@ -241,9 +243,22 @@ fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> Option<AnyEl
         .personal
         .as_ref()
         .zip(row.effective.as_ref())
-        .filter(|_| open && row.shadowed)
+        // Always shown: the field beside holds this value, so the row must
+        // say at once that another layer's is the one in effect.
+        .filter(|_| row.shadowed)
         .map(|(yours, winner)| {
-            note_with_code(&words::shadowed(&shown(yours), winner.provenance), cx)
+            h_flex()
+                .debug_selector(|| "repo-row-shadowed".to_owned())
+                .items_start()
+                .gap_2()
+                .child(
+                    div().pt_0p5().child(
+                        gpui_component::Icon::new(IconName::Info)
+                            .xsmall()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+                )
+                .child(note_with_code(&words::shadowed(&shown(yours), winner.provenance), cx))
         });
     Some(
         v_flex()

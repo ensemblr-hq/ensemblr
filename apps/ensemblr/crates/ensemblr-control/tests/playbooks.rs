@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use ensemblr_control::audience::{Audience, AudienceKind, Features};
+use ensemblr_control::audience::{Audience, AudienceKind};
 use ensemblr_control::describe::{description, instructions};
 use ensemblr_control::op::Op;
 use ensemblr_control::plugin::FILES;
@@ -20,23 +20,17 @@ use ensemblr_core::control::Delegation;
 use ensemblr_policy::Spelling;
 use serde_json::Value;
 
-const ON: Features = Features {
-    tui_harnesses: true,
-    architecture_diagram: true,
-};
-
 fn audience(kind: AudienceKind) -> Audience {
     Audience {
         kind,
         has_chat_tab: !matches!(kind, AudienceKind::Terminal | AudienceKind::Concierge),
         delegation: Delegation::Ensemblr,
         review: false,
-        features: Features::default(),
         retired: false,
     }
 }
 
-/// Every audience a playbook is written for, with the flags off and on.
+/// Every audience a playbook is written for.
 fn audiences() -> Vec<Audience> {
     let kinds = [
         AudienceKind::Root,
@@ -60,14 +54,6 @@ fn audiences() -> Vec<Audience> {
         delegation: Delegation::Native,
         ..root
     });
-    let flagged: Vec<Audience> = all
-        .iter()
-        .map(|audience| Audience {
-            features: ON,
-            ..*audience
-        })
-        .collect();
-    all.extend(flagged);
     all
 }
 
@@ -79,8 +65,6 @@ fn holds(audience: Audience, def: &ToolDef) -> bool {
     let native = kind == AudienceKind::Root && audience.delegation == Delegation::Native;
     let applies = [
         (Withheld::EVERYONE, true),
-        (Withheld::TUI, !audience.features.tui_harnesses),
-        (Withheld::DIAGRAM, !audience.features.architecture_diagram),
         (Withheld::SUB, descendant),
         (Withheld::SUB_UNLISTED, descendant),
         (Withheld::LEAF, kind == AudienceKind::Leaf),
@@ -206,21 +190,13 @@ fn every_op_is_described_in_the_callers_spelling() {
 }
 
 #[test]
-fn a_playbook_follows_the_role_the_flags_and_the_spelling() {
+fn a_playbook_follows_the_role_and_the_spelling() {
     let root = audience(AudienceKind::Root);
     let orchestrator = instructions(&root, Spelling::Bare);
     assert!(orchestrator.contains("`ensemblr_start_conversation`"));
     assert!(orchestrator.contains("`ensemblr_start_review`"));
-    assert!(!orchestrator.contains("ensemblr_launch_harness"));
-    let flagged = instructions(
-        &Audience {
-            features: ON,
-            ..root
-        },
-        Spelling::Mcp,
-    );
-    assert!(flagged.contains("`mcp__ensemblr__ensemblr_launch_harness`"));
-    assert!(flagged.contains("`mcp__ensemblr__ensemblr_get_architecture_diagram`"));
+    let spelled = instructions(&root, Spelling::Mcp);
+    assert!(spelled.contains("`mcp__ensemblr__ensemblr_start_conversation`"));
     let native = instructions(
         &Audience {
             delegation: Delegation::Native,

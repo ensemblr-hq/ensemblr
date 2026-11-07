@@ -50,9 +50,6 @@ impl ChatTabsView {
             | ChatTabCommand::PreviousPrompt
             | ChatTabCommand::NextPrompt => self.run_on_timeline(command, window, cx),
             ChatTabCommand::FocusComposer => self.focus_composer(window, cx),
-            ChatTabCommand::TogglePreview => {
-                self.on_composer(window, cx, ComposerView::toggle_preview);
-            }
             ChatTabCommand::ToggleModelPicker => {
                 self.on_composer(window, cx, ComposerView::toggle_picker);
             }

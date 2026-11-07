@@ -148,6 +148,7 @@ pub(crate) fn health(phrase: Phrase) -> String {
         Phrase::Incompatible => "Daemon needs a restart".to_owned(),
         Phrase::NoAgent => "No agent installed".to_owned(),
         Phrase::Harness(which, problem) => format!("{} {}", harness(which), problem_words(problem)),
+        Phrase::Setup(check) => format!("{} needs fixing", crate::strings::setup::name(check)),
     }
 }
 
@@ -180,6 +181,7 @@ pub(crate) fn line_state(phrase: Phrase) -> String {
         Phrase::Unreachable => "Not running".to_owned(),
         Phrase::Incompatible => "Another version".to_owned(),
         Phrase::NoAgent => "None installed".to_owned(),
+        Phrase::Setup(_) => "Needs fixing".to_owned(),
         Phrase::Harness(_, problem) => {
             let words = problem_words(problem);
             let mut first = words.chars();

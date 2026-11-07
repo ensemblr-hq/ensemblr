@@ -72,7 +72,7 @@ pub(crate) fn down(down: &DaemonDown) -> DownWords {
         next,
         path: path.cloned(),
     };
-    let log_says = "Its log, below, says why. Fix that, then retry.".to_owned();
+    let log_says = "Its log says why. Fix that, then retry.".to_owned();
     match down {
         DaemonDown::NotAnswering => words(UNREACHABLE, UNREACHABLE_NEXT.to_owned(), None),
         DaemonDown::Stopped { log } => words(
@@ -111,7 +111,7 @@ pub(crate) fn down(down: &DaemonDown) -> DownWords {
             ),
             StartRefusal::Directory => words(
                 "The daemon couldn't prepare one of its folders.",
-                "Its log, below, names the folder and the error. Fix that, then retry.".to_owned(),
+                "Its log names the folder and the error. Fix that, then retry.".to_owned(),
                 Some(log),
             ),
             StartRefusal::Store => words(
@@ -126,8 +126,8 @@ pub(crate) fn down(down: &DaemonDown) -> DownWords {
             ),
             StartRefusal::Environment => words(
                 "The daemon couldn't read one of its environment variables.",
-                "Its log, below, names the variable. Fix or unset it, quit Ensemblr and \
-                 open it again."
+                "Its log names the variable. Fix or unset it, quit Ensemblr and open it \
+                 again."
                     .to_owned(),
                 Some(log),
             ),

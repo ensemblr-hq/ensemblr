@@ -10,7 +10,7 @@ Phase 12 adds one measure and one load. 50 control agents run beside the scenari
 |---|---|---|---|
 | control_p99 | ≤ 5 ms | 0.1 ms | 0.1 ms |
 
-Each call resolves the user's settings to read two flags (`app.experimental.tuiHarnesses` and `architectureDiagram`). At 50 calls a second that cost stays inside the 0.1 ms.
+Each call resolves the user's settings to read two flags (`app.experimental.tuiHarnesses` and `architectureDiagram`). At 50 calls a second that cost stays inside the 0.1 ms. ADR 0141 removed both flags, and the read with them.
 
 ## Against phase 11
 

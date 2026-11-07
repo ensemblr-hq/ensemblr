@@ -6,6 +6,7 @@ use concierge_client::report::{human_bytes, human_duration};
 use concierge_client::{Diagnostics, HarnessCheck, LogSink, StorageKind};
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::InteractiveElement as _;
 use gpui::prelude::FluentBuilder as _;
@@ -67,13 +68,14 @@ impl DiagnosticsPane {
                         cx,
                     )))
                     .child(
-                        Button::new("refresh-diagnostics")
-                            .dense()
-                            .outline()
-                            .icon(IconName::RefreshCw)
-                            .label("Refresh")
-                            .loading(model.is_loading())
-                            .disabled(!connected)
+                        Refresh::new("refresh-diagnostics", model.is_loading())
+                            .map(|button| {
+                                button
+                                    .dense()
+                                    .outline()
+                                    .label("Refresh")
+                                    .disabled(!connected)
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.model.update(cx, DiagnosticsModel::load);
                             })),

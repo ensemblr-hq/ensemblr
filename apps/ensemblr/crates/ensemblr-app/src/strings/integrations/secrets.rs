@@ -100,6 +100,9 @@ pub(crate) const US_CLOUD: &str = "https://app.infisical.com";
 pub(crate) const EU_CLOUD: &str = "https://eu.infisical.com";
 pub(crate) const CLIENT_ID: &str = "Client ID";
 pub(crate) const CLIENT_SECRET: &str = "Client secret";
+/// The fields' placeholders: an example where a label would only repeat.
+pub(crate) const LABEL_PLACEHOLDER: &str = "Such as Production";
+pub(crate) const CLIENT_ID_PLACEHOLDER: &str = "From the identity's Universal Auth";
 pub(crate) const ADD: &str = "Add";
 pub(crate) const CANCEL: &str = "Cancel";
 pub(crate) const REPO_LINK: &str = "Secrets link";

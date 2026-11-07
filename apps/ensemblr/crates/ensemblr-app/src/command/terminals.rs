@@ -33,7 +33,7 @@ actions!(
     [
         /// Opens another Shell in the dock.
         NewTerminal,
-        /// Stops the selected Shell or Terminal agent and closes its tab.
+        /// Stops the selected Shell and closes its tab.
         CloseTerminal,
         /// Selects the dock's next tab.
         NextTerminal,
@@ -53,9 +53,6 @@ actions!(
         TerminalCopy,
         /// Pastes into the terminal.
         TerminalPaste,
-        /// Starts a Terminal agent; offered only while `config.json` turns
-        /// them on, absent otherwise.
-        LaunchTerminalAgent,
     ]
 );
 
@@ -81,13 +78,12 @@ pub(crate) enum TerminalCommand {
     AttachSelectionToChat,
     TerminalCopy,
     TerminalPaste,
-    LaunchTerminalAgent,
 }
 
 impl TerminalCommand {
     /// Every one, in the table's order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::NewTerminal,
         Self::CloseTerminal,
         Self::NextTerminal,
@@ -99,7 +95,6 @@ impl TerminalCommand {
         Self::AttachSelectionToChat,
         Self::TerminalCopy,
         Self::TerminalPaste,
-        Self::LaunchTerminalAgent,
     ];
 }
 
@@ -161,11 +156,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::Context(DOCK_CONTEXT, "ctrl-pageup"),
     ),
     terminal(
-        TerminalCommand::LaunchTerminalAgent,
-        &[(MenuPlace::View, 3)],
-        Keys::Global("secondary-shift-a"),
-    ),
-    terminal(
         TerminalCommand::RunOrStopDefaultScript,
         &[(MenuPlace::View, 4)],
         Keys::Global(RUN_CHORD),
@@ -213,7 +203,7 @@ pub(crate) struct TerminalCtx {
     pub(crate) open: bool,
     /// How many tabs its bar has.
     pub(crate) tabs: usize,
-    /// The tab shown is a Shell's or a Terminal agent's.
+    /// The tab shown is a Shell's.
     pub(crate) closes: bool,
     /// The open dock shows a terminal.
     pub(crate) terminal: bool,
@@ -230,9 +220,6 @@ pub(crate) struct TerminalCtx {
     /// The run scripts, by name, each with whether this Machine is
     /// offered it: the Run menu's items.
     pub(crate) scripts: Vec<(String, bool)>,
-    /// Terminal agents are on in `config.json`
-    /// (`app.experimental.tuiHarnesses`); off, their command is absent.
-    pub(crate) agents: bool,
 }
 
 impl TerminalCtx {
@@ -244,7 +231,6 @@ impl TerminalCtx {
         let open = layout.open.dock;
         let base = Self {
             open,
-            agents: app.terminal_agents(),
             ..Self::default()
         };
         let Some(facts) = app
@@ -291,8 +277,6 @@ pub(crate) enum TerminalReason {
     NoSetupScript,
     /// The setup script runs already.
     SetupRuns,
-    /// Terminal agents are off.
-    AgentsOff,
 }
 
 /// Whether a Workspace's dock is on screen: connected, a Workspace
@@ -349,7 +333,6 @@ pub(crate) fn availability(command: TerminalCommand, ctx: &Ctx) -> Availability 
         }
         TerminalCommand::TerminalCopy => unless(terminals.terminal, TerminalReason::NoTerminal),
         TerminalCommand::TerminalPaste => unless(terminals.typing, TerminalReason::NoTerminal),
-        TerminalCommand::LaunchTerminalAgent => unless(terminals.agents, TerminalReason::AgentsOff),
     }
 }
 
@@ -367,14 +350,13 @@ pub(crate) fn action(command: TerminalCommand) -> Box<dyn Action> {
         TerminalCommand::AttachSelectionToChat => Box::new(AttachSelectionToChat),
         TerminalCommand::TerminalCopy => Box::new(TerminalCopy),
         TerminalCommand::TerminalPaste => Box::new(TerminalPaste),
-        TerminalCommand::LaunchTerminalAgent => Box::new(LaunchTerminalAgent),
     }
 }
 
 /// `root`, the Main window's, with the terminal commands' Window-scope
 /// handlers that act on the dock's data, each through `handlers::on` so it
-/// is attached exactly when it is live. New Terminal, Launch Terminal
-/// Agent, Copy and Paste need the dock's own state: `ui::dock::attach`
+/// is attached exactly when it is live. New Terminal, Copy and Paste need
+/// the dock's own state: `ui::dock::attach`
 /// attaches them.
 pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<Layout>) -> Div {
     let handler = |command: TerminalCommand| {
@@ -529,8 +511,7 @@ fn act(
         TerminalCommand::NewTerminal
         | TerminalCommand::AttachSelectionToChat
         | TerminalCommand::TerminalCopy
-        | TerminalCommand::TerminalPaste
-        | TerminalCommand::LaunchTerminalAgent => {
+        | TerminalCommand::TerminalPaste => {
             tracing::debug!(?command, "the dock's own state runs it");
         }
     }

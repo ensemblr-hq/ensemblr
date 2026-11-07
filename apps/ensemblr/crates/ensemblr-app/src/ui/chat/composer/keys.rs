@@ -57,6 +57,10 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if !enter.shift && !enter.secondary && self.finish_dictation(cx) {
+            cx.stop_propagation();
+            return;
+        }
         if !enter.shift && !enter.secondary && self.popup_open(cx) {
             self.on_tab(&IndentInline, window, cx);
             return;
@@ -103,11 +107,11 @@ impl ComposerView {
         cx.stop_propagation();
     }
 
-    /// Escape closes the nearest layer: the popup, then a picker. With
+    /// Escape closes the nearest layer: a recording, the popup, then a picker. With
     /// nothing open it does nothing; it never clears the draft or stops
     /// the agent (DL §4.3).
     pub(super) fn on_escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.state.update(cx, ComposerState::dismiss) {
+        if self.cancel_dictation(cx) || self.state.update(cx, ComposerState::dismiss) {
             cx.stop_propagation();
         } else if self.picker.take().is_some() || self.thinking.take().is_some() {
             cx.notify();

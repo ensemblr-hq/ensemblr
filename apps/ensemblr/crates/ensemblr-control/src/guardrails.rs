@@ -26,7 +26,7 @@ pub const WINDOW_MS: i64 = 60_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spend {
     /// A spawn (the `S` ops): a conversation, a chat tab, a view, a review,
-    /// a Terminal agent, a Workspace.
+    /// a Workspace.
     Spawn,
     /// A terminal start (`T`).
     Terminal,

@@ -157,3 +157,51 @@ fn the_run_scripts_chevron_closes_its_open_menu(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert!(open(window), "and opens it again");
 }
+
+/// A dock on `tab` over `facts`, with nothing running, drawn.
+fn dock_on(
+    tab: DockTab,
+    facts: crate::model::dock::DockFacts,
+    cx: &mut TestAppContext,
+) -> &mut gpui::VisualTestContext {
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(
+            |saved| {
+                saved.open.dock = true;
+                saved.dock_tabs.insert(workspace_id(1), tab);
+            },
+            cx,
+        );
+    });
+    let (dock, window) =
+        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    state.update(window, |state, cx| {
+        state.show_offline(facts, Vec::new(), cx);
+    });
+    window.run_until_parked();
+    window
+}
+
+#[gpui::test]
+fn a_stopped_run_script_starts_from_its_pane(cx: &mut TestAppContext) {
+    let window = dock_on(DockTab::Run, facts(workspace_id(1), Vec::new()), cx);
+    assert!(
+        window.debug_bounds("run-start").is_some(),
+        "the stopped script's pane has Start"
+    );
+}
+
+#[gpui::test]
+fn without_a_setup_script_its_pane_offers_set_up_scripts(cx: &mut TestAppContext) {
+    let mut no_setup = facts(workspace_id(1), Vec::new());
+    no_setup.scripts.setup = None;
+    let window = dock_on(DockTab::Setup, no_setup, cx);
+    assert!(
+        window.debug_bounds("set-up-scripts").is_some(),
+        "the bar runs scripts, so the pane says where to set setup up"
+    );
+}

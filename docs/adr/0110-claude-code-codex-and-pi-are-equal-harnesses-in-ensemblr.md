@@ -1,5 +1,7 @@
 # Claude Code, Codex and Pi are equal Harnesses in Ensemblr
 
+Partly superseded by ADR 0141. Ensemblr has no Terminal agents any more: a dock terminal is a shell, a script or a setup run. The rest of this ADR stands. The text below is kept as the record of the earlier decision.
+
 Ensemblr 0.2 had two native agents, Pi over RPC and Claude Code through the TypeScript Agent SDK, and called them agent runtimes. It also called a CLI running as a TUI in a terminal tab a "harness": Claude Code, Codex or Mistral Vibe started with their skip-permission flags. Concierge already drives Claude Code over stream-json, Codex through its app-server (ADR 0087) and Pi over RPC (ADR 0089), and calls each of those a Harness. The shared crates (ADR 0102) keep Concierge's word, so Ensemblr has to give up one of its two.
 
 ## Decision

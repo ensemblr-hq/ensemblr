@@ -201,13 +201,8 @@ impl LinearView {
             range
                 .filter_map(|index| {
                     let issue = issues.get(index)?;
-                    let starts_group = index == 0
-                        || issues.get(index - 1).is_none_or(|previous| {
-                            previous.state != issue.state
-                                || previous.project_name != issue.project_name
-                        });
                     let selected = open.as_ref() == Some(&issue.identifier);
-                    Some(issue_row(issue, (starts_group, selected), &app, cx))
+                    Some(issue_row(issue, selected, &app, cx))
                 })
                 .collect::<Vec<_>>()
         })
@@ -299,21 +294,14 @@ impl Render for LinearView {
     }
 }
 
-fn issue_row(
-    issue: &TrackerIssue,
-    (starts_group, selected): (bool, bool),
-    app: &Entity<AppState>,
-    cx: &App,
-) -> AnyElement {
+fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &App) -> AnyElement {
     let identifier = issue.identifier.clone();
     let account = issue.account;
     let app = app.clone();
     let muted = ensemblr_ui::ink::meta(cx);
-    // The title takes the row's width; the number, state, Project and
-    // organisation share one quiet line under it.
-    let facts = [
-        Some(identifier.clone()),
-        starts_group.then(|| state_name(issue.state).to_string()),
+    // Three columns that hold down the list: the state's mark, then the
+    // title over the number, then Project and organisation as quiet text.
+    let place = [
         Some(
             issue
                 .project_name
@@ -326,6 +314,16 @@ fn issue_row(
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ");
+    let state = state_name(issue.state);
+    let mark = div()
+        .id(SharedString::from(format!("linear-state-{identifier}")))
+        .flex_none()
+        .w(px(MARK_SLOT))
+        .tip(state)
+        .child(ensemblr_ui::status_mark::issue_mark(
+            state_shape(issue.state),
+            cx,
+        ));
     // An inset tile with no rule under it, as the sidebar's rows: the room
     // around the words, not a line, keeps one issue from the next.
     let tile = v_flex()
@@ -338,18 +336,35 @@ fn issue_row(
         .when(selected, |row| row.bg(cx.theme().secondary))
         .hover(|row| row.bg(cx.theme().secondary.opacity(0.7)))
         .child(
-            div()
-                .truncate()
-                .text_body()
-                .font_weight(if selected {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::MEDIUM
-                })
-                .text_color(cx.theme().foreground)
-                .child(issue.title.clone()),
+            h_flex().items_center().child(mark).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_body()
+                    .font_weight(if selected {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(cx.theme().foreground)
+                    .child(issue.title.clone()),
+            ),
         )
-        .child(div().truncate().text_small().text_color(muted).child(facts))
+        .child(
+            h_flex()
+                .pl(px(MARK_SLOT))
+                .gap_2()
+                .text_small()
+                .text_color(muted)
+                .child(
+                    div()
+                        .flex_none()
+                        .min_w(px(ID_SLOT))
+                        .child(identifier.clone()),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(place)),
+        )
         .on_click(move |_, _, cx| {
             let identifier = identifier.clone();
             app.update(cx, |app, cx| {
@@ -363,6 +378,27 @@ fn issue_row(
         .px_2()
         .child(tile)
         .into_any_element()
+}
+
+/// The leading slot a row's state mark sits in: the mark and the gap to the
+/// title.
+const MARK_SLOT: f32 = ensemblr_ui::status_mark::SIZE + ensemblr_ui::space::INLINE;
+
+/// The least room an issue's number takes, so Project starts on one edge
+/// down the list ("TSC-1234" at the small size).
+const ID_SLOT: f32 = 64.;
+
+/// `state`'s mark.
+const fn state_shape(state: IssueState) -> ensemblr_ui::status_mark::IssueShape {
+    use ensemblr_ui::status_mark::IssueShape;
+    match state {
+        IssueState::Triage => IssueShape::Triage,
+        IssueState::Backlog => IssueShape::Backlog,
+        IssueState::Unstarted | IssueState::Open => IssueShape::Todo,
+        IssueState::Started => IssueShape::Started,
+        IssueState::Completed => IssueShape::Done,
+        IssueState::Canceled => IssueShape::Canceled,
+    }
 }
 
 fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {

@@ -39,7 +39,7 @@ The conversation view. The timeline stays smooth while agents stream, and a 10,0
    - **Attachments** in one ordered list: files, folders, images, issues, review threads, terminal selections, and pasted text over 5,000 characters, which is turned into an attachment automatically. Stored text sits in a tray above the draft. The daemon stores each attachment by content hash in the worktree's `.context/attachments/`.
    - **Autocomplete:** `@` for files (from a daemon file index that's bounded and kept up to date by phase 4's watcher), `/` for slash commands (phase 6's discovery), `#` for issues (filled by phase 14).
    - **Follow-up queue:** Steer / Queue / Block, with queue-now and send-now commands.
-   - A markdown preview toggle.
+   - A markdown preview toggle (removed later by ADR 0141).
    - Drafts kept in the app process per tab, as Concierge ADR 0043 does.
 7. **Context gauge** from phase 6's summaries; desktop notifications per chat with a setting; unread marks as daemon state, cleared when a tab is seen.
 8. **Command table:** add every command this phase creates (send, send now, queue follow-up, new chat tab, close tab, next and previous tab, collapse all, attach file, toggle markdown preview, focus composer) to phase 7's table. The macOS menu stays complete, and the accelerator test still finds no chord with two meanings.

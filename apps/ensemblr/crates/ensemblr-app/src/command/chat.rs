@@ -56,8 +56,6 @@ actions!(
         CollapseToolCalls,
         /// Puts the keyboard in the composer.
         FocusComposer,
-        /// Shows the draft as Markdown, or as text again.
-        TogglePreview,
         /// Scrolls the timeline to its newest entry and follows it again.
         JumpToLatest,
         /// Picks files to attach.
@@ -106,7 +104,6 @@ pub(crate) enum ChatTabCommand {
     Stop,
     CollapseToolCalls,
     FocusComposer,
-    TogglePreview,
     JumpToLatest,
     /// The shared rail's: the prompt before the one at the timeline's top.
     PreviousPrompt,
@@ -177,11 +174,6 @@ pub(crate) const COMMANDS: &[Command] = &[
             mac: "ctrl-o",
             linux: "alt-o",
         },
-    ),
-    command(
-        ChatTabCommand::TogglePreview,
-        &[(MenuPlace::View, 10)],
-        Keys::None,
     ),
     // Concierge's chords for the same jump; on Linux a focused terminal
     // keeps Ctrl+Shift+arrows for itself.
@@ -299,7 +291,6 @@ fn view_action(id: ChatTabCommand) -> Box<dyn Action> {
     match id {
         ChatTabCommand::CollapseToolCalls => Box::new(CollapseToolCalls),
         ChatTabCommand::FocusComposer => Box::new(FocusComposer),
-        ChatTabCommand::TogglePreview => Box::new(TogglePreview),
         ChatTabCommand::JumpToLatest => Box::new(JumpToLatest),
         ChatTabCommand::PreviousPrompt => Box::new(PreviousPrompt),
         ChatTabCommand::NextPrompt => Box::new(NextPrompt),

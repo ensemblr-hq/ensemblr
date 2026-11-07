@@ -1,7 +1,8 @@
 //! Why the daemon isn't there, as far as the app can tell: folded from the
 //! client's error, so the no-daemon screen can say why and what to do.
 
-use std::path::PathBuf;
+use std::io::{Read as _, Seek as _, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_client::{ClientError, StartRefusal};
@@ -36,7 +37,21 @@ pub(crate) enum DaemonDown {
     },
 }
 
+/// How many of the log's last lines the no-daemon screen shows.
+pub(crate) const TAIL_LINES: usize = 4;
+
+/// How much of the log's end is read for them.
+const TAIL_BYTES: u64 = 8 * 1024;
+
 impl DaemonDown {
+    /// The daemon's log, when the screen points at one.
+    pub(crate) fn log(&self) -> Option<&Path> {
+        match self {
+            Self::NotAnswering | Self::Stopped { log: None } => None,
+            Self::Stopped { log: Some(log) } | Self::Refused { log, .. } => Some(log),
+        }
+    }
+
     /// What `error` says about the daemon.
     pub(crate) fn of(error: &ClientError) -> Self {
         match error {
@@ -60,6 +75,53 @@ impl DaemonDown {
     }
 }
 
+/// The last [`TAIL_LINES`] lines of the log at `log`, or none when it
+/// can't be read: what the daemon said as it stopped.
+pub(crate) fn log_tail(log: &Path) -> Vec<String> {
+    let read = || -> std::io::Result<String> {
+        let mut file = std::fs::File::open(log)?;
+        let length = file.metadata()?.len();
+        file.seek(SeekFrom::Start(length.saturating_sub(TAIL_BYTES)))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    read().map_or_else(|_| Vec::new(), |text| tail(&text, TAIL_LINES))
+}
+
+/// `text`'s last `count` lines that hold something, without the terminal
+/// colour codes the daemon's log may carry.
+fn tail(text: &str, count: usize) -> Vec<String> {
+    let mut lines: Vec<String> = text
+        .lines()
+        .rev()
+        .map(|line| plain(line).trim_end().to_owned())
+        .filter(|line| !line.is_empty())
+        .take(count)
+        .collect();
+    lines.reverse();
+    lines
+}
+
+/// `line` without ANSI escape sequences (`ESC [ … letter`).
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // Skip to the sequence's final letter.
+            for next in chars.by_ref() {
+                if next.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// How long to wait before the next try: [`RETRY`] the first time and when
 /// the reason changed, else twice the last wait, up to [`RETRY_MAX`].
 pub(crate) fn next_wait(last: Option<Duration>, same_reason: bool) -> Duration {
@@ -76,7 +138,21 @@ mod tests {
 
     use ensemblr_client::{ClientError, StartRefusal};
 
-    use super::{DaemonDown, RETRY, RETRY_MAX, next_wait};
+    use super::{DaemonDown, RETRY, RETRY_MAX, log_tail, next_wait, tail};
+
+    #[test]
+    fn the_logs_last_lines_show_without_colour_codes_or_blank_lines() {
+        let text = "one\ntwo\n\n\u{1b}[2m2026-11-07\u{1b}[0m \u{1b}[31mERROR\u{1b}[0m the daemon stopped\n\n";
+        assert_eq!(
+            tail(text, 2),
+            ["two", "2026-11-07 ERROR the daemon stopped"]
+        );
+        assert_eq!(tail("", 4), Vec::<String>::new());
+        assert_eq!(
+            log_tail(std::path::Path::new("/nonexistent/daemon.log")),
+            Vec::<String>::new()
+        );
+    }
 
     #[test]
     fn the_wait_grows_to_half_a_minute_and_starts_over_when_the_reason_changes() {

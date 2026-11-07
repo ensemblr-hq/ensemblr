@@ -133,15 +133,6 @@
       ]
     },
     {
-      "name": "ensemblr_launch_harness",
-      "args": [
-        {
-          "name": "harnessId",
-          "required": true
-        }
-      ]
-    },
-    {
       "name": "ensemblr_start_terminal",
       "args": [
         {
@@ -434,19 +425,6 @@
         },
         {
           "name": "summary",
-          "required": true
-        }
-      ]
-    },
-    {
-      "name": "ensemblr_get_architecture_diagram",
-      "args": []
-    },
-    {
-      "name": "ensemblr_update_architecture_diagram",
-      "args": [
-        {
-          "name": "diagram",
           "required": true
         }
       ]
