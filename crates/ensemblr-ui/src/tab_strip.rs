@@ -177,12 +177,16 @@ pub struct Under {
 impl Under {
     /// A strip tab's, in front when `active`, laid on `base`, the surface
     /// the strip sits on; `tint` is a fill the tab wears at rest behind.
+    /// Each is the tab's own see-through fill token blended on `base`, as
+    /// the tab paints it, so the fade meets the tab without a seam in
+    /// either look (`Fill::on` would turn Ensemblr's neutral, apart from a
+    /// tab laid on a warmer base).
     #[must_use]
     pub fn tab(active: bool, base: Hsla, tint: Option<Hsla>, cx: &App) -> Self {
         let base = Hsla { a: 1., ..base };
-        let pressed = Fill::Pressed.on(base, cx);
+        let pressed = base.blend(Fill::Pressed.color(cx));
         if active {
-            let front = Fill::Selected.on(base, cx);
+            let front = base.blend(active_fill(cx));
             return Self {
                 rest: front,
                 hover: front,
@@ -191,20 +195,21 @@ impl Under {
         }
         Self {
             rest: tint.map_or(base, |tint| base.blend(tint)),
-            hover: Fill::Hover.on(base, cx),
+            hover: base.blend(hover_fill(cx)),
             pressed,
         }
     }
 
     /// A pill's, as the dock's tabs: no fill at rest, the hover and
-    /// pressed fills under the pointer, laid on `base`.
+    /// pressed fill tokens under the pointer, blended on `base` as the
+    /// pill paints them.
     #[must_use]
     pub fn pill(base: Hsla, cx: &App) -> Self {
         let base = Hsla { a: 1., ..base };
         Self {
             rest: base,
-            hover: Fill::Hover.on(base, cx),
-            pressed: Fill::Pressed.on(base, cx),
+            hover: base.blend(Fill::Hover.color(cx)),
+            pressed: base.blend(Fill::Pressed.color(cx)),
         }
     }
 }
@@ -516,6 +521,37 @@ mod tests {
         let label = cx.debug_bounds("front-label").unwrap();
         let off = (label.center().y - close.center().y).abs();
         assert!(off <= px(0.5), "label {label:?}, close {close:?}");
+    }
+
+    /// The ×'s fade blends into exactly what the tab paints: its fill
+    /// tokens laid on the strip's surface, in both looks and both modes.
+    #[gpui::test]
+    fn a_closes_fade_meets_the_tabs_own_fill(cx: &mut TestAppContext) {
+        use crate::theme::Look;
+        for look in [Look::Concierge, Look::Ensemblr] {
+            for mode in [
+                gpui_component::ThemeMode::Light,
+                gpui_component::ThemeMode::Dark,
+            ] {
+                cx.update(|cx| {
+                    crate::theme::init_with(look, cx);
+                    gpui_component::Theme::change(mode, None, cx);
+                    let base = Hsla {
+                        a: 1.,
+                        ..cx.theme().background
+                    };
+                    let behind = Under::tab(false, base, None, cx);
+                    assert_eq!(behind.rest, base);
+                    assert_eq!(
+                        behind.hover,
+                        base.blend(hover_fill(cx)),
+                        "{look:?} {mode:?}"
+                    );
+                    let front = Under::tab(true, base, None, cx);
+                    assert_eq!(front.rest, base.blend(active_fill(cx)), "{look:?} {mode:?}");
+                });
+            }
+        }
     }
 
     #[test]
