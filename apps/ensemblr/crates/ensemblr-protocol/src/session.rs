@@ -48,12 +48,9 @@ pub struct SessionSummary {
     /// How many messages wait in its queue (spec 8).
     pub queued: u32,
     /// How full its context window is, where its Harness says (spec 9).
+    /// A summary an older daemon sent may also carry `cost_micros` and
+    /// `plan`, which nothing reads any more: serde skips them.
     pub context: Option<ContextUsage>,
-    /// What its turns have cost so far, in millionths of a US dollar,
-    /// where its Harness says.
-    pub cost_micros: Option<u64>,
-    /// Its account's usage limits, where its Harness reports them.
-    pub plan: Option<PlanUsage>,
     /// Its chat tab's place among its Workspace's: tabs sort by `(rank,
     /// id)` (phase 8, `ensemblr_core::SessionRecord::rank`).
     #[serde(default)]
@@ -91,8 +88,6 @@ impl SessionSummary {
             last_line: String::new(),
             queued: 0,
             context: None,
-            cost_micros: None,
-            plan: None,
             rank: String::new(),
             modes: SessionModes::OFF,
             closed_at: None,
@@ -107,24 +102,6 @@ pub struct ContextUsage {
     pub used: u64,
     /// Tokens it holds.
     pub window: u64,
-}
-
-/// Where an account stands against its usage limits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlanUsage {
-    /// Each window the Harness reported, as it named them.
-    pub windows: Vec<PlanWindow>,
-}
-
-/// One usage window.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlanWindow {
-    /// The Harness's name for it: `five_hour`, `seven_day`.
-    pub window: String,
-    /// How much of it is used, in percent, where the Harness says.
-    pub percent: Option<u8>,
-    /// When it resets, in milliseconds since the Unix epoch.
-    pub resets_at: Option<i64>,
 }
 
 /// What a Session is doing.

@@ -142,6 +142,9 @@ pub enum RefuseReason {
     /// The user turned the tool's Connector Off for this Session (ADR
     /// 0145).
     ConnectorOff,
+    /// It waited for the user's approval until the Harness would have
+    /// given up and let it through, so it was refused (ADR 0145).
+    Unanswered,
 }
 
 /// The user's answer to a permission request.

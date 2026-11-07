@@ -202,12 +202,18 @@ pub enum Request {
     },
     /// Branch a Session at one of its user prompts: a new Session that
     /// keeps everything before it → `SessionStarted`, or
-    /// `branch_unsupported`.
+    /// `branch_unsupported`. The branch's summary lands before its Harness
+    /// has started, so the app's tab for it fills in at once.
     BranchSession {
         /// The Session.
         session: SessionId,
         /// The prompt's entry.
         at: TimelineSeq,
+        /// The id the branch takes, which no Session has; `None` lets the
+        /// daemon pick. The app names it, so its tab for the branch knows
+        /// the summary when it lands before the answer.
+        #[serde(default)]
+        id: Option<SessionId>,
     },
     /// Move a Session to another model of its Harness → `Session`.
     SetSessionModel {

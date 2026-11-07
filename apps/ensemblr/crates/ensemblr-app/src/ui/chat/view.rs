@@ -24,6 +24,7 @@ use std::collections::VecDeque;
 
 use ensemblr_core::HarnessId;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, Focusable as _,
@@ -538,6 +539,7 @@ impl ChatTabsView {
         };
         let inside = match (&shown.timeline, shown.tabs.read(cx).active()) {
             (Some((_, view, _)), _) => region(view.clone()),
+            (None, Some(TabKey::Draft(_))) if self.branching(shown, cx) => branching(cx),
             // The composer centres the heading over itself.
             (None, Some(TabKey::Draft(_))) if !composer => {
                 let workspace = shown.tabs.read(cx).workspace();
@@ -604,11 +606,12 @@ impl Render for ChatTabsView {
                 .child(div().flex_1().min_h_0().child(region(surface.clone())))
                 .when_some(card, |column, card| column.child(card_slot(card)));
         }
+        // A branch's tab takes no message until it is the branch's.
         let composer = shown
             .composer
             .as_ref()
             .map(|(_, view)| view.clone())
-            .filter(|_| card.is_none());
+            .filter(|_| card.is_none() && !self.branching(shown, cx));
         root.child(strip)
             .child(
                 div()
@@ -623,6 +626,37 @@ impl Render for ChatTabsView {
             )
             .when_some(card, |column, card| column.child(card_slot(card)))
     }
+}
+
+impl ChatTabsView {
+    /// Whether the open tab stands for a Session branch on its way.
+    fn branching(&self, shown: &Shown, cx: &App) -> bool {
+        let tabs = shown.tabs.read(cx);
+        matches!(tabs.active(), Some(TabKey::Draft(draft))
+            if self.app.read(cx).chat().is_branching(tabs.workspace(), draft))
+    }
+}
+
+/// A Session branch's tab until its summary lands: the shared spinner and
+/// "Branching…", in the timeline's place.
+fn branching(cx: &App) -> AnyElement {
+    v_flex()
+        .debug_selector(|| "branching".to_owned())
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .text_color(cx.theme().muted_foreground)
+        .child(ensemblr_ui::status_mark::spinner(
+            ensemblr_ui::icon_size::ROW,
+            cx.theme().muted_foreground,
+        ))
+        .child(
+            div()
+                .text_body()
+                .child(crate::strings::chat::tabs::BRANCHING),
+        )
+        .into_any_element()
 }
 
 /// How far the transcript fades out under the tab strip.

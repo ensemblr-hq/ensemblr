@@ -37,7 +37,7 @@ use ensemblr_harness::{
     AssistantError, AssistantMessage, Background, BackgroundOutcome, ContentBlock, Delta, Event,
     Init, RateLimit, StreamEvent, SystemMessage, TurnResult, UserMessage, starts_subagent,
 };
-use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, PlanUsage, SessionState};
+use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, SessionState};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -73,13 +73,8 @@ pub(crate) enum Change {
     /// at the next prompt forks when the Harness names none for it, the
     /// first prompt after a restart.
     Tail { point: String },
-    /// The summary's usage fields: each `Some` is new. `cost_micros` is
-    /// what the turn that ended added.
-    Usage {
-        context: Option<ContextUsage>,
-        cost_micros: Option<u64>,
-        plan: Option<PlanUsage>,
-    },
+    /// How full the context window is now.
+    Usage(ContextUsage),
     /// What the Harness says it runs and loaded, at a turn's start. `None`
     /// where it doesn't say.
     Offered {
@@ -166,7 +161,7 @@ impl Normalizer {
                 None,
             )),
             Event::System(system) => self.system(&system, out),
-            Event::RateLimit(report) => self.rate_limit(report, out),
+            Event::RateLimit(report) => self.rate_limit(&report),
             Event::Result(result) => self.result(&result, out),
             _ => {}
         }
@@ -237,7 +232,7 @@ impl Normalizer {
         let parent = message.parent_tool_use_id.as_ref();
         if parent.is_none() {
             if let Some(context) = self.usage.answered(&message) {
-                out.push(usage(Some(context), None, None));
+                out.push(Change::Usage(context));
             }
             self.turn.refused |= message.message.stop_reason.as_deref() == Some(REFUSAL);
             if let Some(error) = &message.error
@@ -341,14 +336,12 @@ impl Normalizer {
         let notice = SessionNotice::Compacted;
         out.push(entry(EntryKind::Notice { notice }, None));
         if let Some(context) = self.usage.compacted(compaction) {
-            out.push(usage(Some(context), None, None));
+            out.push(Change::Usage(context));
         }
     }
 
-    fn rate_limit(&mut self, report: RateLimit, out: &mut Vec<Change>) {
-        if let Some(plan) = self.usage.rate_limit(report) {
-            out.push(usage(None, None, Some(plan)));
-        }
+    fn rate_limit(&mut self, report: &RateLimit) {
+        self.usage.rate_limit(report);
     }
 
     fn result(&mut self, result: &TurnResult, out: &mut Vec<Change>) {
@@ -357,9 +350,8 @@ impl Normalizer {
                 point: point.to_owned(),
             });
         }
-        let (context, cost_micros) = self.usage.finished(result);
-        if context.is_some() || cost_micros.is_some() {
-            out.push(usage(context, cost_micros, None));
+        if let Some(context) = self.usage.finished(result) {
+            out.push(Change::Usage(context));
         }
         let interrupted = std::mem::take(&mut self.interrupted);
         let submitted = std::mem::take(&mut self.plan_submitted);
@@ -442,18 +434,6 @@ fn offered(init: Init) -> Change {
         model: (!init.model.is_empty()).then_some(init.model),
         mcp_servers: says_servers.then(|| mcp_servers.collect()),
         tools: (!init.tools.is_empty()).then_some(init.tools),
-    }
-}
-
-fn usage(
-    context: Option<ContextUsage>,
-    cost_micros: Option<u64>,
-    plan: Option<PlanUsage>,
-) -> Change {
-    Change::Usage {
-        context,
-        cost_micros,
-        plan,
     }
 }
 

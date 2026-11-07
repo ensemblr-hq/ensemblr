@@ -507,3 +507,88 @@ fn picking_another_harnesss_model_renames_both_headings_in_the_same_update(
     let codex = Some(HarnessId::Codex);
     assert_eq!(headings(cx), (codex, codex));
 }
+
+#[gpui::test]
+fn the_connectors_button_shows_before_its_list_and_counts_once_the_list_arrives(
+    cx: &mut TestAppContext,
+) {
+    let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
+    let (chat, cx) = window(&app, cx);
+    let tabs = tabs(&chat, cx);
+    let timeline = cx.new(|_| {
+        SessionTimeline::with_rows(
+            session_id(1),
+            Vec::new(),
+            Vec::new(),
+            Some(SessionDetail::default()),
+        )
+    });
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline.clone(), cx)));
+    cx.run_until_parked();
+    let view = composer(&chat, cx);
+
+    assert!(
+        ensemblr_ui::probe::bounds("composer-connectors").is_some(),
+        "the footer has no Connectors button before the daemon lists them"
+    );
+    let before = cx.update(|_, cx| view.read(cx).connectors().map(|c| (c.listed, c.count())));
+    assert_eq!(before, Some((false, 0)));
+
+    let detail = SessionDetail {
+        mcp_servers: Some(vec![ensemblr_client::McpServerInfo::named(
+            "notes",
+            "connected",
+        )]),
+        ..SessionDetail::default()
+    };
+    cx.update(|_, cx| timeline.update(cx, |timeline, cx| timeline.set_detail(detail, cx)));
+    cx.run_until_parked();
+
+    let after = cx.update(|_, cx| view.read(cx).connectors().map(|c| (c.listed, c.count())));
+    assert_eq!(
+        after,
+        Some((true, 1)),
+        "the list that arrived later redrew nothing"
+    );
+    assert!(ensemblr_ui::probe::bounds("composer-connectors").is_some());
+}
+
+#[gpui::test]
+fn every_sessions_footer_has_the_connectors_button(cx: &mut TestAppContext) {
+    use ensemblr_core::HarnessId;
+    let cases = [
+        (SessionState::Starting, HarnessId::ClaudeCode, None),
+        (SessionState::Idle, HarnessId::ClaudeCode, Some(Vec::new())),
+        (
+            SessionState::Running,
+            HarnessId::ClaudeCode,
+            Some(Vec::new()),
+        ),
+        // Codex's settings can't change, but the panel still shows them.
+        (SessionState::Idle, HarnessId::Codex, Some(Vec::new())),
+    ];
+    for (state, harness, servers) in cases {
+        ensemblr_ui::probe::clear();
+        let summary = ensemblr_client::SessionSummary {
+            harness,
+            ..session(1, state, 0)
+        };
+        let app = offline(vec![summary], cx);
+        let (chat, cx) = window(&app, cx);
+        let tabs = tabs(&chat, cx);
+        let detail = SessionDetail {
+            mcp_servers: servers,
+            ..SessionDetail::default()
+        };
+        let timeline = cx.new(|_| {
+            SessionTimeline::with_rows(session_id(1), Vec::new(), Vec::new(), Some(detail))
+        });
+        cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline, cx)));
+        cx.run_until_parked();
+
+        assert!(
+            ensemblr_ui::probe::bounds("composer-connectors").is_some(),
+            "no Connectors button for {harness:?} {state:?}"
+        );
+    }
+}

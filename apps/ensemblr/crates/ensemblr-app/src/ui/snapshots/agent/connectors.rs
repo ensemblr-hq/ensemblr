@@ -1,6 +1,8 @@
 //! The composer's Connectors panel (ADR 0145): closed with its count,
 //! open with mixed statuses and settings, open with servers that failed,
-//! and a Codex Session's, read-only. At the minimum and 1440x900.
+//! a Codex Session's, read-only, and before the Harness reports: no list
+//! yet, then the repository's alone. At the minimum, 1440x900 and
+//! 2560x1440.
 
 use ensemblr_client::{McpServerInfo, SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::HarnessId;
@@ -14,12 +16,11 @@ use gpui::{AnyView, App, Window};
 
 use super::super::chat::fixtures;
 use super::super::{Chromes, Scene};
-use super::modes::{app, planning, shown};
-use crate::model::chat::TabKey;
+use super::modes::{app, planning, shown_then};
 use crate::state::app::Feed;
 
-/// The minimum and 1440x900.
-static PANEL_SIZES: [(&str, f32, f32); 2] = [SIZES[0], SIZES[2]];
+/// The minimum, 1440x900 and 2560x1440.
+static PANEL_SIZES: [(&str, f32, f32); 3] = [SIZES[0], SIZES[2], SIZES[4]];
 
 /// Every Connectors scene.
 pub(super) fn scenes() -> Vec<Scene> {
@@ -34,6 +35,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("connectors-open", open),
         scene("connectors-failed", failed),
         scene("connectors-read-only", read_only),
+        scene("connectors-unlisted-closed", unlisted_closed),
+        scene("connectors-unlisted", unlisted),
+        scene("connectors-repository", repository),
     ]
 }
 
@@ -79,10 +83,10 @@ fn mixed() -> Vec<McpServerInfo> {
     ]
 }
 
-/// The composer of a Session whose detail lists `servers`, on `harness`,
-/// the panel open when `open`.
+/// The composer of a Session whose detail lists `servers`, or not yet,
+/// on `harness`, the panel open when `open`.
 fn with(
-    servers: Vec<McpServerInfo>,
+    servers: Option<Vec<McpServerInfo>>,
     harness: HarnessId,
     open: bool,
     chrome: Chrome,
@@ -95,22 +99,46 @@ fn with(
         app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])));
     }
     let mut detail = fixtures::idle_detail();
-    detail.mcp_servers = Some(servers);
-    if open {
-        crate::ui::agent::connectors::open_for(TabKey::Session(fixtures::session()), cx);
-    }
+    detail.mcp_servers = servers;
     let rows = planning().into_iter().take(2).collect();
-    shown(app, rows, detail, &[], chrome, window, cx)
+    shown_then(
+        app,
+        rows,
+        detail,
+        &[],
+        chrome,
+        window,
+        cx,
+        |composer, cx| {
+            if open {
+                composer.update(cx, crate::ui::chat::composer::ComposerView::show_connectors);
+            }
+        },
+    )
 }
 
 /// The trigger closed, its count leaving out the Off one.
 fn closed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    with(mixed(), HarnessId::ClaudeCode, false, chrome, window, cx)
+    with(
+        Some(mixed()),
+        HarnessId::ClaudeCode,
+        false,
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// The panel open on the mixed list.
 fn open(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    with(mixed(), HarnessId::ClaudeCode, true, chrome, window, cx)
+    with(
+        Some(mixed()),
+        HarnessId::ClaudeCode,
+        true,
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// Every server of the repository failed, one with a long reason.
@@ -141,7 +169,14 @@ fn failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             )
         },
     ];
-    with(servers, HarnessId::ClaudeCode, true, chrome, window, cx)
+    with(
+        Some(servers),
+        HarnessId::ClaudeCode,
+        true,
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// A Codex Session's Connectors: listed, their settings locked.
@@ -166,5 +201,40 @@ fn read_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             Some(3),
         )),
     ];
-    with(servers, HarnessId::Codex, true, chrome, window, cx)
+    with(Some(servers), HarnessId::Codex, true, chrome, window, cx)
+}
+
+/// Before the daemon lists them: the button without a count.
+fn unlisted_closed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    with(None, HarnessId::ClaudeCode, false, chrome, window, cx)
+}
+
+/// Before the daemon lists them, the panel open: they show once it starts.
+fn unlisted(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    with(None, HarnessId::ClaudeCode, true, chrome, window, cx)
+}
+
+/// The repository's `.mcp.json` alone, before the Harness reports: status
+/// unknown, and the user's own still to come.
+fn repository(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let servers = ["docs", "playwright"]
+        .into_iter()
+        .map(|name| {
+            server(
+                name,
+                ConnectorSource::Project,
+                ConnectorKind::ProgramOnThisComputer,
+                ConnectorStatus::Unknown,
+                None,
+            )
+        })
+        .collect();
+    with(
+        Some(servers),
+        HarnessId::ClaudeCode,
+        true,
+        chrome,
+        window,
+        cx,
+    )
 }

@@ -14,20 +14,26 @@ use crate::model::workspaces::Store;
 pub(crate) struct Connectors {
     /// The Session's Harness.
     pub(crate) harness: HarnessId,
-    /// Its Connectors, in the daemon's order.
+    /// Its Connectors, in the daemon's order; none until it lists them.
     pub(crate) servers: Vec<McpServerInfo>,
+    /// The daemon listed them for the Session.
+    pub(crate) listed: bool,
 }
 
 impl Connectors {
-    /// `tab`'s, once its Session's detail lists them; `None` for a draft
-    /// tab and before the daemon said.
+    /// `tab`'s, for every Session tab, listed once its detail says;
+    /// `None` for a draft tab, which has no Session yet.
     pub(crate) fn of(tab: TabKey, store: &Store, detail: Option<&SessionDetail>) -> Option<Self> {
         let TabKey::Session(session) = tab else {
             return None;
         };
         let harness = store.sessions.get(&session)?.harness;
-        let servers = detail?.mcp_servers.clone()?;
-        Some(Self { harness, servers })
+        let servers = detail.and_then(|detail| detail.mcp_servers.clone());
+        Some(Self {
+            harness,
+            listed: servers.is_some(),
+            servers: servers.unwrap_or_default(),
+        })
     }
 
     /// How many the Session gets: every one not Off.
@@ -79,6 +85,7 @@ mod tests {
                 server("b", ConnectorSource::Project, ConnectorSetting::Off),
                 server("c", ConnectorSource::User, ConnectorSetting::AskFirst),
             ],
+            listed: true,
         };
         assert_eq!(connectors.count(), 2);
         let groups: Vec<(ConnectorSource, Vec<&str>)> = connectors

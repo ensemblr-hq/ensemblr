@@ -39,6 +39,9 @@ pub(crate) struct WorkspaceTabs {
     /// Draft tabs whose first message is opening a Session, until the
     /// daemon answers.
     pub(crate) opening: Vec<Opening>,
+    /// Draft tabs standing for a Session branch on its way, which say
+    /// "Branching…" until its summary lands (`model::chat::branch`).
+    pub(crate) branching: Vec<u32>,
     /// Sessions whose tab the user closed, until the daemon answers: the
     /// tab goes at once, and comes back if the daemon refuses.
     pub(crate) closing: Vec<SessionId>,
@@ -104,6 +107,7 @@ impl ChatTabs {
                 }
                 opening.adopted = true;
                 tabs.drafts.retain(|kept| *kept != draft);
+                tabs.branching.retain(|kept| *kept != draft);
                 let (from, to) = (TabKey::Draft(draft), TabKey::Session(opening.session));
                 if tabs.active == Some(from) {
                     tabs.active = Some(to);

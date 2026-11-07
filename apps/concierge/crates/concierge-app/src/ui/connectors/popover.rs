@@ -18,13 +18,14 @@ use crate::state::connectors::ConnectorsModel;
 use crate::ui::parts::quiet;
 
 /// The button and its panel, once the daemon has said which Connectors
-/// the Task gets. `open` is whether the panel shows; `on_open_change`
+/// the Task gets: its rows in `list`, and Other Connectors in `others`,
+/// the panel's footer. `open` is whether the panel shows; `on_open_change`
 /// hears the user open or close it. `rising` is the composer's lift: the
 /// list takes the room above the composer, which the caller raises the
 /// panel into, as Ensemblr's opens.
 pub(crate) fn connectors_popover(
     model: &Entity<ConnectorsModel>,
-    list: &Entity<ConnectorList>,
+    (list, others): (&Entity<ConnectorList>, &Entity<ConnectorList>),
     harness: Harness,
     open: bool,
     on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
@@ -35,7 +36,7 @@ pub(crate) fn connectors_popover(
     // The count alone, beside the plug, so the line stays short; the
     // tooltip says what it counts.
     let count = allowed_count(&report);
-    let (list, app) = (list.clone(), model.read(cx).app().clone());
+    let (list, others, app) = (list.clone(), others.clone(), model.read(cx).app().clone());
     let rising = rising.clone();
     let trigger = quiet(Button::new("task-connectors-button"), cx)
         .dense()
@@ -64,7 +65,11 @@ pub(crate) fn connectors_popover(
                 "Connectors for this Task",
                 Some(defaults),
                 task_note(harness),
-                ("task-connectors-list", list.clone().into_any_element()),
+                ensemblr_ui::connectors::List {
+                    id: "task-connectors-list",
+                    rows: list.clone().into_any_element(),
+                    footer: Some(others.clone().into_any_element()),
+                },
                 // Clear of the Task's header actions too, now that it can
                 // rise from a permission card's top.
                 rising
