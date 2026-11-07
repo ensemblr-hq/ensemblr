@@ -169,14 +169,15 @@ impl TabStrip {
                     TabKey::Draft(_) => None,
                 };
                 let label = words::label(summary).to_owned();
+                let unread = summary.is_some_and(|summary| summary.unread > 0);
                 TabFacts {
                     key: *key,
-                    width: measured_width(&label, cx),
+                    width: measured_width(&label, unread, cx),
                     label: label.into(),
                     mark: summary.map_or(Mark::Idle, |summary| {
                         tabs::mark(summary.state, summary.unread > 0)
                     }),
-                    unread: summary.is_some_and(|summary| summary.unread > 0),
+                    unread,
                     tooltip: summary.map(|summary| words::tooltip(summary).into()),
                     modes: summary.map_or_else(
                         || {
@@ -200,7 +201,7 @@ impl TabStrip {
             .map(|tab| {
                 let (label, path) = previews::label(&tab.preview);
                 PreviewFacts {
-                    width: measured_width(&label, cx),
+                    width: measured_width(&label, false, cx),
                     label: label.into(),
                     path: path.into(),
                     kept: tab.kept,
@@ -531,9 +532,9 @@ impl TabStrip {
 }
 
 /// How wide a tab labelled `label` is, its label measured in the tab's
-/// own type: body size at the medium weight. The estimate stands in only
-/// where the font can't be found.
-fn measured_width(label: &str, cx: &gpui::App) -> f32 {
+/// own type: body size at the medium weight, with an `unread` dot's room
+/// after it. The estimate stands in only where the font can't be found.
+fn measured_width(label: &str, unread: bool, cx: &gpui::App) -> f32 {
     let font = gpui::Font {
         weight: gpui::FontWeight::MEDIUM,
         ..gpui::font(cx.theme().font_family.clone())
@@ -549,7 +550,17 @@ fn measured_width(label: &str, cx: &gpui::App) -> f32 {
                 .map(|advance| f32::from(advance.width))
         })
         .sum();
-    advances.map_or_else(|| tab_width(label), tab_width_for)
+    // Shaping kerns and rounds past the sum of advances: a word's room, so
+    // the title never ends in an ellipsis it doesn't need.
+    let dot = if unread {
+        ensemblr_ui::tab_strip::UNREAD_DOT + ensemblr_ui::space::TIGHT
+    } else {
+        0.
+    };
+    advances.map_or_else(
+        || tab_width(label),
+        |width| tab_width_for(width + dot + ensemblr_ui::space::INLINE),
+    )
 }
 
 #[cfg(test)]
