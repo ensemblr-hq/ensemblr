@@ -317,7 +317,7 @@ fn dialog_dim(window: &mut Window, cx: &mut App) -> AnyElement {
     let dark = cx.theme().is_dark();
     // The dialog's shadow, under it and over the dim, so the dialog lifts
     // off the dimmed window; gpui-component's own barely shows there.
-    let shadow = crate::dialog::shown(window).map(|shown| {
+    let shadow = crate::dialog::begin_frame(window).map(|shown| {
         div()
             .absolute()
             .left(shown.origin.x)
@@ -735,6 +735,42 @@ mod tests {
 
         cx.update(WindowExt::close_dialog);
         assert_eq!(dim_after_drawing(cx), None);
+    }
+
+    #[gpui::test]
+    fn two_stacked_dialogs_leave_the_shadow_with_the_newer_one(cx: &mut TestAppContext) {
+        cx.update(crate::theme::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            super::round(window, cx);
+            let view = cx.new(|_| Blank);
+            Root::new(view, window, cx)
+        });
+        cx.update(|window, cx| {
+            crate::dialog::open_alert(crate::dialog::Size::Medium, window, cx, |alert, _, _| {
+                alert.title("Discard all uncommitted changes?")
+            });
+        });
+        dim_after_drawing(cx);
+        dim_after_drawing(cx);
+        let under = cx.update(|window, _| crate::dialog::shown(window));
+        cx.update(|window, cx| {
+            crate::dialog::open_alert(crate::dialog::Size::Small, window, cx, |alert, _, _| {
+                alert.title("Sign out?")
+            });
+        });
+        let mut boxes = Vec::new();
+        for _ in 0..6 {
+            dim_after_drawing(cx);
+            boxes.push(cx.update(|window, _| crate::dialog::shown(window)));
+        }
+        let newer = boxes.last().copied().flatten();
+        assert!(newer.is_some());
+        assert_ne!(newer, under, "the newer dialog owns the shadow");
+        // Once the newer dialog measured itself, the box never goes back to
+        // the one under it: two dialogs no longer redraw each other.
+        let settled = boxes.iter().skip_while(|shown| **shown != newer);
+        assert!(settled.clone().count() >= 3);
+        assert!(settled.into_iter().all(|shown| *shown == newer));
     }
 
     #[gpui::test]
