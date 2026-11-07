@@ -107,9 +107,14 @@ pub(crate) const REOPEN: &str = "Reopen";
 pub(crate) const REPLY: &str = "Reply";
 /// The reply field, empty.
 pub(crate) const REPLY_PLACEHOLDER: &str = "Write a reply…";
-/// The reply dialog's title, naming whom it answers.
+/// The reply dialog's title, naming whom it answers: `author` as a
+/// thread names them, "You" for the user's own comment.
 pub(crate) fn reply_to(author: &str) -> String {
-    format!("Reply to {author}")
+    if author == "You" {
+        "Reply to your comment".to_owned()
+    } else {
+        format!("Reply to {author}")
+    }
 }
 /// To the chat.
 pub(crate) const TO_CHAT: &str = "Add to chat";
@@ -157,7 +162,13 @@ pub(crate) const TRY_AGAIN: &str = "Try again";
 mod tests {
     use ensemblr_client::ConflictKind;
 
-    use super::{binary, conflict, thousands};
+    use super::{binary, conflict, reply_to, thousands};
+
+    #[test]
+    fn a_reply_names_whom_it_answers() {
+        assert_eq!(reply_to("@mkovacs"), "Reply to @mkovacs");
+        assert_eq!(reply_to("You"), "Reply to your comment");
+    }
 
     #[test]
     fn a_conflict_says_where_each_side_shows() {

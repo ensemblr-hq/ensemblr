@@ -42,7 +42,7 @@ pub(super) fn selector(
         .iter()
         .enumerate()
         .map(|(at, column)| {
-            let shown = page.shows(at);
+            let (shown, kind) = (page.shows(at), column.kind);
             let needs = needs_you(view, column, cx);
             let ink = if shown {
                 cx.theme().foreground
@@ -56,7 +56,7 @@ pub(super) fn selector(
                 .flex_shrink(1.)
                 .h(px(HEIGHT))
                 .px_2()
-                .gap_1p5()
+                .gap_2()
                 .rounded_md()
                 .cursor_pointer()
                 .text_body()
@@ -77,8 +77,9 @@ pub(super) fn selector(
                         .text_color(ensemblr_ui::ink::meta(cx))
                         .child(column.cards.len().to_string()),
                 )
+                .debug_selector(move || format!("board-pick-{at}"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.show_page(page.revealing(at), cx);
+                    this.reveal_column(kind, cx);
                 }))
         })
         .collect();

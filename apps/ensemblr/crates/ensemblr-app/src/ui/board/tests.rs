@@ -123,3 +123,38 @@ fn the_column_navigator_pages_to_every_well_on_the_narrowest_board(cx: &mut Test
     let edges = board.read_with(cx, |board, _| super::column::overflow(board));
     assert_eq!(edges, (true, true));
 }
+
+#[gpui::test]
+fn the_narrow_board_lists_every_column_and_a_pick_pages_to_it(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let app = cx.new(|_| AppState::offline());
+    let shown = app.clone();
+    let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    // 960×600's panel: the Board pages.
+    cx.simulate_resize(gpui::size(gpui::px(660.), gpui::px(600.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    // Every column has its choice on screen, Canceled included.
+    let picks = [
+        "board-pick-0",
+        "board-pick-1",
+        "board-pick-2",
+        "board-pick-3",
+        "board-pick-4",
+    ];
+    for pick in picks {
+        assert!(cx.debug_bounds(pick).is_some(), "{pick} isn't on screen");
+    }
+    let last = picks.len() - 1;
+    let canceled = cx.debug_bounds(picks[last]).unwrap();
+    cx.simulate_click(canceled.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    board.read_with(cx, |board, _| {
+        let page = super::column::paged(board).expect("the narrow Board pages");
+        assert!(page.shows(last), "{page:?} doesn't show Canceled");
+    });
+}

@@ -512,50 +512,7 @@ fn workspace_row(
         })
         .when(!selected && targeted, |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
-        .child(
-            h_flex()
-                .w_full()
-                .gap_2()
-                .when(cut, |line| line.items_start())
-                .child(
-                    div()
-                        .id(ElementId::from(SharedString::from(format!("mark-{id}"))))
-                        .flex_none()
-                        .w(px(SLOT))
-                        // On the first line's centre when the name takes two.
-                        .h(px(ensemblr_ui::type_ramp::BODY.line))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .tip(said)
-                        .child(crate::ui::status_mark::workspace_glyph(mark, cx)),
-                )
-                .child(
-                    div()
-                        .id(ElementId::from(SharedString::from(format!("name-{id}"))))
-                        .flex_1()
-                        .min_w_0()
-                        .text_body()
-                        .font_weight(weight)
-                        .map(|name| {
-                            if cut {
-                                // Both lines, ending before the pin and menu;
-                                // the status reads in the tooltip.
-                                name.pr(px(GUTTER))
-                                    .line_clamp(2)
-                                    .text_ellipsis()
-                                    .tip(status_text(summary))
-                            } else {
-                                // The branch left the second line; it shows on
-                                // the name, clear of the pin and menu below,
-                                // and in the title band.
-                                name.truncate()
-                                    .tip(Tip::code(summary.branch.as_str().to_owned()))
-                            }
-                        })
-                        .child(name),
-                ),
-        )
+        .child(title_line(summary, (mark, said), (weight, cut), cx))
         .map(|row| {
             if cut {
                 row.child(
@@ -592,6 +549,60 @@ fn workspace_row(
                 })
         });
     Some(row)
+}
+
+/// A row's first line: its mark and its name, cut to one line, or, when
+/// `cut`, on both lines with its status in the tooltip.
+fn title_line(
+    summary: &ensemblr_client::WorkspaceSummary,
+    (mark, said): (crate::model::workspace_mark::WorkspaceMark, SharedString),
+    (weight, cut): (FontWeight, bool),
+    cx: &App,
+) -> gpui::Div {
+    let id = summary.id;
+    let name: SharedString = summary.name.as_str().to_owned().into();
+    h_flex()
+        .w_full()
+        .gap_2()
+        .when(cut, gpui::Styled::items_start)
+        .child(
+            div()
+                .id(ElementId::from(SharedString::from(format!("mark-{id}"))))
+                .flex_none()
+                .w(px(SLOT))
+                // On the first line's centre when the name takes two.
+                .h(px(ensemblr_ui::type_ramp::BODY.line))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tip(said)
+                .child(crate::ui::status_mark::workspace_glyph(mark, cx)),
+        )
+        .child(
+            div()
+                .id(ElementId::from(SharedString::from(format!("name-{id}"))))
+                .flex_1()
+                .min_w_0()
+                .text_body()
+                .font_weight(weight)
+                .map(|name| {
+                    if cut {
+                        // Both lines, ending before the pin and menu;
+                        // the status reads in the tooltip.
+                        name.pr(px(GUTTER))
+                            .line_clamp(2)
+                            .text_ellipsis()
+                            .tip(status_text(summary))
+                    } else {
+                        // The branch left the second line; it shows on
+                        // the name, clear of the pin and menu below,
+                        // and in the title band.
+                        name.truncate()
+                            .tip(Tip::code(summary.branch.as_str().to_owned()))
+                    }
+                })
+                .child(name),
+        )
 }
 
 /// A sidebar row's fill under the pointer, the nav row's, opaque on the

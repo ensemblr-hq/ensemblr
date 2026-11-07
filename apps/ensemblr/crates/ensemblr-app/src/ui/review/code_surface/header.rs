@@ -175,13 +175,12 @@ const COMPACT_UNDER: f32 = 720.;
 
 /// The View menu: the toggles that don't fit, each checked while on.
 fn view_menu(
-    prefs: &Prefs,
+    prefs: Prefs,
     diff: bool,
     source: bool,
     review: &Entity<ReviewState>,
 ) -> impl IntoElement + use<> {
     let review = review.clone();
-    let prefs = *prefs;
     Button::new("surface-view")
         .ghost()
         .dense()
@@ -265,7 +264,7 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
         // source's. On a narrow surface they fold into one View menu, so
         // the file's name and folder keep their room.
         .when(compact && (diff || !markdown || prefs.source), |bar| {
-            bar.child(view_menu(&prefs, diff, !markdown || prefs.source, review))
+            bar.child(view_menu(prefs, diff, !markdown || prefs.source, review))
         })
         .when(!compact && (!markdown || prefs.source), |bar| {
             bar.child(toggle("surface-wrap", words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review, cx))
