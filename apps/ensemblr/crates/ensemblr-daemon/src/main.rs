@@ -36,7 +36,7 @@ use ensemblr_core::product::Product;
 use ensemblr_daemon::{
     Config, Daemon, FakeEnvError, IntegrationsConfig, StartError, StoreChoice, fake_from_env_for,
 };
-use ensemblr_protocol::start::StartRefusal;
+use ensemblr_protocol::start::{StartRefusal, clear_refusal, write_refusal};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
@@ -94,31 +94,49 @@ fn main() -> ExitCode {
         Err(error) => return places_failed(&error),
     };
     init_logging(&places, product);
+    let refusal_file = places.refusal_file();
     match run(places, detached, product) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error = %describe(&error), "the daemon stopped");
-            exit_code(&error)
+            let Some(refusal) = refusal(&error) else {
+                return exit_code(&error);
+            };
+            // launchd's daemon has no parent to read its exit status: the
+            // app reads the refusal from this file instead.
+            if let Err(error) = write_refusal(&refusal_file, refusal) {
+                tracing::warn!(%error, file = %refusal_file.display(), "couldn't write why the daemon stopped");
+            }
+            ExitCode::from(refusal.code())
         }
     }
 }
 
-/// The exit status that tells a client which refusal stopped the daemon.
-fn exit_code(error: &MainError) -> ExitCode {
-    let refusal = match error {
-        MainError::Runtime(_) | MainError::Signals(_) => return ExitCode::FAILURE,
-        MainError::Fake(_) => StartRefusal::Environment,
+/// The refusal that stopped the daemon, when a client can be told one.
+fn refusal(error: &MainError) -> Option<StartRefusal> {
+    match error {
+        MainError::Runtime(_) | MainError::Signals(_) => None,
+        MainError::Fake(_) => Some(StartRefusal::Environment),
         MainError::Start(start) => match start {
-            StartError::Forbidden { .. } => StartRefusal::ForbiddenPlace,
-            StartError::InUse { .. } => return ExitCode::SUCCESS,
-            StartError::Occupied { .. } => StartRefusal::SocketOccupied,
-            StartError::Listen { .. } => StartRefusal::Listen,
-            StartError::Directory { .. } => StartRefusal::Directory,
-            StartError::Store { .. } => StartRefusal::Store,
-            StartError::Watch(_) => StartRefusal::Watch,
+            StartError::Forbidden { .. } => Some(StartRefusal::ForbiddenPlace),
+            StartError::InUse { .. } => None,
+            StartError::Occupied { .. } => Some(StartRefusal::SocketOccupied),
+            StartError::Listen { .. } => Some(StartRefusal::Listen),
+            StartError::Directory { .. } => Some(StartRefusal::Directory),
+            StartError::Store { .. } => Some(StartRefusal::Store),
+            StartError::Watch(_) => Some(StartRefusal::Watch),
         },
-    };
-    ExitCode::from(refusal.code())
+    }
+}
+
+/// The exit status of an error that isn't a refusal: losing the race for
+/// the socket is fine, anything else a failure.
+fn exit_code(error: &MainError) -> ExitCode {
+    if matches!(error, MainError::Start(StartError::InUse { .. })) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 fn run(places: Places, detached: bool, product: Product) -> Result<(), MainError> {
@@ -149,6 +167,7 @@ async fn serve(places: Places, detached: bool, product: Product) -> Result<(), M
     }
     let integrations = integrations(fake.is_some(), product);
     let environment = product.channel.spec().environment;
+    let refusal_file = places.refusal_file();
     let config = Config {
         product,
         fake,
@@ -166,6 +185,10 @@ async fn serve(places: Places, detached: bool, product: Product) -> Result<(), M
         }
         Err(error) => return Err(error.into()),
     };
+    // This start is good: a refusal left by an earlier one no longer holds.
+    if let Err(error) = clear_refusal(&refusal_file) {
+        tracing::warn!(%error, file = %refusal_file.display(), "couldn't clear an old refusal");
+    }
     tokio::select! {
         _ = terminate.recv() => tracing::info!("SIGTERM"),
         _ = interrupt.recv() => tracing::info!("SIGINT"),
