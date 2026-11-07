@@ -5,6 +5,7 @@
   stdenv,
   rustPlatform,
   pkg-config,
+  cmake,
   desktop-file-utils,
   fontconfig,
   freetype,
@@ -12,6 +13,7 @@
   libx11,
   libxcb,
   libxkbcommon,
+  pipewire,
   vulkan-loader,
   wayland,
   gitCommit ? null,
@@ -107,10 +109,21 @@ rustPlatform.buildRustPackage {
   nativeBuildInputs = [
     pkg-config
     desktop-file-utils
+    # Dictation's PipeWire and whisper.cpp bindings (ADR 0027).
+    rustPlatform.bindgenHook
+    # whisper-rs-sys builds whisper.cpp with CMake from its build script.
+    cmake
   ];
+
+  # cmake's setup hook would configure the source tree as a CMake project;
+  # only whisper-rs-sys's build script runs it.
+  dontUseCmakeConfigure = true;
+
   buildInputs = [
     fontconfig
     freetype
+    # Dictation's microphone, in the daemon and the app.
+    pipewire
   ]
   ++ gpuiRuntimeLibraries;
 
