@@ -310,7 +310,8 @@ fn selector(name: String) -> &'static str {
 }
 
 #[gpui::test]
-fn a_folded_grids_peek_keeps_to_its_first_rows_columns_at_every_width(cx: &mut TestAppContext) {
+fn a_folded_grid_ends_at_its_first_whole_row_at_every_width(cx: &mut TestAppContext) {
+    use super::tiles::GAP;
     use gpui::px;
 
     cx.update(gpui_component::init);
@@ -369,33 +370,24 @@ fn a_folded_grids_peek_keeps_to_its_first_rows_columns_at_every_width(cx: &mut T
             let first = cx
                 .debug_bounds(selector(format!("outputs-first-{n}")))
                 .unwrap_or_else(|| panic!("{width}: first row tile {n}"));
-            let peek = cx
-                .debug_bounds(selector(format!("outputs-peek-{n}")))
-                .unwrap_or_else(|| panic!("{width}: peek tile {n}"));
             assert!(
-                (peek.left() - first.left()).abs() < px(0.5),
-                "{width}: column {n}"
+                first.right() <= grid.right() + px(0.5),
+                "{width}: {first:?}"
             );
-            assert!(
-                (peek.size.width - first.size.width).abs() < px(0.5),
-                "{width}: column {n}"
-            );
-            for bounds in [first, peek] {
-                assert!(
-                    bounds.right() <= grid.right() + px(0.5),
-                    "{width}: {bounds:?}"
-                );
-            }
         }
         assert_eq!(
             cx.debug_bounds(selector(format!("outputs-first-{columns}"))),
             None,
             "{width}: the first row holds {columns}"
         );
-        assert_eq!(
-            cx.debug_bounds(selector(format!("outputs-peek-{columns}"))),
-            None,
-            "{width}: the peek holds {columns}"
+        // No sliver of the next row: the control comes straight after.
+        let toggle = cx.debug_bounds("outputs-toggle-t").expect("the control");
+        let last = cx
+            .debug_bounds(selector(format!("outputs-first-{}", columns - 1)))
+            .expect("the first row");
+        assert!(
+            toggle.top() - last.bottom() <= px(GAP + 0.5),
+            "{width}: {last:?} then {toggle:?}"
         );
     }
 }

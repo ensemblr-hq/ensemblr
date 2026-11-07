@@ -5,8 +5,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, linear_color_stop,
-    linear_gradient, px,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
@@ -30,14 +29,9 @@ pub(super) fn changes(column: &Column, id: &Id, changes: &Changes, cx: &mut App)
     }
 }
 
-/// How much of the next row a folded grid shows under its first, faded
-/// out: enough to say there is more.
-const PEEK: f32 = 24.;
-
 /// The files as tiles: the pictures, then the other files, then those
-/// found missing (`grid`). More than fit the first row fold to it, with a
-/// sliver of the next row fading out under it and a control to show them
-/// all; shown whole, the control under them folds them again, and so does
+/// found missing (`grid`). More than fit the first row fold to it, ending
+/// at that whole row, and a control under it shows them all; shown whole, the control under them folds them again, and so does
 /// their heading either way.
 fn files(
     column: &Column,
@@ -66,7 +60,6 @@ fn files(
             cx,
         ));
     let block = if folded {
-        // One count drives the first row and the peek under it.
         let first = grid.first_row(width);
         let row: Vec<AnyElement> = grid
             .first(first)
@@ -80,9 +73,7 @@ fn files(
                     .into_any_element()
             })
             .collect();
-        block
-            .child(h_flex().items_start().gap(px(GAP)).children(row))
-            .child(peek(&grid, first, cx))
+        block.child(h_flex().items_start().gap(px(GAP)).children(row))
     } else {
         let mut n = 0;
         let runs: Vec<AnyElement> = grid
@@ -221,39 +212,6 @@ fn presses(
             line.on_click(move |_, window, cx| act(&id, press, window, cx))
         })
         .reachable()
-}
-
-/// The sliver of the row after the first that a folded grid shows,
-/// fading out into the history: the next tiles in the first row's slots,
-/// as many and as wide, so the two rows share their columns.
-fn peek(grid: &Grid<'_>, first: usize, cx: &App) -> AnyElement {
-    let ground = cx.theme().background;
-    let slots = grid.first(first).map(|file| grid.width_of(file));
-    let tiles: Vec<AnyElement> = grid
-        .after(first)
-        .zip(slots)
-        .enumerate()
-        .map(|(n, (file, width))| tiles::ghost(file, width, n, cx))
-        .collect();
-    div()
-        .debug_selector(|| "outputs-peek".to_owned())
-        .relative()
-        .h(px(PEEK))
-        .overflow_hidden()
-        .child(h_flex().items_start().gap(px(GAP)).children(tiles))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .bg(linear_gradient(
-                    180.,
-                    linear_color_stop(ground.opacity(0.3), 0.),
-                    linear_color_stop(ground, 1.),
-                )),
-        )
-        .into_any_element()
 }
 
 /// The diff summary: one line per file, its path in mono and its +/−,

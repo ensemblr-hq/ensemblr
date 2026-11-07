@@ -272,38 +272,6 @@ pub(super) fn file_card(
     wrap(column, id, file, element.into_any_element(), cx)
 }
 
-/// The top of `file`'s tile, `width` wide, as the sliver of the next row a
-/// folded grid shows under its first, in its `n`th column: no press, no
-/// keyboard, no caption.
-pub(super) fn ghost(file: &FileTile, width: f32, n: usize, cx: &App) -> AnyElement {
-    let height = match &file.kind {
-        TileKind::Picture(_) => TILE.1,
-        TileKind::File { .. } => CAPTION_HEIGHT,
-    };
-    div()
-        .debug_selector(move || format!("outputs-peek-{n}"))
-        .flex_none()
-        .w(px(width))
-        .max_w_full()
-        .h(px(height))
-        .overflow_hidden()
-        .rounded_t_lg()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.4))
-        .when(file.faded, |tile| tile.opacity(FADED))
-        .when_some(picture_of(file), |tile, image| {
-            tile.child(picture(
-                Some(image),
-                gpui::assets::IconName::FileImage,
-                Corners::Top,
-                width / height,
-                cx,
-            ))
-        })
-        .into_any_element()
-}
-
 /// `element`, a tile: a click opens its file when it can be opened, and the
 /// tooltip names it or says where it is.
 fn openable(element: Reachable, column: &Column, id: &Id, file: &FileTile, cx: &App) -> Reachable {
@@ -565,12 +533,4 @@ fn picture(
 /// Whether `tile` is a picture.
 pub(super) const fn is_picture(tile: &FileTile) -> bool {
     matches!(tile.kind, TileKind::Picture(_))
-}
-
-/// A picture tile's picture, once read.
-pub(super) const fn picture_of(tile: &FileTile) -> Option<&Picture> {
-    match &tile.kind {
-        TileKind::Picture(picture) => picture.as_ref(),
-        TileKind::File { .. } => None,
-    }
 }
