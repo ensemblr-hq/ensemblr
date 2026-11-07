@@ -23,7 +23,7 @@ use gpui::{
     MouseButton, ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, px,
 };
-use gpui_component::{ActiveTheme as _, GlobalState, Icon, Selectable};
+use gpui_component::{ActiveTheme as _, GlobalState, Icon, Selectable, Sizable as _};
 
 use crate::focus::Reach as _;
 use crate::icon_size;
@@ -135,6 +135,7 @@ pub struct Inner {
     tip: Option<Tip>,
     selector: Option<SharedString>,
     selected: bool,
+    busy: bool,
     on_click: Option<OnClick>,
 }
 
@@ -166,6 +167,7 @@ impl Inner {
             tip: None,
             selector: None,
             selected: false,
+            busy: false,
             on_click: None,
         }
     }
@@ -186,6 +188,13 @@ impl Inner {
             tip: Some(tip.into()),
             ..self
         }
+    }
+
+    /// While `busy`, a spinner in place of its icon, and a click does
+    /// nothing: a Project's + while its Workspace is being made.
+    #[must_use]
+    pub fn busy(self, busy: bool) -> Self {
+        Self { busy, ..self }
     }
 
     /// Names its visible box for a test's `debug_bounds`.
@@ -237,8 +246,10 @@ impl RenderOnce for Inner {
             tip,
             selector,
             selected,
+            busy,
             on_click,
         } = self;
+        let on_click = on_click.filter(|_| !busy);
         let ink = ink.unwrap_or(cx.theme().muted_foreground);
         let hit_selector = selector.as_ref().map(|name| format!("{name}-hit"));
         let group = SharedString::from(format!("nested-{id}"));
@@ -270,6 +281,14 @@ impl RenderOnce for Inner {
         // An icon's hit target is square, whatever its parent's layout.
         let square = matches!(face, Face::Icon(_)).then(|| size + 2. * pull);
         let visible: AnyElement = match face {
+            Face::Icon(_) if busy => visible
+                .w(px(size))
+                .child(
+                    gpui_component::spinner::Spinner::new()
+                        .with_size(px(glyph))
+                        .color(ink),
+                )
+                .into_any_element(),
             Face::Icon(icon) => visible
                 .w(px(size))
                 .child(icon.size(px(glyph)))

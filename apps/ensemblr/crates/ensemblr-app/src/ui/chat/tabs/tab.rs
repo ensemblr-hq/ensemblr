@@ -216,7 +216,14 @@ pub(super) fn preview_tab(
         .debug_selector(move || format!("preview-tab-{at}"))
         .w(px(facts.width))
         .aria_label(words::preview(&facts.label, facts.kept))
-        .child(tab_icon(preview_icon(), Mark::Idle, ink(active, cx), cx))
+        .child(tab_icon(
+            Icon::new(ensemblr_ui::file_icon::file_at(std::path::Path::new(
+                &*facts.path,
+            ))),
+            Mark::Idle,
+            ink(active, cx),
+            cx,
+        ))
         .child(
             // Italic until kept: the next file opened takes its place.
             tab_strip::label(facts.label.clone(), active, cx)
@@ -244,11 +251,6 @@ pub(super) fn preview_tab(
 /// A chat tab's icon at rest.
 fn chat_icon() -> Icon {
     Icon::default().path("icons/message-square.svg")
-}
-
-/// A preview tab's icon: a file.
-fn preview_icon() -> Icon {
-    Icon::default().path("icons/file-code.svg")
 }
 
 /// A tab's ink: the open tab's, else secondary.

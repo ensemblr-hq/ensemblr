@@ -140,7 +140,7 @@ pub(super) fn header(
                 .min_w_0()
                 .gap_2()
                 .child(
-                    gpui_component::Icon::new(glyph)
+                    Icon::new(glyph)
                         .size_3p5()
                         .flex_none()
                         .text_color(cx.theme().muted_foreground),
