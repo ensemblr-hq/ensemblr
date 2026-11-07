@@ -5,8 +5,8 @@ use ensemblr_core::timeline::TurnFailure;
 
 use super::testing::{exited, facts, script, terminal, terminal_id};
 use super::{
-    DockTab, Label, RunActions, RunButton, SetupAction, Shown, TabIcon, mark, run_actions,
-    run_button, setup_action, shown, step, tabs,
+    DockTab, Label, RunActions, RunButton, SetupAction, Shown, TabIcon, empty_pane_offers_set_up,
+    mark, run_actions, run_button, setup_action, shown, step, tabs,
 };
 use crate::model::workspaces::testing::workspace_id;
 
@@ -247,4 +247,17 @@ fn the_run_pane_runs_the_default_and_stops_the_one_running() {
     assert_eq!(tabs(&ended)[1].mark, Mark::Finished);
     // With no run scripts the Run tab wears play.
     assert_eq!(tabs(&none)[1].icon, TabIcon::Run(RunIcon::Play));
+}
+
+#[test]
+fn the_dock_offers_set_up_scripts_once() {
+    // No scripts at all: the bar's button is the one.
+    let mut bare = facts(workspace_id(1), Vec::new());
+    bare.scripts = Scripts::default();
+    assert_eq!(run_button(&bare), RunButton::SetUp);
+    assert!(!empty_pane_offers_set_up(&bare));
+    // Run scripts but no setup script: the bar runs, so the Setup pane offers it.
+    let mut no_setup = facts(workspace_id(1), Vec::new());
+    no_setup.scripts.setup = None;
+    assert!(empty_pane_offers_set_up(&no_setup));
 }

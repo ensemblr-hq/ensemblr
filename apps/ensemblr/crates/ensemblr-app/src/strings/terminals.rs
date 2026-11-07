@@ -149,11 +149,17 @@ pub(crate) const SETUP_NOT_RUN: &str = "Not run yet";
 /// What the Setup pane says before its script has run here.
 pub(crate) const SETUP_NOT_RUN_BODY: &str = "Setup hasn't run in this workspace.";
 
-/// No setup script is set.
-pub(crate) const NO_SETUP_SCRIPT: &str = "No setup script in .ensemblr/settings.toml.";
+/// No setup script is set: this, then [`SETTINGS_FILE`] in the code face.
+pub(crate) const NO_SETUP_SCRIPT: &str = "No setup script in";
 
-/// No run scripts are set.
-pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts in .ensemblr/settings.toml.";
+/// No run scripts are set: this, then [`SETTINGS_FILE`] in the code face.
+pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts in";
+
+/// Where a Repository's scripts are set.
+pub(crate) const SETTINGS_FILE: &str = ".ensemblr/settings.toml";
+
+/// Starts a run script that isn't running, from its pane.
+pub(crate) const START: &str = "Start";
 
 /// The action an empty Setup or Run pane offers (phase 15's Settings).
 pub(crate) const SET_UP_SCRIPTS: &str = "Set up scripts";

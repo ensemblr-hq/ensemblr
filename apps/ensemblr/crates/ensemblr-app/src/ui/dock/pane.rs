@@ -10,14 +10,15 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{TerminalKind, script_label};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FontWeight, Hsla, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div, px,
+    AnyElement, App, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::{DockView, EDGE, prompt, run_icon};
 use crate::command::settings::open_repo;
@@ -70,7 +71,7 @@ pub(super) fn pane(
     };
     let column = match shown {
         Shown::Setup if facts.scripts.setup.is_none() => {
-            column.child(empty(&ctx, body, words::NO_SETUP_SCRIPT, cx))
+            column.child(empty(&ctx, facts, body, words::NO_SETUP_SCRIPT, cx))
         }
         Shown::Setup => column
             .child(setup_header(&ctx, facts, info, cx))
@@ -79,7 +80,7 @@ pub(super) fn pane(
                 None => sentence(body, words::SETUP_NOT_RUN_BODY, cx),
             }),
         Shown::Run => match dock::run_actions(facts) {
-            RunActions::SetUp => column.child(empty(&ctx, body, words::NO_RUN_SCRIPTS, cx)),
+            RunActions::SetUp => column.child(empty(&ctx, facts, body, words::NO_RUN_SCRIPTS, cx)),
             actions => column
                 .child(run_header(&ctx, facts, info, &actions, cx))
                 .child(match (info, &actions) {
@@ -241,7 +242,18 @@ fn run_header(
         .when(!said.is_empty(), |header| header.child(state(said)))
         .child(command(&script.command, cx));
     let RunActions::Running { port, .. } = actions else {
-        return header;
+        // Stopped: start it here, as the Setup pane runs its script.
+        let start = StartTerminal::Run {
+            script: Some(script.name.clone()),
+            restart: false,
+        };
+        let offered = ensemblr_core::terminal::offered_locally(script);
+        return header.child(
+            ctx.starts("run-start", words::START, IconName::Play, start)
+                .debug_selector(|| "run-start".to_owned())
+                .disabled(!offered)
+                .when(!offered, |button| button.tip(words::NOT_AVAILABLE_HERE)),
+        );
     };
     let restart = StartTerminal::Run {
         script: Some(script.name.clone()),
@@ -262,34 +274,49 @@ fn open_port(port: u16) -> Button {
         .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{port}")))
 }
 
-/// An empty pane: one sentence, and the action that would fill it: the
-/// Repository's Scripts pane (phase 15).
-fn empty(ctx: &Pane<'_>, body: Div, said: &'static str, cx: &App) -> Div {
+/// An empty pane: one sentence naming the settings file in the code face,
+/// and the action that would fill it, the Repository's Scripts pane
+/// (phase 15), unless the bar already offers it.
+fn empty(ctx: &Pane<'_>, facts: &DockFacts, body: Div, said: &'static str, cx: &App) -> Div {
     let (app, workspace) = (ctx.app.clone(), ctx.workspace);
+    let offered = dock::empty_pane_offers_set_up(facts);
     body.child(
         v_flex()
             .items_start()
-            .gap_1()
+            .gap_2()
             .px(px(EDGE))
             .py_3()
             .child(
-                div()
+                h_flex()
+                    .flex_wrap()
+                    .gap_x_1()
                     .text_body()
                     .text_color(cx.theme().muted_foreground)
-                    .child(said),
+                    .child(said)
+                    .child(
+                        div()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_small()
+                            .text_color(cx.theme().foreground)
+                            .child(format!("{}.", words::SETTINGS_FILE)),
+                    ),
             )
-            .child(
-                Button::new("set-up-scripts")
-                    .link()
-                    .dense()
-                    .label(words::SET_UP_SCRIPTS)
-                    .on_click(move |_, window, cx| {
-                        let app = app.clone();
-                        window.defer(cx, move |_, cx| {
-                            open_repo(&app, workspace, SettingsPane::RepoScripts, cx);
-                        });
-                    }),
-            ),
+            .when(offered, |pane| {
+                pane.child(
+                    Button::new("set-up-scripts")
+                        .debug_selector(|| "set-up-scripts".to_owned())
+                        .outline()
+                        .dense()
+                        .icon(IconName::Settings)
+                        .label(words::SET_UP_SCRIPTS)
+                        .on_click(move |_, window, cx| {
+                            let app = app.clone();
+                            window.defer(cx, move |_, cx| {
+                                open_repo(&app, workspace, SettingsPane::RepoScripts, cx);
+                            });
+                        }),
+                )
+            }),
     )
 }
 
