@@ -166,10 +166,7 @@ const APPEARANCE: &[Group] = &[
     group(GroupId::Window, &[S::TitleBar]),
 ];
 
-const INTEGRATIONS: &[Group] = &[group(
-    GroupId::Dictation,
-    &[S::DictationEnabled, S::DictationBaseUrl, S::DictationModel],
-)];
+const INTEGRATIONS: &[Group] = &[group(GroupId::Dictation, &[S::DictationEnabled])];
 
 const DIAGNOSTICS: &[Group] = &[group(GroupId::SetupWizard, &[S::OnboardingCompletedAt])];
 

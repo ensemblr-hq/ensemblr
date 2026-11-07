@@ -275,7 +275,7 @@ fn on_settings(
 }
 
 /// A pane with the usual config.
-fn usual_pane(pane: Pane, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn usual_pane(pane: Pane, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_settings(pane, snapshot(&usual()), |_, _| {}, chrome, window, cx)
 }
 

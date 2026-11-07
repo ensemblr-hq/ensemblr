@@ -59,6 +59,7 @@ impl ComposerView {
                             }),
                     )
                     .children(crate::ui::agent::files::attach_button(&self.state, cx))
+                    .children(self.microphone(cx))
                             .children(crate::ui::agent::modes::toggles(&self.state, cx)),
                     )
                     .child(

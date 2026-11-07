@@ -10,6 +10,7 @@ mod board;
 pub(crate) mod chat;
 mod control;
 mod cutover;
+mod dictation;
 pub(crate) mod fixtures;
 mod integrations_linear;
 mod integrations_secrets;
@@ -101,6 +102,7 @@ fn scenes() -> Vec<Scene> {
         integrations_trackers::scenes(),
         sync::scenes(),
         questions::scenes(),
+        dictation::scenes(),
     ]
     .into_iter()
     .flatten()
@@ -210,6 +212,7 @@ fn render_scene(dir: &Path, scene: &surface::Surface, pack: &str) -> Vec<(String
                         let mac = matches!(chrome, Chrome::Mac { .. });
                         cx.set_global(crate::ui::shortcuts::KeyStyle { mac });
                         crate::strings::commands::name_keys_for_mac(mac);
+                        dictation::install(cx);
                         let view = build(chrome, window, cx);
                         cx.new(|_| Shown(view))
                     },

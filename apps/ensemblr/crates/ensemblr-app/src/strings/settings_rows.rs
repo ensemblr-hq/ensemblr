@@ -110,7 +110,6 @@ const LABELS: &[(S, &str)] = &[
     (S::AutomaticUpdates, "Install updates automatically"),
     (S::ToolCallCollapse, "Expand tool calls"),
     (S::DefaultModel, "Model"),
-    (S::DictationModel, "Model"),
     (S::DefaultThinkingLevel, "Thinking"),
     (S::ReviewThinkingLevel, "Thinking"),
     (S::ReviewModel, "Review model"),
@@ -148,8 +147,6 @@ const LABELS: &[(S, &str)] = &[
     (S::TerminalFontSize, "Size"),
     (S::TerminalScrollbackMb, "Scrollback"),
     (S::DictationEnabled, "Dictation"),
-    (S::DictationBaseUrl, "Endpoint"),
-    (S::DictationLanguage, "Language"),
     (S::ConciergeProvider, "Concierge"),
     (S::ConciergeModel, "Concierge's model"),
     (S::ConciergeThinkingLevel, "Concierge's thinking"),
@@ -240,8 +237,8 @@ const DESCRIPTIONS: &[(S, &str)] = &[
         "Diagnostics also shows the protocol, raw checks and the log.",
     ),
     (
-        S::DictationBaseUrl,
-        "An OpenAI-compatible transcription endpoint.",
+        S::DictationEnabled,
+        "The microphone in the composer. Speech is turned into text on this computer.",
     ),
     (
         S::OnboardingCompletedAt,

@@ -20,6 +20,7 @@
 mod appearance;
 mod confirm_root;
 mod diagnostics;
+mod dictation;
 mod environment;
 mod experimental;
 mod general;
