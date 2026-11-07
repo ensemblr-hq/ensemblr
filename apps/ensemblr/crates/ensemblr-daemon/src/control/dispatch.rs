@@ -61,12 +61,7 @@ struct Dispatcher {
 
 impl Dispatch for Dispatcher {
     fn audience(&self, origin: &Origin) -> Audience {
-        let features = self
-            .shared
-            .upgrade()
-            .map(|shared| moment::features(&shared))
-            .unwrap_or_default();
-        policy::audience(origin, features)
+        policy::audience(origin)
     }
 
     fn call(&self, origin: Arc<Origin>, args: OpArgs) -> Pending {
@@ -92,7 +87,7 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
         super::ops::workspace::validate_update_app_settings(input)?;
     }
     let workspace = scope::workspace_of(origin, &args);
-    let audience = policy::audience(origin, moment::features(shared));
+    let audience = policy::audience(origin);
     let Some(moment) = moment::moment(shared, origin, workspace) else {
         return Err(Envelope::new(
             Code::Internal,

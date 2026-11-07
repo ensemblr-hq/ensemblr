@@ -61,6 +61,13 @@ pub fn verbatim(text: &str) -> String {
     if !found.is_empty() {
         return linked(text, &found);
     }
+    fenced(text)
+}
+
+/// `text` as one code block, links and all, its fence longer than any run
+/// of backticks in it: what a tool's input or output shows, selectable.
+#[must_use]
+pub fn fenced(text: &str) -> String {
     let longest = text
         .split(|c| c != '`')
         .map(str::len)

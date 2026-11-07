@@ -32,7 +32,7 @@ pub enum OpArgs {
     /// The board, tabs and focus, review, Linear and the Concierge's ops
     /// (B).
     Workspace(workspace::Args),
-    /// Terminals, Terminal agents, the compute queue and redaction (A).
+    /// Terminals, the compute queue and redaction (A).
     Terminal(terminal::Args),
     /// The Concierge Bridge's five ops (phase 13, ADR 0124 and ADR 0126).
     Bridge(bridge::Args),
@@ -158,7 +158,6 @@ ops! {
     MessageConcierge: conversation => Conversation,
     ListModels: conversation => Conversation,
     CloseTab: conversation => Conversation,
-    LaunchHarness: terminal => Terminal,
     StartTerminal: terminal => Terminal,
     ListRunScripts: terminal => Terminal,
     StopTerminal: terminal => Terminal,
@@ -183,8 +182,6 @@ ops! {
     SetName: conversation => Conversation,
     SetBranchName: conversation => Conversation,
     SetSummary: conversation => Conversation,
-    GetArchitectureDiagram: workspace => Workspace,
-    UpdateArchitectureDiagram: workspace => Workspace,
     GetConversationStatus: conversation => Conversation,
     GetLastMessage: conversation => Conversation,
     ReadConversation: conversation => Conversation,

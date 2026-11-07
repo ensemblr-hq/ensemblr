@@ -1,6 +1,5 @@
-//! Everywhere but Linux: the same API, and every call that would record,
-//! download or transcribe reports [`DictationError::Unsupported`]. macOS
-//! has the system's own dictation in every text field (ADR 0027).
+//! Everywhere but Linux and macOS: the same API, and every call that would
+//! record, download or transcribe reports [`DictationError::Unsupported`].
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -32,6 +31,9 @@ impl Transcriber {
     pub(crate) fn load(&self) -> Result<(), DictationError> {
         Err(DictationError::Unsupported)
     }
+
+    #[expect(clippy::unused_self, reason = "the same API as on Linux")]
+    pub(crate) fn unload(&self) {}
 
     #[expect(clippy::unused_self, reason = "the same API as on Linux")]
     pub(crate) fn transcribe(&self, _audio: &[f32]) -> Result<String, DictationError> {

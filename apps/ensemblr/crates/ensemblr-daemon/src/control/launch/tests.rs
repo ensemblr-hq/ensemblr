@@ -1,8 +1,8 @@
 //! What each launch gets from the control layer (§8 test 7 and the
 //! wiring of §3.9): the token in the environment and on no command line,
 //! the MCP config per Harness naming the variable, native sub-agents only
-//! for a natively delegating root, Pi's extension and 0600 tools file, the
-//! Terminal agents' arguments, and the token gone with its process.
+//! for a natively delegating root, Pi's extension and 0600 tools file, and
+//! the token gone with its process.
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
@@ -12,7 +12,7 @@ use std::time::Duration;
 use ensemblr_control::OriginKind;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::paths::Places;
-use ensemblr_core::terminal::{TerminalKind, TuiHarness};
+use ensemblr_core::terminal::TerminalKind;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_harness::{
     McpServerConfig, McpServerState, McpServerStatus, PendingMcpStatus, SpawnSettings,
@@ -123,21 +123,6 @@ async fn a_token_never_reaches_a_command_line() {
         }
         assert!(variable(&settings.environment, URL).is_some());
     }
-    for agent in TuiHarness::ALL {
-        let control = terminal(
-            &shared,
-            workspace(),
-            &TerminalKind::Agent { harness: agent },
-        )
-        .unwrap();
-        let token = variable(&control.environment, TOKEN)
-            .and_then(OsStr::to_str)
-            .unwrap()
-            .to_owned();
-        for argument in &control.arguments {
-            assert!(!argument.to_string_lossy().contains(&token), "{agent:?}");
-        }
-    }
     shared.close();
 }
 
@@ -227,11 +212,7 @@ async fn a_shell_gets_the_workspaces_terminal_origin_and_a_script_none() {
     let shared = open(top.path());
     let shell = terminal(&shared, workspace(), &TerminalKind::Shell { ordinal: 1 }).unwrap();
     let again = terminal(&shared, workspace(), &TerminalKind::Shell { ordinal: 2 }).unwrap();
-    assert_eq!(
-        variable(&shell.environment, TOKEN),
-        variable(&again.environment, TOKEN)
-    );
-    assert_eq!(shell.arguments.len(), 0);
+    assert_eq!(variable(&shell, TOKEN), variable(&again, TOKEN));
     assert!(terminal(&shared, workspace(), &TerminalKind::Setup).is_none());
     assert!(
         terminal(
@@ -243,23 +224,6 @@ async fn a_shell_gets_the_workspaces_terminal_origin_and_a_script_none() {
         )
         .is_none()
     );
-    let codex = terminal(
-        &shared,
-        workspace(),
-        &TerminalKind::Agent {
-            harness: TuiHarness::Codex,
-        },
-    )
-    .unwrap();
-    let arguments: Vec<String> = codex
-        .arguments
-        .iter()
-        .map(|argument| argument.to_string_lossy().into_owned())
-        .collect();
-    assert!(arguments.contains(
-        &"mcp_servers.ensemblr.bearer_token_env_var=\"ENSEMBLR_CONTROL_TOKEN\"".to_owned()
-    ));
-    assert!(arguments.contains(&"mcp_servers.ensemblr.tool_timeout_sec=86400".to_owned()));
 
     workspace_closed(&shared, workspace());
     assert!(only_bridge_lives(&shared));

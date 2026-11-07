@@ -40,10 +40,12 @@ const WORDS_ROOM: f32 = 160.;
 /// controls then start in one column, however short a picker's choice.
 pub const CONTROL_WIDTH: f32 = 240.;
 
-/// How wide a Settings page's column is at most, whatever the window:
-/// Linear's preferences keep their cards at 640 px of a 1440 px window,
-/// centred in the room beside the nav.
-pub const PAGE_WIDTH: f32 = 640.;
+/// How wide a Settings page's column is at most, whatever the window: at
+/// 1440 px a row's description runs in one line beside its control, and a
+/// wider window centres the column rather than stretching the rows apart.
+/// History and the other pages laid out as Settings share it, so every
+/// one starts at the same left edge.
+pub const PAGE_WIDTH: f32 = 760.;
 
 /// A Settings page: `title` and an optional muted `line` over `body`, in a
 /// column [`PAGE_WIDTH`] wide at most, centred in what holds it. The
@@ -127,7 +129,7 @@ fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &A
             v_flex()
                 .px(px(space::CARD))
                 .gap_1()
-                .child(title.text_heading())
+                .child(title.text_section())
                 .children(line.map(|line| note(line, cx))),
         )
         .child(body)
@@ -262,6 +264,24 @@ fn row_of(
                 .child(control),
         )
         .children(below)
+        .into_any_element()
+}
+
+/// Where a row's control would be, for a setting something outside the
+/// app decides, such as a Nix configuration (ADR 0143): what it is now,
+/// `value`, in a neutral pill behind a lock. It reads as fixed, where a
+/// greyed-out switch would read as one that is merely off.
+#[must_use]
+pub fn locked_value(value: impl Into<SharedString>, cx: &App) -> AnyElement {
+    let ink = cx.theme().muted_foreground;
+    crate::pill::frame(crate::pill::Tone::Neutral, cx)
+        .child(
+            Icon::default()
+                .path("icons/lock.svg")
+                .size(px(crate::icon_size::META))
+                .text_color(ink),
+        )
+        .child(value.into())
         .into_any_element()
 }
 

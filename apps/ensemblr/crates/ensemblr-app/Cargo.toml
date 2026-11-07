@@ -31,6 +31,9 @@ ui-snapshots = [
 ensemblr-client.workspace = true
 ensemblr-core.workspace = true
 ensemblr-runtime.workspace = true
+# The composer's microphone; the daemon keeps the model and transcribes
+# (ADR 0142).
+ensemblr-dictation.workspace = true
 # Its mono font is the Nerd Font build (ADR 0116), which Concierge leaves
 # out, and its code grammars (phase 8's timeline, phase 10's code surface).
 ensemblr-ui = { workspace = true, features = ["nerd-font", "code-grammars"] }

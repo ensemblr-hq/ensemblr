@@ -40,6 +40,10 @@ pub(crate) fn of(error: &ClientError) -> String {
 /// What a refusal says: every code, sorted by what it is about.
 fn refused(failure: &Failure) -> String {
     match failure {
+        Failure::Dictation { problem } => crate::strings::dictation::trouble(
+            crate::model::dictation::Trouble::Daemon(*problem),
+        )
+        .to_owned(),
         Failure::InvalidRequest { .. }
         | Failure::Unsupported
         | Failure::UnknownSubscription

@@ -60,7 +60,7 @@ pub const STOP_GRACE: Duration = Duration::from_secs(3);
 
 /// What to start, and how.
 pub struct SpawnSpec {
-    /// Its id, kept across restarts for a Shell or a Terminal agent.
+    /// Its id, kept across restarts for a Shell.
     pub id: TerminalId,
     /// What to run.
     pub program: Program,
@@ -118,8 +118,6 @@ pub enum Program {
         /// The script.
         command: String,
     },
-    /// A program and its arguments: a Terminal agent.
-    Argv(Vec<OsString>),
 }
 
 /// What a terminal's status line shows: the dock's tab mark and title, a

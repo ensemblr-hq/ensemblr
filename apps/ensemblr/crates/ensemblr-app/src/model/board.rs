@@ -28,13 +28,13 @@ pub(crate) const GAP: f32 = 12.;
 /// Around the columns, each side.
 pub(crate) const PADDING: f32 = 16.;
 
-/// A card's height: just what the fullest card takes, a two-line name
-/// and a two-line agent's line over the Project's (`ui::board::card`'s
-/// test holds it).
-pub(crate) const CARD_HEIGHT: f32 = 120.;
+/// The shortest a card gets: a one-line name over its status and its
+/// Project's line (`ui::board::card`'s test holds it). A card grows with
+/// its content from there.
+pub(crate) const CARD_MIN_HEIGHT: f32 = 82.;
 
-/// From one card's top to the next's: the card and the gap under it.
-pub(crate) const PITCH: f32 = CARD_HEIGHT + 8.;
+/// Under each card, before the next.
+pub(crate) const CARD_GAP: f32 = 8.;
 
 /// What a card shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,21 +141,11 @@ pub(crate) fn expanded_width(panel_inner: f32, count: u8) -> f32 {
     (shared / count).floor().max(EXPANDED_MIN)
 }
 
-/// Where a card dragged over a column at `y` (from the column list's top,
-/// scroll included) goes among `count` cards.
-pub(crate) fn drop_index(y: f32, count: usize) -> usize {
-    let at = (y / PITCH).round();
-    if at <= 0. {
-        return 0;
-    }
-    // Rounded and at least zero, so the cast loses nothing that matters.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "rounded, positive and capped at the card count below"
-    )]
-    let at = at as usize;
-    at.min(count)
+/// Where a card dragged over a column at `y` goes, given the middles of
+/// the cards already there, top to bottom: past every card whose middle
+/// is above `y`. Cards scrolled above the list count as `f32::NEG_INFINITY`.
+pub(crate) fn drop_index(y: f32, middles: &[f32]) -> usize {
+    middles.iter().take_while(|middle| **middle < y).count()
 }
 
 /// The card a drop at `index` goes before, in a column whose cards are
@@ -355,9 +345,10 @@ mod tests {
 
     #[test]
     fn a_drop_lands_at_the_nearest_gap() {
-        let half = super::PITCH / 2.;
-        for (position, expected) in [(-10., 0), (half - 4., 0), (half + 4., 1), (10_000., 4)] {
-            assert_eq!(drop_index(position, 4), expected, "{position}");
+        // Cards of different heights: the gaps fall between their middles.
+        let middles = [f32::NEG_INFINITY, 40., 140., 300.];
+        for (position, expected) in [(-10., 1), (39., 1), (41., 2), (299., 3), (10_000., 4)] {
+            assert_eq!(drop_index(position, &middles), expected, "{position}");
         }
         let cards = [workspace_id(1), workspace_id(2)];
         assert_eq!(before(&cards, 1), Some(workspace_id(2)));

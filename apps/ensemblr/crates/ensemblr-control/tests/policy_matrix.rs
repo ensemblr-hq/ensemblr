@@ -11,8 +11,7 @@ use ensemblr_control::audience::OpFacts;
 use ensemblr_control::policy::{audience, decide, listed};
 use ensemblr_control::table::Withheld;
 use ensemblr_control::{
-    Audience, AudienceKind, Code, ConfirmKind, Features, LeaseId, Moment, Op, Origin, OriginKind,
-    Verdict,
+    Audience, AudienceKind, Code, ConfirmKind, LeaseId, Moment, Op, Origin, OriginKind, Verdict,
 };
 use ensemblr_core::control::{Delegation, Lineage, SpawnKind};
 use ensemblr_core::{HarnessId, PermissionMode, SessionId};
@@ -37,8 +36,8 @@ fn session(lineage: Lineage) -> Origin {
     }
 }
 
-/// The plan's ten audiences and phase 13's Bridge, with `features`.
-fn audiences_with(features: Features) -> Vec<(&'static str, Audience)> {
+/// The plan's ten audiences and phase 13's Bridge, as the matrix holds them.
+fn audiences() -> Vec<(&'static str, Audience)> {
     let root = Lineage::ROOT;
     let manager = Lineage::spawned(id(1), Some(&root), true, SpawnKind::Child);
     let leaf = Lineage::spawned(id(2), Some(&manager), true, SpawnKind::Child);
@@ -75,26 +74,21 @@ fn audiences_with(features: Features) -> Vec<(&'static str, Audience)> {
     };
     let retired = Audience {
         retired: true,
-        ..audience(&concierge, features)
+        ..audience(&concierge)
     };
     vec![
-        ("root", audience(&session(root), features)),
-        ("root-native", audience(&session(native), features)),
-        ("peer", audience(&session(peer), features)),
-        ("review", audience(&session(review), features)),
-        ("manager", audience(&session(manager), features)),
-        ("leaf", audience(&session(leaf), features)),
-        ("unproven-leaf", audience(&session(unproven), features)),
-        ("terminal", audience(&terminal, features)),
-        ("concierge", audience(&concierge, features)),
+        ("root", audience(&session(root))),
+        ("root-native", audience(&session(native))),
+        ("peer", audience(&session(peer))),
+        ("review", audience(&session(review))),
+        ("manager", audience(&session(manager))),
+        ("leaf", audience(&session(leaf))),
+        ("unproven-leaf", audience(&session(unproven))),
+        ("terminal", audience(&terminal)),
+        ("concierge", audience(&concierge)),
         ("retired-concierge", retired),
-        ("bridge", audience(&bridge, features)),
+        ("bridge", audience(&bridge)),
     ]
-}
-
-/// The eleven audiences with the flags off, as the matrix holds them.
-fn audiences() -> Vec<(&'static str, Audience)> {
-    audiences_with(Features::default())
 }
 
 /// The seven moments; `None` is the list's.
@@ -194,20 +188,16 @@ fn refused_beyond(of: Audience, than: Audience) -> Vec<&'static str> {
 
 #[test]
 fn the_sets_hold_their_counts() {
-    // With the flags on, so the flagged rows count in their role's set.
-    let all = audiences_with(Features {
-        tui_harnesses: true,
-        architecture_diagram: true,
-    });
+    let all = audiences();
     let by = |name: &str| {
         all.iter()
             .find(|(who, _)| *who == name)
             .map_or_else(|| panic!("{name}"), |(_, audience)| *audience)
     };
     let root = by("root");
-    assert_eq!(refused_beyond(by("leaf"), root).len(), 23);
-    assert_eq!(refused_beyond(by("unproven-leaf"), root).len(), 23);
-    assert_eq!(refused_beyond(by("manager"), root).len(), 18);
+    assert_eq!(refused_beyond(by("leaf"), root).len(), 20);
+    assert_eq!(refused_beyond(by("unproven-leaf"), root).len(), 20);
+    assert_eq!(refused_beyond(by("manager"), root).len(), 15);
     assert_eq!(refused_beyond(by("root-native"), root).len(), 6);
     assert_eq!(
         refused_beyond(by("terminal"), root),
@@ -248,8 +238,8 @@ fn the_sets_hold_their_counts() {
     }
 }
 
-/// The Concierge's 32 tools (phase 13's §2.5): 54, less the 20 withheld
-/// from it, `askUserQuestion` (no chat tab) and the retired
+/// The Concierge's 32 tools (phase 13's §2.5): 51 (ADR 0141 took three of
+/// phase 12's 54), less the 17 withheld from it, `askUserQuestion` (no chat tab) and the retired
 /// `recallMemory`.
 const CONCIERGE_TOOLS: [&str; 32] = [
     "ensemblr_start_conversation",
@@ -294,7 +284,7 @@ fn by(name: &str) -> Audience {
 }
 
 #[test]
-fn the_concierge_holds_its_32_tools_and_none_of_the_20() {
+fn the_concierge_holds_its_32_tools_and_none_of_the_17() {
     let concierge = by("concierge");
     let listed: Vec<_> = Op::ALL
         .into_iter()
@@ -303,7 +293,7 @@ fn the_concierge_holds_its_32_tools_and_none_of_the_20() {
         .collect();
     assert_eq!(listed, CONCIERGE_TOOLS);
     let withheld: Vec<_> = ensemblr_control::table::withheld_by(Withheld::CONCIERGE).collect();
-    assert_eq!(withheld.len(), 20);
+    assert_eq!(withheld.len(), 17);
     for op in withheld {
         let verdict = decide(&concierge, None, op, &OpFacts::default());
         assert!(
@@ -385,7 +375,7 @@ fn the_bridge_holds_its_five_ops_and_nothing_else() {
         }
         assert!(!listed(&bridge, op), "the Bridge lists no tools");
     }
-    assert_eq!(refused, 59);
+    assert_eq!(refused, 56);
     for (who, audience) in audiences().into_iter().filter(|(who, _)| *who != "bridge") {
         for op in bridge_ops {
             let verdict = decide(&audience, None, op, &OpFacts::default());
@@ -413,15 +403,4 @@ fn the_tool_list_is_the_listed_cells() {
             assert_eq!(listed(&audience, op), expected, "{who} {op:?}");
         }
     }
-    let root = audiences()[0].1;
-    assert!(!listed(&root, Op::LaunchHarness));
-    let flagged = Audience {
-        features: Features {
-            tui_harnesses: true,
-            architecture_diagram: true,
-        },
-        ..root
-    };
-    assert!(listed(&flagged, Op::LaunchHarness));
-    assert!(listed(&flagged, Op::GetArchitectureDiagram));
 }

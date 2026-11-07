@@ -54,7 +54,6 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("composer-model-picker", model_picker),
         scene("composer-queue", queue),
         scene("composer-queue-parked", queue_parked),
-        scene("composer-preview", preview),
         scene("composer-drop", drop),
         scene("composer-gauge", gauge),
         scene("composer-new-chat", new_chat),
@@ -542,26 +541,6 @@ fn queue_parked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     sessions[0].state = SessionState::Idle;
     let app = app_with(sessions, TabKey::Session(open_session()), None);
     chat_window(app, Some(queued(true)), chrome, window, cx, |_, _, _, _| {})
-}
-
-/// C6: the draft shown as Markdown.
-fn preview(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let text = "## Plan\n\n1. Measure the strip with a `canvas`\n2. Keep the open tab in view\n\n| Width | Tabs |\n| --- | --- |\n| 960 | 4 |\n| 1440 | 7 |";
-    let draft = Draft {
-        message: Message::text(text),
-        cursor: text.len(),
-        preview: true,
-        ..Draft::default()
-    };
-    let app = app_with(three_tabs(), TabKey::Session(open_session()), Some(draft));
-    chat_window(
-        app,
-        Some(SessionDetail::default()),
-        chrome,
-        window,
-        cx,
-        |_, _, _, _| {},
-    )
 }
 
 /// C7: files dragged over the composer light its border.

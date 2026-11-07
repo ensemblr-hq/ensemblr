@@ -1,5 +1,5 @@
-//! The sidebar's foot, 40 px and no rule (Concierge's): the health mark
-//! and one phrase naming the worst problem, which opens a popover with the
+//! The sidebar's foot, 40 px and no rule (Concierge's): the health mark,
+//! its phrase naming the worst problem in its tooltip, which opens a popover with the
 //! daemon and each Harness, then Settings and the keyboard shortcuts (the
 //! design language, §3.5). Phase 15 (Builder B) adds the setup rollup to
 //! the popover: what wants a look, and Open Diagnostics. Sync's status
@@ -45,14 +45,23 @@ pub(super) fn footer(
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     let harnesses = app.store().harnesses();
-    let phrase = health::worst(app.connection(), harnesses);
-    let lines: Rc<Vec<(Line, Phrase, Tone)>> = Rc::new(health::lines(app.connection(), harnesses));
-    let trigger = Button::new("health").ghost().dense().probe("health").child(
-        h_flex()
-            .gap_2()
-            .child(mark(health::tone(phrase), cx))
-            .child(div().truncate().child(words::health(phrase))),
+    // The phrase agrees with the popover: a setup check that breaks work
+    // warns here too (ADR 0139's quiet rule keeps the rest in the popover).
+    let report = Prefs::get(cx).and_then(|prefs| prefs.setup.read(cx).report());
+    let phrase = health::with_setup(
+        health::worst(app.connection(), harnesses),
+        rollup::broken(report),
     );
+    let lines: Rc<Vec<(Line, Phrase, Tone)>> = Rc::new(health::lines(app.connection(), harnesses));
+    // The mark alone, its phrase in the tooltip: the same words the
+    // popover's lines agree with.
+    let trigger = Button::new("health")
+        .ghost()
+        .dense()
+        .probe("health")
+        .w(px(ensemblr_ui::parts::DENSE_CONTROL))
+        .tip(words::health(phrase))
+        .child(trigger_mark(health::tone(phrase), cx));
     let popover = Popover::new("health-popover")
         .anchor(Anchor::BottomLeft)
         .open(sidebar.health_open)
@@ -90,6 +99,16 @@ pub(super) fn footer(
                 .child(crate::ui::sync::footer(&sidebar.app, app, cx)),
         )
         .child(h_flex().flex_none().child(settings).child(shortcuts))
+}
+
+/// The footer trigger's mark: the popover's, but a healthy one in green,
+/// so all-well reads at a glance without a word beside it.
+fn trigger_mark(tone: Tone, cx: &App) -> AnyElement {
+    use ensemblr_ui::status_mark::{Shape, Tone as MarkTone, mark as shared};
+    match tone {
+        Tone::Fine => shared(Shape::Finished, MarkTone::Finished, cx),
+        _ => mark(tone, cx),
+    }
 }
 
 /// The health mark, from the shared set (ADR 0138): a check when all is

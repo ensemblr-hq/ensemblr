@@ -8,7 +8,8 @@ use std::path::PathBuf;
 
 use ensemblr_desktop::login::DecidedBy;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::settings_parts::{fact, group, note, section};
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::settings_parts::{fact, group, locked_value, note, section};
 use gpui::{
     Action as _, AnyElement, AnyView, App, Context, Entity, FontWeight, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
@@ -108,23 +109,33 @@ fn storage(config: &Entity<ConfigModel>, cx: &App) -> AnyElement {
     section(words::group(GroupId::Storage), None, body, cx).into_any_element()
 }
 
-/// Startup: open at login, as the system says, where the app decides it.
+/// Startup: open at login, as the system says: a switch where the app
+/// decides it, and what it is behind a lock where a Nix configuration does
+/// (ADR 0143).
 fn startup(cx: &App) -> AnyElement {
     let login = crate::app::login::state(cx);
-    let switchable = login.switchable();
-    let control = Switch::new("open-at-login")
-        .checked(login.on)
-        .disabled(!switchable)
-        .on_click(|_, window, cx| window.dispatch_action(OpenAtLogin.boxed_clone(), cx))
-        .into_any_element();
-    let description = match login.decided_by {
-        DecidedBy::App | DecidedBy::Nothing => words::OPEN_AT_LOGIN_LINE,
-        _ => words::LOGIN_DECIDED_ELSEWHERE,
+    let (control, description) = if login.decided_by == DecidedBy::Nix {
+        let value = if login.on { words::ON } else { words::OFF };
+        (locked_value(value, cx), words::LOGIN_MANAGED_BY_NIX)
+    } else {
+        let switch = Switch::new("open-at-login")
+            .checked(login.on)
+            .disabled(!login.switchable())
+            .on_click(|_, window, cx| window.dispatch_action(OpenAtLogin.boxed_clone(), cx))
+            .into_any_element();
+        let description = match login.decided_by {
+            DecidedBy::App | DecidedBy::Nothing => words::OPEN_AT_LOGIN_LINE,
+            _ => words::LOGIN_DECIDED_ELSEWHERE,
+        };
+        (switch, description)
     };
     let row = setting_row(
         words::OPEN_AT_LOGIN,
         Some(description.into()),
-        control,
+        div()
+            .probe("open-at-login")
+            .child(control)
+            .into_any_element(),
         &RowState::default(),
         cx,
     );

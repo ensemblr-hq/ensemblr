@@ -15,6 +15,7 @@ pub(crate) mod chat;
 pub(crate) mod config;
 pub(crate) mod control;
 pub(crate) mod cutover;
+pub(crate) mod dictation;
 pub(crate) mod dock;
 #[cfg(test)]
 pub(crate) mod fake_daemon;

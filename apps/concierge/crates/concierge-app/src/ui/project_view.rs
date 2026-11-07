@@ -17,16 +17,17 @@ use concierge_client::ProjectInfo;
 use concierge_core::{Name, ProjectId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::tab_strip;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    Stateful, Styled as _, Subscription, Window, actions, div, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::tab::{Tab, TabBar};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::projects::screen::ProjectTab;
 use crate::state::app::AppState;
@@ -237,16 +238,15 @@ impl ProjectView {
     }
 
     fn tab_bar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
-        TabBar::new("project-tabs")
-            .underline()
-            .small()
-            .px(px(INSET))
-            .selected_index(self.tab.index())
-            .children(ProjectTab::ALL.map(|tab| Tab::new().label(tab.label())))
-            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                if let Some(tab) = ProjectTab::at(*index) {
-                    this.show_tab(tab, cx);
-                }
+        // The first label lines up with the Project's name.
+        tab_strip::strip("project-tabs", cx)
+            .pl(px(INSET - tab_strip::TAB_PAD))
+            .children(ProjectTab::ALL.map(|tab| {
+                let active = tab == self.tab;
+                tab_strip::tab(tab.label(), active, cx)
+                    .child(tab_strip::label(tab.label(), active, cx))
+                    .when(active, |row| row.child(tab_strip::underline(cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx)))
             }))
     }
 

@@ -61,7 +61,7 @@ pub(super) fn all(shared: &Shared) -> Vec<Terminal> {
 }
 
 /// `workspace`'s terminals in the dock's order: setup, the run script, the
-/// Shells by number, then the Terminal agents as they started.
+/// Shells by number.
 pub(super) fn infos(shared: &Shared, workspace: WorkspaceId) -> Vec<TerminalInfo> {
     let mut infos: Vec<TerminalInfo> = lock(&shared.terminals.registry)
         .values()
@@ -77,7 +77,6 @@ const fn rank(kind: &TerminalKind) -> (u8, u16) {
         TerminalKind::Setup => (0, 0),
         TerminalKind::Run { .. } => (1, 0),
         TerminalKind::Shell { ordinal } => (2, *ordinal),
-        TerminalKind::Agent { .. } => (3, 0),
     }
 }
 
@@ -123,8 +122,7 @@ pub(super) fn on_status(shared: &Arc<Shared>, workspace: WorkspaceId) -> OnStatu
     })
 }
 
-/// `StopTerminal`: `SIGTERM` for Stop; closing a Shell or a Terminal agent
-/// hangs it up, and forgets it with its row and saved scrollback.
+/// `StopTerminal`: `SIGTERM` for Stop; closing a Shell hangs it up, and forgets it with its row and saved scrollback.
 pub(super) fn stop(shared: &Shared, terminal: TerminalId, close: bool) -> Result<(), Failure> {
     let mut registry = lock(&shared.terminals.registry);
     let entry =

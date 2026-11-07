@@ -88,7 +88,8 @@ let
     "the app starts hidden" = ui.Service.ExecStart == "${package}/bin/ensemblr-app --hidden";
     "the app starts with the graphical session" = ui.Install.WantedBy == [ "graphical-session.target" ];
     "a switch leaves a running app alone" = ui.Unit.X-SwitchMethod == "keep-old";
-    "the app can be left out" = !(custom.systemd.user.services ? ensemblr-ui);
+    "the app can be left out of login" =
+      custom.systemd.user.services.ensemblr-ui.Install.WantedBy == [ ];
     "compiled ownership cannot be overridden" = lib.any (
       assertion: !assertion.assertion
     ) ownershipOverride.assertions;

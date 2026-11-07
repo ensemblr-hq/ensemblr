@@ -9,12 +9,12 @@ use ensemblr_core::setup::CheckId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, PathPromptOptions, Render, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::tab::Tab;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use serde_json::Value;
 
@@ -105,35 +105,20 @@ fn mark(harness: HarnessId) -> Icon {
 }
 
 impl HarnessesPane {
-    /// The tabs: a segmented control of the three.
+    /// The tabs, one per Harness with its mark.
     fn tabs(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        h_flex()
-            .p_1()
-            .gap_1()
-            .rounded_lg()
-            .bg(cx.theme().muted)
-            .children(TABS.map(|harness| {
-                let chosen = harness == self.tab;
-                Button::new(SharedString::from(format!("harness-tab-{harness:?}")))
-                    .ghost()
-                    .dense()
-                    .flex_1()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(mark(harness).small())
-                            .child(harness_name(harness)),
-                    )
-                    .when(chosen, |tab| {
-                        tab.bg(ensemblr_ui::parts::picked_segment(cx).0)
-                            .font_weight(FontWeight::MEDIUM)
-                            .border_1()
-                            .border_color(cx.theme().border)
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.tab = harness;
-                        cx.notify();
-                    }))
+        let tabs = TABS.map(|harness| {
+            Tab::new()
+                .prefix(mark(harness).small())
+                .label(harness_name(harness))
+        });
+        let chosen = TABS.iter().position(|harness| *harness == self.tab);
+        super::tabs::strip("harness-tabs", tabs, chosen)
+            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                if let Some(harness) = TABS.get(*index) {
+                    this.tab = *harness;
+                    cx.notify();
+                }
             }))
             .into_any_element()
     }

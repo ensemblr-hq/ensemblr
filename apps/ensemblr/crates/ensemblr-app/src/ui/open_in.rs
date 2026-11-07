@@ -13,7 +13,6 @@ use std::path::Path;
 use ensemblr_client::settings::OpenTarget;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::desktop_entry::TargetKind;
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -103,8 +102,6 @@ pub(crate) fn button(
         |target| target_icon(target, cx),
     );
     let main = ensemblr_ui::chrome::raised(Button::new("open-in-primary"), cx)
-        .dense()
-        .rounded_r_none()
         .child(icon)
         .tip(tooltip)
         .probe("open-in-primary")
@@ -121,10 +118,16 @@ pub(crate) fn button(
             }
         });
     let more = ensemblr_ui::chrome::raised(Button::new("open-in-more"), cx)
-        .dense()
-        .rounded_l_none()
         .icon(IconName::ChevronDown)
         .tip(words::MORE)
+        .probe("open-in-more")
+        // The open menu closes itself on this press, before the click
+        // lands: note that it was open, so the click closes it rather than
+        // reopening.
+        .capture_any_mouse_down({
+            let open_in = open_in.clone();
+            move |_, _, cx| open_in.update(cx, |open_in, _| open_in.note_press())
+        })
         .on_click({
             let (app, open_in) = (app.clone(), open_in.clone());
             move |_, window, cx| {
@@ -135,19 +138,11 @@ pub(crate) fn button(
                 }
             }
         });
-    // The open menu closes itself on this press, before the click lands:
-    // note that it was open, so the click closes it rather than reopening.
-    let more = div()
-        .capture_any_mouse_down({
-            let open_in = open_in.clone();
-            move |_, _, cx| open_in.update(cx, |open_in, _| open_in.note_press())
-        })
-        .child(more);
     Some(
         div()
             .relative()
             .flex_none()
-            .child(h_flex().gap(px(1.)).child(main).child(more))
+            .child(ensemblr_ui::split_button::split_button(main, more))
             .when_some(menu, |button, menu| {
                 button.child(
                     div().absolute().top_full().right_0().child(

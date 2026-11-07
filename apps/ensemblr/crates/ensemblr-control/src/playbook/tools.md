@@ -27,9 +27,6 @@ Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, c
 ## closeTab
 Closes a chat tab of your Workspace by its `chatTabId`: the tab goes now, and a Session still running its turn finishes it and then stops. Its record and last message stay readable. Answers `{closed}`; a tab that is closed already, or the Workspace's last open chat tab, is left as it is. Close a sub-agent's tab as soon as you hold its report.
 
-## launchHarness
-Starts a Terminal agent (`claude`, `codex` or `vibe`) in a new dock terminal of your Workspace and answers `{chatTabId, terminalId}`. It has no chat tab, no Plan Mode and none of Ensemblr's turn context, and it spends your tree's spawn budget. Refused while planning.
-
 ## startTerminal
 Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run script (`kind: "run"`, with `scriptName` from `{tool:list_run_scripts}`; without one, the repository's default), or a shell (`kind: "spawn"`). `restart: true` replaces a setup or run script already running; without it that is `conflict`, naming the terminal that holds the slot. A heavy script waits in the compute queue and answers `{queued, note}`; otherwise `{terminalId}`. Read it with `{tool:read_terminal_output}` and stop it with `{tool:stop_terminal}`. At most 8 terminals open per tree and 10 starts a minute; a refused start costs nothing. Refused while planning.
 
@@ -101,12 +98,6 @@ Names your Workspace and its branch with `name` (at most 120 characters), once. 
 
 ## setSummary
 Records what this Session has covered: a `title` (at most 80 characters) and a `summary` (at most 4000). Longer fields are cut, not refused. Answers `{capturedAtOrdinal, message, truncated?}`. Keep it current as the work moves.
-
-## getArchitectureDiagram
-Reads your Workspace's architecture diagram: `{diagram, message}`, with `diagram` null when there is none. Store a new one with `{tool:update_architecture_diagram}`.
-
-## updateArchitectureDiagram
-Stores your Workspace's architecture diagram whole: `diagram` is an object, or a JSON string of one. At most 64 components, 160 connections and 24 boundaries. Answers `{stored, message}`. `{tool:get_architecture_diagram}` reads it back. Refused while planning.
 
 ## getConversationStatus
 Reads a Session's status: yours, unless you pass `agentSessionId`. Answers `{agentSessionId, status, hasFinalMessage, contextUsage, note?}`, with `contextUsage` `{contextWindow, tokens, percent}` or null when its Harness isn't running. At 50 % or more, `note` says what to do about a filling window. `hasFinalMessage: true` means its last report can still be read with `{tool:get_last_message}`, even when it is closed. Don't poll this to wait for a Session; read its record with `{tool:read_conversation}`.

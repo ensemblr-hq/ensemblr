@@ -22,14 +22,6 @@ pub(crate) const STOP: &str = "Stop";
 pub(crate) const STOP_TOOLTIP: &str = "Stop the turn";
 /// The attach button's tooltip.
 pub(crate) const ATTACH: &str = "Attach files";
-/// The preview toggle's tooltip, off and on.
-pub(crate) const PREVIEW: &str = "Preview as Markdown";
-/// The preview toggle's label.
-pub(crate) const PREVIEW_LABEL: &str = "Preview";
-/// The preview toggle's tooltip while it shows the preview.
-pub(crate) const PREVIEW_OFF: &str = "Back to editing";
-/// The preview of an empty draft.
-pub(crate) const PREVIEW_EMPTY: &str = "Nothing to preview yet.";
 /// A tray item's remove button.
 pub(crate) const REMOVE: &str = "Remove";
 /// The tooltip on the problem strip's close button.
@@ -46,12 +38,17 @@ pub(crate) const NO_TRACKER: &str = "No issue tracker connected";
 /// The `#` popup with Linear connected: `#` mentions don't search it yet.
 pub(crate) const NO_ISSUE_MENTIONS: &str =
     "Issues can't be mentioned with # yet. Start a Workspace from one with Create from…";
-/// The `/` popup with nothing to list.
+/// The `/` popup when what was typed matches none.
 pub(crate) const NO_COMMANDS: &str = "No slash commands match";
+/// The `/` popup when the agent listed none to match.
+pub(crate) const NONE_LISTED: &str = "This agent hasn't listed any slash commands";
 /// The `@` popup with nothing to list.
 pub(crate) const NO_FILES: &str = "No files match";
 /// The `@` popup when the search failed.
 pub(crate) const SEARCH_FAILED: &str = "Couldn't search the files";
+/// The `@` popup while the index is still being built and nothing
+/// matched yet.
+pub(crate) const INDEXING_NONE: &str = "Indexing the files: none match yet";
 /// The `@` popup while the index is still being built.
 pub(crate) const INDEXING: &str = "Still indexing: more files may match";
 /// The `@` popup past the index's cap.

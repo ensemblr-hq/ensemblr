@@ -40,6 +40,11 @@ pub(crate) const fn nothing(tab: Tab, typed: bool) -> &'static str {
 pub(crate) const NOT_ON_GITHUB: &str =
     "This project has no GitHub remote, so it has no pull requests here.";
 
+/// The Issues tab of a Project with no GitHub remote, with no Linear issue
+/// either: Linear's are the only ones it can take.
+pub(crate) const NO_ISSUES_OFF_GITHUB: &str =
+    "This project has no GitHub remote, so only its Linear issues can show here.";
+
 /// The button that cuts a new branch.
 pub(crate) const CREATE: &str = "Create";
 

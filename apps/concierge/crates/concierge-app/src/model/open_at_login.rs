@@ -9,6 +9,9 @@ pub(crate) const LOGIN_ITEMS: &str = "System Settings › General › Login Item
 /// The home-manager option that decides it for the Nix package.
 pub(crate) const HOME_MANAGER_OPTION: &str = "programs.concierge.ui.autostart";
 
+/// What the row says where a Nix configuration decides (ADR 0143).
+pub(crate) const MANAGED_BY_NIX: &str = "Managed by your Nix configuration.";
+
 /// Whether the app opens at login, and who decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OpenAtLogin {
@@ -31,13 +34,9 @@ pub(crate) enum DecidedBy {
         expect(dead_code, reason = "only macOS has System Settings")
     )]
     SystemSettings,
-    /// Concierge isn't an AppImage on Linux: the Nix package, whose
-    /// home-manager module decides, or a build from source.
-    #[cfg_attr(
-        all(target_os = "macos", not(test)),
-        expect(dead_code, reason = "only Linux has home-manager's module")
-    )]
-    HomeManager,
+    /// A Nix configuration starts the app at login, or installs its unit
+    /// and leaves it off, as home-manager's module does (ADR 0143).
+    Nix,
     /// The AppImage leaves the autostart entry to another installation of
     /// Concierge, such as home-manager's, or to the dotfiles that link the
     /// autostart folder.
@@ -47,11 +46,8 @@ pub(crate) enum DecidedBy {
     )]
     OtherInstallation,
     /// Nothing opens this build at login: the Mac app's binary run outside
-    /// its bundle.
-    #[cfg_attr(
-        all(target_os = "linux", not(test)),
-        expect(dead_code, reason = "only macOS has an app bundle")
-    )]
+    /// its bundle, or on Linux a build that is neither the AppImage nor
+    /// started by Nix.
     Nothing,
 }
 
@@ -87,14 +83,20 @@ impl OpenAtLogin {
             DecidedBy::SystemSettings => Some(format!(
                 "Concierge is turned off in {LOGIN_ITEMS}. Turn it back on there."
             )),
-            DecidedBy::HomeManager => Some(format!(
-                "This Concierge isn't the AppImage, so the way it was installed decides. With \
-                 home-manager, set `{HOME_MANAGER_OPTION}`."
-            )),
+            DecidedBy::Nix if cfg!(target_os = "linux") => {
+                Some(format!("Change it with `{HOME_MANAGER_OPTION}`."))
+            }
+            DecidedBy::Nix => {
+                Some("Change it where your Nix configuration starts Concierge.".to_owned())
+            }
             DecidedBy::OtherInstallation => Some(
                 "Concierge is also installed another way here, such as with home-manager, \
                  and the AppImage leaves that installation alone. Change it where that \
                  installation is set up."
+                    .to_owned(),
+            ),
+            DecidedBy::Nothing if cfg!(target_os = "linux") => Some(
+                "Only the AppImage or Concierge from Nix opens at login. This build is neither."
                     .to_owned(),
             ),
             DecidedBy::Nothing => Some(
@@ -108,7 +110,7 @@ impl OpenAtLogin {
 
 #[cfg(test)]
 mod tests {
-    use super::{DecidedBy, HOME_MANAGER_OPTION, OpenAtLogin};
+    use super::{DecidedBy, OpenAtLogin};
 
     #[test]
     fn only_concierge_decides_with_the_switch() {
@@ -116,7 +118,7 @@ mod tests {
         assert_eq!(OpenAtLogin::OFF.elsewhere(), None);
         for decided_by in [
             DecidedBy::SystemSettings,
-            DecidedBy::HomeManager,
+            DecidedBy::Nix,
             DecidedBy::OtherInstallation,
             DecidedBy::Nothing,
         ] {
@@ -130,10 +132,12 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_nix_install_names_the_home_manager_option() {
+        use super::HOME_MANAGER_OPTION;
         let state = OpenAtLogin {
             on: true,
-            decided_by: DecidedBy::HomeManager,
+            decided_by: DecidedBy::Nix,
         };
 
         assert!(

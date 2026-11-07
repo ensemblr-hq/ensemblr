@@ -172,7 +172,7 @@ fn account_heading(
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .hover(|row| row.bg(Fill::Hover.color(cx)))
+        .hover(|row| row.bg(Fill::Hover.on_sidebar(cx)))
         .text_body()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().sidebar_foreground)

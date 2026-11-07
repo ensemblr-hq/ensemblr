@@ -1,9 +1,14 @@
 //! Phase 14's Backlog scenes: mixed Tracker issue cards, stale cached
-//! GitHub data with its banner, and New Workspace's Issues tab.
+//! GitHub data with its banner, and New Workspace's Issues tab; and climb
+//! 3's: Linear issues of three teams, so the toolbar offers the team
+//! facet, and the Backlog refreshing, Refresh's icon turning.
 
 use ensemblr_client::WorkspacesEvent;
 use ensemblr_client::integrations::{SourceFreshness, SourceProblem, TrackerSource, TrackersEvent};
-use ensemblr_core::integrations::{IssueState, Person, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{
+    IssueState, LinearIssueId, LinearOrganizationId, LinearTeamId, Person, TeamRef, TrackerIssue,
+    TrackerKey,
+};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
@@ -26,6 +31,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("backlog-issues", backlog),
         scene("backlog-stale", stale),
         scene("new-workspace-issues", picker),
+        scene("backlog-teams", teams),
+        scene("backlog-refreshing", refreshing),
     ]
 }
 
@@ -53,12 +60,84 @@ fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
     }
 }
 
+/// Linear issue `ENG-<n>`-style of team `key`, taken by Project 1.
+fn linear(n: u32, key: &str, title: &str, priority: u8) -> TrackerIssue {
+    TrackerIssue {
+        key: TrackerKey::Linear {
+            organization: LinearOrganizationId::new("org-acme"),
+            issue: LinearIssueId::new(format!("issue-{n}")),
+        },
+        identifier: format!("{key}-{n}"),
+        title: title.to_owned(),
+        url: format!("https://linear.app/acme/issue/{key}-{n}"),
+        team: Some(TeamRef {
+            id: LinearTeamId::new(format!("team-{}", key.to_ascii_lowercase())),
+            key: key.to_owned(),
+        }),
+        project_name: Some("Ensemblr Next".to_owned()),
+        priority,
+        state: IssueState::Unstarted,
+        assignee: None,
+        organization_name: Some("Acme".to_owned()),
+        account: None,
+        takers: vec![project_id(1)],
+        updated_at: format!("2026-10-{:02}T11:00:00Z", 10 + n % 15),
+    }
+}
+
+/// What the Backlog holds in a scene.
+struct Held {
+    issues: Vec<TrackerIssue>,
+    failed: bool,
+    refreshing: bool,
+}
+
+/// The three GitHub issues every Backlog scene starts from.
+fn github_issues() -> Vec<TrackerIssue> {
+    vec![
+        issue(312, "Finish the NixOS package and module", 1),
+        issue(327, "Keep the Board responsive with 500 issues", 2),
+        issue(341, "Polish the issue attachment in the first draft", 0),
+    ]
+}
+
+/// The GitHub issues, and Linear's of three teams.
+fn team_issues() -> Vec<TrackerIssue> {
+    let mut issues = github_issues();
+    issues.extend([
+        linear(41, "ENG", "Stream the Board's issues in pages", 2),
+        linear(42, "ENG", "Cache team keys per organization", 3),
+        linear(7, "OPS", "Rotate the release signing key", 1),
+        linear(15, "DES", "Draw the empty Backlog state", 4),
+    ]);
+    issues
+}
+
 fn window(
     failed: bool,
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
 ) -> (gpui::Entity<AppState>, gpui::Entity<MainWindow>) {
+    let held = Held {
+        issues: github_issues(),
+        failed,
+        refreshing: false,
+    };
+    window_holding(held, chrome, window, cx)
+}
+
+fn window_holding(
+    held: Held,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> (gpui::Entity<AppState>, gpui::Entity<MainWindow>) {
+    let Held {
+        issues,
+        failed,
+        refreshing,
+    } = held;
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
         app.receive(
@@ -73,11 +152,7 @@ fn window(
         crate::state::trackers::receive(
             &mut app.trackers.backlog,
             TrackersEvent::Resubscribed {
-                issues: vec![
-                    issue(312, "Finish the NixOS package and module", 1),
-                    issue(327, "Keep the Board responsive with 500 issues", 2),
-                    issue(341, "Polish the issue attachment in the first draft", 0),
-                ],
+                issues,
                 freshness: vec![SourceFreshness {
                     source: TrackerSource::Github {
                         project: project_id(1),
@@ -90,6 +165,7 @@ fn window(
                 }],
             },
         );
+        app.trackers.backlog.refreshing = refreshing;
         app.show(View::Board, cx);
     });
     let layout = cx.new(|_| Layout::in_memory());
@@ -111,4 +187,25 @@ fn picker(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
         crate::ui::integrations::trackers::choose(&app, None, window, cx);
     });
     main.into()
+}
+
+/// Linear issues of three teams: the toolbar offers the team facet.
+pub(super) fn teams(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
+    let held = Held {
+        issues: team_issues(),
+        failed: false,
+        refreshing: false,
+    };
+    window_holding(held, chrome, window_handle, cx).1.into()
+}
+
+/// The Backlog refreshing: Refresh's own icon turns, held still here as
+/// reduced motion holds it.
+fn refreshing(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
+    let held = Held {
+        issues: team_issues(),
+        failed: false,
+        refreshing: true,
+    };
+    window_holding(held, chrome, window_handle, cx).1.into()
 }

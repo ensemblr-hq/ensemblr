@@ -67,7 +67,7 @@ pub(crate) fn in_effect(value: &str, provenance: Provenance) -> String {
 /// The user's value is stored, but a layer above it wins.
 pub(crate) fn shadowed(yours: &str, winner: Provenance) -> String {
     format!(
-        "Your saved value, {yours}, is kept for this project; {}'s comes first.",
+        "Your value, {yours}, is saved but not in effect: {} comes first.",
         source(winner)
     )
 }

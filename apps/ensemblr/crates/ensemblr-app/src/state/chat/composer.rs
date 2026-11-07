@@ -170,6 +170,11 @@ impl ComposerState {
         this
     }
 
+    /// Its tab's Workspace.
+    pub(crate) const fn workspace(&self) -> WorkspaceId {
+        self.workspace
+    }
+
     /// Its tab.
     pub(crate) const fn tab(&self) -> TabKey {
         self.tab
@@ -318,15 +323,6 @@ impl ComposerState {
     pub(crate) fn remove_tray(&mut self, id: &str, cx: &mut Context<'_, Self>) {
         self.tray.retain(|item| item.id != id);
         self.save_tray(cx);
-        cx.notify();
-    }
-
-    /// Shows the draft as Markdown, or as text again.
-    pub(crate) fn set_preview(&mut self, preview: bool, cx: &mut Context<'_, Self>) {
-        let tab = self.tab;
-        self.app.update(cx, |app, _| {
-            app.chat_mut().drafts.entry(tab).or_default().preview = preview;
-        });
         cx.notify();
     }
 

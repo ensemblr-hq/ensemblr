@@ -56,7 +56,15 @@ pub(super) fn row(
     let checks = state.shown().checks.clone();
     let view = state.shown().review.clone();
     match row {
-        ChecksRow::Pull => pull(tab, &review, checks.as_deref(), cx),
+        // The pull request is pinned over the list; in its place the list
+        // leads with what stays on this Machine.
+        ChecksRow::Pull => checks
+            .as_deref()
+            .and_then(|checks| local_work(&review, checks, cx))
+            .map_or_else(
+                || gpui::Empty.into_any_element(),
+                |local| div().px_3().pb_2().child(local).into_any_element(),
+            ),
         ChecksRow::Editor => editor(inputs),
         ChecksRow::Fold(fold) => fold_row(tab, *fold, cx),
         ChecksRow::Heading(section) => heading(&review, *section, checks.as_deref(), &view, cx),
@@ -135,9 +143,9 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The pull request and its next action, or why there is none.
-fn pull(
-    tab: &Entity<ChecksTab>,
+/// The pull request and its next action, or why there is none: the tab's
+/// pinned head, so a scroll never cuts the title.
+pub(super) fn pull(
     review: &Entity<ReviewState>,
     checks: Option<&ChecksView>,
     cx: &App,
@@ -152,50 +160,11 @@ fn pull(
     }
     let muted = cx.theme().muted_foreground;
     let head = match &checks.pr {
-        None => {
-            let (manual, refresh) = (review.clone(), review.clone());
-            v_flex()
-                .gap_1()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(div().flex_1().text_heading().child(words::NO_PR))
-                        // A pull request opened elsewhere, or a failed read,
-                        // needs a way to look again.
-                        .child(
-                            Button::new("pr-refresh")
-                                .ghost()
-                                .dense()
-                                .icon(IconName::RefreshCw)
-                                .tip(words::REFRESH)
-                                .on_click(move |_, window, cx| {
-                                    commands::run(
-                                        ReviewCommand::RefreshChecks,
-                                        &refresh,
-                                        window,
-                                        cx,
-                                    );
-                                }),
-                        )
-                        .child(
-                            Button::new("pr-manual")
-                                .ghost()
-                                .dense()
-                                .icon(IconName::ExternalLink)
-                                .tip(words::CREATE_MANUALLY)
-                                .on_click(move |_, window, cx| {
-                                    commands::run(
-                                        ReviewCommand::CreatePrManually,
-                                        &manual,
-                                        window,
-                                        cx,
-                                    );
-                                }),
-                        ),
-                )
-                .child(div().text_body().text_color(muted).child(words::NO_PR_NEXT))
-        }
-        Some(pr) => pr_head(tab, review, pr, checks, cx),
+        None => v_flex()
+            .gap_1()
+            .child(div().text_heading().child(words::NO_PR))
+            .child(div().text_body().text_color(muted).child(words::NO_PR_NEXT)),
+        Some(pr) => pr_head(pr, checks, cx),
     };
     v_flex()
         .px_3()
@@ -204,7 +173,6 @@ fn pull(
         .gap_3()
         .child(head)
         .child(actions(review, checks, cx))
-        .children(local_work(review, checks, cx))
         .children(checks.failure.map(|failure| {
             let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
             h_flex()
@@ -226,66 +194,23 @@ fn pull(
         .into_any_element()
 }
 
-/// The pull request's title, its branches and its pill.
-fn pr_head(
-    tab: &Entity<ChecksTab>,
-    review: &Entity<ReviewState>,
-    pr: &PrSnapshot,
-    checks: &ChecksView,
-    cx: &App,
-) -> gpui::Div {
-    let url = pr.pr.url.clone();
-    let refresh = review.clone();
-    let edit = tab.clone();
-    let editable = matches!(pr.state, PrState::Draft | PrState::Open);
+/// The pull request's title across the whole row, then its pill and
+/// branches. Its tools sit on the tab line ([`tools`]).
+fn pr_head(pr: &PrSnapshot, checks: &ChecksView, cx: &App) -> gpui::Div {
     v_flex()
         .gap_1()
         .child(
-            h_flex()
-                .gap_2()
-                .items_start()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_heading()
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(pr.title.clone()),
-                )
-                .when(editable, |row| {
-                    row.child(
-                        Button::new("pr-edit")
-                            .ghost()
-                            .dense()
-                            .icon(Icon::default().path("icons/pencil.svg"))
-                            .tip(words::EDIT_PR)
-                            .on_click(move |_, _, cx| {
-                                edit.update(cx, ChecksTab::toggle_editing);
-                            }),
-                    )
-                })
-                .child(
-                    Button::new("pr-refresh")
-                        .ghost()
-                        .dense()
-                        .icon(IconName::RefreshCw)
-                        .tip(words::REFRESH)
-                        .on_click(move |_, window, cx| {
-                            commands::run(ReviewCommand::RefreshChecks, &refresh, window, cx);
-                        }),
-                )
-                .child(
-                    Button::new("pr-open")
-                        .ghost()
-                        .dense()
-                        .icon(IconName::ExternalLink)
-                        .tip(words::OPEN_ON_GITHUB)
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
-                ),
+            div()
+                .w_full()
+                .min_w_0()
+                .text_heading()
+                .line_clamp(TITLE_LINES)
+                .text_ellipsis()
+                .child(pr.title.clone()),
         )
         .child(
             h_flex()
+                .min_w_0()
                 .gap_2()
                 .children(checks.pill.map(|pill| parts::pr_pill(pill, cx)))
                 .child(
@@ -302,6 +227,68 @@ fn pr_head(
                         )),
                 ),
         )
+}
+
+/// How many lines the pinned title takes before its ellipsis.
+const TITLE_LINES: usize = 3;
+
+/// The pull request's tools for the tab line: Edit, Refresh and Open on
+/// GitHub over a pull request; Refresh and Create manually before one.
+pub(crate) fn tools(tab: &Entity<ChecksTab>, cx: &App) -> Option<AnyElement> {
+    let review = tab.read(cx).review.clone();
+    let checks = review.read(cx).shown().checks.clone()?;
+    if !checks.github {
+        return None;
+    }
+    let icon = |id: &'static str, icon: Icon, tip: &'static str| {
+        Button::new(id).ghost().dense().icon(icon).tip(tip)
+    };
+    let refresh = {
+        let review = review.clone();
+        icon("pr-refresh", IconName::RefreshCw.into(), words::REFRESH).on_click(
+            move |_, window, cx| {
+                commands::run(ReviewCommand::RefreshChecks, &review, window, cx);
+            },
+        )
+    };
+    let row = h_flex().flex_none().gap_1();
+    let row = match &checks.pr {
+        None => row.child(refresh).child(
+            icon(
+                "pr-manual",
+                IconName::ExternalLink.into(),
+                words::CREATE_MANUALLY,
+            )
+            .on_click(move |_, window, cx| {
+                commands::run(ReviewCommand::CreatePrManually, &review, window, cx);
+            }),
+        ),
+        Some(pr) => {
+            let url = pr.pr.url.clone();
+            let edit = tab.clone();
+            let editable = matches!(pr.state, PrState::Draft | PrState::Open);
+            row.when(editable, |row| {
+                row.child(
+                    icon(
+                        "pr-edit",
+                        Icon::default().path("icons/pencil.svg"),
+                        words::EDIT_PR,
+                    )
+                    .on_click(move |_, _, cx| edit.update(cx, ChecksTab::toggle_editing)),
+                )
+            })
+            .child(refresh)
+            .child(
+                icon(
+                    "pr-open",
+                    IconName::ExternalLink.into(),
+                    words::OPEN_ON_GITHUB,
+                )
+                .on_click(move |_, _, cx| cx.open_url(&url)),
+            )
+        }
+    };
+    Some(row.into_any_element())
 }
 
 /// The one next action, primary, then the rest.
@@ -386,7 +373,7 @@ fn actions(review: &Entity<ReviewState>, checks: &ChecksView, cx: &App) -> AnyEl
                     review,
                     cx,
                 )
-                .ghost(),
+                .outline(),
             )
         })
         .into_any_element()

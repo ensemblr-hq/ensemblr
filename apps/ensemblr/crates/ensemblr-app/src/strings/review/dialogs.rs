@@ -175,6 +175,10 @@ pub(crate) fn discard_title(file: Option<&str>) -> String {
     )
 }
 
+/// The discard dialog's title once it can't say what a discard would do:
+/// it no longer asks a question it can't act on.
+pub(crate) const DISCARD_UNAVAILABLE: &str = "Couldn't check what to discard";
+
 /// What a discard would do.
 pub(crate) fn discard_body(tracked: u32, untracked: u32) -> String {
     let files = super::said::files;

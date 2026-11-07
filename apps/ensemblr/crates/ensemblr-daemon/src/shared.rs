@@ -54,6 +54,8 @@ pub(crate) struct Shared {
     pub(crate) integrations: crate::integrations::Integrations,
     /// The pictures being fetched for answers (ADR 0132).
     pub(crate) media: crate::media::Fetches,
+    /// The speech model, its download and transcription (ADR 0142).
+    pub(crate) dictation: Arc<crate::dictation::Dictations>,
     /// Serializes each cutover scan and the writes made from its exact
     /// fingerprint, so two clients cannot apply one reviewed plan twice.
     #[cfg(target_os = "linux")]
@@ -72,6 +74,7 @@ impl Shared {
         let settings = Services::new(&config);
         let sync = crate::sync::SyncState::new(&config);
         let integrations = crate::integrations::Integrations::new(&config);
+        let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
         let shared = Arc::new(Self {
             config,
             state,
@@ -87,6 +90,7 @@ impl Shared {
             sync,
             integrations,
             media: crate::media::Fetches::default(),
+            dictation,
             #[cfg(target_os = "linux")]
             cutover: tokio::sync::Mutex::new(()),
         });

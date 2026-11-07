@@ -32,7 +32,38 @@ pub(crate) trait LoginItems: Send + Sync {
     fn set(&self, on: bool) -> Result<OpenAtLogin, String>;
 }
 
-/// This machine's list.
+/// This machine's list, or in a scene the one it shows.
 pub(crate) fn system() -> Arc<dyn LoginItems> {
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    if let Some(shown) = scene::SHOWN.get() {
+        return Arc::new(scene::Fixed(shown));
+    }
     Arc::new(platform::System)
+}
+
+/// What Settings shows in a scene, which mustn't ask this machine.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) mod scene {
+    use std::cell::Cell;
+
+    use super::LoginItems;
+    use crate::model::open_at_login::OpenAtLogin;
+
+    thread_local! {
+        /// The answer every read and change gets, while a scene sets one.
+        pub(crate) static SHOWN: Cell<Option<OpenAtLogin>> = const { Cell::new(None) };
+    }
+
+    /// A list that always says `.0`.
+    pub(super) struct Fixed(pub(super) OpenAtLogin);
+
+    impl LoginItems for Fixed {
+        fn read(&self) -> Result<OpenAtLogin, String> {
+            Ok(self.0)
+        }
+
+        fn set(&self, _: bool) -> Result<OpenAtLogin, String> {
+            Ok(self.0)
+        }
+    }
 }

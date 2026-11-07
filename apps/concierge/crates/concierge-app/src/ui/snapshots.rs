@@ -669,6 +669,10 @@ pub(super) fn render_scenes<S: Copy>(scenes: &[(S, &str)], render: impl Fn(S, Th
 pub(super) fn settle<V: 'static>(view: &Entity<V>, cx: &mut HeadlessAppContext) {
     cx.run_until_parked();
     std::thread::sleep(std::time::Duration::from_millis(150));
+    // The prompt editor's highlighting retries on a 150 ms timer of the
+    // test clock, which only an advance fires (ledger F.1, cause 2).
+    cx.advance_clock(std::time::Duration::from_millis(200));
+    cx.run_until_parked();
     cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
 }

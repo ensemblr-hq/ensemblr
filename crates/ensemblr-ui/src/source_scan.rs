@@ -4,9 +4,10 @@
 //! background, corner or shadow on that element scrolls away with what is
 //! in it. The frame goes on a box around the scroller instead.
 //!
-//! The other finds a tooltip that isn't [`crate::tooltip`]'s: a `Button`'s
+//! Another finds a tooltip that isn't [`crate::tooltip`]'s: a `Button`'s
 //! own `.tooltip(..)` or gpui-component's `Tooltip`, which has no width
-//! limit and runs off the window.
+//! limit and runs off the window. The last finds a refresh button that
+//! swaps its icon for a spinner, where [`crate::refresh`] turns the icon.
 
 use std::path::Path;
 
@@ -34,6 +35,11 @@ fn frames(method: &str) -> bool {
 /// arguments, such as a child's own chain, aren't its.
 #[must_use]
 pub fn chain(code: &str, at: usize) -> Vec<&str> {
+    chain_to(code, at).0
+}
+
+/// [`chain`], and where the chain ends in `code`.
+fn chain_to(code: &str, at: usize) -> (Vec<&str>, usize) {
     let bytes = code.as_bytes();
     let mut depth = 0usize;
     let mut i = at;
@@ -60,7 +66,7 @@ pub fn chain(code: &str, at: usize) -> Vec<&str> {
         }
         i += 1;
     }
-    methods
+    (methods, i.min(code.len()))
 }
 
 /// Where in `source` (the file `name`) an element both scrolls through
@@ -148,6 +154,43 @@ pub fn foreign_tooltips_under(dir: &Path) -> std::io::Result<Vec<String>> {
         {
             let source = std::fs::read_to_string(&path)?;
             found.extend(foreign_tooltips(&path.display().to_string(), &source));
+        }
+    }
+    Ok(found)
+}
+
+/// Where in `source` (the file `name`) a button with the refresh icon is
+/// made `loading`, which swaps the icon for a spinner: `name:line`. Only
+/// the code before the file's own tests counts.
+#[must_use]
+pub fn spinner_refreshes(name: &str, source: &str) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    code.match_indices("Button::new(")
+        .filter_map(|(at, _)| {
+            let (methods, end) = chain_to(code, at);
+            (methods.contains(&"loading") && code[at..end].contains("RefreshCw"))
+                .then(|| format!("{name}:{}", code[..at].lines().count()))
+        })
+        .collect()
+}
+
+/// [`spinner_refreshes`] in every `.rs` file under `dir`, but this scan,
+/// which names the calls.
+///
+/// # Errors
+///
+/// When `dir` or a file in it can't be read.
+pub fn spinner_refreshes_under(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            found.extend(spinner_refreshes_under(&path)?);
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !path.ends_with("ensemblr-ui/src/source_scan.rs")
+        {
+            let source = std::fs::read_to_string(&path)?;
+            found.extend(spinner_refreshes(&path.display().to_string(), &source));
         }
     }
     Ok(found)
@@ -345,8 +388,30 @@ mod tests {
 
     use super::{
         ad_hoc_state_fills, ad_hoc_state_fills_under, foreign_tooltips, foreign_tooltips_under,
-        framed_scrollers, framed_scrollers_under,
+        framed_scrollers, framed_scrollers_under, spinner_refreshes, spinner_refreshes_under,
     };
+
+    #[test]
+    fn a_refresh_made_loading_is_found_and_a_loading_save_is_not() {
+        let source = "fn bar() {\n    Button::new(\"save\").icon(IconName::Check).loading(saving);\n    Button::new(\"refresh\")\n        .icon(IconName::RefreshCw)\n        .loading(busy)\n}\n";
+        assert_eq!(spinner_refreshes("bar.rs", source), ["bar.rs:3"]);
+    }
+
+    /// The public side's views; Concierge's run the same scan in its tests.
+    #[test]
+    fn no_refresh_button_swaps_its_icon_for_a_spinner() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut found = Vec::new();
+        for dir in ["crates", "apps/ensemblr/crates"] {
+            found.extend(spinner_refreshes_under(&root.join(dir)).unwrap());
+        }
+        assert!(
+            found.is_empty(),
+            "`.loading(..)` swaps the refresh icon for a spinner; use \
+             ensemblr_ui::refresh::Refresh, which turns the icon:\n{}",
+            found.join("\n")
+        );
+    }
 
     #[test]
     fn a_hover_fill_of_its_own_is_found() {

@@ -22,6 +22,10 @@
 //! - [`Fill::QuietPressed`]: a quiet control held down, Concierge's quiet
 //!   ghost button's press.
 //!
+//! On the chrome a fill is painted opaque, laid on the sidebar's colour
+//! ([`Fill::on_sidebar`]), since the translucent sidebar can swallow a
+//! see-through one.
+//!
 //! A toggle that is on is [`lit`] in the accent. The keyboard's ring is
 //! [`focus_ring`], from the accent. A control that
 //! can't act now is drawn at [`DISABLED_OPACITY`]. A control that closes or
@@ -91,6 +95,17 @@ impl Fill {
     #[must_use]
     pub fn on(self, base: Hsla, cx: &App) -> Hsla {
         Hsla { a: 1., ..base }.blend(self.color(cx))
+    }
+
+    /// The fill laid on the sidebar's own colour, opaque: what every fill
+    /// on the chrome paints. Over the translucent sidebar a see-through
+    /// fill shows only as much as the blur behind lets it, and in a real
+    /// Dark window on macOS the selected and hovered rows read the same as
+    /// the sidebar. Offscreen the chrome is that opaque colour already, so
+    /// renders don't change.
+    #[must_use]
+    pub fn on_sidebar(self, cx: &App) -> Hsla {
+        self.on(cx.theme().sidebar, cx)
     }
 }
 

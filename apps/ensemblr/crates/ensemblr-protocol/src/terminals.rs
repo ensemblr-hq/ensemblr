@@ -16,7 +16,7 @@
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::{
     CellPx, Frame, GridSize, Input, Mods, Palette, ScrollOp, Secret, SelectOp, SpawnFailure,
-    TerminalFont, TerminalId, TerminalKind, TerminalState, TuiHarness,
+    TerminalFont, TerminalId, TerminalKind, TerminalState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -98,18 +98,13 @@ pub enum StartTerminal {
         #[serde(default)]
         restart: bool,
     },
-    /// A Terminal agent, when `config.json` offers them.
-    Agent {
-        /// Which.
-        harness: TuiHarness,
-    },
 }
 
 /// Something to do to a terminal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum TerminalOp {
-    /// Type, paste, click or focus: a Shell or a Terminal agent only.
+    /// Type, paste, click or focus: a Shell only.
     Input {
         /// What.
         input: Input,
@@ -246,15 +241,6 @@ pub enum TerminalFailure {
         /// Why.
         failure: SpawnFailure,
     },
-    /// Terminal agents are off in `config.json`.
-    #[error("terminal agents are off")]
-    AgentsDisabled,
-    /// The Terminal agent's program isn't on the Workspace's `PATH`.
-    #[error("{} isn't installed", harness.program())]
-    HarnessNotFound {
-        /// Which.
-        harness: TuiHarness,
-    },
 }
 
 /// One terminal, as the dock shows it while it isn't on screen.
@@ -281,7 +267,7 @@ pub struct TerminalInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dock {
     /// Its terminals, in the dock's order: setup, the run scripts', then
-    /// the Shells and Terminal agents as they started.
+    /// the Shells as they started.
     pub terminals: Vec<TerminalInfo>,
     /// The font they draw in, from `config.json`.
     pub font: TerminalFont,

@@ -10,7 +10,7 @@ use gpui::{Div, Entity};
 use super::{
     AttachFile, ChatTabCommand, CloseTab, CollapseToolCalls, CycleThinking, FocusComposer,
     GoToLastTab, GoToTab, JumpToLatest, NewChatTab, NextTab, PreviousTab, QueueMessage,
-    SendMessage, SendNow, StopTurn, ToggleModelPicker, TogglePreview,
+    SendMessage, SendNow, StopTurn, ToggleModelPicker,
 };
 use crate::command::handlers::on;
 use crate::command::{CommandId, Ctx};
@@ -62,10 +62,6 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, view: &Entity<ChatTabsView>) -> Div {
     let root = on(root, id(ChatTabCommand::FocusComposer), ctx, {
         let run = run(ChatTabCommand::FocusComposer);
         move |_: &FocusComposer, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::TogglePreview), ctx, {
-        let run = run(ChatTabCommand::TogglePreview);
-        move |_: &TogglePreview, window, cx| run(window, cx)
     });
     let root = on(root, id(ChatTabCommand::JumpToLatest), ctx, {
         let run = run(ChatTabCommand::JumpToLatest);

@@ -99,6 +99,8 @@ pub(crate) struct AppState {
     connection: Connection,
     /// Why the daemon can't be reached, while it can't.
     down: DaemonDown,
+    /// The last lines of the daemon's log, while `down` points at it.
+    down_log: Vec<String>,
     store: Store,
     view: View,
     /// The view Settings or the wizard covers, which leaving them shows
@@ -120,8 +122,6 @@ pub(crate) struct AppState {
     chat: ChatTabs,
     /// The dock of the Workspace on screen (phase 9, `app/dock.rs`).
     dock: Option<crate::model::dock::DockFacts>,
-    /// Terminal agents are on in `config.json` (phase 15's config model).
-    terminal_agents: bool,
     /// The sync overview (phase 16, `model::sync`), which C's feed keeps.
     sync: crate::model::sync::SyncModel,
     /// Linear's accounts, rows and detail (phase 14).
@@ -195,6 +195,18 @@ impl AppState {
     /// Why the daemon can't be reached, while it can't.
     pub(crate) const fn daemon_down(&self) -> &DaemonDown {
         &self.down
+    }
+
+    /// The last lines of the daemon's log, when the no-daemon screen
+    /// points at one.
+    pub(crate) fn daemon_log_tail(&self) -> &[String] {
+        &self.down_log
+    }
+
+    /// The log's last lines, for deterministic scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn set_daemon_log_tail(&mut self, lines: Vec<String>) {
+        self.down_log = lines;
     }
 
     /// Every summary.
@@ -378,6 +390,13 @@ impl AppState {
             }
             Feed::Failed(error) => {
                 self.down = DaemonDown::of(&error);
+                // A few KB, read once per failed start, which backs off
+                // to one every 30 s.
+                self.down_log = self
+                    .down
+                    .log()
+                    .map(crate::model::daemon_down::log_tail)
+                    .unwrap_or_default();
                 self.connection = if matches!(error, ClientError::Incompatible { .. }) {
                     Connection::Incompatible
                 } else {

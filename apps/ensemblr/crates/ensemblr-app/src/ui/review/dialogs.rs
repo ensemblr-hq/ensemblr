@@ -477,10 +477,15 @@ pub(crate) fn discard(
 ) {
     let title = words::discard_title(file);
     let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let failed = matches!(view.read(cx).preview, Some(Err(_)));
         dialog
             .width(dialog_kit::width(Size::Small, window))
-            .title(title.clone())
+            .title(if failed {
+                words::DISCARD_UNAVAILABLE.to_owned()
+            } else {
+                title.clone()
+            })
             // Enter never discards: what goes can't come back, so only the
             // dialog's button does it.
             .on_ok(|_, _, _| false)

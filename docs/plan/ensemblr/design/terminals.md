@@ -26,13 +26,13 @@ one click in that header or one chord.
 - 28 px, inside the content panel, spanning the centre and the right panel.
   Collapsed, the bar is all of the dock; open, it sits on top of the pane.
 - Each tab is a 24 px pill with its 12 px mark and label: Setup, Run, then
-  each Shell and Terminal agent. The open tab's label is ink over a 2 px ink
+  each Shell. The open tab's label is ink over a 2 px ink
   underline, the others secondary.
 - The open tab's close button shows while the dock is open, the others' on
   hover. The collapsed bar shows none, since a stray click there would end a
   Shell.
 - New Terminal and the dock's toggle sit at the bar's end.
-- A running run script, Shell or Terminal agent shows the idle ring, not
+- A running run script or Shell shows the idle ring, not
   the working arc. Nothing on it is the user's to read, and an arc that
   turns as long as a dev server stays up redraws the window eight times a
   second, 1.5% of a core in the bench. Setup keeps the arc while it runs:

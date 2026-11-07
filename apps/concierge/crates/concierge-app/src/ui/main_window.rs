@@ -644,7 +644,7 @@ impl MainWindow {
                     .py_2()
                     .rounded_md()
                     .cursor_pointer()
-                    .hover(|style| style.bg(Fill::Hover.color(cx)))
+                    .hover(|style| style.bg(Fill::Hover.on_sidebar(cx)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.app.update(cx, |app, cx| app.select(Some(task), cx));
                     }))

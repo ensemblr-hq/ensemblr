@@ -16,7 +16,7 @@ const RELEASE: f32 = 0.25;
     reason = "a buffer holds far fewer samples than f64's exact integers, and the RMS of f32 \
               samples fits f32"
 )]
-pub(super) fn rms(samples: &[f32]) -> f32 {
+pub(crate) fn rms(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
     }
@@ -29,7 +29,7 @@ pub(super) fn rms(samples: &[f32]) -> f32 {
 
 /// `rms` on the meter's scale: [`FLOOR_DBFS`] and below is 0, full scale
 /// is 1, linear in decibels between.
-pub(super) fn loudness(rms: f32) -> f32 {
+pub(crate) fn loudness(rms: f32) -> f32 {
     if !rms.is_finite() || rms <= 0.0 {
         return 0.0;
     }
@@ -39,13 +39,13 @@ pub(super) fn loudness(rms: f32) -> f32 {
 
 /// The meter's reading, updated once per buffer.
 #[derive(Debug, Default, Clone, Copy)]
-pub(super) struct Meter {
+pub(crate) struct Meter {
     level: f32,
 }
 
 impl Meter {
     /// Takes in one buffer of mono samples and returns the new reading.
-    pub(super) fn update(&mut self, samples: &[f32]) -> f32 {
+    pub(crate) fn update(&mut self, samples: &[f32]) -> f32 {
         let now = loudness(rms(samples));
         self.level = if now >= self.level {
             now

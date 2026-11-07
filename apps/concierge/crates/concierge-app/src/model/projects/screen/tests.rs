@@ -236,9 +236,8 @@ fn detaching_says_who_loses_the_folder_and_that_its_files_stay() {
 
 #[test]
 fn the_tabs_go_in_the_bars_order() {
-    assert_eq!(ProjectTab::at(0), Some(ProjectTab::Tasks));
-    assert_eq!(ProjectTab::Instructions.index(), 4);
-    assert_eq!(ProjectTab::at(6), Some(ProjectTab::Connectors));
-    assert_eq!(ProjectTab::at(7), None);
+    assert_eq!(ProjectTab::ALL.first(), Some(&ProjectTab::Tasks));
+    assert_eq!(ProjectTab::ALL.get(4), Some(&ProjectTab::Instructions));
+    assert_eq!(ProjectTab::ALL.last(), Some(&ProjectTab::Connectors));
     assert_eq!(ProjectTab::default(), ProjectTab::Tasks);
 }

@@ -36,7 +36,7 @@ Each tool lists:
   heartbeats while it waits.
 ";
 
-const WITHHELD: [(Withheld, &str); 10] = [
+const WITHHELD: [(Withheld, &str); 8] = [
     (Withheld::SUB, "sub-agents"),
     (Withheld::LEAF, "Leaves"),
     (Withheld::SUB_UNLISTED, "sub-agents' lists (still callable)"),
@@ -46,14 +46,6 @@ const WITHHELD: [(Withheld, &str); 10] = [
     (
         Withheld::NATIVE,
         "roots that delegate through their Harness",
-    ),
-    (
-        Withheld::TUI,
-        "everyone while `app.experimental.tuiHarnesses` is off",
-    ),
-    (
-        Withheld::DIAGRAM,
-        "everyone while `app.experimental.architectureDiagram` is off",
     ),
     (Withheld::EVERYONE, "everyone (retired)"),
 ];
@@ -259,7 +251,7 @@ fn every_tool_and_argument_is_on_the_page() {
         }
     }
     assert!(!page.contains("|  |"), "an argument without a type");
-    // Only these two deliberate pass-through values take arbitrary JSON; every
+    // Only this deliberate pass-through value takes arbitrary JSON; every
     // other argument has a named type.
     let json_arguments = page
         .lines()
@@ -268,7 +260,6 @@ fn every_tool_and_argument_is_on_the_page() {
     assert_eq!(
         json_arguments,
         [
-            "| `diagram` | JSON | yes | The whole diagram, as an object or its JSON text. |",
             "| `input` | JSON | yes | The exact `updateAppSettings` arguments the user approved. Ensemblr parses them through that operation's normal strict parser. |",
         ]
     );

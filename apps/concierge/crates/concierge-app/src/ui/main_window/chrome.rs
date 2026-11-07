@@ -106,7 +106,7 @@ pub(super) fn sidebar_footer(
                 .dense()
                 .ghost()
                 .icon(IconName::Settings)
-                .when(settings_open, |button| button.bg(Fill::Selected.color(cx)))
+                .when(settings_open, |button| button.bg(Fill::Selected.on_sidebar(cx)))
                 .tip(format!(
                     "Settings ({})",
                     shortcuts::keys(Command::OpenSettings, cx)

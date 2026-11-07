@@ -89,7 +89,6 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         let composer = composer.clone();
         let button = Button::new(id)
             .ghost()
-            .dense()
             .icon(icon)
             .toggled(on)
             .tip(tooltip)
@@ -120,7 +119,7 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         h_flex()
             .relative()
             .flex_none()
-            .gap_1()
+            .gap(px(ensemblr_ui::composer_frame::CONTROL_GAP))
             .child(toggle(AgentCommand::TogglePlanMode, modes.plan))
             .child(toggle(AgentCommand::ToggleAfkMode, modes.afk))
             .child(watch)

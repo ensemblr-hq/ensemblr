@@ -110,7 +110,7 @@ fn busy_from(
                 scripts.insert(script.clone());
             }
             TerminalKind::Setup => setup = true,
-            TerminalKind::Shell { .. } | TerminalKind::Agent { .. } => {}
+            TerminalKind::Shell { .. } => {}
         }
     }
     let mut busy: Vec<Busy> = turns

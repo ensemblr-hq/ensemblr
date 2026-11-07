@@ -1,33 +1,47 @@
-//! Dictation for the Linux UI's composer: records the microphone and turns
-//! speech into text on this machine (ADR 0027).
+//! Dictation: records the microphone and turns speech into text on this
+//! machine (ADR 0027, 0142).
 //!
-//! Dictation is an input method, like the file chooser, so it runs in the
-//! UI process and never in the daemon. macOS gets the system's own
-//! dictation in every text field, so on macOS this crate builds but every
-//! call reports [`DictationError::Unsupported`]. Audio never leaves the
-//! machine; the one network request is the model's first download.
+//! It runs on Linux and macOS and nowhere else, where every call reports
+//! [`DictationError::Unsupported`]. Audio never leaves the machine; the one
+//! network request is the model's first download.
 //!
 //! - [`Dictation`] owns the model: whether it's on disk, the download that
 //!   puts it there, and the whisper.cpp context, loaded once and reused.
-//! - [`Recording`] is one take: `PipeWire` capture into memory, a live
-//!   input level, and [`Recording::finish`], which transcribes it.
+//!   [`Dictation::transcribe`] turns audio into text.
+//! - [`Capture`] is one take from the default microphone, into memory:
+//!   `PipeWire` on Linux, Core Audio on macOS, with a live input level.
+//! - [`Recording`] is a [`Capture`] with the [`Dictation`] that started it,
+//!   for a UI that both records and transcribes, as Concierge's does.
+//!   Ensemblr's app records and its daemon transcribes (ADR 0142).
 //!
 //! Every call that does real work blocks, and nothing here needs an async
-//! runtime: the UI runs them on a background thread. [`Dictation`] is
+//! runtime: callers run them on a background thread. [`Dictation`] is
 //! `Send + Sync`; share it in an `Arc`.
 
 mod error;
 mod model;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod engine;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use engine as platform;
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-use linux as platform;
+use linux as microphone;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as microphone;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod unsupported;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 use unsupported as platform;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+use unsupported as microphone;
 
 use std::env;
 use std::fmt;
@@ -75,7 +89,7 @@ impl Dictation {
     }
 
     /// Dictation with its model in `$XDG_DATA_HOME/concierge/models`, or
-    /// `~/.local/share/concierge/models`.
+    /// `~/.local/share/concierge/models`, where Concierge keeps it.
     ///
     /// # Errors
     ///
@@ -88,7 +102,7 @@ impl Dictation {
     }
 
     /// Whether dictation can run on this machine at all, and if not, why:
-    /// [`DictationError::Unsupported`] off Linux, or
+    /// [`DictationError::Unsupported`] off Linux and macOS, or
     /// [`DictationError::UnsupportedProcessor`]. Cheap; the UI asks it to
     /// decide whether to show the microphone button.
     ///
@@ -158,30 +172,119 @@ impl Dictation {
         self.transcriber.load()
     }
 
+    /// Forgets the loaded model, so a model removed from disk isn't used
+    /// again. The next transcription loads it afresh.
+    pub fn unload_model(&self) {
+        self.transcriber.unload();
+    }
+
+    /// The words in `audio`, mono 32-bit float at 16 kHz, trimmed. Loads
+    /// the model first if need be. Blocks for the transcription, a few
+    /// seconds for a minute of speech.
+    ///
+    /// # Errors
+    ///
+    /// [`DictationError::NothingHeard`] for silence, and
+    /// [`DictationError::Transcription`],
+    /// [`DictationError::ModelMissing`] or
+    /// [`DictationError::ModelUnreadable`] from whisper.cpp.
+    pub fn transcribe(&self, audio: &[f32]) -> Result<String, DictationError> {
+        platform::check_support()?;
+        self.transcriber.transcribe(audio)
+    }
+
     /// Starts recording from the default microphone. Returns once audio is
     /// flowing, within a few seconds at most.
     ///
     /// # Errors
     ///
-    /// [`DictationError::ModelMissing`] before the model is downloaded,
-    /// [`DictationError::AudioServer`] without `PipeWire`, and
-    /// [`DictationError::NoMicrophone`].
+    /// [`DictationError::ModelMissing`] before the model is downloaded, and
+    /// [`Capture::start`]'s.
     pub fn start(&self) -> Result<Recording, DictationError> {
         platform::check_support()?;
         if self.model_state() != ModelState::Ready {
             return Err(DictationError::ModelMissing);
         }
         Ok(Recording {
-            capture: platform::Capture::start(MAX_RECORDING)?,
+            capture: Capture::start()?,
             transcriber: Arc::clone(&self.transcriber),
         })
+    }
+}
+
+/// One take from the default microphone, kept in memory, without
+/// transcribing it. Dropping it stops the capture and throws the audio
+/// away, as [`Capture::cancel`] does.
+pub struct Capture {
+    inner: microphone::Capture,
+}
+
+impl fmt::Debug for Capture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Capture")
+            .field("elapsed", &self.elapsed())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Capture {
+    /// Starts recording from the default microphone, keeping at most
+    /// [`MAX_RECORDING`]. Returns once audio is flowing, within a few
+    /// seconds at most.
+    ///
+    /// # Errors
+    ///
+    /// [`DictationError::Unsupported`] off Linux and macOS,
+    /// [`DictationError::AudioServer`] without `PipeWire`,
+    /// [`DictationError::NoMicrophone`] and [`DictationError::Capture`].
+    pub fn start() -> Result<Self, DictationError> {
+        Ok(Self {
+            inner: microphone::Capture::start(MAX_RECORDING)?,
+        })
+    }
+
+    /// How loud the microphone is right now, from 0 (silence) to 1 (full
+    /// scale), on a decibel scale and smoothed so it falls back gently.
+    /// Cheap; poll it every frame for a pulsing button.
+    #[must_use]
+    pub fn level(&self) -> f32 {
+        self.inner.level()
+    }
+
+    /// How much audio is recorded, which stops growing at
+    /// [`MAX_RECORDING`].
+    #[must_use]
+    pub fn elapsed(&self) -> Duration {
+        self.inner.elapsed()
+    }
+
+    /// Whether the recording reached [`MAX_RECORDING`] and keeps no more
+    /// audio. The caller should [`finish`](Self::finish) it.
+    #[must_use]
+    pub fn reached_limit(&self) -> bool {
+        self.inner.reached_limit()
+    }
+
+    /// Stops recording and returns what was heard, mono 32-bit float at
+    /// 16 kHz, for [`Dictation::transcribe`].
+    ///
+    /// # Errors
+    ///
+    /// [`DictationError::Capture`] when the microphone went away.
+    pub fn finish(self) -> Result<Vec<f32>, DictationError> {
+        self.inner.finish()
+    }
+
+    /// Stops recording and throws the audio away.
+    pub fn cancel(self) {
+        drop(self);
     }
 }
 
 /// One recording in progress. Dropping it stops the capture and throws the
 /// audio away, as [`Recording::cancel`] does.
 pub struct Recording {
-    capture: platform::Capture,
+    capture: Capture,
     transcriber: Arc<platform::Transcriber>,
 }
 
@@ -282,9 +385,9 @@ mod tests {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     #[test]
-    fn off_linux_every_call_reports_unsupported() {
+    fn elsewhere_every_call_reports_unsupported() {
         let directory = tempfile::tempdir().unwrap();
         let dictation = Dictation::new(directory.path());
         assert!(matches!(

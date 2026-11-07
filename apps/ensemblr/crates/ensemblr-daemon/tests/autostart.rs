@@ -86,3 +86,61 @@ async fn a_client_that_finds_no_socket_starts_the_daemon_which_answers_and_stops
     let log = fs::read_to_string(places.log_file()).unwrap();
     assert!(log.contains("listening"), "{log}");
 }
+
+/// A daemon that refuses to start leaves its reason in the refusal file,
+/// where a client that launchd started it for reads it (ledger 12.3); the
+/// next good start removes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusing_daemon_leaves_its_reason_and_a_good_start_clears_it() {
+    use ensemblr_protocol::start::{StartRefusal, read_refusal};
+
+    let directory = tempfile::tempdir().unwrap();
+    let places = Places::under(directory.path());
+    let program = daemon_program(directory.path());
+    // A plain file where the socket goes: the daemon refuses to start.
+    fs::create_dir_all(places.socket.parent().unwrap()).unwrap();
+    fs::write(&places.socket, "not a socket").unwrap();
+    let environment = ensemblr_core::product::Product::built()
+        .channel
+        .spec()
+        .environment;
+    let status = std::process::Command::new(&program)
+        .env(environment.root, &places.root)
+        .env(environment.config_dir, &places.config_dir)
+        .env(environment.data_dir, &places.data_dir)
+        .env(environment.socket, &places.socket)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(
+        status.code(),
+        Some(i32::from(StartRefusal::SocketOccupied.code()))
+    );
+    assert_eq!(
+        read_refusal(&places.refusal_file(), None),
+        Some(StartRefusal::SocketOccupied)
+    );
+
+    fs::remove_file(&places.socket).unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    let mut connected = connect_or_start(&places, "refusal test", &program).await;
+    while matches!(
+        connected,
+        Err(ClientError::NotReady { .. } | ClientError::Unreachable { .. })
+    ) && Instant::now() < deadline
+    {
+        sleep(Duration::from_millis(20)).await;
+        connected = Client::connect(&places.socket, "refusal test").await;
+    }
+    let client = connected.unwrap();
+    let pid = client.status().await.unwrap().pid;
+    let mut running = Running(Pid::from_raw(i32::try_from(pid).unwrap()));
+    assert!(
+        !places.refusal_file().exists(),
+        "a good start leaves no refusal behind"
+    );
+    timeout(PATIENCE, client.stop()).await.unwrap().unwrap();
+    running.0 = None;
+}

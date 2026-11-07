@@ -77,14 +77,6 @@ fn the_terminal_services_failures_become_envelopes() {
     );
     assert_eq!(unknown.code, Code::NotFound);
     assert_eq!(
-        refused(
-            &Failure::Terminal(TerminalFailure::AgentsDisabled),
-            Spelling::Bare
-        )
-        .code,
-        Code::DeniedScope
-    );
-    assert_eq!(
         refused(&Failure::Internal, Spelling::Bare).code,
         Code::Internal
     );

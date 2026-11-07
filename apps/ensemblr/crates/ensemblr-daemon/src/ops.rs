@@ -30,6 +30,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Sync(_)
         | Request::Integrations(_)
         | Request::Media(_)
+        | Request::Dictation(_)
         | Request::Cutover(_)
         | Request::Settings(_)
         | Request::ListBranches { .. }
@@ -123,6 +124,7 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         }
         Request::Cutover(request) => crate::cutover::handle(shared, request).await,
         Request::Media(request) => crate::media::handle(shared, request).await,
+        Request::Dictation(request) => crate::dictation::handle(shared, request).await,
         Request::Settings(request) => settings_ops::handle(shared, request).await,
         Request::ListBranches { project } => workspaces::branches(shared, project).await,
         Request::ListPullRequests { project } => workspaces::pull_requests(shared, project).await,

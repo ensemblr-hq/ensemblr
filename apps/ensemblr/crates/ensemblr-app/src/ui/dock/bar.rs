@@ -7,7 +7,6 @@
 //! Terminal and the run button at its end.
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::terminal::TuiHarness;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -117,9 +116,7 @@ fn identity(icon: TabIcon) -> Icon {
     let path: SharedString = match icon {
         TabIcon::Setup => "icons/wrench.svg".into(),
         TabIcon::Run(icon) => run_icon(icon),
-        TabIcon::Agent(TuiHarness::Claude) => "icons/claude.svg".into(),
-        TabIcon::Agent(TuiHarness::Codex) => "icons/codex.svg".into(),
-        TabIcon::Shell | TabIcon::Agent(_) => "icons/terminal.svg".into(),
+        TabIcon::Shell => "icons/terminal.svg".into(),
     };
     Icon::default().path(path)
 }

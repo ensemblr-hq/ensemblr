@@ -16,7 +16,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use crate::focus::{Reach as _, Reachable};
 use crate::icon_size::Row as _;
-use crate::row_fill::RowFill;
+use crate::state::Fill;
 use crate::type_ramp::TypeRamp as _;
 
 /// A nav row's height, the sidebar's.
@@ -128,10 +128,10 @@ fn frame(id: ElementId, active: bool, enabled: bool, cx: &App) -> Stateful<Div> 
         .text_color(cx.theme().sidebar_foreground)
         .when(enabled, Styled::cursor_pointer)
         .when(active, |row| {
-            row.bg(RowFill::Selected.on(cx.theme().sidebar, cx))
+            row.bg(Fill::Selected.on_sidebar(cx))
                 .font_weight(FontWeight::MEDIUM)
         })
         .when(!active && enabled, |row| {
-            row.hover(|style| style.bg(RowFill::Hover.on(cx.theme().sidebar, cx)))
+            row.hover(|style| style.bg(Fill::Hover.on_sidebar(cx)))
         })
 }

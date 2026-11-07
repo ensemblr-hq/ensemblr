@@ -12,7 +12,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::model::{
-    PITCH, RAIL_PAD, RAIL_WIDTH, RailPrompt, current, falloff, shows, slots, span, strength,
+    PITCH, RAIL_PAD, RAIL_WIDTH, RailPrompt, current, falloff, left, shows, slots, span, strength,
 };
 use super::{Drawn, Rail};
 use crate::theme::{self, Contrast};
@@ -60,9 +60,11 @@ pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
         .w(px(RAIL_WIDTH))
         .child(watch(rail, cx));
     let count = rail.prompts.len();
-    let Some((_, height)) = rail.drawn.size.filter(|(width, _)| shows(count, *width)) else {
+    let Some((width, height)) = rail.drawn.size.filter(|(width, _)| shows(count, *width)) else {
         return root.into_any_element();
     };
+    // Docked against the reading column, not the history's edge.
+    let root = root.left(px(left(width)));
     let at = current(&rail.prompts, rail.drawn.anchor);
     let shown = span(count, at, slots(height));
     root.child(

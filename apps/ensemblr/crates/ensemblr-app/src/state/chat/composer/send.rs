@@ -57,7 +57,6 @@ impl ComposerState {
             let draft = app.chat_mut().drafts.entry(tab).or_default();
             draft.message = Message::default();
             draft.cursor = 0;
-            draft.preview = false;
         });
         cx.emit(ComposerEvent::Sent);
         match self.tab {

@@ -84,7 +84,7 @@ impl Withheld {
     /// `sub*`: left out of a descendant's list as unusable to it, but still
     /// dispatchable.
     pub const SUB_UNLISTED: Self = Self(1 << 2);
-    /// `noTab`: a caller with no chat tab (a Terminal agent, the
+    /// `noTab`: a caller with no chat tab (a Workspace terminal, the
     /// Concierge).
     pub const NO_TAB: Self = Self(1 << 3);
     /// `ws`: every Workspace agent; the op is the Concierge's alone.
@@ -93,16 +93,11 @@ impl Withheld {
     pub const CONCIERGE: Self = Self(1 << 5);
     /// `nat`: a root that delegates through its Harness's own sub-agents.
     pub const NATIVE: Self = Self(1 << 6);
-    /// `flag:tuiHarnesses`: off unless `app.experimental.tuiHarnesses`.
-    pub const TUI: Self = Self(1 << 7);
-    /// `flag:architectureDiagram`: off unless
-    /// `app.experimental.architectureDiagram`.
-    pub const DIAGRAM: Self = Self(1 << 8);
     /// Everyone: a retired op (`recallMemory`, ADR 0112).
-    pub const EVERYONE: Self = Self(1 << 9);
+    pub const EVERYONE: Self = Self(1 << 7);
     /// `bridge`: everyone but the Concierge Bridge's token, which holds
     /// these ops and nothing else (ADR 0124).
-    pub const BRIDGE: Self = Self(1 << 10);
+    pub const BRIDGE: Self = Self(1 << 8);
 
     /// Both sets.
     #[must_use]
@@ -188,7 +183,7 @@ const NAT: Withheld = Withheld::NATIVE;
 const NONE: Withheld = Withheld::NONE;
 
 /// Every op's row, indexed by `Op as usize`.
-pub static TOOLS: [ToolDef; 64] = [
+pub static TOOLS: [ToolDef; 61] = [
     row(
         Op::SpawnChatTab,
         "spawnChatTab",
@@ -244,13 +239,6 @@ pub static TOOLS: [ToolDef; 64] = [
         "ensemblr_close_tab",
         Gate::W,
         LEAF,
-    ),
-    row(
-        Op::LaunchHarness,
-        "launchHarness",
-        "ensemblr_launch_harness",
-        Gate::WS,
-        SUB.and(CONC).and(Withheld::TUI),
     ),
     row(
         Op::StartTerminal,
@@ -419,20 +407,6 @@ pub static TOOLS: [ToolDef; 64] = [
         "ensemblr_set_summary",
         Gate::W,
         NO_TAB.and(CONC),
-    ),
-    row(
-        Op::GetArchitectureDiagram,
-        "getArchitectureDiagram",
-        "ensemblr_get_architecture_diagram",
-        Gate::R,
-        CONC.and(SUB).and(Withheld::DIAGRAM),
-    ),
-    row(
-        Op::UpdateArchitectureDiagram,
-        "updateArchitectureDiagram",
-        "ensemblr_update_architecture_diagram",
-        Gate::W,
-        CONC.and(SUB).and(Withheld::DIAGRAM),
     ),
     row(
         Op::GetConversationStatus,
@@ -697,7 +671,6 @@ mod tests {
             [
                 "spawnChatTab",
                 "startConversation",
-                "launchHarness",
                 "openTab",
                 "createWorkspace",
                 "startReview"

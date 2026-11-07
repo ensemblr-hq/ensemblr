@@ -14,12 +14,12 @@
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use ensemblr_core::env::{is_inherited_ensemblr, is_ours};
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::{Channel, Product};
-use ensemblr_protocol::start::StartRefusal;
+use ensemblr_protocol::start::{StartRefusal, read_refusal};
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, sleep};
 
@@ -67,8 +67,13 @@ pub async fn connect_or_start(
         connected => return connected,
     }
     tracing::debug!(program = %daemon.display(), "starting the daemon");
+    let asked = SystemTime::now();
     let mut started = start(places, daemon).await?;
     let deadline = Instant::now() + START_PATIENCE;
+    let refused = |status: Option<i32>| {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        stopped(status, places, home.as_deref(), Product::built().channel)
+    };
     loop {
         sleep(START_RETRY).await;
         match Client::connect(&places.socket, name).await {
@@ -78,15 +83,19 @@ pub async fn connect_or_start(
         // Exiting 0 is losing the race to another daemon, which will
         // answer; anything else is a daemon that can't run.
         if let Some(status) = started.failed() {
-            let home = std::env::var_os("HOME").map(PathBuf::from);
-            return Err(stopped(
-                status.0,
-                places,
-                home.as_deref(),
-                Product::built().channel,
-            ));
+            return Err(refused(status.0));
+        }
+        // A daemon launchd started can't hand its status here; it leaves
+        // its refusal in a file, written since this start was asked for.
+        if let Some(refusal) = read_refusal(&places.refusal_file(), Some(asked)) {
+            return Err(refused(Some(refusal.code().into())));
         }
         if Instant::now() >= deadline {
+            // launchd may hold back a daemon that keeps refusing, so the
+            // last refusal still says more than a timeout does.
+            if let Some(refusal) = read_refusal(&places.refusal_file(), None) {
+                return Err(refused(Some(refusal.code().into())));
+            }
             return Err(ClientError::NotReady {
                 socket: places.socket.clone(),
                 log: places.log_file(),

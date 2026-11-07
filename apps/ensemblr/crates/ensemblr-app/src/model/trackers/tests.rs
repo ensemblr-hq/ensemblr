@@ -8,8 +8,8 @@ use ensemblr_core::integrations::{
 };
 
 use super::{
-    AssigneeFilter, Backlog, Filters, Sort, SourceFacet, assignees, banners, picker, seed_message,
-    shown, stale, stamp,
+    AssigneeFilter, Backlog, Filters, Sort, SourceFacet, Team, assignees, banners, offers_teams,
+    picker, seed_message, shown, stale, stamp, teams,
 };
 use crate::model::workspaces::testing::project_id;
 
@@ -118,6 +118,78 @@ fn the_source_facet_keeps_one_tracker_and_the_sort_puts_urgent_first_and_no_prio
         identifiers(&issues, &shown(&issues, &by_update, None, "", &[])),
         ["#7", "ENG-1", "ENG-2", "ENG-3"]
     );
+}
+
+/// `issue` moved to team `id`, keyed `key`, of `organization`.
+fn of(mut issue: TrackerIssue, id: &str, key: &str, organization: &str) -> TrackerIssue {
+    issue.team = Some(TeamRef {
+        id: LinearTeamId::new(id),
+        key: key.to_owned(),
+    });
+    issue.organization_name = Some(organization.to_owned());
+    issue
+}
+
+fn ops() -> Team {
+    Team {
+        id: LinearTeamId::new("t-ops"),
+        label: "OPS".to_owned(),
+    }
+}
+
+#[test]
+fn the_team_facet_keeps_one_teams_linear_issues_and_drops_githubs() {
+    let mut issues = issues();
+    issues.push(of(linear(9, 2, "2026-10-20"), "t-ops", "OPS", "Acme"));
+    let ops_only = Filters::default().with_team(Some(ops()));
+    assert_eq!(
+        identifiers(&issues, &shown(&issues, &ops_only, None, "", &[])),
+        ["ENG-9"]
+    );
+    let every = ops_only.with_team(None);
+    assert_eq!(shown(&issues, &every, None, "", &[]).len(), issues.len());
+}
+
+#[test]
+fn choosing_githubs_issues_lets_the_team_go_and_hides_the_facet() {
+    let chosen = Filters::default().with_team(Some(ops()));
+    let github = chosen.with_source(SourceFacet::Github);
+    assert_eq!(github.team, None);
+    assert_eq!(chosen.with_source(SourceFacet::Linear).team, Some(ops()));
+    let mut two = issues();
+    two.push(of(linear(9, 2, "2026-10-20"), "t-ops", "OPS", "Acme"));
+    assert!(!offers_teams(&teams(&two), &github));
+}
+
+#[test]
+fn the_teams_are_listed_once_each_by_key_and_a_shared_key_names_its_organization() {
+    let issues = vec![
+        linear(1, 0, "2026-10-25"),
+        linear(2, 0, "2026-10-24"),
+        of(linear(3, 0, "2026-10-23"), "t-ops", "OPS", "Acme"),
+        of(linear(4, 0, "2026-10-22"), "t-eng-b", "ENG", "Beta"),
+        github(7, "2026-10-26"),
+    ];
+    let labels: Vec<String> = teams(&issues).into_iter().map(|team| team.label).collect();
+    assert_eq!(labels, ["ENG \u{b7} Acme", "ENG \u{b7} Beta", "OPS"]);
+}
+
+#[test]
+fn the_team_facet_shows_with_two_teams_or_one_chosen_and_hides_with_one() {
+    let one = teams(&issues());
+    assert_eq!(one.len(), 1);
+    assert!(!offers_teams(&one, &Filters::default()));
+    assert!(offers_teams(
+        &[],
+        &Filters::default().with_team(Some(ops()))
+    ));
+    let mut two = issues();
+    two.push(of(linear(9, 2, "2026-10-20"), "t-ops", "OPS", "Acme"));
+    assert!(offers_teams(&teams(&two), &Filters::default()));
+    assert!(!offers_teams(
+        &teams(&[github(7, "2026-10-26")]),
+        &Filters::default()
+    ));
 }
 
 #[test]

@@ -6,7 +6,7 @@
 //! - Builder A: `server` (the loopback server's lifecycle, its tokens, the
 //!   status), `launch` (each Harness's and terminal's control environment
 //!   and MCP config, the Pi extension, the staged skill), and
-//!   `ops::terminal` (terminals, Terminal agents, the compute queue's
+//!   `ops::terminal` (terminals, the compute queue's
 //!   ops, redaction).
 //! - Builder B: `dispatch` (the `Dispatch` the server answers through:
 //!   decide, scope, guardrails, confirm, run), `ledger` (the guardrails'

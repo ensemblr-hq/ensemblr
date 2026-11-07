@@ -20,7 +20,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use ensemblr_core::terminal::{CellPx, GridSize, Input, TerminalKind, TerminalState, TuiHarness};
+use ensemblr_core::terminal::{CellPx, GridSize, Input, TerminalKind, TerminalState};
 use ensemblr_daemon::Daemon;
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
@@ -117,28 +117,16 @@ async fn setup_runs_in_the_workspaces_setup_terminal() {
 }
 
 #[tokio::test]
-async fn terminal_agents_are_off_until_turned_on_and_an_unknown_terminal_is_refused() {
+async fn an_unknown_terminal_is_refused() {
     let (fixture, _) = fixture("");
     let daemon = fixture.open();
     let summary = workspace(&daemon, &fixture).await;
     assert_eq!(setup_done(&daemon, summary.id).await, SetupState::Succeeded);
 
-    let agent = start(
-        &daemon,
-        summary.id,
-        StartTerminal::Agent {
-            harness: TuiHarness::Claude,
-        },
-    )
-    .await;
     let id = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap();
     let unknown = stop(&daemon, id, false).await;
     let setup = list(&daemon, summary.id).await.remove(0).id;
 
-    assert!(matches!(
-        agent,
-        Err(Failure::Terminal(TerminalFailure::AgentsDisabled))
-    ));
     assert!(matches!(
         unknown,
         Err(Failure::Terminal(TerminalFailure::UnknownTerminal { terminal })) if terminal == id
@@ -303,6 +291,48 @@ async fn a_shell_comes_back_after_a_restart_with_its_scrollback() {
     let text = read(&again, shell.id).await;
     let (above, _) = text.split_once("─".repeat(80).as_str()).expect("the rule");
     assert!(above.contains("hello"), "{text}");
+    again.close();
+}
+
+#[tokio::test]
+async fn a_terminal_agent_an_older_build_kept_is_forgotten_at_the_next_start() {
+    let (fixture, _) = fixture("");
+    let daemon = fixture.open();
+    let summary = workspace(&daemon, &fixture).await;
+    assert_eq!(setup_done(&daemon, summary.id).await, SetupState::Succeeded);
+    daemon.close();
+
+    // What a build with Terminal agents left behind (ADR 0141): its row and
+    // its saved scrollback.
+    let id = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
+    let store = rusqlite::Connection::open(fixture.places.database()).unwrap();
+    store
+        .execute(
+            "INSERT INTO terminals (id, workspace, kind, ordinal, created_at)
+             VALUES (?1, ?2, 'agent:claude', 0, '2026-11-01T00:00:00Z')",
+            rusqlite::params![id, summary.id.to_string()],
+        )
+        .unwrap();
+    let rows = |store: &rusqlite::Connection| -> i64 {
+        store
+            .query_row("SELECT count(*) FROM terminals", [], |row| row.get(0))
+            .unwrap()
+    };
+    let log = fixture
+        .worktree(&summary)
+        .join(format!(".context/terminals/{id}.log"));
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(&log, "an old agent's scrollback").unwrap();
+
+    let again = fixture.open();
+    eventually("the old row goes", || async { rows(&store) == 0 }).await;
+    assert!(!log.exists());
+    assert!(
+        list(&again, summary.id)
+            .await
+            .iter()
+            .all(|info| info.id.to_string() != id)
+    );
     again.close();
 }
 

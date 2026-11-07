@@ -145,7 +145,7 @@ pub(crate) const NO_CLIENT_ID: &str = "This build has no Linear app to sign in w
 pub(crate) const STARTING: &str = "Starting…";
 
 /// Why Connect Linear is off with no secret store.
-pub(crate) const STORE_FIRST: &str = "Choose a secret store above before connecting Linear.";
+pub(crate) const STORE_FIRST: &str = "Choose a secret store above first.";
 
 /// An organization whose token lapsed.
 pub(crate) const RECONNECT_REQUIRED: &str = "Reconnect required";
@@ -163,11 +163,32 @@ pub(crate) fn signed_in_as(viewer: &str, state: &str) -> String {
     format!("Signed in as {viewer} · {state}")
 }
 
+/// An account row's line: who signed in, its state, and why Reconnect is
+/// off when it is.
+pub(crate) fn account_line(viewer: &str, state: &str, blocked: Option<&str>) -> String {
+    match blocked {
+        Some(why) => format!("{}. {why}", signed_in_as(viewer, state)),
+        None => signed_in_as(viewer, state),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_client::integrations::{AccountFailure, LinearProblem};
 
-    use super::narrowed;
+    use super::{RECONNECT_REQUIRED, STORE_FIRST, account_line, narrowed};
+
+    #[test]
+    fn a_reconnect_that_cant_run_says_why_on_its_row() {
+        assert_eq!(
+            account_line("Alex Chen", RECONNECT_REQUIRED, Some(STORE_FIRST)),
+            "Signed in as Alex Chen · Reconnect required. Choose a secret store above first."
+        );
+        assert_eq!(
+            account_line("Alex Chen", RECONNECT_REQUIRED, None),
+            "Signed in as Alex Chen · Reconnect required"
+        );
+    }
 
     #[test]
     fn an_organization_that_didnt_load_is_named_with_why() {

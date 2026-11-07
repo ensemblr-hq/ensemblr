@@ -17,8 +17,6 @@ pub(crate) struct Draft {
     pub(crate) message: Message,
     /// Where the caret was, a byte offset into the text.
     pub(crate) cursor: usize,
-    /// The draft shows as Markdown rather than in the field.
-    pub(crate) preview: bool,
     /// A draft tab's model, picked before its first message opens the
     /// Session (`None`: the Harness's default).
     pub(crate) model: Option<String>,

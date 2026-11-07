@@ -83,7 +83,7 @@ pub(super) fn top(
         .tip(words::SEARCH)
         .probe("search-workspaces")
         .when(sidebar.searching, |button| {
-            button.bg(Fill::Selected.color(cx))
+            button.bg(Fill::Selected.on_sidebar(cx))
         })
         .on_click(cx.listener(|this, _, window, cx| {
             if this.searching {

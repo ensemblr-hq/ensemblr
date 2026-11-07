@@ -360,7 +360,7 @@ impl MainWindow {
 /// `element` lit up while a dragged Task is over it.
 fn drop_target<E: Styled + gpui::InteractiveElement>(element: E, cx: &App) -> E {
     // The hover fill, as the Task list's rows say a drop shows.
-    let lit = Fill::Hover.color(cx);
+    let lit = Fill::Hover.on_sidebar(cx);
     element
         .rounded_md()
         .drag_over::<DraggedTask>(move |style, _, _, _| style.bg(lit))

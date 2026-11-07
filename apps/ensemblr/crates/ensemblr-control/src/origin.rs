@@ -99,8 +99,8 @@ pub enum OriginKind {
         /// Its Harness.
         harness: HarnessId,
     },
-    /// A Workspace's terminals: every interactive shell and Terminal agent
-    /// of the Workspace in this daemon run.
+    /// A Workspace's terminals: every interactive shell of the Workspace in
+    /// this daemon run.
     Terminal {
         /// `ws:<workspaceId>:<daemonRunId>`, its root tree.
         tree: String,

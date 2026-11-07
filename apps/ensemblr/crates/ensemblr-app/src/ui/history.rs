@@ -3,6 +3,7 @@
 //! Project and branch, and what it had changed. The rows are worked out
 //! when the summaries' revision changes, never in `render`.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
@@ -11,8 +12,9 @@ use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, Entity, FontFeatures, FontWeight, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px, uniform_list,
+    App, Context, Entity, FontFeatures, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
+    uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
@@ -28,9 +30,8 @@ use crate::strings::{commands, shell};
 /// A row's height: two lines (the design language, §2.8).
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
-/// The widest the list runs: a list of names and a few figures reads
-/// badly stretched across a wide window.
-const MAX_WIDTH: f32 = 880.;
+/// The hairline over every row but the first.
+const RULE: f32 = 1.;
 
 /// The changes' column, so the figures share one right edge.
 const CHANGES_WIDTH: f32 = 160.;
@@ -128,6 +129,8 @@ impl HistoryView {
 
 impl Render for HistoryView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        use ensemblr_ui::settings_parts::PAGE_WIDTH;
+        use ensemblr_ui::space;
         let rows = Rc::clone(&self.rows);
         // Restore and Delete don't depend on the layout, only on the
         // connection and the row's Workspace.
@@ -135,15 +138,20 @@ impl Render for HistoryView {
         let app = self.app.clone();
         let count = rows.len();
         let muted = cx.theme().muted_foreground;
-        v_flex().size_full().items_center().px_6().child(
+        // Laid out as a Settings page is, so the two share a left edge: the
+        // same column, its title and rows' words inset to a card's edge.
+        h_flex().size_full().justify_center().child(
             v_flex()
                 .size_full()
-                .max_w(px(MAX_WIDTH))
+                .max_w(px(PAGE_WIDTH + 2. * space::PAGE))
+                .px(px(space::PAGE))
                 .child(
                     v_flex()
+                        .debug_selector(|| "history-title".to_owned())
                         .flex_none()
-                        .pt_6()
-                        .pb_3()
+                        .pt(px(space::HERO))
+                        .pb(px(space::PAGE))
+                        .px(px(space::CARD))
                         .gap_1()
                         .child(
                             div()
@@ -155,7 +163,7 @@ impl Render for HistoryView {
                 .when(count == 0, |column| {
                     column.child(
                         div()
-                            .mt_2()
+                            .px(px(space::CARD))
                             .max_w(px(520.))
                             .text_body()
                             .text_color(muted)
@@ -165,10 +173,14 @@ impl Render for HistoryView {
                 .when(count > 0, |column| {
                     column.child(
                         uniform_list("history", count, move |range, _, cx| {
+                            let start = range.start;
                             rows.get(range)
                                 .unwrap_or_default()
                                 .iter()
-                                .map(|row| history_row(row, &ctx, &app, cx))
+                                .enumerate()
+                                .map(|(offset, row)| {
+                                    history_row(start + offset, row, &ctx, &app, cx)
+                                })
                                 .collect()
                         })
                         .flex_1()
@@ -212,13 +224,38 @@ fn subtitle(app: &Entity<AppState>, count: usize, cx: &App) -> impl IntoElement 
 }
 
 /// One archived Workspace: its name over its Project and branch, what it
-/// had changed, and its actions from the command table.
-fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
+/// had changed, and its actions from the command table, under a hairline
+/// inset to the words, the whole row filled under the pointer. The first
+/// row's hairline is there but clear, so every row is the same height.
+fn history_row(
+    index: usize,
+    row: &Row,
+    ctx: &Ctx,
+    app: &Entity<AppState>,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let card = ensemblr_ui::space::CARD;
+    let rule = div()
+        .flex_none()
+        .h(px(RULE))
+        .mx(px(card))
+        .when(index > 0, |rule| rule.bg(cx.theme().border));
+    v_flex()
+        .w_full()
+        .child(rule)
+        .child(row_body(row, ctx, app, cx))
+}
+
+/// [`history_row`]'s content, below its hairline.
+fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
     let muted = ensemblr_ui::ink::meta(cx);
     h_flex()
         .w_full()
         .h(px(ROW))
+        .px(px(ensemblr_ui::space::CARD))
         .gap_4()
+        .rounded_md()
+        .hover(|row| row.bg(Fill::Quiet.color(cx)))
         .child(
             v_flex()
                 .flex_1()
@@ -257,30 +294,43 @@ fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl I
                 .text_small()
                 .text_color(muted)
                 .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
-                .child(row.changes.clone().unwrap_or_else(|| "—".into())),
+                // Nothing when the count isn't known: a lone dash reads as
+                // a value.
+                .children(row.changes.clone()),
         )
         .child(
             h_flex().flex_none().gap_1().children(
                 entries(MenuPlace::Archived)
                     .into_iter()
                     .filter_map(|entry| match entry {
-                        Entry::Command(id) => Some(action(id, row.id, ctx, app)),
+                        Entry::Command(id) => Some(action(id, row.id, ctx, app, cx)),
                         _ => None,
                     }),
             ),
         )
 }
 
-/// One of a row's actions, run on its own Workspace; one that can't run now
-/// shows disabled, with the reason (ADR 0116). Delete stays a neutral ghost
-/// here: six red labels down the list would make red a texture, so its
-/// dialog is the one place it fills red.
-fn action(id: CommandId, workspace: WorkspaceId, ctx: &Ctx, app: &Entity<AppState>) -> Button {
+/// One of a row's actions, run on its own Workspace, a ghost that fills
+/// under the pointer; Delete in the danger ink, as every destructive
+/// action is. One that can't run now shows disabled, with the reason (ADR
+/// 0116).
+fn action(
+    id: CommandId,
+    workspace: WorkspaceId,
+    ctx: &Ctx,
+    app: &Entity<AppState>,
+    cx: &App,
+) -> Button {
     let label = commands::label(id);
     let button = Button::new(SharedString::from(format!("{id:?}-{workspace}")))
         .dense()
         .ghost()
         .label(label);
+    let button = if id == CommandId::DeleteWorkspace {
+        crate::ui::destructive::ghost(button, cx)
+    } else {
+        button
+    };
     match availability(id, &ctx.for_workspace(workspace)) {
         Availability::Live => {
             let app = app.clone();

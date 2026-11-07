@@ -169,19 +169,6 @@ pub struct ListProjects {}
 #[serde(deny_unknown_fields)]
 pub struct ListWorkspaces {}
 
-/// `ensemblr_get_architecture_diagram`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GetArchitectureDiagram {}
-
-/// `ensemblr_update_architecture_diagram`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct UpdateArchitectureDiagram {
-    /// The whole diagram, as an object or its JSON text.
-    pub diagram: Value,
-}
-
 /// `ensemblr_get_workspace_diff`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -393,8 +380,6 @@ pub enum Args {
     GetWorkspaceStatus(GetWorkspaceStatus),
     ListProjects(ListProjects),
     ListWorkspaces(ListWorkspaces),
-    GetArchitectureDiagram(GetArchitectureDiagram),
-    UpdateArchitectureDiagram(UpdateArchitectureDiagram),
     GetWorkspaceDiff(GetWorkspaceDiff),
     GetDiffComments(GetDiffComments),
     AddDiffComments(AddDiffComments),
@@ -448,8 +433,8 @@ pub const LINEAR_PRIORITY_MAX: u8 = 4;
 impl Args {
     /// The rules the schema can't say: `open_tab`'s variant needs, exactly
     /// one terminal, the comments' and ids' counts, Linear's limits, a
-    /// placeholder Workspace name, a patch's refused keys, a diagram that
-    /// is an object.
+    /// placeholder Workspace name, and a patch's refused
+    /// keys.
     ///
     /// # Errors
     ///
@@ -469,7 +454,6 @@ impl Args {
             Self::LinearCreateIssue(args) => new_issue(args),
             Self::LinearUpdateIssue(args) => issue_change(args),
             Self::UpdateAppSettings(args) => app_settings(args),
-            Self::UpdateArchitectureDiagram(args) => diagram(&args.diagram).map(|_| ()),
             Self::CheckPlanModeTool(args) if args.tool.trim().is_empty() => {
                 Err(invalid("Name the `tool` to check."))
             }
@@ -654,24 +638,6 @@ fn app_settings(args: &UpdateAppSettings) -> Result<(), Envelope> {
     }
 }
 
-/// `value` as the diagram object it is, or the object its JSON text holds.
-///
-/// # Errors
-///
-/// `invalid-args` for anything else.
-pub fn diagram(value: &Value) -> Result<Map<String, Value>, Envelope> {
-    let decoded = match value {
-        Value::String(text) => serde_json::from_str(text).ok(),
-        value => Some(value.clone()),
-    };
-    match decoded {
-        Some(Value::Object(object)) => Ok(object),
-        _ => Err(invalid(
-            "`diagram` must be the whole diagram as an object, or its JSON text.",
-        )),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -764,24 +730,6 @@ mod tests {
             Op::UpdateAppSettings,
             json!({"git": {"setUpstreamOnPush": false}})
         ));
-    }
-
-    #[test]
-    fn a_diagram_is_an_object_or_its_json_text() {
-        let args = |diagram: serde_json::Value| json!({ "diagram": diagram });
-        assert!(!refused(
-            Op::UpdateArchitectureDiagram,
-            args(json!({"components": []}))
-        ));
-        assert!(!refused(
-            Op::UpdateArchitectureDiagram,
-            args(json!("{\"components\":[]}"))
-        ));
-        assert!(refused(
-            Op::UpdateArchitectureDiagram,
-            args(json!("not json"))
-        ));
-        assert!(refused(Op::UpdateArchitectureDiagram, args(json!([1]))));
     }
 
     #[test]

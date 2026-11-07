@@ -5,7 +5,7 @@
 //! The daemon owns every PTY and its `alacritty_terminal` grid
 //! (`ensemblr-terminal`); this module holds no alacritty type. It has:
 //!
-//! - the terminal's id, kind and state, and the Terminal agents' flags;
+//! - the terminal's id, kind and state;
 //! - the frame the daemon sends a client that shows a terminal: changed
 //!   rows as styled runs, the cursor, the selection and the modes
 //!   ([`Frame`]), with colours left semantic for the app's theme;
@@ -47,8 +47,8 @@ pub use input::{
 pub use redact::Redactor;
 
 ensemblr_base::id! {
-    /// Identifies a terminal while the daemon runs it, and a Shell's or a
-    /// Terminal agent's across restarts: its scrollback is saved as
+    /// Identifies a terminal while the daemon runs it, and a Shell's across
+    /// restarts: its scrollback is saved as
     /// `.context/terminals/<id>.log`, a name built from nothing else.
     TerminalId
 }
@@ -85,12 +85,6 @@ pub enum TerminalKind {
         /// `Terminal 2`, and so on.
         ordinal: u16,
     },
-    /// A Terminal agent: a Harness's own TUI, in the dock. It comes back
-    /// after a daemon restart, resuming its latest conversation.
-    Agent {
-        /// Which.
-        harness: TuiHarness,
-    },
 }
 
 impl TerminalKind {
@@ -108,64 +102,10 @@ impl TerminalKind {
     }
 
     /// Whether its scrollback is saved when the daemon stops, and it comes
-    /// back after: Shells and Terminal agents. Script runs never come back.
+    /// back after: Shells. Script runs never come back.
     #[must_use]
     pub const fn is_kept(&self) -> bool {
-        matches!(self, Self::Shell { .. } | Self::Agent { .. })
-    }
-}
-
-/// A Terminal agent's program (the glossary's Terminal agent; Ensemblr
-/// 0.2's harnesses document).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TuiHarness {
-    /// Claude Code's TUI.
-    Claude,
-    /// Codex's TUI.
-    Codex,
-    /// Mistral's Vibe.
-    Vibe,
-}
-
-impl TuiHarness {
-    /// Every one, in the launcher's order.
-    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Vibe];
-
-    /// The program, looked up on the Workspace's `PATH`.
-    #[must_use]
-    pub const fn program(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Vibe => "vibe",
-        }
-    }
-
-    /// The arguments of a new run: each skips its own approvals, as the
-    /// Workspace's agents run unsandboxed (ADR 0109).
-    #[must_use]
-    pub const fn launch_args(self) -> &'static [&'static str] {
-        match self {
-            Self::Claude => &["--dangerously-skip-permissions"],
-            Self::Codex => &["--dangerously-bypass-approvals-and-sandbox"],
-            Self::Vibe => &["--agent", "auto-approve", "--trust"],
-        }
-    }
-
-    /// The arguments that resume the latest conversation in the worktree,
-    /// after a daemon restart, approvals still skipped.
-    #[must_use]
-    pub const fn resume_args(self) -> &'static [&'static str] {
-        match self {
-            Self::Claude => &["--dangerously-skip-permissions", "--continue"],
-            Self::Codex => &[
-                "--dangerously-bypass-approvals-and-sandbox",
-                "resume",
-                "--last",
-            ],
-            Self::Vibe => &["--agent", "auto-approve", "--trust", "--continue"],
-        }
+        matches!(self, Self::Shell { .. })
     }
 }
 
@@ -228,7 +168,7 @@ pub fn offered_locally(script: &RunScript) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{TerminalId, TerminalKind, TuiHarness, offered_locally, script_label};
+    use super::{TerminalId, TerminalKind, offered_locally, script_label};
     use crate::settings::{RunIcon, RunScript};
 
     #[test]
@@ -278,18 +218,14 @@ mod tests {
     }
 
     #[test]
-    fn only_shells_and_terminal_agents_take_input_and_come_back() {
+    fn only_shells_take_input_and_come_back() {
         let run = TerminalKind::Run {
             script: "dev".into(),
         };
         let shell = TerminalKind::Shell { ordinal: 1 };
-        let agent = TerminalKind::Agent {
-            harness: TuiHarness::Codex,
-        };
 
         assert!(TerminalKind::Setup.is_script() && run.is_script());
         assert!(!run.takes_input() && !run.is_kept());
         assert!(shell.takes_input() && shell.is_kept());
-        assert!(agent.takes_input() && agent.is_kept());
     }
 }

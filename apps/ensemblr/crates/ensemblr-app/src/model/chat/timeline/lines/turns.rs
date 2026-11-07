@@ -48,6 +48,42 @@ impl Times {
     }
 }
 
+/// How long, in ms, the turn `group` waited for the user: from each
+/// approval request or Questions to its answer, overlaps counted once.
+pub(super) fn waited(group: &[(usize, &EntryRow)]) -> i64 {
+    let mut spans: Vec<(i64, i64)> = group
+        .iter()
+        .filter(|(_, row)| {
+            matches!(
+                row.entry.kind,
+                EntryKind::ApprovalRequested { .. } | EntryKind::QuestionAsked { .. }
+            )
+        })
+        .filter_map(|(_, row)| {
+            let end = row.followers.iter().find(|follower| {
+                matches!(
+                    follower.kind,
+                    EntryKind::ApprovalAnswered { .. }
+                        | EntryKind::ApprovalWithdrawn { .. }
+                        | EntryKind::QuestionAnswered { .. }
+                )
+            })?;
+            Some((row.entry.at, end.at.max(row.entry.at)))
+        })
+        .collect();
+    spans.sort_unstable();
+    let mut total = 0;
+    let mut reach = i64::MIN;
+    for (start, end) in spans {
+        let start = start.max(reach);
+        if end > start {
+            total += end - start;
+        }
+        reach = reach.max(end);
+    }
+    total
+}
+
 /// The lines of one turn's rows, `group`, each with the row it goes in.
 pub(super) fn place(
     group: &[(usize, &EntryRow)],
@@ -110,9 +146,10 @@ fn settled(
         let last = group
             .last()
             .map_or(first.entry.seq, |(_, row)| row.entry.seq);
+        // The time the turn spent waiting for the user isn't work.
         let worked = times
             .last_in(first.entry.seq, last)
-            .map(|end| millis(end - first.entry.at));
+            .map(|end| millis(end - first.entry.at - waited(group)));
         let failure = folded
             .failed_last
             .and_then(row_of)

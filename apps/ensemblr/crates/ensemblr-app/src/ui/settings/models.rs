@@ -7,9 +7,9 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
+use ensemblr_core::{HarnessId, ThinkingLevel};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::section;
@@ -23,6 +23,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::tab::Tab;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -36,6 +37,7 @@ use crate::model::settings::panes::GroupId;
 use crate::state::config::ConfigModel;
 use crate::strings::settings_rows as rows;
 use crate::strings::settings_rows::models as words;
+use crate::strings::setup::harness_name;
 
 /// A row of the visibility list (the design language, §3.4).
 const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::ROW;
@@ -70,14 +72,41 @@ enum Line {
     },
 }
 
+/// The Harnesses whose models the catalogue lists, each a tab of the
+/// visibility list, in the order Setup names them.
+fn harnesses(catalogue: &Catalogue) -> Vec<HarnessId> {
+    [
+        HarnessId::ClaudeCode,
+        HarnessId::Codex,
+        HarnessId::Pi,
+        HarnessId::Fake,
+    ]
+    .into_iter()
+    .filter(|harness| {
+        catalogue
+            .groups
+            .iter()
+            .flat_map(|group| &group.models)
+            .any(|model| model.harness == *harness)
+    })
+    .collect()
+}
+
 /// The visibility list's lines for `filter`, from `catalogue` and the ids
-/// `hidden`: a provider's heading, then its models that match.
-fn lines(catalogue: &Catalogue, hidden: &BTreeSet<String>, filter: &str) -> Vec<Line> {
+/// `hidden`: a provider's heading, then its models that match, of
+/// `harness` alone.
+fn lines(
+    catalogue: &Catalogue,
+    hidden: &BTreeSet<String>,
+    filter: &str,
+    harness: Option<HarnessId>,
+) -> Vec<Line> {
     let filter = filter.trim().to_lowercase();
     let matches = |model: &ModelEntry| {
-        filter.is_empty()
-            || model.display_name.to_lowercase().contains(&filter)
-            || model.id.to_lowercase().contains(&filter)
+        harness.is_none_or(|harness| model.harness == harness)
+            && (filter.is_empty()
+                || model.display_name.to_lowercase().contains(&filter)
+                || model.id.to_lowercase().contains(&filter))
     };
     let mut lines = Vec::new();
     for group in &catalogue.groups {
@@ -140,6 +169,8 @@ struct ModelsPane {
     form: Form,
     filter: Entity<InputState>,
     scroll: UniformListScrollHandle,
+    /// The Harness tab picked; the first one until the user picks.
+    tab: Option<HarnessId>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -180,6 +211,7 @@ impl ModelsPane {
             form: Form::new(Pane::Models, config, window, cx),
             filter,
             scroll: UniformListScrollHandle::new(),
+            tab: None,
             _subscriptions: vec![changes],
         }
     }
@@ -343,10 +375,55 @@ impl ModelsPane {
         section(rows::group(group), None, body, cx).into_any_element()
     }
 
-    /// Visibility: the filter, then every model, virtualized.
+    /// The Harness whose models the list shows: the tab picked, while the
+    /// catalogue still lists its models, else the first Harness's.
+    fn shown(&self, catalogue: &Catalogue) -> Option<HarnessId> {
+        let harnesses = harnesses(catalogue);
+        self.tab
+            .filter(|tab| harnesses.contains(tab))
+            .or_else(|| harnesses.first().copied())
+    }
+
+    /// The Harness tabs over the list, one per Harness with models; none
+    /// when only one has any.
+    fn tabs(&self, catalogue: &Catalogue, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let harnesses = harnesses(catalogue);
+        if harnesses.len() < 2 {
+            return None;
+        }
+        let shown = self.shown(catalogue);
+        let chosen = harnesses.iter().position(|harness| Some(*harness) == shown);
+        let tabs = harnesses
+            .iter()
+            .map(|harness| Tab::new().label(harness_name(*harness)));
+        Some(
+            super::tabs::strip("models-harness-tabs", tabs, chosen)
+                .on_click(cx.listener(move |this, index: &usize, _, cx| {
+                    this.pick_tab(harnesses.get(*index).copied(), cx);
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// Shows `harness`'s models, from the top of the list.
+    fn pick_tab(&mut self, harness: Option<HarnessId>, cx: &mut Context<'_, Self>) {
+        if harness.is_none() || self.tab == harness {
+            return;
+        }
+        self.tab = harness;
+        self.scroll
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(gpui::point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    /// Visibility: a tab per Harness and the filter, then the Harness's
+    /// models, virtualized, in a box that keeps the wheel while it scrolls.
     fn visibility(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let config = self.config().read(cx);
-        let Some(catalogue) = config.catalogue() else {
+        let Some(catalogue) = config.catalogue().cloned() else {
             let loading = div()
                 .px_4()
                 .py_2()
@@ -366,9 +443,11 @@ impl ModelsPane {
             .row(SettingId::HiddenModels, cx)
             .is_none_or(|row| row.off.is_some());
         let filter = self.filter.read(cx).value().to_string();
-        let total = lines(catalogue, &self.hidden(cx), &filter).len();
+        let harness = self.shown(&catalogue);
+        let total = lines(&catalogue, &self.hidden(cx), &filter, harness).len();
         let height =
             (ROW_HEIGHT * f32::from(u16::try_from(total).unwrap_or(u16::MAX))).min(LIST_HEIGHT);
+        let wheel = ensemblr_ui::nested_scroll::contain(self.scroll.0.borrow().base_handle.clone());
         let list = uniform_list(
             "models-visibility",
             total,
@@ -377,6 +456,7 @@ impl ModelsPane {
             }),
         )
         .track_scroll(&self.scroll)
+        .on_scroll_wheel(wheel)
         .h(px(height.max(ROW_HEIGHT)));
         let empty = (total == 0).then(|| {
             div()
@@ -386,25 +466,32 @@ impl ModelsPane {
                 .text_color(cx.theme().muted_foreground)
                 .child(words::no_match(&filter))
         });
-        let body = v_flex()
-            .rounded_lg()
-            .border_1()
+        let tabs = self.tabs(&catalogue, cx);
+        let head = div()
+            .px(px(ensemblr_ui::space::CARD))
+            .py_2()
+            .border_b_1()
             .border_color(cx.theme().border)
             .child(
-                div()
-                    .p_2()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        Input::new(&self.filter)
-                            .dense()
-                            .cleanable(true)
-                            .prefix(Icon::new(IconName::Search).small()),
-                    ),
-            )
+                Input::new(&self.filter)
+                    .dense()
+                    .cleanable(true)
+                    .prefix(Icon::new(IconName::Search).small()),
+            );
+        let body = ensemblr_ui::settings_parts::card(v_flex(), cx)
+            .debug_selector(|| "models-visibility-card".to_owned())
+            .children(tabs)
+            .child(head)
             .children(empty)
             .when(total > 0, |body| {
-                body.child(div().px_1().py_1().child(list))
+                // The rows' own inset brings their words to the card's 16 px.
+                body.child(
+                    div()
+                        .debug_selector(|| "models-visibility-list".to_owned())
+                        .px_2()
+                        .py_1()
+                        .child(list),
+                )
             });
         section(
             rows::group(GroupId::Visibility),
@@ -428,7 +515,7 @@ impl ModelsPane {
         };
         let hidden = self.hidden(cx);
         let filter = self.filter.read(cx).value().to_string();
-        let lines = lines(&catalogue, &hidden, &filter);
+        let lines = lines(&catalogue, &hidden, &filter, self.shown(&catalogue));
         range
             .filter_map(|index| lines.get(index).cloned().map(|line| (index, line)))
             .map(|(index, line)| self.line(index, line, &catalogue, &hidden, off, cx))
@@ -566,7 +653,7 @@ mod tests {
     use ensemblr_core::HarnessId;
     use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 
-    use super::{Line, display_name, lines, toggled};
+    use super::{Line, display_name, harnesses, lines, toggled};
 
     fn model(id: &str, provider: &str) -> ModelEntry {
         ModelEntry {
@@ -591,7 +678,7 @@ mod tests {
 
     #[test]
     fn the_filter_keeps_a_providers_heading_over_its_matches() {
-        let lines = lines(&catalogue(), &BTreeSet::new(), "son");
+        let lines = lines(&catalogue(), &BTreeSet::new(), "son", None);
         assert_eq!(
             lines,
             [
@@ -628,7 +715,7 @@ mod tests {
 
     #[test]
     fn hide_all_under_a_filter_acts_on_the_models_it_shows() {
-        let lines = lines(&catalogue(), &["sonnet".to_owned()].into(), "son");
+        let lines = lines(&catalogue(), &["sonnet".to_owned()].into(), "son", None);
         let Some(Line::Provider { ids, hidden, .. }) = lines.first() else {
             panic!("no provider line: {lines:?}");
         };
@@ -636,5 +723,27 @@ mod tests {
         // for Sonnet alone, never Opus.
         assert_eq!(ids, &["sonnet".to_owned()]);
         assert!(hidden);
+    }
+
+    #[test]
+    fn a_harness_tab_lists_only_that_harness_models() {
+        let mut claude = model("opus-5", "anthropic");
+        claude.harness = HarnessId::ClaudeCode;
+        let catalogue = Catalogue::of([claude, model("gpt", "openai")]);
+        assert_eq!(
+            harnesses(&catalogue),
+            [HarnessId::ClaudeCode, HarnessId::Pi]
+        );
+        let shown: Vec<Line> = lines(&catalogue, &BTreeSet::new(), "", Some(HarnessId::Pi));
+        assert!(
+            shown
+                .iter()
+                .all(|line| !matches!(line, Line::Model { id, .. } if id == "opus-5"))
+        );
+        assert!(
+            shown
+                .iter()
+                .any(|line| matches!(line, Line::Model { id, .. } if id == "gpt"))
+        );
     }
 }

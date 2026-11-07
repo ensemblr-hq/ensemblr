@@ -50,6 +50,26 @@ pub(crate) fn attention(report: &SetupReport) -> Vec<&Check> {
     checks
 }
 
+/// The first failed check that breaks work and so warns in the footer
+/// even while a Harness runs (ADR 0139): git, `gh`, or a needed check.
+/// The Harnesses answer through the footer's own lines; Linear, the
+/// keyring and the other optional checks stay in the popover.
+pub(crate) fn broken(report: Option<&SetupReport>) -> Option<CheckId> {
+    report?
+        .checks
+        .iter()
+        .find(|check| {
+            matches!(check.state, CheckState::Failed(_))
+                && !matches!(check.id, CheckId::Harness(_))
+                && (check.role == Role::Needed
+                    || matches!(
+                        check.id,
+                        CheckId::Git | CheckId::GhInstalled | CheckId::GhSignedIn
+                    ))
+        })
+        .map(|check| check.id)
+}
+
 /// The rollup of `report`.
 pub(crate) fn summary(report: Option<&SetupReport>) -> Summary {
     let Some(report) = report else {
@@ -172,10 +192,10 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::setup::{CheckId, SetupReport};
+    use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, SetupReport};
 
     use super::testing::report;
-    use super::{Summary, attention, summary};
+    use super::{Summary, attention, broken, summary};
 
     #[test]
     fn the_rollup_counts_what_wants_a_look_and_leaves_optional_harnesses_out() {
@@ -191,5 +211,25 @@ mod tests {
             ..SetupReport::default()
         };
         assert_eq!(summary(Some(&none)), Summary::NotReady { to_fix: 0 });
+    }
+
+    #[test]
+    fn git_and_gh_failing_break_work_and_warnings_do_not() {
+        let mut report = report();
+        assert_eq!(broken(Some(&report)), Some(CheckId::GhSignedIn));
+        assert_eq!(broken(None), None);
+        for check in &mut report.checks {
+            if check.id == CheckId::GhSignedIn {
+                check.state = CheckState::Passed;
+            }
+        }
+        // The keyring's warning and the optional Harnesses stay quiet.
+        assert_eq!(broken(Some(&report)), None);
+        for check in &mut report.checks {
+            if check.id == CheckId::Git {
+                check.state = CheckState::Failed(CheckProblem::GitMissing);
+            }
+        }
+        assert_eq!(broken(Some(&report)), Some(CheckId::Git));
     }
 }

@@ -290,6 +290,7 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
 
 /// Keys this crate doesn't model, kept in [`Loaded::raw`] as they are.
 const ROOT_PASS_THROUGH: [&str; 2] = ["$schema", "ui"];
+
 const REPOSITORY_PASS_THROUGH: [&str; 10] = [
     "autoRunAfterSetup",
     "runScriptMode",
@@ -384,8 +385,10 @@ impl Reader {
             }
             for (key, value) in self.object(&path, value).into_iter().flatten() {
                 let path = child(&path, key);
-                match SettingId::from_key(&format!("app.{group}.{key}")) {
+                let full = format!("app.{group}.{key}");
+                match SettingId::from_key(&full) {
                     Some(id) => self.setting(&path, id, value),
+                    None if spec::RETIRED.contains(&full.as_str()) => {}
                     None => self.notes.unknown(&path),
                 }
             }

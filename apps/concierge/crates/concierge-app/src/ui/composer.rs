@@ -32,7 +32,7 @@ use gpui_component::{
 
 use ensemblr_ui::grow::GrowCap;
 
-use crate::model::composer::{Edit, placeholder, position_of, spaced_insert};
+use crate::model::composer::{Edit, placeholder, position_of};
 use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
 use crate::state::app::{DraftReturned, DraftWaiting};
@@ -320,7 +320,7 @@ impl Composer {
             return;
         }
         let input = self.input.read(cx);
-        let words = spaced_insert(&input.value(), input.cursor(), &dictated.text);
+        let words = ensemblr_ui::dictation::spaced_insert(&input.value(), input.cursor(), &dictated.text);
         self.input.update(cx, |input, cx| {
             input.insert(words, window, cx);
             input.focus(window, cx);
@@ -431,16 +431,8 @@ impl Composer {
             .dictation
             .as_ref()
             .and_then(|dictation| voice::status(dictation, owner, cx));
-        v_flex()
+        ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
-            .rounded_xl()
-            .border_1()
-            .border_color(cx.theme().input)
-            // The raised surface, as the cards that ask above it.
-            .bg(cx.theme().popover)
-            .shadow_sm()
-            .p_2()
-            .gap_1()
             .drag_over::<ExternalPaths>({
                 let accent = brand(cx);
                 move |style, _, _, _| style.border_color(accent)
