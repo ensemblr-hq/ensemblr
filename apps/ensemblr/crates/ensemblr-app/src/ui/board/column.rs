@@ -1,9 +1,10 @@
 //! The Board's five wells: sunken, `radius.lg`, 12 apart, full height, each
-//! a drop target. An expanded one lists its cards in a `list`, each card as
-//! tall as its content; a collapsed one, 132 wide, lists its cards compactly, a
-//! mark and a name on a 28 px pitch, under a header whose chevron says a
-//! click opens it, and still takes a drop. An empty expanded one says so
-//! in muted text, no frame, so it never reads as a button.
+//! a drop target, its header led by the column's mark (ADR 0148). An
+//! expanded one lists its cards in a `list`, each card as tall as its
+//! content; a collapsed one, 132 wide, lists its cards compactly, a mark
+//! and a name on a 28 px pitch, under a header whose chevron says a click
+//! opens it, and still takes a drop. An empty expanded one says so in muted
+//! text, no frame, so it never reads as a button.
 
 use ensemblr_core::BoardColumn;
 use ensemblr_ui::state::Fill;
@@ -25,6 +26,7 @@ use crate::model::board::{
     CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, EXPANDED_MIN, GAP, PADDING, Page, content_width,
     drop_index, expanded, expanded_width, is_expanded,
 };
+use crate::model::issue_mark::column_shape;
 use crate::state::board::DraggedCard;
 use crate::strings::board as words;
 
@@ -359,8 +361,8 @@ fn compact_list(
     .px(px(INSET / 2.))
 }
 
-/// A well's header: its name and count, and on one that a click opens or
-/// closes, a chevron saying which way.
+/// A well's header: its mark, name and count, and on one that a click
+/// opens or closes, a chevron saying which way.
 fn header(
     kind: BoardColumn,
     count: usize,
@@ -381,8 +383,14 @@ fn header(
         ))))
         .flex_none()
         .h(px(HEADER))
-        .gap_2()
-        .px_3()
+        // A collapsed well's 132 px keep its whole name beside the mark.
+        .map(|head| {
+            if collapsed {
+                head.gap_1().px_2()
+            } else {
+                head.gap_2().px_3()
+            }
+        })
         .text_body()
         .text_color(cx.theme().foreground)
         // A header a click opens or closes says so under the pointer.
@@ -397,6 +405,7 @@ fn header(
                 this.toggle_opened(kind, cx);
             }
         }))
+        .child(ensemblr_ui::status_mark::issue_mark(column_shape(kind), cx))
         .child(
             div()
                 .min_w_0()

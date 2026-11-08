@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-08 · Board and issue marks (TSC-312)
+- **Decision:** An issue in a `started` state whose name contains "review", in any case, wears In review's green check; every other `started` state wears In progress's yellow ring.
+- **Why:** the owner asked issues to wear the Board's column marks, and Linear has no review type: "In Review" is a `started` state, the one agents move issues to.
+- **How to undo:** `issue_shape` in `ensemblr-app`'s `model/issue_mark.rs`, a few minutes.
+- **ADR:** 0148.
+
+### 2026-11-08 · Board and issue marks (TSC-312)
+- **Decision:** Todo (Linear's `unstarted`) takes the circle round a dot that started issues wore, and the Linear view's state filter lists Linear's own state names. The issue a jump or a click opened stays in the list though the filters leave it out.
+- **Why:** the owner's screenshot gives In progress the empty circle and has no Todo column; leaving Todo's empty circle would set it apart from In progress by colour alone (ADR 0138). A filter by workflow type couldn't separate In Progress from In Review. Keeping the open issue listed is what lets a jump scroll to it without changing the user's filters.
+- **How to undo:** `IssueShape::asset` in `crates/ensemblr-ui/src/status_mark.rs`; `LinearModel::shown` in `ensemblr-app`'s `model/linear.rs`. Under an hour.
+- **ADR:** 0148.
+
 ### 2026-11-07 · Text generation model (TSC-312)
 - **Decision:** The Text generation model titles Sessions only. Ensemblr asked no model for text before: tab titles and Workspace names came from the first line, and nothing wrote commit messages, pull request bodies or summaries. Workspace names keep coming from the first line.
 - **Why:** the brief asked to cover every existing generated-text path and invent none. The owner asked for chat titles from a separate model, so a title is the one new path.

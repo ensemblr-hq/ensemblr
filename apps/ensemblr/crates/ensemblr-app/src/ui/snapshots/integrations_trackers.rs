@@ -49,6 +49,7 @@ fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
         project_name: None,
         priority,
         state: IssueState::Open,
+        state_name: String::new(),
         assignee: number.is_multiple_of(2).then(|| Person {
             id: "sam".to_owned(),
             name: "Sam Rivera".to_owned(),
@@ -77,6 +78,7 @@ fn linear(n: u32, key: &str, title: &str, priority: u8) -> TrackerIssue {
         project_name: Some("Ensemblr Next".to_owned()),
         priority,
         state: IssueState::Unstarted,
+        state_name: String::new(),
         assignee: None,
         organization_name: Some("Acme".to_owned()),
         account: None,

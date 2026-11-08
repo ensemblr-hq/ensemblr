@@ -63,12 +63,20 @@ fn upsert_one(
     own: bool,
 ) -> Result<bool, StoreError> {
     let account = account.to_string();
-    let held: Option<(String, String, i64, String)> = sql
+    let held: Option<(String, String, i64, String, String)> = sql
         .query_row(
-            "SELECT updated_at, state_id, scopes, title FROM linear_issues \
+            "SELECT updated_at, state_id, scopes, title, state_name FROM linear_issues \
              WHERE account = ?1 AND id = ?2",
             params![account, issue.id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()?;
     let before = held.as_ref().map_or(0, |held| held.2);
@@ -91,11 +99,13 @@ fn upsert_one(
     sql.execute(
         "INSERT INTO linear_issues (account, id, identifier, team_id, team_key, title, state_id, \
          state_type, priority, assignee_id, assignee_name, project_name, url, branch_name, \
-         updated_at, scopes, detail_json, detail_fetched_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
+         updated_at, scopes, detail_json, detail_fetched_at, state_name) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, \
+         ?19) \
          ON CONFLICT(account, id) DO UPDATE SET identifier = excluded.identifier, \
          team_id = excluded.team_id, team_key = excluded.team_key, title = excluded.title, \
          state_id = excluded.state_id, state_type = excluded.state_type, \
+         state_name = excluded.state_name, \
          priority = excluded.priority, assignee_id = excluded.assignee_id, \
          assignee_name = excluded.assignee_name, project_name = excluded.project_name, \
          url = excluded.url, branch_name = excluded.branch_name, updated_at = excluded.updated_at, \
@@ -124,13 +134,15 @@ fn upsert_one(
             scopes,
             detail,
             detail.as_ref().map(|_| super::now_ms()),
+            issue.state.name,
         ],
     )?;
-    Ok(held.is_none_or(|(updated, state, mask, title)| {
+    Ok(held.is_none_or(|(updated, state, mask, title, name)| {
         updated != issue.updated_at
             || state != issue.state.id
             || mask != scopes
             || title != issue.title
+            || name != issue.state.name
     }))
 }
 
@@ -179,7 +191,7 @@ pub(super) fn rows(
     let read = shared.state.store().read(|db| {
         let mut statement = db.prepare(
             "SELECT id, identifier, team_id, team_key, title, state_type, priority, assignee_id, \
-             assignee_name, project_name, url, updated_at FROM linear_issues \
+             assignee_name, project_name, url, updated_at, state_name FROM linear_issues \
              WHERE account = ?1 AND scopes & ?2 != 0 AND (?3 IS NULL OR team_id = ?3) \
              ORDER BY updated_at DESC",
         )?;
@@ -230,6 +242,7 @@ fn tracker_issue(account: &Account, row: &SqlRow<'_>) -> rusqlite::Result<Tracke
         project_name: row.get(9)?,
         priority: u8::try_from(row.get::<_, i64>(6)?).unwrap_or(0),
         state: IssueState::of_linear(&state).unwrap_or(IssueState::Backlog),
+        state_name: row.get(12)?,
         assignee,
         organization_name: Some(account.organization_name.clone()),
         account: Some(account.id),
@@ -369,19 +382,29 @@ pub(super) fn put_source(
     })
 }
 
+/// The state of a row `found` reads: its id, its name, then its type.
+fn state_ref(row: &SqlRow<'_>) -> rusqlite::Result<ensemblr_linear::model::StateRef> {
+    Ok(ensemblr_linear::model::StateRef {
+        id: row.get(5)?,
+        name: row.get(14)?,
+        kind: row.get(6)?,
+    })
+}
+
 /// `account`'s cached rows, of `team` if one, as Linear's own rows: the
-/// control port's list. A row keeps no state name: its type stands in.
+/// control port's list. A row cached before names were kept has its type
+/// for its name.
 pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str>) -> Vec<Issue> {
-    use ensemblr_linear::model::{NameOnly, StateRef, TeamKey, User};
+    use ensemblr_linear::model::{NameOnly, TeamKey, User};
     let read = shared.state.store().read(|db| {
         let mut statement = db.prepare(
             "SELECT id, identifier, team_id, team_key, title, state_id, state_type, priority, \
-             assignee_id, assignee_name, project_name, url, branch_name, updated_at \
+             assignee_id, assignee_name, project_name, url, branch_name, updated_at, \
+             coalesce(nullif(state_name, ''), state_type) \
              FROM linear_issues WHERE account = ?1 AND (?2 IS NULL OR team_id = ?2) \
              ORDER BY updated_at DESC",
         )?;
         let rows = statement.query_map(params![account.to_string(), team], |row| {
-            let kind: String = row.get(6)?;
             Ok(Issue {
                 id: row.get(0)?,
                 identifier: row.get(1)?,
@@ -390,11 +413,7 @@ pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str
                     key: row.get(3)?,
                 },
                 title: row.get(4)?,
-                state: StateRef {
-                    id: row.get(5)?,
-                    name: kind.clone(),
-                    kind,
-                },
+                state: state_ref(row)?,
                 priority: f64::from(u8::try_from(row.get::<_, i64>(7)?).unwrap_or(0)),
                 assignee: row
                     .get::<_, Option<String>>(8)?

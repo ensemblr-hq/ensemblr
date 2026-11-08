@@ -162,6 +162,7 @@ mod tests {
             project_name: None,
             priority: 0,
             state: IssueState::Open,
+            state_name: String::new(),
             assignee: None,
             organization_name: None,
             account: None,

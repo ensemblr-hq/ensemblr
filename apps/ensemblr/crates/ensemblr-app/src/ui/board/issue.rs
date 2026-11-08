@@ -1,6 +1,7 @@
 //! Tracker issue cards in the Backlog. They size to their content from the
-//! same minimum as Workspace cards, with the issue identifier where a Workspace has its
-//! activity mark. A drag to a working well creates a Workspace; a drag to
+//! same minimum as Workspace cards, with the issue identifier where a
+//! Workspace has its activity mark, after a Linear issue's state mark
+//! (ADR 0148) or GitHub's icon. A drag to a working well creates a Workspace; a drag to
 //! Canceled dismisses the issue on this Machine.
 
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
@@ -21,6 +22,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use super::BoardView;
 use super::card::COMPACT_PITCH;
 use crate::model::board::CARD_MIN_HEIGHT;
+use crate::model::issue_mark::of_issue;
 use crate::strings::integrations::trackers as words;
 
 /// An issue being dragged from the Backlog.
@@ -59,10 +61,15 @@ fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
     })
 }
 
-fn source_icon(issue: &TrackerIssue) -> Icon {
+/// What leads a card's line: a Linear issue's state mark, the one the
+/// Linear view draws, or GitHub's icon.
+fn lead(issue: &TrackerIssue, cx: &App) -> AnyElement {
     match issue.key.source() {
-        IssueSource::Linear => Icon::default().path("icons/circle-dot-dashed.svg"),
-        IssueSource::Github => IconName::Github.into(),
+        IssueSource::Linear => ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx),
+        IssueSource::Github => Icon::from(IconName::Github)
+            .small()
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element(),
     }
 }
 
@@ -114,7 +121,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
                 .gap_2()
                 .text_small()
                 .text_color(muted)
-                .child(source_icon(&face.issue).small())
+                .child(lead(&face.issue, cx))
                 .child(
                     div()
                         .flex_none()
@@ -217,11 +224,7 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                     row.bg(Fill::Selected.color(cx))
                         .shadow(super::card::selected_edge(cx))
                 })
-                .child(
-                    source_icon(&face.issue)
-                        .small()
-                        .text_color(cx.theme().muted_foreground),
-                )
+                .child(lead(&face.issue, cx))
                 .child(
                     div()
                         .flex_none()

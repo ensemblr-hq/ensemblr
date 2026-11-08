@@ -204,6 +204,10 @@ pub struct TrackerIssue {
     pub priority: u8,
     /// Where it stands.
     pub state: IssueState,
+    /// Its Linear workflow state's own name, `In Review`; empty for a
+    /// GitHub issue, and for a row cached before names were kept.
+    #[serde(default)]
+    pub state_name: String,
     /// Who has it.
     pub assignee: Option<Person>,
     /// Its Linear organization's name, the tag merged lists carry.

@@ -21,7 +21,7 @@ use gpui::{AnyView, App, AppContext as _, Window};
 use super::fixtures::crowded;
 use super::{Chromes, Scene};
 use crate::model::View;
-use crate::model::linear::{LinearModel, LinkedIssue};
+use crate::model::linear::{LinearModel, LinkedIssue, OpenIssue};
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -59,6 +59,14 @@ fn account(n: u8, state: LinearAccountState) -> LinearAccountInfo {
 }
 
 fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
+    // Every state the list draws a mark for, In Review among them.
+    let (state, state_name) = match n % 5 {
+        0 => (IssueState::Backlog, "Backlog"),
+        1 => (IssueState::Started, "In Progress"),
+        2 => (IssueState::Started, "In Review"),
+        3 => (IssueState::Unstarted, "Todo"),
+        _ => (IssueState::Completed, "Done"),
+    };
     TrackerIssue {
         key: TrackerKey::Linear {
             organization: account.organization.clone(),
@@ -92,11 +100,8 @@ fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
             .to_owned(),
         ),
         priority: n % 5,
-        state: if n.is_multiple_of(3) {
-            IssueState::Unstarted
-        } else {
-            IssueState::Started
-        },
+        state,
+        state_name: state_name.to_owned(),
         assignee: Some(Person {
             id: "person-1".to_owned(),
             name: "Priya Shah".to_owned(),
@@ -116,6 +121,10 @@ fn fixture(editing: bool) -> LinearModel {
     let issues: Vec<_> = (1..=16)
         .map(|n| issue(n, if n % 2 == 0 { &northstar } else { &acme }))
         .collect();
+    let open = OpenIssue {
+        account: issues[0].account,
+        identifier: issues[0].identifier.clone(),
+    };
     let detail = LinearIssueDetail {
         issue: issues[0].clone(),
         state_id: "started".to_owned(),
@@ -188,6 +197,7 @@ fn fixture(editing: bool) -> LinearModel {
             problem: LinearProblem::ReconnectRequired,
         }],
         detail: Some(detail),
+        open: Some(open),
         metadata: [(acme_id, metadata)].into(),
         editing,
         ..LinearModel::default()

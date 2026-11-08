@@ -15,7 +15,9 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::AppState;
 use crate::model::View;
-use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue, Saving};
+use crate::model::linear::{
+    AssigneeFilter, LinearModel, LinearSaved, LinkedIssue, OpenIssue, Saving,
+};
 use crate::strings::failures;
 use crate::strings::integrations;
 
@@ -54,6 +56,7 @@ fn apply_optimistic_edit(linear: &mut LinearModel, account: LinearAccountId, pat
     }
     if let Some(state) = state {
         detail.state_id = state.id;
+        detail.issue.state_name.clone_from(&state.name);
         detail.state_name = state.name;
         if let Some(kind) = state.state {
             detail.issue.state = kind;
@@ -83,6 +86,12 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.linear.assignee = assignee;
+        cx.notify();
+    }
+
+    /// Picks this surface's state filter: one state's name, or every state.
+    pub(crate) fn set_linear_state(&mut self, state: Option<String>, cx: &mut Context<'_, Self>) {
+        self.linear.state = state;
         cx.notify();
     }
 
@@ -118,7 +127,8 @@ impl AppState {
         saved: LinearSaved,
         cx: &mut Context<'_, Self>,
     ) {
-        (self.linear.filter, self.linear.assignee) = (saved.filter, saved.assignee);
+        (self.linear.filter, self.linear.assignee, self.linear.state) =
+            (saved.filter, saved.assignee, saved.state);
         cx.notify();
     }
 
@@ -237,6 +247,7 @@ impl AppState {
                 if app.linear.list_request != request {
                     return;
                 }
+                app.linear.listed = request;
                 match answer {
                     Ok(list) => app.linear.set_list(list.issues, list.narrowed),
                     Err(error) => {
@@ -258,6 +269,10 @@ impl AppState {
         identifier: String,
         cx: &mut Context<'_, Self>,
     ) {
+        self.linear.open = Some(OpenIssue {
+            account,
+            identifier: identifier.clone(),
+        });
         let (Some(client), Some(io)) = (&self.client, &self.io) else {
             return;
         };
@@ -279,17 +294,43 @@ impl AppState {
                 app.linear.loading = false;
                 match answer {
                     Ok(detail) => {
+                        // Its account is known now, if the ask didn't know it.
+                        app.linear.open = Some(OpenIssue {
+                            account: detail.issue.account,
+                            identifier: detail.issue.identifier.clone(),
+                        });
                         app.linear.detail = Some(detail.clone());
                         app.load_linear_assets(&detail, request, cx);
                         app.load_linear_metadata(&detail, cx);
                     }
-                    Err(error) => app.linear.failure = Some(failures::of(&error).clone()),
+                    Err(error) => {
+                        // The list highlights the issue the pane still shows.
+                        app.linear.open = app.linear.detail.as_ref().map(|detail| OpenIssue {
+                            account: detail.issue.account,
+                            identifier: detail.issue.identifier.clone(),
+                        });
+                        app.linear.failure = Some(failures::of(&error).clone());
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    /// Opens `identifier` from elsewhere, the title band's linked issue:
+    /// loads the list too, and scrolls it to the issue once it's there.
+    pub(crate) fn reveal_linear_issue(
+        &mut self,
+        account: Option<LinearAccountId>,
+        identifier: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.linear.reveal = self.linear.reveal.wrapping_add(1);
+        self.refresh_linear(cx);
+        self.linear.reveal_list = self.linear.list_request;
+        self.open_linear_issue(account, identifier, cx);
     }
 
     fn load_linear_assets(
@@ -364,6 +405,7 @@ impl AppState {
         // A late answer for the closed issue must not reopen it.
         self.linear.detail_request = self.linear.detail_request.wrapping_add(1);
         self.linear.detail = None;
+        self.linear.open = None;
         self.linear.editing = false;
         self.linear.loading = false;
         cx.notify();

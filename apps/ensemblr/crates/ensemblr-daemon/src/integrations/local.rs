@@ -188,6 +188,13 @@ CREATE TABLE integrations_meta (
 ) STRICT;
 ";
 
+/// The store's `LOCAL_V13`: each cached Linear issue keeps its workflow
+/// state's own name (`In Review`), which the Linear view's state filter
+/// and marks read. A row cached before has `''` until its next sync.
+pub(crate) const LOCAL_STATE_NAME: &str = r"
+ALTER TABLE linear_issues ADD COLUMN state_name TEXT NOT NULL DEFAULT '';
+";
+
 #[cfg(test)]
 mod tests {
     use super::LOCAL;
@@ -196,6 +203,7 @@ mod tests {
     fn no_column_holds_a_token_or_a_secret() {
         let db = rusqlite::Connection::open_in_memory().unwrap();
         db.execute_batch(LOCAL).unwrap();
+        db.execute_batch(super::LOCAL_STATE_NAME).unwrap();
         let mut tables = db
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
             .unwrap();

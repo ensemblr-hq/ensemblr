@@ -66,6 +66,7 @@ pub(crate) fn long_backlog() -> Vec<TrackerIssue> {
             project_name: Some(project.to_owned()),
             priority: u8::try_from(n % 5).unwrap_or(0),
             state: IssueState::Unstarted,
+            state_name: String::new(),
             assignee: None,
             organization_name: Some("Acme".to_owned()),
             account: None,

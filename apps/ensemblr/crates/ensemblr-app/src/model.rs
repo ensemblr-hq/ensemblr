@@ -19,6 +19,7 @@ pub(crate) mod dictation;
 pub(crate) mod dock;
 pub(crate) mod health;
 pub(crate) mod integrations;
+pub(crate) mod issue_mark;
 pub(crate) mod layout;
 pub(crate) mod linear;
 pub(crate) mod onboarding;

@@ -22,6 +22,7 @@ fn detail(title: &str, description: &str) -> LinearIssueDetail {
             project_name: None,
             priority: 0,
             state: IssueState::Unstarted,
+            state_name: String::new(),
             assignee: None,
             organization_name: None,
             account: None,

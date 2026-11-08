@@ -1,6 +1,7 @@
 //! The Linear surface as plain data: its persistent filters, sorted list,
 //! selection, detail and optimistic editor. I/O stays in `state::linear`.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -11,6 +12,7 @@ use ensemblr_client::integrations::{
 use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, Person, SignInId, TrackerIssue};
 use serde::{Deserialize, Serialize};
 
+use crate::model::issue_mark::state_label;
 use crate::strings::integrations::linear as words;
 
 /// A selected Workspace's linked issue.
@@ -46,6 +48,28 @@ pub(crate) enum AssigneeFilter {
 pub(crate) struct LinearSaved {
     pub(crate) filter: LinearFilter,
     pub(crate) assignee: AssigneeFilter,
+    /// The state filter: one state's name, or every state.
+    pub(crate) state: Option<String>,
+}
+
+/// The issue the user asked to read: highlighted in the list at once,
+/// before its detail arrives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OpenIssue {
+    /// Its account, when this Machine knows it.
+    pub(crate) account: Option<LinearAccountId>,
+    /// `TSC-326`.
+    pub(crate) identifier: String,
+}
+
+impl OpenIssue {
+    /// Whether `issue` is this one.
+    pub(crate) fn is(&self, issue: &TrackerIssue) -> bool {
+        issue.identifier == self.identifier
+            && self
+                .account
+                .is_none_or(|account| issue.account == Some(account))
+    }
 }
 
 impl AssigneeFilter {
@@ -88,6 +112,18 @@ pub(crate) struct LinearModel {
     pub(crate) filter: LinearFilter,
     /// This surface's own Assignee choice.
     pub(crate) assignee: AssigneeFilter,
+    /// This surface's own state filter: one state's name, or every state.
+    pub(crate) state: Option<String>,
+    /// The issue asked for, highlighted in the list.
+    pub(crate) open: Option<OpenIssue>,
+    /// One more each time the list scrolls to the open issue: a jump from
+    /// elsewhere, such as the title band's linked issue.
+    pub(crate) reveal: u64,
+    /// The list request the latest jump waits for: until it answers, the
+    /// issue may sit pinned in an older list.
+    pub(crate) reveal_list: u64,
+    /// The latest list request that answered.
+    pub(crate) listed: u64,
     /// The merged rows, sorted newest first.
     pub(crate) issues: Vec<TrackerIssue>,
     /// Accounts a read left out.
@@ -170,12 +206,7 @@ impl LinearModel {
         mut issues: Vec<TrackerIssue>,
         narrowed: Vec<AccountFailure>,
     ) {
-        issues.sort_by(|left, right| {
-            state_rank(left.state)
-                .cmp(&state_rank(right.state))
-                .then_with(|| left.project_name.cmp(&right.project_name))
-                .then_with(|| right.updated_at.cmp(&left.updated_at))
-        });
+        issues.sort_by(order);
         self.issues = issues;
         self.narrowed = narrowed;
         self.loading = false;
@@ -190,6 +221,45 @@ impl LinearModel {
             scope: LinearScope::Window,
         };
         self.assignee = AssigneeFilter::All;
+        self.state = None;
+    }
+
+    /// Whether any filter is narrowed from its default.
+    pub(crate) fn filtered(&self) -> bool {
+        self.filter != LinearFilter::default()
+            || self.assignee != AssigneeFilter::All
+            || self.state.is_some()
+    }
+
+    /// The state filter's choices: every state, then each state the rows
+    /// are in by its name, in workflow order, and the chosen one though
+    /// no row is in it now.
+    pub(crate) fn state_options(&self) -> Vec<(Option<String>, String)> {
+        let mut ranked = self
+            .issues
+            .iter()
+            .map(|issue| (state_label(issue).to_owned(), state_rank(issue.state)))
+            .chain(self.state.clone().map(|chosen| (chosen, u8::MAX)))
+            .fold(BTreeMap::new(), |mut names, (name, rank)| {
+                let held: &mut u8 = names.entry(name).or_insert(rank);
+                *held = (*held).min(rank);
+                names
+            })
+            .into_iter()
+            .collect::<Vec<_>>();
+        ranked.sort_by(|(left, a), (right, b)| a.cmp(b).then_with(|| left.cmp(right)));
+        std::iter::once((None, words::ALL_STATES.to_owned()))
+            .chain(
+                ranked
+                    .into_iter()
+                    .map(|(name, _)| (Some(name.clone()), name)),
+            )
+            .collect()
+    }
+
+    /// The state filter's compact label.
+    pub(crate) fn state_label(&self) -> &str {
+        self.state.as_deref().unwrap_or(words::ALL_STATES)
     }
 
     /// The organization filter's choices: every organization, then each
@@ -265,10 +335,44 @@ impl LinearModel {
         words::scope(self.filter.scope)
     }
 
-    /// Rows after this surface's Assignee choice.
+    /// Rows after this surface's Assignee and state choices, and the open
+    /// issue in its place though they leave it out, so the list always
+    /// shows what the detail reads.
     pub(crate) fn shown(&self) -> Vec<&TrackerIssue> {
+        let mut shown = self.filtered_rows();
+        let open = self
+            .detail
+            .as_ref()
+            .map(|detail| &detail.issue)
+            .filter(|issue| self.open.as_ref().is_some_and(|open| open.is(issue)));
+        if let Some(issue) = open
+            && !shown.iter().any(|row| row.key == issue.key)
+        {
+            let at = shown.partition_point(|row| order(row, issue).is_le());
+            shown.insert(at, issue);
+        }
+        shown
+    }
+
+    /// Whether the list the latest jump asked for has answered.
+    pub(crate) const fn listed_for_reveal(&self) -> bool {
+        self.listed >= self.reveal_list
+    }
+
+    /// Where the open issue is among `shown`'s rows.
+    pub(crate) fn open_index(&self) -> Option<usize> {
+        let open = self.open.as_ref()?;
+        self.shown().iter().position(|issue| open.is(issue))
+    }
+
+    fn filtered_rows(&self) -> Vec<&TrackerIssue> {
         self.issues
             .iter()
+            .filter(|issue| {
+                self.state
+                    .as_deref()
+                    .is_none_or(|state| state_label(issue) == state)
+            })
             .filter(|issue| match self.assignee {
                 AssigneeFilter::All => true,
                 AssigneeFilter::Me => issue.assignee.as_ref().is_some_and(|person| {
@@ -294,6 +398,14 @@ impl LinearModel {
     pub(crate) fn narrowed_message(&self) -> Option<String> {
         (!self.narrowed.is_empty()).then(|| words::narrowed(&self.narrowed))
     }
+}
+
+/// The list's order: by state, then Project, newest first.
+fn order(left: &TrackerIssue, right: &TrackerIssue) -> Ordering {
+    state_rank(left.state)
+        .cmp(&state_rank(right.state))
+        .then_with(|| left.project_name.cmp(&right.project_name))
+        .then_with(|| right.updated_at.cmp(&left.updated_at))
 }
 
 const fn state_rank(state: ensemblr_core::integrations::IssueState) -> u8 {
@@ -341,6 +453,7 @@ mod tests {
             project_name: Some("Desktop".to_owned()),
             priority: 2,
             state: IssueState::Started,
+            state_name: String::new(),
             assignee: None,
             organization_name: Some("Acme".to_owned()),
             account: Some("00000000-0000-0000-0000-000000000001".parse().unwrap()),
@@ -399,6 +512,7 @@ mod tests {
         model.set_list(vec![first, second], Vec::new());
 
         let teams = model.team_options();
+        assert!(!model.filtered());
         let keys: Vec<_> = teams.iter().map(|(_, key)| key.as_str()).collect();
         assert_eq!(keys, ["All teams", "ENG", "OPS"]);
         model.set_team(teams[2].0.clone());
@@ -433,6 +547,87 @@ mod tests {
         let me = model.me();
         assert_eq!(me.len(), 1);
         assert_eq!(me[0].id, "user-ada");
+    }
+
+    fn named(identifier: &str, state: IssueState, name: &str) -> TrackerIssue {
+        let mut row = issue(identifier, "2026-03-01T00:00:00Z");
+        row.state = state;
+        name.clone_into(&mut row.state_name);
+        row
+    }
+
+    #[test]
+    fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
+        let mut model = LinearModel::default();
+        model.set_list(
+            vec![
+                named("ENG-1", IssueState::Started, "In Review"),
+                named("ENG-2", IssueState::Backlog, "Backlog"),
+                named("ENG-3", IssueState::Started, "In Progress"),
+                named("ENG-4", IssueState::Started, "In Progress"),
+                // A row cached before names were kept goes by its type.
+                named("ENG-5", IssueState::Completed, ""),
+            ],
+            Vec::new(),
+        );
+        let names: Vec<_> = model
+            .state_options()
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "All states",
+                "In Progress",
+                "In Review",
+                "Backlog",
+                "Completed"
+            ]
+        );
+
+        model.state = Some("In Progress".to_owned());
+        let shown: Vec<_> = model
+            .shown()
+            .iter()
+            .map(|issue| issue.identifier.clone())
+            .collect();
+        assert_eq!(shown.len(), 2);
+        assert!(shown.iter().all(|id| id == "ENG-3" || id == "ENG-4"));
+        assert!(model.filtered());
+        model.reset_filter();
+        assert!(model.state.is_none() && !model.filtered());
+    }
+
+    #[test]
+    fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
+        use super::OpenIssue;
+
+        let mut model = LinearModel::default();
+        let done = named("ENG-9", IssueState::Completed, "Done");
+        model.set_list(
+            vec![named("ENG-1", IssueState::Started, "In Progress")],
+            Vec::new(),
+        );
+        model.state = Some("In Progress".to_owned());
+        model.open = Some(OpenIssue {
+            account: done.account,
+            identifier: "ENG-9".to_owned(),
+        });
+        assert_eq!(model.open_index(), None, "not before its detail arrives");
+
+        model.detail = Some(ensemblr_client::integrations::LinearIssueDetail {
+            issue: done,
+            state_id: "done".to_owned(),
+            state_name: "Done".to_owned(),
+            description: None,
+            comments: Vec::new(),
+            cycle: None,
+            branch_name: None,
+        });
+        // Done sorts after the started row.
+        assert_eq!(model.open_index(), Some(1));
+        assert_eq!(model.shown()[1].identifier, "ENG-9");
     }
 
     #[test]

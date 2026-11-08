@@ -106,6 +106,22 @@ pub(crate) const ANY_ASSIGNEE: &str = "Any assignee";
 pub(crate) const ASSIGNED_TO_ME: &str = "Assigned to me";
 pub(crate) const UNASSIGNED: &str = "Unassigned";
 pub(crate) const STATE: &str = "State";
+/// The state filter with none chosen.
+pub(crate) const ALL_STATES: &str = "All states";
+
+/// A workflow type's name, where Linear's own state name isn't known.
+pub(crate) const fn state(state: ensemblr_core::integrations::IssueState) -> &'static str {
+    use ensemblr_core::integrations::IssueState as S;
+    match state {
+        S::Triage => "Triage",
+        S::Backlog => "Backlog",
+        S::Unstarted => "Unstarted",
+        S::Started => "Started",
+        S::Completed => "Completed",
+        S::Canceled => "Canceled",
+        S::Open => "Open",
+    }
+}
 pub(crate) const ASSIGNEE: &str = "Assignee";
 pub(crate) const NO_STATES: &str = "No states known";
 pub(crate) const TITLE: &str = "Title";

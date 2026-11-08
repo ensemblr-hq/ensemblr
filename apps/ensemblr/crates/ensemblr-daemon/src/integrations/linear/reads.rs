@@ -174,6 +174,7 @@ pub(super) fn tracker_issue(row: &Row, issue: &Issue) -> TrackerIssue {
             .and_then(|project| project.name.clone()),
         priority: cache::priority(issue.priority),
         state: IssueState::of_linear(&issue.state.kind).unwrap_or(IssueState::Backlog),
+        state_name: issue.state.name.clone(),
         assignee: issue.assignee.as_ref().map(|user| Person {
             id: user.id.clone(),
             name: user.name.clone(),

@@ -234,6 +234,30 @@ async fn a_complete_sync_prunes_what_it_didnt_see_and_a_capped_one_doesnt() {
     assert_eq!(held(shared), ["ENG-1"]);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_synced_issue_lists_with_its_states_own_name() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        vec![issue("a-7", "ENG-7", "team-a", "started", 3)],
+    ));
+    sync::sync(shared, account, LinearScope::Started)
+        .await
+        .unwrap();
+
+    let row = accounts::get(shared, account).unwrap();
+    let listed = super::cache::rows(shared, &[row], 0, None);
+    let named: Vec<_> = listed
+        .iter()
+        .map(|issue| (issue.identifier.as_str(), issue.state_name.as_str()))
+        .collect();
+    assert!(named.contains(&("ENG-7", "In Progress")), "{named:?}");
+}
+
 /// Runs `op` with `arguments` for `origin`, past the dispatcher.
 async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Value {
     let parsed = args::parse(op, arguments)

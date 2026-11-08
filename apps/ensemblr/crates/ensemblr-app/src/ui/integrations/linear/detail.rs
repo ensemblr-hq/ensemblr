@@ -19,9 +19,9 @@ use gpui_component::text::{TextView, TextViewState};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::{
-    EditorFields, LinearView, READING, description_of, labelled, pickers, quiet, section_title,
-    state_name, state_shape, tag,
+    EditorFields, LinearView, READING, description_of, labelled, pickers, quiet, section_title, tag,
 };
+use crate::model::issue_mark::{of_issue, state_label};
 use crate::model::linear::LinearModel;
 use crate::strings::integrations::linear as words;
 
@@ -82,10 +82,10 @@ impl LinearView {
                                 h_flex()
                                     .gap_2()
                                     .child(ensemblr_ui::status_mark::issue_mark(
-                                        state_shape(detail.issue.state),
+                                        of_issue(&detail.issue),
                                         cx,
                                     ))
-                                    .child(state_name(detail.issue.state)),
+                                    .child(state_label(&detail.issue).to_owned()),
                             )
                             // Edit belongs to the issue, so it sits with
                             // its identity rather than under its sections.
