@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
 use ensemblr_core::layers::PersonalSetting;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::timeline::TimelineSeq;
@@ -181,6 +181,12 @@ pub enum Request {
         /// What it does while a turn runs.
         #[serde(default)]
         how: SendHow,
+        /// The id the client picked for it, which its recorded
+        /// `UserPrompt` carries back, so the copy the client shows while
+        /// it is on its way becomes the recorded one (r12); `None` sends
+        /// it as before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt_id: Option<PromptId>,
     },
     /// Stop the turn a Session runs; its queue is held → `Done`.
     InterruptSession {
@@ -193,14 +199,27 @@ pub enum Request {
         /// The Session.
         session: SessionId,
     },
+    /// Reopen a closed Session from the Closed tabs list: its tab comes
+    /// back last, and its Harness resumes on its next message → `Session`.
+    /// An open Session answers as it is.
+    ReopenSession {
+        /// The Session.
+        session: SessionId,
+    },
     /// Branch a Session at one of its user prompts: a new Session that
     /// keeps everything before it → `SessionStarted`, or
-    /// `branch_unsupported`.
+    /// `branch_unsupported`. The branch's summary lands before its Harness
+    /// has started, so the app's tab for it fills in at once.
     BranchSession {
         /// The Session.
         session: SessionId,
         /// The prompt's entry.
         at: TimelineSeq,
+        /// The id the branch takes, which no Session has; `None` lets the
+        /// daemon pick. The app names it, so its tab for the branch knows
+        /// the summary when it lands before the answer.
+        #[serde(default)]
+        id: Option<SessionId>,
     },
     /// Move a Session to another model of its Harness → `Session`.
     SetSessionModel {
@@ -364,6 +383,12 @@ pub enum Request {
 /// What to create a Workspace from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewWorkspace {
+    /// The id the client picked for it, so what it shows while the
+    /// Workspace is made is the Workspace once it is (r12: no click waits
+    /// in silence); `None` lets the daemon pick. One a Workspace already
+    /// has is refused as `invalid_request`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<WorkspaceId>,
     /// Its Project.
     pub project: ProjectId,
     /// Its source.

@@ -36,6 +36,7 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         },
         settings @ (Request::NewTaskDefaults
         | Request::SetNewTaskDefaults { .. }
+        | Request::StarModel(_)
         | Request::Diagnostics
         | Request::NetworkSettings
         | Request::SetNetworkSettings { .. }) => return answer_settings(&registry, settings).await,
@@ -237,20 +238,49 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
         Request::SetNetworkSettings { allow, servers } => Response::NetworkSettings {
             settings: Box::new(network::set(&registry.shared, allow, servers).await?),
         },
-        Request::SetNewTaskDefaults { defaults } => Response::NewTaskDefaults {
-            defaults: remembered::set(&registry.shared, defaults).await?,
-            models: registry.shared.offered.models(),
-            installed_harnesses: registry.shared.installed_harnesses(),
-        },
+        Request::SetNewTaskDefaults { defaults } => {
+            let defaults = remembered::set(&registry.shared, defaults).await?;
+            defaults_answer(&registry.shared, defaults).await?
+        }
+        Request::StarModel(star) => {
+            remembered::starred::set(&registry.shared, star).await?;
+            let defaults = remembered::read(&registry.shared).await?;
+            defaults_answer(&registry.shared, defaults).await?
+        }
         Request::Diagnostics => Response::Diagnostics {
             diagnostics: Box::new(diagnostics::gather(registry).await),
         },
         // `NewTaskDefaults`, the one request from Settings left.
-        _ => Response::NewTaskDefaults {
-            defaults: remembered::read(&registry.shared).await?,
-            models: registry.shared.offered.models(),
-            installed_harnesses: registry.shared.installed_harnesses(),
-        },
+        _ => {
+            let defaults = remembered::read(&registry.shared).await?;
+            defaults_answer(&registry.shared, defaults).await?
+        }
+    })
+}
+
+/// The defaults answer: `defaults`, the models each installed Harness last
+/// offered, and the starred models (ADR 0144).
+async fn defaults_answer(
+    shared: &crate::registry::Shared,
+    defaults: concierge_protocol::NewTaskDefaults,
+) -> Result<Response, Failure> {
+    let installed_harnesses = shared.installed_harnesses();
+    let harness_models = installed_harnesses
+        .iter()
+        .map(|harness| concierge_protocol::HarnessModels {
+            harness: *harness,
+            models: shared.offered_by(*harness).models(),
+        })
+        .collect();
+    Ok(Response::NewTaskDefaults {
+        defaults,
+        models: shared.offered.models(),
+        installed_harnesses,
+        starred_models: remembered::starred::read(&shared.store)
+            .await?
+            .keys()
+            .to_vec(),
+        harness_models,
     })
 }
 

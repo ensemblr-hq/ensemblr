@@ -22,7 +22,9 @@ mod run;
 
 use std::collections::VecDeque;
 
+use ensemblr_core::HarnessId;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, Focusable as _,
@@ -83,8 +85,12 @@ struct Shown {
     composer: Option<(EntityId, Entity<ComposerView>)>,
     /// What the slot under the timeline shows.
     slot: Slot,
-    /// How tall the composer drew, kept free under the timeline.
-    composer_height: f32,
+    /// The Harness the open tab's composer's trigger shows, for the
+    /// heading drawn while a card takes the composer's place.
+    picked: Option<HarnessId>,
+    /// How tall the composer drew, kept free under the timeline, and
+    /// whether a popup of its is open over the timeline.
+    composer_height: ComposerHeight,
     /// The preview tab in front's code surface, and what it shows.
     surface: Option<(Preview, Entity<CodeSurface>)>,
     _subscriptions: Vec<Subscription>,
@@ -302,7 +308,11 @@ impl ChatTabsView {
             timeline: None,
             composer: None,
             slot: Slot::Composer,
-            composer_height: 0.,
+            picked: None,
+            composer_height: ComposerHeight {
+                height: 0.,
+                overlay: false,
+            },
             surface: None,
             _subscriptions: subscriptions,
             _views: Vec::new(),
@@ -365,14 +375,15 @@ impl ChatTabsView {
             }));
             (timeline, view, card)
         });
-        let composer = composer.map(|state| {
-            let id = state.entity_id();
-            let view = cx.new(|cx| ComposerView::new(state, window, cx));
+        let picked = picked_of(composer.as_ref(), cx);
+        let kept = same_composer.then(|| shown.composer.clone()).flatten();
+        let composer = composer_view(kept, composer, &mut views, window, cx);
+        let composer = composer.map(|(id, view)| {
             views.push(cx.subscribe(&view, |this, _, height: &ComposerHeight, cx| {
                 if let Some(shown) = this.shown.as_mut()
-                    && (shown.composer_height - height.0).abs() > 0.5
+                    && shown.composer_height != *height
                 {
-                    shown.composer_height = height.0;
+                    shown.composer_height = *height;
                     cx.notify();
                 }
             }));
@@ -430,6 +441,7 @@ impl ChatTabsView {
                 timeline,
                 composer,
                 slot,
+                picked,
                 composer_height,
                 surface,
                 _subscriptions: kept,
@@ -519,16 +531,18 @@ impl ChatTabsView {
     /// state, with the composer's height free under it.
     fn timeline_area(&self, shown: &Shown, composer: bool, cx: &Context<'_, Self>) -> AnyElement {
         let waits = crate::ui::control::waits(shown.tabs.read(cx).workspace(), cx);
-        let room = if shown.slot == Slot::Composer && !waits {
-            shown.composer_height
+        let (room, overlay) = if shown.slot == Slot::Composer && !waits {
+            (shown.composer_height.height, shown.composer_height.overlay)
         } else {
-            0.
+            (0., false)
         };
         let inside = match (&shown.timeline, shown.tabs.read(cx).active()) {
             (Some((_, view, _)), _) => region(view.clone()),
+            (None, Some(TabKey::Draft(_))) if self.branching(shown, cx) => branching(cx),
             // The composer centres the heading over itself.
             (None, Some(TabKey::Draft(_))) if !composer => {
                 let workspace = shown.tabs.read(cx).workspace();
+                let picked = shown.picked;
                 // In the timeline's column, over the composer.
                 v_flex()
                     .size_full()
@@ -537,6 +551,7 @@ impl ChatTabsView {
                     .child(div().size_full().max_w(px(TIMELINE_MAX)).child(empty_state(
                         self.app.read(cx),
                         workspace,
+                        picked,
                         cx,
                     )))
                     .into_any_element()
@@ -544,12 +559,39 @@ impl ChatTabsView {
             (None, _) => gpui::Empty.into_any_element(),
         };
         div()
+            .relative()
             .size_full()
             .pb(px(room))
             .probe("chat-timeline")
             .child(inside)
+            // A popup's top edge: the last line dissolves into it.
+            .when(overlay, |area| {
+                area.child(ensemblr_ui::chrome::overlay_fade(cx).bottom(px(room)))
+            })
             .into_any_element()
     }
+}
+
+/// The composer's view: `kept`, the shown one, when its state stays (a
+/// draft tab's timeline comes while its composer stays, its first prompt
+/// on its way, and the view keeps the keyboard and what is typed), else a
+/// new one for `state`; `views` follows the Harness `state` picks.
+fn composer_view(
+    kept: Option<(EntityId, Entity<ComposerView>)>,
+    state: Option<Entity<ComposerState>>,
+    views: &mut Vec<Subscription>,
+    window: &mut Window,
+    cx: &mut Context<'_, ChatTabsView>,
+) -> Option<(EntityId, Entity<ComposerView>)> {
+    if let Some(state) = &state {
+        views.push(watch_picked(state, cx));
+    }
+    kept.or_else(|| {
+        state.map(|state| {
+            let id = state.entity_id();
+            (id, cx.new(|cx| ComposerView::new(state, window, cx)))
+        })
+    })
 }
 
 impl Render for ChatTabsView {
@@ -561,7 +603,10 @@ impl Render for ChatTabsView {
             |this, recover: &Recover, _, cx| {
                 if let Some(composer) = this.composer_state(cx) {
                     let (recovery, turn) = (recover.recovery, recover.turn);
-                    composer.update(cx, |composer, cx| composer.recover(recovery, turn, cx));
+                    composer.update(cx, |composer, cx| match recover.echo {
+                        Some(echo) => composer.recover_echo(recovery, echo, cx),
+                        None => composer.recover(recovery, turn, cx),
+                    });
                 }
             },
         ));
@@ -585,11 +630,12 @@ impl Render for ChatTabsView {
                 .child(div().flex_1().min_h_0().child(region(surface.clone())))
                 .when_some(card, |column, card| column.child(card_slot(card)));
         }
+        // A branch's tab takes no message until it is the branch's.
         let composer = shown
             .composer
             .as_ref()
             .map(|(_, view)| view.clone())
-            .filter(|_| card.is_none());
+            .filter(|_| card.is_none() && !self.branching(shown, cx));
         root.child(strip)
             .child(
                 div()
@@ -604,6 +650,37 @@ impl Render for ChatTabsView {
             )
             .when_some(card, |column, card| column.child(card_slot(card)))
     }
+}
+
+impl ChatTabsView {
+    /// Whether the open tab stands for a Session branch on its way.
+    fn branching(&self, shown: &Shown, cx: &App) -> bool {
+        let tabs = shown.tabs.read(cx);
+        matches!(tabs.active(), Some(TabKey::Draft(draft))
+            if self.app.read(cx).chat().is_branching(tabs.workspace(), draft))
+    }
+}
+
+/// A Session branch's tab until its summary lands: the shared spinner and
+/// "Branching…", in the timeline's place.
+fn branching(cx: &App) -> AnyElement {
+    v_flex()
+        .debug_selector(|| "branching".to_owned())
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .text_color(cx.theme().muted_foreground)
+        .child(ensemblr_ui::status_mark::spinner(
+            ensemblr_ui::icon_size::ROW,
+            cx.theme().muted_foreground,
+        ))
+        .child(
+            div()
+                .text_body()
+                .child(crate::strings::chat::tabs::BRANCHING),
+        )
+        .into_any_element()
 }
 
 /// How far the transcript fades out under the tab strip.
@@ -644,6 +721,33 @@ fn card_slot(card: AnyElement) -> impl IntoElement {
             .pb(px(BOTTOM))
             .child(card),
     )
+}
+
+/// The Harness `composer`'s trigger shows.
+fn picked_of(composer: Option<&Entity<ComposerState>>, cx: &App) -> Option<HarnessId> {
+    composer.and_then(|state| state.read(cx).picked_harness(cx))
+}
+
+/// Follows the Harness `state`'s trigger shows: a pick, or the catalogue
+/// arriving, renames the heading drawn over a card.
+fn watch_picked(state: &Entity<ComposerState>, cx: &mut Context<'_, ChatTabsView>) -> Subscription {
+    cx.observe(state, |this, state, cx| {
+        let picked = state.read(cx).picked_harness(cx);
+        if let Some(shown) = this.shown.as_mut()
+            && shown.picked != picked
+        {
+            shown.picked = picked;
+            cx.notify();
+        }
+    })
+}
+
+#[cfg(test)]
+impl ChatTabsView {
+    /// The Harness the heading drawn over a card names.
+    pub(crate) fn picked(&self) -> Option<HarnessId> {
+        self.shown.as_ref().and_then(|shown| shown.picked)
+    }
 }
 
 #[cfg(test)]

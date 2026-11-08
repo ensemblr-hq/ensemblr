@@ -3,12 +3,14 @@
 //! renamed in, dragging one to order them, and the button that starts a
 //! new one.
 
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
 
 use concierge_client::{AccountThing, AutomationInfo};
 use concierge_core::{AccountChoice, AutomationId, ProjectId};
 use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
@@ -20,7 +22,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
-use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
@@ -33,6 +35,7 @@ use crate::model::placement::MovedKind;
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
+use crate::ui::access::held_back as held_back_note;
 use crate::ui::parts::{brand, now_ms, trigger_icon};
 use crate::ui::placement::open_move;
 
@@ -129,11 +132,10 @@ impl MainWindow {
                 .child(
                     Button::new("save-edits")
                         .dense()
-                        .primary()
+                        .primary_action(!saving && can_save, cx)
                         .label("Save")
                         .when(held_back, |button| button.tip(HELD_BACK))
                         .loading(saving)
-                        .disabled(saving || !can_save)
                         .on_click(cx.listener(|this, _, _, cx| this.save_before_leaving(cx))),
                 )
                 .into_any_element(),
@@ -265,7 +267,10 @@ impl MainWindow {
                         this.app.update(cx, AppState::start_new_automation);
                     }))
                 })
-                .when(!connected, |row| row.opacity(0.5).cursor_default())
+                .when(!connected, |row| {
+                    row.opacity(ensemblr_ui::state::DISABLED_OPACITY)
+                        .cursor_default()
+                })
                 .into_any_element(),
         );
         section("Automations", None, rows, cx).into_any_element()
@@ -381,7 +386,7 @@ fn automation_menu(
     let automation = target.automation;
     let held_back = target.app.read(cx).new_work_held_back();
     let view = target.view.clone();
-    let rename = PopupMenuItem::new("Rename")
+    let rename = Row::new("Rename")
         .icon(Lucide::Pencil)
         .disabled(held_back)
         .on_click(move |_, window, cx| {
@@ -397,7 +402,7 @@ fn automation_menu(
         });
     let app = target.app.clone();
     let enabled = target.enabled;
-    let switch = PopupMenuItem::new(if enabled { "Disable" } else { "Enable" })
+    let switch = Row::new(if enabled { "Disable" } else { "Enable" })
         .icon(if enabled { Lucide::Pause } else { Lucide::Play })
         // Turning one off stays possible.
         .disabled(held_back && !enabled)
@@ -411,7 +416,7 @@ fn automation_menu(
     // Project moves with it.
     let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
     let (move_app, move_name, from) = (target.app.clone(), target.name.clone(), target.account);
-    let move_to = PopupMenuItem::new("Move to Account…")
+    let move_to = Row::new("Move to Account…")
         .icon(Lucide::ArrowRightLeft)
         .on_click(move |_, window, cx| {
             let (app, name) = (move_app.clone(), move_name.clone());
@@ -429,77 +434,77 @@ fn automation_menu(
             });
         });
     let (app, name) = (target.app.clone(), target.name.clone());
-    let delete =
-        PopupMenuItem::new("Delete…")
-            .icon(Lucide::Trash)
-            .on_click(move |_, window, cx| {
-                let (app, name) = (app.clone(), name.clone());
-                // After the menu has closed, so the question takes the focus.
-                window.defer(cx, move |window, cx| {
-                    confirm_delete(
-                        deletion_question(&name).into(),
-                        DELETION_NOTE.into(),
-                        move |cx| {
-                            app.update(cx, |app, cx| {
-                                app.delete_automation_from_sidebar(automation, cx);
-                            });
-                        },
-                        window,
-                        cx,
-                    );
-                });
+    let delete = Row::new("Delete…")
+        .icon(Lucide::Trash)
+        .danger()
+        .on_click(move |_, window, cx| {
+            let (app, name) = (app.clone(), name.clone());
+            // After the menu has closed, so the question takes the focus.
+            window.defer(cx, move |window, cx| {
+                confirm_delete(
+                    deletion_question(&name).into(),
+                    DELETION_NOTE.into(),
+                    move |cx| {
+                        app.update(cx, |app, cx| {
+                            app.delete_automation_from_sidebar(automation, cx);
+                        });
+                    },
+                    window,
+                    cx,
+                );
             });
-    menu.item(rename)
-        .item(switch)
+        });
+    let rows = Menu::new()
+        .row(rename)
+        .row(switch)
         .separator()
-        .submenu_with_icon(
-            Some(Icon::new(Lucide::FolderInput)),
+        .submenu(
             "Move to Project",
+            Some(Icon::new(Lucide::FolderInput)),
             window,
             cx,
-            move |menu, _, _| project_menu(menu, &moves, held_back),
+            |rows| project_rows(rows, &moves, held_back),
         )
-        .when(offers_move, |menu| menu.item(move_to))
-        .when(held_back, |menu| {
-            menu.separator().item(PopupMenuItem::label(HELD_BACK))
-        })
-        .separator()
-        .item(delete)
+        .rows(offers_move.then_some(move_to));
+    let rows = if held_back {
+        held_back_note(rows)
+    } else {
+        rows
+    };
+    rows.row(delete).build(menu, window, cx)
 }
 
 /// The Projects an Automation's Runs can go into, and none, with the one it
 /// has checked.
-fn project_menu(menu: PopupMenu, target: &AutomationTarget, held_back: bool) -> PopupMenu {
+fn project_rows(rows: Menu, target: &AutomationTarget, held_back: bool) -> Menu {
     let automation = target.automation;
     let app = target.app.clone();
-    let mut menu = menu.scrollable(true).item(
-        PopupMenuItem::new("No Project")
+    let rows = rows.row(
+        Row::new("No Project")
             .checked(target.project.is_none())
             .disabled(held_back)
             .on_click(move |_, _, cx| {
                 app.update(cx, |app, cx| app.move_automation(automation, None, cx));
             }),
     );
-    if target.projects.is_empty() {
-        return menu;
-    }
-    menu = menu.separator();
-    for (project, name) in target.projects.iter() {
-        let project = *project;
-        let app = target.app.clone();
-        menu = menu.item(
-            PopupMenuItem::new(name.clone())
-                .icon(Lucide::Box)
-                .checked(target.project == Some(project))
-                .disabled(held_back)
-                .on_click(move |_, _, cx| {
-                    app.update(cx, |app, cx| {
-                        app.move_automation(automation, Some(project), cx);
-                    });
-                }),
-        );
-    }
-    menu
+    target
+        .projects
+        .iter()
+        .fold(rows.separator(), |rows, (project, name)| {
+            let project = *project;
+            let app = target.app.clone();
+            rows.row(
+                Row::new(name.clone())
+                    .icon(Lucide::Box)
+                    .checked(target.project == Some(project))
+                    .disabled(held_back)
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, |app, cx| {
+                            app.move_automation(automation, Some(project), cx);
+                        });
+                    }),
+            )
+        })
 }
 
 /// The row of the Automation being written, until it is saved.

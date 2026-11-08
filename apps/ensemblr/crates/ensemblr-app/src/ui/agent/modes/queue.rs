@@ -120,6 +120,10 @@ impl Render for QueuePanel {
             .id("compute-queue")
             .debug_selector(|| "compute-queue".to_owned())
             .flex_none()
+            // A solid edge over the sidebar's list, so a row it cuts reads
+            // as scrolled under, not as half a row.
+            .border_t_1()
+            .border_color(theme.sidebar_border)
             .pt_1()
             .px_2()
             .child(

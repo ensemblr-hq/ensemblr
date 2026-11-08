@@ -4,7 +4,10 @@
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -14,11 +17,10 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::model::trackers::{self, AssigneeFilter};
@@ -166,28 +168,31 @@ impl IssuePicker {
             .dense()
             .label(label)
             .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                projects.iter().fold(menu, |menu, (id, name)| {
-                    let (id, picker) = (*id, picker.clone());
-                    let item = PopupMenuItem::new(name.clone()).checked(current == Some(id));
-                    menu.item(item.on_click(move |_, _, cx| {
-                        let _gone = picker.update(cx, |picker, cx| {
-                            picker.project = Some(id);
-                            if picker.selected.as_ref().is_some_and(|key| {
-                                picker
-                                    .app
-                                    .read(cx)
-                                    .trackers
-                                    .backlog
-                                    .issue(key)
-                                    .is_none_or(|issue| !issue.takers.contains(&id))
-                            }) {
-                                picker.selected = None;
-                            }
-                            cx.notify();
-                        });
-                    }))
-                })
+            .dropdown_menu(move |menu, window, cx| {
+                projects
+                    .iter()
+                    .fold(Menu::new(), |rows, (id, name)| {
+                        let (id, picker) = (*id, picker.clone());
+                        let row = Row::new(name.clone()).checked(current == Some(id));
+                        rows.row(row.on_click(move |_, _, cx| {
+                            let _gone = picker.update(cx, |picker, cx| {
+                                picker.project = Some(id);
+                                if picker.selected.as_ref().is_some_and(|key| {
+                                    picker
+                                        .app
+                                        .read(cx)
+                                        .trackers
+                                        .backlog
+                                        .issue(key)
+                                        .is_none_or(|issue| !issue.takers.contains(&id))
+                                }) {
+                                    picker.selected = None;
+                                }
+                                cx.notify();
+                            });
+                        }))
+                    })
+                    .build(menu, window, cx)
             })
             .into_any_element()
     }
@@ -204,10 +209,10 @@ impl IssuePicker {
             .dense()
             .label(label)
             .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, cx| {
                 let item = |label: SharedString, filter: AssigneeFilter| {
                     let picker = picker.clone();
-                    PopupMenuItem::new(label)
+                    Row::new(label)
                         .checked(current == filter)
                         .on_click(move |_, _, cx| {
                             let filter = filter.clone();
@@ -218,17 +223,20 @@ impl IssuePicker {
                         })
                 };
                 // As the Board's issue view offers them.
-                let menu = menu
-                    .item(item(words::ANYONE.into(), AssigneeFilter::Anyone))
-                    .item(item(words::ME.into(), AssigneeFilter::Me))
-                    .item(item(words::UNASSIGNED.into(), AssigneeFilter::Unassigned))
+                let rows = Menu::new()
+                    .row(item(words::ANYONE.into(), AssigneeFilter::Anyone))
+                    .row(item(words::ME.into(), AssigneeFilter::Me))
+                    .row(item(words::UNASSIGNED.into(), AssigneeFilter::Unassigned))
                     .separator();
-                assignees.iter().fold(menu, |menu, person| {
-                    menu.item(item(
-                        person.name.clone().into(),
-                        AssigneeFilter::Person(person.id.clone()),
-                    ))
-                })
+                assignees
+                    .iter()
+                    .fold(rows, |rows, person| {
+                        rows.row(item(
+                            person.name.clone().into(),
+                            AssigneeFilter::Person(person.id.clone()),
+                        ))
+                    })
+                    .build(menu, window, cx)
             })
             .into_any_element()
     }
@@ -246,18 +254,21 @@ pub(super) fn show(
         .is_some_and(|issue| issue.takers.len() > 1);
     let view = cx.new(|cx| IssuePicker::new(app.clone(), selected, window, cx));
     let shown = view.clone();
-    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Large, window);
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(if choosing_repository {
+    // It has Cancel beside Create: no ×.
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Confirm,
+        ensemblr_ui::dialog::Size::Large,
+        window,
+        cx,
+        move |dialog, _, _| {
+            let title = if choosing_repository {
                 words::CHOOSE_REPOSITORY
             } else {
                 words::PICKER_TITLE
-            })
-            .w(width)
-            .p(px(ensemblr_ui::dialog::PADDING))
-            .child(shown.clone())
-    });
+            };
+            (title.into(), dialog.child(shown.clone()))
+        },
+    );
     view
 }
 
@@ -351,10 +362,9 @@ impl Render for IssuePicker {
                     )
                     .child(
                         Button::new("issue-create")
-                            .primary()
+                            .primary_action(can_create, cx)
                             .dense()
                             .label(words::PICKER_CREATE)
-                            .disabled(!can_create)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.create(window, cx);
                             })),
@@ -371,9 +381,9 @@ fn issue_row(issue: &TrackerIssue, selected: bool, cx: &App) -> gpui::Stateful<g
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .when(selected, |row| row.bg(cx.theme().list_active))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
         .when(!selected, |row| {
-            row.hover(|style| style.bg(cx.theme().list_hover))
+            row.hover(|style| style.bg(Fill::Hover.color(cx)))
         })
         .child(
             div()

@@ -79,7 +79,7 @@ pub(crate) fn footer(handle: &Entity<AppState>, app: &AppState, cx: &App) -> Any
         .probe("sync-status")
         .child(mark(tone(status), cx));
     let (handle, label) = (handle.clone(), words::status_label(status));
-    Popover::new("sync-status-popover")
+    ensemblr_ui::chrome::overlay(Popover::new("sync-status-popover"), cx)
         .anchor(Anchor::BottomLeft)
         .trigger(trigger)
         .content(move |_, _, cx| panel((label, &detail), &remote, &handle, cx))

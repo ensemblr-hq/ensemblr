@@ -176,10 +176,12 @@ fn draw(
                 .child(target)
         }))
         .children(failed.then(|| {
-            div()
-                .text_body()
-                .text_color(theme.danger)
-                .child(words::NOT_SENT)
+            ensemblr_ui::settings_parts::alert(
+                gpui_component::IconName::CircleX,
+                ensemblr_ui::theme::hues(cx).failed,
+                words::NOT_SENT,
+                cx,
+            )
         }))
         .child(
             h_flex()
@@ -250,7 +252,7 @@ fn setting_rows(kind: &ConfirmationKind, cx: &App) -> Option<AnyElement> {
     )
 }
 
-/// Approve (the primary) or Decline (outlined).
+/// Allow (the primary) or Deny (outlined).
 fn button(
     confirmations: &Entity<Confirmations>,
     confirmation: &PendingConfirmation,

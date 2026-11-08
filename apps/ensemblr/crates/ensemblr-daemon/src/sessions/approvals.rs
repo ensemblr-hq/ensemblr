@@ -44,6 +44,7 @@ use ensemblr_protocol::{
 };
 use rusqlite::params;
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 mod asked;
 
@@ -57,8 +58,21 @@ const READ_ONLY: &str =
     "This workspace is Read only, so Ensemblr refused this call. Reads still work.";
 /// What the model is told when the user denies a call.
 const DENIED: &str = "The user denied this call.";
+/// What the model is told when a held call waited too long for the user.
+const UNANSWERED: &str = "Nobody answered in time; ask again if you still need it.";
 /// The tool every Harness asks its Questions under.
 const QUESTIONS: &str = "AskUserQuestion";
+/// What an Ask first approval's key starts with: never an allowance.
+const ASK_FIRST: &str = "ask-first:";
+
+/// The key of an Ask first approval for `request`: its call's id.
+pub(super) fn ask_first_key(request: &PermissionRequest) -> String {
+    let call = request
+        .tool_use_id
+        .as_deref()
+        .unwrap_or(request.id.as_str());
+    format!("{ASK_FIRST}{call}")
+}
 
 /// A Session's permission state.
 #[derive(Debug)]
@@ -80,6 +94,10 @@ pub(super) struct Gate {
     /// Its tab was closed while a turn ran (phase 12's `close_tab`): it
     /// shows closed, and stops once the turn ends.
     pub(super) closing: bool,
+    /// The calls of Ask first Connectors the user allowed on Claude Code's
+    /// hook, by key, so its permission request that may follow doesn't
+    /// ask again (ADR 0145).
+    approved_first: BTreeSet<String>,
 }
 
 impl Drop for Gate {
@@ -103,6 +121,9 @@ enum Pending {
         agent: Option<String>,
         key: String,
         shown: PendingApproval,
+        /// For a call held on Claude Code's hook: when the daemon refuses
+        /// it, before the hook's timeout would let it through.
+        hook_deadline: Option<Instant>,
     },
     Question {
         request: QuestionRequest,
@@ -124,6 +145,27 @@ impl Pending {
             Self::Question { request, .. } | Self::Asked { request, .. } => request.id.as_str(),
         }
     }
+
+    const fn hook_deadline(&self) -> Option<Instant> {
+        match self {
+            Self::Approval { hook_deadline, .. } => *hook_deadline,
+            Self::Question { .. } | Self::Asked { .. } => None,
+        }
+    }
+}
+
+/// When the first call held on the hook must be refused.
+fn next_deadline(pending: &[Pending]) -> Option<Instant> {
+    pending.iter().filter_map(Pending::hook_deadline).min()
+}
+
+/// The calls held on the hook whose deadline came by `now`, taken out.
+fn take_expired(pending: &mut Vec<Pending>, now: Instant) -> Vec<Pending> {
+    pending
+        .extract_if(.., |held| {
+            held.hook_deadline().is_some_and(|due| due <= now)
+        })
+        .collect()
 }
 
 impl Gate {
@@ -160,6 +202,7 @@ impl Gate {
             context: worktree.join(".context"),
             worktree,
             closing: false,
+            approved_first: BTreeSet::new(),
         }
     }
 
@@ -226,6 +269,17 @@ impl Gate {
         }
     }
 
+    /// Whether the user allowed `request`'s call already, on the hook;
+    /// forgotten once used.
+    fn approved_first(&mut self, request: &PermissionRequest) -> bool {
+        self.approved_first.remove(&ask_first_key(request))
+    }
+
+    /// When the first call held on the hook must be refused.
+    pub(super) fn next_deadline(&self) -> Option<Instant> {
+        next_deadline(&self.pending)
+    }
+
     fn position(&self, request: &str) -> Option<usize> {
         self.pending
             .iter()
@@ -245,6 +299,11 @@ impl Actor {
             Verdict::SubmitPlan { title, plan } => {
                 return self.submit_plan(request, title, plan, parent_call).await;
             }
+            // Asked once: the hook asked already, and the user said yes.
+            Verdict::AskFirst { .. } if self.gate.approved_first(&request) => {
+                return self.answer(&request.id, PermissionDecision::allow()).await;
+            }
+            Verdict::AskFirst { .. } => return self.ask_first(request, parent_call, None).await,
         }
         // The control layer judges its own tools (phase 12): asking here
         // too would ask twice.
@@ -293,7 +352,10 @@ impl Actor {
                 };
                 self.out.record(kind, parent_call).await;
             }
-            Decision::Ask(reason) => self.ask_approval(request, reason, key, parent_call).await,
+            Decision::Ask(reason) => {
+                self.ask_approval(request, reason, key, parent_call, None)
+                    .await;
+            }
         }
     }
 
@@ -305,12 +367,13 @@ impl Actor {
             .is_some_and(|op| !op.is_empty())
     }
 
-    async fn ask_approval(
+    pub(super) async fn ask_approval(
         &mut self,
         request: PermissionRequest,
         reason: AskReason,
         key: String,
         parent_call: Option<String>,
+        hook_deadline: Option<Instant>,
     ) {
         let shown = PendingApproval {
             request: request.id.as_str().to_owned(),
@@ -331,7 +394,34 @@ impl Actor {
             agent: request.agent_id,
             key,
             shown,
+            hook_deadline,
         });
+        self.publish_gate();
+    }
+
+    /// Refuses each call held on the hook past its deadline (ADR 0145):
+    /// its card is withdrawn, the timeline says nobody answered, and the
+    /// model reads why. The hook's own timeout would let the call run.
+    pub(super) async fn refuse_unanswered(&mut self) {
+        let expired = take_expired(&mut self.gate.pending, Instant::now());
+        if expired.is_empty() {
+            return;
+        }
+        for pending in expired {
+            let Pending::Approval { id, shown, .. } = pending else {
+                continue;
+            };
+            self.answer_gate(&id, PermissionDecision::deny(UNANSWERED))
+                .await;
+            self.withdraw_entry(id.as_str()).await;
+            let kind = EntryKind::ToolRefused {
+                request: id.as_str().to_owned(),
+                tool: shown.tool.clone(),
+                reason: RefuseReason::Unanswered,
+            };
+            self.out.record(kind, shown.parent_call).await;
+            self.tell_model(&shown.tool, UNANSWERED).await;
+        }
         self.publish_gate();
     }
 
@@ -425,11 +515,21 @@ impl Actor {
                 )
             })
             .ok_or_else(unknown)?;
-        let Pending::Approval { id, key, .. } = self.gate.pending.remove(index) else {
+        let Pending::Approval {
+            id,
+            key,
+            hook_deadline,
+            ..
+        } = self.gate.pending.remove(index)
+        else {
             return Err(unknown());
         };
-        if answer == ApprovalAnswer::AllowForSession {
-            self.allow(key);
+        match kept(&key, hook_deadline.is_some(), answer) {
+            Kept::UntilItsRequest => {
+                self.gate.approved_first.insert(key);
+            }
+            Kept::ForTheSession => self.allow(key),
+            Kept::Nothing => {}
         }
         let decision = match answer {
             ApprovalAnswer::Allow | ApprovalAnswer::AllowForSession => PermissionDecision::allow(),
@@ -552,6 +652,30 @@ impl Actor {
     }
 }
 
+/// What an answer to an approval leaves behind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    /// An Ask first call allowed on the hook: its permission request,
+    /// which may follow, doesn't ask again, and takes it out.
+    UntilItsRequest,
+    /// "Allow for this session": the same kind of call is allowed after.
+    ForTheSession,
+    Nothing,
+}
+
+/// What answering the approval `key`, asked on the hook or not, with
+/// `answer` keeps. An Ask first call is never an allowance, and one asked
+/// on a permission request has nothing to follow it.
+fn kept(key: &str, on_hook: bool, answer: ApprovalAnswer) -> Kept {
+    let first = key.starts_with(ASK_FIRST);
+    match answer {
+        ApprovalAnswer::Deny => Kept::Nothing,
+        _ if first && on_hook => Kept::UntilItsRequest,
+        ApprovalAnswer::AllowForSession if !first => Kept::ForTheSession,
+        ApprovalAnswer::Allow | ApprovalAnswer::AllowForSession => Kept::Nothing,
+    }
+}
+
 /// A Question as the timeline and the detail show it.
 fn item(question: &ensemblr_harness::Question) -> QuestionItem {
     QuestionItem {
@@ -636,7 +760,80 @@ mod tests {
     use ensemblr_protocol::{Failure, QuestionReply, ReplyProblem};
     use serde_json::json;
 
-    use super::{item, problem, reply, resolve};
+    use ensemblr_core::permission::{ApprovalAnswer, AskReason};
+    use ensemblr_harness::{TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT};
+    use ensemblr_protocol::PendingApproval;
+    use tokio::time::{Duration, Instant};
+
+    use super::{Kept, Pending, item, kept, next_deadline, problem, reply, resolve, take_expired};
+
+    /// An Ask first approval, held on the hook until `hook_deadline`.
+    fn approval(request: &str, hook_deadline: Option<Instant>) -> Pending {
+        Pending::Approval {
+            id: PermissionRequestId::new(request.to_owned()),
+            agent: None,
+            key: format!("ask-first:{request}"),
+            shown: PendingApproval {
+                request: request.to_owned(),
+                tool: "mcp__notes__write".to_owned(),
+                input: json!({}),
+                reason: AskReason::ConnectorAskFirst,
+                parent_call: None,
+            },
+            hook_deadline,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_held_on_the_hook_is_taken_at_its_deadline_before_the_hook_gives_up() {
+        let start = Instant::now();
+        let mut pending = vec![
+            approval("asked-on-a-request", None),
+            approval("held-on-the-hook", Some(start + TOOL_GATE_HOLD)),
+        ];
+
+        let due = next_deadline(&pending).unwrap();
+        tokio::time::sleep_until(due - Duration::from_secs(1)).await;
+        assert!(take_expired(&mut pending, Instant::now()).is_empty());
+        tokio::time::sleep_until(due).await;
+        let expired = take_expired(&mut pending, Instant::now());
+
+        assert!(start.elapsed() < TOOL_GATE_TIMEOUT);
+        assert_eq!(
+            expired.iter().map(Pending::id).collect::<Vec<_>>(),
+            ["held-on-the-hook"]
+        );
+        // A permission request's approval has no timeout to beat.
+        assert_eq!(next_deadline(&pending), None);
+        assert_eq!(pending.len(), 1);
+    }
+
+    #[test]
+    fn only_an_ask_first_allow_on_the_hook_is_kept_for_its_request() {
+        let first = "ask-first:call-1";
+        let read = "Read";
+
+        assert_eq!(
+            kept(first, true, ApprovalAnswer::Allow),
+            Kept::UntilItsRequest
+        );
+        assert_eq!(
+            kept(first, true, ApprovalAnswer::AllowForSession),
+            Kept::UntilItsRequest
+        );
+        assert_eq!(kept(first, false, ApprovalAnswer::Allow), Kept::Nothing);
+        assert_eq!(
+            kept(first, false, ApprovalAnswer::AllowForSession),
+            Kept::Nothing
+        );
+        assert_eq!(kept(first, true, ApprovalAnswer::Deny), Kept::Nothing);
+        assert_eq!(
+            kept(read, false, ApprovalAnswer::AllowForSession),
+            Kept::ForTheSession
+        );
+        assert_eq!(kept(read, false, ApprovalAnswer::Allow), Kept::Nothing);
+        assert_eq!(kept(read, false, ApprovalAnswer::Deny), Kept::Nothing);
+    }
 
     fn asked() -> QuestionRequest {
         let input = json!({"questions": [{

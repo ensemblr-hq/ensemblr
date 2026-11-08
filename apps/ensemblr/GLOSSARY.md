@@ -126,6 +126,10 @@ _Avoid_: Chip, Upload
 A directory outside the Workspace that one chat may read.
 _Avoid_: Mount, Grant
 
+**Connector**:
+An MCP server a Session's Harness loads: from the repository's `.mcp.json`, the user's own Claude Code or Codex settings, a plugin or claude.ai. Each has one setting for the Session alone: Allowed, Ask first or Off (ADR 0145). Unlike Concierge's, an Off Connector still starts; Ensemblr refuses its tools. Ask first asks the user before each call, in every Permission mode. On Codex the settings can't change, because Codex runs some tools without asking Ensemblr.
+_Avoid_: MCP server (in the UI), Integration, Plugin, Tool
+
 ### Terminals and review
 
 **Dock**:

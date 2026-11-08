@@ -225,11 +225,12 @@ impl HotkeysPane {
     /// The two send keys to choose from.
     fn send_key_section(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let current = self.current(cx).send_key();
+        let style = shortcuts::key_style(cx);
         let choices = SendKey::ALL
             .iter()
             .map(|key| Choice {
-                label: key.label().into(),
-                detail: key.detail().into(),
+                label: key.label_in(style).into(),
+                detail: key.detail_in(style).into(),
                 enabled: true,
             })
             .collect();
@@ -316,7 +317,7 @@ impl HotkeysPane {
                     .ghost()
                     .pr_0()
                     .tip(format!("Change the shortcut for {}", command.label()))
-                    .child(key_caps(shortcuts.keys(command).caps(), cx))
+                    .child(key_caps(&shortcuts.keys(command).caps(), cx))
             }
         });
         let control = h_flex()
@@ -351,7 +352,7 @@ impl HotkeysPane {
             )
             .into_any_element();
         let below = if recording.is_some_and(|recording| recording.refused) {
-            Some(note(needs_modifier(KeyStyle::HERE), cx).into_any_element())
+            Some(note(needs_modifier(shortcuts::key_style(cx)), cx).into_any_element())
         } else {
             shortcuts
                 .clash(command)
@@ -384,7 +385,7 @@ fn global_row(
             let shown = if keys.is_empty() {
                 muted(NOT_SET, cx).into_any_element()
             } else {
-                key_caps(caps_of_trigger(keys), cx).into_any_element()
+                key_caps(&caps_of_trigger(keys), cx).into_any_element()
             };
             let can_change = *configurable && failure.is_none();
             let control = h_flex()

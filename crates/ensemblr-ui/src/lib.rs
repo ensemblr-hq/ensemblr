@@ -16,6 +16,9 @@
 //! button through [`split_button`], and a composer's dictation through
 //! [`dictation`]. Both composers show the model through [`model_trigger`]
 //! and change it in [`model_picker`], with the Harnesses' [`harness_mark`]s.
+//! Both list a chat's Connectors in [`connectors`]' panel. A control inside
+//! a control (a tab's ×, a field's clear) is a [`nested`] one. Every control's
+//! hover, pressed, selected, focus and disabled look comes from [`state`].
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -24,6 +27,7 @@ mod background_blur;
 pub mod chrome;
 pub mod clock;
 pub mod composer_frame;
+pub mod connectors;
 pub mod dialog;
 pub mod dictation;
 pub mod file_icon;
@@ -33,12 +37,15 @@ pub mod harness_mark;
 pub mod highlight;
 pub mod icon_size;
 pub mod ink;
+pub mod keys;
 pub mod markdown;
+pub mod menu;
 pub mod menu_fit;
 mod model;
 pub mod model_picker;
 pub mod model_trigger;
 pub mod nav_row;
+pub mod nested;
 pub mod nested_scroll;
 pub mod parts;
 pub mod pill;
@@ -54,6 +61,7 @@ pub mod snapshots;
 pub mod source_scan;
 pub mod space;
 pub mod split_button;
+pub mod state;
 pub mod status_mark;
 pub mod tab_strip;
 pub mod theme;

@@ -18,14 +18,14 @@ pub(crate) const fn title(step: Step) -> &'static str {
 /// The sentence under a step's title.
 pub(crate) const fn line(step: Step) -> &'static str {
     match step {
-        Step::Welcome => "Each agent works in a workspace of its own. How do you want to start?",
+        Step::Welcome => "Each agent works in a Workspace of its own. How do you want to start?",
         Step::Harness => {
             "Ensemblr drives the agent programs you already use. One installed and signed in \
              is enough."
         }
         Step::Github => {
             "Ensemblr uses gh to clone your repositories and open pull requests from a \
-             workspace."
+             Workspace."
         }
         Step::Linear => "Optional. Agents can read the issue they work on and move it along.",
         Step::Ready => "Here is what is set up. You can change any of it later in Settings.",
@@ -45,8 +45,8 @@ pub(crate) fn ready_tally(resolved: usize, of: usize) -> String {
 /// A start card's title.
 pub(crate) const fn start(start: Start) -> &'static str {
     match start {
-        Start::Github => "Open a GitHub project",
-        Start::Folder => "Open a project",
+        Start::Github => "Open a GitHub Project",
+        Start::Folder => "Open a Project",
         Start::New => "Quick start",
     }
 }
@@ -63,9 +63,9 @@ pub(crate) const fn start_line(start: Start) -> &'static str {
 /// Ready's primary for the start picked; `None` finishes without one.
 pub(crate) const fn perform(start: Option<Start>) -> &'static str {
     match start {
-        Some(Start::Github) => "Open a GitHub project…",
+        Some(Start::Github) => "Open a GitHub Project…",
         Some(Start::Folder) => "Open a folder…",
-        Some(Start::New) => "Create a project…",
+        Some(Start::New) => "Create a Project…",
         None => OPEN_ENSEMBLR,
     }
 }
@@ -81,11 +81,9 @@ pub(crate) const LATER: &str = "Do this later";
 pub(crate) const CHECK_AGAIN: &str = "Check again";
 /// Goes on.
 pub(crate) const CONTINUE: &str = "Continue";
-/// Welcome without a pick: the setup steps go on, and Ready opens the app
-/// with no Project added.
-pub(crate) const DECIDE_LATER: &str = "Continue without a project";
-/// Finishes the wizard at once, leaving every step.
-pub(crate) const SKIP: &str = "Skip setup";
+/// Finishes the wizard at once, leaving every step: Welcome's one way out.
+/// Settings opens it again.
+pub(crate) const SKIP: &str = "Skip for now";
 
 /// Why Continue is off on a gated step.
 pub(crate) const fn blocked(step: Step) -> &'static str {
@@ -108,9 +106,6 @@ pub(crate) const fn state(state: &CheckState) -> &'static str {
         }
     }
 }
-
-/// The pill of a Harness that isn't needed because another is ready.
-pub(crate) const OPTIONAL: &str = "Optional";
 
 /// What a Harness card says when its program isn't there.
 pub(crate) const NO_PROGRAM: &str = "Not found on PATH";

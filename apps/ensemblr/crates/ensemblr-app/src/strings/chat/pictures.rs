@@ -9,7 +9,7 @@ pub(crate) const UNASKED: &str = "Couldn't ask for it. It shows once the daemon 
 /// Why the daemon didn't show a picture, in plain words.
 pub(crate) const fn why(reason: BlockReason) -> &'static str {
     match reason {
-        BlockReason::OutsideWorktree => "It's outside this workspace's worktree.",
+        BlockReason::OutsideWorktree => "It's outside this Workspace's worktree.",
         BlockReason::WebOff => "Pictures from the web are off in Settings.",
         BlockReason::NotHttps => "Its address isn't secure, so it wasn't loaded.",
         BlockReason::Failed(MediaProblem::Missing) => "There's no such file.",

@@ -17,7 +17,7 @@ pub(crate) const fn trouble(trouble: Trouble) -> &'static str {
         }
         Trouble::AudioServer => {
             "Couldn't connect to PipeWire. Dictation records through PipeWire; check that it's \
-             running in your session."
+             running in your login session."
         }
         Trouble::MicrophoneStopped => {
             "The recording stopped. Check that the microphone is still connected, and try again."
@@ -40,9 +40,9 @@ const fn problem_words(problem: DictationProblem) -> &'static str {
         DictationProblem::ModelUnreadable => {
             "The speech model couldn't be loaded. Download it again to replace it."
         }
+        // The row under it already says the download resumes.
         DictationProblem::Network => {
-            "Couldn't download the speech model. Check your connection and try again; the \
-             download resumes where it stopped."
+            "Couldn't download the speech model. Check your connection and try again."
         }
         DictationProblem::Damaged => {
             "The downloaded speech model was damaged on the way, so it was deleted. Try the \

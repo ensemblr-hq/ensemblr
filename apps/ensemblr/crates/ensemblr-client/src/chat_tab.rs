@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use ensemblr_core::attachment::Attachment;
 use ensemblr_core::followup::{Disposition, SendHow};
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
@@ -41,7 +41,24 @@ impl Client {
         message: Message,
         how: SendHow,
     ) -> Result<Disposition, ClientError> {
+        self.send_as(session, message, (how, None)).await
+    }
+
+    /// [`Client::send`], `message` named `prompt_id`: the recorded prompt
+    /// carries the id back, so the copy the app shows while it is on its
+    /// way becomes the recorded one.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::send`].
+    pub async fn send_as(
+        &self,
+        session: SessionId,
+        message: Message,
+        (how, prompt_id): (SendHow, Option<PromptId>),
+    ) -> Result<Disposition, ClientError> {
         let request = Request::SendMessage {
+            prompt_id,
             session,
             message,
             how,

@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use concierge_client::{CommandOption, FileMatch};
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -21,7 +22,7 @@ use crate::ui::parts::file_icon;
 const MAX_HEIGHT: f32 = 280.;
 
 /// The space between the popup and the composer under it.
-const GAP: f32 = ensemblr_ui::space::INLINE;
+pub(super) const GAP: f32 = ensemblr_ui::space::INLINE;
 
 /// The tag on a slash command that only works in Claude Code's terminal.
 const TERMINAL_ONLY: &str = "Terminal only";
@@ -33,6 +34,7 @@ type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub(super) fn popup(
     popup: &Popup,
     scroll: &ScrollHandle,
+    probe: AnyElement,
     cx: &App,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -83,8 +85,10 @@ pub(super) fn popup(
         .bg(cx.theme().popover)
         .text_color(cx.theme().popover_foreground)
         .shadow_md()
+        .map(|popup| ensemblr_ui::chrome::floating(popup, cx))
         .occlude()
         .children(rows)
+        .child(probe)
         .into_any_element()
 }
 
@@ -106,10 +110,10 @@ fn item(
         .py_1()
         .rounded_md()
         .cursor_pointer()
-        .hover(|style| style.bg(cx.theme().list_hover))
+        .when(!selected, |row| row.hover(|style| style.bg(Fill::Hover.color(cx))))
         // The picked row in the selection's neutral, as the sidebar's open
         // Task is: the accent stays for focus and for what needs the user.
-        .when(selected, |row| row.bg(cx.theme().list_active))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();

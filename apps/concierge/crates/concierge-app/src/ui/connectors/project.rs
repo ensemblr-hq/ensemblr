@@ -4,11 +4,11 @@
 
 use concierge_client::ConnectorScope;
 use concierge_core::ProjectId;
+use ensemblr_ui::dialog::{self, Kind, Size};
 use gpui::{
     AppContext as _, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _,
     Window, px,
 };
-use gpui_component::WindowExt as _;
 use gpui_component::v_flex;
 
 use super::{ConnectorList, Place, scrolling_list};
@@ -17,9 +17,6 @@ use crate::state::app::AppState;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::ui::settings::parts::note;
 
-/// How wide the dialog is.
-const WIDTH: f32 = 680.;
-
 /// How tall the list gets before it scrolls.
 const LIST_HEIGHT: f32 = 460.;
 
@@ -27,7 +24,7 @@ const LIST_HEIGHT: f32 = 460.;
 /// Connectors as it opens; each change goes out at once.
 pub(crate) fn open_project_connectors(
     project: ProjectId,
-    name: SharedString,
+    name: &str,
     app: Entity<AppState>,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -40,26 +37,28 @@ pub(crate) fn open_project_connectors(
 /// Opens the dialog for `model`'s Project, called `name`.
 pub(crate) fn show_project_connectors(
     model: Entity<ConnectorsModel>,
-    name: SharedString,
+    name: &str,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
     let list = cx.new(|cx| ConnectorList::new(model, Place::Project, cx));
-    window.open_dialog(cx, move |dialog, window, cx| {
-        dialog
-            .width(px(WIDTH))
-            .title(format!("Connectors for “{name}”"))
-            .child(
-                v_flex()
-                    .gap_3()
-                    .child(note(PROJECT_LINE, cx))
-                    .child(scrolling_list(
-                        "project-connectors",
-                        px(LIST_HEIGHT),
-                        list.clone().into_any_element(),
-                        window,
-                        cx,
-                    )),
-            )
-    });
+    let title: SharedString = format!("Connectors for “{name}”").into();
+    dialog::open(
+        Kind::Info,
+        Size::Large,
+        window,
+        cx,
+        move |dialog, window, cx| {
+            let body = dialog.child(v_flex().gap_3().child(note(PROJECT_LINE, cx)).child(
+                scrolling_list(
+                    "project-connectors",
+                    px(LIST_HEIGHT),
+                    list.clone().into_any_element(),
+                    window,
+                    cx,
+                ),
+            ));
+            (title.clone(), body)
+        },
+    );
 }

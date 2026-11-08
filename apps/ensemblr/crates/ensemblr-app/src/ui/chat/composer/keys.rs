@@ -92,15 +92,7 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.picking() {
-            return;
-        }
-        if self.popup_open(cx) {
-            self.state.update(cx, ComposerState::pick_selected);
-        } else {
-            window.focus_next(cx);
-        }
-        cx.stop_propagation();
+        self.tab_key(true, window, cx);
     }
 
     /// Shift+Tab moves an open popup's selection back; otherwise it moves
@@ -111,14 +103,24 @@ impl ComposerView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        self.tab_key(false, window, cx);
+    }
+
+    /// Tab (`forward`) or Shift+Tab: an open popup's selection first, then
+    /// the keyboard's place. Shift+Tab in a popup steps back and lets the
+    /// key go on, as it always did.
+    fn tab_key(&mut self, forward: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.picking() {
             return;
         }
-        if self.popup_open(cx) {
-            self.step(-1, cx);
-            return;
+        match (self.popup_open(cx), forward) {
+            (true, true) => {
+                self.state.update(cx, ComposerState::pick_selected);
+            }
+            (true, false) => return self.step(-1, cx),
+            (false, true) => window.focus_next(cx),
+            (false, false) => window.focus_prev(cx),
         }
-        window.focus_prev(cx);
         cx.stop_propagation();
     }
 

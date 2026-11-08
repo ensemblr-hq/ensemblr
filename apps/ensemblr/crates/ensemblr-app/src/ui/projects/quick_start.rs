@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use ensemblr_client::ClientError;
 use ensemblr_client::settings::{GhOwners, OwnerKind};
+use ensemblr_ui::menu::Menu;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
@@ -52,6 +53,8 @@ pub(crate) struct QuickStartDialog {
     creating: bool,
     /// The user closed the dialog; a Project still being made goes on.
     dismissed: bool,
+    /// A scene's daemon, which answers though no client runs.
+    scene_online: bool,
     _changed: Subscription,
 }
 
@@ -82,6 +85,7 @@ impl QuickStartDialog {
             owner_focus: cx.focus_handle(),
             creating: false,
             dismissed: false,
+            scene_online: false,
             _changed: changed,
         };
         dialog.load(cx);
@@ -160,24 +164,33 @@ impl QuickStartDialog {
         };
         let this = cx.entity().downgrade();
         let app = self.app.clone();
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             owners
                 .iter()
-                .fold(menu.min_w(px(MENU_WIDTH)), |menu, owner| {
+                .fold(Menu::new(), |rows, owner| {
                     let login = owner.login.clone();
-                    let label = match (owner.kind, owner.blocked) {
-                        (OwnerKind::User, _) => format!("{} ({})", owner.login, words::YOU),
-                        (_, Some(block)) => format!("{} · {}", owner.login, words::blocked(block)),
-                        (_, None) => owner.login.clone(),
+                    let label = match owner.kind {
+                        OwnerKind::User => format!("{} ({})", owner.login, words::YOU),
+                        OwnerKind::Organization => owner.login.clone(),
                     };
+                    // A blocked owner's reason, beside its name in the muted ink.
+                    let reason = owner.blocked.map(words::blocked);
                     let (this, app, shown) = (this.clone(), app.clone(), login.clone());
-                    menu.item(
+                    rows.item_with_icon(
                         // Each owner with its avatar, as the select shows it.
                         PopupMenuItem::element(move |_, cx| {
                             h_flex()
                                 .gap_2()
                                 .child(owner_avatar(&app, &shown, px(OWNER_AVATAR), cx))
                                 .child(label.clone())
+                                .when_some(reason, |row, reason| {
+                                    row.child(
+                                        div()
+                                            .text_small()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(reason),
+                                    )
+                                })
                         })
                         .checked(owner.login == selected)
                         .disabled(owner.blocked.is_some())
@@ -190,6 +203,7 @@ impl QuickStartDialog {
                         }),
                     )
                 })
+                .build(menu.min_w(px(MENU_WIDTH)), window, cx)
         });
         menu.focus_handle(cx).focus(window, cx);
         let dismissed = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
@@ -339,7 +353,7 @@ impl QuickStartDialog {
                         deferred(
                             anchored()
                                 .anchor(Anchor::TopLeft)
-                                .snap_to_window_with_margin(px(8.))
+                                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
                                 .child(div().mt_1().child(menu.clone())),
                         )
                         .with_priority(crate::ui::open_in::POPUP),
@@ -350,10 +364,37 @@ impl QuickStartDialog {
     }
 }
 
+impl QuickStartDialog {
+    /// Whether the daemon is there to make the Project: Create waits for it.
+    fn online(&self, cx: &App) -> bool {
+        let app = self.app.read(cx);
+        self.scene_online || (app.client().is_some() && app.io().is_some())
+    }
+
+    /// For a scene: draws the dialog as a connected daemon would.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn as_online(&mut self, cx: &mut Context<'_, Self>) {
+        self.scene_online = true;
+        cx.notify();
+    }
+}
+
 impl Render for QuickStartDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let online = self.online(cx);
+        // Without the daemon nothing can be made, local or not: a warning
+        // banner over the form says why, and Create waits.
+        let offline = (!online).then(|| {
+            ensemblr_ui::settings_parts::alert(
+                IconName::CircleAlert,
+                ensemblr_ui::theme::hues(cx).attention,
+                failures::of(&ClientError::Disconnected),
+                cx,
+            )
+        });
         let owner = match self.choice() {
+            _ if !online => None,
             OwnerChoice::Picker { selected, .. } => {
                 Some(field(words::OWNER, self.owner_select(selected, cx)).into_any_element())
             }
@@ -373,6 +414,7 @@ impl Render for QuickStartDialog {
             .w_full()
             .gap_4()
             .capture_action(cx.listener(Self::on_enter))
+            .children(offline)
             .child(
                 div()
                     .text_body()
@@ -415,6 +457,7 @@ impl QuickStartDialog {
     pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
         let this = view.read(cx);
         let named = !this.name.read(cx).value().trim().is_empty();
+        let online = this.online(cx);
         let view = view.clone();
         footer(
             confirm(
@@ -422,7 +465,7 @@ impl QuickStartDialog {
                 words::CREATE,
                 this.creating.then_some(words::CREATING),
             )
-            .disabled(!named && !this.creating)
+            .disabled((!named || !online) && !this.creating)
             .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| this.create(window, cx));
             }),

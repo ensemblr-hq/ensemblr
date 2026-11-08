@@ -38,6 +38,26 @@ pub(crate) enum Step {
     },
 }
 
+/// A field of the code step a refusal can be about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Field {
+    Code,
+    RecoveryKey,
+}
+
+/// The field `error` is about, when it is one field's.
+pub(crate) const fn fault_of(error: &ClientError) -> Option<Field> {
+    match error {
+        ClientError::Daemon(Failure::Sync(SyncFailure::InvalidCode | SyncFailure::CodeRefused)) => {
+            Some(Field::Code)
+        }
+        ClientError::Daemon(Failure::Sync(SyncFailure::RecoveryKeyWrong)) => {
+            Some(Field::RecoveryKey)
+        }
+        _ => None,
+    }
+}
+
 /// The Account sheet.
 pub(crate) struct AccountSheet {
     pub(crate) app: Entity<AppState>,
@@ -50,6 +70,9 @@ pub(crate) struct AccountSheet {
     pub(crate) busy: bool,
     /// Why the last request failed, beside its button.
     pub(crate) failure: Option<SharedString>,
+    /// The field the last failure was about, when it was one field's:
+    /// the failure shows under that field instead.
+    pub(crate) fault: Option<Field>,
     /// The sheet's own focus, which keeps the keyboard in the dialog when a
     /// step's field goes, so Enter still reaches it.
     pub(crate) focus: gpui::FocusHandle,
@@ -82,6 +105,7 @@ impl AccountSheet {
             recovery_key,
             busy: false,
             failure: None,
+            fault: None,
             focus: cx.focus_handle(),
             window: window.window_handle(),
         }
@@ -151,7 +175,10 @@ impl AccountSheet {
                     Err(ClientError::Daemon(Failure::Sync(SyncFailure::RecoveryKeyNeeded))) => {
                         sheet.settle(Ok(Step::Code { needs_key: true }), cx);
                     }
-                    Err(error) => sheet.settle(Err(said(&error)), cx),
+                    Err(error) => {
+                        sheet.settle(Err(said(&error)), cx);
+                        sheet.fault = fault_of(&error);
+                    }
                 });
             },
         );
@@ -280,6 +307,7 @@ impl AccountSheet {
     fn begin(&mut self, cx: &mut Context<'_, Self>) {
         self.busy = true;
         self.failure = None;
+        self.fault = None;
         cx.notify();
     }
 
@@ -290,6 +318,7 @@ impl AccountSheet {
             Ok(step) => {
                 self.step = step;
                 self.failure = None;
+                self.fault = None;
             }
             Err(why) => self.failure = Some(why),
         }
@@ -315,5 +344,25 @@ impl AccountSheet {
         }
         self.step = step;
         self.failure = failure.map(SharedString::from);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::{ClientError, Failure, SyncFailure};
+
+    use super::{Field, fault_of};
+
+    #[test]
+    fn a_refused_code_or_key_is_that_fields_fault_and_the_rest_the_sheets() {
+        let sync = |failure| ClientError::Daemon(Failure::Sync(failure));
+        assert_eq!(fault_of(&sync(SyncFailure::CodeRefused)), Some(Field::Code));
+        assert_eq!(fault_of(&sync(SyncFailure::InvalidCode)), Some(Field::Code));
+        assert_eq!(
+            fault_of(&sync(SyncFailure::RecoveryKeyWrong)),
+            Some(Field::RecoveryKey)
+        );
+        assert_eq!(fault_of(&sync(SyncFailure::ServerUnreachable)), None);
+        assert_eq!(fault_of(&ClientError::Disconnected), None);
     }
 }

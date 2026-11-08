@@ -31,6 +31,7 @@ impl Client {
         prompt: impl Into<String>,
     ) -> Result<SessionSummary, ClientError> {
         self.open_session(NewSession {
+            prompt_id: None,
             id: None,
             workspace,
             model: Some(model.into()),
@@ -101,6 +102,16 @@ impl Client {
         }
     }
 
+    /// Reopens a closed Session, its tab last; an open one comes back as
+    /// it is.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn reopen_session(&self, session: SessionId) -> Result<SessionSummary, ClientError> {
+        self.session(Request::ReopenSession { session }).await
+    }
+
     /// Branches a Session at the user prompt `at`.
     ///
     /// # Errors
@@ -112,7 +123,34 @@ impl Client {
         session: SessionId,
         at: TimelineSeq,
     ) -> Result<SessionSummary, ClientError> {
-        self.started(Request::BranchSession { session, at }).await
+        self.started(Request::BranchSession {
+            session,
+            at,
+            id: None,
+        })
+        .await
+    }
+
+    /// [`Self::branch_session`], the branch taking `id`, which the app
+    /// picked so its tab for the branch knows the summary when it lands
+    /// before the answer.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, as
+    /// with `invalid_request` for an `id` a Session has.
+    pub async fn branch_session_as(
+        &self,
+        session: SessionId,
+        at: TimelineSeq,
+        id: SessionId,
+    ) -> Result<SessionSummary, ClientError> {
+        self.started(Request::BranchSession {
+            session,
+            at,
+            id: Some(id),
+        })
+        .await
     }
 
     /// Moves a Session to another model of its Harness.

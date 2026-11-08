@@ -1,6 +1,6 @@
 //! One chat tab: its icon, a chat bubble that turns into a spinner while
 //! the agent works and a glyph in the needs or failed hue when it waits or
-//! failed, and its label (600 while unread), the close button
+//! failed, and its label (one weight; the accent's dot while unread), the close button
 //! on hover and on the open tab, the 2 px ink line under the open one; a
 //! click opens it, a double click or its menu renames it, a drag moves it
 //! (`MoveSession`, a 2 px ink bar where it would land). And the menus: "N
@@ -8,7 +8,9 @@
 //! is its file's name, italic until kept; a double click keeps it.
 
 use ensemblr_core::SessionId;
+use ensemblr_core::activity::Mark;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tab_strip;
@@ -16,16 +18,15 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
-use super::{PreviewFacts, STRIP_HEIGHT, TabFacts, TabStrip};
+use super::{PreviewFacts, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
@@ -91,33 +92,37 @@ pub(super) fn tab(
     } else {
         element
     };
+    // A mode's tint marks a tab behind; the one in front keeps the shared
+    // fill under its underline.
+    let tint = crate::ui::agent::modes::tab_tint(facts.modes, cx).filter(|_| !active);
+    let close = tab_strip::Close::new(
+        SharedString::from(format!("chat-tab-close-{index}")),
+        group.clone(),
+        tab_strip::Under::tab(active, cx.theme().background, tint, cx),
+        words::CLOSE,
+        {
+            let tabs = tabs.clone();
+            move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)
+        },
+    )
+    .shown(active || focus.keyboard);
+    // The tab in front keeps room for its ×, which always shows; a tab
+    // behind keeps none, its × lying over its label's tail under the
+    // pointer.
+    let close = if active { close.in_room() } else { close };
     let element = element
         .probe(format!("chat-tab-{index}"))
+        .debug_selector(move || format!("chat-tab-{index}"))
         .group(group.clone())
-        .w(px(facts.width))
+        .w(px(shown_width(facts.width, active)))
         .aria_label(name)
-        // The close button brings its own room.
-        .pr_1()
-        // A mode's tint marks a tab behind; the one in front keeps the
-        // shared fill under its underline.
-        .when_some(
-            crate::ui::agent::modes::tab_tint(facts.modes, cx).filter(|_| !active),
-            gpui::Styled::bg,
-        )
+        .when_some(tint, gpui::Styled::bg)
         .child(
             crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
                 .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
         )
         .child(label)
-        .child(close_button(
-            ("chat-tab-close", index),
-            active || focus.keyboard,
-            &group,
-            {
-                let tabs = tabs.clone();
-                move |window, cx| super::close::ask_to_close(&tabs, key, window, cx)
-            },
-        ))
+        .child(close)
         .when(active, |tab| tab.child(tab_strip::underline(cx)))
         .when_some(facts.tooltip.clone(), |tab, tooltip| {
             tab.tip(tooltip.clone())
@@ -193,52 +198,49 @@ pub(super) fn preview_tab(
 ) -> AnyElement {
     let group = SharedString::from(format!("preview-tab-{at}"));
     let path = facts.path.clone();
-    let color = if active {
-        cx.theme().foreground
+    let close = tab_strip::Close::new(
+        SharedString::from(format!("preview-tab-close-{at}")),
+        group.clone(),
+        tab_strip::Under::tab(active, cx.theme().background, None, cx),
+        words::CLOSE,
+        {
+            let tabs = tabs.clone();
+            move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
+        },
+    )
+    .shown(active || focus.keyboard);
+    // The tab in front keeps room for its ×, which always shows; a tab
+    // behind keeps none, its × lying over its label's tail under the
+    // pointer.
+    let close = if active { close.in_room() } else { close };
+    let tip = if facts.kept {
+        Tip::code(path.clone())
     } else {
-        cx.theme().muted_foreground
+        Tip::new(words::preview_tip(&path))
     };
-    h_flex()
-        .id(("preview-tab", at))
+    tab_strip::tab(("preview-tab", at), active, cx)
         .group(group.clone())
-        .relative()
-        .flex_none()
-        .w(px(facts.width))
-        .h(px(STRIP_HEIGHT))
-        .role(gpui::Role::Tab)
+        .probe(format!("preview-tab-{at}"))
+        .debug_selector(move || format!("preview-tab-{at}"))
+        .w(px(shown_width(facts.width, active)))
         .aria_label(words::preview(&facts.label, facts.kept))
-        .pl_3()
-        .pr_1()
-        .gap_2()
-        .rounded_t_md()
-        .cursor_pointer()
-        // The tab in front keeps a neutral fill beside its underline; a
-        // press is a small step past hover, never stronger than the front.
-        .when(active, |tab| tab.bg(cx.theme().secondary))
-        .hover(|style| style.bg(cx.theme().list_hover))
-        .active(|style| style.bg(cx.theme().secondary_hover))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_body()
-                .font_weight(FontWeight::MEDIUM)
-                .when(!facts.kept, gpui::Styled::italic)
-                .text_color(color)
-                .child(facts.label.clone()),
-        )
-        .child(close_button(
-            ("preview-tab-close", at),
-            active || focus.keyboard,
-            &group,
-            {
-                let tabs = tabs.clone();
-                move |_, cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
-            },
+        .child(tab_icon(
+            Icon::new(ensemblr_ui::file_icon::file_at(std::path::Path::new(
+                &*facts.path,
+            ))),
+            Mark::Idle,
+            ink(active, cx),
+            cx,
         ))
-        .when(active, |tab| tab.child(underline(cx)))
-        .tip(Tip::code(path.clone()))
+        .child(
+            // Italic until kept: the next file opened takes its place.
+            tab_strip::label(facts.label.clone(), active, cx)
+                .flex_1()
+                .when(!facts.kept, gpui::Styled::italic),
+        )
+        .child(close)
+        .when(active, |tab| tab.child(tab_strip::underline(cx)))
+        .tip(tip)
         .on_click({
             let tabs = tabs.clone();
             move |event, _, cx| {
@@ -254,8 +256,18 @@ pub(super) fn preview_tab(
         .into_any_element()
 }
 
+/// A tab's width on screen: its measured width, and in front the room its
+/// × keeps (`tab_strip::close_room`).
+pub(super) fn shown_width(width: f32, active: bool) -> f32 {
+    if active {
+        width + tab_strip::CLOSE_ROOM
+    } else {
+        width
+    }
+}
+
 /// A chat tab's icon at rest.
-fn chat_icon() -> Icon {
+pub(super) fn chat_icon() -> Icon {
     Icon::default().path("icons/message-square.svg")
 }
 
@@ -268,24 +280,15 @@ fn ink(active: bool, cx: &App) -> gpui::Hsla {
     }
 }
 
-/// The 2 px ink line under the tab in front, on the strip's hairline.
-fn underline(cx: &App) -> impl IntoElement {
-    div()
-        .absolute()
-        .bottom_0()
-        .left_2()
-        .right_2()
-        .h(px(UNDERLINE))
-        .bg(cx.theme().foreground)
-}
-
-/// The label: the strip's, 600 while unread.
+/// The label: the strip's, one weight in every state, the accent's dot
+/// after it while unread.
 fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
-    tab_strip::label(facts.label.clone(), active, cx)
+    h_flex()
         .flex_1()
-        .when(facts.unread, |label| {
-            label.font_weight(FontWeight::SEMIBOLD)
-        })
+        .min_w_0()
+        .gap_1()
+        .child(tab_strip::label(facts.label.clone(), active, cx))
+        .when(facts.unread, |label| label.child(tab_strip::unread_dot(cx)))
         .into_any_element()
 }
 
@@ -303,44 +306,20 @@ fn rename_field(input: &Entity<InputState>, strip: &WeakEntity<TabStrip>) -> Any
         .into_any_element()
 }
 
-/// The close button: on the open tab always, on the others on hover. Shown
-/// by visibility, never by display (`docs/gpui.md` §Clicks and drags).
-fn close_button(
-    id: (&'static str, usize),
-    active: bool,
-    group: &SharedString,
-    close: impl Fn(&mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    div()
-        .flex_none()
-        // Clear, not hidden, while it waits for the pointer: a hidden control
-        // is no tab stop, so Shift+Tab would pass it by.
-        .when(!active, |close| {
-            close
-                .opacity(0.)
-                .group_hover(group.clone(), |close| close.opacity(1.))
-        })
-        .child(
-            Button::new(id)
-                .ghost()
-                .dense()
-                .icon(IconName::Close)
-                .tip(words::CLOSE)
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    close(window, cx);
-                }),
-        )
-}
-
-/// "N more"'s menu: the tabs that didn't fit, each with its icon.
-pub(super) fn more_menu(menu: PopupMenu, more: &[TabFacts], tabs: &Entity<TabsModel>) -> PopupMenu {
-    more.iter().fold(
-        menu.min_w(px(200.)).max_w(px(320.)).scrollable(true),
-        |menu, facts| {
+/// "N more"'s menu: the tabs that didn't fit, each with its icon,
+/// scrolling only when they outgrow the window.
+pub(super) fn more_menu(
+    menu: PopupMenu,
+    more: &[TabFacts],
+    tabs: &Entity<TabsModel>,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
+    more.iter()
+        .fold(Menu::new(), |rows, facts| {
             let (facts, tabs) = (facts.clone(), tabs.clone());
             let key = facts.key;
-            menu.item(
+            rows.item_with_icon(
                 PopupMenuItem::element(move |_, cx| {
                     h_flex()
                         .w_full()
@@ -358,46 +337,50 @@ pub(super) fn more_menu(menu: PopupMenu, more: &[TabFacts], tabs: &Entity<TabsMo
                                 // The menu's width less its padding and the mark's.
                                 .max_w(px(MORE_LABEL))
                                 .truncate()
-                                .font_weight(if facts.unread {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::NORMAL
-                                })
                                 .child(facts.label.clone()),
                         )
+                        .when(facts.unread, |row| row.child(tab_strip::unread_dot(cx)))
                 })
                 .on_click(move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.activate(key, cx))),
             )
-        },
-    )
+        })
+        .build(menu.min_w(px(200.)).max_w(px(320.)), window, cx)
 }
 
-/// A tab's own menu: Rename (a Session's) and Close.
+/// A tab's own menu: Rename (a Session's) and Close, with Close's chord.
 pub(super) fn tab_menu(
     menu: PopupMenu,
     key: TabKey,
     tabs: &Entity<TabsModel>,
     strip: &WeakEntity<TabStrip>,
+    window: &Window,
+    cx: &App,
 ) -> PopupMenu {
-    let menu = match key {
+    let rows = match key {
         TabKey::Session(session) => {
             let strip = strip.clone();
-            menu.item(
-                PopupMenuItem::new(words::RENAME).on_click(move |_, window, cx| {
-                    let _gone =
-                        strip.update(cx, |strip, cx| strip.start_rename(session, window, cx));
-                }),
+            Menu::new().row(
+                Row::new(words::RENAME)
+                    .icon(Icon::default().path("icons/pencil.svg"))
+                    .on_click(move |_, window, cx| {
+                        let _gone =
+                            strip.update(cx, |strip, cx| strip.start_rename(session, window, cx));
+                    }),
             )
         }
-        TabKey::Draft(_) => menu,
+        TabKey::Draft(_) => Menu::new(),
     };
     let tabs = tabs.clone();
-    menu.item(
-        PopupMenuItem::new(crate::strings::chat::label(
-            crate::command::chat::ChatTabCommand::CloseTab,
-        ))
-        .on_click(move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)),
+    let close = crate::command::chat::ChatTabCommand::CloseTab;
+    rows.row(
+        Row::new(crate::strings::chat::label(close))
+            .icon(IconName::Close)
+            .shortcut(crate::command::action(crate::command::CommandId::ChatTab(
+                close,
+            )))
+            .on_click(move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)),
     )
+    .build(menu, window, cx)
 }
 
 /// The strip's room after its last control: a Session tab dropped there

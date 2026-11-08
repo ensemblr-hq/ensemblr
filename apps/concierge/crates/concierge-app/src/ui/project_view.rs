@@ -16,6 +16,7 @@ mod tasks;
 use concierge_client::ProjectInfo;
 use concierge_core::{Name, ProjectId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tab_strip;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -370,7 +371,7 @@ fn failed(
 /// A row of a list on the screen: the pointer, the hover and the click
 /// that open what it shows, as the Run history's rows have.
 fn clickable(row: Stateful<Div>, cx: &App) -> Reachable {
-    let hover = cx.theme().accent.opacity(0.5);
+    let hover = Fill::Quiet.color(cx);
     row.reachable()
         .cursor_pointer()
         .hover(move |style| style.bg(hover))

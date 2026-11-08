@@ -5,9 +5,9 @@
 //! sources folded. Below [`WIDE`] the stamp goes into Refresh's tooltip and
 //! the filter narrows, so the toolbar fits the narrowest window.
 
-use ensemblr_client::integrations::TrackerSource;
-use ensemblr_core::ProjectId;
-use ensemblr_ui::menu_fit;
+use ensemblr_client::integrations::{SourceProblem, TrackerSource};
+use ensemblr_core::{BoardColumn, ProjectId};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
@@ -16,11 +16,11 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::BoardView;
@@ -28,7 +28,7 @@ use crate::command::NewWorkspace;
 use crate::command::integrations::RefreshIssues;
 use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, SourceFacet, Team};
 use crate::strings::board as words;
-use crate::strings::integrations::linear::ALL_TEAMS;
+use crate::strings::integrations::linear::{ALL_TEAMS, TEAM};
 use crate::strings::integrations::trackers as said;
 use crate::ui::avatar::project_avatar;
 
@@ -48,6 +48,13 @@ const TEAM_NARROW: f32 = 96.;
 
 /// The Board's width from which the stamp shows beside Refresh.
 const WIDE: f32 = 1000.;
+
+/// Below this Board width the issue view, the team facet and the column
+/// navigator fold into one Filters menu, so the filter keeps its width.
+const ROOMY: f32 = 1100.;
+
+/// The least the filter takes, at any width.
+const FILTER_LEAST: f32 = 160.;
 
 /// The toolbar's height.
 pub(super) const HEIGHT: f32 = 52.;
@@ -72,6 +79,7 @@ pub(super) fn toolbar(
     cx: &mut Context<'_, BoardView>,
 ) -> impl IntoElement {
     let wide = view.width.get() >= WIDE;
+    let roomy = view.width.get() >= ROOMY;
     h_flex()
         .flex_none()
         .h(px(HEIGHT))
@@ -81,14 +89,20 @@ pub(super) fn toolbar(
             Input::new(filter)
                 .dense()
                 .w(px(if wide { FILTER_WIDTH } else { FILTER_NARROW }))
+                .min_w(px(FILTER_LEAST))
+                .flex_shrink_0()
                 .cleanable(true)
                 .prefix(Icon::new(IconName::Search).small()),
         )
         .child(facet_button(view, cx))
-        .when(has_issues(view, cx), |bar| {
-            bar.child(issue_view_button(view, cx))
+        .when(roomy, |bar| {
+            bar.when(overflowing(view), |bar| bar.child(columns_button(view, cx)))
+                .when(has_issues(view, cx), |bar| {
+                    bar.child(issue_view_button(view, cx))
+                })
+                .children(team_button(view, wide, cx))
         })
-        .children(team_button(view, wide, cx))
+        .when(!roomy, |bar| bar.children(filters_button(view, cx)))
         .child(h_flex().flex_1())
         .children(stamp(view, wide, cx))
         .child(refresh_button(view, wide, cx))
@@ -100,6 +114,104 @@ pub(super) fn toolbar(
                 .label(words::NEW_WORKSPACE)
                 .on_click(|_, window, cx| window.dispatch_action(NewWorkspace.boxed_clone(), cx)),
         )
+}
+
+/// Whether the wells run past either edge of the Board.
+fn overflowing(view: &BoardView) -> bool {
+    let (left, right) = super::column::overflow(view);
+    left || right
+}
+
+/// The column navigator: each column's name and how many cards it holds;
+/// picking one scrolls its well wholly into view. Only where the wells
+/// don't all fit.
+fn columns_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
+    let counts = column_counts(view);
+    let board = cx.entity().downgrade();
+    Button::new("board-columns-nav")
+        .outline()
+        .dense()
+        .label(words::COLUMNS)
+        .dropdown_caret(true)
+        .tip(words::COLUMNS_TIP)
+        .probe("board-columns-nav")
+        .dropdown_menu(move |menu, window, cx| {
+            column_rows(Menu::new(), &counts, &board).build(menu, window, cx)
+        })
+}
+
+/// Each column and how many cards it holds.
+fn column_counts(view: &BoardView) -> Vec<(BoardColumn, usize)> {
+    view.columns
+        .iter()
+        .map(|column| (column.kind, column.cards.len()))
+        .collect()
+}
+
+/// The column navigator's rows: picking one pages its well into view.
+fn column_rows(
+    rows: Menu,
+    counts: &[(BoardColumn, usize)],
+    board: &gpui::WeakEntity<BoardView>,
+) -> Menu {
+    counts.iter().fold(rows, |rows, (kind, count)| {
+        let (board, kind, count) = (board.clone(), *kind, *count);
+        rows.item_with_icon(
+            PopupMenuItem::element(move |_, cx| {
+                h_flex()
+                    .w_full()
+                    .gap_4()
+                    .justify_between()
+                    .child(words::column(kind))
+                    .child(
+                        div()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(count.to_string()),
+                    )
+            })
+            .on_click(move |_, _, cx| {
+                let _gone = board.update(cx, |board, cx| board.reveal_column(kind, cx));
+            }),
+        )
+    })
+}
+
+/// Below [`ROOMY`]: the issue view, the team facet and the column
+/// navigator in one menu, each under its heading. None when none applies.
+fn filters_button(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyElement> {
+    let backlog = &view.app.read(cx).trackers.backlog;
+    let filters = backlog.board.clone();
+    let issues = has_issues(view, cx);
+    let people = trackers::assignees(backlog.issues());
+    let teams = trackers::teams(backlog.issues());
+    let teams = trackers::offers_teams(&teams, &filters).then_some(teams);
+    let counts = overflowing(view).then(|| column_counts(view));
+    if !issues && teams.is_none() && counts.is_none() {
+        return None;
+    }
+    let board = cx.entity().downgrade();
+    Some(
+        Button::new("board-filters")
+            .outline()
+            .dense()
+            .label(words::FILTERS)
+            .dropdown_caret(true)
+            .probe("board-filters")
+            .dropdown_menu(move |menu, window, cx| {
+                let mut rows = Menu::new();
+                if issues {
+                    rows = issue_view_rows(rows, &filters, &people, &board);
+                }
+                if let Some(teams) = &teams {
+                    rows = team_rows(rows.heading(TEAM), &filters, teams, &board, false);
+                }
+                if let Some(counts) = &counts {
+                    rows = column_rows(rows.heading(words::COLUMNS), counts, &board);
+                }
+                rows.build(menu, window, cx)
+            })
+            .into_any_element(),
+    )
 }
 
 /// A Project in the facet: its id, name and GitHub remote, if it has one.
@@ -131,7 +243,7 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
         .child(label)
         .dropdown_caret(true)
         .probe("board-facet")
-        .dropdown_menu(move |menu, window, _| {
+        .dropdown_menu(move |menu, window, cx| {
             let all = {
                 let board = board.clone();
                 PopupMenuItem::element(|_, cx| {
@@ -149,34 +261,29 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
                     let _gone = board.update(cx, |board, cx| board.set_facet(None, cx));
                 })
             };
-            projects.iter().fold(
-                menu_fit::fit(
-                    menu,
-                    menu_fit::Rows {
-                        items: 1 + projects.len(),
-                        separators: usize::from(!projects.is_empty()),
+            projects
+                .iter()
+                .fold(
+                    Menu::new().item_with_icon(all).separator(),
+                    |rows, (id, name, _)| {
+                        let (board, id, app) = (board.clone(), *id, app.clone());
+                        let name = name.clone();
+                        rows.item_with_icon(
+                            PopupMenuItem::element(move |_, cx| {
+                                h_flex()
+                                    .gap_2()
+                                    .child(project_avatar(&app, id, px(FACET_MARK), cx))
+                                    .child(name.clone())
+                            })
+                            .checked(facet == Some(id))
+                            .on_click(move |_, _, cx| {
+                                let _gone =
+                                    board.update(cx, |board, cx| board.set_facet(Some(id), cx));
+                            }),
+                        )
                     },
-                    window,
                 )
-                .item(all)
-                .separator(),
-                |menu, (id, name, _)| {
-                    let (board, id, app) = (board.clone(), *id, app.clone());
-                    let name = name.clone();
-                    menu.item(
-                        PopupMenuItem::element(move |_, cx| {
-                            h_flex()
-                                .gap_2()
-                                .child(project_avatar(&app, id, px(FACET_MARK), cx))
-                                .child(name.clone())
-                        })
-                        .checked(facet == Some(id))
-                        .on_click(move |_, _, cx| {
-                            let _gone = board.update(cx, |board, cx| board.set_facet(Some(id), cx));
-                        }),
-                    )
-                },
-            )
+                .build(menu, window, cx)
         })
 }
 
@@ -202,48 +309,40 @@ fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Into
         .label(said::source(filters.source))
         .dropdown_caret(true)
         .probe("board-issue-view")
-        .dropdown_menu(move |menu, window, _| {
-            issue_view_menu(menu, &filters, &people, &board, window)
+        .dropdown_menu(move |menu, window, cx| {
+            issue_view_rows(Menu::new(), &filters, &people, &board).build(menu, window, cx)
         })
 }
 
-/// The issue view's menu: a section each for source, Assignee and sort.
-fn issue_view_menu(
-    menu: PopupMenu,
+/// The issue view's rows: a section each for source, Assignee and sort,
+/// each under its heading.
+fn issue_view_rows(
+    rows: Menu,
     filters: &Filters,
     people: &[ensemblr_core::integrations::Person],
     board: &gpui::WeakEntity<BoardView>,
-    window: &Window,
-) -> PopupMenu {
-    let item = |label: SharedString, checked: bool, change: Filters| {
+) -> Menu {
+    let row = |label: SharedString, checked: bool, change: Filters| {
         let board = board.clone();
-        PopupMenuItem::new(label)
-            .checked(checked)
-            .on_click(move |_, _, cx| {
-                let change = change.clone();
-                let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
-            })
+        Row::new(label).checked(checked).on_click(move |_, _, cx| {
+            let change = change.clone();
+            let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
+        })
     };
     let with = |change: &dyn Fn(&mut Filters)| {
         let mut next = filters.clone();
         change(&mut next);
         next
     };
-    // Three sources, the Assignee label, three fixed assignees, the people
-    // and two sorts, between two separators.
-    let rows = menu_fit::Rows {
-        items: 9 + people.len(),
-        separators: 2,
-    };
-    let mut menu = menu_fit::fit(menu, rows, window);
+    let mut rows = rows.heading(said::SOURCE);
     for facet in [SourceFacet::All, SourceFacet::Linear, SourceFacet::Github] {
-        menu = menu.item(item(
+        rows = rows.row(row(
             said::source(facet).into(),
             filters.source == facet,
             filters.with_source(facet),
         ));
     }
-    menu = menu.separator().label(said::ASSIGNEE);
+    rows = rows.heading(said::ASSIGNEE);
     let fixed = [
         (said::ANYONE, AssigneeFilter::Anyone),
         (said::ME, AssigneeFilter::Me),
@@ -251,7 +350,7 @@ fn issue_view_menu(
     ];
     for (label, assignee) in fixed {
         let checked = filters.assignee == assignee;
-        menu = menu.item(item(
+        rows = rows.row(row(
             label.into(),
             checked,
             with(&|next| next.assignee = assignee.clone()),
@@ -260,21 +359,21 @@ fn issue_view_menu(
     for person in people {
         let assignee = AssigneeFilter::Person(person.id.clone());
         let checked = filters.assignee == assignee;
-        menu = menu.item(item(
+        rows = rows.row(row(
             person.name.clone().into(),
             checked,
             with(&|next| next.assignee = assignee.clone()),
         ));
     }
-    menu = menu.separator();
+    rows = rows.heading(said::SORT_BY);
     for sort in [Sort::Priority, Sort::Updated] {
-        menu = menu.item(item(
+        rows = rows.row(row(
             said::sort(sort).into(),
             filters.sort == sort,
             with(&|next| next.sort = sort),
         ));
     }
-    menu
+    rows
 }
 
 /// The Linear team facet, built as the Project facet is: on a Board with
@@ -303,40 +402,36 @@ fn team_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> Opt
             .when(label.len() > ALL_TEAMS.len(), |button| button.tip(label))
             .dropdown_caret(true)
             .probe("board-team")
-            .dropdown_menu(move |menu, window, _| team_menu(menu, &filters, &teams, &board, window))
+            .dropdown_menu(move |menu, window, cx| {
+                team_rows(Menu::new(), &filters, &teams, &board, true).build(menu, window, cx)
+            })
             .into_any_element(),
     )
 }
 
-/// The team facet's menu: every team, then each team by key.
-fn team_menu(
-    menu: PopupMenu,
+/// The team facet's rows: every team, then each team by key, with a
+/// separator between when the menu holds nothing else.
+fn team_rows(
+    rows: Menu,
     filters: &Filters,
     teams: &[Team],
     board: &gpui::WeakEntity<BoardView>,
-    window: &Window,
-) -> PopupMenu {
-    let item = |label: SharedString, team: Option<Team>| {
+    separate: bool,
+) -> Menu {
+    let row = |label: SharedString, team: Option<Team>| {
         let board = board.clone();
         let checked =
             filters.team.as_ref().map(|team| &team.id) == team.as_ref().map(|team| &team.id);
         let change = filters.with_team(team);
-        PopupMenuItem::new(label)
-            .checked(checked)
-            .on_click(move |_, _, cx| {
-                let change = change.clone();
-                let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
-            })
+        Row::new(label).checked(checked).on_click(move |_, _, cx| {
+            let change = change.clone();
+            let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
+        })
     };
-    let rows = menu_fit::Rows {
-        items: 1 + teams.len(),
-        separators: usize::from(!teams.is_empty()),
-    };
-    let menu = menu_fit::fit(menu, rows, window)
-        .item(item(ALL_TEAMS.into(), None))
-        .separator();
-    teams.iter().fold(menu, |menu, team| {
-        menu.item(item(team.label.clone().into(), Some(team.clone())))
+    let rows = rows.row(row(ALL_TEAMS.into(), None));
+    let rows = if separate { rows.separator() } else { rows };
+    teams.iter().fold(rows, |rows, team| {
+        rows.row(row(team.label.clone().into(), Some(team.clone())))
     })
 }
 
@@ -369,7 +464,10 @@ fn stamp_text(view: &BoardView, cx: &App) -> String {
         || said::NEVER_UPDATED.to_owned(),
         |at| {
             let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
-            said::updated(&crate::strings::review::ago(at, now))
+            said::updated(
+                &crate::strings::review::ago(at, now),
+                trackers::stale(backlog.freshness()),
+            )
         },
     )
 }
@@ -434,6 +532,14 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                             .text_color(warning),
                     )
                     .child(div().min_w_0().truncate().child(said::banner(banner)))
+                    // gh's sign-in, ready to copy, at the banner's end.
+                    .when(banner.problem == SourceProblem::GhNotAuthenticated, |row| {
+                        row.child(ensemblr_ui::parts::command_chip(
+                            ("board-banner-command", at),
+                            crate::strings::review::GH_SIGN_IN,
+                            cx,
+                        ))
+                    })
             }))
             .into_any_element(),
     )

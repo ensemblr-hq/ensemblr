@@ -6,112 +6,80 @@
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::{
-    Anchor, App, Entity, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window,
-    div, px,
-};
+use gpui::{App, Entity, IntoElement as _, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::{CONNECTORS_GLYPH, ConnectorList, scrolling_list};
+use super::{CONNECTORS_GLYPH, ConnectorList};
 use crate::model::connectors::{allowed_count, count_label, task_note};
 use crate::model::harness::connectors_tooltip;
 use crate::model::selection::SettingsSection;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::parts::quiet;
-use crate::ui::settings::parts::note;
-
-/// How wide the panel is.
-const PANEL_WIDTH: f32 = 480.;
-
-/// How tall the list gets before it scrolls, the window allowing.
-const LIST_HEIGHT: f32 = 600.;
-
-/// What the panel leaves free of the window besides the list: its own
-/// heading and padding, the title band, and the composer the button sits
-/// under.
-const WINDOW_ROOM: f32 = 240.;
 
 /// The button and its panel, once the daemon has said which Connectors
-/// the Task gets. `open` is whether the panel shows; `on_open_change`
-/// hears the user open or close it.
+/// the Task gets: its rows in `list`, and Other Connectors in `others`,
+/// the panel's footer. `open` is whether the panel shows; `on_open_change`
+/// hears the user open or close it. `rising` is the composer's lift: the
+/// list takes the room above the composer, which the caller raises the
+/// panel into, as Ensemblr's opens.
 pub(crate) fn connectors_popover(
     model: &Entity<ConnectorsModel>,
-    list: &Entity<ConnectorList>,
+    (list, others): (&Entity<ConnectorList>, &Entity<ConnectorList>),
     harness: Harness,
     open: bool,
     on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    rising: &ensemblr_ui::model_picker::Lift,
     cx: &App,
 ) -> Option<Popover> {
     let report = model.read(cx).shown()?;
     // The count alone, beside the plug, so the line stays short; the
     // tooltip says what it counts.
     let count = allowed_count(&report);
-    let (list, app) = (list.clone(), model.read(cx).app().clone());
-    Some(
-        Popover::new("task-connectors")
-            .anchor(Anchor::BottomLeft)
-            .open(open)
-            .on_open_change(on_open_change)
-            .trigger(
-                quiet(Button::new("task-connectors-button"), cx)
-                    .dense()
-                    .icon(CONNECTORS_GLYPH)
-                    .label(count.to_string())
-                    .tip(connectors_tooltip(&count_label(count), harness)),
+    let (list, others, app) = (list.clone(), others.clone(), model.read(cx).app().clone());
+    let rising = rising.clone();
+    let trigger = quiet(Button::new("task-connectors-button"), cx)
+        .dense()
+        .icon(CONNECTORS_GLYPH)
+        .label(count.to_string())
+        .tip(connectors_tooltip(&count_label(count), harness));
+    let popover = ensemblr_ui::connectors::popover(
+        "task-connectors",
+        trigger,
+        open,
+        on_open_change,
+        move |window, cx| {
+            let app = app.clone();
+            let defaults = Button::new("task-connectors-defaults")
+                .dense()
+                .ghost()
+                .label("Defaults…")
+                .tip("Open Settings' Connectors section")
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| {
+                        app.show_settings_section(SettingsSection::Connectors, cx);
+                    });
+                })
+                .into_any_element();
+            ensemblr_ui::connectors::panel(
+                "Connectors for this Task",
+                Some(defaults),
+                task_note(harness),
+                ensemblr_ui::connectors::List {
+                    id: "task-connectors-list",
+                    rows: list.clone().into_any_element(),
+                    footer: Some(others.clone().into_any_element()),
+                },
+                // Clear of the Task's header actions too, now that it can
+                // rise from a permission card's top.
+                rising
+                    .top()
+                    .map(|top| top - gpui::px(ensemblr_ui::space::HERO)),
+                window,
+                cx,
             )
-            .content(move |_, window, cx| {
-                let most = px(LIST_HEIGHT)
-                    .min(window.viewport_size().height - px(WINDOW_ROOM))
-                    .max(px(120.));
-                let app = app.clone();
-                v_flex()
-                    .w(px(PANEL_WIDTH))
-                    .gap_3()
-                    // The title and Defaults on one line, the note wrapping
-                    // under both, so nothing runs past the panel's edge.
-                    .child(
-                        v_flex()
-                            .gap_1()
-                            .child(
-                                h_flex()
-                                    .justify_between()
-                                    .gap_3()
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .text_body()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(cx.theme().foreground)
-                                            .child("Connectors for this Task"),
-                                    )
-                                    .child(
-                                        Button::new("task-connectors-defaults")
-                                            .dense()
-                                            .ghost()
-                                            .label("Defaults…")
-                                            .tip("Open Settings' Connectors section")
-                                            .on_click(move |_, _, cx| {
-                                                app.update(cx, |app, cx| {
-                                                    app.show_settings_section(
-                                                        SettingsSection::Connectors,
-                                                        cx,
-                                                    );
-                                                });
-                                            }),
-                                    ),
-                            )
-                            .child(note(task_note(harness), cx)),
-                    )
-                    .child(scrolling_list(
-                        "task-connectors-list",
-                        most,
-                        list.clone().into_any_element(),
-                        window,
-                        cx,
-                    ))
-            }),
-    )
+            .into_any_element()
+        },
+    );
+    Some(ensemblr_ui::chrome::overlay(popover, cx))
 }

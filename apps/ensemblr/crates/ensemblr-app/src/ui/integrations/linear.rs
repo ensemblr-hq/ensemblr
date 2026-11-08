@@ -9,6 +9,7 @@ use ensemblr_core::integrations::{IssueState, TrackerIssue};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -20,9 +21,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, InputState, TextareaState};
 use gpui_component::text::TextViewState;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::model::View;
@@ -35,6 +34,15 @@ const TOOLBAR: f32 = 44.;
 const LIST_WIDTH: f32 = 318.;
 /// The widest the issue reads, as an answer does.
 const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
+
+/// Below this window width an open issue replaces the list, which a
+/// "Back to issues" control brings back; the list and the issue side by
+/// side would leave the issue a narrow third column.
+const SIDE_BY_SIDE: f32 = 1100.;
+/// Whether the issue list shows beside the detail pane at `width`.
+fn list_shown(width: f32, open: bool) -> bool {
+    !(open && width < SIDE_BY_SIDE)
+}
 
 const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
@@ -54,6 +62,8 @@ struct EditorFields {
     description: Entity<TextareaState>,
     /// Enter in the title saves it.
     _enter: Subscription,
+    /// Typing in either field moves the draft on.
+    _changes: [Subscription; 2],
 }
 
 impl std::fmt::Debug for LinearView {
@@ -216,17 +226,35 @@ impl LinearView {
 impl Render for LinearView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.app.read(cx).linear().clone();
-        let editor_hides_list = model.editing && window.viewport_size().width.as_f32() < 1280.;
-        let failure = model.failure.clone().map(|failure| {
-            div()
-                .px_3()
-                .py_2()
-                .border_b_1()
-                .border_color(cx.theme().danger.opacity(0.3))
-                .bg(cx.theme().danger.opacity(0.08))
-                .text_body()
-                .child(failure)
+        let width = window.viewport_size().width.as_f32();
+        let shows_list = list_shown(width, model.detail.is_some());
+        // Only a narrow window hides the list to read; it offers the way back.
+        let back = (model.detail.is_some() && width < SIDE_BY_SIDE).then(|| {
+            let app = self.app.clone();
+            h_flex().px_3().pt_2().child(
+                Button::new("linear-back")
+                    .ghost()
+                    .dense()
+                    .icon(IconName::ChevronLeft)
+                    .label(words::BACK)
+                    .on_click(move |_, _, cx| app.update(cx, AppState::close_linear_issue)),
+            )
         });
+        // While editing, the editor's foot says it instead.
+        let failure = model
+            .failure
+            .clone()
+            .filter(|_| !model.editing)
+            .map(|failure| {
+                div()
+                    .px_3()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(cx.theme().danger.opacity(0.3))
+                    .bg(cx.theme().danger.opacity(0.08))
+                    .text_body()
+                    .child(failure)
+            });
         // What didn't load says so first, with the way to load it again.
         let narrowed = !model.narrowed.is_empty();
         let retry = self.app.clone();
@@ -264,7 +292,7 @@ impl Render for LinearView {
                 h_flex()
                     .flex_1()
                     .min_h_0()
-                    .when(!editor_hides_list, |row| {
+                    .when(shows_list, |row| {
                         row.child(
                             div()
                                 .w(px(LIST_WIDTH))
@@ -276,19 +304,19 @@ impl Render for LinearView {
                         )
                     })
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .child(self.detail(&model, window, cx)),
+                        v_flex().flex_1().min_w_0().h_full().children(back).child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .child(self.detail(&model, window, cx)),
+                        ),
                     )
                     .when(model.editing, |row| {
                         let closing = self.app.clone();
-                        row.child(self.properties(model.detail.as_ref(), cx))
-                            // Esc in a field closes editing, as the ×.
-                            .capture_action(move |_: &Escape, _, cx| {
-                                closing.update(cx, |app, cx| app.edit_linear(false, cx));
-                            })
+                        // Esc in a field closes editing, as Cancel.
+                        row.capture_action(move |_: &Escape, _, cx| {
+                            closing.update(cx, |app, cx| app.edit_linear(false, cx));
+                        })
                     }),
             )
     }
@@ -333,8 +361,10 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
         .justify_center()
         .rounded_md()
         .cursor_pointer()
-        .when(selected, |row| row.bg(cx.theme().secondary))
-        .hover(|row| row.bg(cx.theme().secondary.opacity(0.7)))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
+        .when(!selected, |row| {
+            row.hover(|row| row.bg(Fill::Hover.color(cx)))
+        })
         .child(
             h_flex().items_center().child(mark).child(
                 div()
@@ -443,7 +473,8 @@ fn labelled(label: &'static str, control: impl IntoElement, cx: &App) -> AnyElem
         .gap_1()
         .items_start()
         .child(note(label, cx))
-        .child(control)
+        // The ghost picker's words, not its padding, sit under the label.
+        .child(div().ml(px(-ensemblr_ui::space::INLINE)).child(control))
         .into_any_element()
 }
 
@@ -464,24 +495,6 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
         .text_body()
         .text_color(cx.theme().muted_foreground)
         .child(text)
-        .into_any_element()
-}
-
-fn image_placeholder(cx: &App) -> AnyElement {
-    h_flex()
-        .h(px(116.))
-        .w_full()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .rounded_lg()
-        .border_1()
-        .border_dashed()
-        .border_color(cx.theme().input)
-        .text_body()
-        .text_color(cx.theme().muted_foreground)
-        .child(Icon::new(IconName::File).small())
-        .child(words::IMAGE)
         .into_any_element()
 }
 
@@ -545,9 +558,61 @@ pub(crate) fn run(
 }
 
 /// An issue's description, or the line saying it has none.
-fn description_of(detail: &LinearIssueDetail) -> &str {
+/// The issue's description, when it has one with anything in it.
+fn description_of(detail: &LinearIssueDetail) -> Option<&str> {
     detail
         .description
         .as_deref()
-        .unwrap_or(words::NO_DESCRIPTION)
+        .filter(|text| !text.trim().is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{description_of, list_shown};
+
+    #[test]
+    fn a_narrow_window_reads_the_open_issue_in_place_of_the_list() {
+        assert!(!list_shown(960., true));
+        assert!(list_shown(960., false));
+        assert!(list_shown(1200., true));
+        assert!(list_shown(1440., true));
+    }
+
+    #[test]
+    fn a_blank_description_is_no_description() {
+        use ensemblr_core::integrations::{
+            IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
+        };
+        let mut detail = ensemblr_client::integrations::LinearIssueDetail {
+            issue: TrackerIssue {
+                key: TrackerKey::Linear {
+                    organization: LinearOrganizationId::new("o"),
+                    issue: LinearIssueId::new("i"),
+                },
+                identifier: "AA-100".to_owned(),
+                title: "Scan weho.org for business pages".to_owned(),
+                url: "https://linear.app/aa/issue/AA-100".to_owned(),
+                team: None,
+                project_name: None,
+                priority: 0,
+                state: IssueState::Canceled,
+                assignee: None,
+                organization_name: None,
+                account: None,
+                takers: Vec::new(),
+                updated_at: String::new(),
+            },
+            state_id: "canceled".to_owned(),
+            state_name: "Canceled".to_owned(),
+            description: None,
+            comments: Vec::new(),
+            cycle: None,
+            branch_name: None,
+        };
+        assert_eq!(description_of(&detail), None);
+        detail.description = Some(" \n".to_owned());
+        assert_eq!(description_of(&detail), None);
+        detail.description = Some("## Goal".to_owned());
+        assert_eq!(description_of(&detail), Some("## Goal"));
+    }
 }

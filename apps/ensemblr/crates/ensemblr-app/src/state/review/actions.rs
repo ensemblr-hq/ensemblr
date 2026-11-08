@@ -17,7 +17,6 @@ use gpui::{AnyWindowHandle, App, Context, Task};
 use gpui_component::notification::Notification;
 
 use super::{ReviewState, ToChat};
-use crate::strings::failures;
 use crate::strings::review::said;
 
 impl ReviewState {
@@ -80,7 +79,7 @@ impl ReviewState {
                     Err(error) => {
                         tracing::warn!(%error, "the daemon refused a review request");
                         if let Some(window) = window {
-                            toast(window, Notification::error(failures::of(&error)), cx);
+                            toast(window, crate::state::toast::refusal(&error), cx);
                         }
                     }
                 }

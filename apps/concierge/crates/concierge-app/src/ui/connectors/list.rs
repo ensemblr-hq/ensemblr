@@ -6,17 +6,14 @@
 
 use concierge_client::{ConnectorInfo, ConnectorsReport};
 use concierge_core::ConnectorSetting;
-use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::InteractiveElement as _;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    SharedString, Styled as _, Subscription, Window, div,
 };
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
-use super::{Choice, empty, kind_icon, not_shown, status_dot, switch, warning_line};
+use super::{Choice, empty, kind_icon, not_shown, switch, tone_color, warning_line};
 use crate::model::connectors::{
     ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, own, setting_hint, warning,
 };
@@ -50,9 +47,6 @@ impl Place {
     }
 }
 
-/// How far a row's warning is indented: past the kind's icon.
-const WARNING_INDENT: f32 = 28.;
-
 /// What the Other Connectors row says.
 const OTHERS_LINE: &str = "Every Connector not set above, and any added later.";
 
@@ -63,6 +57,9 @@ const DEFAULT: &str = "Default";
 pub(crate) struct ConnectorList {
     model: Entity<ConnectorsModel>,
     place: Place,
+    /// It draws Other Connectors alone: the Task panel's footer, outside
+    /// its scrolling list, so it always shows.
+    others_only: bool,
     _following: Subscription,
 }
 
@@ -76,7 +73,25 @@ impl ConnectorList {
             _following: cx.observe(&model, |_, _, cx| cx.notify()),
             model,
             place,
+            others_only: false,
         }
+    }
+
+    /// Other Connectors alone, for the Task panel's footer.
+    pub(crate) fn others(
+        model: Entity<ConnectorsModel>,
+        place: Place,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        Self {
+            others_only: true,
+            ..Self::new(model, place, cx)
+        }
+    }
+
+    /// The Task's panel keeps Other Connectors in its footer.
+    const fn footer_holds_others(&self) -> bool {
+        matches!(self.place, Place::Task)
     }
 
     /// The row for `info`: its icon, title and kind, what the default comes
@@ -123,48 +138,22 @@ impl ConnectorList {
             let _gone = model.update(cx, |model, cx| model.set(Some(name), setting, cx));
         });
         let tone = row.status.tone;
-        v_flex()
-            .gap_1()
-            .px_3()
-            .py_2()
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("{id}-kind")))
-                            .flex_none()
-                            .tip(kind.clone())
-                            .child(
-                                kind_icon(row.kind)
-                                    .small()
-                                    .text_color(cx.theme().muted_foreground),
-                            ),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(title_line(&row, cx))
-                            .when(tone != Tone::Good, |text| {
-                                text.child(
-                                    h_flex()
-                                        .gap_2()
-                                        .child(status_dot(tone, cx))
-                                        .child(note(row.status.word.clone(), cx)),
-                                )
-                            }),
-                    )
-                    // The choice at the row's end, as a Setting's picker is.
-                    .child(div().flex_none().child(control)),
-            )
-            // Under the title, past the icon.
-            .children(
-                warning(info, info.effective)
-                    .map(|text| div().pl(px(WARNING_INDENT)).child(warning_line(text, cx))),
-            )
-            .into_any_element()
+        ensemblr_ui::connectors::row(
+            ensemblr_ui::connectors::Row {
+                id,
+                icon: kind_icon(row.kind),
+                kind,
+                title: row.title.clone().into(),
+                origin: row.origin.clone().map(Into::into),
+                // The line under the title is for a Connector that needs
+                // the user.
+                status: (tone != Tone::Good)
+                    .then(|| (tone_color(tone, cx), row.status.word.clone().into())),
+                control: control.into_any_element(),
+                warning: warning(info, info.effective).map(|text| warning_line(text, cx)),
+            },
+            cx,
+        )
     }
 
     /// The row for every Connector the list doesn't set: follow the
@@ -220,29 +209,13 @@ impl ConnectorList {
     }
 }
 
-/// The title, and where it comes from after it in a quieter line.
-fn title_line(row: &ConnectorRow, cx: &App) -> impl IntoElement {
-    h_flex()
-        .min_w_0()
-        .gap_2()
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_body()
-                .font_weight(FontWeight::MEDIUM)
-                .child(row.title.clone()),
-        )
-        .children(
-            row.origin
-                .clone()
-                .map(|origin| note(origin, cx).flex_none()),
-        )
-}
-
 impl Render for ConnectorList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
+        // The list says why nothing shows; the footer says nothing.
+        if self.others_only && model.shown().is_none() {
+            return v_flex();
+        }
         let refusal = model.refusal().map(|refusal| {
             alert(
                 IconName::CircleAlert,
@@ -262,6 +235,11 @@ impl Render for ConnectorList {
             return list.child(not_shown(&self.model, cx));
         };
         let locked = model.is_locked(cx);
+        if self.others_only {
+            return v_flex()
+                .w_full()
+                .child(self.others_row(&report, locked, cx));
+        }
         let held_back = model
             .is_held_back(cx)
             .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx));
@@ -273,7 +251,9 @@ impl Render for ConnectorList {
         if rows.is_empty() {
             rows.push(empty(EMPTY, cx));
         }
-        rows.push(self.others_row(&report, locked, cx));
+        if !self.footer_holds_others() {
+            rows.push(self.others_row(&report, locked, cx));
+        }
         if self.place.scrolls() {
             // The scrolling box draws the border; the alerts lead its rows.
             let alerts = refusal

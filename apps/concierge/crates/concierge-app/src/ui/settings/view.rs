@@ -8,6 +8,7 @@
 
 use concierge_client::{ConnectorScope, Support};
 use ensemblr_ui::chrome::panel;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{self, nav, with_code};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -19,7 +20,7 @@ use gpui::{
     Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -398,11 +399,11 @@ impl SettingsView {
             .ghost()
             .label(current.label())
             .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                SettingsSection::ALL.iter().fold(menu, |menu, &section| {
-                    let app = app.clone();
-                    menu.item(
-                        PopupMenuItem::new(section.label())
+            .dropdown_menu(move |menu, window, cx| {
+                Menu::new()
+                    .rows(SettingsSection::ALL.iter().map(|&section| {
+                        let app = app.clone();
+                        Row::new(section.label())
                             .checked(section == current)
                             .on_click(move |_, _, cx| {
                                 let _gone = app.update(cx, |this, cx| {
@@ -410,9 +411,9 @@ impl SettingsView {
                                         app.show_settings_section(section, cx);
                                     });
                                 });
-                            }),
-                    )
-                })
+                            })
+                    }))
+                    .build(menu, window, cx)
             })
     }
 

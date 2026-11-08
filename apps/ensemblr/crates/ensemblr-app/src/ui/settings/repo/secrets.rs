@@ -1,11 +1,14 @@
 //! Repository → Secrets: the Infisical link and write-only Secret rows.
 
+use crate::model::View;
+use crate::model::settings::{Pane, Route};
 use ensemblr_client::integrations::{AccountMatch, LinkOrigin};
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
-use ensemblr_ui::settings_parts::{alert, chips, group, note, row, section};
+use ensemblr_ui::settings_parts::{alert, alert_of, chips, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, Focusable as _, IntoElement,
@@ -28,6 +31,7 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
 }
 
 struct SecretsPane {
+    app: Entity<crate::state::app::AppState>,
     state: Entity<RepoSecrets>,
     project: Option<usize>,
     environment: Option<usize>,
@@ -52,6 +56,7 @@ impl SecretsPane {
             cx.notify();
         });
         let mut pane = Self {
+            app: context.app.clone(),
             state,
             project: None,
             environment: None,
@@ -343,6 +348,9 @@ impl SecretsPane {
             .is_some_and(|status| status.link.is_none());
         let no_projects = state.projects.is_empty();
         let narrowed = state.narrowed.clone();
+        let unmatched = state.link.as_ref().is_some_and(|status| {
+            status.link.is_some() && matches!(status.account, AccountMatch::None)
+        });
         let resolved_names: Vec<String> = state
             .link
             .as_ref()
@@ -350,12 +358,11 @@ impl SecretsPane {
             .unwrap_or_default();
         let dismiss = self.state.clone();
         let save = Button::new("secrets-link-save")
-            .primary()
+            .primary_action(!busy && !no_projects && self.can_save(cx), cx)
             .dense()
             .label(words::SAVE_LINK)
             // Off until a project and an environment are chosen: then a
             // click always saves something.
-            .disabled(busy || no_projects || !self.can_save(cx))
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
         let mut rows = vec![
             row(words::WORKSPACE, None, self.workspace_picker(cx), None, cx),
@@ -419,7 +426,8 @@ impl SecretsPane {
             None,
             cx,
         ));
-        link_content(rows, &narrowed, cx)
+        let unmatched = unmatched.then(|| no_identity(&self.app, cx));
+        link_content(rows, &narrowed, unmatched, cx)
     }
 
     fn rows_section(&self, cx: &mut Context<'_, Self>) -> AnyElement {
@@ -526,9 +534,39 @@ impl SecretsPane {
     }
 }
 
+/// The link no Machine Identity here can read, and where one is added.
+fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElement {
+    let app = app.clone();
+    alert_of(
+        IconName::Info,
+        cx.theme().warning,
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(div().min_w_0().child(words::NO_IDENTITY))
+            // Overhangs the text's line, so the icon stays level with it.
+            .child(
+                div().my_neg_1().child(
+                Button::new("secrets-add-identity")
+                    .ghost()
+                    .dense()
+                    .label(words::ADD_IDENTITY)
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, |app, cx| {
+                            app.show(View::Settings(Route::to(Pane::Integrations)), cx);
+                        });
+                    }),
+            )),
+        cx,
+    )
+}
+
 fn link_content(
     rows: Vec<AnyElement>,
     narrowed: &[ensemblr_client::integrations::InfisicalNarrowed],
+    unmatched: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
     let failures = narrowed.iter().map(|narrowed| {
@@ -542,7 +580,11 @@ fn link_content(
     section(
         words::REPO_LINK,
         Some(words::REPO_LINK_LINE),
-        v_flex().gap_2().children(failures).child(group(rows, cx)),
+        v_flex()
+            .gap_2()
+            .children(failures)
+            .children(unmatched)
+            .child(group(rows, cx)),
         cx,
     )
     .into_any_element()

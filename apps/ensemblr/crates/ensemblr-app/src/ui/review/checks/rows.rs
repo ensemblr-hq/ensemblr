@@ -1,12 +1,13 @@
 //! The Checks tab's rows, one function a kind.
 
-use ensemblr_client::{ChecksView, ReviewView};
+use ensemblr_client::{ChecksView, RefreshProblem, ReviewView};
 use ensemblr_core::activity::Mark;
 use ensemblr_core::review::pr::PrState;
 use ensemblr_core::review::pr::{CheckState, PrSnapshot};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -119,6 +120,7 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
         .id(match fold {
             Fold::Passed(_) => "fold-passed",
             Fold::Resolved(_) => "fold-resolved",
+            Fold::Details { .. } => "fold-details",
         })
         .mx_3()
         .h(px(28.))
@@ -128,7 +130,7 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
         .cursor_pointer()
         .text_body()
         .text_color(cx.theme().muted_foreground)
-        .hover(|style| style.bg(cx.theme().secondary))
+        .hover(|style| style.bg(Fill::Quiet.color(cx)))
         .child(
             Icon::new(if open {
                 IconName::ChevronDown
@@ -145,6 +147,7 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
 /// The pull request and its next action, or why there is none: the tab's
 /// pinned head, so a scroll never cuts the title.
 pub(super) fn pull(
+    tab: &Entity<ChecksTab>,
     review: &Entity<ReviewState>,
     checks: Option<&ChecksView>,
     cx: &App,
@@ -163,7 +166,7 @@ pub(super) fn pull(
             .gap_1()
             .child(div().text_heading().child(words::NO_PR))
             .child(div().text_body().text_color(muted).child(words::NO_PR_NEXT)),
-        Some(pr) => pr_head(pr, checks, cx),
+        Some(pr) => pr_head(tab, pr, checks, cx),
     };
     v_flex()
         .px_3()
@@ -171,7 +174,9 @@ pub(super) fn pull(
         .pb_2()
         .gap_3()
         .child(head)
+        .children(merge_summary(review, checks, cx))
         .child(actions(review, checks, cx))
+        .children(merge_failed(review, cx))
         .children(checks.failure.map(|failure| {
             let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
             h_flex()
@@ -185,27 +190,145 @@ pub(super) fn pull(
                     },
                     cx,
                 )))
-                .child(div().min_w_0().child(words::refresh_failed(
-                    failure.problem,
-                    &review_words::ago(failure.since, now),
-                )))
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .gap_1()
+                        .child(words::refresh_failed(
+                            failure.problem,
+                            &review_words::ago(failure.since, now),
+                        ))
+                        // gh's sign-in, ready to copy.
+                        .when(
+                            failure.problem == RefreshProblem::GhNotAuthenticated,
+                            |line| {
+                                line.child(ensemblr_ui::parts::command_chip(
+                                    "refresh-failed-command",
+                                    crate::strings::review::GH_SIGN_IN,
+                                    cx,
+                                ))
+                            },
+                        ),
+                )
         }))
         .into_any_element()
 }
 
-/// The pull request's title across the whole row, then its pill and
-/// branches. Its tools sit on the tab line ([`tools`]).
-fn pr_head(pr: &PrSnapshot, checks: &ChecksView, cx: &App) -> gpui::Div {
+/// Why the merge couldn't be prepared, right under Merge…, with Try again,
+/// which opens the merge again.
+fn merge_failed(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
+    let failure = review.read(cx).merge_failure()?.clone();
+    let retry = review.clone();
+    let body = h_flex()
+        .w_full()
+        .items_start()
+        .justify_between()
+        .gap_2()
+        .child(
+            v_flex()
+                .min_w_0()
+                .gap_1()
+                .child(format!(
+                    "{} {}",
+                    crate::strings::review::dialogs::MERGE_FAILED_LINE,
+                    failure.why
+                ))
+                .children(failure.command.map(|command| {
+                    ensemblr_ui::parts::command_chip("merge-failed-command", command, cx)
+                })),
+        )
+        .child(
+            Button::new("merge-try-again")
+                .outline()
+                .dense()
+                .label(crate::strings::review::surface::TRY_AGAIN)
+                .on_click(move |_, window, cx| {
+                    crate::ui::review::dialogs::merge(retry.clone(), window, cx);
+                }),
+        );
+    Some(ensemblr_ui::settings_parts::alert_of(
+        IconName::CircleX,
+        ensemblr_ui::theme::hues(cx).failed,
+        body,
+        cx,
+    ))
+}
+
+/// What blocks the merge or what it merges, then what it leaves open,
+/// over an open pull request: one place for the decision, the sections
+/// below for the details.
+fn merge_summary(
+    review: &Entity<ReviewState>,
+    checks: &ChecksView,
+    cx: &App,
+) -> Option<AnyElement> {
+    let pr = checks.pr.as_ref()?;
+    if !matches!(pr.state, PrState::Draft | PrState::Open) {
+        return None;
+    }
+    let shown = &review.read(cx).shown().review;
+    let conflicts = &checks.conflicts;
+    let facts = words::MergeFacts {
+        ahead: checks.git.ahead,
+        base: pr.pr.base.as_str(),
+        checks: tally(&pr.checks),
+        conflicts: conflicts.in_progress.len() + conflicts.against_base.len(),
+        open_todos: shown.todos.iter().filter(|todo| !todo.done).count(),
+        unresolved: crate::model::review::checks::unresolved(shown),
+    };
+    let (verdict, details) = words::merge_summary(&facts);
+    Some(
+        v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .text_body()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(verdict),
+            )
+            .children(details.map(|details| {
+                div()
+                    .text_small()
+                    .text_color(ensemblr_ui::ink::meta(cx))
+                    .child(details)
+            }))
+            .into_any_element(),
+    )
+}
+
+/// The pull request's title, Edit beside it while it can change, then
+/// its pill and branches. Refresh and Open sit on the tab line
+/// ([`tools`]), which has no room for a third at the narrowest window.
+fn pr_head(tab: &Entity<ChecksTab>, pr: &PrSnapshot, checks: &ChecksView, cx: &App) -> gpui::Div {
+    let editable = matches!(pr.state, PrState::Draft | PrState::Open);
+    let edit = tab.clone();
     v_flex()
         .gap_1()
         .child(
-            div()
+            h_flex()
                 .w_full()
-                .min_w_0()
-                .text_heading()
-                .line_clamp(TITLE_LINES)
-                .text_ellipsis()
-                .child(pr.title.clone()),
+                .items_start()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_heading()
+                        .line_clamp(TITLE_LINES)
+                        .text_ellipsis()
+                        .child(pr.title.clone()),
+                )
+                .when(editable, |row| {
+                    row.child(
+                        Button::new("pr-edit")
+                            .ghost()
+                            .dense()
+                            .flex_none()
+                            .icon(Icon::default().path("icons/pencil.svg"))
+                            .tip(words::EDIT_PR)
+                            .on_click(move |_, _, cx| edit.update(cx, ChecksTab::toggle_editing)),
+                    )
+                }),
         )
         .child(
             h_flex()
@@ -264,20 +387,7 @@ pub(crate) fn tools(tab: &Entity<ChecksTab>, cx: &App) -> Option<AnyElement> {
         ),
         Some(pr) => {
             let url = pr.pr.url.clone();
-            let edit = tab.clone();
-            let editable = matches!(pr.state, PrState::Draft | PrState::Open);
-            row.when(editable, |row| {
-                row.child(
-                    icon(
-                        "pr-edit",
-                        Icon::default().path("icons/pencil.svg"),
-                        words::EDIT_PR,
-                    )
-                    .on_click(move |_, _, cx| edit.update(cx, ChecksTab::toggle_editing)),
-                )
-            })
-            .child(refresh)
-            .child(
+            row.child(refresh).child(
                 icon(
                     "pr-open",
                     IconName::ExternalLink.into(),
@@ -620,11 +730,7 @@ fn preview(checks: Option<&ChecksView>, cx: &App) -> AnyElement {
         .pt_2()
         .gap_2()
         .text_body()
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(words::PREVIEW),
-        )
+        .child(div().flex_none().child(words::PREVIEW))
         .child(
             div()
                 .min_w_0()

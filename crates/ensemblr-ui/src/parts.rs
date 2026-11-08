@@ -33,30 +33,28 @@ impl Dense for gpui_component::button::Button {}
 impl Dense for gpui_component::input::Input {}
 
 /// A primary action that can be off, as Send is with nothing to send.
-/// gpui-component draws an off primary as the accent at 15%, which on a
-/// dark page reads as a muddy navy rather than as off; there it takes a
-/// plain button's neutral off fill and ink instead.
+/// Off, it takes [`crate::state::disabled_primary`]'s neutral fill and
+/// 3:1 grey ink in both modes, instead of gpui-component's pale accent
+/// with a faded label, which reads as a broken primary. A disabled button
+/// replays the caller's own fill and ink, so setting them here holds.
 pub trait PrimaryAction:
-    gpui_component::button::ButtonVariants + gpui_component::Disableable + Sized
+    gpui_component::button::ButtonVariants + gpui_component::Disableable + Styled + Sized
 {
     /// The primary look, and on only while `on`.
     #[must_use]
     fn primary_action(self, on: bool, cx: &App) -> Self {
-        let button = self.disabled(!on);
-        if neutral_when_off(on, cx.theme().is_dark()) {
-            button
-        } else {
-            button.primary()
+        if on {
+            return self.primary();
         }
+        let (fill, ink) = crate::state::disabled_primary(cx);
+        self.disabled(true)
+            .bg(fill)
+            .border_color(fill)
+            .text_color(ink)
     }
 }
 
 impl PrimaryAction for gpui_component::button::Button {}
-
-/// Whether an off primary action drops the accent: in dark only.
-const fn neutral_when_off(on: bool, dark: bool) -> bool {
-    !on && dark
-}
 
 /// The fill and the ink of a segmented control's picked segment: a raised
 /// neutral, not the accent, which stays for primary actions, focus and an
@@ -70,6 +68,21 @@ pub fn picked_segment(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
 /// composer: a permission request or Claude's Questions. It is the
 /// composer's neutral surface, so the two read as one place to answer in;
 /// the accent is left to what the user acts on inside it.
+/// What a Popover's `offset` must be for an 8 px gap between it and its
+/// trigger: gpui-component draws the popover's 1 px ring outside its box.
+pub const POPOVER_OFFSET: f32 = crate::space::INLINE + 1.;
+
+/// The sunken step a card's code or command sits on: the code block's
+/// `muted` in light; in dark, where `muted` is barely a step from a raised
+/// card, the page under it.
+pub fn sunken(cx: &App) -> gpui::Hsla {
+    if cx.theme().is_dark() {
+        cx.theme().background
+    } else {
+        cx.theme().muted
+    }
+}
+
 pub fn attention_card(cx: &App) -> gpui::Div {
     gpui_component::v_flex()
         .gap_3()
@@ -83,17 +96,57 @@ pub fn attention_card(cx: &App) -> gpui::Div {
         .shadow_sm()
 }
 
-/// A key as a small keycap, for the hints that say which keys do what.
-pub fn keycap(key: impl Into<SharedString>, cx: &App) -> impl IntoElement {
-    div()
+/// A command to run in a terminal, as inline code on the sunken fill with
+/// its Copy at the end: the timeline's failures, the review panel and the
+/// Board say `gh auth login` with it. It sits in a row of its own, so a
+/// column's stretch never widens it.
+pub fn command_chip(
+    id: impl Into<gpui::ElementId>,
+    command: impl Into<SharedString>,
+    cx: &App,
+) -> gpui::AnyElement {
+    let command = command.into();
+    let chip = gpui_component::h_flex()
         .flex_none()
-        .px_1()
+        .max_w_full()
+        .gap_1()
+        .pl_2()
+        .pr_1()
         .rounded_md()
+        .bg(cx.theme().muted)
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_small()
+                .text_color(cx.theme().foreground)
+                .child(command.clone()),
+        )
+        .child(gpui_component::clipboard::Clipboard::new(id).value(command));
+    gpui_component::h_flex().child(chip).into_any_element()
+}
+
+/// A keycap's height.
+pub const KEYCAP_HEIGHT: f32 = 20.;
+
+/// A chord, or a key, as the one keycap both apps draw: `⌘J` on macOS,
+/// `Ctrl+J` on Linux, in one cap, on the sunken fill. The sidebar, the
+/// palette, the hints and Settings all draw their keys with it.
+pub fn keycap(key: impl Into<SharedString>, cx: &App) -> gpui::Div {
+    gpui_component::h_flex()
+        .flex_none()
+        .h(px(KEYCAP_HEIGHT))
+        .min_w(px(KEYCAP_HEIGHT))
+        .px_2()
+        .justify_center()
+        .rounded(cx.theme().radius * 0.5)
         .border_1()
         .border_color(cx.theme().border)
-        .font_family(cx.theme().mono_font_family.clone())
+        .bg(cx.theme().secondary)
         .text_small()
-        .text_color(cx.theme().foreground)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().secondary_foreground)
         .child(key.into())
 }
 
@@ -192,15 +245,7 @@ mod tests {
     use gpui_component::text::{TextView, TextViewState};
     use gpui_component::v_flex;
 
-    use super::{neutral_when_off, no_text_selection};
-
-    #[test]
-    fn an_off_primary_action_drops_the_accent_in_dark_only() {
-        assert!(neutral_when_off(false, true));
-        assert!(!neutral_when_off(false, false));
-        assert!(!neutral_when_off(true, true));
-        assert!(!neutral_when_off(true, false));
-    }
+    use super::no_text_selection;
 
     /// Two dense buttons, one with a label and one with only an icon, each
     /// in a box the size it takes.

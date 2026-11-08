@@ -8,10 +8,8 @@ use ensemblr_core::followup::Disposition;
 
 use crate::model::chat::SendKey;
 
-/// The empty field of a Session's tab.
+/// The empty field, in a draft tab and a Session's alike.
 pub(crate) const PLACEHOLDER: &str = "Message the agent. @ to attach a file, / for commands";
-/// The empty field of a draft tab: its first message starts the chat.
-pub(crate) const PLACEHOLDER_NEW: &str = "Start a chat. @ to attach a file";
 /// The composer's accessible name.
 pub(crate) const FIELD: &str = "Message";
 /// The Send button.
@@ -24,6 +22,24 @@ pub(crate) const STOP_TOOLTIP: &str = "Stop the turn";
 pub(crate) const ATTACH: &str = "Attach files";
 /// A tray item's remove button.
 pub(crate) const REMOVE: &str = "Remove";
+/// An attachment chip's tooltip: what a click on it opens.
+pub(crate) fn open_attachment(name: &str) -> String {
+    format!("Open {name}")
+}
+/// A folder chip's tooltip: a click shows it in the file manager.
+pub(crate) fn reveal_attachment(name: &str) -> String {
+    format!("Show {name} in the file manager")
+}
+/// An attachment chip's tooltip while the daemon stores it.
+pub(crate) const STILL_ATTACHING: &str = "Opens once it's attached";
+
+/// The tray's count of the cards past its two rows.
+pub(crate) fn more_attachments(count: usize) -> String {
+    format!("+{count} more")
+}
+
+/// The opened tray's way back to two rows.
+pub(crate) const FEWER_ATTACHMENTS: &str = "Show fewer";
 /// The tooltip on the problem strip's close button.
 pub(crate) const DISMISS: &str = "Dismiss";
 /// A token's mark while the daemon stores it.
@@ -110,17 +126,14 @@ pub(crate) const fn level(level: ThinkingLevel) -> &'static str {
     }
 }
 
-/// The send key's hint, under an empty field: which Enter sends.
-pub(crate) const fn send_hint(key: SendKey) -> &'static str {
+/// The send key's hint: which Enter sends, with ⌘ or Ctrl as `mac` says.
+pub(crate) fn send_hint(key: SendKey, mac: bool) -> String {
     match key {
-        SendKey::Enter => "↵ send · ⇧↵ new line",
-        SendKey::ModEnter => {
-            if cfg!(target_os = "macos") {
-                "⌘↵ send · ↵ new line"
-            } else {
-                "Ctrl+↵ send · ↵ new line"
-            }
-        }
+        SendKey::Enter => "↵ send · ⇧↵ new line".to_owned(),
+        SendKey::ModEnter => format!(
+            "{} send · ↵ new line",
+            ensemblr_ui::keys::secondary("↵", mac)
+        ),
     }
 }
 
@@ -144,6 +157,11 @@ pub(crate) fn tokens(used: u64, window: u64) -> String {
     format!("{} of {}", thousands(used), thousands(window))
 }
 
+/// The share used, as the gauge's button shows it.
+pub(crate) fn percent(percent: u8) -> String {
+    format!("{percent}%")
+}
+
 /// The share used.
 pub(crate) fn percent_used(percent: u8) -> String {
     format!("{percent}% used")
@@ -155,24 +173,6 @@ pub(crate) fn gauge(percent: Option<u8>) -> String {
         || format!("{CONTEXT}: {NOT_MEASURED}"),
         |percent| format!("{CONTEXT}: {percent}% used"),
     )
-}
-
-/// How much of a plan window is used, or a dash when the Harness doesn't
-/// say.
-pub(crate) fn plan_percent(percent: Option<u8>) -> String {
-    percent.map_or_else(|| "\u{2014}".to_owned(), |percent| format!("{percent}%"))
-}
-
-/// The plan windows' heading.
-pub(crate) const PLAN: &str = "Plan usage";
-
-/// What the Session's turns cost so far.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a cost in millionths of a dollar is far below 2^52"
-)]
-pub(crate) fn cost(micros: u64) -> String {
-    format!("${:.2} so far", micros as f64 / 1e6)
 }
 
 /// `n` with thin thousands separators: `128,000`.
@@ -190,13 +190,12 @@ fn thousands(n: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{cost, queued, tokens};
+    use super::{queued, tokens};
 
     #[test]
     fn numbers_read_as_people_write_them() {
         assert_eq!(tokens(92_431, 200_000), "92,431 of 200,000");
         assert_eq!(tokens(7, 1_000), "7 of 1,000");
-        assert_eq!(cost(1_240_000), "$1.24 so far");
         assert_eq!(queued(1), "1 queued message");
         assert_eq!(queued(3), "3 queued messages");
     }

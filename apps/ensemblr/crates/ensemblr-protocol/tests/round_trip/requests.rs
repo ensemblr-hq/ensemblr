@@ -31,6 +31,7 @@ tag_fn! {
         Request::SendMessage { .. } => "send_message",
         Request::InterruptSession { .. } => "interrupt_session",
         Request::CloseSession { .. } => "close_session",
+        Request::ReopenSession { .. } => "reopen_session",
         Request::BranchSession { .. } => "branch_session",
         Request::SetSessionModel { .. } => "set_session_model",
         Request::SetSessionThinking { .. } => "set_session_thinking",
@@ -68,6 +69,7 @@ tag_fn! {
 fn every_request_reads_back_as_it_was_written() {
     let new = |source| {
         Request::CreateWorkspace(NewWorkspace {
+            id: None,
             project: project(),
             source,
             base: Some("develop".to_owned()),
@@ -153,6 +155,7 @@ fn every_request_reads_back_as_it_was_written() {
             Request::Review(ReviewRequest::AppFocused { workspace: None }),
             Request::StartSession(new_session(Some(ThinkingLevel::Low))),
             Request::SendMessage {
+                prompt_id: None,
                 session: session(),
                 message: message(),
                 how: SendHow::Steer,
@@ -171,9 +174,11 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
     check_all(
         &[
             Request::CloseSession { session: session() },
+            Request::ReopenSession { session: session() },
             Request::BranchSession {
                 session: session(),
                 at: TimelineSeq(4),
+                id: Some(session()),
             },
             Request::SetSessionModel {
                 session: session(),
@@ -254,5 +259,62 @@ fn every_source_of_a_new_workspace_reads_back() {
             serde_json::from_value::<SourceRequest>(json).unwrap(),
             source
         );
+    }
+}
+
+#[test]
+fn a_send_reads_back_with_its_prompt_id_and_without_one_as_before() {
+    let request = Request::SendMessage {
+        prompt_id: None,
+        session: session(),
+        message: message(),
+        how: SendHow::Auto,
+    };
+    let written = serde_json::to_value(&request).unwrap();
+    assert!(written.get("prompt_id").is_none(), "{written}");
+    let read: Request = serde_json::from_value(written).unwrap();
+    assert_eq!(read, request);
+    let named = Request::SendMessage {
+        prompt_id: Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d77".parse().unwrap()),
+        session: session(),
+        message: message(),
+        how: SendHow::Auto,
+    };
+    let written = serde_json::to_value(&named).unwrap();
+    assert_eq!(written["prompt_id"], "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d77");
+    let read: Request = serde_json::from_value(written).unwrap();
+    assert_eq!(read, named);
+}
+
+#[test]
+fn a_branch_request_without_an_id_lets_the_daemon_pick_one() {
+    let written = serde_json::to_value(Request::BranchSession {
+        session: session(),
+        at: TimelineSeq(4),
+        id: None,
+    })
+    .unwrap();
+    let mut older = written.clone();
+    let stripped = strip_id(&mut older);
+    assert!(stripped, "the request names its id: {written}");
+    let read: Request = serde_json::from_value(older).unwrap();
+    assert_eq!(
+        read,
+        Request::BranchSession {
+            session: session(),
+            at: TimelineSeq(4),
+            id: None,
+        }
+    );
+}
+
+/// Takes the `id` field out of a request's JSON, wherever its tagging put
+/// the fields; whether there was one.
+fn strip_id(value: &mut serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove("id").is_some() || map.values_mut().any(strip_id)
+        }
+        _ => false,
     }
 }

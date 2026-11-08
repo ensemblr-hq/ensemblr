@@ -1,7 +1,7 @@
 //! The Checks tab's rows (plan §1.7): the pull request and what to do
-//! next, the title and description, its checks failing first, the
-//! branch against its upstream and base, the conflicts and the preview,
-//! the todos, then the comments unresolved first. Its one question is "can this
+//! next, the title and description, then one group of what blocks it
+//! (its checks failing first, the conflicts), the comments unresolved
+//! first, the todos, and the branch and the preview folded into details. Its one question is "can this
 //! be merged, and if not, what is in the way?", so the pull request's
 //! state and its next action lead.
 
@@ -17,7 +17,7 @@ pub(crate) enum Section {
     Comments,
     /// The user's todos.
     Todos,
-    /// The branch.
+    /// The branch, shown open while there is no pull request.
     Branch,
     /// The files that conflict.
     Conflicts,
@@ -82,6 +82,11 @@ pub(crate) enum Fold {
     Passed(usize),
     /// Resolved threads.
     Resolved(usize),
+    /// The branch, and the deployment preview when there is one.
+    Details {
+        /// Whether a preview is folded here too.
+        preview: bool,
+    },
 }
 
 /// Which folds the user opened: closed, the tab leads with what still
@@ -92,6 +97,8 @@ pub(crate) struct Opened {
     pub(crate) passed: bool,
     /// The resolved threads.
     pub(crate) resolved: bool,
+    /// The branch and the preview.
+    pub(crate) details: bool,
 }
 
 /// How a pull request's checks stand.
@@ -185,24 +192,37 @@ pub(crate) fn rows(checks: &ChecksView, review: &ReviewView, open: Opened) -> Ve
             ChecksRow::Check,
         );
     }
-    // What shipping turns on comes first: the checks, the branch, its
-    // conflicts and the preview; then the user's own todos, short and
-    // scannable, and the discussion last, where long bodies can't push
-    // anything else down.
-    rows.push(ChecksRow::Heading(Section::Branch));
-    rows.push(ChecksRow::Branch);
+    // One top group says what is in the way: the checks, failing first,
+    // and the conflicts. The unresolved review comments come next, then
+    // the user's own todos, and the branch and its preview last, folded
+    // into details.
     let conflicts = checks.conflicts.in_progress.len() + checks.conflicts.against_base.len();
     if conflicts > 0 {
         rows.push(ChecksRow::Heading(Section::Conflicts));
         rows.extend((0..conflicts).map(ChecksRow::Conflict));
     }
-    if checks.deployment.is_some() {
-        rows.push(ChecksRow::Preview);
+    let preview = checks.deployment.is_some();
+    let details = |rows: &mut Vec<ChecksRow>| {
+        rows.push(ChecksRow::Branch);
+        if preview {
+            rows.push(ChecksRow::Preview);
+        }
+    };
+    // Without a pull request the branch is what to act on: it leads, open.
+    if checks.pr.is_none() {
+        rows.push(ChecksRow::Heading(Section::Branch));
+        details(&mut rows);
     }
+    comments(review, open, &mut rows);
     rows.push(ChecksRow::Heading(Section::Todos));
     rows.extend((0..review.todos.len()).map(ChecksRow::Todo));
     rows.push(ChecksRow::NewTodo);
-    comments(review, open, &mut rows);
+    if checks.pr.is_some() {
+        rows.push(ChecksRow::Fold(Fold::Details { preview }));
+        if open.details {
+            details(&mut rows);
+        }
+    }
     rows
 }
 
@@ -434,13 +454,57 @@ mod tests {
                 ChecksRow::Editor,
                 ChecksRow::Heading(Section::Checks),
                 ChecksRow::Empty(Section::Checks),
-                ChecksRow::Heading(Section::Branch),
-                ChecksRow::Branch,
-                ChecksRow::Heading(Section::Todos),
-                ChecksRow::NewTodo,
                 ChecksRow::Heading(Section::Comments),
                 ChecksRow::Empty(Section::Comments),
+                ChecksRow::Heading(Section::Todos),
+                ChecksRow::NewTodo,
+                ChecksRow::Fold(Fold::Details { preview: false }),
             ]
+        );
+    }
+
+    #[test]
+    fn the_branch_and_preview_fold_into_details_under_a_pull_request() {
+        let mut checks = view(PrState::Open, PrPill::Ready, Vec::new());
+        checks.deployment = Some("https://preview.example".to_owned());
+        let closed = rows(&checks, &ReviewView::default(), Opened::default());
+        assert_eq!(
+            closed.last(),
+            Some(&ChecksRow::Fold(Fold::Details { preview: true }))
+        );
+        assert!(!closed.contains(&ChecksRow::Branch) && !closed.contains(&ChecksRow::Preview));
+        let open = Opened {
+            details: true,
+            ..Opened::default()
+        };
+        let opened = rows(&checks, &ReviewView::default(), open);
+        assert!(opened.ends_with(&[
+            ChecksRow::Fold(Fold::Details { preview: true }),
+            ChecksRow::Branch,
+            ChecksRow::Preview,
+        ]));
+    }
+
+    #[test]
+    fn without_a_pull_request_the_branch_leads_open() {
+        let checks = ChecksView {
+            github: true,
+            ..ChecksView::default()
+        };
+        let rows = rows(&checks, &ReviewView::default(), Opened::default());
+        assert_eq!(
+            rows[..4],
+            [
+                ChecksRow::Pull,
+                ChecksRow::Editor,
+                ChecksRow::Heading(Section::Branch),
+                ChecksRow::Branch,
+            ]
+        );
+        assert!(
+            !rows
+                .iter()
+                .any(|row| matches!(row, ChecksRow::Fold(Fold::Details { .. })))
         );
     }
 

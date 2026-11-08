@@ -13,8 +13,8 @@ use super::draft::Draft;
 use super::{ChatTabs, TabKey};
 use crate::model::workspaces::Store;
 
-/// The narrowest a tab gets.
-pub(crate) const TAB_MIN: f32 = 96.;
+/// The narrowest a tab gets: its chrome and a short word.
+pub(crate) const TAB_MIN: f32 = 64.;
 
 /// The widest a tab gets; a longer label is cut short.
 pub(crate) const TAB_MAX: f32 = 220.;
@@ -22,9 +22,12 @@ pub(crate) const TAB_MAX: f32 = 220.;
 /// The "N more" button's width, kept free once tabs overflow.
 pub(crate) const MORE_WIDTH: f32 = 96.;
 
-/// What a tab spends besides its label: padding, the mark, two gaps and
-/// the close button, with a little slack for SF Pro (DL §2.7).
-const TAB_CHROME: f32 = 12. + 12. + 16. + 24. + 4. + 6.;
+/// What a tab spends besides its label: its padding on both sides, its
+/// mark and the gap after it. Its × lies over its end and takes no room
+/// (`ensemblr_ui::tab_strip::Close`).
+const TAB_CHROME: f32 = 2. * ensemblr_ui::tab_strip::TAB_PAD
+    + crate::ui::status_mark::TAB_ICON
+    + ensemblr_ui::space::INLINE;
 
 /// An average character's width in the tab's 13 px label, at 600.
 const CHAR_WIDTH: f32 = 7.4;
@@ -39,6 +42,12 @@ pub(crate) struct WorkspaceTabs {
     /// Draft tabs whose first message is opening a Session, until the
     /// daemon answers.
     pub(crate) opening: Vec<Opening>,
+    /// Draft tabs standing for a Session branch on its way, which say
+    /// "Branching…" until its summary lands (`model::chat::branch`).
+    pub(crate) branching: Vec<u32>,
+    /// Sessions whose tab the user closed, until the daemon answers: the
+    /// tab goes at once, and comes back if the daemon refuses.
+    pub(crate) closing: Vec<SessionId>,
 }
 
 /// A draft tab whose first message opens the Session the app named.
@@ -53,6 +62,22 @@ pub(crate) struct Opening {
 }
 
 impl ChatTabs {
+    /// `workspace`'s `session` is closing: its tab goes now.
+    pub(crate) fn closing(&mut self, workspace: WorkspaceId, session: SessionId) {
+        let tabs = self.workspaces.entry(workspace).or_default();
+        if !tabs.closing.contains(&session) {
+            tabs.closing.push(session);
+        }
+    }
+
+    /// The daemon answered `session`'s close: closed, its summary says so
+    /// from now on, or refused, its tab comes back where it was.
+    pub(crate) fn closed(&mut self, workspace: WorkspaceId, session: SessionId) {
+        if let Some(tabs) = self.workspaces.get_mut(&workspace) {
+            tabs.closing.retain(|closing| *closing != session);
+        }
+    }
+
     /// `workspace`'s draft tab `draft` is opening `session`.
     pub(crate) fn opening(&mut self, workspace: WorkspaceId, draft: u32, session: SessionId) {
         let tabs = self.workspaces.entry(workspace).or_default();
@@ -85,6 +110,7 @@ impl ChatTabs {
                 }
                 opening.adopted = true;
                 tabs.drafts.retain(|kept| *kept != draft);
+                tabs.branching.retain(|kept| *kept != draft);
                 let (from, to) = (TabKey::Draft(draft), TabKey::Session(opening.session));
                 if tabs.active == Some(from) {
                     tabs.active = Some(to);
@@ -93,6 +119,7 @@ impl ChatTabs {
             }
         }
         for (from, to) in moved {
+            self.move_echoes(from, to);
             let Some(typed) = self.drafts.remove(&from) else {
                 continue;
             };
@@ -141,19 +168,17 @@ impl ChatTabs {
 }
 
 /// `workspace`'s tabs in the strip's order: its Sessions that aren't
-/// closed by `(rank, id)`, then its draft tabs.
+/// closed or closing by `(rank, id)`, then its draft tabs.
 pub(crate) fn order(store: &Store, tabs: &ChatTabs, workspace: WorkspaceId) -> Vec<TabKey> {
+    let mine = tabs.workspaces.get(&workspace);
+    let closing = mine.map(|tabs| tabs.closing.as_slice()).unwrap_or_default();
     let mut sessions: Vec<_> = store
         .sessions_of(workspace)
-        .filter(|session| session.state != SessionState::Closed)
+        .filter(|session| session.state != SessionState::Closed && !closing.contains(&session.id))
         .map(|session| (session.rank.as_str(), session.id))
         .collect();
     sessions.sort_unstable();
-    let drafts = tabs
-        .workspaces
-        .get(&workspace)
-        .map(|tabs| tabs.drafts.as_slice())
-        .unwrap_or_default();
+    let drafts = mine.map(|tabs| tabs.drafts.as_slice()).unwrap_or_default();
     sessions
         .into_iter()
         .map(|(_, id)| TabKey::Session(id))
@@ -181,17 +206,21 @@ pub(crate) const fn mark(state: SessionState, unread: bool) -> Mark {
     }
 }
 
-/// How wide a tab labelled `label` is: its label's estimated width, plus
-/// its chrome, between [`TAB_MIN`] and [`TAB_MAX`].
-// shortcut: estimates the label at 7.4 px a character; measure with the
-// text system if tabs ever look wrongly spaced with long labels.
+/// How wide a tab labelled `label` is, where nothing can measure it: its
+/// label estimated at [`CHAR_WIDTH`] a character (`tab_width_for`).
 #[expect(
     clippy::cast_precision_loss,
     reason = "a label's length is far below 2^23"
 )]
 pub(crate) fn tab_width(label: &str) -> f32 {
-    let chars = label.chars().count() as f32;
-    (TAB_CHROME + chars * CHAR_WIDTH).clamp(TAB_MIN, TAB_MAX)
+    tab_width_for(label.chars().count() as f32 * CHAR_WIDTH)
+}
+
+/// How wide a tab whose label is `label` px wide is: the label plus its
+/// chrome, between [`TAB_MIN`] and [`TAB_MAX`], so a tab is as wide as
+/// its title and no wider.
+pub(crate) fn tab_width_for(label: f32) -> f32 {
+    (TAB_CHROME + label).clamp(TAB_MIN, TAB_MAX)
 }
 
 /// Which tabs the strip shows and which go in "N more", by index into the

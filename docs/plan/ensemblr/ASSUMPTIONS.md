@@ -19,6 +19,36 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-07 · UI climb 3, round 12: tabs (TSC-312)
+- **Decision:** Closing a chat tab is optimistic. The app keeps the Session in `WorkspaceTabs::closing` until the daemon answers, and the tab order leaves it out. So the tab, its timeline and the neighbour that opens all change in one update. A refusal, or no daemon, brings the tab back at its place and in front, and a toast says why.
+- **Why:** the daemon answers `CloseSession` only after the Harness process stops. Until then the app rebuilt the tab order from the summaries, where the Session was still open, so the tab stayed while its timeline had already gone.
+- **How to undo:** `WorkspaceTabs::closing`, `ChatTabs::closing` and `closed`, `tabs::order`, and `TabsModel::close`, `close_session` and `refused_close`. About an hour.
+- **ADR:** none.
+
+### 2026-11-07 · UI climb 3, round 12: tabs (TSC-312)
+- **Decision:** The Closed tabs list reads closed Sessions from the daemon, which already keeps them. `WorkspaceEvent::SessionClosed` now records when (`at`, absent in older events), the summary carries `closed_at`, and the new `ReopenSession` request records `WorkspaceEvent::SessionReopened`. A reopened tab goes last (as `MoveSession` with no `before`) and comes to the front; its Harness resumes on its next message. The list shows Sessions closing now, then timed closes, newest first, at most 20. Closes from before the time was recorded aren't listed. Every Session tab counts, sub-agents' included. Protocol stays at 14, with serde defaults.
+- **Why:** 0.2's docs say closing archives a tab and keeps it with its close time, but nothing about a list or how to reopen one. Behaviour belongs in the daemon, and it had the records already; it lacked the time and a way back. Leaving out untimed closes keeps the button off Workspaces whose tabs were closed long before this change, where "when" can't be shown. A Machine that predates `SessionReopened` reads it as an unknown event and keeps the Session closed.
+- **How to undo:** the event and record fields in `ensemblr-core`, `closed_at` and `ReopenSession` in the protocol, `edit::reopen` and `record_closed` in the daemon, `reopen_session` in the client, `model::chat::closed` and `ui/chat/tabs/closed.rs` in the app. About half a day.
+- **ADR:** none.
+
+### 2026-11-07 · UI climb 3, round 12: tabs (TSC-312)
+- **Decision:** Reopen Closed Tab is a command in phase 8's chat tab table, in the File menu after Close Tab, on ⌘⇧T (macOS) and Ctrl+Shift+T (Linux), which no table used. It is unavailable, with its reason, while the Workspace has no closed tab. The Closed tabs button's tooltip names it with its keys.
+- **Why:** the owner asked for the browser's shortcut if it was free. As a global binding it also wins over a focused terminal on Linux, where some shells' programs read Ctrl+Shift+T; none of Ensemblr's own terminal keys use it.
+- **How to undo:** the table entry and action in `command/chat.rs`, its label, handler and `DisabledReason::NoClosedTab`. Minutes.
+- **ADR:** none.
+
+### 2026-11-07 · UI climb 3, round 12: tabs (TSC-312)
+- **Decision:** A draft tab's heading names the Harness of the model its composer's trigger shows, the default model's until one is picked, in both places it draws (over the composer, and over a card that took the composer's place). Before the model catalogue arrives it says just "New chat", with the branch line, never the first ready Harness.
+- **Why:** the first ready Harness could be Claude Code while the trigger showed a Codex model. The trigger and the heading read the same catalogue entry now, so they can't disagree.
+- **How to undo:** `ComposerState::picked_harness`, `empty::heading` and the chat view's `picked`. Minutes.
+- **ADR:** none.
+
+### 2026-11-07 · UI climb 3, round 12: the sidebar's Linear row (TSC-312)
+- **Decision:** The sidebar's top nav shows a Linear row under Board and History only while a Linear account is on this computer (signed in or due to sign in again). With none, there is no row and no connect state: Settings → Integrations and the View menu's Go to Linear (⌘⇧L, Ctrl+Shift+L) stay the way in. Its icon is Lucide's `list-checks`, which already marks Linear issues in Create from, not Linear's logomark.
+- **Why:** a connect row would sit in every user's nav for an integration many never use, and the Issues view can do nothing without an account. Linear's brand guidelines (https://linear.app/brand) call its graphics proprietary, forbid altering them or combining them with other graphics without written consent, and want monochrome use in their own two colours; a nav icon tinted like its neighbours would alter it, and bundling the file would put a proprietary asset into the Apache-2.0 tree.
+- **How to undo:** `ui/sidebar/nav.rs`'s `.when(app.linear().connected(), ..)`; drop the condition and give the row a connect action when none is connected, about an hour with its scene.
+- **ADR:** none.
+
 ### 2026-11-07 · Bug fixes: avatars and tabs (TSC-312)
 - **Decision:** A draft tab's first message names its Session's id in `NewSession.id`, and the draft tab becomes that Session's tab as soon as its summary arrives, before or without the daemon's answer. The daemon refuses an id another Session has. Protocol version 13 adds the field.
 - **Why:** the daemon records a new Session, which every client hears about, then starts its Harness and only then answers. Until the answer the app couldn't tell the new Session was the draft tab's, so it showed it as a second, unfocused tab. When the start failed the tab stayed, and each retry opened another. Guessing from "a Session that appeared in this Workspace meanwhile" would adopt agents' sub-agent tabs too.

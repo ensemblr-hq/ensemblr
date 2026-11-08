@@ -7,13 +7,13 @@ use crate::model::palette::Group;
 use crate::strings::{commands, settings};
 
 /// What the empty field says.
-pub(crate) const PLACEHOLDER: &str = "Search commands, workspaces, chats and files";
+pub(crate) const PLACEHOLDER: &str = "Search commands, Workspaces, chats and files";
 
 /// What the palette says when nothing matches.
 pub(crate) const NOTHING: &str = "Nothing matches.";
 
 /// While the Workspace's files are still being listed.
-pub(crate) const INDEXING: &str = "Still listing this workspace's files.";
+pub(crate) const INDEXING: &str = "Still listing this Workspace's files.";
 
 /// The keys at the foot of the palette.
 pub(crate) const HINT_MOVE: &str = "move";

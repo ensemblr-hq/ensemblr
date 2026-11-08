@@ -17,7 +17,7 @@ use crate::parts::{DENSE_CONTROL, SmallText as _};
 use crate::tooltip::Tipped as _;
 
 /// The room between the track's edge and the raised choice.
-const INSET: f32 = 2.;
+pub const INSET: f32 = 2.;
 
 /// `choices` as segments of one track, `list.chosen` raised. `choose` runs
 /// with the index the user picks.
@@ -77,7 +77,9 @@ pub fn segmented(
                 })
                 .when(!checked && usable, |segment| {
                     segment.cursor_pointer().hover(|segment| {
-                        segment.text_color(theme.foreground).bg(thumb.opacity(0.5))
+                        segment
+                            .text_color(theme.foreground)
+                            .bg(crate::state::Fill::Hover.color(cx))
                     })
                 })
                 .when(ringed == Some(index), |segment| {
@@ -111,8 +113,9 @@ pub fn segmented(
 }
 
 /// The track's fill, a step under the card it sits on, and the raised
-/// choice's, a step over it.
-fn fills(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
+/// choice's, a step over it. A toolbar's two-way choice draws the same.
+#[must_use]
+pub fn fills(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
     if cx.theme().is_dark() {
         (hsla(0., 0., 0., 0.28), hsla(0., 0., 1., 0.12))
     } else {

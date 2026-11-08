@@ -12,10 +12,10 @@ use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, px, rems,
+    StatefulInteractiveElement as _, Styled as _, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::memory::confirm_delete;
@@ -245,16 +245,7 @@ fn preview_box(preview: &InstructionsPreview, cx: &Context<'_, ProjectView>) -> 
                 .text_body()
                 .child(
                     TextView::markdown("project-instructions-text", preview.text.clone())
-                        // Headings stay small: the screen's own header is
-                        // the biggest text on it.
-                        .style(
-                            TextViewStyle::default()
-                                .paragraph_gap(rems(0.5))
-                                .heading_font_size(|level, base| match level {
-                                    1 | 2 => base + px(1.),
-                                    _ => base,
-                                }),
-                        )
+                        .style(markdown::pane_style())
                         .markdown_extensions(markdown::pane_tables()),
                 ),
         )

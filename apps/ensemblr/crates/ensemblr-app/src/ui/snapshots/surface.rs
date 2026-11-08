@@ -95,6 +95,22 @@ impl<'a> Driver<'a> {
         self.settle();
     }
 
+    /// Whether a control probed as `name` is on screen.
+    #[expect(
+        clippy::unused_self,
+        reason = "asked of the driver, as its other probes are, though the probes are global"
+    )]
+    pub(super) fn has(&self, name: &str) -> bool {
+        probe::bounds(name).is_some()
+    }
+
+    /// Clicks the control probed as `name`, or `fallback` where a narrow
+    /// layout folds it into another (the Board's Filters menu).
+    pub(super) fn click_or(&mut self, name: &str, fallback: &str) {
+        let target = if self.has(name) { name } else { fallback };
+        self.click(target);
+    }
+
     /// Where the control probed as `probe` is; panics, naming the scene and
     /// what was probed, when it isn't on screen.
     pub(super) fn find(&self, name: &str) -> Bounds<Pixels> {
@@ -175,6 +191,16 @@ impl<'a> Driver<'a> {
         self.press_at(&format!("a click on {name:?}"), at, MouseButton::Left);
     }
 
+    /// Gives the keyboard to the element probed as `name` by a click on
+    /// it, which may change nothing on screen: a card that holds the
+    /// keyboard without a ring of its own.
+    pub(super) fn focus_by_click(&mut self, name: &str) {
+        let at = self.centre(name);
+        self.move_to(at);
+        self.down(at, MouseButton::Left);
+        self.up(at, MouseButton::Left);
+    }
+
     /// Right-clicks the control probed as `name`.
     pub(super) fn right_click(&mut self, name: &str) {
         let at = self.centre(name);
@@ -230,6 +256,19 @@ impl<'a> Driver<'a> {
         self.press_by_bottom(name, -rise, MouseButton::Right);
     }
 
+    /// Right-clicks `drop` px below the top edge of the control probed as
+    /// `name`, at its middle: a line near a list's start, where a short
+    /// list on a tall window leaves its middle empty.
+    pub(super) fn right_click_below_top(&mut self, name: &str, drop: f32) {
+        let bounds = self.find(name);
+        let at = Point::new(bounds.center().x, bounds.top() + px(drop));
+        self.press_at(
+            &format!("a right click near the top of {name:?}"),
+            at,
+            MouseButton::Right,
+        );
+    }
+
     /// Presses `button` `down` px below the bottom edge of the control
     /// probed as `name` (above it when negative), at its middle.
     fn press_by_bottom(&mut self, name: &str, down: f32, button: MouseButton) {
@@ -252,6 +291,18 @@ impl<'a> Driver<'a> {
         });
     }
 
+    /// Turns the wheel over `area` by its own height, toward its top.
+    fn page_up(&mut self, area: Bounds<Pixels>) {
+        let at = area.center();
+        self.move_to(at);
+        self.dispatch(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(Point::new(px(0.), area.size.height)),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+
     /// Turns the wheel over the list probed as `list` until the control
     /// probed as `name` lies wholly inside it, as a person scrolls to a
     /// control below or above the fold on a small window; changes nothing
@@ -260,7 +311,13 @@ impl<'a> Driver<'a> {
         // Room kept between the control and the list's edge.
         const MARGIN: f32 = 16.;
         for _ in 0..20 {
-            let (area, target) = (self.find(list), self.find(name));
+            let area = self.find(list);
+            // A list lays out only the rows it shows, so a control far above
+            // the fold isn't drawn yet: page upward until it is.
+            let Some(target) = probe::bounds(name) else {
+                self.page_up(area);
+                continue;
+            };
             let by = if target.top() < area.top() {
                 area.top() - target.top() + px(MARGIN)
             } else if target.bottom() > area.bottom() {

@@ -266,9 +266,8 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 last_line: workspace.activity.last_line.clone().unwrap_or_default(),
                 queued: 0,
                 context: None,
-                cost_micros: None,
-                plan: None,
                 modes: ensemblr_core::modes::SessionModes::OFF,
+                closed_at: None,
             })
         })
         .collect()
@@ -307,8 +306,22 @@ pub(crate) fn crowded() -> AppState {
 /// [`crowded`] with nothing selected: the welcome screen beside the full
 /// sidebar.
 pub(crate) fn welcome() -> AppState {
+    with_workspaces(workspaces())
+}
+
+/// [`welcome`] with nothing archived: History's empty state beside a full
+/// sidebar.
+pub(crate) fn nothing_archived() -> AppState {
+    with_workspaces(
+        workspaces()
+            .into_iter()
+            .filter(|workspace| workspace.lifecycle != Lifecycle::Archived)
+            .collect(),
+    )
+}
+
+fn with_workspaces(workspaces: Vec<WorkspaceSummary>) -> AppState {
     let mut app = AppState::offline();
-    let workspaces = workspaces();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
         projects: PROJECTS
             .iter()

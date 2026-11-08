@@ -110,6 +110,23 @@ impl PickerData {
             .is_some_and(|model| self.starred.contains(&model.key))
     }
 
+    /// How many rows the picker's longest list has: any tab's models (a
+    /// held Harness's note counts as a row) or any model's levels. The
+    /// picker sizes to it, so it neither jumps between tabs nor stands
+    /// mostly empty around a short list.
+    #[must_use]
+    pub fn longest_list(&self) -> usize {
+        let tabs = self.harnesses.iter().enumerate().map(|(at, harness)| {
+            let models = self.models.iter().filter(|model| model.harness == at);
+            models.count() + usize::from(harness.held.is_some())
+        });
+        let levels = self.models.iter().map(|model| model.levels.len());
+        tabs.chain(levels)
+            .chain([self.starred.len()])
+            .max()
+            .unwrap_or_default()
+    }
+
     /// Why the model at `model` can't be picked, `None` when it can.
     #[must_use]
     pub fn held(&self, model: usize) -> Option<&SharedString> {
@@ -146,10 +163,22 @@ impl PickerData {
                 .iter()
                 .filter_map(|key| self.models.iter().position(|model| model.key == *key))
                 .collect(),
-            Tab::Harness(harness) => (0..self.models.len())
-                .filter(|&at| self.models[at].harness == harness)
+            Tab::Harness(harness) => self
+                .models
+                .iter()
+                .enumerate()
+                .filter(|(_, model)| model.harness == harness)
+                .map(|(at, _)| at)
                 .collect(),
         }
+    }
+
+    /// Whether the rows of `tab` with `query` carry their Harness's mark:
+    /// where rows of several Harnesses can mix, Favorites and a search. A
+    /// Harness's own tab names it in the rail already.
+    #[must_use]
+    pub fn rows_show_marks(tab: Tab, query: &str) -> bool {
+        tab == Tab::Favorites || !query.trim().is_empty()
     }
 
     /// The models every word of `query` is in, by name, detail or Harness,
@@ -224,6 +253,14 @@ mod tests {
             starred: vec!["gpt".into(), "opus".into()],
             ..PickerData::default()
         }
+    }
+
+    #[test]
+    fn rows_carry_their_harness_mark_only_where_harnesses_mix() {
+        assert!(!PickerData::rows_show_marks(Tab::Harness(0), ""));
+        assert!(!PickerData::rows_show_marks(Tab::Harness(1), "  "));
+        assert!(PickerData::rows_show_marks(Tab::Favorites, ""));
+        assert!(PickerData::rows_show_marks(Tab::Harness(0), "opus"));
     }
 
     #[test]

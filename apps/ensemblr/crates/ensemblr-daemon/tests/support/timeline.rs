@@ -58,6 +58,7 @@ pub(crate) async fn world(rate: f64, scripts: &[(&str, &str)]) -> World {
     let project = client.add_project(&fixture.root).await.unwrap();
     let workspace = client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,

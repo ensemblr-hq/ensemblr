@@ -6,6 +6,7 @@
 //! 1. Ensemblr's own control tools pass: the control layer gates them
 //!    itself (phase 12, with [`crate::control`]'s lists). A bare
 //!    `ensemblr_*` is one only to a caller that spells them so (Pi).
+//!    Then a tool of a Connector the user turned Off is refused (ADR 0145).
 //! 2. A write under a linked directory is refused in every mode (ADR 0109:
 //!    read-only without a sandbox).
 //! 3. `EnterPlanMode` is refused in every mode: Plan Mode is the user's
@@ -20,12 +21,16 @@
 //! 6. Heavy, only while the queue is served (`Moment::queue` is `Some` and
 //!    enabled): a heavy command outside the queue is refused, naming
 //!    `run_queued`.
-//! 7. Pass.
+//! 7. A Connector set to Ask first (ADR 0145) asks the user, or is
+//!    refused while AFK is on. Off was refused at step 1½, before
+//!    anything else could pass the call.
+//! 8. Pass.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::connector::{ConnectorRule, ConnectorSetting};
 use ensemblr_core::links::lexical;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
 use ensemblr_core::queue::QueueSettings;
@@ -106,6 +111,8 @@ pub struct Moment<'a> {
     pub linked: &'a [PathBuf],
     /// The Workspace's worktree, canonical: the cwd relative paths are in.
     pub worktree: &'a Path,
+    /// The Session's Connectors set to Ask first or Off (ADR 0145).
+    pub connectors: &'a [ConnectorRule],
 }
 
 impl Moment<'_> {
@@ -139,6 +146,12 @@ pub enum Gate {
     Pass,
     /// Refuse it.
     Refuse(Refusal),
+    /// The call's Connector is set to Ask first (ADR 0145): the user
+    /// approves it, whatever the Permission mode.
+    AskFirst {
+        /// The Connector.
+        server: String,
+    },
     /// A planning root submitted its plan through Claude Code's own
     /// `ExitPlanMode`: the daemon saves it and ends the turn.
     SubmitPlan {
@@ -193,6 +206,10 @@ pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
         ToolKind::Control => ToolKind::Unknown { name: call.tool },
         kind => kind,
     };
+    let connector = crate::connector::of(moment, call);
+    if let Some(rule) = connector.filter(|rule| rule.setting == ConnectorSetting::Off) {
+        return Gate::Refuse(crate::connector::off(rule));
+    }
     if let ToolKind::Write { path, from } = kind
         && let Some(refusal) = linked(moment, call.tool, [path, from])
     {
@@ -225,7 +242,10 @@ pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
     {
         return Gate::Refuse(queued(moment, &found, command));
     }
-    Gate::Pass
+    match connector {
+        Some(rule) => crate::connector::ask_first(moment, rule),
+        None => Gate::Pass,
+    }
 }
 
 /// `ExitPlanMode`: a planning root's plan, or a refusal.
@@ -483,6 +503,7 @@ mod tests {
             queue: None,
             linked: &[],
             worktree: Path::new("/work"),
+            connectors: &[],
         }
     }
 

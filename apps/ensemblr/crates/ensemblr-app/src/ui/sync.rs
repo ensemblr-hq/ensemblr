@@ -34,12 +34,24 @@ pub(crate) use self::collaborators::open_collaborators;
 pub(crate) use self::collaborators::show_collaborators;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::dialogs::show_orphaned;
-pub(crate) use self::lease::{BannerView, banner, second_line, status_line, title_band};
+pub(crate) use self::lease::{BannerView, banner, status_line, title_band};
 pub(crate) use self::status::footer;
 use crate::command::sync::SyncCommand;
 use crate::state::app::AppState;
 use crate::state::sync::{ask, said, toast};
 use crate::strings::sync as words;
+
+/// A Sync dialog's closing button: a dismissal, so the small bordered one
+/// the dialogs' Cancel is, never the primary a commit takes.
+fn dismiss(id: &'static str, label: &'static str) -> gpui_component::button::Button {
+    use ensemblr_ui::parts::Dense as _;
+    use gpui_component::WindowExt as _;
+    gpui_component::button::Button::new(id)
+        .outline()
+        .dense()
+        .label(label)
+        .on_click(|_, window, cx| window.close_dialog(cx))
+}
 
 /// Runs `id`.
 pub(crate) fn run(id: SyncCommand, app: &Entity<AppState>, window: &mut Window, cx: &mut App) {

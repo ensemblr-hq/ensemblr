@@ -22,6 +22,7 @@ use serde_json::Value;
 use super::calls::{self, Status};
 use super::turns::{Times, millis};
 use super::{Facts, Source};
+use crate::model::chat::echo::EchoState;
 use crate::model::chat::failure::{self, REFUSED};
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::strings::chat::timeline as words;
@@ -201,14 +202,30 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
             .map(|token| attachment(&token.attachment))
             .collect(),
         can_branch: facts.detail.is_some_and(|detail| detail.can_branch),
+        branch: facts
+            .branch
+            .filter(|(at, _)| *at == row.entry.seq)
+            .map(|(_, state)| state.clone())
+            .unwrap_or_default(),
         expanded: facts.open(row.entry.seq, false),
         note: steered.then(|| words::STEERED.into()),
         ..Prompt::default()
     })
 }
 
-/// A prompt sent and not yet recorded.
-pub(super) fn pending(id: u64, message: &Message) -> Line {
+/// A prompt sent and not yet recorded: "Sending…" under it, or why it
+/// wasn't sent with Retry and Edit.
+pub(super) fn pending(id: u64, message: &Message, state: &EchoState) -> Line {
+    let state = match state {
+        EchoState::Sending | EchoState::Queued => PromptState::Sending,
+        EchoState::Failed(reason) => PromptState::Refused {
+            reason: reason.clone().into(),
+            recoveries: [failure::Recovery::Retry, failure::Recovery::EditPrompt]
+                .into_iter()
+                .map(button)
+                .collect(),
+        },
+    };
     Line::new(
         Source::Pending(id).id(format!("p{id}")),
         Entry::Prompt(Prompt {
@@ -219,7 +236,7 @@ pub(super) fn pending(id: u64, message: &Message) -> Line {
                 .iter()
                 .map(|token| attachment(&token.attachment))
                 .collect(),
-            state: PromptState::Sending,
+            state,
             expanded: true,
             ..Prompt::default()
         }),
@@ -515,11 +532,21 @@ fn asked(
 /// recoveries it earns.
 fn failed(failure: TurnFailure, facts: &Facts<'_>) -> Entry {
     // A rate limit with a known reset counts down to it instead.
-    let next = words::failure_next(failure, facts.agent).map(|(before, command, after)| {
-        SharedString::from(format!("{before}{}{after}", command.unwrap_or_default()))
+    // A command to run goes in its own chip with Copy, not the sentence.
+    let next = words::failure_next(failure, facts.agent);
+    let command = next
+        .as_ref()
+        .and_then(|(_, command, _)| *command)
+        .map(SharedString::from);
+    let next = next.map(|(before, command, after)| {
+        SharedString::from(match command {
+            Some(_) => format!("{before}{}{after}", words::THIS_COMMAND),
+            None => format!("{before}{after}"),
+        })
     });
     Entry::Failure(Failure {
         title: words::failure(failure, facts.agent).into(),
+        command,
         next,
         recoveries: failure::recoveries(failure)
             .iter()
@@ -543,6 +570,7 @@ fn refused(tool: &str, reason: RefuseReason, facts: &Facts<'_>) -> Entry {
     };
     Entry::Failure(Failure {
         title: words::refused(tool, reason).into(),
+        command: None,
         next: None,
         recoveries: offers
             .iter()

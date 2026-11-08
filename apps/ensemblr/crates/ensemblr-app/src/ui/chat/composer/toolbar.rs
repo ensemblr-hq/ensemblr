@@ -6,7 +6,7 @@
 use ensemblr_core::followup::SendHow;
 use ensemblr_ui::composer_frame::{CONTROL_GAP, GROUP_GAP};
 use ensemblr_ui::parts::{Dense as _, PrimaryAction as _};
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -15,7 +15,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::progress::ProgressCircle;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::{ComposerView, Gauge};
@@ -24,15 +23,13 @@ use crate::model::chat::composer::fullness;
 use crate::state::chat::composer::ComposerState;
 use crate::strings::chat::composer as words;
 
-/// The Connectors trigger's place, after the attachments: the connectors
-/// work (`ui-climb/e95-connectors`) puts its trigger here, at the toolbar's
-/// button size.
-fn connectors_slot() -> Option<gpui::AnyElement> {
-    None
-}
+/// The gauge's bar: short and flat, so it reads as a level and never as
+/// the working spinner a ring with an arc looks like beside Send. Its
+/// percentage beside it says what it measures.
+const BAR_WIDTH: f32 = 16.;
 
-/// The gauge's ring.
-const RING: f32 = 15.;
+/// The gauge's bar's height.
+const BAR_HEIGHT: f32 = 4.;
 
 /// The gauge's popover's width.
 const GAUGE_WIDTH: f32 = 260.;
@@ -62,16 +59,40 @@ impl ComposerView {
                                 Button::new("composer-attach")
                                     .ghost()
                                     .icon(Icon::new(gpui::assets::IconName::Paperclip))
-                                    .tip(words::ATTACH)
+                                    .tip(Tip::new(words::ATTACH).rising())
                                     .on_click(|_, window, cx| {
                                         window.dispatch_action(Box::new(AttachFile), cx);
                                     }),
                             )
-                            .children(crate::ui::agent::files::attach_button(&self.state, cx))
+                            .children(crate::ui::agent::files::attach_button(
+                                &self.state,
+                                &self.attach_lift,
+                                Self::overlay_probe(true, cx).into_any_element(),
+                                cx,
+                            ))
                             .children(self.microphone(cx))
-                            .children(connectors_slot()),
+                            .children(crate::ui::agent::connectors::trigger(
+                                &self.state,
+                                &self.connectors_lift,
+                                Self::overlay_probe(true, cx).into_any_element(),
+                                self.connectors_open,
+                                cx.listener(|this, open: &bool, _, cx| {
+                                    this.connectors_open = *open;
+                                    cx.notify();
+                                }),
+                                cx,
+                            )),
                     )
-                    .children(crate::ui::agent::modes::toggles(&self.state, cx))
+                    // How it runs, after a hairline from what goes in.
+                    .children(crate::ui::agent::modes::toggles(&self.state, cx).map(
+                        |toggles| {
+                            h_flex()
+                                .flex_none()
+                                .gap(px(GROUP_GAP))
+                                .child(ensemblr_ui::composer_frame::group_rule(cx))
+                                .child(toggles)
+                        },
+                    ))
                     .child(
                         h_flex()
                             .flex_none()
@@ -94,7 +115,7 @@ impl ComposerView {
                                 .outline()
                                 .icon(IconName::Square)
                                 .label(words::STOP)
-                                .tip(words::STOP_TOOLTIP)
+                                .tip(Tip::new(words::STOP_TOOLTIP).rising())
                                 .on_click(move |_, _, cx| stopping.update(cx, ComposerState::stop)),
                         )
                     })
@@ -108,7 +129,8 @@ impl ComposerView {
         let state = self.state.read(cx);
         let empty = self.input.read(cx).value().trim().is_empty() && state.tray().is_empty();
         let locked = state.plan_waits(cx);
-        let can_send = !empty && !locked && !state.is_sending() && !state.any_storing();
+        let storing = state.any_storing();
+        let can_send = !empty && !locked && !state.is_sending() && !storing;
         let disposition = self
             .facts
             .disposition
@@ -118,15 +140,20 @@ impl ComposerView {
             .icon(IconName::ArrowUp)
             .label(words::SEND)
             // The keys live here, not in the toolbar's own line.
-            .tip(if locked {
-                crate::strings::agent::modes::LOCKED.to_owned()
-            } else {
-                format!(
-                    "{} · {}",
-                    words::send_does(disposition),
-                    words::send_hint(self.facts.send_with)
-                )
-            })
+            .tip(
+                Tip::new(if locked {
+                    crate::strings::agent::modes::LOCKED.to_owned()
+                } else if storing {
+                    words::STILL_STORING.to_owned()
+                } else {
+                    format!(
+                        "{} · {}",
+                        words::send_does(disposition),
+                        words::send_hint(self.facts.send_with, crate::ui::shortcuts::mac(cx))
+                    )
+                })
+                .rising(),
+            )
             .loading(state.is_sending())
             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
                 // Shift-click is Send now (the plan's §1.5).
@@ -139,58 +166,73 @@ impl ComposerView {
             }))
     }
 
-    /// The gauge: a ring that fills with the context window, and its
-    /// popover. It shows only once there is usage (`shows_gauge`).
+    /// The gauge: a short bar that fills with the context window, its
+    /// share beside it ("71%"), all in the muted ink so it never outweighs
+    /// Stop or Send, and its popover. It shows only once there is usage
+    /// (`shows_gauge`).
     fn gauge(&self, gauge: Gauge, cx: &Context<'_, Self>) -> impl IntoElement {
         let share = gauge.usage.map(fullness);
         let percent = share.map(percent);
         let muted = cx.theme().muted_foreground;
-        let ring = div()
+        let bar = div()
             .relative()
-            .size(px(RING))
-            .child(
-                ProgressCircle::new("composer-gauge-track")
-                    .value(100.)
-                    .color(muted.opacity(if share.is_some() { 0.18 } else { 0.45 }))
-                    .absolute()
-                    .size(px(RING)),
-            )
-            .when_some(share, |ring, share| {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "a share from 0 to 1, as a percent"
-                )]
-                let value = (share * 100.) as f32;
-                ring.child(
-                    ProgressCircle::new("composer-gauge-fill")
-                        .value(value)
-                        .color(cx.theme().foreground)
-                        .accessibility_label(words::gauge(percent))
+            .flex_none()
+            .w(px(BAR_WIDTH))
+            .h(px(BAR_HEIGHT))
+            .rounded_full()
+            .bg(muted.opacity(0.25))
+            .when_some(share, |bar, share| {
+                #[expect(clippy::cast_possible_truncation, reason = "a share from 0 to 1")]
+                let share = share.clamp(0., 1.) as f32;
+                bar.child(
+                    div()
                         .absolute()
-                        .size(px(RING)),
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        // Never thinner than its own round end.
+                        .w(px((BAR_WIDTH * share).max(BAR_HEIGHT)))
+                        .rounded_full()
+                        .bg(muted),
                 )
             });
-        Popover::new("composer-gauge")
+        let meter = h_flex()
+            .gap(px(ensemblr_ui::space::TIGHT))
+            .child(bar)
+            .children(percent.map(|percent| {
+                div()
+                    .text_small()
+                    .text_color(muted)
+                    .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+                    .child(words::percent(percent))
+            }));
+        let popover = ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
             .anchor(Anchor::BottomRight)
+            .offset(self.gauge_lift.offset())
+            .child(Self::overlay_probe(true, cx))
             .trigger(
                 Button::new("composer-gauge-button")
                     .ghost()
                     .dense()
                     .compact()
-                    .tip(words::gauge(percent))
-                    .child(ring),
+                    .tip(Tip::new(words::gauge(percent)).rising())
+                    .accessibility_label(words::gauge(percent))
+                    .child(meter),
             )
             .open(self.gauge_open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                 this.gauge_open = *open;
                 cx.notify();
             }))
-            .content(move |_, _, cx| gauge_panel(&gauge, cx))
+            .content(move |_, _, cx| gauge_panel(&gauge, cx));
+        div()
+            .relative()
+            .child(popover)
+            .child(self.gauge_lift.trigger())
     }
 }
 
-/// The gauge's popover: tokens used of the window, the share, each plan
-/// window, the cost so far.
+/// The gauge's popover: tokens used of the window and the share.
 fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
     let muted = cx.theme().muted_foreground;
     let share = gauge.usage.map(fullness);
@@ -214,33 +256,6 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
                     |usage| words::tokens(usage.used, usage.window),
                 )),
         );
-    let plan = gauge.plan.as_ref().map(|plan| {
-        v_flex()
-            .gap_1()
-            .pt_1()
-            .child(
-                div()
-                    .text_small()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(muted)
-                    .child(words::PLAN),
-            )
-            .children(plan.windows.iter().map(|window| {
-                h_flex()
-                    .justify_between()
-                    .text_small()
-                    .text_color(cx.theme().foreground)
-                    .child(window.window.clone())
-                    .child(
-                        div()
-                            .font_features(FontFeatures(std::sync::Arc::new(vec![(
-                                "tnum".into(),
-                                1,
-                            )])))
-                            .child(words::plan_percent(window.percent)),
-                    )
-            }))
-    });
     v_flex()
         .w(px(GAUGE_WIDTH))
         .gap_2()
@@ -263,15 +278,6 @@ fn gauge_panel(gauge: &Gauge, cx: &App) -> Div {
                         .text_color(muted)
                         .child(words::percent_used(percent(share))),
                 )
-        })
-        .children(plan)
-        .when_some(gauge.cost, |panel, cost| {
-            panel.child(
-                div()
-                    .text_small()
-                    .text_color(muted)
-                    .child(words::cost(cost)),
-            )
         })
 }
 

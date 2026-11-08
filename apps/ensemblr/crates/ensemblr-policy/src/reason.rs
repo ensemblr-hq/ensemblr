@@ -48,3 +48,15 @@ pub const NOT_PLANNING: &str = "Plan Mode isn't on, so there is no plan to submi
 /// `EnterPlanMode`: Plan Mode is the user's toggle.
 pub const PLAN_ENTER: &str = "Ensemblr's Plan Mode is the user's to turn on. Carry on in the \
      mode you're in; if you think a plan should come first, say so.";
+
+/// A call of a Connector the user turned Off for this Session (ADR 0145).
+/// `{server}` is its name.
+pub const CONNECTOR_OFF: &str = "The user turned the `{server}` MCP server off for this chat, so \
+     Ensemblr refuses its tools. Do the work without it, or tell the user it needs `{server}` \
+     and ask them to allow it in the composer's Connectors panel.";
+
+/// A call of a Connector set to Ask first while AFK is on: nobody is there
+/// to ask, so it is refused rather than left waiting.
+pub const AFK_ASK_FIRST: &str = "The user is away (AFK is on), and every call of this MCP \
+     server's tools needs their approval first. Ensemblr refused it. Leave it for the user and \
+     say so in your report.";

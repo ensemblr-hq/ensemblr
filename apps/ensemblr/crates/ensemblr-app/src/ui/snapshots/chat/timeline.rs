@@ -16,6 +16,7 @@ use super::super::{Chromes, Scene, fixtures as app_fixtures};
 use super::composer::{self, MakeTimeline, open_tab, timeline_window};
 use super::fixtures;
 use crate::model::chat::TabKey;
+use crate::model::chat::echo::EchoState;
 use crate::model::chat::timeline::Row;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::{AppState, Feed};
@@ -35,9 +36,12 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("timeline-kinds", kinds),
         scene("timeline-streaming", streaming),
+        scene("timeline-working-empty", working_empty),
         scene("timeline-failures", failures),
         scene("timeline-empty", empty_tab),
+        scene("timeline-branching", branching),
         scene("timeline-long", long),
+        scene("timeline-rail-awake", rail_awake),
         scene("timeline-expanded-all", expanded_all),
         scene("timeline-subagents", subagents),
         scene("timeline-prompt-clamped", clamped),
@@ -47,6 +51,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-failed-call", failed_call),
         scene("timeline-chart", chart),
         scene("timeline-tables", tables),
+        scene("timeline-echo-sending", echo_sending),
+        scene("timeline-echo-failed", echo_failed),
         scene("approval-pending", approval),
         scene("question-single", question_single),
         scene("question-multi-other", question_multi),
@@ -139,6 +145,45 @@ pub(in crate::ui::snapshots) fn idle_with(
     scene(SessionState::Idle, chrome, window, cx, make, as_made)
 }
 
+/// The moment Send was pressed: the prompt and its file chip in the
+/// timeline, "Sending…" under it, before the daemon recorded it.
+pub(in crate::ui::snapshots) fn echo_sending(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    echoed(None, chrome, window, cx)
+}
+
+/// A prompt that couldn't be sent: why, with Retry and Edit prompt.
+fn echo_failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let why = "Ensemblr lost its daemon. It's reconnecting; try again in a moment.";
+    echoed(Some(why), chrome, window, cx)
+}
+
+/// [`app`] idle, the owner's prompt echoed after a short exchange, failed
+/// with `failed`.
+fn echoed(failed: Option<&str>, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut app = app(SessionState::Idle);
+    let key = TabKey::Session(fixtures::session());
+    let chat = app.chat_mut();
+    let prompt_id = crate::model::chat::echo::new_prompt_id();
+    let id = chat.echo(key, fixtures::echoed_message(), prompt_id);
+    if let Some(why) = failed {
+        chat.set_echo(id, EchoState::Failed(why.to_owned()));
+    }
+    let make: MakeTimeline = Box::new(|_, cx| {
+        timeline(
+            fixtures::before_echo(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    });
+    timeline_window(app, Some(make), chrome, window, cx, |_, _, _, _| {})
+}
+
 /// Nothing more to set up.
 fn as_made(_: &Entity<ChatTabsView>, _: &mut Window, _: &mut App) {}
 
@@ -186,6 +231,21 @@ fn streaming(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     scene(SessionState::Running, chrome, window, cx, make, as_made)
 }
 
+/// A turn that runs before anything came back: the working row where the
+/// reply will go, not an empty column.
+fn working_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            vec![Row::Live],
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(SessionState::Running, chrome, window, cx, make, as_made)
+}
+
 /// T3: every failure.
 fn failures(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let make = |cx: &mut App| {
@@ -214,6 +274,16 @@ fn empty_tab(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     timeline_window(app, None, chrome, window, cx, |_, _, _, _| {})
 }
 
+/// A Session branch just asked for: its tab in front, "Branching…" with
+/// the spinner, no composer, until its summary lands.
+fn branching(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut app = app(SessionState::Idle);
+    let branch = ensemblr_core::SessionId::from_uuid(uuid::Uuid::from_u128(0xb1));
+    app.chat_mut()
+        .branching(workspace_id(app_fixtures::SELECTED), 1, branch);
+    timeline_window(app, None, chrome, window, cx, |_, _, _, _| {})
+}
+
 /// T5: far into a long session, scrolled to where older entries load,
 /// Jump to latest showing.
 fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
@@ -237,6 +307,33 @@ fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             if let Some(timeline) = tabs.and_then(|tabs| tabs.read(cx).timeline().cloned()) {
                 // Home, as the user would: the view stops following.
                 timeline.update(cx, SessionTimeline::scroll_to_top);
+            }
+        },
+    )
+}
+
+/// Twelve turns at their end, the pointer on the rail's strip: its ticks
+/// show, the last prompt's longest.
+fn rail_awake(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::long(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(
+        SessionState::Idle,
+        chrome,
+        window,
+        cx,
+        make,
+        |chat, _, cx| {
+            if let Some(view) = chat.read(cx).timeline_view().cloned() {
+                let rail = view.read(cx).rail().clone();
+                rail.update(cx, |rail, cx| rail.wake(true, cx));
             }
         },
     )
@@ -472,6 +569,7 @@ fn render_the_timeline_scenes() {
                         chrome,
                     };
                     shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
+                        super::super::keys_follow(chrome, cx);
                         let view = (scene.build)(chrome, window, cx);
                         cx.new(|_| super::super::Shown(view))
                     });

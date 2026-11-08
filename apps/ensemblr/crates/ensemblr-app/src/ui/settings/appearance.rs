@@ -63,10 +63,6 @@ impl Render for AppearancePane {
         let mut sections = vec![self.interface(window, cx), self.code(window, cx)];
         sections.push(self.form.group(GroupId::Timeline, window, cx));
         sections.push(self.terminal(window, cx));
-        // The system's title bar is a Linux choice: macOS always has its own.
-        if !cfg!(target_os = "macos") {
-            sections.push(self.form.group(GroupId::Window, window, cx));
-        }
         stack(sections)
     }
 }
@@ -329,19 +325,18 @@ const CUT_MIN_WIDTH: f32 = 344.;
 /// The fade at a cut's right edge, over a line too long for the cut.
 const CUT_FADE: f32 = 24.;
 
-/// The preview: the sample in the family's dark and light cuts side by
-/// side, the one the app shows now first, so both are seen whatever the
-/// mode. They stack when the row is too narrow for both.
+/// The preview: the sample in the family's light and dark cuts side by
+/// side, light first in either mode, so the two read the same way round
+/// in both. They stack when the row is too narrow for both.
 fn preview(family: CodeTheme, cx: &App) -> AnyElement {
-    let dark = cx.theme().is_dark();
     h_flex()
         .debug_selector(|| "code-preview".to_owned())
         .w_full()
         .flex_wrap()
         .gap_3()
         .pt_2()
-        .child(cut(family, dark, cx))
-        .child(cut(family, !dark, cx))
+        .child(cut(family, false, cx))
+        .child(cut(family, true, cx))
         .into_any_element()
 }
 

@@ -3,6 +3,7 @@
 //! Project and branch, and what it had changed. The rows are worked out
 //! when the summaries' revision changes, never in `render`.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
@@ -16,7 +17,7 @@ use gpui::{
     uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use crate::command::menus::{Entry, entries};
 use crate::command::{Availability, CommandId, Ctx, MenuPlace, availability, handlers};
@@ -32,7 +33,8 @@ const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 /// The hairline over every row but the first.
 const RULE: f32 = 1.;
 
-/// The changes' column, so the figures share one right edge.
+/// The changes' column, last in the row, so the figures end on the
+/// dividers' right edge; the actions show before it under the pointer.
 const CHANGES_WIDTH: f32 = 160.;
 
 /// One archived Workspace, as its row shows it.
@@ -59,10 +61,15 @@ pub(crate) fn rows(store: &Store, project: Option<ProjectId>) -> Vec<Row> {
                 .project(workspace.project)
                 .map(|project| project.name.to_string().into()),
             branch: workspace.branch.to_string().into(),
-            changes: workspace
-                .changes
-                .filter(|totals| totals.files > 0)
-                .map(|totals| shell::changes(totals.files, totals.added, totals.removed).into()),
+            // A Workspace archived with nothing changed says so, so its
+            // slot isn't a hole.
+            changes: workspace.changes.map(|totals| {
+                if totals.files > 0 {
+                    shell::changes(totals.files, totals.added, totals.removed).into()
+                } else {
+                    shell::NO_CHANGES.into()
+                }
+            }),
         })
         .collect();
     rows.reverse();
@@ -159,14 +166,35 @@ impl Render for HistoryView {
                         )
                         .child(subtitle(&self.app, count, cx)),
                 )
+                // Nothing archived: the mark, what that means, and where an
+                // archived workspace comes back, centred in the free page.
                 .when(count == 0, |column| {
                     column.child(
-                        div()
-                            .px(px(space::CARD))
-                            .max_w(px(520.))
-                            .text_body()
-                            .text_color(muted)
-                            .child(shell::NOTHING_ARCHIVED),
+                        v_flex()
+                            .debug_selector(|| "history-empty".to_owned())
+                            .flex_1()
+                            .min_h_0()
+                            .items_center()
+                            .justify_center()
+                            .gap_2()
+                            .pb(px(space::HERO * 2.))
+                            .child(
+                                // The sidebar's History mark, so the page and
+                                // its row read as one place.
+                                Icon::default()
+                                    .data(crate::ui::sidebar::nav::HISTORY_ICON)
+                                    .size(px(ensemblr_ui::icon_size::HERO))
+                                    .text_color(muted),
+                            )
+                            .child(div().pt_1().text_heading().child(shell::NOTHING_ARCHIVED))
+                            .child(
+                                div()
+                                    .max_w(px(420.))
+                                    .text_center()
+                                    .text_body()
+                                    .text_color(muted)
+                                    .child(shell::NOTHING_ARCHIVED_LINE),
+                            ),
                     )
                 })
                 .when(count > 0, |column| {
@@ -248,13 +276,15 @@ fn history_row(
 /// [`history_row`]'s content, below its hairline.
 fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
     let muted = ensemblr_ui::ink::meta(cx);
+    let group = SharedString::from(format!("history-row-{}", row.id));
     h_flex()
+        .group(group.clone())
         .w_full()
         .h(px(ROW))
         .px(px(ensemblr_ui::space::CARD))
         .gap_4()
         .rounded_md()
-        .hover(|row| row.bg(cx.theme().list_hover))
+        .hover(|row| row.bg(Fill::Quiet.color(cx)))
         .child(
             v_flex()
                 .flex_1()
@@ -286,6 +316,22 @@ fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl Into
                 ),
         )
         .child(
+            h_flex().flex_none().gap_1().children(
+                entries(MenuPlace::Archived)
+                    .into_iter()
+                    .filter_map(|entry| match entry {
+                        // Shown under the pointer or the keyboard, so the list
+                        // reads as names, not as a column of buttons.
+                        Entry::Command(id) => Some(crate::ui::reveal::Reveal::new(
+                            SharedString::from(format!("history-{id:?}-{}", row.id)),
+                            group.clone(),
+                            action(id, row.id, ctx, app, cx),
+                        )),
+                        _ => None,
+                    }),
+            ),
+        )
+        .child(
             div()
                 .w(px(CHANGES_WIDTH))
                 .flex_none()
@@ -297,21 +343,11 @@ fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl Into
                 // a value.
                 .children(row.changes.clone()),
         )
-        .child(
-            h_flex().flex_none().gap_1().children(
-                entries(MenuPlace::Archived)
-                    .into_iter()
-                    .filter_map(|entry| match entry {
-                        Entry::Command(id) => Some(action(id, row.id, ctx, app, cx)),
-                        _ => None,
-                    }),
-            ),
-        )
 }
 
 /// One of a row's actions, run on its own Workspace, a ghost that fills
-/// under the pointer; Delete in the danger ink, as every destructive
-/// action is. One that can't run now shows disabled, with the reason (ADR
+/// under the pointer; Delete in the text ink until the pointer is on it,
+/// then on the danger tint. One that can't run now shows disabled, with the reason (ADR
 /// 0116).
 fn action(
     id: CommandId,
@@ -326,7 +362,7 @@ fn action(
         .ghost()
         .label(label);
     let button = if id == CommandId::DeleteWorkspace {
-        crate::ui::destructive::ghost(button, cx)
+        crate::ui::destructive::quiet_ghost(button, cx)
     } else {
         button
     };

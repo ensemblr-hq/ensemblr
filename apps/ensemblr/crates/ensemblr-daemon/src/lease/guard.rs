@@ -140,6 +140,7 @@ mod tests {
             tray: Vec::new(),
         };
         let request = Request::SendMessage {
+            prompt_id: None,
             session,
             message: message.clone(),
             how: ensemblr_core::followup::SendHow::Auto,

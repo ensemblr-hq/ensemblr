@@ -120,7 +120,7 @@ pub(crate) fn more(count: u32) -> String {
 }
 
 /// A large folder: it doesn't open by itself.
-pub(crate) const LARGE: &str = "Large folder. Click to list it.";
+pub(crate) const LARGE: &str = "Large folder. Open to list it.";
 /// The worktree's first page is on its way.
 pub(crate) const LISTING: &str = "Listing…";
 /// An empty worktree.
@@ -143,7 +143,7 @@ pub(crate) fn search_hint() -> String {
 }
 
 /// The panel with nothing to show: no Workspace.
-pub(crate) const NO_WORKSPACE: &str = "Select a workspace to review its changes.";
+pub(crate) const NO_WORKSPACE: &str = "Select a Workspace to review its changes.";
 
 #[cfg(test)]
 mod tests {

@@ -2,6 +2,7 @@
 //! Delete…, and each Harness's own skills, folded under its name and
 //! read-only.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
@@ -194,7 +195,7 @@ fn harness_header(
         .px_4()
         .py_3()
         .cursor_pointer()
-        .hover(|style| style.bg(theme.accent.opacity(0.5)))
+        .hover(|style| style.bg(Fill::Quiet.color(cx)))
         .child(
             Icon::new(chevron)
                 .xsmall()

@@ -10,52 +10,55 @@ use crate::model::workspace_mark::{Git, WorkspaceMark};
 
 /// The raised button at the top, and its menu's other two ways to add a
 /// Project (Open project… is [`OPEN_PROJECT`]).
-pub(crate) const NEW_PROJECT: &str = "New project";
-pub(crate) const OPEN_GITHUB_PROJECT: &str = "Open GitHub project…";
-pub(crate) const QUICK_START: &str = "Quick start…";
+pub(crate) const NEW_PROJECT: &str = "New Project";
+pub(crate) const OPEN_GITHUB_PROJECT: &str = "Open GitHub Project…";
+pub(crate) const QUICK_START: &str = "Quick Start…";
 /// The search button's tooltip.
-pub(crate) const SEARCH: &str = "Search workspaces";
+pub(crate) const SEARCH: &str = "Search Workspaces";
 /// The filter field's placeholder.
-pub(crate) const FILTER_PLACEHOLDER: &str = "Filter workspaces";
+pub(crate) const FILTER_PLACEHOLDER: &str = "Filter Workspaces";
 /// The nav's rows.
 pub(crate) const BOARD: &str = "Board";
 /// History.
 pub(crate) const HISTORY: &str = "History";
+/// The Issues view, while a Linear account is connected.
+pub(crate) const LINEAR: &str = "Linear";
 /// Needs you.
 pub(crate) const NEEDS_YOU: &str = "Needs you";
 /// The pinned group's header.
 pub(crate) const PINNED: &str = "Pinned";
 /// A Project header's + button's tooltip, naming the Project it adds to.
 pub(crate) fn new_in(project: &str) -> String {
-    format!("New workspace in {project}")
+    format!("New Workspace in {project}")
 }
 /// A row's menu button.
 pub(crate) const ROW_MENU: &str = "More";
 /// The empty sidebar.
-pub(crate) const NO_PROJECTS: &str = "No projects yet.";
+pub(crate) const NO_PROJECTS: &str = "No Projects yet.";
 /// Its action.
-pub(crate) const OPEN_PROJECT: &str = "Open project…";
+pub(crate) const OPEN_PROJECT: &str = "Open Project…";
+/// New project's menu item that opens a folder.
+pub(crate) const OPEN_PROJECT_ITEM: &str = "Open Project…";
 /// The folder picker's button.
 pub(crate) const OPEN_PROJECT_PROMPT: &str = "Open";
 /// A filter that matches nothing.
-pub(crate) const NO_MATCHES: &str = "No workspaces match.";
+pub(crate) const NO_MATCHES: &str = "No Workspaces match.";
 /// The footer's help button.
 pub(crate) const SHORTCUTS: &str = "Keyboard shortcuts";
 
 /// The rename dialog.
-pub(crate) const RENAME_TITLE: &str = "Rename workspace";
+pub(crate) const RENAME_TITLE: &str = "Rename Workspace";
 /// Its button.
 pub(crate) const RENAME: &str = "Rename";
 /// Its note: what follows the name.
-pub(crate) const RENAME_NOTE: &str = "A branch this workspace made follows the new name.";
+pub(crate) const RENAME_NOTE: &str = "A branch this Workspace made follows the new name.";
 
 /// The archive dialog's title.
 pub(crate) fn archive_title(name: &str) -> String {
     format!("Archive {name}?")
 }
 /// Its body.
-pub(crate) const ARCHIVE_BODY: &str =
-    "Its worktree is removed and its work is kept: History can restore it.";
+pub(crate) const ARCHIVE_BODY: &str = "Its worktree is removed; History keeps its work to restore.";
 /// Its button.
 pub(crate) const ARCHIVE: &str = "Archive";
 /// The delete dialog's title.

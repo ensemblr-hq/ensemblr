@@ -7,10 +7,11 @@
 
 use ensemblr_client::PendingApproval;
 use ensemblr_core::activity::NeedsYou;
-use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_core::permission::{ApprovalAnswer, AskReason};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -32,7 +33,7 @@ pub(super) fn card(
     card: &AttentionCard,
     request: &PendingApproval,
     (index, of): (usize, usize),
-    window: &Window,
+    _: &Window,
     cx: &mut Context<'_, AttentionCard>,
 ) -> AnyElement {
     let agent = card.agent(cx);
@@ -44,7 +45,9 @@ pub(super) fn card(
         .relative()
         .probe("approval")
         .key_context("ApprovalCard")
-        .track_focus(&card.focus)
+        // Holds the keyboard as it appears, but Tab goes on to the answers,
+        // which wear the ring themselves: one ring, on the one answer.
+        .track_focus(&card.focus.clone().tab_stop(false))
         .role(gpui::Role::Dialog)
         .aria_label(SharedString::from(title.clone()))
         .w_full()
@@ -83,7 +86,7 @@ pub(super) fn card(
         .child(
             // The frame stays put around the scroller: the scrollbar
             // wrapper scrolls its element's own background with the text.
-            div().rounded_lg().bg(theme.muted).child(
+            div().rounded_lg().bg(ensemblr_ui::parts::sunken(cx)).child(
                 div()
                     .id("approval-input")
                     .max_h(px(INPUT_MAX))
@@ -96,10 +99,12 @@ pub(super) fn card(
             ),
         )
         .children(card.failed.then(|| {
-            div()
-                .text_body()
-                .text_color(theme.danger)
-                .child(words::APPROVAL_NOT_SENT)
+            ensemblr_ui::settings_parts::alert(
+                gpui_component::IconName::CircleX,
+                ensemblr_ui::theme::hues(cx).failed,
+                words::APPROVAL_NOT_SENT,
+                cx,
+            )
         }))
         .child(
             h_flex()
@@ -107,16 +112,20 @@ pub(super) fn card(
                 .justify_end()
                 .gap_2()
                 .child(button(card, request, ApprovalAnswer::Deny, answering, cx))
-                .child(button(
-                    card,
-                    request,
-                    ApprovalAnswer::AllowForSession,
-                    answering,
-                    cx,
-                ))
+                // An Ask first Connector asks every call (ADR 0145): nothing
+                // is kept for the Session.
+                .when(request.reason != AskReason::ConnectorAskFirst, |row| {
+                    row.child(button(
+                        card,
+                        request,
+                        ApprovalAnswer::AllowForSession,
+                        answering,
+                        cx,
+                    ))
+                })
                 .child(button(card, request, ApprovalAnswer::Allow, answering, cx)),
         );
-    ensemblr_ui::focus::ring_when_on(card_element, &card.focus, window, cx).into_any_element()
+    card_element.into_any_element()
 }
 
 /// One answer's button: Allow is the primary, the others outlined.

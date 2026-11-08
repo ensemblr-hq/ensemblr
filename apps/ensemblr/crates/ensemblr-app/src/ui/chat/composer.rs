@@ -20,7 +20,7 @@ mod voice;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
-use ensemblr_client::{ContextUsage, PlanUsage, QueuedMessage, SessionState};
+use ensemblr_client::{ContextUsage, QueuedMessage, SessionState};
 use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_ui::grow::GrowCap;
@@ -31,7 +31,7 @@ use gpui::{
     ScrollHandle, Styled as _, Subscription, Window, canvas, div, px,
 };
 use gpui_component::input::{InputEvent, Position, Textarea, TextareaState};
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::v_flex;
 
 use crate::command::chat::COMPOSER_CONTEXT;
 use crate::model::chat::{SendKey, TabKey};
@@ -54,10 +54,16 @@ pub(super) const BOTTOM: f32 = 16.;
 /// The space the timeline keeps between its last row and the composer.
 pub(super) const ABOVE: f32 = 12.;
 
-/// How tall the composer drew: the Main window keeps that room under the
-/// timeline.
+/// How tall the composer drew, with the popup open above it: the Main
+/// window keeps that room under the timeline, so its last line ends above
+/// the popup, and fades the timeline's bottom edge while `overlay`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ComposerHeight(pub(crate) f32);
+pub(crate) struct ComposerHeight {
+    /// The room, from the bottom of the chat's column.
+    pub(crate) height: f32,
+    /// A popup is open over the timeline.
+    pub(crate) overlay: bool,
+}
 
 /// What the composer shows from the summaries, the preferences and the
 /// timeline.
@@ -82,17 +88,27 @@ struct Facts {
     parked: bool,
     /// `app.dictation.enabled`: the microphone shows.
     dictation: bool,
+    /// The Session's Connectors, so a list that arrives later redraws
+    /// the trigger.
+    connectors: Option<crate::model::agent::connectors::Connectors>,
+    /// What went wrong with the Workspace's Secrets at its last launch.
+    secrets: Option<String>,
 }
 
 /// What the gauge and its popover say.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Gauge {
     usage: Option<ContextUsage>,
-    plan: Option<PlanUsage>,
-    cost: Option<u64>,
 }
 
 /// One tab's composer.
+#[cfg_attr(
+    any(test, feature = "ui-snapshots"),
+    expect(
+        clippy::struct_excessive_bools,
+        reason = "each popover's own open flag, open independently, plus the scenes' drop cue"
+    )
+)]
 pub(crate) struct ComposerView {
     state: Entity<ComposerState>,
     /// Its tab, which never changes: a draft tab centres its heading.
@@ -102,8 +118,22 @@ pub(crate) struct ComposerView {
     facts: Facts,
     /// The model picker, while open.
     picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
+    /// Where the picker opens: above the composer, clear of its field.
+    lift: ensemblr_ui::model_picker::Lift,
+    /// The same for the attach menu.
+    attach_lift: ensemblr_ui::model_picker::Lift,
+    /// The same for the gauge's popover.
+    gauge_lift: ensemblr_ui::model_picker::Lift,
+    /// The same for the Connectors panel.
+    connectors_lift: ensemblr_ui::model_picker::Lift,
+    /// How far the open popup last rose above the composer's top edge.
+    overlay: f32,
+    /// What it last told the Main window.
+    reported: Option<ComposerHeight>,
     /// The gauge's popover is open.
     gauge_open: bool,
+    /// The Connectors panel is open, in this window only.
+    connectors_open: bool,
     /// Where the caret was when the field last told the state.
     caret: usize,
     /// How tall it last drew.
@@ -121,6 +151,11 @@ pub(crate) struct ComposerView {
     dropping: bool,
     #[cfg(test)]
     renders: std::rc::Rc<std::cell::Cell<u32>>,
+    /// The composer's width, measured each frame: how many tray cards a
+    /// row holds.
+    width: f32,
+    /// The tray shows every card, past its two rows.
+    tray_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -137,10 +172,7 @@ impl ComposerView {
         let grow = GrowCap::for_window(window, LINE);
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(match tab {
-                    TabKey::Draft(_) => words::PLACEHOLDER_NEW,
-                    TabKey::Session(_) => words::PLACEHOLDER,
-                })
+                .placeholder(words::PLACEHOLDER)
                 .submit_on_enter(false)
                 .auto_grow(1, grow.rows())
         });
@@ -166,6 +198,7 @@ impl ComposerView {
         if let Some(dictation) = &dictation {
             subscriptions.extend(Self::follow_dictation(dictation, window, cx));
         }
+        let lift = ensemblr_ui::model_picker::Lift::default();
         let mut this = Self {
             state,
             tab,
@@ -173,7 +206,14 @@ impl ComposerView {
             sync_banner,
             facts: Facts::default(),
             picker: None,
+            lift: lift.clone(),
+            attach_lift: lift.sibling(),
+            gauge_lift: lift.sibling(),
+            connectors_lift: lift.sibling(),
+            overlay: 0.,
+            reported: None,
             gauge_open: false,
+            connectors_open: false,
             caret: 0,
             height: 0.,
             grow,
@@ -184,6 +224,8 @@ impl ComposerView {
             dropping: false,
             #[cfg(test)]
             renders: std::rc::Rc::default(),
+            width: 0.,
+            tray_open: false,
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
@@ -383,8 +425,6 @@ impl ComposerView {
             })
             .map(|summary| Gauge {
                 usage: summary.context,
-                plan: summary.plan.clone(),
-                cost: summary.cost_micros,
             });
         Facts {
             running,
@@ -398,15 +438,88 @@ impl ComposerView {
                 .unwrap_or_default(),
             parked: detail.is_some_and(|detail| detail.queue.iter().any(|queued| queued.parked)),
             dictation: preferences.dictation,
+            connectors: crate::state::agent::connectors::facts(&self.state, cx),
+            secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
         }
     }
 
     /// Says how tall it drew, when that changed.
-    fn measured(&mut self, height: f32, cx: &mut Context<'_, Self>) {
-        if (self.height - height).abs() > 0.5 {
-            self.height = height;
-            cx.emit(ComposerHeight(height));
+    fn measured(&mut self, height: f32, width: f32, cx: &mut Context<'_, Self>) {
+        if (self.width - width).abs() > 0.5 {
+            self.width = width;
+            self.sync_banner
+                .update(cx, |banner, cx| banner.set_width(width, cx));
+            cx.notify();
         }
+        self.height = height;
+        self.report(cx);
+    }
+
+    /// Whether a popup is open over the timeline: the `@` `/` list, the
+    /// model picker, the gauge, the Connectors panel or the attach menu.
+    fn overlay_open(&self, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        state.popup().is_some()
+            || self.picker.is_some()
+            || self.gauge_open
+            || self.connectors_open
+            || crate::ui::agent::files::menu_open(&self.state, cx)
+    }
+
+    /// Keeps how far the open popup rises, from its probe.
+    pub(super) fn overlay_measured(&mut self, rise: f32, cx: &mut Context<'_, Self>) {
+        if (self.overlay - rise).abs() > 0.5 {
+            self.overlay = rise;
+            self.report(cx);
+        }
+    }
+
+    /// Tells the Main window the room to keep, when that changed: the
+    /// composer's, and with a popup open, up to the popup's top.
+    fn report(&mut self, cx: &mut Context<'_, Self>) {
+        let overlay = self.overlay_open(cx) && self.overlay > 0.;
+        let height = if overlay {
+            self.height - ABOVE + self.overlay
+        } else {
+            self.height
+        };
+        let now = ComposerHeight { height, overlay };
+        let same = self.reported.is_some_and(|was| {
+            was.overlay == now.overlay && (was.height - now.height).abs() <= 0.5
+        });
+        if !same {
+            self.reported = Some(now);
+            cx.emit(now);
+        }
+    }
+
+    /// A probe for a popup's box that keeps how far it rises: a
+    /// Popover's frame sits its gap and ring above the composer, while
+    /// the `@` `/` list's box holds its own gap.
+    pub(super) fn overlay_probe(popover: bool, cx: &Context<'_, Self>) -> impl IntoElement + use<> {
+        let view = cx.entity().downgrade();
+        ensemblr_ui::model_picker::height_probe(move |height, cx| {
+            let rise = if popover {
+                ensemblr_ui::model_picker::rise(height)
+            } else {
+                f32::from(height)
+            };
+            let _gone = view.update(cx, |this, cx| this.overlay_measured(rise, cx));
+        })
+    }
+
+    /// The room the tray has now.
+    const fn tray_room(&self) -> parts::TrayRoom {
+        parts::TrayRoom {
+            width: self.width,
+            open: self.tray_open,
+        }
+    }
+
+    /// Shows every tray card, or the first two rows again.
+    pub(super) fn toggle_tray(&mut self, cx: &mut Context<'_, Self>) {
+        self.tray_open = !self.tray_open;
+        cx.notify();
     }
 
     /// Keeps the column's height, for the popup, when that changed.
@@ -441,18 +554,39 @@ impl ComposerView {
         (draft && fits).then_some(empty::HEADING_ROOM)
     }
 
+    /// A draft tab's heading, centred over the composer while it fits.
+    /// While the model picker is open it fades out, keeping its room: the
+    /// picker rises over it, and a line half under the picker read as cut.
+    fn heading(&self, cx: &App) -> Option<gpui::AnyElement> {
+        self.heading_room().map(|_| {
+            let state = self.state.read(cx);
+            let heading = empty::heading(
+                state.app().read(cx),
+                state.workspace(),
+                state.picked_harness(cx),
+                cx,
+            );
+            div()
+                .flex_none()
+                .w_full()
+                .when(self.picker.is_some(), |shown| shown.opacity(0.))
+                .child(heading)
+                .into_any_element()
+        })
+    }
+
     /// The box: the field, the problem, and the toolbar.
     fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let problem = state.problem().cloned();
-        let ink = cx.theme().foreground;
         // AFK's border: grey and dashed (the plan's Q20).
         let afk = crate::ui::agent::modes::border(&self.state, cx);
         let tokens = parts::token_renderer(&self.state, &self.input);
         let field = Textarea::new(&self.input)
             .appearance(false)
             .aria_label(words::FIELD)
-            .token(tokens);
+            .token(tokens)
+            .on_token_click(parts::token_click(&self.state));
         let lit = {
             #[cfg(any(test, feature = "ui-snapshots"))]
             {
@@ -469,9 +603,7 @@ impl ComposerView {
             .key_context(COMPOSER_CONTEXT)
             .w_full()
             .when_some(afk, gpui::Styled::border_color)
-            .when(lit, |frame| frame.border_color(ink))
             .when(afk.is_some(), gpui::Styled::border_dashed)
-            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ink))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
                 this.state
@@ -483,6 +615,9 @@ impl ComposerView {
             })
             .children(self.dictation_status(cx))
             .child(self.toolbar(window, cx))
+            .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(
+                lit, cx,
+            ))
     }
 }
 
@@ -510,21 +645,27 @@ impl Render for ComposerView {
                     .is_visible()
                     .then(|| crate::ui::sync::banner(self.sync_banner.clone(), cx)),
             )
+            .children(self.facts.secrets.clone().map(|notice| {
+                crate::ui::integrations::secrets::workspace_notice(&self.state, notice, cx)
+            }))
             .children(parts::queue_strip(
                 &self.facts.queue,
                 self.facts.parked,
                 &self.state,
                 cx,
             ))
-            .children(parts::tray(self.state.read(cx).tray(), &self.state, cx))
+            .children(parts::tray(&self.state, self.tray_room(), cx))
             .children(crate::ui::agent::files::linked_row(&self.state, cx))
             .child(self.field_box(window, cx))
+            .child(self.lift.field())
             .child(
                 canvas(
                     move |bounds: Bounds<Pixels>, _, cx| {
                         let height = f32::from(bounds.size.height);
-                        let _gone = measured
-                            .update(cx, |this, cx| this.measured(height + BOTTOM + ABOVE, cx));
+                        let width = f32::from(bounds.size.width);
+                        let _gone = measured.update(cx, |this, cx| {
+                            this.measured(height + BOTTOM + ABOVE, width, cx);
+                        });
                     },
                     |_, (), _, _| {},
                 )
@@ -534,10 +675,7 @@ impl Render for ComposerView {
                 .size_full(),
             );
         let column = cx.entity().downgrade();
-        let heading = self.heading_room().map(|_| {
-            let state = self.state.read(cx);
-            empty::heading(state.app().read(cx), state.workspace(), cx)
-        });
+        let heading = self.heading(cx);
         let centred = heading.is_some();
         // The root takes no pointer events, so the timeline under its
         // empty top scrolls and clicks as if nothing were there.
@@ -603,6 +741,12 @@ impl ComposerView {
         self.renders.get()
     }
 
+    /// The Connectors it last drew the trigger from.
+    #[cfg(test)]
+    pub(crate) const fn connectors(&self) -> Option<&crate::model::agent::connectors::Connectors> {
+        self.facts.connectors.as_ref()
+    }
+
     /// Draws the border a drag of files lights, for the snapshots.
     pub(crate) fn show_drop(&mut self, cx: &mut Context<'_, Self>) {
         self.dropping = true;
@@ -612,6 +756,12 @@ impl ComposerView {
     /// Opens the gauge's popover, for the snapshots.
     pub(crate) fn show_gauge(&mut self, cx: &mut Context<'_, Self>) {
         self.gauge_open = true;
+        cx.notify();
+    }
+
+    /// Opens the Connectors panel, for the snapshots.
+    pub(crate) fn show_connectors(&mut self, cx: &mut Context<'_, Self>) {
+        self.connectors_open = true;
         cx.notify();
     }
 }

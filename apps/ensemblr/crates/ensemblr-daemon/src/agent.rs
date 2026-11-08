@@ -65,6 +65,11 @@ pub(crate) async fn handle(
             links::set(shared, session, dirs).await
         }
         AgentRequest::ListLinkedRecents => links::recents(shared),
+        AgentRequest::SetSessionConnector {
+            session,
+            server,
+            setting,
+        } => crate::connectors::set(shared, session, &server, setting),
         AgentRequest::ListJobs => Ok(compute_queue::list(shared)),
         AgentRequest::CancelJob { job } => compute_queue::cancel(shared, job),
         AgentRequest::StartJobNow { job } => compute_queue::start_now(shared, job),

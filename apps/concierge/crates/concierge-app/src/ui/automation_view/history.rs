@@ -3,6 +3,7 @@
 use concierge_core::AutomationId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use gpui::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
@@ -129,7 +130,7 @@ impl AutomationView {
             return line.into_any_element();
         }
         line.cursor_pointer()
-            .hover(|style| style.bg(cx.theme().accent.opacity(0.5)))
+            .hover(|style| style.bg(Fill::Quiet.color(cx)))
             .on_click(move |_, _, cx| {
                 model.update(cx, |model, cx| model.open_run(task, cx));
             })

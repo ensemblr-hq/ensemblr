@@ -74,6 +74,7 @@ pub(super) async fn create_workspace(
     let created = crate::workspaces::create(
         shared,
         NewWorkspace {
+            id: None,
             project,
             source: SourceRequest::DefaultBranch,
             base: args.base_branch.clone(),

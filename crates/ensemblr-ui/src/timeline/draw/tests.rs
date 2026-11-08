@@ -144,6 +144,7 @@ fn every_kind() -> Vec<Line> {
             "f",
             Entry::Failure(Failure {
                 title: "Rate limited".into(),
+                command: None,
                 next: Some("It goes on once the limit lifts.".into()),
                 recoveries: Vec::new(),
                 resets_at: Some(10_000),
@@ -310,7 +311,8 @@ fn selector(name: String) -> &'static str {
 }
 
 #[gpui::test]
-fn a_folded_grids_peek_keeps_to_its_first_rows_columns_at_every_width(cx: &mut TestAppContext) {
+fn a_folded_grid_ends_at_its_first_whole_row_at_every_width(cx: &mut TestAppContext) {
+    use super::tiles::GAP;
     use gpui::px;
 
     cx.update(gpui_component::init);
@@ -369,33 +371,101 @@ fn a_folded_grids_peek_keeps_to_its_first_rows_columns_at_every_width(cx: &mut T
             let first = cx
                 .debug_bounds(selector(format!("outputs-first-{n}")))
                 .unwrap_or_else(|| panic!("{width}: first row tile {n}"));
-            let peek = cx
-                .debug_bounds(selector(format!("outputs-peek-{n}")))
-                .unwrap_or_else(|| panic!("{width}: peek tile {n}"));
             assert!(
-                (peek.left() - first.left()).abs() < px(0.5),
-                "{width}: column {n}"
+                first.right() <= grid.right() + px(0.5),
+                "{width}: {first:?}"
             );
-            assert!(
-                (peek.size.width - first.size.width).abs() < px(0.5),
-                "{width}: column {n}"
-            );
-            for bounds in [first, peek] {
-                assert!(
-                    bounds.right() <= grid.right() + px(0.5),
-                    "{width}: {bounds:?}"
-                );
-            }
         }
         assert_eq!(
             cx.debug_bounds(selector(format!("outputs-first-{columns}"))),
             None,
             "{width}: the first row holds {columns}"
         );
-        assert_eq!(
-            cx.debug_bounds(selector(format!("outputs-peek-{columns}"))),
-            None,
-            "{width}: the peek holds {columns}"
+        // No sliver of the next row: the control comes straight after.
+        let toggle = cx.debug_bounds("outputs-toggle-t").expect("the control");
+        let last = cx
+            .debug_bounds(selector(format!("outputs-first-{}", columns - 1)))
+            .expect("the first row");
+        assert!(
+            toggle.top() - last.bottom() <= px(GAP + 0.5),
+            "{width}: {last:?} then {toggle:?}"
         );
     }
+}
+
+/// A pending permission whose call is of `kind`.
+fn pending(kind: ToolKind) -> Line {
+    line(
+        "p",
+        Entry::Approval(Approval::Pending(ApprovalCard {
+            request: "r".into(),
+            kind,
+            title: "Claude needs permission to go on".into(),
+            subtitle: None,
+            position: None,
+            why: None,
+            trigger: None,
+            reason: None,
+            held: None,
+            input: SharedString::default(),
+            details_open: false,
+            choices: Vec::new(),
+        })),
+    )
+}
+
+#[gpui::test]
+fn a_permission_of_no_kind_heads_with_the_bell_and_a_known_one_with_its_icon(
+    cx: &mut TestAppContext,
+) {
+    cx.update(gpui_component::init);
+    for (kind, bell) in [(ToolKind::Other, true), (ToolKind::Shell, false)] {
+        let line = pending(kind);
+        let column = Column::new(Preset::concierge(), Actions::default());
+        let (_, cx) = cx.add_window_view(|_, _| FileGrid {
+            column,
+            line,
+            width: 600.,
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+        assert!(cx.debug_bounds("permission-heading").is_some());
+        assert_eq!(cx.debug_bounds("permission-bell").is_some(), bell);
+    }
+}
+
+#[gpui::test]
+fn a_refused_branch_says_why_under_its_prompt_with_try_again(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let asked: Rc<RefCell<Vec<Id>>> = Rc::default();
+    let seen = Rc::clone(&asked);
+    let actions = Actions {
+        branch: Some(Rc::new(move |id, _, _| seen.borrow_mut().push(id.clone()))),
+        ..Actions::default()
+    };
+    let prompt = Prompt {
+        text: "Fix the login redirect".into(),
+        can_branch: true,
+        branch: BranchState::Failed("The agent didn't start".into()),
+        ..Prompt::default()
+    };
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Rows {
+            column: Column::new(Preset::ensemblr(), actions),
+            lines: vec![line("p", Entry::Prompt(prompt))],
+        });
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+
+    let failed = cx
+        .debug_bounds("branch-failed-p")
+        .expect("the refusal shows under the prompt");
+    // Try again sits at the note's right end.
+    let retry = gpui::point(failed.right() - gpui::px(8.), failed.center().y);
+    cx.simulate_click(retry, Modifiers::none());
+
+    assert_eq!(asked.borrow().len(), 1, "Try again asked for the branch");
 }

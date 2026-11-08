@@ -180,6 +180,7 @@ async fn the_client_that_starts_the_daemon() {
     let project = client.add_project(directory.join("src")).await.unwrap();
     let created = client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,
@@ -291,6 +292,7 @@ async fn subscriptions_through_the_socket_follow_a_workspace_until_it_is_deleted
     let project = client.add_project(&source).await.unwrap();
     let created = client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,

@@ -6,6 +6,7 @@
 //! a failure stays in the log and the form comes back. It ends with the
 //! new Project's first Workspace open.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -34,9 +35,8 @@ use crate::ui::setup::{PillTone, pill};
 /// A repository's row.
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
-/// The list's tallest: four rows, and a little of the fifth when the
-/// window has room.
-const LIST_MAX: f32 = ROW * 4.5;
+/// The most rows the list shows, each whole, when the window has room.
+const VISIBLE: f32 = 4.;
 
 /// The avatar in a row.
 const AVATAR: f32 = 28.;
@@ -79,6 +79,8 @@ pub(crate) struct GithubDialog {
     /// The user closed the dialog; a clone still running finishes without it.
     dismissed: bool,
     log_scroll: ScrollHandle,
+    /// A scene's daemon, which answers though no client runs.
+    scene_online: bool,
     _changed: Subscription,
 }
 
@@ -113,10 +115,24 @@ impl GithubDialog {
             log: Vec::new(),
             dismissed: false,
             log_scroll: ScrollHandle::new(),
+            scene_online: false,
             _changed: changed,
         };
         dialog.load(cx);
         dialog
+    }
+
+    /// Whether the daemon answers: nothing clones without it.
+    fn online(&self, cx: &App) -> bool {
+        let app = self.app.read(cx);
+        self.scene_online || (app.client().is_some() && app.io().is_some())
+    }
+
+    /// For a scene: draws the dialog as a connected daemon would.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn as_online(&mut self, cx: &mut Context<'_, Self>) {
+        self.scene_online = true;
+        cx.notify();
     }
 
     /// Asks `gh` for the repositories, through the daemon.
@@ -399,8 +415,16 @@ impl GithubDialog {
         let shown = Rc::clone(&self.shown);
         let count = shown.len();
         let log = if self.log.is_empty() { 0. } else { LOG_HEIGHT };
-        let room = (window.viewport_size().height.as_f32() - 460. - log).clamp(ROW * 2., LIST_MAX);
-        let list_height = (ROW * f32::from(u16::try_from(count).unwrap_or(u16::MAX))).min(room);
+        // Whole rows only: a sliced one reads as a clipping fault.
+        let fits = ((window.viewport_size().height.as_f32() - 460. - log) / ROW)
+            .floor()
+            .clamp(2., VISIBLE);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a whole count between 2 and VISIBLE"
+        )]
+        let list_height = ensemblr_ui::dialog::list_height(count, ROW, fits as usize);
         let repositories: Rc<Vec<GhRepo>> = Rc::new(match &self.repositories {
             Loaded::Ready(repositories) => repositories.clone(),
             _ => Vec::new(),
@@ -409,10 +433,13 @@ impl GithubDialog {
         let (selected, cloning) = (self.selected, self.cloning);
         let app = self.app.clone();
         let this = cx.entity().downgrade();
+        let online = self.online(cx);
         let body = match (&self.repositories, count) {
+            // The banner over the form says why; the list says what waits.
+            _ if !online => empty_state(words::RECENT_OFFLINE, cx),
             (Loaded::Loading, 0) => status(words::LOADING, cx),
-            (Loaded::Failed(why), 0) => status(why, cx),
-            (Loaded::Ready(_), 0) => status(words::NO_REPOSITORIES, cx),
+            (Loaded::Failed(why), 0) => empty_state(why, cx),
+            (Loaded::Ready(_), 0) => empty_state(words::NO_REPOSITORIES, cx),
             _ => uniform_list("github-repositories", count, move |range, _, cx| {
                 range
                     .filter_map(|at| Some((at, *shown.get(at)?)))
@@ -430,9 +457,9 @@ impl GithubDialog {
                             .h(px(ROW))
                             .px_2()
                             .rounded(cx.theme().radius)
-                            .when(at == selected, |row| row.bg(cx.theme().list_active))
+                            .when(at == selected, |row| row.bg(Fill::Selected.color(cx)))
                             .when(at != selected && !cloning, |row| {
-                                row.hover(|row| row.bg(cx.theme().list_hover))
+                                row.hover(|row| row.bg(Fill::Hover.color(cx)))
                             })
                             .when(!cloning, |row| {
                                 row.cursor_pointer().on_click(move |click, window, cx| {
@@ -447,7 +474,7 @@ impl GithubDialog {
                     })
                     .collect()
             })
-            .h(px(list_height))
+            .h(list_height)
             .track_scroll(&self.scroll)
             .into_any_element(),
         };
@@ -546,9 +573,20 @@ fn typed_repository(text: &str) -> bool {
 impl Render for GithubDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let list = self.list(window, cx);
+        // Without the daemon nothing can be cloned: the banner Create
+        // Project shows, over the form.
+        let offline = (!self.online(cx)).then(|| {
+            ensemblr_ui::settings_parts::alert(
+                IconName::CircleAlert,
+                ensemblr_ui::theme::hues(cx).attention,
+                failures::of(&ClientError::Disconnected),
+                cx,
+            )
+        });
         v_flex()
             .w_full()
             .gap_4()
+            .children(offline)
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
@@ -591,6 +629,32 @@ impl GithubDialog {
 }
 
 /// One line where the list goes: loading, a failure, nothing.
+/// The list's empty state: a branch mark over one centred line.
+fn empty_state(text: &str, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    v_flex()
+        .debug_selector(|| "github-empty".to_owned())
+        .w_full()
+        .py_4()
+        .px_4()
+        .gap_2()
+        .items_center()
+        .child(
+            Icon::default()
+                .path("icons/git-branch.svg")
+                .size(px(20.))
+                .text_color(muted),
+        )
+        .child(
+            div()
+                .text_body()
+                .text_center()
+                .text_color(muted)
+                .child(text.to_owned()),
+        )
+        .into_any_element()
+}
+
 fn status(text: &str, cx: &App) -> AnyElement {
     h_flex()
         .h(px(ROW))

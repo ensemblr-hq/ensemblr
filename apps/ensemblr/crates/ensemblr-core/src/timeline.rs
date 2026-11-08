@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::attachment::Attachment;
 use crate::checkpoint::{CheckpointProblem, TurnId};
-use crate::message::Token;
+use crate::message::{PromptId, Token};
 use crate::modes::SessionModes;
 use crate::permission::{ApprovalAnswer, AskReason, RefuseReason};
 use crate::plan::PlanDecision;
@@ -67,6 +67,11 @@ pub enum EntryKind {
         /// back (phase 11); `None` for a Steer, or when none was taken.
         #[serde(default)]
         checkpoint: Option<TurnId>,
+        /// The id the client that sent it picked (r12), which it matches
+        /// its pending copy by; `None` for a prompt sent without one (an
+        /// older client, the CLI, an agent) and before r12.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt_id: Option<PromptId>,
     },
     /// A finished block of the answer.
     Text {

@@ -108,6 +108,12 @@ pub(crate) struct LinearModel {
     pub(crate) edit_request: u64,
     /// The editor rail is open.
     pub(crate) editing: bool,
+    /// The Save whose answer closes the editor; a refused one leaves it
+    /// open, the fields as typed, with the failure on it.
+    pub(crate) saving: Option<Saving>,
+    /// The editor's draft: one more each time its title or description
+    /// changes, so a Save's answer knows whether more was typed since.
+    pub(crate) draft: u64,
     /// The last request's user-facing failure.
     pub(crate) failure: Option<String>,
     /// The latest non-fatal integration notice.
@@ -123,6 +129,14 @@ pub(crate) struct LinearModel {
 }
 
 impl LinearModel {
+    /// Whether a Linear account is on this computer, signed in or due to
+    /// sign in again: the sidebar's Linear row shows then.
+    pub(crate) fn connected(&self) -> bool {
+        self.info
+            .as_ref()
+            .is_some_and(|info| !info.linear.is_empty())
+    }
+
     /// Who the user is signed in to Linear as, for "assigned to me".
     /// GitHub's login isn't known on this side, so its issues never match.
     pub(crate) fn me(&self) -> Vec<Person> {
@@ -295,6 +309,16 @@ const fn state_rank(state: ensemblr_core::integrations::IssueState) -> u8 {
     }
 }
 
+/// A Save on its way to Linear: its request, and the draft it sent. Its
+/// answer closes the editor only while the draft is still that one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Saving {
+    /// The edit request that carries it.
+    pub(crate) request: u64,
+    /// [`LinearModel::draft`] when it was sent.
+    pub(crate) draft: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_core::integrations::{
@@ -409,5 +433,21 @@ mod tests {
         let me = model.me();
         assert_eq!(me.len(), 1);
         assert_eq!(me[0].id, "user-ada");
+    }
+
+    #[test]
+    fn linear_is_connected_once_an_account_is_on_this_computer() {
+        use ensemblr_client::integrations::{IntegrationsInfo, KeyringState};
+        let mut model = LinearModel::default();
+        assert!(!model.connected());
+        model.info = Some(IntegrationsInfo {
+            keyring: KeyringState::Unavailable {
+                problem: ensemblr_client::integrations::KeyringProblem::NoKeyring,
+            },
+            linear_client_id: true,
+            linear: Vec::new(),
+            infisical: Vec::new(),
+        });
+        assert!(!model.connected(), "the feed, but no account");
     }
 }

@@ -9,7 +9,9 @@ use ensemblr_client::PlanAnswer;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::plan::PlanDecision;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -19,7 +21,7 @@ use gpui::{
     Styled as _, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::text::{TextView, TextViewStyle};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
@@ -149,12 +151,11 @@ fn pending(
                         )
                         .child(
                             Button::new("plan-approve")
-                                .primary()
+                                .primary_action(!deciding, cx)
                                 .dense()
                                 .label(words::APPROVE)
                                 .tip(words::APPROVE_DOES)
                                 .loading(deciding)
-                                .disabled(deciding)
                                 .on_click(answer(PlanAnswer::Approve { message: None })),
                         ),
                 ),
@@ -199,32 +200,35 @@ where
         .dropdown_caret(true)
         // The bar sits just above the composer at the window's foot: the
         // menu opens upward, never slid back over its own button.
-        .dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |menu, _, cx| {
+        .dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |menu, window, cx| {
             let same = std::rc::Rc::clone(&same);
-            let mut menu = menu
-                .min_w(px(MENU_WIDTH))
-                .max_w(px(MENU_WIDTH))
-                .scrollable(true)
-                .item(
-                    PopupMenuItem::new(words::SAME_MODEL)
-                        .on_click(move |event, window, cx| same(event, window, cx)),
-                );
+            // Same model is what a hand-off does unless the user picks
+            // another, so it carries the check.
+            let mut rows = Menu::new().row(
+                Row::new(words::SAME_MODEL)
+                    .checked(true)
+                    .on_click(move |event, window, cx| same(event, window, cx)),
+            );
             let catalogue = composer
                 .upgrade()
                 .and_then(|composer| composer.read(cx).catalogue().cloned())
                 .unwrap_or_default();
             for group in catalogue.groups {
-                menu = menu.separator().label(group.provider.clone());
+                rows = rows.heading(group.provider.clone());
                 for model in group.models {
                     let picks = std::rc::Rc::clone(&picks);
                     let id = model.id.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(model.display_name.clone())
+                    rows = rows.row(
+                        Row::new(model.display_name.clone())
                             .on_click(move |_, window, cx| picks(id.clone(), window, cx)),
                     );
                 }
             }
-            menu
+            rows.build(
+                menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)),
+                window,
+                cx,
+            )
         })
 }
 

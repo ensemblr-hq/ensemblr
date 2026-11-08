@@ -37,6 +37,8 @@ actions!(
         NewChatTab,
         /// Closes the open chat tab; its Session closes and its queue goes.
         CloseTab,
+        /// Reopens the chat tab closed last, from the Closed tabs list.
+        ReopenClosedTab,
         /// Opens the next chat tab, round to the first.
         NextTab,
         /// Opens the previous chat tab, round to the last.
@@ -86,6 +88,10 @@ pub(crate) struct Recover {
     pub(crate) recovery: Recovery,
     /// The turn that failed, whose prompt Retry and Edit prompt take.
     pub(crate) turn: u32,
+    /// A prompt that wasn't sent, by its echo's id
+    /// (`model::chat::echo`): Retry sends it again, Edit prompt takes it
+    /// back; `turn` means nothing then.
+    pub(crate) echo: Option<u64>,
 }
 
 /// Every chat tab command.
@@ -93,6 +99,7 @@ pub(crate) struct Recover {
 pub(crate) enum ChatTabCommand {
     NewTab,
     CloseTab,
+    ReopenClosedTab,
     NextTab,
     PreviousTab,
     /// ⌘1–⌘8.
@@ -152,6 +159,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         ChatTabCommand::CloseTab,
         &[(MenuPlace::File, 8)],
         Keys::Global("secondary-w"),
+    ),
+    command(
+        ChatTabCommand::ReopenClosedTab,
+        &[(MenuPlace::File, 8)],
+        Keys::Global("secondary-shift-t"),
     ),
     // Edit.
     command(ChatTabCommand::Send, &[(MenuPlace::Edit, 0)], Keys::None),
@@ -263,6 +275,9 @@ pub(crate) fn availability(id: ChatTabCommand, ctx: &Ctx) -> Availability {
         ChatTabCommand::Stop if shown.is_live() && !ctx.chat.running => {
             Disabled(DisabledReason::NoTurn)
         }
+        ChatTabCommand::ReopenClosedTab if shown.is_live() && !ctx.chat.closed => {
+            Disabled(DisabledReason::NoClosedTab)
+        }
         _ => shown,
     }
 }
@@ -272,6 +287,7 @@ pub(crate) fn action(id: ChatTabCommand) -> Box<dyn Action> {
     match id {
         ChatTabCommand::NewTab => Box::new(NewChatTab),
         ChatTabCommand::CloseTab => Box::new(CloseTab),
+        ChatTabCommand::ReopenClosedTab => Box::new(ReopenClosedTab),
         ChatTabCommand::NextTab => Box::new(NextTab),
         ChatTabCommand::PreviousTab => Box::new(PreviousTab),
         ChatTabCommand::GoToTab(index) => Box::new(GoToTab { index }),
@@ -328,11 +344,12 @@ mod tests {
                 "{id:?} can't be reached"
             );
         }
-        assert_eq!(ids.len(), 25);
+        assert_eq!(ids.len(), 26);
     }
 
     #[test]
-    fn chat_tab_commands_are_live_on_a_selected_workspace_and_stop_while_a_turn_runs() {
+    fn chat_tab_commands_are_live_on_a_selected_workspace_stop_while_a_turn_runs_and_reopen_after_a_close()
+     {
         let contexts = contexts();
         let selected = &contexts[3].1;
         let running = crate::command::Ctx {
@@ -341,6 +358,7 @@ mod tests {
                     uuid::Uuid::from_u128(9),
                 ))),
                 running: true,
+                closed: true,
             },
             ..selected.clone()
         };
@@ -356,7 +374,7 @@ mod tests {
             assert!(availability(id, &running).is_live(), "{id:?}");
             assert_eq!(
                 availability(id, selected).is_live(),
-                id != ChatTabCommand::Stop,
+                !matches!(id, ChatTabCommand::Stop | ChatTabCommand::ReopenClosedTab),
                 "{id:?}"
             );
         }

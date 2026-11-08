@@ -169,6 +169,7 @@ async fn create(client: &Client, arguments: Create) -> Result<(), CliError> {
         (None, None, None) => SourceRequest::DefaultBranch,
     };
     let new = NewWorkspace {
+        id: None,
         project: project.resolve(client).await?,
         source,
         base,

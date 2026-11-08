@@ -238,3 +238,19 @@ fn the_changes_tab_lays_out_what_the_feed_brings(cx: &mut TestAppContext) {
     cx.run_until_parked();
     tab.read_with(cx, |tab, _| assert_ne!(tab.row_count(), 0));
 }
+
+#[gpui::test]
+fn each_split_column_scrolls_sideways_on_its_own(cx: &mut TestAppContext) {
+    use crate::state::review::code_doc::scroll_slot;
+    let (_, review) = offline(cx);
+    let doc = cx.new(|cx| CodeDoc::offline(review, diff_preview(), diff_content(), cx));
+    doc.update(cx, |doc, cx| {
+        doc.scroll_x(scroll_slot(Side::New, true), -40., 400., 100., cx);
+    });
+    doc.read_with(cx, |doc, _| {
+        assert!((doc.offset(Side::New, true) - 40.).abs() < f32::EPSILON);
+        assert!(doc.offset(Side::Old, true).abs() < f32::EPSILON);
+        // Unified rows keep the first column's offset.
+        assert!(doc.offset(Side::New, false).abs() < f32::EPSILON);
+    });
+}

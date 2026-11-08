@@ -193,6 +193,16 @@ struct Follows {
     checks: Option<Task<()>>,
 }
 
+/// Why the last merge couldn't be prepared, and the command it asks the
+/// user to run, if any, for the command chip.
+#[derive(Debug, Clone)]
+pub(crate) struct MergeFailure {
+    /// What went wrong.
+    pub(crate) why: gpui::SharedString,
+    /// The command to run, such as gh's sign-in.
+    pub(crate) command: Option<&'static str>,
+}
+
 /// The review side of one Main window.
 pub(crate) struct ReviewState {
     app: Entity<AppState>,
@@ -214,6 +224,9 @@ pub(crate) struct ReviewState {
     /// Requests to the daemon still on their way: the panel's action
     /// buttons wait while one runs, so a double click sends one.
     in_flight: u32,
+    /// Why the last merge couldn't be prepared: Checks says it under
+    /// Merge… until the next try.
+    merge_failure: Option<MergeFailure>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -239,10 +252,26 @@ impl ReviewState {
             active: None,
             thread: None,
             in_flight: 0,
+            merge_failure: None,
             subscriptions,
         };
         state.reconcile(cx);
         state
+    }
+
+    /// Why the last merge couldn't be prepared, while Checks shows it.
+    pub(crate) const fn merge_failure(&self) -> Option<&MergeFailure> {
+        self.merge_failure.as_ref()
+    }
+
+    /// Records why a merge couldn't be prepared, or clears it for a new try.
+    pub(crate) fn set_merge_failure(
+        &mut self,
+        why: Option<MergeFailure>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.merge_failure = why;
+        cx.notify();
     }
 
     /// Whether a request to the daemon is on its way.

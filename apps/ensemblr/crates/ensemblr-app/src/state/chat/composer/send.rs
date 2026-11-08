@@ -1,28 +1,29 @@
 //! Sending (the plan's §1.5, §3.6): Send follows config.json's follow-up
 //! behaviour while a turn runs, Send now steers and Queue queues whatever
-//! it says (`SendHow`). A Session's message shows at once as a pending
-//! prompt (part A's `pend`) until the daemon records it; a draft tab's
-//! first message opens its Session with the model and level picked. The
-//! field empties the moment a message leaves; one the daemon refuses comes
-//! back after what the draft holds (Concierge ADR 0043), into the tab's
-//! draft in `AppState` when its composer has gone meanwhile. Here too: Stop,
-//! the failure rows' recoveries, the queue's strip, the model and thinking
-//! picker.
+//! it says (`SendHow`). Every message shows in its tab's timeline the
+//! moment Send is pressed, a draft tab's first one too, as an echo in
+//! `AppState` (`model::chat::echo`) until the daemon records it; a draft
+//! tab's first message opens its Session with the model and level picked.
+//! The field empties the moment a message leaves. One the daemon refuses,
+//! or that can't reach it, stays in the timeline with why, Retry and Edit,
+//! which puts it back after what the draft holds (Concierge ADR 0043).
+//! Here too: Stop, the failure rows' recoveries, the queue's strip, the
+//! model and thinking picker.
 
 use ensemblr_client::{ClientError, NewSession, SessionSummary, WorkspacesEvent};
 use ensemblr_core::catalogue::ModelEntry;
 use ensemblr_core::followup::{Disposition, SendHow};
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::{SessionId, ThinkingLevel};
-use gpui::{AsyncApp, Context, Entity, SharedString, WeakEntity};
+use gpui::Context;
 use gpui_component::input::InputContent;
 
 use super::{ComposerEvent, ComposerState};
-use crate::model::chat::TabKey;
-use crate::model::chat::composer::{appended, next_level};
+use crate::model::chat::composer::next_level;
+use crate::model::chat::echo::{EchoState, new_prompt_id};
 use crate::model::chat::failure::Recovery;
+use crate::model::chat::{ChatTabs, TabKey};
 use crate::state::app::{AppState, Feed};
-use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
 
@@ -60,10 +61,43 @@ impl ComposerState {
         });
         cx.emit(ComposerEvent::Sent);
         match self.tab {
-            TabKey::Draft(_) => self.open_session(message, cx),
-            TabKey::Session(session) => self.send_to(session, message, how, cx),
+            TabKey::Draft(_) => self.open_session(message, None, cx),
+            TabKey::Session(session) => self.send_to(session, message, (how, None), cx),
         }
         cx.notify();
+    }
+
+    /// What a prompt that wasn't sent offers: Retry sends echo `id` again,
+    /// in its place; Edit prompt takes it out and puts it back in the
+    /// draft.
+    pub(crate) fn recover_echo(&mut self, recovery: Recovery, id: u64, cx: &mut Context<'_, Self>) {
+        let echo = self
+            .app
+            .read(cx)
+            .chat()
+            .echoes_of(self.tab)
+            .iter()
+            .find(|echo| echo.id == id)
+            .cloned();
+        let Some(echo) = echo else {
+            return;
+        };
+        match (recovery, self.tab) {
+            (Recovery::Retry, TabKey::Draft(_)) if !self.sending => {
+                self.open_session(echo.message, Some(id), cx);
+            }
+            (Recovery::Retry, TabKey::Session(session)) if !self.sending => {
+                self.send_to(session, echo.message, (SendHow::Auto, Some(id)), cx);
+            }
+            (Recovery::EditPrompt, _) => {
+                self.app.update(cx, |app, cx| {
+                    app.chat_mut().take_echo(id);
+                    cx.notify();
+                });
+                cx.emit(ComposerEvent::GiveBack(echo.message));
+            }
+            _ => {}
+        }
     }
 
     /// Stops the tab's turn.
@@ -89,9 +123,12 @@ impl ComposerState {
             .and_then(|timeline| timeline.read(cx).prompt(turn));
         match (recovery, prompt) {
             (Recovery::Continue, _) => {
-                self.send_to(session, Message::text(words::CONTINUE), SendHow::Auto, cx);
+                let carry_on = Message::text(words::CONTINUE);
+                self.send_to(session, carry_on, (SendHow::Auto, None), cx);
             }
-            (Recovery::Retry, Some(prompt)) => self.send_to(session, prompt, SendHow::Auto, cx),
+            (Recovery::Retry, Some(prompt)) => {
+                self.send_to(session, prompt, (SendHow::Auto, None), cx);
+            }
             (Recovery::EditPrompt, Some(prompt)) => cx.emit(ComposerEvent::GiveBack(prompt)),
             (Recovery::Retry | Recovery::EditPrompt, None) => self.say(words::PROMPT_GONE, cx),
             // The row opens the Permission mode menu itself.
@@ -104,6 +141,7 @@ impl ComposerState {
         let mut queue = self.queue(cx);
         if index < queue.len() {
             queue.remove(index);
+            self.unqueue(index, cx);
             self.edit_queue(queue, cx);
         }
     }
@@ -127,6 +165,7 @@ impl ComposerState {
         let mut queue = self.queue(cx);
         if index < queue.len() {
             let message = queue.remove(index);
+            self.unqueue(index, cx);
             self.edit_queue(queue, cx);
             cx.emit(ComposerEvent::GiveBack(message));
         }
@@ -234,15 +273,19 @@ impl ComposerState {
     }
 
     /// Opens the draft tab's Session with `message`: the tab becomes the
-    /// Session's.
-    fn open_session(&mut self, message: Message, cx: &mut Context<'_, Self>) {
+    /// Session's. It shows at once as an echo, `echo` when it is one sent
+    /// again, until the daemon records it; failed, with why, when the
+    /// Session can't open.
+    fn open_session(&mut self, message: Message, echo: Option<u64>, cx: &mut Context<'_, Self>) {
         let TabKey::Draft(number) = self.tab else {
             return;
         };
         let draft = self.draft(cx);
         // Named here, so the tab knows its Session's summary on arrival.
         let id = SessionId::from_uuid(uuid::Uuid::now_v7());
+        let prompt_id = self.prompt_id_for(echo, cx);
         let new = NewSession {
+            prompt_id: Some(prompt_id),
             id: Some(id),
             workspace: self.workspace,
             model: draft.model,
@@ -262,8 +305,14 @@ impl ComposerState {
             return;
         };
         self.sending = true;
-        let (app, workspace) = (self.app.clone(), self.workspace);
-        app.update(cx, |app, _| app.chat_mut().opening(workspace, number, id));
+        let (app, workspace, tab) = (self.app.clone(), self.workspace, self.tab);
+        let echo = app.update(cx, |app, cx| {
+            let chat = app.chat_mut();
+            chat.opening(workspace, number, id);
+            let id = echo_of(chat, tab, message, (echo, prompt_id));
+            cx.notify();
+            id
+        });
         cx.spawn(async move |this, cx| match opening.await {
             Ok(summary) => {
                 cx.update(|cx| {
@@ -278,66 +327,107 @@ impl ComposerState {
                 });
             }
             Err(error) => {
-                // A Session recorded before its start failed keeps the tab,
-                // and the message goes back into its composer.
-                let tab = cx.update(|cx| {
-                    app.update(cx, |app, _| app.chat_mut().settle(workspace, number, false))
+                // A Session recorded before its start failed keeps the tab;
+                // the echo says why in whichever tab holds it now.
+                cx.update(|cx| {
+                    app.update(cx, |app, cx| {
+                        app.chat_mut().settle(workspace, number, false);
+                        app.chat_mut()
+                            .set_echo(echo, EchoState::Failed(failures::of(&error)));
+                        cx.notify();
+                    });
                 });
-                give_back(&this, &app, tab, message, failures::of(&error).into(), cx);
+                let _closed = this.update(cx, |this, cx| {
+                    this.sending = false;
+                    cx.notify();
+                });
             }
         })
         .detach();
     }
 
-    /// Sends `session` `message`, shown pending until the daemon records
-    /// it.
+    /// Sends `session` `message` as `how` says. It shows at once as an
+    /// echo, the failed echo `echo` again when it is one retried, until the
+    /// daemon records it; a queued one waits in the queue's strip; a
+    /// refused one stays, failed, with why.
     fn send_to(
         &mut self,
         session: SessionId,
         message: Message,
-        how: SendHow,
+        (how, echo): (SendHow, Option<u64>),
         cx: &mut Context<'_, Self>,
     ) {
         let sent = message.clone();
+        let prompt_id = self.prompt_id_for(echo, cx);
         let Some(sending) = self.client_run(cx, move |client| async move {
-            client.send(session, sent, how).await
+            client.send_as(session, sent, (how, Some(prompt_id))).await
         }) else {
             cx.emit(ComposerEvent::GiveBack(message));
             self.say(words::NOT_CONNECTED, cx);
             return;
         };
-        let pending = self.timeline.clone().map(|timeline| {
-            let id = timeline.update(cx, |timeline, cx| timeline.pend(message.clone(), cx));
-            (timeline, id)
+        let (app, tab) = (self.app.clone(), self.tab);
+        let echo = app.update(cx, |app, cx| {
+            let id = echo_of(app.chat_mut(), tab, message, (echo, prompt_id));
+            cx.notify();
+            id
         });
         self.sending = true;
-        let (app, tab) = (self.app.clone(), self.tab);
         cx.spawn(async move |this, cx| {
-            let sent = sending.await;
-            let refused = match sent {
-                // The daemon's prompt takes the pending one's place.
+            let state = match sending.await {
+                // The daemon's prompt takes the echo's place.
                 Ok(Disposition::Start | Disposition::Steer) => None,
-                Ok(Disposition::Queue) => {
-                    unpend(pending.as_ref(), cx);
-                    None
-                }
-                Ok(Disposition::Refuse) => Some(SharedString::from(words::BLOCKED)),
-                Err(error) => Some(failures::of(&error).into()),
+                Ok(Disposition::Queue) => Some(EchoState::Queued),
+                Ok(Disposition::Refuse) => Some(EchoState::Failed(words::BLOCKED.to_owned())),
+                Err(error) => Some(EchoState::Failed(failures::of(&error))),
             };
-            match refused {
-                Some(why) => {
-                    unpend(pending.as_ref(), cx);
-                    give_back(&this, &app, tab, message, why, cx);
-                }
-                None => {
-                    let _closed = this.update(cx, |this, cx| {
-                        this.sending = false;
-                        cx.notify();
+            if let Some(state) = state {
+                cx.update(|cx| {
+                    app.update(cx, |app, cx| {
+                        if app.chat_mut().set_echo(echo, state) {
+                            cx.notify();
+                        }
                     });
-                }
+                });
             }
+            let _closed = this.update(cx, |this, cx| {
+                this.sending = false;
+                cx.notify();
+            });
         })
         .detach();
+    }
+
+    /// Queued message `index` left the queue unsent: its echo goes.
+    fn unqueue(&self, index: usize, cx: &mut Context<'_, Self>) {
+        let prompt_id = self
+            .timeline
+            .as_ref()
+            .and_then(|timeline| timeline.read(cx).detail())
+            .and_then(|detail| detail.queue.get(index))
+            .and_then(|queued| queued.prompt_id);
+        if let Some(prompt_id) = prompt_id {
+            self.app.update(cx, |app, cx| {
+                app.chat_mut().unqueue(prompt_id);
+                cx.notify();
+            });
+        }
+    }
+
+    /// The prompt id `message` goes under: failed echo `again`'s, when it
+    /// is one retried, else a new one.
+    fn prompt_id_for(&self, again: Option<u64>, cx: &gpui::App) -> PromptId {
+        again
+            .and_then(|id| {
+                self.app
+                    .read(cx)
+                    .chat()
+                    .echoes_of(self.tab)
+                    .iter()
+                    .find(|echo| echo.id == id)
+                    .map(|echo| echo.prompt_id)
+            })
+            .unwrap_or_else(new_prompt_id)
     }
 
     /// The Session's queue as it is now.
@@ -446,44 +536,20 @@ fn opened(
     );
 }
 
-/// Takes the pending prompt back out of its timeline.
-fn unpend(pending: Option<&(Entity<SessionTimeline>, u64)>, cx: &mut AsyncApp) {
-    if let Some((timeline, id)) = pending {
-        let id = *id;
-        cx.update(|cx| timeline.update(cx, |timeline, cx| timeline.unpend(id, cx)));
-    }
-}
-
-/// `message`, refused for `why`, goes back into the field after what it
-/// holds; into the tab's draft when its composer has gone.
-fn give_back(
-    this: &WeakEntity<ComposerState>,
-    app: &Entity<AppState>,
+/// `message`, sent from `tab` as `prompt_id`, as its echo: `again`, back
+/// on its way when it is a failed one retried, else a new one; its id.
+fn echo_of(
+    chat: &mut ChatTabs,
     tab: TabKey,
     message: Message,
-    why: SharedString,
-    cx: &mut AsyncApp,
-) {
-    let (back, said) = (message.clone(), why.to_string());
-    let given = this.update(cx, |this, cx| {
-        this.sending = false;
-        if this.tab != tab {
-            return false;
+    (again, prompt_id): (Option<u64>, PromptId),
+) -> u64 {
+    match again {
+        Some(id) if chat.echo_mut(id).is_some() => {
+            chat.set_echo(id, EchoState::Sending);
+            id
         }
-        cx.emit(ComposerEvent::GiveBack(back));
-        this.say(why, cx);
-        true
-    });
-    if !given.unwrap_or(false) {
-        // Its tab's composer takes it back once that tab is open.
-        cx.update(|cx| {
-            app.update(cx, |app, cx| {
-                let given_back = &mut app.chat_mut().given_back;
-                let (kept, _) = given_back.remove(&tab).unwrap_or_default();
-                given_back.insert(tab, (appended(kept, message), said));
-                cx.notify();
-            });
-        });
+        _ => chat.echo(tab, message, prompt_id),
     }
 }
 

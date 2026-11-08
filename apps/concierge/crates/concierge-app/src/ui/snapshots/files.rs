@@ -52,12 +52,13 @@ fn render(scene: Scene, picture: &Path, mode: ThemeMode, path: &Path) {
     let picture = picture.to_path_buf();
     let window = cx
         .open_window(size(px(300.), px(260.)), |window, cx| {
-            let menu = PopupMenu::build(window, cx, |menu, _, cx| match scene {
-                Scene::Picture => file_items(menu, &FileTarget::of(&picture), &app, cx),
+            let menu = PopupMenu::build(window, cx, |menu, window, cx| match scene {
+                Scene::Picture => file_items(menu, &FileTarget::of(&picture), &app, window, cx),
                 Scene::Missing => file_items(
                     menu,
                     &FileTarget::of(&picture.with_file_name("deleted.png")),
                     &app,
+                    window,
                     cx,
                 ),
                 Scene::Places => places_menu(
@@ -69,6 +70,7 @@ fn render(scene: Scene, picture: &Path, mode: ThemeMode, path: &Path) {
                         &["/home/me/Downloads/Bank statements".into()],
                     ),
                     &app,
+                    window,
                     cx,
                 ),
             });

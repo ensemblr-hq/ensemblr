@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ProjectId, TaskId};
 use concierge_protocol::{
-    GrantStatus, ModelOption, NewTask, NewTaskDefaults, Request, Response, TaskInfo,
+    GrantStatus, HarnessModels, ModelOption, NewTask, NewTaskDefaults, Request, Response, TaskInfo,
 };
 
 use super::Client;
@@ -22,6 +22,11 @@ pub struct DefaultsWithModels {
     /// The Harnesses installed on this Machine, so a picker can disable the
     /// others (ADR 0087).
     pub installed_harnesses: Vec<Harness>,
+    /// The starred models, `<harness word>/<model>`, in the order starred
+    /// (ADR 0144).
+    pub starred_models: Vec<String>,
+    /// Each installed Harness's models, as it last offered them.
+    pub harness_models: Vec<HarnessModels>,
 }
 
 // Choosing a Task's Access level.
@@ -202,10 +207,14 @@ impl Client {
                 defaults,
                 models,
                 installed_harnesses,
+                starred_models,
+                harness_models,
             } => Ok(DefaultsWithModels {
                 defaults,
                 models,
                 installed_harnesses,
+                starred_models,
+                harness_models,
             }),
             _ => Err(ClientError::Unexpected),
         }
@@ -236,10 +245,52 @@ impl Client {
                 defaults,
                 models,
                 installed_harnesses,
+                starred_models,
+                harness_models,
             } => Ok(DefaultsWithModels {
                 defaults,
                 models,
                 installed_harnesses,
+                starred_models,
+                harness_models,
+            }),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Stars `model` in the model picker, `<harness word>/<model>`, or
+    /// takes its star off (ADR 0144); answers with the defaults and the
+    /// stars as stored.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: a
+    /// model that isn't a Harness's fails with
+    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
+    pub async fn star_model(
+        &self,
+        model: String,
+        starred: bool,
+    ) -> Result<DefaultsWithModels, ClientError> {
+        match self
+            .request(Request::StarModel(concierge_protocol::StarModel {
+                model,
+                starred,
+            }))
+            .await?
+        {
+            Response::NewTaskDefaults {
+                defaults,
+                models,
+                installed_harnesses,
+                starred_models,
+                harness_models,
+            } => Ok(DefaultsWithModels {
+                defaults,
+                models,
+                installed_harnesses,
+                starred_models,
+                harness_models,
             }),
             _ => Err(ClientError::Unexpected),
         }

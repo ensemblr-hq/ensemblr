@@ -37,7 +37,7 @@ const PANEL_WIDTH: f32 = 248.;
 /// The meter for `usage`: the ring, which opens the panel.
 pub(crate) fn meter(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Popover {
     let label = summary(usage);
-    Popover::new("context-window-meter")
+    ensemblr_ui::chrome::overlay(Popover::new("context-window-meter"), cx)
         .anchor(Anchor::BottomRight)
         .trigger(
             Button::new("context-window-meter-ring")

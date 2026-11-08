@@ -25,7 +25,7 @@ pub fn model_trigger(
 
 /// The most characters of a model's name the control shows: a long Pi
 /// name would push Send onto a line of its own. The picker shows it whole.
-pub const MOST_NAME: usize = 28;
+pub const MOST_NAME: usize = 22;
 
 /// What the control says: `model`, cut at [`MOST_NAME`], then `level`
 /// after a dot when there is one, as in "Opus 5.5 · High".

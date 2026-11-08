@@ -16,8 +16,11 @@
 //! is saved on every keystroke without a notify, so typing redraws nothing
 //! but the composer.
 
+pub(crate) mod branch;
+pub(crate) mod closed;
 pub(crate) mod composer;
 pub(crate) mod draft;
+pub(crate) mod echo;
 pub(crate) mod failure;
 pub(crate) mod previews;
 pub(crate) mod tabs;
@@ -162,6 +165,10 @@ pub(crate) struct ChatTabs {
     /// Messages refused after their tab changed hands, with why, for that
     /// tab's composer to take back once it is open.
     pub(crate) given_back: HashMap<TabKey, (Message, String)>,
+    /// Each tab's prompts sent and not yet recorded ([`echo`]).
+    pub(crate) echoes: HashMap<TabKey, Vec<echo::Echo>>,
+    /// The last echo's id.
+    pub(crate) next_echo: u64,
 }
 
 /// What the chat tab commands' availability depends on (`command::chat`).
@@ -171,6 +178,8 @@ pub(crate) struct ChatCtx {
     pub(crate) active: Option<TabKey>,
     /// Its Session runs a turn or waits for the user: Stop stops it.
     pub(crate) running: bool,
+    /// A tab of it was closed: Reopen Closed Tab brings one back.
+    pub(crate) closed: bool,
 }
 
 impl ChatCtx {
@@ -192,7 +201,13 @@ impl ChatCtx {
             }),
             _ => false,
         };
-        Self { active, running }
+        let closed =
+            workspace.is_some_and(|workspace| !closed::closed(store, tabs, workspace).is_empty());
+        Self {
+            active,
+            running,
+            closed,
+        }
     }
 }
 

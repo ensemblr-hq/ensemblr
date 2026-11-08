@@ -1,8 +1,9 @@
 //! The sidebar scenes (phase 7, Builder B): the footer's health popover
 //! and a Workspace row's menu, from the command table (plan §4.1 #6, #7);
-//! a Project header's menu and its Create from… on pull requests and on
-//! branches.
+//! a Project header's menu and its Create from… on pull requests, on
+//! branches and on a Backlog long enough to scroll, its search focused.
 
+use ensemblr_client::integrations::TrackersEvent;
 use ensemblr_client::{BranchInfo, PullRequestInfo};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -33,6 +34,16 @@ pub(super) fn scenes() -> Vec<Scene> {
         }),
         scene("create-from-branches", |chrome, window, cx| {
             create_from(Tab::Branches, 2, chrome, window, cx)
+        }),
+        scene("create-from-issues", |chrome, window, cx| {
+            create_from(Tab::Issues, 0, chrome, window, cx)
+        }),
+        scene("create-from-creating", |chrome, window, cx| {
+            made(None, chrome, window, cx)
+        }),
+        scene("create-from-failed", |chrome, window, cx| {
+            let why = "you/project-menu is checked out in another worktree.";
+            made(Some(why), chrome, window, cx)
         }),
     ]
 }
@@ -67,7 +78,9 @@ fn project_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let main = main_window(chrome, window, cx);
     let sidebar = main.read(cx).sidebar().clone();
     sidebar.update(cx, |sidebar, cx| {
-        sidebar.open_project_menu(project_id(1), point(px(160.), px(150.)), window, cx);
+        // Right-clicked on the header itself (y 309), as a person would; at
+        // y 150 it opened over Needs you and read as a menu flipped upward.
+        sidebar.open_project_menu(project_id(1), point(px(160.), px(312.)), window, cx);
     });
     main.into()
 }
@@ -82,6 +95,16 @@ fn create_from(
     cx: &mut App,
 ) -> AnyView {
     let app = cx.new(|_| crowded());
+    // Twice the issues the list shows, so the Issues tab scrolls.
+    app.update(cx, |app, _| {
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            TrackersEvent::Resubscribed {
+                issues: crate::ui::create_from::testing::long_backlog(),
+                freshness: Vec::new(),
+            },
+        );
+    });
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
     let held = held_branch(&app, cx);
@@ -89,6 +112,28 @@ fn create_from(
         let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.receive(tab, sources(&held), selected, window, cx);
+        });
+    });
+    main.into()
+}
+
+/// Create from… on the first Project's branches, the second row chosen: its
+/// Workspace on its way, or, with `failed`, why it wasn't made.
+fn made(
+    failed: Option<&'static str>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    let held = held_branch(&app, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::Branches, sources(&held), 1, window, cx);
+            dialog.show_made(failed, cx);
         });
     });
     main.into()
@@ -147,6 +192,16 @@ fn sources(held: &str) -> (Vec<BranchInfo>, Vec<PullRequestInfo>) {
 /// A crowded main window shared by the sidebar overlays.
 pub(super) fn main_window(chrome: Chrome, window: &mut Window, cx: &mut App) -> Entity<MainWindow> {
     let app = cx.new(|_| crowded());
+    // Twice the issues the list shows, so the Issues tab scrolls.
+    app.update(cx, |app, _| {
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            TrackersEvent::Resubscribed {
+                issues: crate::ui::create_from::testing::long_backlog(),
+                freshness: Vec::new(),
+            },
+        );
+    });
     let layout = cx.new(|_| Layout::in_memory());
     cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))
 }

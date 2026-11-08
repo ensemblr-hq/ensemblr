@@ -3,24 +3,27 @@
 //! tall as its content; a collapsed one, 132 wide, lists its cards compactly, a
 //! mark and a name on a 28 px pitch, under a header whose chevron says a
 //! click opens it, and still takes a drop. An empty expanded one says so
-//! in a 38 px dashed box.
+//! in muted text, no frame, so it never reads as a button.
 
 use ensemblr_core::BoardColumn;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, DragMoveEvent, ElementId, FontWeight, InteractiveElement as _,
     IntoElement, ListState, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, UniformListScrollHandle, div, list, px, uniform_list,
+    Styled as _, UniformListScrollHandle, div, linear_color_stop, linear_gradient, list, px,
+    uniform_list,
 };
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::BoardView;
 use super::issue::DraggedIssue;
 use super::{card, issue};
 use crate::model::board::{
-    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, GAP, PADDING, drop_index, expanded,
-    expanded_width, is_expanded,
+    CARD_GAP, COLLAPSED, COLUMNS, CardRef, Column, EXPANDED_MIN, GAP, PADDING, Page, content_width,
+    drop_index, expanded, expanded_width, is_expanded,
 };
 use crate::state::board::DraggedCard;
 use crate::strings::board as words;
@@ -34,6 +37,11 @@ pub(super) const INSET: f32 = 8.;
 /// An empty well's dashed box.
 const EMPTY_HEIGHT: f32 = 38.;
 
+/// The page a Board too narrow for its five wells shows, or `None`.
+pub(super) fn paged(view: &BoardView) -> Option<Page> {
+    crate::model::board::page(view.width.get(), view.first)
+}
+
 /// How wide each well is: `None` collapsed.
 pub(super) fn widths(view: &BoardView) -> [Option<f32>; 5] {
     let inner = view.width.get();
@@ -41,6 +49,22 @@ pub(super) fn widths(view: &BoardView) -> [Option<f32>; 5] {
     let opened_extra = view.opened.is_some_and(|column| !is_expanded(column, base));
     let width = expanded_width(inner, base + u8::from(opened_extra));
     COLUMNS.map(|kind| (is_expanded(kind, base) || view.opened == Some(kind)).then_some(width))
+}
+
+/// How wide a card in `column`'s well is: the well inside its insets, or,
+/// for a collapsed well, the narrowest an expanded one gets.
+pub(super) fn card_width(view: &BoardView, column: BoardColumn) -> f32 {
+    let well = paged(view).map_or_else(
+        || {
+            widths(view)
+                .get(position(column))
+                .copied()
+                .flatten()
+                .unwrap_or(EXPANDED_MIN)
+        },
+        |page| page.width,
+    );
+    well - 2. * INSET
 }
 
 /// `column`'s place among the five.
@@ -59,11 +83,102 @@ pub(super) fn left_of(view: &BoardView, column: BoardColumn) -> f32 {
         + PADDING
 }
 
+/// How wide the fade is at an edge the wells run past.
+const EDGE_FADE: f32 = 48.;
+
+/// Whether the wells run past the Board's edges: more to the left, more to
+/// the right.
+pub(super) fn overflow(view: &BoardView) -> (bool, bool) {
+    if let Some(page) = paged(view) {
+        let (left, right) = page.hidden();
+        return (left > 0, right > 0);
+    }
+    if content_width(&widths(view)) <= view.width.get() + 0.5 {
+        return (false, false);
+    }
+    let scroll = &view.columns_scroll;
+    let start = -scroll.offset().x;
+    let max = scroll.max_offset().x;
+    // Before the first layout the handle knows no end: the right runs on.
+    let right = max <= px(0.) || start < max - px(1.);
+    (start > px(1.), right)
+}
+
 /// The five wells, side by side, scrolling sideways when even three
-/// expanded ones don't fit.
-pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
+/// expanded ones don't fit; a fade at each edge they run past, and a
+/// scrollbar under them, says so.
+pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> AnyElement {
+    if let Some(page) = paged(view) {
+        return paged_columns(view, page, cx);
+    }
     let widths = widths(view);
-    h_flex()
+    let (left, right) = overflow(view);
+    let ground = cx.theme().background;
+    let fade = |toward_right: bool| {
+        let (from, to) = if toward_right {
+            (ground.opacity(0.), ground)
+        } else {
+            (ground, ground.opacity(0.))
+        };
+        div()
+            .absolute()
+            .top_0()
+            .bottom(px(PADDING))
+            .w(px(EDGE_FADE))
+            .map(|edge| {
+                if toward_right {
+                    edge.right_0()
+                } else {
+                    edge.left_0()
+                }
+            })
+            .bg(linear_gradient(
+                90.,
+                linear_color_stop(from, 0.),
+                linear_color_stop(to, 1.),
+            ))
+    };
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .child(
+            h_flex()
+                .id("board-columns")
+                .size_full()
+                .items_start()
+                .gap(px(GAP))
+                .px(px(PADDING))
+                .pb(px(PADDING))
+                .overflow_x_scroll()
+                .track_scroll(&view.columns_scroll)
+                .children(
+                    view.columns
+                        .iter()
+                        .zip(view.scrolls.iter().zip(&view.lists))
+                        .zip(widths)
+                        .map(|((column, handles), width)| well(view, column, handles, width, cx)),
+                ),
+        )
+        .when(left, |area| area.child(fade(false)))
+        .when(right, |area| area.child(fade(true)))
+        .when(left || right, |area| {
+            area.child(Scrollbar::horizontal(&view.columns_scroll).id("board-columns-bar"))
+        })
+        .into_any_element()
+}
+
+/// A paged Board: the column picker, then whole wells only, so no well is
+/// ever cut through its cards.
+fn paged_columns(view: &BoardView, page: Page, cx: &Context<'_, BoardView>) -> AnyElement {
+    let wells = view
+        .columns
+        .iter()
+        .zip(view.scrolls.iter().zip(&view.lists))
+        .enumerate()
+        .filter(|(at, _)| page.shows(*at))
+        .map(|(_, (column, handles))| well(view, column, handles, Some(page.width), cx));
+    let row = h_flex()
         .id("board-columns")
         .flex_1()
         .min_h_0()
@@ -71,14 +186,13 @@ pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> impl Int
         .gap(px(GAP))
         .px(px(PADDING))
         .pb(px(PADDING))
-        .overflow_x_scroll()
-        .children(
-            view.columns
-                .iter()
-                .zip(view.scrolls.iter().zip(&view.lists))
-                .zip(widths)
-                .map(|((column, handles), width)| well(view, column, handles, width, cx)),
-        )
+        .children(wells);
+    v_flex()
+        .flex_1()
+        .min_h_0()
+        .child(super::selector::selector(view, page, cx))
+        .child(row)
+        .into_any_element()
 }
 
 /// One well: expanded at `width`, or collapsed.
@@ -96,7 +210,8 @@ fn well(
     let id = ElementId::from(SharedString::from(format!("well-{kind:?}")));
     let tracked = scroll.clone();
     let measured = cards.clone();
-    let drop_target = cx.theme().drop_target;
+    // Concierge's Task list's drop: the hover fill.
+    let drop_target = Fill::Hover.color(cx);
     v_flex()
         .id(id)
         .flex_none()
@@ -274,8 +389,8 @@ fn header(
         .when(chevron.is_some(), |head| {
             head.rounded_md()
                 .cursor_pointer()
-                .hover(|style| style.bg(cx.theme().list_hover))
-                .active(|style| style.bg(cx.theme().list_active))
+                .hover(|style| style.bg(Fill::Quiet.color(cx)))
+                .active(|style| style.bg(Fill::QuietPressed.color(cx)))
         })
         .on_click(cx.listener(move |this, _, _, cx| {
             if collapsed || this.opened == Some(kind) {
@@ -318,11 +433,6 @@ fn empty(says: &'static str, cx: &Context<'_, BoardView>) -> impl IntoElement {
             .justify_center()
             .text_center()
             .whitespace_normal()
-            .rounded_lg()
-            .border_1()
-            .border_dashed()
-            // A dash reads as one in both themes: the muted ink, faint.
-            .border_color(cx.theme().muted_foreground.opacity(0.4))
             .text_small()
             .text_color(cx.theme().muted_foreground)
             // A width of its own, so the words wrap inside the box.

@@ -151,6 +151,15 @@ impl HarnessesPane {
                 .text_color(cx.theme().muted_foreground)
                 .child(text)
         };
+        let check = setup_report(cx).and_then(|report| {
+            report
+                .checks
+                .into_iter()
+                .find(|check| check.id == CheckId::Harness(self.tab))
+                // The heading names the Harness and its state; the check
+                // adds only what to do about it.
+                .filter(|check| check.state != ensemblr_core::setup::CheckState::Passed)
+        });
         let head = h_flex()
             .gap_2()
             .px_4()
@@ -170,22 +179,19 @@ impl HarnessesPane {
                     .children(program.map(mono)),
             )
             .children(version.map(mono))
-            .child(pill(&readiness, cx));
-        let fixes = setup_report(cx).and_then(|report| {
-            report
-                .checks
-                .iter()
-                .find(|check| check.id == CheckId::Harness(self.tab))
-                // The heading above names the Harness and its state; the
-                // check adds only what to do about it.
-                .filter(|check| check.state != ensemblr_core::setup::CheckState::Passed)
-                .map(|check| {
-                    div()
-                        .px_4()
-                        .py_2()
-                        .child(crate::ui::setup::check_recovery(check, cx))
-                        .into_any_element()
-                })
+            .child(pill(&readiness, cx))
+            // By the pill it answers, not floating halfway down the card.
+            .children(check.as_ref().and_then(crate::ui::setup::retry));
+        let fixes = check.map(|check| {
+            div()
+                .px_4()
+                .py_2()
+                .child(crate::ui::setup::check_recovery(
+                    &check,
+                    words::readiness(&readiness),
+                    cx,
+                ))
+                .into_any_element()
         });
         group(
             std::iter::once(head.into_any_element())

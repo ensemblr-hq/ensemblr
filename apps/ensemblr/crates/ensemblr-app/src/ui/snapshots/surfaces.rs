@@ -29,6 +29,7 @@ pub(super) fn scenes() -> Vec<Surface> {
         review::scenes(),
         settings::scenes(),
         states::scenes(),
+        states::nested(),
         desktop::scenes(),
     ]
     .into_iter()

@@ -10,7 +10,6 @@ use gpui::{
     App, Div, FocusHandle, InteractiveElement, IntoElement, KeyBinding, MouseButton, RenderOnce,
     Stateful, Styled as _, Window, actions, div, prelude::*,
 };
-use gpui_component::ActiveTheme as _;
 use gpui_component::input::{IndentInline, OutdentInline};
 
 use crate::probe::Probe as _;
@@ -239,7 +238,7 @@ fn ring(corners: gpui::CornersRefinement<gpui::AbsoluteLength>, cx: &App) -> Div
         .absolute()
         .inset_0()
         .border_2()
-        .border_color(cx.theme().ring)
+        .border_color(crate::state::focus_ring(cx))
         .debug_selector(|| RING.to_owned())
         .probe(RING);
     ring.style().corner_radii = corners;

@@ -113,6 +113,7 @@ async fn setup_runs_again_only_when_its_command_or_a_lockfile_changed() {
     let created = ops::handle(
         &shared,
         Request::CreateWorkspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,
@@ -166,5 +167,48 @@ async fn setup_runs_again_only_when_its_command_or_a_lockfile_changed() {
 
     assert_eq!(finished(&shared, workspace).await, SetupState::Succeeded);
     assert_eq!(runs(&log), 7);
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_new_workspace_takes_the_id_the_client_picked_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let top = temp.path();
+    let root = top.join("repo");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("README.md"), "# repo\n").unwrap();
+    shell(
+        &config(top),
+        &root,
+        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
+    )
+    .await;
+    let shared = Shared::open(config(top)).unwrap();
+    let Ok(Response::Project { project }) =
+        ops::handle(&shared, Request::AddProject { path: root.clone() }).await
+    else {
+        panic!("no Project");
+    };
+    let picked = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+    let create = || {
+        Request::CreateWorkspace(NewWorkspace {
+            id: Some(picked),
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        })
+    };
+    let created = ops::handle(&shared, create()).await;
+    let Ok(Response::Workspace { summary, .. }) = created else {
+        panic!("{created:?}");
+    };
+    assert_eq!(summary.id, picked);
+    let again = ops::handle(&shared, create()).await;
+    assert!(
+        matches!(&again, Err(ensemblr_protocol::Failure::InvalidRequest { field }) if field == "id"),
+        "{again:?}"
+    );
     shared.close();
 }

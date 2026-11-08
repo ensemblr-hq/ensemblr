@@ -5,14 +5,10 @@
 //! and which the live smoke test sends.
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_harness::{PermissionDecision, PermissionMode};
+use ensemblr_harness::{PermissionDecision, PermissionMode, TOOL_GATE_TIMEOUT};
 use serde_json::{Map, Value, json};
 
 use crate::control::GATE_CALLBACK;
-
-/// How long Claude Code waits for the gate's answer to a call, in seconds:
-/// a day, since a hook that times out lets the call through.
-const GATE_TIMEOUT_SECONDS: u32 = 86_400;
 
 /// A control request the session sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,12 +74,12 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
         // `matcher` (2.1.310's schema takes a string or nothing, not
         // null), so it matches every tool. `timeout` is in seconds; Claude
         // Code lets a call through when a callback fails or times out, so
-        // the gate gets a day and is always answered.
+        // the gate gets `TOOL_GATE_TIMEOUT` and the daemon answers before.
         Request::Initialize { gate: true } => json!({
             "subtype": "initialize",
             "hooks": {"PreToolUse": [{
                 "hookCallbackIds": [GATE_CALLBACK],
-                "timeout": GATE_TIMEOUT_SECONDS,
+                "timeout": TOOL_GATE_TIMEOUT.as_secs(),
             }]},
         }),
         Request::Interrupt => json!({"subtype": "interrupt"}),

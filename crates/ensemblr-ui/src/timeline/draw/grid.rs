@@ -106,11 +106,6 @@ impl<'a> Grid<'a> {
         self.runs().into_iter().flatten().take(count)
     }
 
-    /// Every tile after the first `skip`, in order.
-    pub(super) fn after(&self, skip: usize) -> impl Iterator<Item = &&'a FileTile> {
-        self.runs().into_iter().flatten().skip(skip)
-    }
-
     /// How wide `tile` draws.
     pub(super) fn width_of(&self, tile: &FileTile) -> f32 {
         match &tile.kind {
@@ -241,13 +236,16 @@ mod tests {
         assert_eq!(names(&grid.pictures), ["new.png", "old.png"]);
         assert_eq!(names(&grid.others), ["notes.md"]);
         assert_eq!(names(&grid.missing), ["gone.png", "moved.pdf"]);
-        let order: Vec<String> = grid.after(0).map(|tile| tile.name.to_string()).collect();
+        let order: Vec<String> = grid
+            .first(grid.len())
+            .map(|tile| tile.name.to_string())
+            .collect();
         assert_eq!(order.last().map(String::as_str), Some("moved.pdf"));
         // Even when the only file there is one that isn't a picture.
         let tiles = [missing("gone.png"), missing("lost.png"), tile("notes.md")];
         let grid = Grid::of(&tiles);
         let first = grid.first_row(READING_WIDTH);
-        assert!(grid.after(0).take(first).all(|tile| !tile.missing));
+        assert!(grid.first(grid.len()).take(first).all(|tile| !tile.missing));
         // A turn whose files are all missing still shows a first row.
         let tiles = [missing("gone.png"), missing("lost.png")];
         assert_eq!(Grid::of(&tiles).first_row(READING_WIDTH), 2);

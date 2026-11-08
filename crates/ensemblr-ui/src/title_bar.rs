@@ -15,6 +15,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use crate::parts::no_text_selection;
+use crate::state::{self, Fill};
 
 /// The band's height.
 pub const HEIGHT: f32 = 36.;
@@ -43,8 +44,9 @@ const TRAFFIC_LIGHT_PITCH: f32 = 20.;
 /// The side of a placeholder's dashed circle, inside a light's square.
 const PLACEHOLDER_SIZE: f32 = 12.;
 
-/// The side of a Linux window control (Concierge's).
-const CONTROL_SIZE: f32 = 24.;
+/// The side of a Linux window control (Concierge's), and of the band's
+/// icon buttons.
+pub const CONTROL_SIZE: f32 = 24.;
 
 /// Which platform's window chrome the band draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -324,10 +326,11 @@ fn control(
     cx: &App,
 ) -> Stateful<Div> {
     let theme = cx.theme();
+    // A window control lights up as far as a selected row.
     let (hover, hover_text): (Hsla, Hsla) = if close {
-        (theme.danger, theme.danger_foreground)
+        state::danger_hover(cx)
     } else {
-        (theme.sidebar_accent, theme.foreground)
+        (Fill::Selected.color(cx), theme.foreground)
     };
     div()
         .id(id)

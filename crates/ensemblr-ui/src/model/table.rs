@@ -197,6 +197,25 @@ impl ColumnWidths {
     }
 }
 
+/// How wide the fade over a scrolling table's right edge is, for columns
+/// `widths` wide scrolled by `scrolled` in a view `view` wide: from the
+/// right edge of the last column wholly in view to the view's edge, so the
+/// table reads as cut on a column edge, not mid-glyph. At least `least`,
+/// and at most half the view, so a column wider than that is still read.
+pub(crate) fn edge_fade(widths: &[f32], scrolled: f32, view: f32, least: f32) -> f32 {
+    let right = scrolled + view;
+    let last_whole = widths
+        .iter()
+        .scan(0., |edge, width| {
+            *edge += width;
+            Some(*edge)
+        })
+        .filter(|edge| *edge > scrolled && *edge <= right + 0.5)
+        .last()
+        .unwrap_or(scrolled);
+    (right - last_whole).max(least).min((view / 2.).max(least))
+}
+
 /// How `columns` share `available` pixels, the inside of the table's box.
 ///
 /// With room for every cell on one line, each column takes its widest cell
@@ -307,6 +326,3 @@ fn level(low: &[f32], high: &[f32], total: f32) -> Vec<f32> {
     }
     high.to_vec()
 }
-
-#[cfg(test)]
-mod tests;

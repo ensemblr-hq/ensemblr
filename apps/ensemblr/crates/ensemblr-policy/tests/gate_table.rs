@@ -34,6 +34,7 @@ fn base() -> Moment<'static> {
         queue: None,
         linked: &[],
         worktree: Path::new("/home/u/proj"),
+        connectors: &[],
     }
 }
 
@@ -78,6 +79,7 @@ fn outcome(answer: &Gate) -> Expect {
         Gate::Pass => Pass,
         Gate::Refuse(refusal) => Refuse(refusal.code),
         Gate::SubmitPlan { .. } => Submit,
+        Gate::AskFirst { server } => panic!("no Connector is set, yet `{server}` asked first"),
     }
 }
 

@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use ensemblr_dictation::{Dictation, DictationError, ModelState, Recording};
-use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global, Task};
+use ensemblr_ui::dictation::{Hold, Stage};
+use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global};
 
 use crate::model::dictation::{Recovery, recovery};
 
@@ -112,6 +113,21 @@ pub(crate) enum Phase {
     },
 }
 
+impl Stage for Phase {
+    const IDLE: Self = Self::Idle;
+
+    fn stops_without_owner(&self) -> bool {
+        matches!(
+            self,
+            Self::Recording(_)
+                | Self::Starting
+                | Self::Confirming
+                | Self::Failed { .. }
+                | Self::Downloading { ours: false, .. }
+        )
+    }
+}
+
 /// The words of a finished dictation, for the composer that started it.
 #[derive(Debug, Clone)]
 pub(crate) struct Dictated {
@@ -122,15 +138,13 @@ pub(crate) struct Dictated {
 /// The app's dictation.
 pub(crate) struct DictationModel {
     dictation: Arc<Dictation>,
-    phase: Phase,
-    /// The composer the words go to.
-    owner: Option<EntityId>,
+    /// Where it is, the composer the words go to, and its timer.
+    hold: Hold<Phase>,
     /// Dictation turned out not to work here; the microphone hides.
     hidden: bool,
     /// Counts the times the microphone was asked to start, so a start
     /// cancelled or released before the microphone answered is dropped.
     starts: u64,
-    ticking: Option<Task<()>>,
 }
 
 impl EventEmitter<Dictated> for DictationModel {}
@@ -139,24 +153,22 @@ impl DictationModel {
     fn new(dictation: Dictation) -> Self {
         Self {
             dictation: Arc::new(dictation),
-            phase: Phase::Idle,
-            owner: None,
+            hold: Hold::default(),
             hidden: false,
             starts: 0,
-            ticking: None,
         }
     }
 
     /// Puts dictation at `phase` for `owner`, for the snapshots.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn stage(&mut self, phase: Phase, owner: EntityId, cx: &mut Context<'_, Self>) {
-        self.phase = phase;
-        self.owner = Some(owner);
+        self.hold.phase = phase;
+        self.hold.owner = Some(owner);
         cx.notify();
     }
 
     pub(crate) const fn phase(&self) -> &Phase {
-        &self.phase
+        &self.hold.phase
     }
 
     pub(crate) const fn is_hidden(&self) -> bool {
@@ -165,26 +177,26 @@ impl DictationModel {
 
     /// Whether `owner` started what is going on.
     pub(crate) fn is_owned_by(&self, owner: EntityId) -> bool {
-        self.owner == Some(owner)
+        self.hold.is_owned_by(owner)
     }
 
     /// Whether `owner`'s microphone button acts: `owner` started what is
     /// going on, nothing is, or the composer that started it is gone.
     pub(crate) fn answers_to(&self, owner: EntityId) -> bool {
-        self.owner.is_none()
+        self.hold.owner.is_none()
             || self.is_owned_by(owner)
-            || matches!(self.phase, Phase::Idle | Phase::Failed { .. })
+            || matches!(self.hold.phase, Phase::Idle | Phase::Failed { .. })
     }
 
     /// Whether `owner` is recording, which Enter finishes.
     pub(crate) fn is_recording_for(&self, owner: EntityId) -> bool {
-        self.is_owned_by(owner) && matches!(self.phase, Phase::Recording(_))
+        self.is_owned_by(owner) && matches!(self.hold.phase, Phase::Recording(_))
     }
 
     /// Whether `owner` has the microphone starting or recording, which
     /// Escape stops.
     pub(crate) fn is_listening_for(&self, owner: EntityId) -> bool {
-        self.is_owned_by(owner) && matches!(self.phase, Phase::Starting | Phase::Recording(_))
+        self.is_owned_by(owner) && matches!(self.hold.phase, Phase::Starting | Phase::Recording(_))
     }
 
     /// `owner`'s microphone button: starts a dictation, finishes the
@@ -196,16 +208,16 @@ impl DictationModel {
         if !self.answers_to(owner) {
             return;
         }
-        match self.phase {
+        match self.hold.phase {
             Phase::Idle | Phase::Failed { .. } => {
-                self.owner = Some(owner);
+                self.hold.owner = Some(owner);
                 self.begin(cx);
             }
             Phase::Recording(_) => self.finish(cx),
             Phase::Confirming | Phase::Starting => self.go_idle(cx),
             Phase::Downloading { .. } | Phase::Transcribing => {
-                if self.owner.is_none() {
-                    self.owner = Some(owner);
+                if self.hold.owner.is_none() {
+                    self.hold.owner = Some(owner);
                     cx.notify();
                 }
             }
@@ -217,19 +229,8 @@ impl DictationModel {
     /// microphone doesn't start when it ends unless another composer
     /// takes the download over.
     pub(crate) fn release(&mut self, owner: EntityId, cx: &mut Context<'_, Self>) {
-        if !self.is_owned_by(owner) {
-            return;
-        }
-        self.owner = None;
-        match self.phase {
-            Phase::Recording(_)
-            | Phase::Starting
-            | Phase::Confirming
-            | Phase::Failed { .. }
-            | Phase::Downloading { ours: false, .. } => self.go_idle(cx),
-            Phase::Idle | Phase::Downloading { ours: true, .. } | Phase::Transcribing => {
-                cx.notify();
-            }
+        if self.hold.release(owner) {
+            cx.notify();
         }
     }
 
@@ -238,7 +239,7 @@ impl DictationModel {
         match self.dictation.model_state() {
             ModelState::Ready => self.start_recording(cx),
             ModelState::Missing | ModelState::Partial { .. } => {
-                self.phase = Phase::Confirming;
+                self.hold.phase = Phase::Confirming;
                 cx.notify();
             }
         }
@@ -256,7 +257,7 @@ impl DictationModel {
         if let ModelState::Partial { downloaded, total } = self.dictation.model_state() {
             progress.set(downloaded, total);
         }
-        self.phase = Phase::Downloading {
+        self.hold.phase = Phase::Downloading {
             progress: Arc::clone(&progress),
             ours: true,
         };
@@ -295,7 +296,7 @@ impl DictationModel {
     /// starts only while the composer that asked for it is still there.
     fn downloaded(&mut self, downloaded: Result<(), DictationError>, cx: &mut Context<'_, Self>) {
         match downloaded {
-            Ok(()) if self.owner.is_some() => self.start_recording(cx),
+            Ok(()) if self.hold.owner.is_some() => self.start_recording(cx),
             Ok(()) => self.go_idle(cx),
             Err(error) => self.fail(&error, Step::Download, cx),
         }
@@ -303,7 +304,7 @@ impl DictationModel {
 
     /// Stops the download; what arrived is kept for the next one.
     pub(crate) fn cancel_download(&mut self, cx: &mut Context<'_, Self>) {
-        if let Phase::Downloading { progress, ours } = &self.phase {
+        if let Phase::Downloading { progress, ours } = &self.hold.phase {
             progress.cancelled.store(true, Ordering::Relaxed);
             if !*ours {
                 self.go_idle(cx);
@@ -314,7 +315,7 @@ impl DictationModel {
     fn start_recording(&mut self, cx: &mut Context<'_, Self>) {
         self.starts += 1;
         let start = self.starts;
-        self.phase = Phase::Starting;
+        self.hold.phase = Phase::Starting;
         cx.notify();
         let dictation = Arc::clone(&self.dictation);
         let started = cx.background_spawn(async move { dictation.start() });
@@ -333,12 +334,12 @@ impl DictationModel {
         started: Result<Recording, DictationError>,
         cx: &mut Context<'_, Self>,
     ) {
-        if start != self.starts || !matches!(self.phase, Phase::Starting) {
+        if start != self.starts || !matches!(self.hold.phase, Phase::Starting) {
             return;
         }
         match started {
             Ok(recording) => {
-                self.phase = Phase::Recording(recording);
+                self.hold.phase = Phase::Recording(recording);
                 self.warm_up(cx);
                 self.tick(cx);
                 cx.notify();
@@ -361,14 +362,15 @@ impl DictationModel {
 
     /// Stops recording and transcribes what was said.
     fn finish(&mut self, cx: &mut Context<'_, Self>) {
-        if !matches!(self.phase, Phase::Recording(_)) {
+        if !matches!(self.hold.phase, Phase::Recording(_)) {
             return;
         }
-        let Phase::Recording(recording) = std::mem::replace(&mut self.phase, Phase::Transcribing)
+        let Phase::Recording(recording) =
+            std::mem::replace(&mut self.hold.phase, Phase::Transcribing)
         else {
             return;
         };
-        self.ticking = None;
+        self.hold.ticking = None;
         cx.notify();
         let transcribed = cx.background_spawn(async move { recording.finish() });
         cx.spawn(async move |this, cx| {
@@ -387,7 +389,7 @@ impl DictationModel {
     ) {
         match transcribed {
             Ok(text) => {
-                if let Some(owner) = self.owner {
+                if let Some(owner) = self.hold.owner {
                     cx.emit(Dictated { owner, text });
                 }
                 self.go_idle(cx);
@@ -402,7 +404,7 @@ impl DictationModel {
         if !self.is_owned_by(owner) {
             return;
         }
-        match self.phase {
+        match self.hold.phase {
             Phase::Recording(_) | Phase::Starting | Phase::Confirming | Phase::Failed { .. } => {
                 self.go_idle(cx);
             }
@@ -414,7 +416,7 @@ impl DictationModel {
     /// Does again what failed: downloads again, replacing an unreadable
     /// model, or records again.
     pub(crate) fn retry(&mut self, cx: &mut Context<'_, Self>) {
-        let Phase::Failed { recovery, step, .. } = self.phase else {
+        let Phase::Failed { recovery, step, .. } = self.hold.phase else {
             return;
         };
         match (recovery, step) {
@@ -438,25 +440,25 @@ impl DictationModel {
     }
 
     fn fail(&mut self, error: &DictationError, step: Step, cx: &mut Context<'_, Self>) {
-        self.ticking = None;
+        self.hold.ticking = None;
         let recovery = recovery(error);
         match recovery {
             Recovery::Hide => {
                 tracing::info!(%error, "dictation is off");
                 self.hidden = true;
-                self.phase = Phase::Idle;
+                self.hold.phase = Phase::Idle;
             }
-            Recovery::Quiet => self.phase = Phase::Idle,
-            Recovery::Download => self.phase = Phase::Confirming,
+            Recovery::Quiet => self.hold.phase = Phase::Idle,
+            Recovery::Download => self.hold.phase = Phase::Confirming,
             Recovery::Wait => {
-                self.phase = Phase::Downloading {
+                self.hold.phase = Phase::Downloading {
                     progress: Arc::new(Progress::default()),
                     ours: false,
                 };
                 self.tick(cx);
             }
             Recovery::Redownload | Recovery::Retry | Recovery::Notice => {
-                self.phase = Phase::Failed {
+                self.hold.phase = Phase::Failed {
                     message: error.to_string(),
                     recovery,
                     step,
@@ -465,28 +467,27 @@ impl DictationModel {
         }
         // With the composer that asked gone, there is no one to ask or to
         // wait for.
-        if self.owner.is_none()
+        if self.hold.owner.is_none()
             && matches!(
-                self.phase,
+                self.hold.phase,
                 Phase::Confirming | Phase::Downloading { ours: false, .. }
             )
         {
-            self.phase = Phase::Idle;
-            self.ticking = None;
+            self.hold.phase = Phase::Idle;
+            self.hold.ticking = None;
         }
         cx.notify();
     }
 
     fn go_idle(&mut self, cx: &mut Context<'_, Self>) {
-        self.phase = Phase::Idle;
-        self.ticking = None;
+        self.hold.go_idle();
         cx.notify();
     }
 
     /// Reads the recording or the download again every [`TICK`] while one
     /// runs, so the view follows them.
     fn tick(&mut self, cx: &Context<'_, Self>) {
-        self.ticking = Some(cx.spawn(async move |this, cx| {
+        self.hold.ticking = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
                 let going = this.update(cx, Self::on_tick);
@@ -500,7 +501,7 @@ impl DictationModel {
     /// One tick: finishes a recording that reached its limit, and starts
     /// recording once another download put the model in place.
     fn on_tick(&mut self, cx: &mut Context<'_, Self>) -> bool {
-        match &self.phase {
+        match &self.hold.phase {
             Phase::Recording(recording) if recording.reached_limit() => {
                 self.finish(cx);
                 false

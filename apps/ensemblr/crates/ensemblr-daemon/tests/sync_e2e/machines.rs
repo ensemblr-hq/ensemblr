@@ -150,6 +150,7 @@ impl Pair {
         let workspace = a
             .client
             .create_workspace(NewWorkspace {
+                id: None,
                 project,
                 source: SourceRequest::DefaultBranch,
                 base: None,

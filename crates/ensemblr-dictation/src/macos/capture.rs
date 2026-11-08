@@ -18,7 +18,7 @@ use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use cpal::{SampleFormat, StreamConfig};
 
 use crate::DictationError;
-use crate::engine::audio::{WHISPER_RATE, append_mono_samples, resample};
+use crate::engine::audio::{WHISPER_RATE, append_mono_samples, note_failure, resample};
 use crate::engine::level::Meter;
 
 /// How long [`Capture::start`] waits for the first audio. A device that
@@ -74,8 +74,7 @@ impl Recorded {
     }
 
     fn fail(&mut self, reason: String) {
-        self.failed.get_or_insert(reason);
-        self.full = true;
+        note_failure(&mut self.failed, &mut self.full, reason);
         self.capacity = 0;
     }
 

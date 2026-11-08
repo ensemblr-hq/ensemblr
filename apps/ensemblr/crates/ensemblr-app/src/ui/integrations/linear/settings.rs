@@ -3,6 +3,7 @@
 use ensemblr_client::integrations::LinearAccountState;
 use ensemblr_core::integrations::{LinearAccountId, SignInId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::settings_parts::{group, row, section as settings_section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -10,7 +11,7 @@ use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
 };
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _};
 
 use crate::command::integrations::IntegrationsCommand;
@@ -137,12 +138,13 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
         organization.to_owned(),
         Some(words::account_line(viewer, state_label, blocked).into()),
         // Reconnect is what the row asks for, so it looks like a button;
-        // Disconnect destroys the token, so it reads as destructive.
+        // Disconnect destroys the token: neutral at rest, the danger tint
+        // under the pointer.
         Button::new(SharedString::from(format!("linear-account-{id}")))
             .when_else(
                 reconnect,
                 |button: Button| button.outline(),
-                |button| crate::ui::destructive::ghost(button, cx),
+                |button| crate::ui::destructive::quiet_ghost(button, cx),
             )
             .dense()
             .label(label)
@@ -176,7 +178,7 @@ fn connect_row(
         words::SIGN_IN,
         blocked.map(SharedString::from),
         Button::new("linear-connect-settings")
-            .primary()
+            .primary_action(!(starting || (blocked.is_some() && sign_in.is_none())), cx)
             .dense()
             .label(if starting {
                 words::STARTING
@@ -185,7 +187,6 @@ fn connect_row(
             } else {
                 words::CONNECT
             })
-            .disabled(starting || (blocked.is_some() && sign_in.is_none()))
             .on_click(move |_, window, cx| {
                 connect.update(cx, |app, cx| {
                     if let Some(attempt) = sign_in {

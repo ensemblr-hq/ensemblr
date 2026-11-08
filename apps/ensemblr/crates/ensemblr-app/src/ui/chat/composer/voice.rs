@@ -4,12 +4,38 @@
 
 use std::rc::Rc;
 
-use ensemblr_ui::dictation::{self as voice, Actions, Owner, Voice};
+use ensemblr_ui::dictation::{self as voice, Actions, Voice};
 use gpui::{AnyElement, App, Context, Entity, EntityId, Window};
 
 use super::ComposerView;
 use crate::model::dictation::retry_label;
 use crate::state::dictation::{Dictated, DictationModel, Phase};
+
+impl voice::Source for DictationModel {
+    fn hidden(&self) -> bool {
+        self.is_hidden()
+    }
+
+    fn answers_to(&self, owner: EntityId) -> bool {
+        DictationModel::answers_to(self, owner)
+    }
+
+    fn owned_by(&self, owner: EntityId) -> bool {
+        self.is_owned_by(owner)
+    }
+
+    fn voice(&self) -> Voice {
+        voice_of(self)
+    }
+
+    fn toggle_for(&mut self, owner: EntityId, cx: &mut Context<'_, Self>) {
+        self.toggle(owner, cx);
+    }
+
+    fn actions(model: &Entity<Self>, owner: EntityId) -> Actions {
+        actions(model, owner)
+    }
+}
 
 /// The microphone button; `None` where dictation can't run.
 pub(super) fn microphone(
@@ -17,19 +43,7 @@ pub(super) fn microphone(
     owner: EntityId,
     cx: &App,
 ) -> Option<AnyElement> {
-    let model = dictation.read(cx);
-    if model.is_hidden() {
-        return None;
-    }
-    let who = Owner {
-        answers: model.answers_to(owner),
-        owns: model.is_owned_by(owner),
-    };
-    let dictation = dictation.clone();
-    let toggle: voice::Action = Rc::new(move |_, cx| {
-        dictation.update(cx, |dictation, cx| dictation.toggle(owner, cx));
-    });
-    Some(voice::microphone(&voice_of(model), who, toggle, cx))
+    voice::microphone_of(dictation, owner, cx)
 }
 
 /// The status line for the dictation `owner` started; `None` when there is
@@ -39,11 +53,7 @@ pub(super) fn status(
     owner: EntityId,
     cx: &App,
 ) -> Option<AnyElement> {
-    let model = dictation.read(cx);
-    if !model.is_owned_by(owner) {
-        return None;
-    }
-    voice::status(&voice_of(model), &actions(dictation, owner), cx)
+    voice::status_of(dictation, owner, cx)
 }
 
 /// The model's phase as the shared part draws it.
@@ -132,30 +142,32 @@ impl ComposerView {
 
     /// Enter finishes this composer's recording.
     pub(super) fn finish_dictation(&self, cx: &mut Context<'_, Self>) -> bool {
-        let owner = cx.entity_id();
-        let Some(dictation) = self
-            .dictation
-            .as_ref()
-            .filter(|dictation| dictation.read(cx).is_recording_for(owner))
-        else {
-            return false;
-        };
-        dictation.update(cx, |dictation, cx| dictation.toggle(owner, cx));
-        true
+        self.dictation_if(cx, DictationModel::is_recording_for, DictationModel::toggle)
     }
 
     /// Escape throws this composer's recording away or stops its
     /// microphone starting.
     pub(super) fn cancel_dictation(&self, cx: &mut Context<'_, Self>) -> bool {
+        self.dictation_if(cx, DictationModel::is_listening_for, DictationModel::cancel)
+    }
+
+    /// Does `act` to this composer's dictation when `applies`; true when it
+    /// did, so the key goes no further.
+    fn dictation_if(
+        &self,
+        cx: &mut Context<'_, Self>,
+        applies: fn(&DictationModel, EntityId) -> bool,
+        act: fn(&mut DictationModel, EntityId, &mut Context<'_, DictationModel>),
+    ) -> bool {
         let owner = cx.entity_id();
         let Some(dictation) = self
             .dictation
             .as_ref()
-            .filter(|dictation| dictation.read(cx).is_listening_for(owner))
+            .filter(|dictation| applies(dictation.read(cx), owner))
         else {
             return false;
         };
-        dictation.update(cx, |dictation, cx| dictation.cancel(owner, cx));
+        dictation.update(cx, |dictation, cx| act(dictation, owner, cx));
         true
     }
 

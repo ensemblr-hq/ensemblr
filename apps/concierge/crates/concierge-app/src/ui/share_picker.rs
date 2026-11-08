@@ -6,6 +6,7 @@
 
 use concierge_core::Share;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
@@ -336,8 +337,10 @@ impl SharePicker {
                     .py_2()
                     .rounded_md()
                     .cursor_pointer()
-                    .when(index == selected, |item| item.bg(cx.theme().accent))
-                    .hover(|style| style.bg(cx.theme().list_hover))
+                    .when(index == selected, |item| item.bg(Fill::Selected.color(cx)))
+                    .when(index != selected, |item| {
+                        item.hover(|style| style.bg(Fill::Hover.color(cx)))
+                    })
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         cx.stop_propagation();
                         window.prevent_default();
@@ -394,7 +397,11 @@ impl SharePicker {
                             .truncate()
                             .child(project),
                     )
-                    .child(div().flex_none().child(key_cap("Tab", cx))),
+                    .child(
+                        div()
+                            .flex_none()
+                            .child(ensemblr_ui::parts::keycap("Tab", cx)),
+                    ),
             )
             .into_any_element()
     }
@@ -444,17 +451,6 @@ fn leading(icon: Option<IconName>, cx: &App) -> impl IntoElement {
                 .small()
                 .text_color(cx.theme().muted_foreground)
         }))
-}
-
-/// A key's name in a small box.
-fn key_cap(key: &'static str, cx: &App) -> impl IntoElement {
-    div()
-        .px_1()
-        .rounded_sm()
-        .border_1()
-        .border_color(cx.theme().muted_foreground.opacity(0.4))
-        .text_small()
-        .child(key)
 }
 
 impl Render for SharePicker {

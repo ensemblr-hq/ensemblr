@@ -39,9 +39,9 @@ pub(super) fn card(
     };
     let line = frame::line("subagent", id, cx)
         .debug_selector(move || format!("subagent-{key}"))
+        // The line's own reach into the gutter, so its icon, figures and
+        // mark sit in the same columns as every other line's.
         .h(px(frame::LINE + 4.))
-        .mx_0()
-        .px_2()
         .bg(cx.theme().secondary)
         .when(joined, Styled::rounded_t_none)
         .when(card.stacked, |line| {

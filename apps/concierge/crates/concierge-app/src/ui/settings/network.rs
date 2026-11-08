@@ -23,9 +23,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_fle
 
 use self::hosts::{Adder, adder, empty_row, host_row, remove_button, server_header};
 use super::parts::sections;
-use super::parts::{
-    alert, alert_of, chips, code, fact, group, note, note_with_code, section, with_code,
-};
+use super::parts::{alert, chips, code, fact, group, note_with_code, section};
 use crate::model::grants::HELD_BACK;
 use crate::model::network::{
     BUILT_IN_LINE, HostList, LOCALHOST_NOTE, PLACEHOLDER, PORTS_NOTE, PROBLEM_NOTE, REFUSED_LINE,
@@ -304,14 +302,16 @@ impl NetworkPane {
         Some(
             v_flex()
                 .gap_3()
-                // serde names the characters it expected in backticks.
-                .child(alert_of(
+                // What it stops and how to mend it first; the path and
+                // the parser's words, in which serde names the
+                // characters it expected in backticks, under it.
+                .child(alert(
                     IconName::CircleAlert,
                     cx.theme().danger,
-                    with_code(&problem, cx.theme().foreground, cx),
+                    PROBLEM_NOTE,
                     cx,
                 ))
-                .child(note(PROBLEM_NOTE, cx))
+                .child(note_with_code(&problem, cx))
                 .child(
                     h_flex()
                         .gap_2()

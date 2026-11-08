@@ -3,12 +3,13 @@
 //! daemon's words when it refuses the text.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, Entity, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::input::{Editor, EditorState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
@@ -141,10 +142,9 @@ pub(super) fn editor_card(
                 .child(
                     Button::new("save-skill")
                         .dense()
-                        .primary()
+                        .primary_action(!(reading || saving), cx)
                         .label("Save")
                         .loading(saving)
-                        .disabled(reading || saving)
                         .on_click(move |_, _, cx| {
                             let text = save_state.read(cx).value().to_string();
                             save_model.update(cx, |model, cx| model.save(text, cx));

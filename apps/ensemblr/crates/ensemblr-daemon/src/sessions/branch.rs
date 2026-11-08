@@ -5,19 +5,18 @@
 //! parent's rows before the prompt are copied in the transaction that
 //! records the branch, so it opens with its history.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use ensemblr_core::control::Lineage;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{BranchOrigin, HarnessSessionId, SessionId, SessionRecord, WorkspaceId};
-use ensemblr_harness::{BranchPoint, Session, SessionStart, StartError};
+use ensemblr_harness::{BranchPoint, SessionStart, StartError};
 use ensemblr_protocol::{Failure, Response, SessionState};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::actor::{self, Spawn};
-use super::harness::{HarnessBackend, HarnessSession};
+use super::harness::HarnessBackend;
 use super::launch::{self, Launch};
 use super::{Position, open};
 use crate::control::launch::Caller;
@@ -185,18 +184,34 @@ fn fork(
     Ok((fork, backend))
 }
 
-/// `BranchSession` → `SessionStarted`.
+/// `BranchSession` → `SessionStarted`. The branch is recorded, with the
+/// parent's rows before the prompt, and its summary published before its
+/// Harness starts, the slow step (about 2 s for Claude Code), so the app's
+/// tab for it fills in at once. A message sent to it meanwhile waits for
+/// the Harness, as a reopening Session's does; a Harness that doesn't
+/// start leaves the branch closed.
 pub(super) async fn branch(
     shared: &Arc<Shared>,
     session: SessionId,
     at: TimelineSeq,
+    id: Option<SessionId>,
 ) -> Result<Response, Failure> {
+    let clock = std::time::Instant::now();
     if let Ok((_, parent)) = super::recorded(shared, session) {
         shared.sessions.harnesses.probed(Some(parent.harness)).await;
     }
+    let probed = clock.elapsed();
     let (fork, backend) = fork(shared, session, at)?;
+    let id = match id {
+        Some(id) if open::taken(shared, id) => {
+            return Err(Failure::InvalidRequest {
+                field: "id".to_owned(),
+            });
+        }
+        Some(id) => id,
+        None => SessionId::from_uuid(uuid::Uuid::now_v7()),
+    };
     let harness = fork.parent.harness;
-    let id = SessionId::from_uuid(uuid::Uuid::now_v7());
     let launch = Launch {
         model: open::harness_model(&fork.parent),
         thinking: fork.parent.thinking,
@@ -210,6 +225,11 @@ pub(super) async fn branch(
         }),
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
+    // Held until the actor runs: a send to the branch waits here.
+    let _one = shared.sessions.reopening.lock().await;
+    let origin = BranchOrigin { session, at };
+    let feed = record_branch(shared, &fork, origin, id, backend.picks_id())?;
+    let recorded = clock.elapsed();
     let own = HarnessSessionId::from_uuid(id.uuid()).to_base();
     let started = match (fork.parent.harness_session, fork.point.clone()) {
         (Some(from), Some(point)) => {
@@ -218,36 +238,76 @@ pub(super) async fn branch(
         }
         _ => backend.start(&settings, SessionStart::New(own)).await,
     };
-    let mut started = started.map_err(|error| match error {
-        StartError::BranchUnsupported => Failure::BranchUnsupported { harness },
-        error => {
-            tracing::warn!(%session, harness = harness.word(), %error, "a branch didn't start");
-            Failure::HarnessStartFailed { harness }
+    let mut started = match started {
+        Ok(started) => started,
+        Err(error) => {
+            abandon(shared, fork.workspace, id, &feed)?;
+            return Err(match error {
+                StartError::BranchUnsupported => Failure::BranchUnsupported { harness },
+                error => {
+                    tracing::warn!(%session, harness = harness.word(), %error, "a branch didn't start");
+                    Failure::HarnessStartFailed { harness }
+                }
+            });
         }
-    })?;
+    };
+    if backend.picks_id() {
+        open::named(shared, fork.workspace, id, &started)?;
+    }
+    let launched = clock.elapsed();
     crate::control::launch::ready(&mut started, harness).await;
-    let origin = BranchOrigin { session, at };
-    let worktree = settings.working_directory;
-    open_branch(shared, &fork, origin, id, started, worktree)
+    let connected = clock.elapsed();
+    feed.set_state(&shared.live.hub, SessionState::Idle);
+    let spawn = Spawn {
+        id,
+        workspace: fork.workspace,
+        harness,
+        worktree: settings.working_directory,
+        position: position(&fork, origin),
+        resumable: fork.point.is_some(),
+        can_branch: true,
+    };
+    actor::spawn(shared, &spawn, started, Arc::clone(&feed));
+    tracing::info!(
+        %session,
+        harness = harness.word(),
+        probe_ms = probed.as_millis(),
+        record_ms = recorded.saturating_sub(probed).as_millis(),
+        start_ms = launched.saturating_sub(recorded).as_millis(),
+        ready_ms = connected.saturating_sub(launched).as_millis(),
+        "a branch opened"
+    );
+    Ok(Response::SessionStarted {
+        summary: feed.summary(),
+    })
+}
+
+/// Where branch `fork` at `origin` takes up its parent's timeline.
+fn position(fork: &Fork, origin: BranchOrigin) -> Position {
+    Position {
+        seq: origin.at.0.saturating_sub(1),
+        turn: fork.turn,
+    }
 }
 
 /// Records the branch `id` of `fork` at `origin`, with the parent's rows
-/// before it, and starts its actor on `started`.
-fn open_branch(
+/// before it, and publishes its feed, `Starting` until its Harness runs.
+/// `picks`: its Harness names its conversation itself, once started.
+fn record_branch(
     shared: &Arc<Shared>,
     fork: &Fork,
     origin: BranchOrigin,
     id: SessionId,
-    started: HarnessSession,
-    worktree: PathBuf,
-) -> Result<Response, Failure> {
+    picks: bool,
+) -> Result<Arc<SessionFeed>, Failure> {
     let (workspace, harness) = (fork.workspace, fork.parent.harness);
     // A fork holds its history, so a restart resumes it, never starts it
     // new; a branch at the first prompt holds nothing yet.
     let resumable = fork.point.is_some();
+    let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {
         thinking: fork.parent.thinking,
-        harness_session: Some(HarnessSessionId::of(started.session_id())),
+        harness_session: (!picks).then_some(own),
         resumable,
         branch_of: Some(origin),
         ..SessionRecord::opened(harness, fork.parent.model.clone())
@@ -271,27 +331,30 @@ fn open_branch(
         let event = WorkspaceEvent::SessionResumable { session: id };
         workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     }
-    let position = Position {
-        seq: origin.at.0.saturating_sub(1),
-        turn: fork.turn,
-    };
-    if position.seq > 0 {
-        super::edit::read_through(shared, workspace, id, position.seq)?;
+    let seq = position(fork, origin).seq;
+    if seq > 0 {
+        super::edit::read_through(shared, workspace, id, seq)?;
     }
-    let state = SessionState::Idle;
+    let state = SessionState::Starting;
     let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
     shared.live.hub.put_session(Arc::clone(&feed));
-    let spawn = Spawn {
-        id,
-        workspace,
-        harness,
-        worktree,
-        position,
-        resumable,
-        can_branch: true,
+    Ok(feed)
+}
+
+/// Closes the branch `id`, recorded before its Harness failed to start, so
+/// its tab goes and nothing tries to resume a conversation that never was.
+fn abandon(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    id: SessionId,
+    feed: &SessionFeed,
+) -> Result<(), Failure> {
+    // Untimed, so the Closed tabs list leaves out a branch that never ran.
+    let event = WorkspaceEvent::SessionClosed {
+        session: id,
+        at: None,
     };
-    actor::spawn(shared, &spawn, started, Arc::clone(&feed));
-    Ok(Response::SessionStarted {
-        summary: feed.summary(),
-    })
+    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    feed.set_state(&shared.live.hub, SessionState::Closed);
+    Ok(())
 }

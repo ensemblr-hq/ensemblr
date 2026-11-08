@@ -16,6 +16,7 @@ mod keys;
 mod machines;
 mod recovery;
 
+use ensemblr_ui::parts::PrimaryAction as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -283,13 +284,12 @@ impl AccountPane {
         );
         let send = Button::new("send-account-code")
             .dense()
-            .primary()
+            .primary_action(model.can_send_code(), cx)
             .label(if model.busy() == Some(Action::SendCode) {
                 "Sending…"
             } else {
                 "Send code"
             })
-            .disabled(!model.can_send_code())
             .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, AccountModel::send_code)));
         let body = v_flex()
             .gap_3()
@@ -356,13 +356,12 @@ impl AccountPane {
         let fields = group(rows, cx);
         let sign_in = Button::new("sign-in-account")
             .dense()
-            .primary()
+            .primary_action(model.can_sign_in(), cx)
             .label(if model.busy() == Some(Action::SignIn) {
                 "Signing in…"
             } else {
                 "Sign in"
             })
-            .disabled(!model.can_sign_in())
             .on_click(cx.listener(|this, _, _, cx| this.model.update(cx, AccountModel::sign_in)));
         let another = Button::new("use-another-address")
             .dense()
@@ -592,9 +591,8 @@ impl AccountPane {
         let id = account.account;
         let again = Button::new(SharedString::from(format!("sign-in-again-{id}")))
             .dense()
-            .primary()
+            .primary_action(!busy, cx)
             .label("Sign in again")
-            .disabled(busy)
             .on_click({
                 let (server, email) = (account.server.clone(), account.email.clone());
                 // The fields follow the model, so a refusal shows beside them.

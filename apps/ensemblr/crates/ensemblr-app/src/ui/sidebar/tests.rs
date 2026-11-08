@@ -123,3 +123,272 @@ fn sidebar_rows_draw_the_shared_nav_row() {
     let settings = include_str!("../settings/nav.rs");
     assert!(settings.contains("ensemblr_ui::settings_parts::nav"));
 }
+
+/// The Main window on the crowded fixtures, its sidebar open, at `width`
+/// by `height`, drawn.
+fn crowded_window(
+    cx: &mut TestAppContext,
+    width: f32,
+    height: f32,
+) -> &mut gpui::VisualTestContext {
+    cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
+    let app = cx.new(|_| crate::ui::snapshots::fixtures::crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.open.sidebar = true, cx);
+    });
+    let chrome = ensemblr_ui::title_bar::Chrome::Linux {
+        controls: gpui::WindowControls {
+            fullscreen: true,
+            maximize: true,
+            minimize: true,
+            window_menu: true,
+        },
+        decorated: true,
+    };
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let main =
+            cx.new(|cx| crate::ui::main_window::MainWindow::new(app, layout, chrome, window, cx));
+        gpui::base::Root::new(main, window, cx)
+    });
+    window.update(|window, _| {
+        window.resize(gpui::size(gpui::px(width), gpui::px(height)));
+        window.activate_window();
+    });
+    ensemblr_ui::probe::clear();
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    window
+}
+
+/// Whether `inner` lies wholly inside `outer`, to a hair.
+fn inside(inner: gpui::Bounds<gpui::Pixels>, outer: gpui::Bounds<gpui::Pixels>) -> bool {
+    let hair = gpui::px(0.01);
+    inner.left() >= outer.left() - hair
+        && inner.top() >= outer.top() - hair
+        && inner.right() <= outer.right() + hair
+        && inner.bottom() <= outer.bottom() + hair
+}
+
+/// A row's pin and menu, and a Project header's +, sit inside the row's
+/// fill, so their own hover and pressed fills never poke past its edge;
+/// a Workspace row's sit as far from its right edge as from its bottom.
+#[gpui::test]
+fn row_actions_sit_inside_their_rows(cx: &mut TestAppContext) {
+    for (width, height) in [(960., 600.), (1440., 900.)] {
+        let window = crowded_window(cx, width, height);
+        let names = ensemblr_ui::probe::names();
+        let mut rows = 0;
+        for name in &names {
+            let Some(id) = name.strip_prefix("workspace-") else {
+                continue;
+            };
+            let (Some(row), Some(pin), Some(menu)) = (
+                ensemblr_ui::probe::bounds(name),
+                ensemblr_ui::probe::bounds(&format!("pin-{id}")),
+                ensemblr_ui::probe::bounds(&format!("menu-{id}")),
+            ) else {
+                continue;
+            };
+            rows += 1;
+            for (what, action) in [("pin", pin), ("menu", menu)] {
+                assert!(
+                    inside(action, row),
+                    "at {width}x{height}, row {id}'s {what} {action:?} leaves its row {row:?}"
+                );
+            }
+            let (right, bottom) = (row.right() - menu.right(), row.bottom() - menu.bottom());
+            assert!(
+                (right - bottom).abs() < gpui::px(0.5),
+                "at {width}x{height}, row {id}'s menu is {right:?} from the right, {bottom:?} from the bottom"
+            );
+        }
+        assert!(
+            rows >= 3,
+            "at {width}x{height} only {rows} Workspace rows drew"
+        );
+        let mut headers = 0;
+        for name in &names {
+            let Some(id) = name.strip_prefix("project-add-") else {
+                continue;
+            };
+            let (Some(header), Some(add)) = (
+                ensemblr_ui::probe::bounds(&format!("project-{id}")),
+                ensemblr_ui::probe::bounds(name),
+            ) else {
+                continue;
+            };
+            headers += 1;
+            assert!(
+                inside(add, header),
+                "at {width}x{height}, Project {id}'s + {add:?} leaves its header {header:?}"
+            );
+        }
+        assert!(headers >= 1, "at {width}x{height} no Project header drew");
+        window.update(|window, _| window.remove_window());
+    }
+}
+
+/// [`sidebar`]'s list with Project 1 folded, and the layout.
+fn folded(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<Layout>, Entity<Sidebar>) {
+    let (app, sidebar) = sidebar(cx);
+    let layout = sidebar.read_with(cx, |sidebar, _| sidebar.layout.clone());
+    layout.update(cx, |layout, cx| {
+        layout.update(
+            |saved| {
+                saved
+                    .collapsed
+                    .insert(crate::model::workspaces::testing::project_id(1));
+            },
+            cx,
+        );
+    });
+    (app, layout, sidebar)
+}
+
+fn is_folded(layout: &Entity<Layout>, cx: &mut TestAppContext) -> bool {
+    layout.read_with(cx, |layout, _| {
+        layout
+            .saved()
+            .collapsed
+            .contains(&crate::model::workspaces::testing::project_id(1))
+    })
+}
+
+#[gpui::test]
+fn a_workspace_made_elsewhere_unfolds_its_project_and_is_selected(cx: &mut TestAppContext) {
+    let (app, layout, _sidebar) = folded(cx);
+
+    // The CLI or an agent made it: the daemon tells this client.
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(3, 1, "Three"))),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert!(!is_folded(&layout, cx), "its Project unfolded");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected()),
+        Some(workspace_id(3))
+    );
+}
+
+#[gpui::test]
+fn the_first_list_and_a_reconnect_move_nothing(cx: &mut TestAppContext) {
+    let (app, layout, _sidebar) = folded(cx);
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected()),
+        None,
+        "the first list selects nothing"
+    );
+
+    // A reconnect's list holds a Workspace made while away.
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![
+                    workspace(1, 1, "One"),
+                    workspace(2, 1, "Two"),
+                    workspace(4, 1, "Made while away"),
+                ],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert!(is_folded(&layout, cx), "the Project stays folded");
+    assert_eq!(app.read_with(cx, |app, _| app.selected()), None);
+}
+
+#[gpui::test]
+fn a_workspace_made_while_the_user_writes_unfolds_but_keeps_the_selection(cx: &mut TestAppContext) {
+    let (app, layout, _sidebar) = folded(cx);
+    let tab = crate::model::chat::TabKey::Draft(1);
+    app.update(cx, |app, cx| {
+        app.select(workspace_id(1), cx);
+        let chat = app.chat_mut();
+        chat.workspaces.entry(workspace_id(1)).or_default().active = Some(tab);
+        chat.drafts.entry(tab).or_default().message.text = "Half a sentence".to_owned();
+    });
+
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(3, 1, "Three"))),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert!(!is_folded(&layout, cx), "its row shows");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected()),
+        Some(workspace_id(1)),
+        "the user stays where they write"
+    );
+}
+
+#[gpui::test]
+fn a_workspace_made_from_settings_unfolds_but_stays_in_settings(cx: &mut TestAppContext) {
+    let (app, layout, _sidebar) = folded(cx);
+    let settings = crate::model::View::Settings(crate::model::settings::Route::to(
+        crate::model::settings::Pane::General,
+    ));
+    app.update(cx, |app, cx| app.show(settings, cx));
+
+    // Settings › Scripts' empty state made it, and writes to it next.
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(3, 1, "Three"))),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert!(!is_folded(&layout, cx));
+    assert_eq!(app.read_with(cx, |app, _| app.view()), settings);
+}
+
+/// A Project header's + sits inside the header with one inset above, below
+/// and after it: a header no taller than a dense control holds a smaller
+/// box, its hit target still the floor (`ensemblr_ui::nested`).
+#[gpui::test]
+fn a_projects_plus_sits_inside_its_header_evenly(cx: &mut TestAppContext) {
+    use crate::model::sidebar::HEADER_HEIGHT;
+    use crate::model::workspaces::testing::project_id;
+    let (_, sidebar) = sidebar(cx);
+    let (_, window) = cx.add_window_view(move |_, _| SidebarHost(sidebar));
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let id = project_id(1);
+    let header: &'static str = format!("project-{id}").leak();
+    let plus: &'static str = format!("project-add-{id}").leak();
+    let header = window.debug_bounds(header).expect("the header draws");
+    let plus = window.debug_bounds(plus).expect("its + draws");
+    let inset = gpui::px(ensemblr_ui::nested::inset(HEADER_HEIGHT));
+    assert_eq!(plus.top() - header.top(), inset);
+    assert_eq!(header.bottom() - plus.bottom(), inset);
+    assert_eq!(header.right() - plus.right(), inset);
+}
+
+/// The sidebar in a window.
+struct SidebarHost(Entity<Sidebar>);
+
+impl gpui::Render for SidebarHost {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<'_, Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::Styled as _;
+        gpui::ParentElement::child(gpui::div().size_full(), self.0.clone())
+    }
+}

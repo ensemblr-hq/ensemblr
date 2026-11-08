@@ -3,6 +3,8 @@
 //! the user's default app, as an Output does. The daemon lists each copy by
 //! its absolute path, so it opens as it is.
 
+use ensemblr_ui::menu::Menu;
+use ensemblr_ui::settings_parts::choices::choice_extra;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use std::path::{Path, PathBuf};
 
@@ -10,8 +12,8 @@ use concierge_client::ProjectInfo;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
-    AnyElement, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -31,7 +33,7 @@ pub(crate) fn conflict_badge(
     id: impl Into<ElementId>,
     project: &ProjectInfo,
     app: &Entity<AppState>,
-    cx: &gpui::App,
+    cx: &App,
 ) -> Option<AnyElement> {
     if project.conflicts.is_empty() {
         return None;
@@ -51,7 +53,9 @@ pub(crate) fn conflict_badge(
                     .dense()
                     .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
                     .tip(MESSAGE)
-                    .dropdown_menu(move |menu, _, _| copies_menu(menu, &copies, &app)),
+                    .dropdown_menu(move |menu, window, cx| {
+                        copies_menu(menu, &copies, &app, window, cx)
+                    }),
             )
             .into_any_element(),
     )
@@ -62,44 +66,52 @@ const MENU_WIDTH: f32 = 320.;
 
 /// The menu of Conflict copies: what they are, then each copy by its file
 /// name, with its path in a tooltip.
-fn copies_menu(menu: PopupMenu, copies: &[PathBuf], app: &Entity<AppState>) -> PopupMenu {
-    copies.iter().enumerate().fold(
-        menu.scrollable(true)
-            .max_w(px(MENU_WIDTH))
-            // The note wraps at the menu's width rather than run past it.
-            .item(
-                PopupMenuItem::element(|_, cx| {
-                    div()
-                        .w(px(MENU_WIDTH - 24.))
-                        .text_small()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(MESSAGE)
-                })
-                .disabled(true),
-            )
-            .separator(),
-        |menu, (index, copy)| {
-            let (app, path) = (app.clone(), copy.clone());
-            let (name, full_path) = (copy_name(copy), copy.display().to_string());
-            menu.item(
-                PopupMenuItem::element(move |_, _| {
-                    div()
-                        .id(("conflict-copy", index))
-                        .reachable()
-                        .debug_selector(move || format!("conflict-copy-{index}"))
-                        .tip(Tip::code(full_path.clone()))
-                        .child(name.clone())
-                })
-                .icon(IconName::File)
-                .on_click(move |_, window, cx| {
-                    let copy = path.clone();
-                    app.update(cx, |app, cx| {
-                        app.open_on_desktop(Action::Open(copy), window, cx);
-                    });
-                }),
-            )
-        },
-    )
+fn copies_menu(
+    menu: PopupMenu,
+    copies: &[PathBuf],
+    app: &Entity<AppState>,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
+    // The note wraps at the menu's width rather than run past it.
+    let note = PopupMenuItem::element(|_, cx| {
+        div()
+            .w(px(MENU_WIDTH - 24.))
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .child(MESSAGE)
+    })
+    .disabled(true);
+    copies
+        .iter()
+        .enumerate()
+        .fold(
+            Menu::new()
+                .tall_item(note, choice_extra(MENU_WIDTH, 0., MESSAGE))
+                .separator(),
+            |rows, (index, copy)| {
+                let (app, path) = (app.clone(), copy.clone());
+                let (name, full_path) = (copy_name(copy), copy.display().to_string());
+                rows.item_with_icon(
+                    PopupMenuItem::element(move |_, _| {
+                        div()
+                            .id(("conflict-copy", index))
+                            .reachable()
+                            .debug_selector(move || format!("conflict-copy-{index}"))
+                            .tip(Tip::code(full_path.clone()))
+                            .child(name.clone())
+                    })
+                    .icon(IconName::File)
+                    .on_click(move |_, window, cx| {
+                        let copy = path.clone();
+                        app.update(cx, |app, cx| {
+                            app.open_on_desktop(Action::Open(copy), window, cx);
+                        });
+                    }),
+                )
+            },
+        )
+        .build(menu.max_w(px(MENU_WIDTH)), window, cx)
 }
 
 /// What a menu item calls the Conflict copy at `path`: its file name.

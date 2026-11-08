@@ -16,6 +16,8 @@ use std::sync::Arc;
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::TimelineEntry;
 
+use crate::model::chat::echo::EchoState;
+
 /// One row of a tab's timeline.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Row {
@@ -26,12 +28,14 @@ pub(crate) enum Row {
     Entry(Arc<EntryRow>),
     /// A message the user sent that the daemon hasn't recorded yet, shown
     /// at once (Concierge ADR 0052's pattern); the daemon's prompt replaces
-    /// it, or the composer takes it back when the daemon refuses it.
+    /// it; one the daemon refused says why, with Retry and Edit.
     Pending {
-        /// The composer's id for it.
+        /// The app's id for it (`model::chat::echo`).
         id: u64,
         /// What was sent.
         message: Message,
+        /// On its way, or failed with why.
+        state: EchoState,
     },
     /// The blocks the Harness is still writing: the last row, while there
     /// are any (`state::chat::timeline::SessionTimeline::live`).

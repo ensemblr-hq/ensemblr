@@ -195,7 +195,10 @@ pub(crate) fn moved(
 /// The one range of `old` to replace, and how many rows of `new` take its
 /// place, so the list keeps every row outside it; `None` when nothing
 /// changed. `changed` is a Workspace whose row stays but whose inside
-/// changed: its row is re-laid out alone.
+/// changed: its row is re-laid out alone. A range that reaches `old`'s
+/// end takes the row before it too, since the last row is laid out with
+/// room below it that the row taking its place at the end must gain and
+/// it must lose.
 pub(crate) fn splice(
     old: &[Row],
     new: &[Row],
@@ -220,7 +223,12 @@ pub(crate) fn splice(
         .zip(new_rest.iter().rev())
         .take_while(|(one, two)| one == two)
         .count();
-    Some((prefix..old.len() - suffix, new.len() - prefix - suffix))
+    let (start, end) = (prefix, old.len() - suffix);
+    let count = new.len() - prefix - suffix;
+    if end == old.len() && start > 0 {
+        return Some((start - 1..end, count + 1));
+    }
+    Some((start..end, count))
 }
 
 /// The row ↑ or ↓ moves the keyboard to from row `from`: the next one,
@@ -367,6 +375,21 @@ mod tests {
 
         assert_eq!(splice(&before, &after, None), Some((2..5, 4)));
         assert_eq!(splice(&after, &after, None), None);
+    }
+
+    #[test]
+    fn rows_added_or_removed_at_the_end_relay_the_old_last_row() {
+        let a = Row::Workspace {
+            id: workspace_id(1),
+            pinned: false,
+        };
+        let b = Row::Workspace {
+            id: workspace_id(2),
+            pinned: false,
+        };
+        assert_eq!(splice(&[a], &[a, b], None), Some((0..1, 2)), "appended");
+        assert_eq!(splice(&[a, b], &[a], None), Some((0..2, 1)), "removed");
+        assert_eq!(splice(&[], &[a], None), Some((0..0, 1)), "the first");
     }
 
     #[test]

@@ -30,7 +30,7 @@ use crate::strings::{setup as setup_words, sidebar as words};
 use crate::ui::setup::{PillTone, pill};
 
 /// The footer's height (Concierge's `FOOTER_HEIGHT`).
-const HEIGHT: f32 = 40.;
+pub(super) const HEIGHT: f32 = 40.;
 
 /// The popover's width.
 const POPOVER_WIDTH: f32 = 300.;
@@ -62,12 +62,14 @@ pub(super) fn footer(
         .w(px(ensemblr_ui::parts::DENSE_CONTROL))
         .tip(words::health(phrase))
         .child(trigger_mark(health::tone(phrase), cx));
-    let popover = Popover::new("health-popover")
+    let popover = ensemblr_ui::chrome::overlay(Popover::new("health-popover"), cx)
         .anchor(Anchor::BottomLeft)
+        .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
         .open(sidebar.health_open)
         .on_open_change(cx.listener(|this, open: &bool, _, cx| this.set_health_open(*open, cx)))
         .trigger(trigger)
-        .content(move |_, _, cx| panel(&lines, cx));
+        .content(move |_, _, cx| panel(&lines, cx))
+        .child(top_probe(cx));
     let settings = Button::new("settings")
         .ghost()
         .dense()
@@ -99,6 +101,22 @@ pub(super) fn footer(
                 .child(crate::ui::sync::footer(&sidebar.app, app, cx)),
         )
         .child(h_flex().flex_none().child(settings).child(shortcuts))
+}
+
+/// A probe over the popover's whole frame that tells the sidebar where
+/// its top edge painted, so the rows under it can be hidden.
+fn top_probe(cx: &Context<'_, Sidebar>) -> impl IntoElement + use<> {
+    let view = cx.entity().downgrade();
+    gpui::canvas(
+        move |bounds, _, cx| {
+            let _gone = view.update(cx, |this, cx| this.popover_painted(bounds.top(), cx));
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// The footer trigger's mark: the popover's, but a healthy one in green,

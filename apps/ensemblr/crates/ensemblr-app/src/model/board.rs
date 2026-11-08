@@ -141,6 +141,110 @@ pub(crate) fn expanded_width(panel_inner: f32, count: u8) -> f32 {
     (shared / count).floor().max(EXPANDED_MIN)
 }
 
+/// The wells' whole width, the padding on both sides included, for wells
+/// `widths` wide (`None` collapsed).
+pub(crate) fn content_width(widths: &[Option<f32>; 5]) -> f32 {
+    widths
+        .iter()
+        .map(|width| width.unwrap_or(COLLAPSED))
+        .sum::<f32>()
+        + 4. * GAP
+        + 2. * PADDING
+}
+
+/// The columns a Board too narrow for its wells shows: whole ones only,
+/// side by side; the column picker over them names every column.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Page {
+    /// The first column shown, an index into [`COLUMNS`].
+    pub(crate) first: usize,
+    /// How many are shown.
+    pub(crate) count: usize,
+    /// Each shown column's width.
+    pub(crate) width: f32,
+}
+
+impl Page {
+    /// How many columns lie past the left edge, and past the right.
+    pub(crate) fn hidden(&self) -> (usize, usize) {
+        (self.first, COLUMNS.len() - self.first - self.count)
+    }
+
+    /// Whether the column at `at` is shown.
+    pub(crate) fn shows(&self, at: usize) -> bool {
+        (self.first..self.first + self.count).contains(&at)
+    }
+
+    /// The first column of the page that shows `at`, moving as little as
+    /// it can.
+    pub(crate) fn revealing(&self, at: usize) -> usize {
+        if at < self.first {
+            at
+        } else if at >= self.first + self.count {
+            at + 1 - self.count
+        } else {
+            self.first
+        }
+    }
+}
+
+/// The paged layout of a Board `panel_inner` wide starting at column
+/// `first`, or `None` where three expanded wells and two collapsed ones
+/// fit and the Board shows all five. A page holds as many whole columns
+/// as fit at least [`EXPANDED_MIN`] wide, one at least, and shares the
+/// room between them.
+pub(crate) fn page(panel_inner: f32, first: usize) -> Option<Page> {
+    let all = 3. * EXPANDED_MIN + 2. * COLLAPSED + 4. * GAP + 2. * PADDING;
+    if panel_inner >= all {
+        return None;
+    }
+    let room = panel_inner - 2. * PADDING;
+    let count = (1..COLUMNS.len())
+        .rev()
+        .find(|n| {
+            let n = float(*n);
+            n * EXPANDED_MIN + (n - 1.) * GAP <= room
+        })
+        .unwrap_or(1);
+    let first = first.min(COLUMNS.len() - count);
+    let n = float(count);
+    let width = ((room - (n - 1.) * GAP) / n).floor();
+    Some(Page {
+        first,
+        count,
+        width,
+    })
+}
+
+/// A small count as a width factor.
+pub(crate) fn float(n: usize) -> f32 {
+    f32::from(u16::try_from(n).unwrap_or(u16::MAX))
+}
+
+/// Where the wells' sideways scroll starts so a well `width` wide from
+/// `left` is wholly in view, the padding beside it too, in a view `view`
+/// wide now scrolled to `start`; at most `max`. A well already in view
+/// leaves the scroll where it is.
+pub(crate) fn reveal(start: f32, view: f32, (left, width): (f32, f32), max: f32) -> f32 {
+    let wanted = if left - PADDING < start {
+        left - PADDING
+    } else if left + width + PADDING > start + view {
+        left + width + PADDING - view
+    } else {
+        start
+    };
+    wanted.clamp(0., max.max(0.))
+}
+
+/// The wells' widths in a Board `inner` wide with none opened: `None`
+/// collapsed.
+#[cfg(test)]
+pub(crate) fn widths_for(inner: f32) -> [Option<f32>; 5] {
+    let count = expanded(inner);
+    let width = expanded_width(inner, count);
+    COLUMNS.map(|kind| is_expanded(kind, count).then_some(width))
+}
+
 /// Where a card dragged over a column at `y` goes, given the middles of
 /// the cards already there, top to bottom: past every card whose middle
 /// is above `y`. Cards scrolled above the list count as `f32::NEG_INFINITY`.
@@ -269,6 +373,61 @@ mod tests {
                 expanded_width(inner, count)
             );
         }
+    }
+
+    #[test]
+    fn revealing_a_well_scrolls_it_wholly_into_view_and_no_further() {
+        use super::reveal;
+        // A view 700 wide at the start: a well from 500 to 712 needs 28 more.
+        assert!((reveal(0., 700., (500., 212.), 400.) - 28.).abs() < 0.01);
+        // One in view stays put.
+        assert!((reveal(100., 700., (300., 212.), 400.) - 100.).abs() < 0.01);
+        // One to the left scrolls back to it, padding and all.
+        assert!((reveal(300., 700., (16., 212.), 400.)).abs() < 0.01);
+        // Never past the end.
+        assert!((reveal(0., 700., (900., 132.), 280.) - 280.).abs() < 0.01);
+    }
+
+    #[test]
+    fn five_wells_overflow_the_narrowest_board_only() {
+        use super::{content_width, widths_for};
+        assert!(content_width(&widths_for(700.)) > 700.);
+        assert!(content_width(&widths_for(1180.)) <= 1180.);
+        assert!(content_width(&widths_for(2300.)) <= 2300.);
+    }
+
+    #[test]
+    fn a_narrow_board_pages_whole_columns_and_a_wide_one_shows_all_five() {
+        use super::{COLUMNS, GAP, PADDING, float, page};
+        assert_eq!(page(1020., 0), None);
+        assert_eq!(page(2300., 3), None);
+        for inner in [560., 650., 700., 800., 979.] {
+            for first in 0..COLUMNS.len() {
+                let page = page(inner, first).expect("paged");
+                let (left, right) = page.hidden();
+                assert_eq!(left + page.count + right, COLUMNS.len());
+                assert!(page.width >= 200., "{inner}: {}", page.width);
+                let n = float(page.count);
+                let used = n * page.width + (n - 1.) * GAP + 2. * PADDING;
+                assert!(used <= inner, "{inner} from {first}: {used}");
+                assert!(inner - used < n + 1., "{inner} from {first}: fills {used}");
+            }
+        }
+        // The minimum window's Board shows two whole columns.
+        assert_eq!(page(650., 0).map(|page| page.count), Some(2));
+    }
+
+    #[test]
+    fn revealing_a_column_moves_the_page_as_little_as_it_can() {
+        use super::page;
+        let at = page(650., 0).expect("paged");
+        assert_eq!(at.revealing(1), 0);
+        assert_eq!(at.revealing(2), 1);
+        assert_eq!(at.revealing(4), 3);
+        let end = page(650., 9).expect("paged");
+        assert_eq!(end.first, 3);
+        assert_eq!(end.revealing(0), 0);
+        assert!(end.shows(4) && !end.shows(2));
     }
 
     #[test]

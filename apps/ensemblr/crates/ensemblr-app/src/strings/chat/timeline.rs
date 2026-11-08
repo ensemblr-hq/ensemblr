@@ -57,7 +57,7 @@ pub(crate) const SELECT_ALL: &str = "Select All";
 /// Under a prompt sent into a running turn.
 pub(crate) const STEERED: &str = "Sent while the agent worked";
 /// An open Subagent card with nothing to show yet.
-pub(crate) const NOTHING_YET: &str = "Nothing to show yet.";
+pub(crate) const NOTHING_YET: &str = "No result yet.";
 /// An open Subagent card that was stopped before it reported.
 pub(crate) const STOPPED_EARLY: &str = "Stopped before it reported anything.";
 /// Questions that wait.
@@ -77,7 +77,7 @@ pub(crate) const TIMELINE: &str = "Timeline";
 pub(crate) const fn answered(answer: ApprovalAnswer) -> &'static str {
     match answer {
         ApprovalAnswer::Allow => "Allowed",
-        ApprovalAnswer::AllowForSession => "Allowed for this session",
+        ApprovalAnswer::AllowForSession => "Allowed for this Session",
         ApprovalAnswer::Deny => "Denied",
     }
 }
@@ -146,24 +146,30 @@ pub(crate) fn failure_next(
         TurnFailure::Crash { .. } | TurnFailure::Disconnected | TurnFailure::Other => {
             plain("Retry sends the prompt again.")
         }
-        TurnFailure::NotSignedIn => match agent.and_then(sign_in) {
-            Some(command) => Some((
-                "Run ".to_owned(),
-                Some(command),
-                " in a terminal, then retry.",
-            )),
-            None => plain("Sign the agent in, then retry."),
+        TurnFailure::NotSignedIn => match agent {
+            Some(HarnessId::Pi) => plain("Run pi in a terminal, type /login, then retry."),
+            _ => match agent.and_then(sign_in) {
+                Some(command) => Some((
+                    "Run ".to_owned(),
+                    Some(command),
+                    " in a terminal, then retry.",
+                )),
+                None => plain("Sign the agent in, then retry."),
+            },
         },
     }
 }
+
+/// What the sentence over a command's chip calls it: "Run this in a
+/// terminal, then retry."
+pub(crate) const THIS_COMMAND: &str = "this";
 
 /// The command that signs `agent` in.
 const fn sign_in(agent: HarnessId) -> Option<&'static str> {
     match agent {
         HarnessId::ClaudeCode => Some("claude auth login"),
         HarnessId::Codex => Some("codex login"),
-        HarnessId::Pi => Some("pi, then /login"),
-        HarnessId::Fake => None,
+        HarnessId::Pi | HarnessId::Fake => None,
     }
 }
 
@@ -180,17 +186,19 @@ pub(crate) const fn recovery(recovery: Recovery) -> &'static str {
 /// A tool call the daemon refused without asking, and why.
 pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
     let why = match reason {
-        RefuseReason::ReadOnly => "this workspace is Read only",
+        RefuseReason::ReadOnly => "this Workspace is Read only",
         RefuseReason::PlanMode => "Plan Mode only reads",
         RefuseReason::Unvouched => "Ensemblr can't vouch for this tool",
         RefuseReason::Afk => "AFK is on, so nothing can wait for you",
         RefuseReason::AfkHistory => "AFK is on, and this merges or rewrites history",
-        RefuseReason::ComputeQueue => "heavy commands run through the compute queue",
+        RefuseReason::ComputeQueue => "heavy commands run through the Compute queue",
         RefuseReason::LinkedDirectory => "linked directories are read only",
         RefuseReason::NotPlanning => "Plan Mode is off",
         RefuseReason::PlanEnter => "only you turn Plan Mode on",
         RefuseReason::Descendant => "only the main agent submits plans or asks you",
         RefuseReason::Unreachable => "Ensemblr couldn't check it",
+        RefuseReason::ConnectorOff => "you turned its Connector off for this Session",
+        RefuseReason::Unanswered => "nobody answered in time",
     };
     format!("{tool} was refused: {why}.")
 }
@@ -201,7 +209,7 @@ pub(crate) fn new_chat(agent: HarnessId) -> String {
 }
 
 /// The empty tab's second line, before the branch it works on.
-pub(crate) const WORKS_ON: &str = "It works on";
+pub(crate) const WORKS_ON: &str = "Works on branch";
 
 /// The empty tab when no Harness can take a message.
 pub(crate) const NO_AGENT: &str = "No agent is ready: install one and sign in.";
@@ -214,8 +222,9 @@ pub(crate) fn wants_to_use(agent: Option<HarnessId>, tool: &str) -> String {
 /// Why the user is asked.
 pub(crate) const fn why(reason: AskReason) -> &'static str {
     match reason {
-        AskReason::ApprovalRequired => "This workspace asks before a tool writes.",
-        AskReason::OutsideWorkspace => "It would write outside the workspace.",
+        AskReason::ApprovalRequired => "This Workspace asks before a tool writes.",
+        AskReason::OutsideWorkspace => "It would write outside the Workspace.",
+        AskReason::ConnectorAskFirst => "You set this Connector to Ask first.",
     }
 }
 
@@ -226,7 +235,7 @@ pub(crate) fn position(index: usize, of: usize) -> String {
 
 /// The approval card's buttons.
 pub(crate) const ALLOW: &str = "Allow";
-pub(crate) const ALLOW_FOR_SESSION: &str = "Allow for this session";
+pub(crate) const ALLOW_FOR_SESSION: &str = "Allow for this Session";
 pub(crate) const DENY: &str = "Deny";
 
 /// The question card's title with one Question.
@@ -252,12 +261,17 @@ pub(crate) const DECLINE: &str = "Decline";
 pub(crate) const BACK: &str = "Back";
 /// The last step's tab.
 pub(crate) const REVIEW: &str = "Review";
+
+/// A Question's step whose header is too long for a tab: "Question 2".
+pub(crate) fn step_title(index: usize) -> String {
+    format!("Question {}", index + 1)
+}
 /// After a first Esc.
 pub(crate) const ESC_AGAIN: &str = "Press Esc again to decline";
 /// The answers didn't reach the agent.
 pub(crate) const NOT_SENT: &str = "Couldn't send your answers. Try again.";
 /// An approval's answer didn't reach the agent.
-pub(crate) const APPROVAL_NOT_SENT: &str = "Couldn't send your answer. Try again.";
+pub(crate) const APPROVAL_NOT_SENT: &str = "Couldn't send your answer. Choose again.";
 
 /// What the button that goes on says.
 pub(crate) const fn next(step: Next) -> &'static str {

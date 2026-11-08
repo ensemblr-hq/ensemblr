@@ -1,0 +1,163 @@
+//! The Closed tabs button at the strip's far right, shown while the
+//! Workspace has closed tabs: a history icon whose list names each, newest
+//! first, with its kind's icon, its name cut short, when it closed and a
+//! restore icon. A row reopens its Session in a tab, last, and brings it
+//! to the front (`TabsModel::reopen`); Reopen Closed Tab (⌘⇧T) reopens the
+//! newest.
+
+use ensemblr_ui::menu::Menu;
+use ensemblr_ui::nested::Inner;
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use ensemblr_ui::{icon_size, tab_strip};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Anchor, App, Context, DismissEvent, Entity, Focusable as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Window, div, px,
+};
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::popover::Popover;
+use gpui_component::{ActiveTheme as _, Icon, h_flex};
+
+use super::TabStrip;
+use super::tab::chat_icon;
+use crate::command::CommandId;
+use crate::command::chat::ChatTabCommand;
+use crate::model::chat::closed::ClosedTab;
+use crate::state::chat::tabs::TabsModel;
+use crate::strings::chat::tabs as words;
+use crate::ui::sidebar::nav::tip_with_keys;
+
+/// The room the button takes after the tabs: the strip controls' gap and
+/// box.
+pub(super) const ROOM: f32 = tab_strip::CONTROL_GAP + tab_strip::CONTROL;
+
+/// The widest a closed tab's name gets before it is cut short.
+const NAME_MAX: f32 = 220.;
+
+/// The history icon: a clock with a counter-clockwise arrow.
+fn history_icon() -> Icon {
+    Icon::default().path("icons/history.svg")
+}
+
+/// The restore icon at a row's end.
+fn restore_icon() -> Icon {
+    Icon::default().path("icons/rotate-ccw.svg")
+}
+
+impl TabStrip {
+    /// The Closed tabs button, a strip control as + and "N more" are, its
+    /// list dropping under it below the strip, right-aligned.
+    pub(super) fn closed_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let open = self.closed_menu.clone();
+        let popover = Popover::new("chat-tabs-closed")
+            .appearance(false)
+            .overlay_closable(false)
+            .anchor(Anchor::TopRight)
+            .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
+            .trigger(
+                Inner::icon(
+                    "chat-tabs-closed-button",
+                    history_icon(),
+                    tab_strip::CONTROL,
+                )
+                .selector("chat-tabs-closed-button")
+                .tip(tip_with_keys(
+                    words::CLOSED_TABS,
+                    CommandId::ChatTab(ChatTabCommand::ReopenClosedTab),
+                )),
+            )
+            .open(open.is_some())
+            .on_open_change(cx.listener(|this, open: &bool, window, cx| {
+                if *open {
+                    this.open_closed(window, cx);
+                } else if this.closed_menu.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .when_some(open, |popover, menu| {
+                popover.content(move |_, _, _| menu.clone())
+            });
+        tab_strip::control_slot().child(popover)
+    }
+
+    /// Opens the Closed tabs list under its button.
+    pub(super) fn open_closed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (closed, tabs) = (self.closed.clone(), self.tabs.clone());
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            closed_menu(menu, &closed, &tabs, window, cx)
+        });
+        cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
+            this.closed_menu = None;
+            cx.notify();
+        })
+        .detach();
+        menu.focus_handle(cx).focus(window, cx);
+        self.closed_menu = Some(menu);
+        cx.notify();
+    }
+}
+
+/// The Closed tabs list: a row per closed tab, newest first.
+fn closed_menu(
+    menu: PopupMenu,
+    closed: &[ClosedTab],
+    tabs: &Entity<TabsModel>,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
+    let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+    closed
+        .iter()
+        .fold(Menu::new(), |rows, tab| {
+            let (tabs, session) = (tabs.clone(), tab.session);
+            let label: SharedString = tab
+                .name
+                .as_deref()
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or(words::NEW_CHAT)
+                .to_owned()
+                .into();
+            let when = tab
+                .closed_at
+                .map(|at| SharedString::from(crate::strings::review::ago(at, now)));
+            rows.item_with_icon(
+                PopupMenuItem::element(move |_, cx| row(label.clone(), when.clone(), cx))
+                    .on_click(move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.reopen(session, cx))),
+            )
+        })
+        .build(menu.min_w(px(240.)).max_w(px(360.)), window, cx)
+}
+
+/// A closed tab's row: its icon, its name, when it closed, and the
+/// restore icon.
+fn row(label: SharedString, when: Option<SharedString>, cx: &App) -> gpui::Div {
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .w_full()
+        .gap_2()
+        .child(chat_icon().size(px(icon_size::INLINE)).text_color(muted))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .max_w(px(NAME_MAX))
+                .truncate()
+                .child(label),
+        )
+        .children(when.map(|when| div().flex_none().text_small().text_color(muted).child(when)))
+        .child(restore_icon().size(px(icon_size::META)).text_color(muted))
+}
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+impl TabStrip {
+    /// Opens the Closed tabs list, as a click would, for the snapshots.
+    pub(crate) fn show_closed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.open_closed(window, cx);
+    }
+
+    /// Whether the Closed tabs button shows.
+    #[cfg(test)]
+    pub(crate) fn shows_closed(&self) -> bool {
+        !self.closed.is_empty()
+    }
+}

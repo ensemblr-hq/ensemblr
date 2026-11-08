@@ -97,6 +97,7 @@ fn a_summary_or_detail_change_reaches_watchers_only_when_it_changes_something() 
     feed.update_summary(&hub, |summary| summary.queued = 1);
     feed.update_summary(&hub, |summary| summary.queued = 1);
     let queued = QueuedMessage {
+        prompt_id: None,
         message: ensemblr_core::message::Message::text("and the tests"),
         parked: false,
     };
@@ -350,6 +351,7 @@ fn only_the_latest_detail_stays_pending_after_what_it_reflects() {
     let (subscriber, mut received) = subscriber(1, 1, 8);
     let (watcher, _) = feed.watch(subscriber);
     let queued = |text: &str| QueuedMessage {
+        prompt_id: None,
         message: ensemblr_core::message::Message::text(text),
         parked: false,
     };
@@ -377,7 +379,12 @@ fn usage_alone_tells_the_hub_quietly_and_the_state_loudly() {
     hub.put_session(Arc::clone(&feed));
     hub.flush();
 
-    feed.update_summary(&hub, |summary| summary.cost_micros = Some(83_351));
+    feed.update_summary(&hub, |summary| {
+        summary.context = Some(ensemblr_protocol::ContextUsage {
+            used: 83_351,
+            window: 200_000,
+        });
+    });
     let quiet = {
         let state = hub.lock();
         (

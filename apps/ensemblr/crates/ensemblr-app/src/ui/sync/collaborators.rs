@@ -12,13 +12,11 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use crate::state::app::AppState;
 use crate::state::sync::collaborators::CollaboratorsSheet;
@@ -44,37 +42,46 @@ pub(crate) fn show_collaborators(
 ) -> Entity<CollaboratorsSheet> {
     let sheet = cx.new(|cx| CollaboratorsSheet::new(app.clone(), workspace, window, cx));
     let shown = sheet.clone();
-    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let inviting = shown.clone();
-        let backing = shown.clone();
-        // Asking to remove someone, the sheet is that question alone.
-        let title = shown.read(cx).removing.as_ref().map_or_else(
-            || SharedString::from(words::COLLABORATORS_TITLE),
-            |(_, email)| words::remove_collaborator(email).into(),
-        );
-        dialog
-            .title(title)
-            .w(width)
-            .p(px(ensemblr_ui::dialog::PADDING))
-            .on_cancel(move |_, window, cx| {
-                if backing.read(cx).removing.is_some() {
-                    backing.update(cx, |sheet, cx| sheet.keep(window, cx));
-                    return false;
-                }
-                true
-            })
-            .on_ok(move |_, window, cx| {
-                inviting.update(cx, |sheet, cx| {
-                    // Enter never removes someone; it invites.
-                    if !sheet.busy && sheet.removing.is_none() {
-                        sheet.invite(window, cx);
+    // A form with its ×, but while it asks to remove someone, when Cancel
+    // answers.
+    ensemblr_ui::dialog::open_with(
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            let inviting = shown.clone();
+            let backing = shown.clone();
+            // Asking to remove someone, the sheet is that question alone.
+            let title = shown.read(cx).removing.as_ref().map_or_else(
+                || SharedString::from(words::COLLABORATORS_TITLE),
+                |(_, email)| words::remove_collaborator(email).into(),
+            );
+            let dialog = dialog
+                .on_cancel(move |_, window, cx| {
+                    if backing.read(cx).removing.is_some() {
+                        backing.update(cx, |sheet, cx| sheet.keep(window, cx));
+                        return false;
                     }
-                });
-                false
-            })
-            .child(shown.clone())
-    });
+                    true
+                })
+                .on_ok(move |_, window, cx| {
+                    inviting.update(cx, |sheet, cx| {
+                        // Enter never removes someone; it invites.
+                        if !sheet.busy && sheet.removing.is_none() {
+                            sheet.invite(window, cx);
+                        }
+                    });
+                    false
+                })
+                .child(shown.clone());
+            let kind = if shown.read(cx).removing.is_some() {
+                ensemblr_ui::dialog::Kind::Confirm
+            } else {
+                ensemblr_ui::dialog::Kind::Form
+            };
+            (title, kind, dialog)
+        },
+    );
     // The address takes the keyboard, so Enter invites. The dialog takes the keyboard as it opens, and the button that opened it
     // may take it back as its click ends: the field takes it once both are done.
     let email = sheet.read(cx).email.clone();
@@ -112,7 +119,7 @@ impl CollaboratorsSheet {
         let trailing = if collaborator.removed {
             pill(PillTone::Neutral, words::REMOVED, cx).into_any_element()
         } else {
-            crate::ui::destructive::ghost(
+            crate::ui::destructive::quiet_ghost(
                 Button::new(SharedString::from(format!("sync-remove-{account}")))
                     .probe(format!("sync-remove-{}", collaborator.email.as_str())),
                 cx,
@@ -237,13 +244,11 @@ impl Render for CollaboratorsSheet {
             )
             .child(list)
             .child(
-                h_flex().w_full().pt_1().justify_end().child(
-                    Button::new("sync-collaborators-done")
-                        .ghost()
-                        .dense()
-                        .label(words::DONE)
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                ),
+                h_flex()
+                    .w_full()
+                    .pt_1()
+                    .justify_end()
+                    .child(super::dismiss("sync-collaborators-done", words::DONE)),
             )
             .into_any_element()
     }

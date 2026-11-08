@@ -32,6 +32,14 @@ const EXTRA: &[(&str, &[u8])] = &[
     ),
     ("icons/pi.svg", include_bytes!("../assets/icons/pi.svg")),
     (
+        "icons/unfold-vertical.svg",
+        include_bytes!("../assets/icons/unfold-vertical.svg"),
+    ),
+    (
+        "icons/wrap-text.svg",
+        include_bytes!("../assets/icons/wrap-text.svg"),
+    ),
+    (
         "icons/file-archive.svg",
         include_bytes!("../assets/icons/file-archive.svg"),
     ),
@@ -295,6 +303,14 @@ const EXTRA: &[(&str, &[u8])] = &[
     (
         "icons/test-tube.svg",
         include_bytes!("../assets/icons/test-tube.svg"),
+    ),
+    (
+        "icons/history.svg",
+        include_bytes!("../assets/icons/history.svg"),
+    ),
+    (
+        "icons/rotate-ccw.svg",
+        include_bytes!("../assets/icons/rotate-ccw.svg"),
     ),
     (
         "icons/timer.svg",

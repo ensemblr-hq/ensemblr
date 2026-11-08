@@ -3,23 +3,20 @@
 //! dialog and Settings → Shortcuts (C) show the same [`table`].
 //!
 //! Keycaps follow the platform: ⌘ ⌥ ⇧ on macOS, Ctrl Alt Shift on Linux.
-//! A snapshot of the Mac chrome sets [`KeyStyle`] to draw the Mac's on a
-//! Linux machine.
+//! A snapshot sets [`ensemblr_ui::keys::KeyStyle`] from the chrome it
+//! draws, so each chrome shows its own platform's keycaps.
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Global, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::shortcuts::{self, Shortcut};
 use crate::strings::shortcuts as words;
-
-/// The dialog's width (the design language, §4.1: 720).
-const WIDTH: f32 = 720.;
 
 /// A row's height.
 const ROW: f32 = ensemblr_ui::space::rows::DENSE;
@@ -29,20 +26,9 @@ const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 /// and its padding, so the dialog never climbs over the band.
 const CHROME: f32 = 300.;
 
-/// Whether keycaps are drawn as macOS draws them, where it isn't this
-/// platform's own way: the Mac chrome's snapshots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct KeyStyle {
-    /// ⌘ ⌥ ⇧ rather than Ctrl Alt Shift.
-    pub(crate) mac: bool,
-}
-
-impl Global for KeyStyle {}
-
 /// Whether to draw the Mac's keycaps.
 pub(crate) fn mac(cx: &App) -> bool {
-    cx.try_global::<KeyStyle>()
-        .map_or(cfg!(target_os = "macos"), |style| style.mac)
+    ensemblr_ui::keys::mac(cx)
 }
 
 /// What the reference says when the filter matches nothing.
@@ -128,10 +114,7 @@ fn line(shortcut: &Shortcut, cx: &App) -> gpui::Div {
         .child(
             div()
                 .flex_none()
-                .child(ensemblr_ui::settings_parts::key_caps(
-                    shortcut.caps.clone(),
-                    cx,
-                )),
+                .child(ensemblr_ui::settings_parts::key_caps(&shortcut.caps, cx)),
         )
 }
 
@@ -223,10 +206,13 @@ pub(crate) fn show(
         });
     }
     let shown = dialog.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(48.));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(words::TITLE).w(width).child(shown.clone())
-    });
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Info,
+        ensemblr_ui::dialog::Size::Large,
+        window,
+        cx,
+        move |dialog, _, _| (words::TITLE.into(), dialog.child(shown.clone())),
+    );
     // The dialog takes the keyboard as it opens, and a menu it came from
     // gives it back as it closes: the field takes it once both are done.
     let filter = dialog.read(cx).filter.clone();

@@ -1,5 +1,6 @@
 //! The command palette (phase 15 §1.8, Builder B): ⌘K, raised, 640 wide,
-//! its input over 32 px rows in a `uniform_list`, the groups best first,
+//! its input over 32 px rows in a `list`, a Workspace's two lines tall
+//! (its branch under its title), the groups best first,
 //! matched characters at 600, ↑↓ ↵ ⎋; digits type, as the palette has an
 //! input.
 //!
@@ -10,6 +11,8 @@
 //! shows the Workspace's All files (phase 10's file view takes the path
 //! once it has a door the palette can reach). Each pick goes to Recent.
 
+use ensemblr_ui::state::Fill;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
@@ -17,9 +20,9 @@ use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
-    UniformListScrollHandle, Window, div, px, uniform_list,
+    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
+    Window, div, list, px,
 };
 use gpui_component::input::{
     Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp, OutdentInline,
@@ -28,7 +31,7 @@ use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
 use crate::command::review::ShowAllFiles;
-use crate::command::{self, Ctx};
+use crate::command::{self, Ctx, DisabledReason};
 use crate::model::chat::TabKey;
 use crate::model::palette::{Group, Item, Line, Pick, Row, remembered};
 use crate::state::app::AppState;
@@ -37,10 +40,6 @@ use crate::state::palette::Palette;
 use crate::state::prefs::Prefs;
 use crate::strings::{commands, palette as words};
 use crate::ui::status_mark::workspace_glyph;
-
-/// Its width, at most this share of the window's.
-const WIDTH: f32 = 640.;
-const MOST_OF_WINDOW: f32 = 0.7;
 
 /// Its top, as a share of the window's height.
 const TOP: f32 = 0.15;
@@ -51,6 +50,22 @@ const INPUT: f32 = 44.;
 /// A row's height, and how many show before the list scrolls.
 const ROW: f32 = ensemblr_ui::space::rows::ROW;
 const VISIBLE: usize = 10;
+/// A Workspace's row: its title over its branch.
+const WORKSPACE_ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
+
+/// How tall `line` draws: every Workspace row two lines, the rest one.
+fn line_height(line: &Line) -> f32 {
+    match line {
+        Line::Row(row) if matches!(row.item, Item::Workspace(_)) => WORKSPACE_ROW,
+        Line::Heading(_) | Line::Row(_) => ROW,
+    }
+}
+
+/// The list's height: the first [`VISIBLE`] lines, or one row's when empty.
+fn list_height(lines: &[Line]) -> f32 {
+    let shown: f32 = lines.iter().take(VISIBLE).map(line_height).sum();
+    shown.max(ROW)
+}
 
 /// The palette's key context.
 const CONTEXT: &str = "Palette";
@@ -63,7 +78,7 @@ pub(crate) struct PaletteView {
     input: Entity<InputState>,
     /// The selected row, among the rows only.
     selected: usize,
-    scroll: UniformListScrollHandle,
+    list: ListState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -79,9 +94,13 @@ impl PaletteView {
         let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
         let recent = layout.read(cx).saved().palette_recent.clone();
         palette.update(cx, |palette, cx| palette.begin(recent, &ctx, cx));
+        let count = palette.read(cx).lines().len();
         let subscriptions = vec![
             cx.observe(&palette, |this, palette, cx| {
-                let count = rows(&palette.read(cx).lines()).len();
+                let lines = palette.read(cx).lines();
+                // Every line is measured again: one may have changed height.
+                this.list.splice(0..this.list.item_count(), lines.len());
+                let count = rows(&lines).len();
                 this.selected = this.selected.min(count.saturating_sub(1));
                 cx.notify();
             }),
@@ -98,7 +117,7 @@ impl PaletteView {
             palette,
             input,
             selected: 0,
-            scroll: UniformListScrollHandle::new(),
+            list: ListState::new(count, ListAlignment::Top, px(ROW * 4.)),
             _subscriptions: subscriptions,
         }
     }
@@ -109,7 +128,7 @@ impl PaletteView {
         self.selected = 0;
         self.palette
             .update(cx, |palette, cx| palette.set_query(query, &ctx, cx));
-        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.list.scroll_to(ListOffset::default());
     }
 
     /// Types `query`, as the scenes do.
@@ -135,7 +154,7 @@ impl PaletteView {
         let next = (self.selected.cast_signed() + by).rem_euclid(count.cast_signed());
         self.selected = next.cast_unsigned();
         if let Some(line) = shown.get(self.selected) {
-            self.scroll.scroll_to_item(*line, ScrollStrategy::Nearest);
+            self.list.scroll_to_reveal_item(*line);
         }
         cx.notify();
     }
@@ -281,7 +300,7 @@ impl Render for PaletteView {
         };
         let count = lines.len();
         let selected = rows(&lines).get(self.selected).copied();
-        let height = ROW * f32::from(u16::try_from(count.clamp(1, VISIBLE)).unwrap_or(1));
+        let height = list_height(&lines);
         let this = cx.entity().downgrade();
         let muted = cx.theme().muted_foreground;
         v_flex()
@@ -323,14 +342,14 @@ impl Render for PaletteView {
                     })
                     .into_any_element()
             } else {
-                uniform_list("palette-rows", count, move |range: Range<usize>, _, cx| {
-                    range
-                        .filter_map(|at| Some((at, lines.get(at)?)))
-                        .map(|(at, line)| line_view(at, line, selected == Some(at), &this, cx))
-                        .collect()
+                list(self.list.clone(), move |at, _, cx| {
+                    lines.get(at).map_or_else(
+                        || div().into_any_element(),
+                        |line| line_view(at, line, selected == Some(at), &this, cx),
+                    )
                 })
+                .w_full()
                 .h(px(height))
-                .track_scroll(&self.scroll)
                 .into_any_element()
             }))
             .child(div().h(px(1.)).w_full().bg(cx.theme().border))
@@ -341,22 +360,20 @@ impl Render for PaletteView {
 /// The keys at the foot: ↑↓ move, ↵ open, esc close.
 fn hints(cx: &App) -> impl IntoElement {
     let mac = crate::ui::shortcuts::mac(cx);
-    let pair = |keys: Vec<String>, what: &'static str| {
-        h_flex()
-            .gap_1()
-            .child(ensemblr_ui::settings_parts::key_caps(keys, cx))
-            .child(what)
+    let cap = |chord: &str| {
+        ensemblr_ui::settings_parts::key_caps(&crate::strings::shortcuts::caps(chord, mac), cx)
     };
-    let cap = |chord: &str| crate::strings::shortcuts::caps(chord, mac);
+    let pair =
+        |keys: Vec<gpui::Div>, what: &'static str| h_flex().gap_1().children(keys).child(what);
     h_flex()
         .h(px(32.))
         .px_3()
         .gap_4()
         .text_small()
         .text_color(cx.theme().muted_foreground)
-        .child(pair([cap("up"), cap("down")].concat(), words::HINT_MOVE))
-        .child(pair(cap("enter"), words::HINT_OPEN))
-        .child(pair(cap("escape"), words::HINT_CLOSE))
+        .child(pair(vec![cap("up"), cap("down")], words::HINT_MOVE))
+        .child(pair(vec![cap("enter")], words::HINT_OPEN))
+        .child(pair(vec![cap("escape")], words::HINT_CLOSE))
 }
 
 /// One line of the list.
@@ -404,18 +421,19 @@ fn row_view(
         theme.foreground
     };
     let mono = matches!(row.item, Item::Workspace(_) | Item::File { .. });
+    let workspace = matches!(row.item, Item::Workspace(_));
     let view = view.clone();
     h_flex()
         .id(SharedString::from(format!("palette-row-{at}")))
         .w_full()
-        .h(px(ROW))
+        .h(px(if workspace { WORKSPACE_ROW } else { ROW }))
         .px_2()
         .gap_2()
         .rounded_md()
-        .when(selected, |row| row.bg(theme.list_active))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
         // A row that can't run now takes no hover and no pointer.
         .when(!selected && row.disabled.is_none(), |row| {
-            row.hover(|row| row.bg(theme.list_hover))
+            row.hover(|row| row.bg(Fill::Hover.color(cx)))
         })
         .when(row.disabled.is_none(), gpui::Styled::cursor_pointer)
         .on_click(move |_, window, cx| {
@@ -436,21 +454,21 @@ fn row_view(
                 .justify_center()
                 .child(icon(row, cx)),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
+        // A command that can't run keeps its whole name: the reason after it
+        // gives way instead, whole in its tooltip.
+        .child({
+            let label = div()
                 .text_body()
                 .text_color(label_color)
-                .child(highlighted(&row.label, &row.label_hits)),
-        )
-        // The metadata keeps one column, the same left edge on every row,
-        // in the quieter ink, so the titles scan down a steady edge.
-        .child(
-            div()
-                .flex_none()
-                .w(px(DETAIL_COLUMN))
+                .when(row.disabled.is_some(), gpui::Styled::flex_none)
+                .when(row.disabled.is_none(), |label| label.min_w_0().truncate())
+                .child(highlighted(&row.label, &row.label_hits));
+            // The metadata, in the quieter ink: a Workspace's branch on
+            // its own line under its title; any other row's in one column,
+            // the same left edge on every row, so the titles scan down a
+            // steady edge.
+            let detail = div()
+                .min_w_0()
                 .truncate()
                 .text_small()
                 .text_color(muted.opacity(0.85))
@@ -459,32 +477,56 @@ fn row_view(
                 })
                 .when_some(row.detail.as_ref(), |detail, text| {
                     detail.child(highlighted(text, &row.detail_hits))
-                }),
-        )
-        .when_some(row.disabled, |line, why| {
-            line.child(
-                div()
-                    .flex_none()
-                    .max_w(px(240.))
-                    .truncate()
-                    .text_small()
-                    .text_color(muted)
-                    .child(commands::reason(why)),
-            )
+                });
+            if row.disabled.is_some() {
+                label.into_any_element()
+            } else if workspace {
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .justify_center()
+                    .child(label)
+                    .when(row.detail.is_some(), |lines| lines.child(detail))
+                    .into_any_element()
+            } else {
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .child(label.flex_1())
+                    .child(detail.flex_none().w(px(DETAIL_COLUMN)))
+                    .into_any_element()
+            }
         })
+        .when_some(row.disabled, |line, why| line.child(reason(at, why, muted)))
         .when(row.disabled.is_none(), |line| {
             line.when_some(row.keys, |line, keys| {
                 line.child(
                     div()
                         .flex_none()
                         .child(ensemblr_ui::settings_parts::key_caps(
-                            crate::strings::shortcuts::caps(keys, crate::ui::shortcuts::mac(cx)),
+                            &crate::strings::shortcuts::caps(keys, crate::ui::shortcuts::mac(cx)),
                             cx,
                         )),
                 )
             })
         })
         .into_any_element()
+}
+
+/// Why a palette command can't run, after its name: it gives way first,
+/// whole in its tooltip.
+fn reason(at: usize, why: DisabledReason, muted: gpui::Hsla) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("palette-reason-{at}")))
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_right()
+        .text_small()
+        .text_color(muted)
+        .tip(commands::reason(why))
+        .child(commands::reason(why))
 }
 
 /// A row's leading mark: a Workspace's status, an icon for the rest.
@@ -498,7 +540,10 @@ fn icon(row: &Row, cx: &App) -> AnyElement {
     };
     match (&row.item, &row.mark) {
         (_, Some(mark)) => workspace_glyph(*mark, cx),
-        (Item::Command(_), None) => icon(IconName::ChevronRight),
+        (Item::Command(_), None) => Icon::new(command_icon(&row.label))
+            .size(px(14.))
+            .text_color(muted)
+            .into_any_element(),
         (Item::Workspace(_) | Item::Project(_), None) => icon(IconName::Folder),
         (Item::Chat { .. }, None) => icon(IconName::Bot),
         (Item::File { path, .. }, None) => {
@@ -508,6 +553,67 @@ fn icon(row: &Row, cx: &App) -> AnyElement {
                 .into_any_element()
         }
     }
+}
+
+/// Lucide's whole set, as the sidebar takes its pin from.
+use gpui::assets::IconName as Lucide;
+
+/// The words a command's label opens or names, and the icon each takes,
+/// tried in order: the verb first, then what it acts on.
+const COMMAND_ICONS: [(&str, Lucide); 35] = [
+    ("New", Lucide::Plus),
+    ("Create", Lucide::Plus),
+    ("Add", Lucide::Plus),
+    ("Copy", Lucide::Copy),
+    ("Rename", Lucide::Pencil),
+    ("Edit", Lucide::Pencil),
+    ("Pin", Lucide::Pin),
+    ("Unpin", Lucide::PinOff),
+    ("Archive", Lucide::Inbox),
+    ("Restore", Lucide::Undo2),
+    ("Undo", Lucide::Undo2),
+    ("Delete", Lucide::Close),
+    ("Close", Lucide::Close),
+    ("Search", Lucide::Search),
+    ("Find", Lucide::Search),
+    ("Go", Lucide::Search),
+    ("Run", Lucide::Play),
+    ("Stop", Lucide::Square),
+    ("Retry", Lucide::RefreshCw),
+    ("Refresh", Lucide::RefreshCw),
+    ("Sync", Lucide::Cloud),
+    ("Jump", Lucide::Bell),
+    ("Next", Lucide::ArrowDown),
+    ("Previous", Lucide::ArrowUp),
+    ("Move", Lucide::ArrowRight),
+    ("Hide", Lucide::EyeOff),
+    ("Show", Lucide::Eye),
+    ("Toggle", Lucide::PanelLeft),
+    ("Open", Lucide::ExternalLink),
+    ("Settings", Lucide::Settings),
+    ("Theme", Lucide::Palette),
+    ("Keyboard", Lucide::Keyboard),
+    ("Shortcuts", Lucide::Keyboard),
+    ("Terminal", Lucide::SquareTerminal),
+    ("Branch", Lucide::GitBranch),
+];
+
+/// A command's own icon, from its label's words: its verb's, else the
+/// first word of it that has one, else a window's.
+fn command_icon(label: &str) -> Lucide {
+    let words = || {
+        label
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+    };
+    words()
+        .find_map(|word| {
+            COMMAND_ICONS
+                .iter()
+                .find(|(name, _)| *name == word)
+                .map(|(_, icon)| *icon)
+        })
+        .unwrap_or(Lucide::AppWindow)
 }
 
 /// `text` with its characters at `hits` set at 600.
@@ -548,18 +654,29 @@ pub(crate) fn show(
 ) -> Entity<PaletteView> {
     let view =
         cx.new(|cx| PaletteView::new(app.clone(), layout.clone(), palette.clone(), window, cx));
-    let size = window.viewport_size();
-    let width = px(WIDTH).min(size.width * MOST_OF_WINDOW);
-    let top = size.height * TOP;
+    let top = window.viewport_size().height * TOP;
     let shown = view.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .w(width)
-            .margin_top(top)
-            .close_button(false)
-            .p_0()
-            .child(shown.clone())
-    });
+    // A search over results: its field says what it is, Esc closes it.
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Search,
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, _| {
+            (
+                SharedString::default(),
+                // The field and the list run edge to edge, as a command
+                // menu's do; they inset their own rows.
+                // Its field draws no ring, so it gives back the body's
+                // ring room and sits flush with the dialog's top and foot.
+                dialog.margin_top(top).p_0().child(
+                    div()
+                        .my(px(-ensemblr_ui::dialog::RING_ROOM))
+                        .child(shown.clone()),
+                ),
+            )
+        },
+    );
     // The dialog takes the keyboard as it opens, and a menu it came from
     // gives it back as it closes: the field takes it once both are done.
     let input = view.read(cx).input.clone();
@@ -576,6 +693,15 @@ mod tests {
     use crate::state::app::AppState;
     use crate::state::layout::Layout;
     use crate::state::palette::Palette;
+
+    #[test]
+    fn a_command_row_shows_its_verbs_icon_not_a_chevron() {
+        use super::{Lucide, command_icon};
+        assert_eq!(command_icon("New Workspace"), Lucide::Plus);
+        assert_eq!(command_icon("Copy Branch Name"), Lucide::Copy);
+        assert_eq!(command_icon("Toggle Sidebar"), Lucide::PanelLeft);
+        assert_eq!(command_icon("About Ensemblr"), Lucide::AppWindow);
+    }
 
     #[gpui::test]
     fn the_palette_opens_with_its_field_taking_the_keys(cx: &mut TestAppContext) {
@@ -597,5 +723,18 @@ mod tests {
         window.run_until_parked();
         let typed = window.update(|_, cx| view.read(cx).input.read(cx).value().to_string());
         assert_eq!(typed, "rename");
+    }
+
+    #[test]
+    fn workspace_rows_take_two_lines_and_the_list_fits_what_shows() {
+        use crate::model::palette::{Group, Item, Line, Row};
+        use crate::model::workspaces::testing::workspace_id;
+        let heading = Line::Heading(Group::Workspaces);
+        let workspace = Line::Row(Row::plain(Item::Workspace(workspace_id(1)), "Fix".into()));
+        assert!(super::line_height(&workspace) > super::line_height(&heading));
+        let lines = vec![heading, workspace];
+        let sum = super::line_height(&lines[0]) + super::line_height(&lines[1]);
+        assert!((super::list_height(&lines) - sum).abs() < f32::EPSILON);
+        assert!((super::list_height(&[]) - super::ROW).abs() < f32::EPSILON);
     }
 }

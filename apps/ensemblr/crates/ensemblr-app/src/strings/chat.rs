@@ -18,6 +18,7 @@ pub(crate) fn label(id: ChatTabCommand) -> &'static str {
     match id {
         ChatTabCommand::NewTab => "New Chat Tab",
         ChatTabCommand::CloseTab => "Close Tab",
+        ChatTabCommand::ReopenClosedTab => "Reopen Closed Tab",
         ChatTabCommand::NextTab => "Next Tab",
         ChatTabCommand::PreviousTab => "Previous Tab",
         ChatTabCommand::GoToTab(index) => go_to(index),
@@ -73,7 +74,7 @@ pub(crate) fn attachment(problem: &AttachmentProblem) -> String {
         ),
         // Phase 11: the composer offers Link Directory… beside it.
         AttachmentProblem::FolderOutsideWorkspace { path } => format!(
-            "{} is outside this workspace. Link it to let the agent read it.",
+            "{} is outside this Workspace. Link it to let the agent read it.",
             path.display()
         ),
     }

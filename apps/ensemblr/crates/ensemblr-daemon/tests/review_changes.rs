@@ -52,6 +52,7 @@ async fn world() -> World {
     let project = client.add_project(&fixture.root).await.unwrap();
     let summary = client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,

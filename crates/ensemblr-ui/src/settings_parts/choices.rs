@@ -12,6 +12,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::menu::Menu;
 use crate::parts::{Dense as _, SmallText as _};
 use crate::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
@@ -31,7 +32,7 @@ use gpui_component::{
 use super::{group, note};
 
 mod segmented;
-pub use segmented::segmented;
+pub use segmented::{INSET as SEGMENT_INSET, fills as segment_fills, segmented};
 
 /// One choice: its name, the line under it, and whether it can be chosen.
 #[derive(Debug, Clone)]
@@ -129,25 +130,30 @@ pub fn radios(
         .map(|(index, choice)| {
             let choose = choose.clone();
             let clicked = Rc::clone(&focus.ring);
+            let checked = chosen == Some(index);
+            let enabled = enabled.get(index).copied().unwrap_or(false);
+            // A locked list keeps its chosen value at full strength, so it
+            // reads; only the other choices dim. It takes no click.
+            let readable = enabled || (locked && checked);
             let radio = Radio::new(ElementId::from((id, index)))
                 .label(choice.label)
                 .when(!choice.detail.is_empty(), |radio| {
                     radio.child(note(choice.detail, cx))
                 })
-                .checked(chosen == Some(index))
-                .disabled(!enabled.get(index).copied().unwrap_or(false))
+                .checked(checked)
+                .disabled(!readable)
                 .tab_stop(false)
                 .when(ringed == Some(index), |radio| {
                     radio.focus_ring_style(window, cx)
                 })
                 // The ring follows a click, so Enter after it means this
                 // choice and not one the arrows left the ring on.
-                .on_click(move |_, window, cx| {
-                    clicked.set(Some(index));
-                    choose(index, window, cx);
+                .when(enabled, |radio| {
+                    radio.on_click(move |_, window, cx| {
+                        clicked.set(Some(index));
+                        choose(index, window, cx);
+                    })
                 });
-            let checked = chosen == Some(index);
-            let enabled = enabled.get(index).copied().unwrap_or(false);
             div()
                 .px(px(crate::space::CARD))
                 .py_3()
@@ -155,7 +161,7 @@ pub fn radios(
                     div()
                         .relative()
                         .child(radio)
-                        .when(!checked && enabled, |cell| cell.child(edge(cx))),
+                        .when(!checked, |cell| cell.child(edge(cx))),
                 )
                 .into_any_element()
         })
@@ -327,8 +333,8 @@ pub fn picker_marked(
         .disabled(disabled)
         // Pickers sit at a row's right end: the menu opens leftwards from
         // there, so it stays over its card and off the window's edge.
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            pick_menu(menu, MENU_WIDTH, std::slice::from_ref(&group), &choose)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+            pick_menu(menu, MENU_WIDTH, std::slice::from_ref(&group), &choose, window, cx)
         })
 }
 
@@ -366,29 +372,33 @@ pub fn grouped_picker(
         .label(shown)
         .dropdown_caret(true)
         .disabled(disabled)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            pick_menu(menu, MENU_WIDTH, &groups, &choose)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+            pick_menu(menu, MENU_WIDTH, &groups, &choose, window, cx)
         })
 }
 
-/// `groups` as `menu`'s items, `width` wide and scrolling when they outgrow
-/// the window: each group with a heading after a separator (none before the
-/// first), every item a [`choice`], a held group's items disabled with why
-/// under them. `choose` runs with an item's index across the groups.
-pub fn pick_menu(menu: PopupMenu, width: f32, groups: &[PickGroup], choose: &Choose) -> PopupMenu {
-    let mut menu = menu.min_w(px(width)).max_w(px(width)).scrollable(true);
+/// `groups` as `menu`'s items, `width` wide and scrolling only when they
+/// outgrow the window: each group under its heading, every item a
+/// [`choice`], a held group's items disabled with why under them. `choose`
+/// runs with an item's index across the groups.
+pub fn pick_menu(
+    menu: PopupMenu,
+    width: f32,
+    groups: &[PickGroup],
+    choose: &Choose,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
+    let mut rows = Menu::new();
     let mut index = 0;
-    for (at, group) in groups.iter().enumerate() {
+    for group in groups {
         if let Some(heading) = &group.heading {
-            if at > 0 {
-                menu = menu.separator();
-            }
-            menu = menu.label(heading.clone());
+            rows = rows.heading(heading.clone());
         }
         for pick in &group.picks {
             let (choose, picked) = (choose.clone(), index);
             index += 1;
-            menu = menu.item(
+            rows = rows.tall_item(
                 choice(
                     width,
                     pick.label.clone(),
@@ -397,11 +407,13 @@ pub fn pick_menu(menu: PopupMenu, width: f32, groups: &[PickGroup], choose: &Cho
                     group.held.is_some(),
                 )
                 .on_click(move |_, window, cx| choose(picked, window, cx)),
+                choice_extra(width, 0., &pick.detail),
             );
         }
         if let Some(why) = group.held.clone() {
             let text = text_width(width);
-            menu = menu.item(
+            let extra = lines_extra(text, &why);
+            rows = rows.tall_item(
                 PopupMenuItem::element(move |_, cx| {
                     div()
                         .ml(px(CHECK_WIDTH + CHECK_GAP))
@@ -411,10 +423,46 @@ pub fn pick_menu(menu: PopupMenu, width: f32, groups: &[PickGroup], choose: &Cho
                         .child(why.clone())
                 })
                 .disabled(true),
+                extra,
             );
         }
     }
-    menu
+    rows.build(menu.min_w(px(width)).max_w(px(width)), window, cx)
+}
+
+/// About how wide a character of [`crate::type_ramp::SMALL`] text is, on
+/// the wide side, so a reason's lines are counted high.
+const SMALL_CHAR: f32 = 7.;
+
+/// How many lines of small text `detail` takes in `text` pixels.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a line count of a short string"
+)]
+fn lines(text: f32, detail: &str) -> u32 {
+    let per_line = (text / SMALL_CHAR).max(1.);
+    (detail.chars().count() as f32 / per_line).ceil() as u32
+}
+
+/// The pixels a disabled line of `detail` takes past a menu row.
+fn lines_extra(text: f32, detail: &str) -> u32 {
+    (lines(text, detail) * 18).saturating_sub(26)
+}
+
+/// The pixels a [`choice`] in a menu `width` wide, with `lead` before its
+/// title, takes past a menu row: its padding and title, and `detail`'s
+/// lines under it. Counted high, so a menu scrolls before it outgrows the
+/// window.
+#[must_use]
+pub fn choice_extra(width: f32, lead: f32, detail: &str) -> u32 {
+    // py_1 and the title's line; then gap_1 and each line of the detail.
+    let mut height = 8 + 20;
+    if !detail.is_empty() {
+        height += 4 + 18 * lines(text_width(width) - lead, detail);
+    }
+    height.saturating_sub(26)
 }
 
 /// How wide the menus are, so a reason wraps instead of stretching them.

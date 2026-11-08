@@ -8,9 +8,10 @@ use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
 
 use concierge_core::AccountChoice;
+use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
 use gpui::assets::IconName as Lucide;
-use gpui::{App, Entity, IntoElement, Styled as _, px};
+use gpui::{App, Entity, IntoElement, Styled as _, Window, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_component::{Disableable as _, Icon};
@@ -18,7 +19,7 @@ use gpui_component::{Disableable as _, Icon};
 use crate::model::placement::{Accounts, CHIP_TOOLTIP, offers_account, short_name};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
-use crate::ui::access::{MENU_WIDTH, choice_with_icon};
+use crate::ui::access::{ICON_LEAD, MENU_WIDTH, choice_extra, choice_with_icon};
 
 /// What picking a place does.
 type Choose = Rc<dyn Fn(AccountChoice, &mut App)>;
@@ -69,7 +70,9 @@ pub(crate) fn account_picker(
             .loading(task.is_changing_account())
             .disabled(task.is_sending())
             .tip(tooltip)
-            .dropdown_menu(move |menu, _, _| account_menu(menu, current, &accounts, &choose)),
+            .dropdown_menu(move |menu, window, cx| {
+                account_menu(menu, current, &accounts, &choose, window, cx)
+            }),
     )
 }
 
@@ -84,21 +87,24 @@ pub(crate) fn account_menu(
     current: AccountChoice,
     accounts: &Accounts,
     choose: &Choose,
+    window: &Window,
+    cx: &App,
 ) -> PopupMenu {
-    // Rows come from the Machine's Accounts, so a long list scrolls.
-    accounts.choices().into_iter().fold(
-        menu.min_w(px(MENU_WIDTH))
-            .max_w(px(MENU_WIDTH))
-            .scrollable(true),
-        |menu, choice| {
+    // Rows come from the Machine's Accounts, so a long list may scroll.
+    accounts
+        .choices()
+        .into_iter()
+        .fold(Menu::new(), |rows, choice| {
             let checked = choice == current;
             let choose = Rc::clone(choose);
-            menu.item(
+            let detail = accounts.detail(choice);
+            let extra = choice_extra(MENU_WIDTH, ICON_LEAD, &detail);
+            rows.tall_item(
                 choice_with_icon(
                     MENU_WIDTH,
                     Some(account_icon(choice)),
                     accounts.name(choice),
-                    accounts.detail(choice),
+                    detail,
                     checked,
                     false,
                 )
@@ -107,7 +113,8 @@ pub(crate) fn account_menu(
                         choose(choice, cx);
                     }
                 }),
+                extra,
             )
-        },
-    )
+        })
+        .build(menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)), window, cx)
 }

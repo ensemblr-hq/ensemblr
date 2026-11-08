@@ -21,6 +21,8 @@
 //! after an open or an older page, while the window is shorter than
 //! `window::FILL`. `fold` takes in what the feed and the pages bring.
 
+mod branch;
+mod echoes;
 mod fold;
 mod pump;
 
@@ -38,13 +40,14 @@ use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::{Answers, Resolver};
 use ensemblr_ui::timeline::Preset;
 use gpui::{
-    AppContext as _, Context, Entity, ListAlignment, ListOffset, ListScrollEvent, ListState,
-    SharedString, Subscription, Task, px,
+    AppContext as _, Context, Entity, EventEmitter, ListAlignment, ListOffset, ListScrollEvent,
+    ListState, SharedString, Subscription, Task, px,
 };
 use gpui_component::text::TextViewState;
 
 use super::render_cache::{self, RenderCache, SYNC_BYTES};
 use crate::model::chat::ToolCalls;
+use crate::model::chat::echo::Echo;
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::live::LiveTail;
 use crate::model::chat::timeline::window::{NEAR, Window};
@@ -132,6 +135,9 @@ pub(crate) struct Paging {
 pub(crate) struct SessionTimeline {
     session: SessionId,
     summary: Option<SessionSummary>,
+    /// Where the Session was when the app last heard, until the feed's
+    /// first view brings its summary.
+    known: Option<SessionState>,
     detail: Option<SessionDetail>,
     rows: Vec<Row>,
     list: ListState,
@@ -145,6 +151,8 @@ pub(crate) struct SessionTimeline {
     /// Counts each change to what the rows show, so a view lays its lines
     /// out again only after one; streamed text alone doesn't count.
     revision: u64,
+    /// The prompt a Session branch was last asked from, and where it is.
+    branch: Option<(TimelineSeq, ensemblr_ui::timeline::BranchState)>,
     /// The view sits at the newest entry, and follows the stream.
     following: bool,
     /// Rows that arrived below the view while it didn't follow.
@@ -157,9 +165,12 @@ pub(crate) struct SessionTimeline {
     shown: Shown,
     /// The blocks still being written, whole.
     tail: LiveTail,
-    /// Prompts sent and not yet recorded, with their ids.
-    pending: Vec<(u64, Message)>,
-    next_pending: u64,
+    /// Its tab's prompts sent and not yet recorded, as `AppState` keeps
+    /// them (`model::chat::echo`).
+    echoes: Vec<Echo>,
+    /// The echoes the entries folded since the last notify recorded, for
+    /// `AppState` to let go ([`Recorded`]).
+    retired: Vec<u64>,
     /// Each row's parsed text, by entry and part, with its source's hash.
     cache: RenderCache,
     /// The window's rows in view, as the scroll handler last said; `None`
@@ -183,6 +194,13 @@ pub(crate) struct SessionTimeline {
     media: Option<Arc<dyn Resolver>>,
 }
 
+/// The prompts the timeline saw recorded: their echoes' ids, for
+/// `AppState` to let go of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Recorded(pub(crate) Vec<u64>);
+
+impl EventEmitter<Recorded> for SessionTimeline {}
+
 impl std::fmt::Debug for SessionTimeline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SessionTimeline")
@@ -195,9 +213,12 @@ impl std::fmt::Debug for SessionTimeline {
 
 impl SessionTimeline {
     /// Follows `session` through `client` on `io`: subscribes, and shows
-    /// its newest entries.
+    /// its newest entries. `known` is the Session's summary as the app
+    /// last heard it: a turn that runs shows its working row at once, not
+    /// only once the feed's first view comes.
     pub(crate) fn new(
         session: SessionId,
+        known: Option<SessionSummary>,
         client: Client,
         io: &Io,
         tool_calls: ToolCalls,
@@ -211,8 +232,10 @@ impl SessionTimeline {
             io: Some(io.clone()),
             _highlights: Some(highlights),
             media: Some(media),
+            known: known.map(|summary| summary.state),
             ..Self::empty(session, Vec::new(), Vec::new(), None, tool_calls)
         };
+        timeline.settle();
         timeline.watch_scrolling(cx);
         timeline.subscribe(cx);
         timeline
@@ -237,7 +260,22 @@ impl SessionTimeline {
     /// pages it asks for are the test's to give.
     #[cfg(test)]
     pub(crate) fn offline(session: SessionId, cx: &mut Context<'_, Self>) -> Self {
-        let timeline = Self::empty(session, Vec::new(), Vec::new(), None, ToolCalls::default());
+        Self::offline_known(session, None, cx)
+    }
+
+    /// [`Self::offline`] where the app knew the Session was `known`, as
+    /// [`Self::new`] starts.
+    #[cfg(test)]
+    pub(crate) fn offline_known(
+        session: SessionId,
+        known: Option<SessionState>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let mut timeline = Self {
+            known,
+            ..Self::empty(session, Vec::new(), Vec::new(), None, ToolCalls::default())
+        };
+        timeline.settle();
         timeline.watch_scrolling(cx);
         timeline
     }
@@ -253,6 +291,7 @@ impl SessionTimeline {
         Self {
             session,
             summary: None,
+            known: None,
             detail,
             rows,
             list,
@@ -261,14 +300,15 @@ impl SessionTimeline {
             toggled: HashSet::new(),
             toggled_turns: HashSet::new(),
             revision: 0,
+            branch: None,
             following: true,
             below: 0,
             window: Window::default(),
             fixed: None,
             shown: Shown::default(),
             tail: LiveTail::default(),
-            pending: Vec::new(),
-            next_pending: 0,
+            echoes: Vec::new(),
+            retired: Vec::new(),
             cache: RenderCache::default(),
             visible: None,
             suspended: false,
@@ -304,6 +344,9 @@ impl SessionTimeline {
         }
         self.settle();
         self.ask_for_pages(cx);
+        if !self.retired.is_empty() {
+            cx.emit(Recorded(std::mem::take(&mut self.retired)));
+        }
         cx.notify();
     }
 
@@ -320,6 +363,13 @@ impl SessionTimeline {
     /// What its Session waits on and offers, once the subscription opened.
     pub(crate) const fn detail(&self) -> Option<&SessionDetail> {
         self.detail.as_ref()
+    }
+
+    /// Takes `detail` as if the daemon sent it.
+    #[cfg(test)]
+    pub(crate) fn set_detail(&mut self, detail: SessionDetail, cx: &mut Context<'_, Self>) {
+        self.detail = Some(detail);
+        cx.notify();
     }
 
     /// Its rows, in the list's order.
@@ -375,15 +425,19 @@ impl SessionTimeline {
 
     /// Whether the Session works or waits for the user: its turn runs.
     pub(crate) fn at_work(&self) -> bool {
-        self.summary.as_ref().is_some_and(|summary| {
-            matches!(
-                summary.state,
-                SessionState::Starting
-                    | SessionState::Running
-                    | SessionState::AwaitingApproval
-                    | SessionState::AwaitingAnswer
-            )
-        })
+        self.summary
+            .as_ref()
+            .map(|summary| summary.state)
+            .or(self.known)
+            .is_some_and(|state| {
+                matches!(
+                    state,
+                    SessionState::Starting
+                        | SessionState::Running
+                        | SessionState::AwaitingApproval
+                        | SessionState::AwaitingAnswer
+                )
+            })
     }
 
     /// Opens or folds the work line of the settled turn `turn`.
@@ -524,25 +578,6 @@ impl SessionTimeline {
                 _ => None,
             }
         })
-    }
-
-    /// Shows `message` at the end at once, until the daemon records it;
-    /// its id, for [`Self::unpend`]. The view goes to the newest entries.
-    pub(crate) fn pend(&mut self, message: Message, cx: &mut Context<'_, Self>) -> u64 {
-        self.next_pending += 1;
-        let id = self.next_pending;
-        self.pending.push((id, message));
-        self.jump_to_latest(cx);
-        self.settle();
-        cx.notify();
-        id
-    }
-
-    /// Takes back the pending message `id`: the daemon refused it.
-    pub(crate) fn unpend(&mut self, id: u64, cx: &mut Context<'_, Self>) {
-        self.pending.retain(|(each, _)| *each != id);
-        self.settle();
-        cx.notify();
     }
 
     /// Its tab went off screen while its Workspace stays in the recent

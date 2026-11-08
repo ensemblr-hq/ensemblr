@@ -53,8 +53,22 @@ fn states() -> Vec<Surface> {
             reveal(d, 6);
             d.hover(&row(6));
         }),
+        // The pointer on a row's ⋯: its fill and the pin's stay inside the
+        // row's, on a row with a status line and on one whose name takes
+        // both lines.
+        surface("hover-sidebar-row-menu", crowded, |d| {
+            reveal(d, 6);
+            d.hover(&format!("menu-{}", workspace_id(6)));
+        }),
+        surface("hover-sidebar-row-menu-two-line", crowded, |d| {
+            reveal(d, 8);
+            d.hover(&format!("menu-{}", workspace_id(8)));
+        }),
         surface("focus-ring-approval", super::on("approval-pending"), |d| {
-            d.tab_to("approval");
+            // The card takes the keyboard (a click on it, as when it
+            // appears); Tab puts it on the first answer, which wears the ring.
+            d.focus_by_click("approval");
+            d.keys("tab");
         }),
         surface("approval-not-sent", super::on("approval-pending"), |d| {
             // No daemon in a scene: the answer fails, and the card says so
@@ -77,6 +91,10 @@ fn states() -> Vec<Surface> {
         }),
         surface("hover-chat-tab", super::on("timeline-kinds"), |d| {
             d.hover("chat-tab-1");
+        }),
+        // The pointer on a prompt shows its Branch from here.
+        surface("hover-timeline-prompt", super::on("timeline-kinds"), |d| {
+            d.hover("prompt-24");
         }),
         surface("pressed-dock-tab", super::on("dock-terminal"), |d| {
             d.hold("dock-tab-1");
@@ -212,4 +230,44 @@ fn command(d: &mut Driver<'_>, action: Box<dyn gpui::Action>) {
         window.focus_next(cx);
         window.dispatch_action(action, cx);
     });
+}
+
+/// The nested controls (round 12): each control inside a control hovered,
+/// its box inside its parent with one inset on every side.
+pub(super) fn nested() -> Vec<Surface> {
+    vec![
+        surface("hover-chat-tab-close", super::on("timeline-kinds"), |d| {
+            d.hover("chat-tab-1");
+            d.hover("chat-tab-close-1-box");
+        }),
+        surface("hover-dock-tab-close", super::on("dock-terminal"), |d| {
+            d.hover("dock-close-2-box");
+        }),
+        surface("hover-dock-toggle", super::on("dock-terminal"), |d| {
+            d.hover("dock-toggle");
+        }),
+        surface("hover-dock-new-terminal", super::on("dock-terminal"), |d| {
+            d.hover("dock-new-terminal");
+        }),
+        surface("hover-chat-tabs-new", super::on("tabs-overflow"), |d| {
+            d.hover("chat-tabs-new");
+        }),
+        surface(
+            "hover-composer-chip-remove",
+            super::on("composer-attachments"),
+            |d| {
+                d.hover("composer-chip-remove");
+            },
+        ),
+        surface(
+            "hover-composer-linked-remove",
+            super::on("composer-linked-recents"),
+            |d| {
+                d.hover("composer-unlink");
+            },
+        ),
+        surface("hover-sidebar-project-add", crowded, |d| {
+            d.hover(&format!("project-add-{}", project_id(1)));
+        }),
+    ]
 }

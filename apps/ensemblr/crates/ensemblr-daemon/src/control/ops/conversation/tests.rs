@@ -120,6 +120,7 @@ async fn world() -> World {
     let created = ops::handle(
         &shared,
         Request::CreateWorkspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,
@@ -147,6 +148,7 @@ impl World {
         prompt: Option<&str>,
     ) -> SessionId {
         let new = NewSession {
+            prompt_id: None,
             id: None,
             workspace: self.workspace,
             model: Some(model.to_owned()),
@@ -396,6 +398,7 @@ async fn a_user_message_ends_a_wait_early_and_stops_nothing() {
     let sent = ops::handle(
         &world.shared,
         Request::SendMessage {
+            prompt_id: None,
             session: root,
             message: Message::text("Stop and look at this."),
             how: SendHow::Steer,

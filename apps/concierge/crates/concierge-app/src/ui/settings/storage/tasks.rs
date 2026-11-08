@@ -7,6 +7,7 @@ use std::path::Path;
 use concierge_client::TaskStorage;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -157,13 +158,12 @@ fn task_row(
     locked: bool,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
     // The checkbox sits beside the clickable part, not in it: a checkbox
     // lets its click through to what holds it.
     h_flex()
         .pl_3()
         .gap_2()
-        .hover(|row| row.bg(theme.muted.opacity(0.6)))
+        .hover(|row| row.bg(Fill::Quiet.color(cx)))
         .child(task_checkbox(task, model, cx))
         .child(task_summary(task, model, now, locked, cx))
         .into_any_element()
