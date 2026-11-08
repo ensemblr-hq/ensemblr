@@ -14,7 +14,7 @@ pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::General => "How the composer, notifications and agents behave.",
         SettingsPane::Models => {
-            "The models new Sessions and reviews start on, and the one that names chat tabs."
+            "The models new Sessions and reviews start on, and the one that names Chat tabs."
         }
         SettingsPane::Harnesses => "The agent programs Ensemblr runs for you.",
         SettingsPane::Environment => "Variables every agent, Run script and terminal gets.",
@@ -198,11 +198,11 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     (S::HiddenModels, "Uncheck the models you never pick."),
     (
         S::TextGenerationModel,
-        "Names chat tabs from their first message, apart from the Session's own model.",
+        "Names Chat tabs from their first message, apart from the Session's own model.",
     ),
     (
         S::TitleInstructions,
-        "Added to the prompt for every new chat tab's title.",
+        "Added to the prompt for every new Chat tab's title.",
     ),
     (
         S::RenameWorkspaceOnBranch,

@@ -3,7 +3,7 @@
 use ensemblr_core::text_generation::INSTRUCTIONS_MAX;
 
 /// The control's tooltip.
-pub(crate) const PICK_MODEL: &str = "Pick the model that names chat tabs";
+pub(crate) const PICK_MODEL: &str = "Pick the model that names Chat tabs";
 /// The control's label while no model is set and none is small enough.
 pub(crate) const FIRST_LINE: &str = "First line";
 /// The button that clears the setting.
