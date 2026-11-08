@@ -306,19 +306,37 @@ fn corners(tiling: Tiling) -> Corners<Pixels> {
 /// under the dialog, which GPUI draws after everything else. Nothing for a
 /// window without a look of its own, or with no dialog open.
 fn dialog_dim(window: &mut Window, cx: &mut App) -> AnyElement {
-    let Some(look) = look(window, cx).filter(|_| window.has_active_dialog(cx)) else {
+    if !window.has_active_dialog(cx) {
+        crate::dialog::forget_shown(window);
+        return gpui::Empty.into_any_element();
+    }
+    let Some(look) = look(window, cx) else {
         return gpui::Empty.into_any_element();
     };
     let radii = layer_corners(look, window.window_decorations(), window.scale_factor());
+    let dark = cx.theme().is_dark();
+    // The dialog's shadow, under it and over the dim, so the dialog lifts
+    // off the dimmed window; gpui-component's own barely shows there.
+    let shadow = crate::dialog::begin_frame(window).map(|shown| {
+        div()
+            .absolute()
+            .left(shown.origin.x)
+            .top(shown.origin.y)
+            .w(shown.size.width)
+            .h(shown.size.height)
+            .rounded(cx.theme().radius_lg)
+            .shadow(crate::chrome::dialog_shadow(dark))
+    });
     div()
         .debug_selector(|| "dialog-dim".to_owned())
         .absolute()
         .inset_0()
-        .bg(dim(cx.theme().is_dark(), cx.theme().foreground))
+        .bg(dim(dark, cx.theme().foreground))
         .rounded_tl(radii.top_left)
         .rounded_tr(radii.top_right)
         .rounded_bl(radii.bottom_left)
         .rounded_br(radii.bottom_right)
+        .children(shadow)
         .into_any_element()
 }
 
@@ -336,18 +354,23 @@ fn layer_corners(look: Look, decorations: Decorations, scale: f32) -> Corners<Pi
     }
 }
 
-/// How much black an open dialog lays over a dark window: enough to set the
-/// dialog forward, little enough that the page behind stays legible. At
-/// 0.55 a dark page went almost to black.
-const DARK_DIM: f32 = 0.3;
+/// How much black an open dialog lays over a dark window, the title band
+/// and sidebar included. At 0.55 a dark page went almost to black; at 0.4
+/// the dialog still read as part of a live window.
+const DARK_DIM: f32 = 0.45;
 
-/// What an open dialog dims the window with: the theme's `ink`, faintly, in
+/// How much a cool slate an open dialog lays over a light window: enough
+/// that the sidebar and title band visibly step back, as dark's does. At
+/// 0.08 the light scrim barely registered.
+const LIGHT_DIM: f32 = 0.2;
+
+/// What an open dialog dims the window with: a cool slate, faintly, in
 /// light mode, and black in dark mode, where the ink is light.
-fn dim(dark: bool, ink: Hsla) -> Hsla {
+fn dim(dark: bool, _ink: Hsla) -> Hsla {
     if dark {
         hsla(0., 0., 0., DARK_DIM)
     } else {
-        ink.opacity(0.15)
+        hsla(220. / 360., 0.25, 0.2, LIGHT_DIM)
     }
 }
 
@@ -633,11 +656,45 @@ mod tests {
     };
 
     #[test]
-    fn a_dark_dialog_dim_keeps_the_page_behind_legible() {
-        // The page keeps at least two thirds of its brightness under it.
-        let alpha = dim(true, gpui::white()).a;
-        assert!(alpha <= 1. / 3., "dims by {alpha}");
-        assert!(dim(true, gpui::white()).a > 0., "a dialog still dims");
+    fn a_light_dialog_dim_registers_and_keeps_the_panels_apart() {
+        // About a fifth: the sidebar and title band visibly step back,
+        // while a uniform layer keeps four fifths of the panels' step.
+        let dim = dim(false, gpui::black());
+        assert!(dim.a <= 0.25, "dims by {}", dim.a);
+        assert!(dim.a >= 0.15, "dims by only {}", dim.a);
+    }
+
+    #[test]
+    fn a_light_dialog_dim_is_never_weaker_than_darks() {
+        // CIE L* of an sRGB grey from 0 to 1.
+        fn lightness(value: f32) -> f32 {
+            let linear = if value <= 0.040_45 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            };
+            if linear > 0.008_856 {
+                116. * linear.cbrt() - 16.
+            } else {
+                903.3 * linear
+            }
+        }
+        // Each mode's page, under its dim.
+        let laid = |page: f32, dim: gpui::Hsla| {
+            let tint = gpui::Rgba::from(dim);
+            page * (1. - dim.a) + tint.g * dim.a
+        };
+        let (light_page, dark_page) = (252. / 255., 27. / 255.);
+        let light = lightness(light_page) - lightness(laid(light_page, dim(false, gpui::black())));
+        let dark = lightness(dark_page) - lightness(laid(dark_page, dim(true, gpui::white())));
+        assert!(
+            light >= dark,
+            "dark dims {dark:.1} L*, light only {light:.1}"
+        );
+        assert!(
+            dim(true, gpui::white()).a < 0.55,
+            "the page behind stays legible"
+        );
     }
 
     /// A view with nothing in it, for a window to frame.
@@ -678,6 +735,75 @@ mod tests {
 
         cx.update(WindowExt::close_dialog);
         assert_eq!(dim_after_drawing(cx), None);
+    }
+
+    #[gpui::test]
+    fn two_stacked_dialogs_leave_the_shadow_with_the_newer_one(cx: &mut TestAppContext) {
+        cx.update(crate::theme::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            super::round(window, cx);
+            let view = cx.new(|_| Blank);
+            Root::new(view, window, cx)
+        });
+        cx.update(|window, cx| {
+            crate::dialog::open_alert(crate::dialog::Size::Medium, window, cx, |alert, _, _| {
+                alert.title("Discard all uncommitted changes?")
+            });
+        });
+        dim_after_drawing(cx);
+        dim_after_drawing(cx);
+        let under = cx.update(|window, _| crate::dialog::shown(window));
+        cx.update(|window, cx| {
+            crate::dialog::open_alert(crate::dialog::Size::Small, window, cx, |alert, _, _| {
+                alert.title("Sign out?")
+            });
+        });
+        let mut boxes = Vec::new();
+        for _ in 0..6 {
+            dim_after_drawing(cx);
+            boxes.push(cx.update(|window, _| crate::dialog::shown(window)));
+        }
+        let newer = boxes.last().copied().flatten();
+        assert!(newer.is_some());
+        assert_ne!(newer, under, "the newer dialog owns the shadow");
+        // Once the newer dialog measured itself, the box never goes back to
+        // the one under it: two dialogs no longer redraw each other.
+        let settled = boxes.iter().skip_while(|shown| **shown != newer);
+        assert!(settled.clone().count() >= 3);
+        assert!(settled.into_iter().all(|shown| *shown == newer));
+    }
+
+    #[gpui::test]
+    fn a_closed_dialog_leaves_no_shadow_for_the_next_one(cx: &mut TestAppContext) {
+        cx.update(crate::theme::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            super::round(window, cx);
+            let view = cx.new(|_| Blank);
+            Root::new(view, window, cx)
+        });
+        cx.update(|window, cx| {
+            crate::dialog::open_alert(crate::dialog::Size::Small, window, cx, |alert, _, _| {
+                alert.title("Discard all uncommitted changes?")
+            });
+        });
+        dim_after_drawing(cx);
+        dim_after_drawing(cx);
+        assert!(
+            cx.update(|window, _| crate::dialog::shown(window))
+                .is_some()
+        );
+
+        cx.update(WindowExt::close_dialog);
+        dim_after_drawing(cx);
+        assert_eq!(cx.update(|window, _| crate::dialog::shown(window)), None);
+
+        // A dialog opened past the shared openers gets no shadow at all,
+        // least of all the closed one's.
+        cx.update(|window, cx| {
+            window.open_alert_dialog(cx, |alert, _, _| alert.title("Unpublish this copy?"));
+        });
+        dim_after_drawing(cx);
+        assert_eq!(cx.update(|window, _| crate::dialog::shown(window)), None);
     }
 
     #[test]

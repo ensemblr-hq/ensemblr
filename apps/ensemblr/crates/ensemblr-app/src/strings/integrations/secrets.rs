@@ -67,6 +67,11 @@ pub(super) fn notice(notice: &IntegrationsNotice) -> String {
     }
 }
 
+/// A Secrets notice's fix, where a Workspace shows it.
+pub(crate) const OPEN_SECRETS: &str = "Open Secrets settings";
+/// The Project's link that no Machine Identity here can read.
+pub(crate) const NO_IDENTITY: &str =
+    "No Machine Identity on this computer can read this link, so launches get none of its secrets.";
 pub(crate) const KEYRING: &str = "Secret storage";
 pub(crate) const KEYRING_LINE: &str = "Credentials and Secret rows stay on this computer.";
 /// The store's row in its card: where they are kept now.
@@ -79,10 +84,10 @@ pub(crate) const ACCEPT_WEAK: &str = "Use encrypted file…";
 pub(crate) const CONFIRM_WEAK: &str = "Use encrypted file";
 pub(crate) const WEAK_QUESTION: &str = "Keep secrets in an encrypted file?";
 pub(crate) const WEAK_WARNING: &str = "The file is encrypted, but its key is stored beside it. Anyone who can read both files can recover the secrets.";
-pub(crate) const IDENTITIES: &str = "Infisical Machine Identities";
+pub(crate) const IDENTITIES: &str = "Infisical machine identities";
 pub(crate) const IDENTITIES_LINE: &str = "Each identity is local to this computer and can read only the Infisical projects it was granted.";
-pub(crate) const ADD_IDENTITY: &str = "Add Machine Identity";
-pub(crate) const RECHECK: &str = "Re-check";
+pub(crate) const ADD_IDENTITY: &str = "Add machine identity";
+pub(crate) const RECHECK: &str = "Check again";
 pub(crate) const REMOVE: &str = "Remove";
 pub(crate) const REMOVE_LINE: &str =
     "Projects linked through it stop getting their secrets until you add it again.";
@@ -101,7 +106,7 @@ pub(crate) const EU_CLOUD: &str = "https://eu.infisical.com";
 pub(crate) const CLIENT_ID: &str = "Client ID";
 pub(crate) const CLIENT_SECRET: &str = "Client secret";
 /// The fields' placeholders: an example where a label would only repeat.
-pub(crate) const LABEL_PLACEHOLDER: &str = "Such as Production";
+pub(crate) const LABEL_PLACEHOLDER: &str = "Such as production";
 pub(crate) const CLIENT_ID_PLACEHOLDER: &str = "From the identity's Universal Auth";
 pub(crate) const ADD: &str = "Add";
 pub(crate) const CANCEL: &str = "Cancel";
@@ -134,7 +139,7 @@ pub(crate) const DETECTED: &str = "Detected from .infisical.json";
 pub(crate) const COMMITTED: &str = "Saved in .ensemblr/settings.toml";
 pub(crate) const DISMISS: &str = "Dismiss";
 pub(crate) const CHOOSE_IDENTITY: &str = "Choose identity";
-pub(crate) const WORKSPACE: &str = "Write through workspace";
+pub(crate) const WORKSPACE: &str = "Write through Workspace";
 
 pub(crate) const SITE_NEEDS_HTTPS: &str = "The address starts with https://.";
 pub(crate) const NEEDS_CLIENT_ID: &str = "Enter the identity's client ID.";
@@ -167,12 +172,12 @@ pub(crate) const SCOPE_PROJECT: &str = "Every Workspace in this Project.";
 /// What a Workspace's Secret reaches.
 pub(crate) const SCOPE_WORKSPACE: &str = "Only the selected Workspace.";
 
-/// The empty list of Machine Identities.
-pub(crate) const NO_IDENTITIES: &str = "No Machine Identities";
+/// The empty list of machine identities.
+pub(crate) const NO_IDENTITIES: &str = "No machine identities yet";
 
-/// Under the Infisical instance field.
-pub(crate) const INSTANCE_HINT: &str =
-    "Choose the US or EU cloud address, or replace it with your own HTTPS instance.";
+/// The add dialog's line: what a machine identity is for.
+pub(crate) const ADD_IDENTITY_LINE: &str = "A machine identity lets Ensemblr read your \
+     Projects' secrets from Infisical on this computer, when a terminal or script starts.";
 
 /// Under the client secret field.
 pub(crate) const SECRET_ONCE: &str = "It is sent once and never shown again.";

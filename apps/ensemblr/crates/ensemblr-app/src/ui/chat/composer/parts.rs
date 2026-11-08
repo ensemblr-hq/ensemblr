@@ -4,7 +4,10 @@
 
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
 use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -15,14 +18,17 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InlineTokenContext, TextareaState};
-use gpui_component::{ActiveTheme as _, Icon, IconName, ThemeStyled as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::ComposerView;
-use crate::state::chat::composer::{ComposerState, Popup, PopupItem, TrayItem, popup_label};
+use crate::state::chat::composer::{ComposerState, Popup, PopupItem, popup_label};
 use crate::strings::chat::composer as words;
 
 /// A token's height in the field.
 const TOKEN_HEIGHT: f32 = 22.;
+
+/// The icon before an attachment's name in its chip.
+const TOKEN_ICON: f32 = 13.;
 
 /// The most a popup shows before it scrolls.
 const POPUP_HEIGHT: f32 = 280.;
@@ -49,6 +55,12 @@ pub(super) fn popup_max(room: f32) -> f32 {
 /// A tray item's width.
 const TRAY_ITEM: f32 = 220.;
 
+/// Between two tray cards (`gap_2`).
+const TRAY_GAP: f32 = 8.;
+
+/// A tray card's height: its name's row, two lines of preview, padding.
+const TRAY_CARD_HEIGHT: f32 = 84.;
+
 /// The icon an attachment's token shows.
 fn kind_icon(kind: AttachmentKind) -> Icon {
     match kind {
@@ -60,6 +72,27 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
         | AttachmentKind::ReviewThreads
         | AttachmentKind::Issue => Icon::new(gpui::assets::IconName::FileText),
         AttachmentKind::File => Icon::new(IconName::File),
+    }
+}
+
+/// What a click on a token does, past its ×: its file opens in a preview
+/// tab, or comes to the front ([`crate::ui::chat::attachment`]).
+pub(super) fn token_click(
+    state: &Entity<ComposerState>,
+) -> impl Fn(&gpui_component::input::InlineTokenClickEvent, &mut Window, &mut App) + 'static {
+    let state = state.downgrade();
+    move |event, window, cx| {
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let composer = state.read(cx);
+        let (app, workspace) = (composer.app().clone(), composer.workspace());
+        let Some(attachment) = composer.attachment(event.token().id()).cloned() else {
+            return;
+        };
+        let window = window.window_handle();
+        let chip = (workspace, attachment.kind);
+        crate::ui::chat::attachment::click(&app, chip, &attachment.path, window, cx);
     }
 }
 
@@ -86,15 +119,33 @@ pub(super) fn token_renderer(
         );
         let icon = attachment.as_ref().map_or_else(
             || Icon::new(IconName::File),
-            |attachment| kind_icon(attachment.kind),
+            |attachment| match attachment.kind {
+                AttachmentKind::File => Icon::new(ensemblr_ui::file_icon::file(&attachment.name)),
+                AttachmentKind::Folder => {
+                    Icon::new(ensemblr_ui::file_icon::folder(&attachment.name, false))
+                }
+                kind => kind_icon(kind),
+            },
         );
         let input = input.clone();
         let remove = id.clone();
+        // A click on the chip, past its ×, opens its file (`token_click`).
+        let opens = attachment
+            .as_ref()
+            .map_or(Err(words::STILL_ATTACHING), |attachment| {
+                let click = crate::ui::chat::attachment::ChipClick::of(attachment.kind);
+                Ok(SharedString::from(click.tip_text(&attachment.name)))
+            });
+        let muted = cx.theme().muted;
         h_flex()
+            .id(SharedString::from(format!("token-{id}")))
+            .probe("composer-file-chip")
             .h(px(TOKEN_HEIGHT))
             .max_w(px(260.))
-            .pl_2()
-            .pr_0p5()
+            // Its icon's ink as far in as its ×'s, the × one inset from
+            // every edge (`ensemblr_ui::nested`).
+            .pl(px(nested::lead(TOKEN_HEIGHT, TOKEN_ICON).round()))
+            .pr(px(nested::inset(TOKEN_HEIGHT)))
             .gap_1()
             .rounded_full()
             .border_1()
@@ -102,7 +153,16 @@ pub(super) fn token_renderer(
             .bg(if token.is_selected() {
                 cx.theme().selection
             } else {
-                cx.theme().muted
+                muted
+            })
+            .map(|chip| match &opens {
+                Ok(tip) => chip
+                    .cursor_pointer()
+                    .when(!token.is_selected(), |chip| {
+                        chip.hover(|chip| chip.bg(Fill::Quiet.on(muted, cx)))
+                    })
+                    .tip(tip.clone()),
+                Err(why) => chip.tip(*why),
             })
             .text_body()
             .text_color(if storing {
@@ -110,17 +170,22 @@ pub(super) fn token_renderer(
             } else {
                 cx.theme().foreground
             })
-            .child(icon.size(px(13.)).text_color(cx.theme().muted_foreground))
+            .child(
+                icon.size(px(TOKEN_ICON))
+                    .text_color(cx.theme().muted_foreground),
+            )
             .child(div().min_w_0().truncate().child(name))
             .when(storing, |chip| {
                 chip.child(div().text_small().child(words::STORING))
             })
             .child(
-                Button::new(SharedString::from(format!("remove-{id}")))
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Close)
-                    .tip(words::REMOVE)
+                Inner::icon(
+                    SharedString::from(format!("remove-{id}")),
+                    IconName::Close,
+                    nested::size(TOKEN_HEIGHT),
+                )
+                .selector("composer-chip-remove")
+                .tip(words::REMOVE)
                     .on_click(move |_, window, cx| {
                         let Some(input) = input.upgrade() else {
                             return;
@@ -146,14 +211,18 @@ pub(super) fn token_renderer(
 /// The tray: stored text above the draft, each with its name, two lines
 /// of preview and a remove ×. A delete in the field never takes one.
 pub(super) fn tray(
-    items: &[TrayItem],
     state: &Entity<ComposerState>,
-    cx: &App,
+    room: TrayRoom,
+    cx: &Context<'_, ComposerView>,
 ) -> Option<AnyElement> {
+    let items = state.read(cx).tray();
     if items.is_empty() {
         return None;
     }
-    let cards = items.iter().map(|item| {
+    let (shown, more) = room.split(items.len());
+    let toggle = (more > 0 || (room.open && room.split_closed(items.len()) > 0))
+        .then(|| tray_toggle(more, cx));
+    let cards = items.iter().take(shown).map(|item| {
         let (state, id) = (state.clone(), item.id.clone());
         let storing = item.attachment.is_none();
         v_flex()
@@ -220,9 +289,76 @@ pub(super) fn tray(
             .w_full()
             .flex_wrap()
             .gap_2()
-            .children(cards)
+            .children(cards.map(IntoElement::into_any_element))
+            .children(toggle)
             .into_any_element(),
     )
+}
+
+/// The tray's last place: how many cards wait behind it, or, opened,
+/// the way back to two rows.
+fn tray_toggle(more: usize, cx: &Context<'_, ComposerView>) -> AnyElement {
+    let label = if more > 0 {
+        words::more_attachments(more)
+    } else {
+        words::FEWER_ATTACHMENTS.to_owned()
+    };
+    div()
+        .id("composer-tray-more")
+        .flex_none()
+        .w(px(TRAY_ITEM))
+        .h(px(TRAY_CARD_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_lg()
+        .border_1()
+        .border_dashed()
+        .border_color(cx.theme().border)
+        .text_body()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .cursor_pointer()
+        .hover(|style| style.bg(Fill::Hover.color(cx)))
+        .active(|style| style.bg(Fill::Pressed.color(cx)))
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_tray(cx)))
+        .child(label)
+        .into_any_element()
+}
+
+/// The room the tray has: the composer's width, and whether it shows
+/// every card.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TrayRoom {
+    pub(super) width: f32,
+    pub(super) open: bool,
+}
+
+impl TrayRoom {
+    /// How many cards a row holds.
+    fn per_row(self) -> usize {
+        (1_u16..64)
+            .take_while(|n| f32::from(*n + 1) * TRAY_ITEM + f32::from(*n) * TRAY_GAP <= self.width)
+            .count()
+            + 1
+    }
+
+    /// The cards shown and how many wait behind the count, for `count`
+    /// cards: two rows at most, the last place the count's, until opened.
+    pub(super) fn split(self, count: usize) -> (usize, usize) {
+        let hidden = self.split_closed(count);
+        if self.open || hidden == 0 {
+            (count, 0)
+        } else {
+            (count - hidden, hidden)
+        }
+    }
+
+    /// How many cards the closed tray keeps behind its count.
+    fn split_closed(self, count: usize) -> usize {
+        let cap = 2 * self.per_row();
+        if count <= cap { 0 } else { count - (cap - 1) }
+    }
 }
 
 /// The queue's strip: each queued message with its tokens' names in
@@ -449,7 +585,8 @@ impl ComposerView {
                 .left(px(24.))
                 .right(px(24.))
                 .bottom_full()
-                .pb_1()
+                .pb_2()
+                .child(Self::overlay_probe(false, cx))
                 .child(
                     v_flex()
                         .id("composer-popup")
@@ -458,7 +595,13 @@ impl ComposerView {
                         .track_scroll(&self.popup_scroll)
                         .p_1()
                         .gap_y_1()
-                        .popover_style(cx)
+                        .rounded(cx.theme().radius)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().popover)
+                        .text_color(cx.theme().popover_foreground)
+                        .shadow_md()
+                        .map(|popup| ensemblr_ui::chrome::floating(popup, cx))
                         .children(rows)
                         .when_some(footer, |list, footer| {
                             list.child(
@@ -489,22 +632,24 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
         .rounded(cx.theme().radius.min(px(8.)))
         .text_body()
         .when(selected, |row| {
-            row.bg(cx.theme().tokens.accent)
+            row.bg(Fill::Selected.color(cx))
                 .text_color(cx.theme().accent_foreground)
         });
     match item {
         PopupItem::File(found) => row
             .cursor_pointer()
-            .hover(|style| {
-                style
-                    .bg(cx.theme().tokens.accent)
-                    .text_color(cx.theme().accent_foreground)
+            .when(!selected, |row| {
+                row.hover(|style| {
+                    style
+                        .bg(Fill::Hover.color(cx))
+                        .text_color(cx.theme().accent_foreground)
+                })
             })
             .child(
                 Icon::new(if found.dir {
-                    IconName::Folder
+                    ensemblr_ui::file_icon::folder_at(&found.path, false)
                 } else {
-                    IconName::File
+                    ensemblr_ui::file_icon::file_at(&found.path)
                 })
                 .size(px(14.))
                 .text_color(cx.theme().muted_foreground),
@@ -512,10 +657,12 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
             .child(matched(found, cx)),
         PopupItem::Command(command) => row
             .cursor_pointer()
-            .hover(|style| {
-                style
-                    .bg(cx.theme().tokens.accent)
-                    .text_color(cx.theme().accent_foreground)
+            .when(!selected, |row| {
+                row.hover(|style| {
+                    style
+                        .bg(Fill::Hover.color(cx))
+                        .text_color(cx.theme().accent_foreground)
+                })
             })
             .child(
                 div()
@@ -607,5 +754,53 @@ mod tests {
             ]
         );
         assert_eq!(bold_runs("", &[0]), Vec::new());
+    }
+}
+
+#[cfg(test)]
+mod tray_tests {
+    use super::TrayRoom;
+
+    #[test]
+    fn the_tray_keeps_two_rows_and_counts_the_rest_until_opened() {
+        // 610 wide holds two cards a row: three cards and the count.
+        let closed = TrayRoom {
+            width: 610.,
+            open: false,
+        };
+        assert_eq!(closed.split(4), (4, 0));
+        assert_eq!(closed.split(5), (3, 2));
+        assert_eq!(closed.split(9), (3, 6));
+        let open = TrayRoom {
+            width: 610.,
+            open: true,
+        };
+        assert_eq!(open.split(9), (9, 0));
+        // Unmeasured: one a row.
+        assert_eq!(
+            TrayRoom {
+                width: 0.,
+                open: false
+            }
+            .split(3),
+            (1, 2)
+        );
+        // 1220 wide: five a row.
+        assert_eq!(
+            TrayRoom {
+                width: 1220.,
+                open: false
+            }
+            .split(10),
+            (10, 0)
+        );
+        assert_eq!(
+            TrayRoom {
+                width: 1220.,
+                open: false
+            }
+            .split(11),
+            (9, 2)
+        );
     }
 }

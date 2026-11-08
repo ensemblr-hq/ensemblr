@@ -32,8 +32,8 @@ pub(crate) fn problem(code: &DiagnosticCode, kind: Option<Kind>) -> String {
         },
         DiagnosticCode::MissingRequired { key } => format!("it needs {key}"),
         DiagnosticCode::EmptyValue => "expected some text".to_owned(),
-        DiagnosticCode::RunScriptWithoutCommand => "a run script needs a command".to_owned(),
-        DiagnosticCode::SecondDefault => "another run script is already the default".to_owned(),
+        DiagnosticCode::RunScriptWithoutCommand => "a Run script needs a command".to_owned(),
+        DiagnosticCode::SecondDefault => "another Run script is already the default".to_owned(),
         DiagnosticCode::OutOfRange { min, max } => {
             format!("expected a whole number from {min} to {max}")
         }
@@ -132,7 +132,7 @@ mod tests {
         assert!(problem(&version, None).starts_with("schema version 2 isn't"));
         assert_eq!(
             toml_text(&DiagnosticCode::SecondDefault),
-            "Ignored: another run script is already the default."
+            "Ignored: another Run script is already the default."
         );
     }
 }

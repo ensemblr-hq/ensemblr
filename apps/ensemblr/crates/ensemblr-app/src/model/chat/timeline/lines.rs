@@ -105,6 +105,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) flipped: &'a HashSet<TimelineSeq>,
     /// The settled turns whose work line the user toggled.
     pub(crate) turns_flipped: &'a HashSet<u32>,
+    /// The prompt a Session branch was last asked from, and where it is.
+    pub(crate) branch: Option<(TimelineSeq, &'a ensemblr_ui::timeline::BranchState)>,
 }
 
 impl Facts<'_> {
@@ -150,8 +152,8 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
                 placed.push((at, Line::new(Source::Other.id("older"), Entry::Loading)));
                 at += 1;
             }
-            Row::Pending { id, message } => {
-                placed.push((at, entries::pending(*id, message)));
+            Row::Pending { id, message, state } => {
+                placed.push((at, entries::pending(*id, message, state)));
                 at += 1;
             }
             Row::Live => at += 1,

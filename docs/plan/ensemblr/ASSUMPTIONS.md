@@ -23,25 +23,54 @@ Newest first.
 - **Decision:** The Text generation model titles Sessions only. Ensemblr asked no model for text before: tab titles and Workspace names came from the first line, and nothing wrote commit messages, pull request bodies or summaries. Workspace names keep coming from the first line.
 - **Why:** the brief asked to cover every existing generated-text path and invent none. The owner asked for chat titles from a separate model, so a title is the one new path.
 - **How to undo:** drop the `titles::generate` call in `ensemblr-daemon`'s `sessions/naming.rs`.
-- **ADR:** 0146.
+- **ADR:** 0147.
 
 ### 2026-11-07 · Text generation model (TSC-312)
 - **Decision:** With no small model on any ready Harness, no model is asked and the first line stays. The Session's own model is asked only after a chosen model failed.
 - **Why:** the brief's default order ends on "the Session's own model, which is today's behaviour"; today's behaviour asks no model. Asking the Session's model by default spends its most expensive model on a title, and a fake Session would replay its script under `just bench`.
 - **How to undo:** in `sessions/titles.rs`'s `asks`, push the Session's own ask when nothing was chosen.
-- **ADR:** 0146.
+- **ADR:** 0147.
 
 ### 2026-11-07 · Text generation model (TSC-312)
 - **Decision:** The app resolves the default it shows with `ensemblr_core::text_generation::default_model` on the catalogue it already has; the protocol gains nothing. Title instructions over 500 characters are kept as written and cut where the daemon uses them.
 - **Why:** the UI climb branch takes protocol version 14; a second bump for one derived field would conflict. A refusal on save needs a new diagnostic code, which is a protocol change too.
 - **How to undo:** add the default to `Response::Models` and a length diagnostic to `config::patch`, with a protocol bump.
-- **ADR:** 0146.
+- **ADR:** 0147.
 
 ### 2026-11-07 · Text generation model (TSC-312)
-- **Decision:** The ADR is 0146, not 0144, master's next free number.
-- **Why:** `ui-climb/ensemblr-9.5` already holds 0144 and 0145 and merges first.
+- **Decision:** The ADR is 0147.
+- **Why:** the UI climb took 0144 and 0145, and the Lucide file icons took 0146, while this branch waited.
 - **How to undo:** rename the file and the references.
-- **ADR:** 0146.
+- **ADR:** 0147.
+### 2026-11-07 · UI climb 3, round 12: tabs (TSC-312)
+- **Decision:** Closing a chat tab is optimistic. The app keeps the Session in `WorkspaceTabs::closing` until the daemon answers, and the tab order leaves it out. So the tab, its timeline and the neighbour that opens all change in one update. A refusal, or no daemon, brings the tab back at its place and in front, and a toast says why.
+- **Why:** the daemon answers `CloseSession` only after the Harness process stops. Until then the app rebuilt the tab order from the summaries, where the Session was still open, so the tab stayed while its timeline had already gone.
+- **How to undo:** `WorkspaceTabs::closing`, `ChatTabs::closing` and `closed`, `tabs::order`, and `TabsModel::close`, `close_session` and `refused_close`. About an hour.
+- **ADR:** none.
+
+### 2026-11-07 · UI climb 3, round 12: tabs (TSC-312)
+- **Decision:** The Closed tabs list reads closed Sessions from the daemon, which already keeps them. `WorkspaceEvent::SessionClosed` now records when (`at`, absent in older events), the summary carries `closed_at`, and the new `ReopenSession` request records `WorkspaceEvent::SessionReopened`. A reopened tab goes last (as `MoveSession` with no `before`) and comes to the front; its Harness resumes on its next message. The list shows Sessions closing now, then timed closes, newest first, at most 20. Closes from before the time was recorded aren't listed. Every Session tab counts, sub-agents' included. Protocol stays at 14, with serde defaults.
+- **Why:** 0.2's docs say closing archives a tab and keeps it with its close time, but nothing about a list or how to reopen one. Behaviour belongs in the daemon, and it had the records already; it lacked the time and a way back. Leaving out untimed closes keeps the button off Workspaces whose tabs were closed long before this change, where "when" can't be shown. A Machine that predates `SessionReopened` reads it as an unknown event and keeps the Session closed.
+- **How to undo:** the event and record fields in `ensemblr-core`, `closed_at` and `ReopenSession` in the protocol, `edit::reopen` and `record_closed` in the daemon, `reopen_session` in the client, `model::chat::closed` and `ui/chat/tabs/closed.rs` in the app. About half a day.
+- **ADR:** none.
+
+### 2026-11-07 · UI climb 3, round 12: tabs (TSC-312)
+- **Decision:** Reopen Closed Tab is a command in phase 8's chat tab table, in the File menu after Close Tab, on ⌘⇧T (macOS) and Ctrl+Shift+T (Linux), which no table used. It is unavailable, with its reason, while the Workspace has no closed tab. The Closed tabs button's tooltip names it with its keys.
+- **Why:** the owner asked for the browser's shortcut if it was free. As a global binding it also wins over a focused terminal on Linux, where some shells' programs read Ctrl+Shift+T; none of Ensemblr's own terminal keys use it.
+- **How to undo:** the table entry and action in `command/chat.rs`, its label, handler and `DisabledReason::NoClosedTab`. Minutes.
+- **ADR:** none.
+
+### 2026-11-07 · UI climb 3, round 12: tabs (TSC-312)
+- **Decision:** A draft tab's heading names the Harness of the model its composer's trigger shows, the default model's until one is picked, in both places it draws (over the composer, and over a card that took the composer's place). Before the model catalogue arrives it says just "New chat", with the branch line, never the first ready Harness.
+- **Why:** the first ready Harness could be Claude Code while the trigger showed a Codex model. The trigger and the heading read the same catalogue entry now, so they can't disagree.
+- **How to undo:** `ComposerState::picked_harness`, `empty::heading` and the chat view's `picked`. Minutes.
+- **ADR:** none.
+
+### 2026-11-07 · UI climb 3, round 12: the sidebar's Linear row (TSC-312)
+- **Decision:** The sidebar's top nav shows a Linear row under Board and History only while a Linear account is on this computer (signed in or due to sign in again). With none, there is no row and no connect state: Settings → Integrations and the View menu's Go to Linear (⌘⇧L, Ctrl+Shift+L) stay the way in. Its icon is Lucide's `list-checks`, which already marks Linear issues in Create from, not Linear's logomark.
+- **Why:** a connect row would sit in every user's nav for an integration many never use, and the Issues view can do nothing without an account. Linear's brand guidelines (https://linear.app/brand) call its graphics proprietary, forbid altering them or combining them with other graphics without written consent, and want monochrome use in their own two colours; a nav icon tinted like its neighbours would alter it, and bundling the file would put a proprietary asset into the Apache-2.0 tree.
+- **How to undo:** `ui/sidebar/nav.rs`'s `.when(app.linear().connected(), ..)`; drop the condition and give the row a connect action when none is connected, about an hour with its scene.
+- **ADR:** none.
 
 ### 2026-11-07 · Bug fixes: avatars and tabs (TSC-312)
 - **Decision:** A draft tab's first message names its Session's id in `NewSession.id`, and the draft tab becomes that Session's tab as soon as its summary arrives, before or without the daemon's answer. The daemon refuses an id another Session has. Protocol version 13 adds the field.

@@ -6,5 +6,6 @@
 //! through one call there, which step 0 wired; each answers nothing (or
 //! `None`) until its Builder draws it.
 
+pub(crate) mod connectors;
 pub(crate) mod files;
 pub(crate) mod modes;

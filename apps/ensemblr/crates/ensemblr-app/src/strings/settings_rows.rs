@@ -13,24 +13,24 @@ use crate::model::settings::rows::{Badge, Off, RowModel};
 pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::General => "How the composer, notifications and agents behave.",
-        SettingsPane::Models => "The models new sessions and reviews start on.",
+        SettingsPane::Models => "The models new Sessions and reviews start on.",
         SettingsPane::Harnesses => "The agent programs Ensemblr runs for you.",
-        SettingsPane::Environment => "Variables every agent, run script and terminal gets.",
-        SettingsPane::Git => "How workspaces name, push and clean up their branches.",
+        SettingsPane::Environment => "Variables every agent, Run script and terminal gets.",
+        SettingsPane::Git => "How Workspaces name, push and clean up their branches.",
         SettingsPane::Appearance => "Theme, colour, motion, code and the terminal.",
         SettingsPane::Integrations => "Dictation and the services Ensemblr connects to.",
         SettingsPane::Diagnostics => "Whether everything Ensemblr needs is in place.",
         SettingsPane::Shortcuts => "Every command's keys. Shortcuts can't be changed yet.",
         SettingsPane::Experimental => "Features still taking shape.",
-        SettingsPane::RepoEnvironment => "This project's variables, shared and your own.",
-        SettingsPane::RepoSecrets => "The secrets this project's agents get.",
-        SettingsPane::RepoGit => "How this project's workspaces branch, push and merge.",
-        SettingsPane::RepoScripts => "The commands this project's workspaces run.",
+        SettingsPane::RepoEnvironment => "This Project's variables, shared and your own.",
+        SettingsPane::RepoSecrets => "The secrets this Project's agents get.",
+        SettingsPane::RepoGit => "How this Project's Workspaces branch, push and merge.",
+        SettingsPane::RepoScripts => "The commands this Project's Workspaces run.",
         SettingsPane::RepoSettingsFile => {
-            "The project's settings file and edits not on a branch yet."
+            "The Project's settings file and edits not on a branch yet."
         }
         SettingsPane::RepoActions => "The extra instructions agents get for each action.",
-        SettingsPane::RepoSecurity => "How freely this project's agents act.",
+        SettingsPane::RepoSecurity => "How freely this Project's agents act.",
     }
 }
 
@@ -47,7 +47,7 @@ const GROUPS: &[(GroupId, &str)] = &[
     (GroupId::Storage, "Storage"),
     (GroupId::Startup, "Startup"),
     (GroupId::Version, "Version"),
-    (GroupId::NewSessions, "New sessions"),
+    (GroupId::NewSessions, "New Sessions"),
     (GroupId::Review, "Review"),
     (GroupId::Visibility, "Visibility"),
     (GroupId::Delegation, "Delegation"),
@@ -64,7 +64,6 @@ const GROUPS: &[(GroupId, &str)] = &[
     (GroupId::Colour, "Colour"),
     (GroupId::Motion, "Motion"),
     (GroupId::Code, "Code"),
-    (GroupId::Window, "Window"),
     (GroupId::Terminal, "Terminal"),
     (GroupId::Dictation, "Dictation"),
     (GroupId::SetupWizard, "Setup wizard"),
@@ -127,10 +126,10 @@ const LABELS: &[(S, &str)] = &[
     (S::BranchPrefixCustom, "Custom prefix"),
     (
         S::RenameWorkspaceOnBranch,
-        "Let agents name the workspace and branch",
+        "Let agents name the Workspace and branch",
     ),
     (S::DeleteLocalBranchOnArchive, "Delete the local branch"),
-    (S::ArchiveAfterMerge, "Archive the workspace"),
+    (S::ArchiveAfterMerge, "Archive the Workspace"),
     (S::UpdateBaseAfterMerge, "Update the base branch"),
     (S::SetUpstreamOnPush, "Set the upstream on the first push"),
     (S::CoAuthorEnsemblr, "Credit Ensemblr as a co-author"),
@@ -143,7 +142,6 @@ const LABELS: &[(S, &str)] = &[
     (S::CodeLigatures, "Ligatures"),
     (S::MarkdownStyle, "Markdown"),
     (S::LoadImagesFromWeb, "Load images from the web"),
-    (S::TitleBar, "Title bar"),
     (S::TerminalFont, "Font"),
     (S::TerminalFontSize, "Size"),
     (S::TerminalScrollbackMb, "Scrollback"),
@@ -152,9 +150,9 @@ const LABELS: &[(S, &str)] = &[
     (S::ConciergeModel, "Concierge's model"),
     (S::ConciergeThinkingLevel, "Concierge's thinking"),
     (S::ConciergeAutoClearAtPercent, "Concierge clears at"),
-    (S::AutoRunAfterSetup, "Start run scripts after setup"),
+    (S::AutoRunAfterSetup, "Start Run scripts after setup"),
     (S::DeveloperMode, "Developer mode"),
-    (S::QueueEnabled, "Use the compute queue"),
+    (S::QueueEnabled, "Use the Compute queue"),
     (S::QueueConcurrency, "Commands at once"),
     (S::QueueNiceness, "Niceness"),
     (S::QueueExtraPatterns, "Also heavy"),
@@ -189,7 +187,7 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     ),
     (
         S::PermissionMode,
-        "What agents may do without asking, unless a project says otherwise.",
+        "What agents may do without asking, unless a Project says otherwise.",
     ),
     (S::HiddenModels, "Uncheck the models you never pick."),
     (
@@ -229,7 +227,7 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     (S::QueueExemptPatterns, "One command pattern a line."),
     (
         S::AutoRunAfterSetup,
-        "A workspace's run scripts start once its setup finishes.",
+        "A Workspace's Run scripts start once its setup finishes.",
     ),
     (
         S::DeveloperMode,
@@ -260,16 +258,12 @@ const OPTIONS: &[(S, &str, &str)] = &[
     (S::IncreaseContrast, "system", "System"),
     (S::ReduceMotion, "system", "System"),
     (S::SendShortcut, "enter", "Return"),
-    (S::FollowUpBehavior, "steer", "Steers the agent"),
-    (
-        S::FollowUpBehavior,
-        "queue",
-        "Waits for the agent to finish",
-    ),
+    (S::FollowUpBehavior, "steer", "Steer at the next step"),
+    (S::FollowUpBehavior, "queue", "Queue until the turn ends"),
     (
         S::FollowUpBehavior,
         "block",
-        "Can't be sent until it finishes",
+        "Disable sending during the turn",
     ),
     (S::Language, "en", "English"),
     (S::Language, "ru", "Russian"),
@@ -278,7 +272,7 @@ const OPTIONS: &[(S, &str, &str)] = &[
     (S::ToolCallCollapse, "expanded", "Expanded"),
     (S::DelegationInitiative, "automatic", "On their own"),
     (S::DelegationInitiative, "on-request", "When asked"),
-    (S::ClaudeSubagentMode, "ensemblr", "As Ensemblr chat tabs"),
+    (S::ClaudeSubagentMode, "ensemblr", "As Ensemblr Chat tabs"),
     (S::ClaudeSubagentMode, "native", "As Claude Code's own"),
     (
         S::BranchPrefixSource,
@@ -306,14 +300,10 @@ const OPTIONS: &[(S, &str, &str)] = &[
     (S::CodeTheme, "solarized-dark", "Solarized"),
     (S::MarkdownStyle, "compact", "Compact"),
     (S::MarkdownStyle, "prose", "Prose"),
-    (S::TitleBar, "custom", "Ensemblr's"),
-    (S::TitleBar, "system", "The system's"),
-    (
-        S::PermissionMode,
-        "workspace-trusted",
-        "Trusted in the workspace",
-    ),
-    (S::PermissionMode, "approval-required", "Ask before acting"),
+    // The glossary's names, as Repository → Security and the composer say
+    // them.
+    (S::PermissionMode, "workspace-trusted", "Workspace trusted"),
+    (S::PermissionMode, "approval-required", "Approval required"),
     (S::PermissionMode, "read-only", "Read only"),
 ];
 
@@ -334,17 +324,6 @@ pub(crate) fn option(id: S, value: &str) -> &'static str {
 
 /// The lines under the choices that need one.
 const OPTION_LINES: &[(S, &str, &str)] = &[
-    (
-        S::FollowUpBehavior,
-        "steer",
-        "It reads the message at its next step.",
-    ),
-    (S::FollowUpBehavior, "queue", "It goes once the turn ends."),
-    (
-        S::FollowUpBehavior,
-        "block",
-        "The composer waits for the turn to end.",
-    ),
     (S::BranchPrefixSource, "github-username", "you/fix-login"),
     (S::BranchPrefixSource, "custom", "Your own, below."),
     (S::BranchPrefixSource, "none", "fix-login"),
@@ -381,7 +360,7 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
     (
         S::PermissionMode,
         "workspace-trusted",
-        "Agents edit and run inside the workspace.",
+        "Agents edit and run inside the Workspace.",
     ),
     (
         S::PermissionMode,
@@ -407,9 +386,8 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
     (
         S::ClaudeSubagentMode,
         "native",
-        "Claude Code runs them inside its session.",
+        "Claude Code runs them inside its Session.",
     ),
-    (S::TitleBar, "system", "Takes effect after a relaunch."),
 ];
 
 /// The line under a choice, where it needs one.
@@ -439,13 +417,24 @@ pub(crate) const fn off(off: Off) -> &'static str {
         Off::Unparseable => "config.json doesn't parse, so changes can't be saved.",
         Off::Disconnected => "Ensemblr isn't connected to its daemon.",
         Off::Locked => "Your organisation manages this setting.",
-        Off::Inert => "No effect in this version.",
+        Off::Inert => "Ensemblr doesn't use this setting yet. Its value in config.json is kept.",
         Off::NeedsAnother => "Turn on the setting above first.",
     }
 }
 
-/// The inert mark beside a row's label.
-pub(crate) const INERT: &str = "No effect yet";
+/// The tooltip of the mark after a label whose value config.json sets.
+pub(crate) const SET_IN_CONFIG: &str = "Set in config.json";
+
+/// What an inert setting shows in place of its control.
+pub(crate) const INERT: &str = "Not available yet";
+
+/// An inert setting that says so in one sentence, as its whole row.
+pub(crate) const fn inert_sentence(id: S) -> Option<&'static str> {
+    match id {
+        S::DelegationInitiative => Some("Agents can't delegate yet."),
+        _ => None,
+    }
+}
 /// The tooltips on a number's − and + buttons.
 pub(crate) const LESS: &str = "Decrease";
 pub(crate) const MORE: &str = "Increase";
@@ -469,10 +458,10 @@ pub(crate) const YOU: &str = "You";
 pub(crate) const REPOSITORY: &str = "Repository";
 
 /// The Project picker before one is picked.
-pub(crate) const PICK_PROJECT: &str = "Choose a project";
+pub(crate) const PICK_PROJECT: &str = "Choose a Project";
 
 /// The Project picker with no Project at all.
-pub(crate) const NO_PROJECTS: &str = "No projects yet";
+pub(crate) const NO_PROJECTS: &str = "No Projects yet";
 
 /// What the block error says while `config.json` doesn't parse:
 /// `when` is the last good copy's time, if any.
@@ -664,11 +653,10 @@ pub(crate) fn root_shared(dirs: &[ensemblr_core::root::ManagedDir]) -> String {
     let names: Vec<&str> = dirs.iter().map(|dir| dir.name()).collect();
     let one = names.len() == 1;
     format!(
-        "The {} {} already {} files. Ensemblr adds to {} and changes nothing in {}.",
+        "The {} {} already {} files; Ensemblr only adds to {}.",
         either(&names),
         if one { "folder" } else { "folders" },
         if one { "has" } else { "have" },
-        if one { "it" } else { "them" },
         if one { "it" } else { "them" },
     )
 }

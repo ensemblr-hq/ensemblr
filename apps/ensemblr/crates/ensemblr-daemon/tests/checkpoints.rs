@@ -347,6 +347,7 @@ async fn nothing_outside_the_worktree_and_git_changes_under_a_watched_home() {
     ];
     let before = files(&top, &skip);
     let new = NewSession {
+        prompt_id: None,
         id: None,
         workspace: created.id,
         model: Some("fake/hello".to_owned()),

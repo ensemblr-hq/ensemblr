@@ -69,6 +69,7 @@ pub(in crate::ui::snapshots) fn render(dir: &Path) -> Vec<(String, String)> {
                     &shot,
                     Look::Ensemblr,
                     |window, cx| {
+                        super::super::keys_follow(chrome, cx);
                         let view = kinds(chrome, window, cx);
                         cx.new(|_| Shown(view))
                     },

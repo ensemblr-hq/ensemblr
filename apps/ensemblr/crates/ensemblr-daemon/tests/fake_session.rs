@@ -80,6 +80,7 @@ async fn world_at(rate: f64) -> World {
     let project = client.add_project(&fixture.root).await.unwrap();
     let workspace = client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,
@@ -428,6 +429,7 @@ fn prompt(text: &str) -> EntryKind {
         tray: Vec::new(),
         linked: Vec::new(),
         checkpoint: None,
+        prompt_id: None,
     }
 }
 
@@ -442,6 +444,7 @@ fn untaken(kind: &EntryKind) -> EntryKind {
             tray,
             linked,
             checkpoint,
+            prompt_id,
         } => {
             assert!(checkpoint.is_some(), "the turn took no checkpoint");
             EntryKind::UserPrompt {
@@ -451,6 +454,7 @@ fn untaken(kind: &EntryKind) -> EntryKind {
                 tray,
                 linked,
                 checkpoint: None,
+                prompt_id,
             }
         }
         kind => kind,

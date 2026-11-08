@@ -5,6 +5,7 @@
 
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -143,7 +144,7 @@ pub(super) fn footer(
 /// "Add a note", as quiet text; N opens it too, as the keyboard's list says.
 fn note_button(cx: &mut Context<'_, QuestionCard>) -> AnyElement {
     let theme = cx.theme();
-    let (hover, foreground) = (theme.secondary, theme.foreground);
+    let (hover, foreground) = (Fill::Quiet.color(cx), theme.foreground);
     h_flex()
         .id("question-add-note")
         .reachable()
@@ -168,7 +169,7 @@ fn note_button(cx: &mut Context<'_, QuestionCard>) -> AnyElement {
 /// A small keyboard button whose tooltip lists every key the card takes.
 fn keys_button(form: &QuestionForm, placement: Placement, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let (hover, foreground) = (theme.secondary, theme.foreground);
+    let (hover, foreground) = (Fill::Quiet.color(cx), theme.foreground);
     let keys = every_key(form, placement);
     div()
         .id("question-keys")

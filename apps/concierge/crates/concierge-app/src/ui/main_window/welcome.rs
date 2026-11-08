@@ -1,6 +1,7 @@
 //! What the content pane shows while nothing is open: the brand, a line, and
 //! the buttons that start a Chat or a Cowork task.
 
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -64,10 +65,9 @@ impl MainWindow {
                     .gap_2()
                     .child(
                         Button::new("welcome-new-chat")
-                            .primary()
+                            .primary_action(!blocked, cx)
                             .icon(IconName::Plus)
                             .label("New Chat")
-                            .disabled(blocked)
                             .loading(app.is_creating())
                             .when(held_back, |button| button.tip(HELD_BACK))
                             .on_click(cx.listener(|this, _, _, cx| {

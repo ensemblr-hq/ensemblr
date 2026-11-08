@@ -78,6 +78,7 @@ async fn the_harness_gets_the_composed_prompt() {
     let session = world
         .client
         .open_session(NewSession {
+            prompt_id: None,
             id: None,
             workspace: world.workspace,
             model: Some("fake/hello".to_owned()),
@@ -172,6 +173,7 @@ async fn a_queued_message_keeps_its_attachments() {
     follow.until(|view| view.summary.queued == 1).await;
     let queued = |parked| {
         vec![QueuedMessage {
+            prompt_id: None,
             message: message.clone(),
             parked,
         }]

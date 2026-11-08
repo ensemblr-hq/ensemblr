@@ -43,10 +43,10 @@ impl FileItem {
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Open => "Open",
-            Self::ShowInFolder => "Show in folder",
-            Self::OpenWith => "Open with…",
-            Self::CopyPath => "Copy path",
-            Self::CopyImage => "Copy image",
+            Self::ShowInFolder => "Show in Folder",
+            Self::OpenWith => "Open With…",
+            Self::CopyPath => "Copy Path",
+            Self::CopyImage => "Copy Image",
             Self::AddToSkills => "Add to Skills…",
         }
     }
@@ -102,7 +102,7 @@ impl TaskPlace {
     pub(crate) fn label(&self) -> String {
         match self {
             Self::Scratch => "Scratch".to_owned(),
-            Self::ProjectDirectory => "Project directory".to_owned(),
+            Self::ProjectDirectory => "Project Directory".to_owned(),
             Self::Folder(path) => path.file_name().map_or_else(
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),

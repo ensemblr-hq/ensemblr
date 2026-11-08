@@ -1,6 +1,7 @@
-//! The tab strip's words (phase 8, Builder C): "New chat", "N more", the
-//! tooltip (Harness · model · level · context), rename, how many queued
-//! messages closing a tab dropped, and each Session's notification.
+//! The tab strip's words (phase 8, Builder C): "New chat", "N more",
+//! Closed tabs, the tooltip (Harness · model · level · context), rename,
+//! how many queued messages closing a tab dropped, and each Session's
+//! notification.
 
 use ensemblr_client::SessionSummary;
 use ensemblr_core::timeline::TurnFailure;
@@ -12,7 +13,7 @@ use crate::strings::sidebar::harness;
 /// A draft tab's label, and a Session's before it has a name.
 pub(crate) const NEW_CHAT: &str = "New chat";
 /// The strip's new tab button.
-pub(crate) const NEW_TAB: &str = "New chat tab";
+pub(crate) const NEW_TAB: &str = "New Chat tab";
 /// A tab's close button.
 pub(crate) const CLOSE: &str = "Close tab";
 /// A tab's menu: rename.
@@ -21,6 +22,8 @@ pub(crate) const RENAME: &str = "Rename…";
 pub(crate) const STRIP: &str = "Chat tabs";
 /// The rename field's placeholder.
 pub(crate) const RENAME_PLACEHOLDER: &str = "Tab name";
+/// The Closed tabs button's tooltip.
+pub(crate) const CLOSED_TABS: &str = "Closed tabs";
 
 /// A preview tab's accessible name: its file, and whether the next file
 /// takes its place.
@@ -30,6 +33,12 @@ pub(crate) fn preview(name: &str, kept: bool) -> String {
     } else {
         format!("{name}, preview")
     }
+}
+
+/// A preview tab's tooltip: its file, and that the next file takes its
+/// place until it is kept, which its italic name says too.
+pub(crate) fn preview_tip(path: &str) -> String {
+    format!("{path}\nPreview: the next file opened takes its place. Double-click to keep it.")
 }
 
 /// The overflow menu's button.
@@ -119,6 +128,9 @@ pub(crate) fn close_loss(loss: crate::model::chat::tabs::CloseLoss) -> String {
         L::Text => "The message you were writing goes with it.".to_owned(),
     }
 }
+
+/// A Session branch's tab until its summary lands, and what it shows.
+pub(crate) const BRANCHING: &str = "Branching…";
 
 #[cfg(test)]
 mod tests {

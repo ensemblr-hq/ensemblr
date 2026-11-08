@@ -34,7 +34,7 @@ use serde_json::Value;
 use super::ComposerView;
 use crate::command::CommandId;
 use crate::command::chat::ChatTabCommand;
-use crate::model::chat::composer::pickable;
+use crate::model::chat::composer::{find_model as find, pickable};
 use crate::state::config::ConfigModel;
 use crate::state::prefs::Prefs;
 use crate::strings::chat::composer as words;
@@ -53,19 +53,24 @@ impl ComposerView {
             .catalogue()
             .and_then(|catalogue| find(catalogue, model.as_deref()));
         let open = self.picker.clone();
-        Popover::new("composer-picker")
+        let popover = ensemblr_ui::chrome::overlay(Popover::new("composer-picker"), cx)
             .anchor(Anchor::BottomLeft)
+            .offset(self.lift.offset())
             .p_0()
+            .child(Self::overlay_probe(true, cx))
             .trigger(
                 model_trigger(
                     "composer-picker-button",
                     entry.map(|entry| mark(entry.harness)),
                     label(entry, model.as_deref(), level),
                 )
-                .tip(tip_with_keys(
-                    words::PICK_MODEL,
-                    CommandId::ChatTab(ChatTabCommand::ToggleModelPicker),
-                ))
+                .tip(
+                    tip_with_keys(
+                        words::PICK_MODEL,
+                        CommandId::ChatTab(ChatTabCommand::ToggleModelPicker),
+                    )
+                    .rising(),
+                )
                 .probe("composer-picker-button"),
             )
             .open(open.is_some())
@@ -80,7 +85,8 @@ impl ComposerView {
                 popover.content(move |_, _, _| {
                     div().probe("composer-picker-menu").child(picker.clone())
                 })
-            })
+            });
+        div().relative().child(popover).child(self.lift.trigger())
     }
 
     /// Opens the picker on the tab's catalogue, stars and Permission mode,
@@ -141,7 +147,7 @@ impl ComposerView {
             .as_ref()
             .and_then(|id| models.iter().position(|entry| entry.id == *id));
         let current_level = current_at.and_then(|at| {
-            let entry = &models[at];
+            let entry = models.get(at)?;
             let running = level.or(entry.default_level)?;
             entry.levels.iter().position(|offered| *offered == running)
         });
@@ -300,13 +306,4 @@ fn label(entry: Option<&ModelEntry>, model: Option<&str>, level: Option<Thinking
         .or(entry.default_level)
         .filter(|_| !entry.levels.is_empty());
     trigger_label(&entry.display_name, running.map(words::level))
-}
-
-/// The catalogue's entry for `model`, or its default for `None`.
-fn find<'a>(catalogue: &'a Catalogue, model: Option<&str>) -> Option<&'a ModelEntry> {
-    catalogue
-        .groups
-        .iter()
-        .flat_map(|group| &group.models)
-        .find(|entry| model.map_or(entry.is_default, |model| entry.id == model))
 }

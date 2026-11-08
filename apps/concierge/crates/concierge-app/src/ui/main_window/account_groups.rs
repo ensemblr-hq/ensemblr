@@ -4,6 +4,7 @@
 
 use concierge_core::{AccountChoice, TaskId};
 use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -171,7 +172,7 @@ fn account_heading(
         .px_2()
         .rounded_md()
         .cursor_pointer()
-        .hover(|row| row.bg(cx.theme().sidebar_accent.opacity(0.6)))
+        .hover(|row| row.bg(Fill::Hover.on_sidebar(cx)))
         .text_body()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().sidebar_foreground)

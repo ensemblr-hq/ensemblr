@@ -11,7 +11,11 @@
 //! The tip places itself. GPUI puts a tooltip at the pointer and, near the
 //! window's right edge, clamps it wrongly, so the card is drawn through
 //! [`anchored`] at the spot [`place`] picks: below the pointer, else above
-//! it, and always [`MARGIN`] inside the window's visible edges.
+//! it, and always [`MARGIN`] inside the window's visible edges. A tip of a
+//! control on the title band opens below the band, centred on the pointer,
+//! so it never covers the breadcrumb beside the control. GPUI hands a
+//! tooltip no bounds of the control it belongs to, so the band's height
+//! stands in for them.
 
 use std::cell::Cell;
 
@@ -48,6 +52,8 @@ const PAD_Y: f32 = 6.;
 const BORDER: f32 = 1.;
 /// The space between the text and the shortcut, in px.
 const SHORTCUT_GAP: f32 = 12.;
+/// How far below the title band a tip of one of its controls hangs, in px.
+const BELOW_BAND: f32 = crate::space::TIGHT;
 
 /// What a tooltip says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +61,40 @@ pub struct Tip {
     text: SharedString,
     shortcut: Option<SharedString>,
     code: bool,
+    rising: bool,
+}
+
+/// How far above the composer's top edge a tip of its toolbar ends, in px.
+pub const ABOVE_COMPOSER: f32 = crate::space::INLINE;
+
+thread_local! {
+    /// Each window's composer top, as its frame last painted: where a
+    /// [`Tip::rising`] tip ends above.
+    static COMPOSER_TOPS: std::cell::RefCell<std::collections::HashMap<gpui::WindowId, Pixels>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Records `top` as `window`'s composer top edge, as the composer paints.
+pub fn composer_top(top: Pixels, window: &Window) {
+    let id = window.window_handle().window_id();
+    COMPOSER_TOPS.with_borrow_mut(|tops| tops.insert(id, top));
+}
+
+/// The tip's top for `origin`, `height` tall: above the composer, ending
+/// [`ABOVE_COMPOSER`] over its top edge `top`, when it fits under
+/// `clear_top`; where [`place`] put it otherwise.
+fn above_composer(
+    origin: Point<Pixels>,
+    height: Pixels,
+    top: Pixels,
+    clear_top: Pixels,
+) -> Point<Pixels> {
+    let y = top - px(ABOVE_COMPOSER) - height;
+    if y >= clear_top {
+        point(origin.x, y)
+    } else {
+        origin
+    }
 }
 
 impl Tip {
@@ -64,6 +104,17 @@ impl Tip {
             text: text.into(),
             shortcut: None,
             code: false,
+            rising: false,
+        }
+    }
+
+    /// A tip of a composer toolbar control: it opens above the composer,
+    /// [`ABOVE_COMPOSER`] over its top edge, so it never covers the draft.
+    #[must_use]
+    pub fn rising(self) -> Self {
+        Self {
+            rising: true,
+            ..self
         }
     }
 
@@ -135,7 +186,15 @@ impl Tip {
             })
         };
         let shape = self.shape(max_width(viewport.width, clear), measure);
-        let origin = place(pointer, shape.size(), viewport, clear);
+        let band_top = clear.top - px(MARGIN);
+        let band = band_top..band_top + px(crate::title_bar::HEIGHT);
+        let mut origin = place(pointer, shape.size(), viewport, clear, band);
+        if self.rising {
+            let id = window.window_handle().window_id();
+            if let Some(top) = COMPOSER_TOPS.with_borrow(|tops| tops.get(&id).copied()) {
+                origin = above_composer(origin, shape.size().height, top, clear.top);
+            }
+        }
         anchored()
             .position_mode(AnchoredPositionMode::Window)
             .position(origin)
@@ -225,7 +284,7 @@ impl From<SharedString> for Tip {
 /// puts its own content on it and places it itself.
 pub fn surface(cx: &App) -> Div {
     let theme = cx.theme();
-    div()
+    let card = div()
         .px(px(PAD_X))
         .py(px(PAD_Y))
         .bg(theme.popover)
@@ -233,7 +292,8 @@ pub fn surface(cx: &App) -> Div {
         .border(px(BORDER))
         .border_color(theme.border)
         .rounded(theme.radius)
-        .shadow_md()
+        .shadow_md();
+    crate::chrome::floating(card, cx)
 }
 
 /// How far the pointer moves from where it pressed the element before the
@@ -370,14 +430,20 @@ fn max_width(viewport_width: Pixels, clear: Edges<Pixels>) -> Pixels {
 /// Where a tip of `tip` size goes for a pointer at `pointer`: below it
 /// when it fits, else above it, else on the side with more room; starting
 /// at the pointer and shifted left to stay `clear` of the window's edges.
+/// A pointer on `band`, the title band's top and bottom edges, puts the tip
+/// under the band instead (see [`below_band`]).
 fn place(
     pointer: Point<Pixels>,
     tip: Size<Pixels>,
     viewport: Size<Pixels>,
     clear: Edges<Pixels>,
+    band: std::ops::Range<Pixels>,
 ) -> Point<Pixels> {
     let right = viewport.width - clear.right;
     let bottom = viewport.height - clear.bottom;
+    if pointer.y < band.end {
+        return below_band(pointer, tip, right, clear.left, band);
+    }
     let x = pointer.x.min(right - tip.width).max(clear.left);
     let below = pointer.y + px(BELOW_POINTER);
     let above = pointer.y - px(ABOVE_POINTER) - tip.height;
@@ -391,6 +457,23 @@ fn place(
         clear.top
     };
     point(x, y.min(bottom - tip.height).max(clear.top))
+}
+
+/// A title-band tip's spot: [`BELOW_BAND`] under `band`, centred on the
+/// pointer, so it never covers the breadcrumb or another band control;
+/// kept between `left` and `right`.
+fn below_band(
+    pointer: Point<Pixels>,
+    tip: Size<Pixels>,
+    right: Pixels,
+    left: Pixels,
+    band: std::ops::Range<Pixels>,
+) -> Point<Pixels> {
+    let x = pointer.x - tip.width / 2.;
+    point(
+        x.min(right - tip.width).max(left),
+        band.end + px(BELOW_BAND),
+    )
 }
 
 #[cfg(test)]

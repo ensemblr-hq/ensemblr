@@ -6,12 +6,13 @@
 
 use concierge_client::NewTaskDefaults;
 use concierge_core::Harness;
+use ensemblr_ui::dialog::{self, Size};
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, WeakEntity, Window,
 };
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as _, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 
 use super::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
 use super::parts::{Waiting, alert, dimmable_row, group, note, row, section, sections, waiting};
@@ -425,7 +426,7 @@ pub(crate) fn confirm(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let model = model.clone();
         let change = change.clone();
         alert

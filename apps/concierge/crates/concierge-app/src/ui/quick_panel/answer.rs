@@ -132,6 +132,7 @@ impl QuickPanel {
                 PROBLEM,
                 Entry::Failure(Failure {
                     title: error.to_owned().into(),
+                    command: None,
                     next: None,
                     recoveries: Vec::new(),
                     resets_at: None,

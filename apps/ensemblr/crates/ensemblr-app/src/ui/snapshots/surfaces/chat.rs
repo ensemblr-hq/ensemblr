@@ -25,6 +25,14 @@ const MIN: [(&str, f32, f32); 1] = [("min", 960., 600.)];
 /// Every chat surface.
 pub(super) fn scenes() -> Vec<Surface> {
     vec![
+        surface("hover-tabs-closed", super::on("tabs-closed"), |d| {
+            d.hover("chat-tabs-closed-button");
+            // Its tooltip, with ⌘⇧T.
+            d.wait(600);
+        }),
+        surface("surface-chat-tabs-closed", super::on("tabs-closed"), |d| {
+            d.click("chat-tabs-closed-button");
+        }),
         surface("surface-chat-tab-menu", chat, |d| {
             d.right_click("chat-tab-1");
         }),
@@ -62,6 +70,20 @@ pub(super) fn scenes() -> Vec<Surface> {
             },
         ),
         still("composer-problem", problem),
+        surface(
+            "hover-timeline-file-chip",
+            super::super::chat::timeline::echo_sending,
+            |d| {
+                // The chip of a prompt on its way: pointer, hover and its
+                // file in the tooltip; a click opens it.
+                d.hover("prompt-file-chip");
+                d.wait(1_000);
+            },
+        ),
+        surface("hover-composer-file-chip", attached, |d| {
+            d.hover("composer-file-chip");
+            d.wait(1_000);
+        }),
         surface("surface-composer-plan-tip", chat, |d| {
             // The icon toggle names itself, its state and its keys.
             d.hover("composer-plan-mode");
@@ -139,13 +161,50 @@ fn capped(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     })
 }
 
-/// A draft the composer couldn't send yet, its strip saying why.
+/// A draft the composer couldn't send yet, its strip saying why: an
+/// attachment still storing, Send held.
 fn problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     filled(chrome, window, cx, |composer, window, cx| {
         composer.update(cx, |composer, cx| {
-            composer.fill("Ship it once the checks pass", window, cx);
+            composer.fill("Ship it once the checks pass with ", window, cx);
+            let token = composer
+                .state()
+                .update(cx, |state, _| state.storing_token("notes.md"));
+            composer.input().update(cx, |input, cx| {
+                let end = input.value().len();
+                let _ = input.replace_range_with_token(end..end, token, window, cx);
+            });
             composer.state().update(cx, |state, cx| {
                 state.show_problem(crate::strings::chat::composer::STILL_STORING, cx);
+            });
+        });
+    })
+}
+
+/// The owner's draft: a request and the issue it is about, attached as a
+/// chip that opens it.
+fn attached(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    filled(chrome, window, cx, |composer, window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.fill(
+                "Work on TSC-333: Post-QA: AppImage packaging and self-update. The issue is \
+                 attached. ",
+                window,
+                cx,
+            );
+            let issue = ensemblr_core::attachment::Attachment {
+                kind: ensemblr_core::attachment::AttachmentKind::Issue,
+                name: "issue-TSC-333.md".to_owned(),
+                path: PathBuf::from(".context/attachments/0a1b/issue-TSC-333.md"),
+                bytes: 4_096,
+                preview: None,
+            };
+            let token = composer
+                .state()
+                .update(cx, |state, _| state.attached_token(issue));
+            composer.input().update(cx, |input, cx| {
+                let end = input.value().len();
+                let _ = input.replace_range_with_token(end..end, token, window, cx);
             });
         });
     })

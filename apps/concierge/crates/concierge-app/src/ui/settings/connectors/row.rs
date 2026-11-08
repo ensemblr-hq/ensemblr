@@ -9,6 +9,7 @@ use concierge_client::{ConnectorInfo, ConnectorTool, EnsemblrBridge};
 use concierge_core::ConnectorSetting;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -29,6 +30,9 @@ use crate::ui::connectors::{
 };
 use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::no_text_selection;
+
+/// The disclosure that holds how a Connector starts and its tools' names.
+const TECHNICAL: &str = "Technical details";
 
 /// How far what is under a row's title is indented: past the chevron and
 /// the icon.
@@ -70,7 +74,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
             .px_4()
             .py_2()
             .cursor_pointer()
-            .hover(|row| row.bg(theme.muted.opacity(0.6)))
+            .hover(|row| row.bg(Fill::Quiet.color(cx)))
             .on_click(move |_, _, cx| {
                 let _gone = toggled.update(cx, |model, cx| model.toggle(&name, cx));
             }),
@@ -255,7 +259,7 @@ fn details(
         }
     });
     let toggle = expanded.then(|| tools_toggle(info, expanded, state));
-    let tools = expanded.then(|| tools(row, info, cx));
+    let tools = expanded.then(|| tools(row, info, state, cx));
     if reason.is_none() && warning.is_none() && bridge.is_none() && toggle.is_none() {
         return None;
     }
@@ -276,21 +280,23 @@ fn details(
     )
 }
 
-/// Where the Connector is, then each tool it offered.
-fn tools(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> AnyElement {
+/// Each tool it offered, by what it does and what it may change, then
+/// "Technical details": how the Connector starts and each tool's own name,
+/// which only someone setting it up needs.
+fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
+    let technical = state.model.read(cx).shows_technical(&info.name);
     let listed = if info.tools.is_empty() {
         vec![note("It offered no tools the last time it connected.", cx).into_any_element()]
     } else {
-        info.tools.iter().map(|tool| tool_row(tool, cx)).collect()
+        info.tools
+            .iter()
+            .map(|tool| tool_row(tool, technical, cx))
+            .collect()
     };
+    let has_details = row.location.is_some() || !info.tools.is_empty();
     v_flex()
         .gap_2()
         .pt_1()
-        .children(
-            row.location
-                .as_deref()
-                .map(|location| note_with_code(location, cx)),
-        )
         // The catalogue is reference, set in from the row's settings.
         .child(
             v_flex()
@@ -299,6 +305,42 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, cx: &App) -> AnyElement {
                 .rounded(cx.theme().radius)
                 .bg(cx.theme().muted.opacity(0.4))
                 .children(listed),
+        )
+        .when(has_details, |tools| {
+            tools.child(technical_toggle(info, technical, state))
+        })
+        .children(
+            row.location
+                .as_deref()
+                .filter(|_| technical)
+                .map(|location| note_with_code(location, cx)),
+        )
+        .into_any_element()
+}
+
+/// "Technical details", which shows how the Connector starts and its
+/// tools' own names, or hides them.
+fn technical_toggle(info: &ConnectorInfo, open: bool, state: &RowState<'_>) -> AnyElement {
+    let model = state.model.downgrade();
+    let name = info.name.clone();
+    h_flex()
+        .child(
+            Button::new(SharedString::from(format!(
+                "connector-technical-{}",
+                info.name
+            )))
+            .dense()
+            .ghost()
+            .icon(if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .label(TECHNICAL)
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                let _gone = model.update(cx, |model, cx| model.toggle_technical(&name, cx));
+            }),
         )
         .into_any_element()
 }
@@ -328,9 +370,10 @@ fn tools_toggle(info: &ConnectorInfo, expanded: bool, state: &RowState<'_>) -> A
 }
 
 /// A tool: what it does first, its name under it in the code font, small
-/// and muted, and what it says it does to what it touches at the end. A
-/// tool with no description shows its name alone.
-fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
+/// and muted, while the technical details show, and what it says it does
+/// to what it touches at the end. A tool with no description shows its
+/// name alone, always.
+fn tool_row(tool: &ConnectorTool, technical: bool, cx: &App) -> AnyElement {
     let description = tool
         .description
         .as_deref()
@@ -340,11 +383,8 @@ fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
     let name = code(tool.name.clone(), cx)
         .truncate()
         .text_color(cx.theme().muted_foreground);
-    let name = if description.is_some() {
-        name.text_small()
-    } else {
-        name
-    };
+    let described = description.is_some();
+    let name = if described { name.text_small() } else { name };
     h_flex()
         .items_start()
         .gap_3()
@@ -358,7 +398,7 @@ fn tool_row(tool: &ConnectorTool, cx: &App) -> AnyElement {
                     description
                         .map(|description| note(description, cx).text_color(cx.theme().foreground)),
                 )
-                .child(name),
+                .when(technical || !described, |text| text.child(name)),
         )
         .child(
             h_flex()

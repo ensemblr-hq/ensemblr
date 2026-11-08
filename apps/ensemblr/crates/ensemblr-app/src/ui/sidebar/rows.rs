@@ -5,8 +5,10 @@
 
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
+use ensemblr_ui::nested::Inner;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::timeline::words::preview_line;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -29,7 +31,7 @@ use crate::state::app::AppState;
 use crate::strings::sidebar as words;
 
 /// The slot a header's chevron and a row's mark sit in, so names line up.
-const SLOT: f32 = 14.;
+pub(super) const SLOT: f32 = 14.;
 
 /// What shows instead of the list, if anything: a skeleton while
 /// connecting, the empty sidebar, or no match. With no daemon the centre
@@ -60,7 +62,8 @@ fn skeleton(cx: &App) -> AnyElement {
             .w(px(width))
             .h(px(height))
             .rounded_sm()
-            .bg(cx.theme().sidebar_accent)
+            // The selected row's ink, at rest: a placeholder, not a state.
+            .bg(Fill::Selected.on_sidebar(cx))
     };
     let header = |width| {
         h_flex()
@@ -99,20 +102,25 @@ fn skeleton(cx: &App) -> AnyElement {
 fn empty(cx: &Context<'_, Sidebar>) -> AnyElement {
     v_flex()
         .gap_1()
-        .px_2()
         .pt_2()
         .text_body()
         .text_color(cx.theme().muted_foreground)
-        .child(words::NO_PROJECTS)
+        // On the rows' inset, so it starts where their icons do.
         .child(
-            h_flex().child(
-                Button::new("open-project")
-                    .dense()
-                    .text()
-                    .label(words::OPEN_PROJECT)
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenProject), cx)),
-            ),
+            div()
+                .pl(px(ensemblr_ui::nav_row::INSET))
+                .child(words::NO_PROJECTS),
         )
+        // A nav row, its folder in the icon column, so it lines up with
+        // Board and History above.
+        .child(div().text_color(cx.theme().foreground).child(super::nav::nav_row(
+            "open-project",
+            Icon::new(IconName::FolderOpen),
+            words::OPEN_PROJECT,
+            (false, true),
+            Box::new(OpenProject),
+            cx,
+        )))
         .into_any_element()
 }
 
@@ -134,7 +142,7 @@ pub(super) fn row(
     window: &mut Window,
     cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
-    match sidebar.rows.get(ix).copied() {
+    let row = match sidebar.rows.get(ix).copied() {
         Some(Row::PinnedHeader) => pinned_header(cx),
         Some(Row::ProjectHeader {
             id,
@@ -172,6 +180,16 @@ pub(super) fn row(
             }
         }
         None => div().into_any_element(),
+    };
+    // The last row keeps clear of the fade the list ends in, so scrolled
+    // to the end it shows whole.
+    if ix + 1 == sidebar.rows.len() {
+        div()
+            .pb(px(ensemblr_ui::chrome::OVERLAY_FADE))
+            .child(row)
+            .into_any_element()
+    } else {
+        row
     }
 }
 
@@ -329,6 +347,12 @@ fn project_header(
     let (fold, reorder) = (layout.clone(), layout);
     let creator = sidebar.app.clone();
     header(ElementId::from(group.clone()), cx)
+        // The + keeps one inset on every side, the trailing one too.
+        .pr(px(ensemblr_ui::nested::inset(HEADER_HEIGHT)))
+        .debug_selector({
+            let name = group.to_string();
+            move || name
+        })
         .probe(group.clone())
         .group(group)
         .cursor_pointer()
@@ -350,15 +374,18 @@ fn project_header(
                     "project-new-{id}"
                 ))))
                 .flex_none()
+                .probe(format!("project-add-{id}"))
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(
-                    Button::new(ElementId::from(SharedString::from(format!(
-                        "project-add-{id}"
-                    ))))
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Plus)
-                    .loading(creating)
+                    // Inside the header with one inset on every side; its
+                    // hit target still the 28 px floor.
+                    Inner::icon(
+                        ElementId::from(SharedString::from(format!("project-add-{id}"))),
+                        IconName::Plus,
+                        ensemblr_ui::nested::size(HEADER_HEIGHT),
+                    )
+                    .selector(format!("project-add-{id}"))
+                    .busy(creating)
                     .tip(words::new_in(&name))
                     .on_click(move |_, window, cx| {
                         let handle = Some(window.window_handle());
@@ -424,9 +451,9 @@ fn reorder_projects(
     });
 }
 
-/// A Workspace's row: its mark, its name (bolder while unread), then its
-/// agent's last line with room for the pin and menu at its end; the change
-/// stats live on the Board and in Changes. A click
+/// A Workspace's row: its mark, its name (the accent's dot after it while
+/// unread), then its agent's last line with room for the pin and menu at
+/// its end; the change stats live on the Board and in Changes. A click
 /// selects it, a right click opens its menu, dragging orders it within its
 /// Project.
 fn workspace_row(
@@ -442,11 +469,15 @@ fn workspace_row(
     // The row a menu is open for keeps the pointer's fill meanwhile.
     let targeted = sidebar.menu_for == Some(id);
     let activity = &summary.activity;
-    let weight = match status::weight(activity.unread) {
-        _ if selected => FontWeight::SEMIBOLD,
-        Weight::Read => FontWeight::MEDIUM,
-        Weight::Unread => FontWeight::SEMIBOLD,
+    // The selected row's name is semibold, where the user is; every other
+    // name is medium. Unread is the accent's dot, as on a chat tab and a
+    // Board card, never a heavier name.
+    let weight = if selected {
+        FontWeight::SEMIBOLD
+    } else {
+        FontWeight::MEDIUM
     };
+    let unread = matches!(status::weight(activity.unread), Weight::Unread);
     let name: SharedString = summary.name.as_str().to_owned().into();
     let (mark, said) = crate::ui::status_mark::of_workspace(summary);
     let group: SharedString = format!("row-{id}").into();
@@ -467,6 +498,16 @@ fn workspace_row(
         cx,
     );
     let hover = hover_fill(cx);
+    // A name that would be cut takes both lines; its status moves to the
+    // name's tooltip. Another Machine's lease always keeps its line.
+    let width = sidebar.layout.read(cx).saved().sidebar_width;
+    let held_elsewhere = app
+        .sync()
+        .lease(id)
+        .and_then(crate::model::sync::line)
+        .is_some();
+    let room = super::fit::room(width) - if unread { super::fit::DOT_ROOM } else { 0. };
+    let cut = !held_elsewhere && !super::fit::fits(&name, weight, room, cx);
     let row = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "workspace-{id}"
@@ -481,44 +522,20 @@ fn workspace_row(
         .rounded_md()
         .cursor_pointer()
         .text_color(cx.theme().sidebar_foreground)
-        // Where the user is: a fill clearly past hover's, and the name in
-        // semibold.
-        .when(selected, |row| row.bg(selected_fill(cx)))
+        // Where the user is: a fill clearly past hover's, the accent mark
+        // and the name in semibold.
+        .relative()
+        .when(selected, |row| {
+            row.bg(selected_fill(cx))
+                .child(ensemblr_ui::nav_row::selected_mark(cx))
+        })
         .when(!selected && targeted, |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
-        .child(
-            h_flex()
-                .w_full()
-                .gap_2()
-                .child(
-                    div()
-                        .id(ElementId::from(SharedString::from(format!("mark-{id}"))))
-                        .flex_none()
-                        .w(px(SLOT))
-                        .flex()
-                        .justify_center()
-                        .tip(said)
-                        .child(crate::ui::status_mark::workspace_glyph(mark, cx)),
-                )
-                .child(
-                    div()
-                        .id(ElementId::from(SharedString::from(format!("name-{id}"))))
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_body()
-                        .font_weight(weight)
-                        // The branch left the second line; it shows on the
-                        // name, clear of the pin and menu below, and in the
-                        // title band.
-                        .tip(Tip::code(summary.branch.as_str().to_owned()))
-                        .child(name),
-                ),
-        )
-        .child(second_row(
-            crate::ui::sync::status_line(app, summary, cx),
-            glyphs,
-        ))
+        .child(title_line(summary, (mark, said), (weight, cut, unread), cx))
+        .when(!cut, |row| {
+            row.child(second_row(crate::ui::sync::status_line(app, summary, cx)))
+        })
+        .child(glyphs)
         // The press gives the row the keyboard (`taking_focus`), inside the
         // list's own keys (⌥↑, ⌥↓).
         .on_click(move |_, _, cx| select.update(cx, |app, cx| app.select(id, cx)))
@@ -539,6 +556,71 @@ fn workspace_row(
     Some(row)
 }
 
+/// A row's first line: its mark and its name, cut to one line, or, when
+/// `cut`, on both lines with its status in the tooltip.
+fn title_line(
+    summary: &ensemblr_client::WorkspaceSummary,
+    (mark, said): (crate::model::workspace_mark::WorkspaceMark, SharedString),
+    (weight, cut, unread): (FontWeight, bool, bool),
+    cx: &App,
+) -> gpui::Div {
+    let id = summary.id;
+    let name: SharedString = summary.name.as_str().to_owned().into();
+    h_flex()
+        .w_full()
+        // Ends before the pin and menu, which sit on both lines' block.
+        .pr(px(GUTTER))
+        .gap_2()
+        .when(cut, gpui::Styled::items_start)
+        .child(
+            div()
+                .id(ElementId::from(SharedString::from(format!("mark-{id}"))))
+                .flex_none()
+                .w(px(SLOT))
+                // On the first line's centre when the name takes two.
+                .h(px(ensemblr_ui::type_ramp::BODY.line))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tip(said)
+                .child(crate::ui::status_mark::workspace_glyph(mark, cx)),
+        )
+        .child(
+            div()
+                .id(ElementId::from(SharedString::from(format!("name-{id}"))))
+                .flex_1()
+                .min_w_0()
+                .text_body()
+                .font_weight(weight)
+                .map(|name| {
+                    if cut {
+                        // Both lines; the status reads in the tooltip.
+                        name.line_clamp(2)
+                            .text_ellipsis()
+                            .tip(status_text(summary))
+                    } else {
+                        // The branch left the second line; it shows on
+                        // the name, clear of the pin and menu below,
+                        // and in the title band.
+                        name.truncate()
+                            .tip(Tip::code(summary.branch.as_str().to_owned()))
+                    }
+                })
+                .child(name),
+        )
+        // On the first line's centre, at the name's end.
+        .when(unread, |line| {
+            line.child(
+                div()
+                    .flex_none()
+                    .h(px(ensemblr_ui::type_ramp::BODY.line))
+                    .flex()
+                    .items_center()
+                    .child(ensemblr_ui::tab_strip::unread_dot(cx)),
+            )
+        })
+}
+
 /// A sidebar row's fill under the pointer, the nav row's, opaque on the
 /// sidebar.
 pub(super) fn hover_fill(cx: &App) -> gpui::Hsla {
@@ -552,34 +634,33 @@ pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
 
 /// The room the pin and menu take at a second line's end: two dense
 /// buttons and the gap between them.
-const GUTTER: f32 = 2. * ensemblr_ui::parts::DENSE_CONTROL + ensemblr_ui::space::TIGHT;
+pub(super) const GUTTER: f32 = 2. * ensemblr_ui::parts::DENSE_CONTROL + ensemblr_ui::space::TIGHT;
+
+/// How far the pin and menu sit from the row's right edge and from its
+/// bottom: the inner controls' inset in a row this tall
+/// (`ensemblr_ui::nested`), 8 px round 28 px buttons, the nav row's inset.
+pub(super) const ACTION_INSET: f32 = ensemblr_ui::nested::inset(ROW_HEIGHT);
+
+const _: () = assert!(ensemblr_ui::nested::size(ROW_HEIGHT) == ensemblr_ui::parts::DENSE_CONTROL);
+const _: () = assert!(ACTION_INSET == ensemblr_ui::nav_row::INSET);
 
 /// A row's second line under its name: `line`, ending before the pin and
 /// menu's gutter whether they show or not, so pointing at a row never
 /// shortens what it says.
-fn second_row(line: gpui::Div, glyphs: impl IntoElement) -> gpui::Div {
+fn second_row(line: gpui::Div) -> gpui::Div {
     h_flex()
-        .relative()
         .w_full()
         .pl(px(SLOT + 7.5))
         .pr(px(GUTTER))
         .child(div().flex_1().min_w_0().child(line))
-        .child(glyphs)
 }
 
-/// A card's second line: the agent's last line, or, before an agent has
-/// said anything, the branch, in the code face.
-pub(crate) fn second_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
-    let line = div()
-        .w_full()
-        .truncate()
-        .text_small()
-        .text_color(cx.theme().muted_foreground);
+/// What a row's second line says, as text: the agent's last line, or its
+/// mark's name.
+fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> String {
     match &summary.activity.last_line {
-        Some(said) => line.child(preview_line(said)),
-        None => line
-            .font_family(cx.theme().mono_font_family.clone())
-            .child(summary.branch.as_str().to_owned()),
+        Some(said) => preview_line(said),
+        None => words::mark_name(status::name(&summary.activity.mark)).to_owned(),
     }
 }
 
@@ -599,7 +680,9 @@ pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
 }
 
 /// The pin and menu glyphs a row shows under the pointer or the keyboard,
-/// in the gutter the second line leaves for them.
+/// in the gutter both lines leave for them, centred on the row's two lines
+/// and [`ACTION_INSET`] from its right edge and its bottom, so their fills
+/// stay inside the row's.
 /// They turn visible rather than appear: an element that hover takes out of
 /// `display: none` is painted in a frame that never laid it out, and GPUI
 /// panics ("must call prepaint before paint").
@@ -614,9 +697,9 @@ fn glyphs(
     h_flex()
         .id(ElementId::from(SharedString::from(format!("glyphs-{id}"))))
         .absolute()
-        .top_0()
-        .bottom_0()
-        .right_0()
+        .top(px(ACTION_INSET))
+        .right(px(ACTION_INSET))
+        .h(px(ensemblr_ui::parts::DENSE_CONTROL))
         .w(px(GUTTER))
         .items_center()
         .justify_end()
@@ -627,30 +710,34 @@ fn glyphs(
         .when(!keyboard, |glyphs| glyphs.opacity(0.))
         .on_click(|_, _, cx| cx.stop_propagation())
         .child(
-            Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
-                .ghost()
-                .dense()
-                .icon(if pinned {
-                    gpui::assets::IconName::PinOff
-                } else {
-                    gpui::assets::IconName::Pin
-                })
-                .tip(crate::strings::commands::pin(pinned))
-                .on_click(move |_, window, cx| {
-                    command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
-                }),
+            div().flex_none().probe(format!("pin-{id}")).child(
+                Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
+                    .ghost()
+                    .dense()
+                    .icon(if pinned {
+                        gpui::assets::IconName::PinOff
+                    } else {
+                        gpui::assets::IconName::Pin
+                    })
+                    .tip(crate::strings::commands::pin(pinned))
+                    .on_click(move |_, window, cx| {
+                        command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
+                    }),
+            ),
         )
         .child(
-            Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
-                .ghost()
-                .dense()
-                .icon(IconName::Ellipsis)
-                .tip(words::ROW_MENU)
-                // From the keyboard the pointer can be anywhere: the
-                // event's place is under the button then.
-                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    this.open_menu(id, event.position(), window, cx);
-                })),
+            div().flex_none().probe(format!("menu-{id}")).child(
+                Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
+                    .ghost()
+                    .dense()
+                    .icon(IconName::Ellipsis)
+                    .tip(words::ROW_MENU)
+                    // From the keyboard the pointer can be anywhere: the
+                    // event's place is under the button then.
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                        this.open_menu(id, event.position(), window, cx);
+                    })),
+            ),
         )
 }
 

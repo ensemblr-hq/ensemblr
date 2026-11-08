@@ -132,8 +132,8 @@ fn project_scene(scene: Scene, mode: ThemeMode) -> Opened {
     opened.redraw();
     match scene {
         Scene::ProjectViewActions => opened.click(975., 59.),
-        Scene::ProjectFolderMode => opened.click(858., 237.),
-        _ => opened.click(335., 294.),
+        Scene::ProjectFolderMode => opened.click(858., 252.),
+        _ => opened.click(335., 310.),
     }
     opened
 }

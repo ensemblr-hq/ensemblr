@@ -19,6 +19,7 @@
 use std::path::PathBuf;
 
 use ensemblr_core::checkpoint::TurnId;
+use ensemblr_core::connector::ConnectorSetting;
 use ensemblr_core::links::LinkProblem;
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::{ModeChange, SessionModes};
@@ -28,7 +29,7 @@ use ensemblr_core::{SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 use crate::info::FileChange;
-use crate::session::SessionSummary;
+use crate::session::{McpServerInfo, SessionSummary};
 
 /// A phase 11 request. The comment on each names its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +101,17 @@ pub enum AgentRequest {
     /// The directories linked most recently, by any chat, newest first →
     /// `Agent(Recents)`.
     ListLinkedRecents,
+    /// Set one of a Session's Connectors for the Session alone (ADR 0145)
+    /// → `Agent(Connectors)`. Refused for one whose setting is locked.
+    SetSessionConnector {
+        /// The Session.
+        session: SessionId,
+        /// The Connector, as `McpServerInfo::name` has it.
+        server: String,
+        /// Its setting.
+        #[serde(with = "ensemblr_core::connector::setting_word")]
+        setting: ConnectorSetting,
+    },
     /// Every job of the compute queue → `Agent(Jobs)`.
     ListJobs,
     /// Follow the compute queue → `Agent(Jobs)`, then `agent` updates.
@@ -269,6 +281,12 @@ pub enum AgentResponse {
         /// A turn runs, so they apply on the next send.
         pending: bool,
     },
+    /// A Session's Connectors now, as `SessionDetail::mcp_servers` has
+    /// them.
+    Connectors {
+        /// They, in the order the panel lists them.
+        servers: Vec<McpServerInfo>,
+    },
     /// Recently linked directories, newest first.
     Recents {
         /// They.
@@ -360,5 +378,12 @@ pub enum AgentFailure {
     UnknownJob {
         /// The job.
         job: JobId,
+    },
+    /// The Session's Harness doesn't load that Connector, or its setting
+    /// can't change there (ADR 0145).
+    #[error("the Connector {server} can't be set in this Session")]
+    ConnectorLocked {
+        /// The Connector.
+        server: String,
     },
 }

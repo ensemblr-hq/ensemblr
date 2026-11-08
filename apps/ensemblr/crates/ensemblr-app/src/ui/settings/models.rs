@@ -2,6 +2,7 @@
 //! which models the pickers hide (virtualized), and delegation (phase 15
 //! §1.2, Builder C).
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -599,7 +600,7 @@ impl ModelsPane {
                             set(next, cx);
                         }
                     });
-                row.hover(|style| style.bg(cx.theme().list_hover))
+                row.hover(|style| style.bg(Fill::Quiet.color(cx)))
                     .child(if last {
                         div()
                             .id(ElementId::from(("models-last", index)))

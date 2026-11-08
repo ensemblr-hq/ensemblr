@@ -76,24 +76,47 @@ impl TaskView {
     /// choose otherwise, once the daemon has said.
     fn connectors_button(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
         let view = cx.entity().downgrade();
-        connectors_popover(
+        let measured = cx.entity().downgrade();
+        let probe = ensemblr_ui::model_picker::height_probe(move |height, cx| {
+            let room = ensemblr_ui::model_picker::rise(height);
+            let _gone = measured.update(cx, |view, cx| view.connectors_measured(room, cx));
+        });
+        let popover = connectors_popover(
             &self.connectors,
-            &self.connector_list,
+            (&self.connector_list, &self.connector_others),
             self.model.read(cx).harness(),
             self.connectors_open,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_connectors_open(open, cx));
             },
+            &self.connectors_lift,
             cx,
+        )?
+        .offset(self.connectors_lift.offset())
+        .child(probe);
+        Some(
+            div()
+                .relative()
+                .flex_none()
+                .child(popover)
+                .child(self.connectors_lift.trigger()),
         )
+    }
+
+    /// The open Connectors panel painted `room` tall above the composer.
+    fn connectors_measured(&mut self, room: f32, cx: &mut Context<'_, Self>) {
+        if (self.connectors_room - room).abs() > 0.5 {
+            self.connectors_room = room;
+            self.overlay_changed(cx);
+        }
     }
 
     /// Opens or closes the Connectors panel.
     pub(crate) fn set_connectors_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
         if self.connectors_open != open {
             self.connectors_open = open;
-            cx.notify();
+            self.overlay_changed(cx);
         }
     }
 }

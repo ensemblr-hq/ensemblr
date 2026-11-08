@@ -129,15 +129,18 @@ pub(crate) struct CodeDoc {
     words: [HashMap<u32, Vec<Range<usize>>>; 2],
     /// The hunks whose words were asked for.
     asked: BTreeSet<u32>,
-    /// The sideways scroll, shared by every row.
-    offset: f32,
+    /// The sideways scroll: old (and every unified row), then new, as
+    /// each split column scrolls on its own.
+    offset: [f32; 2],
     /// The surface's width, a column's width, and the columns a side
     /// holds.
     width: f32,
     advance: f32,
     columns: (u32, u32),
-    /// The widest line's columns, which bound the sideways scroll.
+    /// The widest line's columns, which bound the sideways scroll, and
+    /// each side's, which bound its split column's.
     widest: u32,
+    widest_side: [u32; 2],
     focus: FocusHandle,
     /// Colours come in the same frame: the snapshots' deterministic draw.
     sync: bool,
@@ -174,11 +177,12 @@ impl CodeDoc {
             composer: None,
             words: [HashMap::new(), HashMap::new()],
             asked: BTreeSet::new(),
-            offset: 0.,
+            offset: [0., 0.],
             width: 0.,
             advance: 8.,
             columns: (0, 0),
             widest: 0,
+            widest_side: [0, 0],
             focus: cx.focus_handle(),
             sync: false,
             retried: false,
@@ -272,9 +276,10 @@ impl CodeDoc {
         &self.focus
     }
 
-    /// The sideways scroll.
-    pub(crate) const fn offset(&self) -> f32 {
-        self.offset
+    /// The sideways scroll of `side`'s text: in a split diff each column
+    /// has its own; unified rows share the first.
+    pub(crate) const fn offset(&self, side: Side, split: bool) -> f32 {
+        *slot(&self.offset, if split { side } else { Side::Old })
     }
 
     /// `side`'s text.
@@ -326,6 +331,9 @@ impl CodeDoc {
         self.advance = advance;
         self.columns = columns;
         self.relayout(cx);
+        // The header reads the width too (Split, the View menu), even when
+        // the rows lay out the same.
+        cx.notify();
     }
 
     /// The surface's width.
@@ -333,9 +341,20 @@ impl CodeDoc {
         self.width
     }
 
-    /// The sideways scroll's reach: the widest line, in pixels.
-    pub(crate) fn widest_px(&self) -> f32 {
-        f32::from(u16::try_from(self.widest).unwrap_or(u16::MAX)) * self.advance
+    /// One column's width in the code face, in px.
+    pub(crate) const fn advance(&self) -> f32 {
+        self.advance
+    }
+
+    /// The sideways scroll's reach: the widest line, in pixels; in a
+    /// split diff, `side`'s widest.
+    pub(crate) fn widest_px(&self, side: Side, split: bool) -> f32 {
+        let widest = if split {
+            *slot(&self.widest_side, side)
+        } else {
+            self.widest
+        };
+        f32::from(u16::try_from(widest).unwrap_or(u16::MAX)) * self.advance
     }
 
     /// How the rows are laid out now.
@@ -508,5 +527,13 @@ const fn slot_mut<T>(pair: &mut [T; 2], side: Side) -> &mut T {
     match side {
         Side::Old => old,
         Side::New => new,
+    }
+}
+
+/// Which sideways offset `side`'s text scrolls by.
+pub(crate) const fn scroll_slot(side: Side, split: bool) -> usize {
+    match (side, split) {
+        (Side::New, true) => 1,
+        _ => 0,
     }
 }

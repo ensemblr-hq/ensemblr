@@ -9,9 +9,7 @@ use ensemblr_harness::build::{self, Ending};
 use ensemblr_harness::{
     ContentBlock, Delta, Event, Init, McpServer, RateLimit, SystemMessage, UserContent, UserMessage,
 };
-use ensemblr_protocol::{
-    ContextUsage, LiveKind, McpServerInfo, PlanUsage, PlanWindow, SessionState,
-};
+use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, SessionState};
 use serde_json::{Map, Value, json};
 
 use super::{
@@ -97,7 +95,7 @@ fn states(changes: &[Change]) -> Vec<SessionState> {
 fn usages(changes: &[Change]) -> Vec<&Change> {
     changes
         .iter()
-        .filter(|change| matches!(change, Change::Usage { .. }))
+        .filter(|change| matches!(change, Change::Usage(_)))
         .collect()
 }
 
@@ -146,32 +144,15 @@ fn claude_codes_first_turn(normalizer: &mut Normalizer) -> Vec<Change> {
 }
 
 #[test]
-fn claude_codes_recorded_turn_reads_with_its_plan_offers_and_usage() {
+fn claude_codes_recorded_turn_reads_with_its_offers_and_usage() {
     let first = claude_codes_first_turn(&mut Normalizer::default());
 
     assert_eq!(
-        first[0],
-        Change::Usage {
-            context: None,
-            cost_micros: None,
-            plan: Some(PlanUsage {
-                windows: vec![PlanWindow {
-                    window: "seven_day".to_owned(),
-                    percent: Some(88),
-                    resets_at: Some(1_791_594_000_000),
-                }]
-            }),
-        }
-    );
-    assert_eq!(
-        first[2],
+        first[1],
         Change::Offered {
             model: Some(HAIKU.to_owned()),
             tools: Some(vec!["Read".to_owned(), "Write".to_owned()]),
-            mcp_servers: Some(vec![McpServerInfo {
-                name: "example".to_owned(),
-                status: "connected".to_owned(),
-            }]),
+            mcp_servers: Some(vec![McpServerInfo::named("example", "connected")]),
         }
     );
     let codes: Vec<_> = kinds(&first).into_iter().map(EntryKind::code).collect();
@@ -180,31 +161,19 @@ fn claude_codes_recorded_turn_reads_with_its_plan_offers_and_usage() {
         ["thinking", "tool_call", "tool_result", "text"],
         "{first:?}"
     );
-    // The result names the window the name guessed: only the cost is new.
+    // The plan's report changes nothing, and the result names the window
+    // the name guessed: the answers' readings are all.
     assert_eq!(
-        usages(&first)[1..],
+        usages(&first),
         [
-            &Change::Usage {
-                context: Some(ContextUsage {
-                    used: 53_652,
-                    window: 200_000
-                }),
-                cost_micros: None,
-                plan: None,
-            },
-            &Change::Usage {
-                context: Some(ContextUsage {
-                    used: 55_678,
-                    window: 200_000
-                }),
-                cost_micros: None,
-                plan: None,
-            },
-            &Change::Usage {
-                context: None,
-                cost_micros: Some(83_351),
-                plan: None,
-            },
+            &Change::Usage(ContextUsage {
+                used: 53_652,
+                window: 200_000
+            }),
+            &Change::Usage(ContextUsage {
+                used: 55_678,
+                window: 200_000
+            }),
         ]
     );
     assert_eq!(states(&first), [SessionState::Running, SessionState::Idle]);
@@ -388,14 +357,10 @@ fn pis_recording_ends_interrupted_and_its_compaction_is_a_notice() {
     );
     assert_eq!(
         usages(&aborted).last(),
-        Some(&&Change::Usage {
-            context: Some(ContextUsage {
-                used: 2_412,
-                window: 400_000
-            }),
-            cost_micros: None,
-            plan: None,
-        })
+        Some(&&Change::Usage(ContextUsage {
+            used: 2_412,
+            window: 400_000
+        }))
     );
 
     let mut extra = Map::new();
@@ -415,13 +380,9 @@ fn pis_recording_ends_interrupted_and_its_compaction_is_a_notice() {
     assert_eq!(kinds(&compacted), [&EntryKind::Notice { notice }]);
     assert_eq!(
         usages(&compacted),
-        [&Change::Usage {
-            context: Some(ContextUsage {
-                used: 800,
-                window: 400_000
-            }),
-            cost_micros: None,
-            plan: None,
-        }]
+        [&Change::Usage(ContextUsage {
+            used: 800,
+            window: 400_000
+        })]
     );
 }

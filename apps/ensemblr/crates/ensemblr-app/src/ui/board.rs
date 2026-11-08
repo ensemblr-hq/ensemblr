@@ -10,6 +10,7 @@
 mod card;
 mod column;
 mod issue;
+mod selector;
 mod toolbar;
 
 use std::cell::Cell;
@@ -21,8 +22,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ListAlignment, ListState, MouseButton,
-    ParentElement as _, Pixels, Point, Render, ScrollStrategy, Styled as _, Subscription,
-    UniformListScrollHandle, Window, canvas, px,
+    ParentElement as _, Pixels, Point, Render, ScrollHandle, ScrollStrategy, Styled as _,
+    Subscription, UniformListScrollHandle, Window, canvas, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
@@ -51,6 +52,10 @@ pub(crate) struct BoardView {
     scrolls: [UniformListScrollHandle; 5],
     /// An expanded well's cards, each as tall as its content.
     lists: [ListState; 5],
+    /// The wells' sideways scroll, where an opened column runs past.
+    columns_scroll: ScrollHandle,
+    /// The first column a paged Board shows.
+    first: usize,
     /// The Board's own width, measured each frame.
     width: Rc<Cell<f32>>,
     /// The Board's top left corner in the window, measured each frame.
@@ -92,6 +97,8 @@ impl BoardView {
             opened: None,
             scrolls: std::array::from_fn(|_| UniformListScrollHandle::new()),
             lists: std::array::from_fn(|_| ListState::new(0, ListAlignment::Top, px(200.))),
+            columns_scroll: ScrollHandle::new(),
+            first: 0,
             width: Rc::new(Cell::new(0.)),
             origin: Rc::default(),
             focus: cx.focus_handle(),
@@ -140,7 +147,7 @@ impl BoardView {
                 self.menu_asked = true;
                 cx.notify();
             }
-            Ask::SearchWorkspaces => {}
+            Ask::SearchWorkspaces | Ask::Reveal(_) => {}
             #[cfg(any(test, feature = "ui-snapshots"))]
             Ask::ShowDrag {
                 workspace,
@@ -148,6 +155,8 @@ impl BoardView {
                 index,
             } => {
                 self.state.drag_over(workspace, column, index);
+                // A drag only lands on a well in view.
+                self.reveal_column(column, cx);
                 self.lifted = true;
                 cx.notify();
             }
@@ -161,6 +170,9 @@ impl BoardView {
             return;
         };
         if let Some((at, index)) = board::position(&self.columns, next) {
+            if let Some(kind) = COLUMNS.get(at) {
+                self.reveal_column(*kind, cx);
+            }
             if let Some(scroll) = self.scrolls.get(at) {
                 scroll.scroll_to_item(index, ScrollStrategy::Nearest);
             }
@@ -170,6 +182,42 @@ impl BoardView {
         }
         self.app
             .update(cx, |app, cx| app.set_cursor(Some(next), cx));
+    }
+
+    /// Brings `column`'s well wholly into view: pages to it on a paged
+    /// Board, scrolls the wells sideways on another.
+    pub(super) fn reveal_column(&mut self, column: BoardColumn, cx: &mut Context<'_, Self>) {
+        let at = column::position(column);
+        if let Some(page) = column::paged(self) {
+            self.show_page(page.revealing(at), cx);
+            return;
+        }
+        let width = column::widths(self)
+            .get(at)
+            .copied()
+            .flatten()
+            .unwrap_or(board::COLLAPSED);
+        let scroll = &self.columns_scroll;
+        let start = f32::from(-scroll.offset().x);
+        let max = board::content_width(&column::widths(self)) - self.width.get();
+        let to = board::reveal(
+            start,
+            self.width.get(),
+            (column::left_of(self, column), width),
+            max,
+        );
+        if (to - start).abs() > 0.5 {
+            scroll.set_offset(gpui::point(px(-to), px(0.)));
+            cx.notify();
+        }
+    }
+
+    /// Pages a paged Board to start at column `first`.
+    fn show_page(&mut self, first: usize, cx: &mut Context<'_, Self>) {
+        if self.first != first {
+            self.first = first;
+            cx.notify();
+        }
     }
 
     /// Moves the selected card a step, through the daemon.

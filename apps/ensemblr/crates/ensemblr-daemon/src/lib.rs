@@ -47,6 +47,7 @@ mod collaborators;
 mod compute_queue;
 mod config;
 mod connection;
+mod connectors;
 mod control;
 mod cutover;
 mod daemon;

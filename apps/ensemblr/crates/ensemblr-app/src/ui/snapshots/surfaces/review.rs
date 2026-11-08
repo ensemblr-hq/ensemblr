@@ -36,11 +36,13 @@ pub(super) fn scenes() -> Vec<Surface> {
             |d| {
                 // A thread opens in place to its whole body and its actions.
                 d.scroll_down("checks-list", 360.);
+                d.scroll_into_view("thread-You", "checks-list");
                 d.click("thread-You");
             },
         ),
         surface("surface-review-diff-menu", on("review-diff-unified"), |d| {
-            d.right_click("code-surface");
+            // On a line: at 2560x1440 the short diff leaves the middle empty.
+            d.right_click_below_top("code-surface", 60.);
         }),
         surface("hover-review-change-row", on("review-changes"), |d| {
             // The selected row keeps its fill under the pointer.
@@ -49,8 +51,10 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-review-source", on("review-changes"), |d| {
             d.click("changes-source");
         }),
+        // The snapshot has no daemon, so the summary can't be made: the
+        // dialog closes and the reason shows under Merge… with Try again.
         surface("surface-review-merge", on("review-checks-ready"), |d| {
-            dialog(d, |d| d.click("pr-merge"));
+            d.click("pr-merge");
         }),
         surface("surface-review-reply", on("review-checks-ready"), |d| {
             dialog(d, |d| {
@@ -84,5 +88,6 @@ pub(super) fn scenes() -> Vec<Surface> {
 /// scrolled first so the comments show on the smallest window.
 fn open_thread_menu(d: &mut Driver<'_>) {
     d.scroll_down("checks-list", 360.);
+    d.scroll_into_view("thread-You", "checks-list");
     d.right_click("thread-You");
 }

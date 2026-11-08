@@ -23,7 +23,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::InputState;
-use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 pub(crate) use github::GithubDialog;
 pub(crate) use quick_start::QuickStartDialog;
@@ -33,14 +33,12 @@ use crate::state::prefs::Prefs;
 use crate::strings::commands::chord;
 use crate::strings::setup as words;
 
-/// Both dialogs' width.
-const WIDTH: f32 = 560.;
+/// Both dialogs' width: the shell's medium.
+const WIDTH: f32 = ensemblr_ui::dialog::Size::Medium.pixels();
 
-/// Between a dialog and the window's sides at the least.
-const SIDES: f32 = 48.;
-
-/// The dialog's padding, which the rule above the foot crosses.
-const PADDING: f32 = 20.;
+/// The dialog's padding, which the rule above the foot crosses: the
+/// shell's.
+const PADDING: f32 = ensemblr_ui::dialog::PADDING;
 
 /// Every control's height: inputs, the path field, the select, buttons.
 const CONTROL: f32 = 32.;
@@ -136,17 +134,22 @@ fn show<V: gpui::Render>(
     let view = cx.new(|cx| new(app.clone(), window, cx));
     let field = field_of(&view, cx);
     let shown = view.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let closing = shown.clone();
-        dialog
-            .title(title)
-            .w(width)
-            .p(px(PADDING))
-            .child(shown.clone())
-            .footer(foot(&shown, cx))
-            .on_close(move |_, window, cx| closed(&closing, window, cx))
-    });
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Form,
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            let closing = shown.clone();
+            (
+                title.into(),
+                dialog
+                    .child(shown.clone())
+                    .footer(foot(&shown, cx))
+                    .on_close(move |_, window, cx| closed(&closing, window, cx)),
+            )
+        },
+    );
     // The dialog takes the keyboard as it opens, and a menu it came from
     // gives it back as it closes: the field takes it once both are done.
     window.defer(cx, move |window, cx| {
@@ -176,6 +179,7 @@ fn footer(confirm: Button, cx: &App) -> AnyElement {
         .gap_4()
         .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
         .child(h_flex().w_full().justify_end().child(confirm))
+        .children(ensemblr_ui::dialog::footer_mark())
         .into_any_element()
 }
 

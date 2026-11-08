@@ -40,6 +40,13 @@ pub(crate) fn append_mono(bytes: &[u8], channels: usize, out: &mut Vec<f32>) {
     }
 }
 
+/// Keeps a failed capture's first `reason` and marks it full: nothing more
+/// is kept once capture failed.
+pub(crate) fn note_failure(failed: &mut Option<String>, full: &mut bool, reason: String) {
+    failed.get_or_insert(reason);
+    *full = true;
+}
+
 /// Appends the mono mix of `interleaved`, in `channels` channels, to `out`,
 /// as Core Audio hands samples over. A trailing partial frame is dropped.
 #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "macOS only"))]

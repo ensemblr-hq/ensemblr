@@ -140,6 +140,8 @@ pub(crate) struct MainWindow {
     main_menu: Option<Entity<PopupMenu>>,
     /// Settings and the wizard, while one shows (phase 15).
     overlays: overlay::Overlays,
+    /// The no-daemon screen shows the log's last lines.
+    log_details: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -168,6 +170,17 @@ impl MainWindow {
         let subscriptions = vec![
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe(&layout, |_, _, cx| cx.notify()),
+            // Checks shown or left: the right panel's width may follow.
+            cx.observe(&review, {
+                let mut checks = false;
+                move |_, review, cx| {
+                    let now = review.read(cx).view().tab == crate::model::review::PanelTab::Checks;
+                    if now != checks {
+                        checks = now;
+                        cx.notify();
+                    }
+                }
+            }),
             cx.observe_window_bounds(window, |this, window, cx| this.keep_bounds(window, cx)),
             // A view that held the keyboard went away: the window takes it
             // back, so its menu items and keys stay live.
@@ -203,6 +216,7 @@ impl MainWindow {
             last: Areas::default(),
             main_menu: None,
             overlays: overlay::Overlays::default(),
+            log_details: false,
             _subscriptions: subscriptions,
         }
     }
@@ -258,9 +272,12 @@ impl MainWindow {
             size.width.as_f32(),
             size.height.as_f32(),
             saved.sidebar_width,
-            saved.open.sidebar,
-            saved.open.right_panel && workspace,
+            (saved.open.sidebar, saved.open.right_panel && workspace),
             saved.right_panel_width,
+            // Checks reads in sentences, and an empty chat tab needs only
+            // its composer: give the panel the room the chat leaves.
+            self.review.read(cx).view().tab == crate::model::review::PanelTab::Checks
+                || chat_is_empty(app),
         );
         (regions, workspace)
     }
@@ -498,4 +515,11 @@ pub(super) fn region(view: impl Into<AnyView>) -> AnyElement {
     view.into()
         .cached(StyleRefinement::default().size_full())
         .into_any_element()
+}
+
+/// Whether the selected Workspace's open chat tab is a draft: no Session,
+/// nothing to read yet.
+fn chat_is_empty(app: &AppState) -> bool {
+    let chat = crate::model::chat::ChatCtx::of(app.store(), app.chat(), app.selected());
+    matches!(chat.active, Some(crate::model::chat::TabKey::Draft(_)))
 }

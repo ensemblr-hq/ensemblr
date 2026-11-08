@@ -33,7 +33,7 @@ pub(crate) const DISMISS: &str = "Dismiss";
 
 /// The offer beside a folder the Workspace doesn't hold.
 pub(crate) fn outside(path: &str) -> String {
-    format!("{path} is outside this workspace.")
+    format!("{path} is outside this Workspace.")
 }
 
 /// A prompt's menu item.
@@ -42,16 +42,19 @@ pub(crate) const RESTORE_ITEM: &str = "Restore Files to Before This Turn…";
 /// Why a prompt's Restore item is off.
 pub(crate) const fn blocked(blocked: Blocked) -> &'static str {
     match blocked {
-        Blocked::TurnsRunning => "Wait for this workspace's agents to finish.",
+        Blocked::TurnsRunning => "Wait for this Workspace's agents to finish.",
         Blocked::Disconnected => "Ensemblr isn't connected to its daemon.",
         Blocked::Pruned => "This checkpoint is gone: only the newest 200 are kept.",
     }
 }
 
+/// The restore dialog's title once the restore failed.
+pub(crate) const RESTORE_FAILED: &str = "Couldn't restore files";
+
 /// The picker's title.
 pub(crate) const PICKER_TITLE: &str = "Restore a checkpoint";
 /// The picker's line under its title.
-pub(crate) const PICKER_NOTE: &str = "Each turn saves the workspace's files as it starts. Pick \
+pub(crate) const PICKER_NOTE: &str = "Each turn saves the Workspace's files as it starts. Pick \
                                        the turn to go back to before.";
 /// The picker with nothing to list.
 pub(crate) const PICKER_EMPTY: &str = "No checkpoints yet. One is saved as each turn starts.";

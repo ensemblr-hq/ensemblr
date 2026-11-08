@@ -172,7 +172,7 @@ pub const COPY: &str = "Copy";
 /// See [`COPY`].
 pub const COPIED: &str = "Copied";
 /// See [`COPY`].
-pub const COPY_PLAIN: &str = "Copy as plain text";
+pub const COPY_PLAIN: &str = "Copy as Plain Text";
 /// See [`COPY`].
 pub const MORE_COPY: &str = "More ways to copy";
 
@@ -181,6 +181,16 @@ pub const RESTORE: &str = "Restore";
 
 /// A branchable prompt's action.
 pub const BRANCH: &str = "Branch from here";
+/// [`BRANCH`]'s tooltip: what the press makes, in the glossary's term.
+pub const BRANCH_TIP: &str =
+    "Branch from here: a new Session branch that keeps the chat up to this prompt";
+/// [`BRANCH`]'s accessible description.
+pub const BRANCH_DESCRIPTION: &str =
+    "Opens a Session branch in a new tab, keeping the chat up to this prompt";
+/// A Session branch that didn't open, before why.
+pub const BRANCH_FAILED: &str = "Couldn't branch from here";
+/// Asks again for a branch that didn't open.
+pub const TRY_AGAIN: &str = "Try again";
 
 /// The older entries' place, to a screen reader.
 pub const LOADING_OLDER: &str = "Loading older entries";

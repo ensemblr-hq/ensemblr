@@ -293,9 +293,9 @@ fn every_command_is_live_somewhere_or_says_why() {
                 }
             }
         }
-        // Stop needs a running turn and the terminals a Workspace's dock,
-        // which `command::chat`'s and `command::terminals`' own tests set
-        // up; Mark Ready, Merge and Fix Errors need a pull request, which
+        // Stop needs a running turn, Reopen Closed Tab a closed tab and the
+        // terminals a Workspace's dock, which `command::chat`'s and
+        // `command::terminals`' own tests set up; Mark Ready, Merge and Fix Errors need a pull request, which
         // `command::review`'s does, and the plan's four a plan waiting,
         // which `command::agent`'s does.
         let later = matches!(
@@ -304,7 +304,7 @@ fn every_command_is_live_somewhere_or_says_why() {
                 | CommandId::Review(
                     ReviewCommand::MarkPrReady | ReviewCommand::MergePr | ReviewCommand::FixErrors
                 )
-                | CommandId::ChatTab(ChatTabCommand::Stop)
+                | CommandId::ChatTab(ChatTabCommand::Stop | ChatTabCommand::ReopenClosedTab)
                 | CommandId::Agent(
                     AgentCommand::ApprovePlan
                         | AgentCommand::RefinePlan

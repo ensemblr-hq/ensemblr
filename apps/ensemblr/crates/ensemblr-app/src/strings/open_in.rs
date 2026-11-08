@@ -16,10 +16,10 @@ pub(crate) const REFRESH: &str = "Look for Apps Again";
 pub(crate) const NONE_FOUND: &str = "No editor, terminal or file manager found";
 
 /// The toast after Copy path.
-pub(crate) const COPIED: &str = "Copied the workspace's path.";
+pub(crate) const COPIED: &str = "Copied the Workspace's path.";
 
 /// Copy path for a Workspace whose folder the app hasn't heard yet.
-pub(crate) const OPEN_FIRST: &str = "Open the workspace once, then copy its path.";
+pub(crate) const OPEN_FIRST: &str = "Open the Workspace once, then copy its path.";
 
 /// The primary's tooltip.
 pub(crate) fn open_in(name: &str) -> String {

@@ -73,7 +73,7 @@ pub(crate) use self::harnesses::Choice;
 pub(crate) use self::notes::{flush_timeline, note, stop};
 pub(crate) use self::open::{Opened, open, send};
 
-use self::actor::Command;
+pub(crate) use self::actor::Command;
 use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
 use crate::config::Config;
@@ -287,10 +287,12 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             session,
             message,
             how,
-        } => send(shared, session, message, how).await,
+            prompt_id,
+        } => send(shared, session, message, (how, prompt_id)).await,
         Request::InterruptSession { session } => edit::interrupt(shared, session).await,
         Request::CloseSession { session } => edit::close(shared, session).await,
-        Request::BranchSession { session, at } => branch::branch(shared, session, at).await,
+        Request::ReopenSession { session } => edit::reopen(shared, session),
+        Request::BranchSession { session, at, id } => branch::branch(shared, session, at, id).await,
         Request::SetSessionModel { session, model } => {
             edit::set_model(shared, session, model).await
         }

@@ -36,6 +36,7 @@ pub(crate) async fn control(harness: HarnessId, model: Option<String>) {
     let project = client.add_project(&fixture.root).await.unwrap();
     let workspace = client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,
@@ -48,6 +49,7 @@ pub(crate) async fn control(harness: HarnessId, model: Option<String>) {
         .id;
     let session = client
         .open_session(NewSession {
+            prompt_id: None,
             id: None,
             workspace,
             model,

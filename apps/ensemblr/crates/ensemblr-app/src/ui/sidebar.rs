@@ -8,6 +8,7 @@
 //! alone (`model::sidebar::splice`).
 
 pub(crate) mod dialogs;
+mod fit;
 mod footer;
 mod keys;
 pub(crate) mod menu;
@@ -15,15 +16,18 @@ pub(crate) mod nav;
 mod project_menu;
 pub(crate) mod rows;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ListAlignment, ListState, ParentElement as _, Pixels, Point, Render, Styled as _, Subscription,
-    Window, div, list, px,
+    Window, canvas, div, list, point, px,
 };
 use gpui_component::input::{InputEvent, InputState};
-use gpui_component::v_flex;
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::{Ctx, SIDEBAR_CONTEXT};
 use crate::model::sidebar::{self, Row};
@@ -33,6 +37,12 @@ use crate::ui::sidebar::menu::OpenMenu;
 
 /// How far the list draws past its edges, so a fast scroll shows rows.
 const OVERDRAW: f32 = 200.;
+
+/// The list's inset each side, `px_2`: a row's margin from the sidebar.
+const ROW_INSET: f32 = 8.;
+
+/// Between a row's right edge and the menu it opens.
+const MENU_GAP: f32 = 4.;
 
 /// The sidebar's view.
 pub(crate) struct Sidebar {
@@ -64,6 +74,17 @@ pub(crate) struct Sidebar {
     subscriptions: Vec<Subscription>,
     /// The compute queue's panel above the footer (phase 11, Builder A).
     queue: Entity<crate::ui::agent::modes::QueuePanel>,
+    /// The list's right edge in the window, measured each frame: where a
+    /// row's menu opens, from the mouse or the keyboard alike.
+    list_right: Rc<Cell<Option<Pixels>>>,
+    /// The sidebar's bottom edge in the window, measured each frame.
+    bottom: Rc<Cell<Option<Pixels>>>,
+    /// Rows run on past the list's foot, as the last frame laid it out:
+    /// only then does the list end in a fade.
+    below: Rc<Cell<bool>>,
+    /// The open health popover's top edge in the window, as it last
+    /// painted: where the rows it covers are hidden from.
+    popover_top: Option<Pixels>,
 }
 
 impl Sidebar {
@@ -82,12 +103,25 @@ impl Sidebar {
                 this.refresh(true, cx);
                 cx.notify();
             }),
-            cx.subscribe(&app, |this, _, ask: &Ask, cx| {
-                if *ask == Ask::SearchWorkspaces {
+            cx.subscribe(&app, |this, _, ask: &Ask, cx| match *ask {
+                Ask::SearchWorkspaces => {
                     this.searching = true;
                     this.focus_asked = true;
                     cx.notify();
                 }
+                // A Workspace arrived in a folded Project: unfold it, so
+                // its row shows.
+                Ask::Reveal(project) => this.layout.update(cx, |layout, cx| {
+                    if layout.saved().collapsed.contains(&project) {
+                        layout.update(
+                            |saved| {
+                                saved.collapsed.remove(&project);
+                            },
+                            cx,
+                        );
+                    }
+                }),
+                _ => {}
             }),
         ];
         let mut subscriptions = subscriptions;
@@ -98,6 +132,10 @@ impl Sidebar {
         let queue = cx.new(|cx| crate::ui::agent::modes::QueuePanel::new(app.clone(), cx));
         let mut sidebar = Self {
             queue,
+            list_right: Rc::default(),
+            bottom: Rc::default(),
+            below: Rc::default(),
+            popover_top: None,
             app,
             layout,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
@@ -198,6 +236,16 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// Where a row's menu opens for a press at `at`: beside the row, its
+    /// left edge [`MENU_GAP`] past the row's right, level with the press.
+    /// The same from a right-click, the row's … button or the keyboard.
+    fn beside_row(&self, at: Point<Pixels>) -> Point<Pixels> {
+        self.list_right
+            .get()
+            // The list's own inset, `px_2`, is the row's right margin.
+            .map_or(at, |right| point(right - px(ROW_INSET) + px(MENU_GAP), at.y))
+    }
+
     /// Opens `workspace`'s menu at `at`.
     pub(crate) fn open_menu(
         &mut self,
@@ -218,7 +266,7 @@ impl Sidebar {
         let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
         let app = self.app.clone();
         self.menu = Some(OpenMenu::open(
-            at,
+            self.beside_row(at),
             window,
             cx,
             move |menu, window, cx| {
@@ -248,10 +296,10 @@ impl Sidebar {
     ) {
         let app = self.app.clone();
         self.menu = Some(OpenMenu::open(
-            at,
+            self.beside_row(at),
             window,
             cx,
-            move |menu, _, cx| project_menu::items(menu, &app, project, cx),
+            move |menu, window, cx| project_menu::items(menu, &app, project, window, cx),
             |this: &mut Self, cx| {
                 this.menu = None;
                 this.project_menu_for = None;
@@ -261,6 +309,36 @@ impl Sidebar {
         self.menu_for = None;
         self.project_menu_for = Some(project);
         cx.notify();
+    }
+
+    /// The health popover painted with its top at `top`.
+    fn popover_painted(&mut self, top: Pixels, cx: &mut Context<'_, Self>) {
+        if self.popover_top != Some(top) {
+            self.popover_top = Some(top);
+            cx.notify();
+        }
+    }
+
+    /// What hides the rows under the open health popover, so none shows
+    /// half drawn above it or peeks out below it: a fade above the
+    /// popover's top, then the sidebar's chrome down to the footer.
+    fn under_popover(&self, cx: &Context<'_, Self>) -> Option<gpui::Div> {
+        let (top, bottom) = (self.popover_top?, self.bottom.get()?);
+        if !self.health_open {
+            return None;
+        }
+        let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
+        let fade = px(ensemblr_ui::chrome::OVERLAY_FADE);
+        Some(
+            v_flex()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(footer::HEIGHT))
+                .h((bottom - top + fade - px(footer::HEIGHT)).max(px(0.)))
+                .child(ensemblr_ui::chrome::fade_into(chrome).relative())
+                .child(div().flex_1().bg(chrome)),
+        )
     }
 
     /// Opens or closes the health popover.
@@ -280,30 +358,78 @@ impl Render for Sidebar {
         }
         let app = self.app.read(cx);
         let body = rows::body(self, app, cx);
+        let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
+        let under_popover = self.under_popover(cx);
         // No background of its own: the sidebar is the frame's chrome.
         ensemblr_ui::parts::no_text_selection(v_flex())
             .id("sidebar")
+            .relative()
             .key_context(SIDEBAR_CONTEXT)
             .track_focus(&self.focus)
             .size_full()
             .min_w_0()
+            .child({
+                let bottom = self.bottom.clone();
+                canvas(
+                    move |bounds, _, _| bottom.set(Some(bounds.bottom())),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+            })
             .child(nav::top(self, &filter, cx))
             .child(nav::nav(app, cx))
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .px_2()
+                    .px(px(ROW_INSET))
                     .probe("sidebar-list")
+                    .child({
+                        let right = self.list_right.clone();
+                        let (below, rows) = (self.below.clone(), self.list.clone());
+                        let sidebar = cx.entity().downgrade();
+                        canvas(
+                            move |bounds, _, cx| {
+                                right.set(Some(bounds.right()));
+                                // A scroll or a new layout that cuts or uncuts
+                                // the last row redraws the fade.
+                                let now = rows.max_offset_for_scrollbar().y
+                                    + rows.scroll_px_offset_for_scrollbar().y
+                                    > px(1.);
+                                if below.replace(now) != now {
+                                    let sidebar = sidebar.clone();
+                                    cx.defer(move |cx| {
+                                        let _gone = sidebar.update(cx, |_, cx| cx.notify());
+                                    });
+                                }
+                            },
+                            |_, (), _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                    })
                     .on_key_down(cx.listener(Self::arrow))
                     .child(body.unwrap_or_else(|| {
                         let view = cx.processor(move |this: &mut Self, ix: usize, window, cx| {
                             rows::row(this, ix, window, cx)
                         });
                         list(self.list.clone(), view).size_full().into_any_element()
-                    })),
+                    }))
+                    // The list ends above the queue or the footer in a
+                    // fade, never on a row cut in half; with nothing cut,
+                    // no fade, which would only shade the chrome.
+                    .when(self.below.get(), |area| {
+                        area.child(ensemblr_ui::chrome::fade_into(chrome).bottom_0())
+                    }),
             )
             .child(self.queue.clone())
+            .children(under_popover)
             .child(footer::footer(self, app, cx))
             .when_some(self.menu.as_ref(), |sidebar, menu| {
                 sidebar.child(menu.render())

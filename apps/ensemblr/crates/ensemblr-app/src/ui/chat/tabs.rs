@@ -11,6 +11,7 @@
 //! here draws nothing.
 
 mod close;
+mod closed;
 pub(crate) use close::close_front;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use close::question as close_question;
@@ -19,23 +20,22 @@ mod tab;
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
-use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::nested::Inner;
+use ensemblr_ui::tab_strip;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AppContext as _, Bounds, Context, DismissEvent, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::menu::PopupMenu;
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, IconName, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use crate::model::chat::TabKey;
 use crate::model::chat::previews;
-use crate::model::chat::tabs::{self, Fit, fit, tab_width};
+use crate::model::chat::tabs::{self, Fit, fit, tab_width, tab_width_for};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
@@ -43,7 +43,7 @@ use crate::ui::focus_set::FocusSet;
 use crate::ui::sidebar::menu::OpenMenu;
 
 /// The strip's height.
-pub(crate) const STRIP_HEIGHT: f32 = ensemblr_ui::tab_strip::STRIP_HEIGHT;
+pub(crate) const STRIP_HEIGHT: f32 = tab_strip::STRIP_HEIGHT;
 
 /// What one tab shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,6 +96,10 @@ pub(crate) struct TabStrip {
     placed: Vec<(TabKey, Bounds<Pixels>)>,
     /// The "N more" menu, while open.
     more: Option<Entity<PopupMenu>>,
+    /// The Workspace's closed tabs, newest first (`closed`).
+    closed: Vec<crate::model::chat::closed::ClosedTab>,
+    /// The Closed tabs list, while open.
+    closed_menu: Option<Entity<PopupMenu>>,
     renaming: Option<Renaming>,
     /// Each chat tab's focus, so its close button shows while the keyboard
     /// is on it; the preview tabs', by place.
@@ -136,6 +140,8 @@ impl TabStrip {
             menu: None,
             placed: Vec::new(),
             more: None,
+            closed: Vec::new(),
+            closed_menu: None,
             renaming: None,
             focus: FocusSet::default(),
             preview_focus: FocusSet::default(),
@@ -168,15 +174,27 @@ impl TabStrip {
                     TabKey::Session(session) => store.sessions.get(session),
                     TabKey::Draft(_) => None,
                 };
-                let label = words::label(summary).to_owned();
+                // A branch's tab says so, working, until its summary lands.
+                let branching = matches!(key, TabKey::Draft(draft)
+                    if app.chat().is_branching(tabs.workspace(), *draft));
+                let label = if branching {
+                    words::BRANCHING.to_owned()
+                } else {
+                    words::label(summary).to_owned()
+                };
+                let unread = summary.is_some_and(|summary| summary.unread > 0);
                 TabFacts {
                     key: *key,
-                    width: tab_width(&label),
+                    width: measured_width(&label, unread, cx),
                     label: label.into(),
-                    mark: summary.map_or(Mark::Idle, |summary| {
-                        tabs::mark(summary.state, summary.unread > 0)
-                    }),
-                    unread: summary.is_some_and(|summary| summary.unread > 0),
+                    mark: if branching {
+                        Mark::Working
+                    } else {
+                        summary.map_or(Mark::Idle, |summary| {
+                            tabs::mark(summary.state, summary.unread > 0)
+                        })
+                    },
+                    unread,
                     tooltip: summary.map(|summary| words::tooltip(summary).into()),
                     modes: summary.map_or_else(
                         || {
@@ -200,38 +218,63 @@ impl TabStrip {
             .map(|tab| {
                 let (label, path) = previews::label(&tab.preview);
                 PreviewFacts {
-                    width: tab_width(&label),
+                    width: measured_width(&label, false, cx),
                     label: label.into(),
                     path: path.into(),
                     kept: tab.kept,
                 }
             })
             .collect();
+        let closed = tabs.closed_tabs(cx);
         if facts != self.facts
             || active != self.active
             || previews != self.previews
             || preview != self.preview
+            || closed != self.closed
         {
             self.facts = facts;
             self.active = active;
             self.previews = previews;
             self.preview = preview;
+            if closed.is_empty() {
+                self.closed_menu = None;
+            }
+            self.closed = closed;
             cx.notify();
         }
     }
 
     /// The tabs that fit, and the rest.
     fn fit(&self) -> Fit {
-        let widths: Vec<f32> = self.facts.iter().map(|facts| facts.width).collect();
         let active = self
             .facts
             .iter()
             .position(|facts| Some(facts.key) == self.active);
+        let widths: Vec<f32> = self
+            .facts
+            .iter()
+            .enumerate()
+            .map(|(at, facts)| tab::shown_width(facts.width, Some(at) == active))
+            .collect();
         // shortcut: preview tabs always show and never go in "N more"; give
         // them an overflow of their own if people keep many open.
-        let previews: f32 = self.previews.iter().map(|facts| facts.width).sum();
+        let previews: f32 = self
+            .previews
+            .iter()
+            .enumerate()
+            .map(|(at, facts)| tab::shown_width(facts.width, Some(at) == self.preview))
+            .sum();
         // The new tab button's room, and the strip's padding.
-        fit(&widths, self.width - NEW_TAB_ROOM - previews, active)
+        let closed = if self.closed.is_empty() {
+            0.
+        } else {
+            closed::ROOM
+        };
+        fit(
+            &widths,
+            self.width - NEW_TAB_ROOM - closed - previews,
+            active,
+        )
     }
 
     /// Edits `session`'s name in place.
@@ -295,8 +338,8 @@ impl TabStrip {
     /// Opens the "N more" menu under its button: the tabs that didn't fit.
     fn open_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let (more, tabs) = (self.overflow(), self.tabs.clone());
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            tab::more_menu(menu, &more, &tabs)
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            tab::more_menu(menu, &more, &tabs, window, cx)
         });
         cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
             this.more = None;
@@ -327,8 +370,8 @@ impl TabStrip {
         if let Some(menu) = self.more.clone() {
             let (more, tabs) = (self.overflow(), self.tabs.clone());
             menu.update(cx, |menu, cx| {
-                menu.rebuild(window, cx, move |menu, _, _| {
-                    tab::more_menu(menu, &more, &tabs)
+                menu.rebuild(window, cx, move |menu, window, cx| {
+                    tab::more_menu(menu, &more, &tabs, window, cx)
                 });
             });
         }
@@ -350,7 +393,7 @@ impl TabStrip {
             menu_place(&self.placed, key, at),
             window,
             cx,
-            move |menu, _, _| tab::tab_menu(menu, key, &tabs, &strip),
+            move |menu, window, cx| tab::tab_menu(menu, key, &tabs, &strip, window, cx),
             |this, cx| {
                 this.menu = None;
                 cx.notify();
@@ -366,12 +409,18 @@ impl TabStrip {
             .appearance(false)
             .overlay_closable(false)
             .anchor(Anchor::TopRight)
+            // The 24 px trigger sits on the labels' line: the shared gap
+            // under it drops the menu below the strip, clear of the
+            // underline of the tab in front.
+            .offset(gpui::px(ensemblr_ui::parts::POPOVER_OFFSET))
             .trigger(
-                Button::new("chat-tabs-more-button")
-                    .ghost()
-                    .dense()
-                    .label(words::more(count))
-                    .dropdown_caret(true),
+                Inner::label(
+                    "chat-tabs-more-button",
+                    words::more(count),
+                    Some(Icon::new(IconName::ChevronDown)),
+                    tab_strip::CONTROL,
+                )
+                .selector("chat-tabs-more-button"),
             )
             .open(open.is_some())
             .on_open_change(cx.listener(|this, open: &bool, window, cx| {
@@ -400,8 +449,9 @@ fn menu_place(
         .map_or(pointer, |(_, bounds)| bounds.bottom_left())
 }
 
-/// The room the new tab button and the strip's padding take.
-const NEW_TAB_ROOM: f32 = 44.;
+/// The room the new tab button and the strip's padding take: its gap
+/// after the tabs, its box, and the strip's end padding.
+const NEW_TAB_ROOM: f32 = tab_strip::CONTROL_GAP + tab_strip::CONTROL + ensemblr_ui::space::INLINE;
 
 impl Render for TabStrip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -488,24 +538,25 @@ impl Render for TabStrip {
             .children(tabs)
             .children(previews)
             .when(!more.is_empty(), |strip| {
-                strip.child(self.more_button(more.len(), cx))
+                strip.child(tab_strip::control_slot().child(self.more_button(more.len(), cx)))
             })
             .child(
-                Button::new("chat-tabs-new")
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Plus)
-                    .tip(crate::ui::sidebar::nav::tip_with_keys(
-                        words::NEW_TAB,
-                        crate::command::CommandId::ChatTab(
-                            crate::command::chat::ChatTabCommand::NewTab,
-                        ),
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tabs.update(cx, TabsModel::new_tab);
-                    })),
+                tab_strip::control_slot().child(
+                    Inner::icon("chat-tabs-new", IconName::Plus, tab_strip::CONTROL)
+                        .selector("chat-tabs-new")
+                        .tip(crate::ui::sidebar::nav::tip_with_keys(
+                            words::NEW_TAB,
+                            crate::command::CommandId::ChatTab(
+                                crate::command::chat::ChatTabCommand::NewTab,
+                            ),
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.tabs.update(cx, TabsModel::new_tab);
+                        })),
+                ),
             )
             .child(tab::end_drop(&self.tabs, cx))
+            .when(!self.closed.is_empty(), |strip| strip.child(self.closed_button(cx)))
             .when_some(self.menu.as_ref(), |strip, menu| strip.child(menu.render()))
     }
 }
@@ -528,6 +579,43 @@ impl TabStrip {
     pub(crate) fn show_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.open_more(window, cx);
     }
+}
+
+/// What shaping can add past the sum of a label's advances, so the title
+/// never ends in an ellipsis it doesn't need: two pixels, not a word's room,
+/// which would leave more after the label than before its icon.
+const SHAPING_ROOM: f32 = 2.;
+
+/// How wide a tab labelled `label` is, its label measured in the tab's
+/// own type: body size at the medium weight, with an `unread` dot's room
+/// after it. The estimate stands in only where the font can't be found.
+fn measured_width(label: &str, unread: bool, cx: &gpui::App) -> f32 {
+    let font = gpui::Font {
+        weight: gpui::FontWeight::MEDIUM,
+        ..gpui::font(cx.theme().font_family.clone())
+    };
+    let text = cx.text_system();
+    let id = text.resolve_font(&font);
+    let size = gpui::px(ensemblr_ui::type_ramp::BODY.size);
+    let advances: Option<f32> = label
+        .chars()
+        .map(|ch| {
+            text.advance(id, size, ch)
+                .ok()
+                .map(|advance| f32::from(advance.width))
+        })
+        .sum();
+    // Shaping kerns and rounds past the sum of advances: a word's room, so
+    // the title never ends in an ellipsis it doesn't need.
+    let dot = if unread {
+        tab_strip::UNREAD_DOT + ensemblr_ui::space::TIGHT
+    } else {
+        0.
+    };
+    advances.map_or_else(
+        || tab_width(label),
+        |width| tab_width_for(width + dot + SHAPING_ROOM),
+    )
 }
 
 #[cfg(test)]

@@ -15,9 +15,6 @@ use crate::command::handlers::run;
 use crate::command::menus::Run;
 use crate::state::app::AppState;
 
-/// Between a menu and the window's edges.
-const MARGIN: f32 = 8.;
-
 /// An open menu.
 pub(crate) struct OpenMenu {
     menu: Entity<PopupMenu>,
@@ -68,7 +65,7 @@ impl OpenMenu {
         deferred(
             anchored()
                 .position(self.at)
-                .snap_to_window_with_margin(px(MARGIN))
+                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
                 .child(div().probe("open-menu").child(self.menu.clone())),
         )
         .with_priority(1)

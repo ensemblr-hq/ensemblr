@@ -1,4 +1,4 @@
-//! A Session's title from the Text generation model (ADR 0146): the
+//! A Session's title from the Text generation model (ADR 0147): the
 //! setting's model titles the tab, a model that fails falls back to the
 //! Session's own, a tool call is refused, and with no model to ask the
 //! first line stays.

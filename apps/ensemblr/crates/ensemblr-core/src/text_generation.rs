@@ -1,4 +1,4 @@
-//! The text the daemon asks a model for (ADR 0146): today a Session's
+//! The text the daemon asks a model for (ADR 0147): today a Session's
 //! title, made by the Text generation model rather than the Session's own.
 //! This module holds the pure parts: which model is the default, the
 //! prompt, and how an answer becomes a title.

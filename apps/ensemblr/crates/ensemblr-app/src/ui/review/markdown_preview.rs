@@ -21,8 +21,12 @@ use crate::state::review::{Preview, ReviewState};
 /// The band's key column.
 const KEY: f32 = 120.;
 
-/// The widest the prose runs (DL §3.1: the timeline's measure).
-const MEASURE: f32 = 760.;
+/// The column the preview reads in: the transcript's reading column with
+/// its side padding, centred in the pane as the transcript is.
+const MEASURE: f32 = ensemblr_ui::timeline::READING_WIDTH + 2. * SIDE;
+
+/// The room on each side of the column.
+const SIDE: f32 = 24.;
 
 /// The preview of `doc`, a Markdown file.
 pub(crate) fn preview(review: &Entity<ReviewState>, doc: &CodeDoc, cx: &App) -> AnyElement {
@@ -45,35 +49,37 @@ pub(crate) fn preview(review: &Entity<ReviewState>, doc: &CodeDoc, cx: &App) -> 
         }
         None => split.body.to_owned().into(),
     };
-    let view = TextView::markdown(SharedString::from(format!("preview-{}", doc.title())), body)
-        .scrollable(true)
-        .on_link_click(move |url, _, _, cx| {
-            let Some(document) = &document else { return };
-            match markdown_doc::resolve(document, url) {
-                Target::Web(url) => cx.open_url(&url),
-                Target::Workspace(path) => opener.update(cx, |review, cx| {
-                    review.open(
-                        Preview::File {
-                            workspace,
-                            file: FileRef::Workspace { path },
-                        },
-                        cx,
-                    );
-                }),
-                Target::Outside(path) => opener.update(cx, |review, cx| {
-                    review.open(
-                        Preview::File {
-                            workspace,
-                            file: FileRef::External { path: path.into() },
-                        },
-                        cx,
-                    );
-                }),
-                Target::Plain => {}
-            }
-        });
+    let view = TextView::markdown(SharedString::from(format!("preview-{}", doc.title())), body);
+    // A text view's own scrolling, named so the menu scan, which looks for
+    // a menu's scroll flag, can tell it apart.
+    let view = TextView::scrollable(view, true).on_link_click(move |url, _, _, cx| {
+        let Some(document) = &document else { return };
+        match markdown_doc::resolve(document, url) {
+            Target::Web(url) => cx.open_url(&url),
+            Target::Workspace(path) => opener.update(cx, |review, cx| {
+                review.open(
+                    Preview::File {
+                        workspace,
+                        file: FileRef::Workspace { path },
+                    },
+                    cx,
+                );
+            }),
+            Target::Outside(path) => opener.update(cx, |review, cx| {
+                review.open(
+                    Preview::File {
+                        workspace,
+                        file: FileRef::External { path: path.into() },
+                    },
+                    cx,
+                );
+            }),
+            Target::Plain => {}
+        }
+    });
     v_flex()
         .size_full()
+        .items_center()
         .children((!split.frontmatter.is_empty()).then(|| band(&split.frontmatter, cx)))
         .child(
             div()
@@ -81,7 +87,7 @@ pub(crate) fn preview(review: &Entity<ReviewState>, doc: &CodeDoc, cx: &App) -> 
                 .min_h_0()
                 .w_full()
                 .max_w(px(MEASURE))
-                .px_6()
+                .px(px(SIDE))
                 .py_4()
                 .text_reading()
                 .child(view),
@@ -91,11 +97,7 @@ pub(crate) fn preview(review: &Entity<ReviewState>, doc: &CodeDoc, cx: &App) -> 
 
 /// The frontmatter's band: a sunken block of keys and values.
 fn band(entries: &[(&str, &str)], cx: &App) -> AnyElement {
-    v_flex()
-        .flex_none()
-        .max_w(px(MEASURE - 48.))
-        .mx_6()
-        .mt_4()
+    let block = v_flex()
         .px_3()
         .py_2()
         .gap_1()
@@ -118,6 +120,13 @@ fn band(entries: &[(&str, &str)], cx: &App) -> AnyElement {
                         .child((*key).to_owned()),
                 )
                 .child(div().min_w_0().child((*value).to_owned()))
-        }))
+        }));
+    div()
+        .flex_none()
+        .w_full()
+        .max_w(px(MEASURE))
+        .px(px(SIDE))
+        .mt_4()
+        .child(block)
         .into_any_element()
 }

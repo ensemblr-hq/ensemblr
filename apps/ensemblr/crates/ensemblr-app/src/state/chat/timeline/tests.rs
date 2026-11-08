@@ -3,16 +3,20 @@
 //! prompts it shows before the daemon records them, and what a hidden tab
 //! keeps.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use ensemblr_client::{
     LiveBlock, LiveKind, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
     TimelinePage,
 };
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
-use super::{Asked, SessionTimeline, TimelineFeed};
+use super::{Asked, Recorded, SessionTimeline, TimelineFeed};
+use crate::model::chat::echo::{Echo, EchoState};
 use crate::model::chat::timeline::Row;
 
 pub(crate) fn session() -> SessionId {
@@ -41,6 +45,7 @@ fn prompt(seq: u64, words: &str) -> TimelineEntry {
             tray: Vec::new(),
             linked: Vec::new(),
             checkpoint: None,
+            prompt_id: None,
         },
         ..text(seq, "")
     }
@@ -94,6 +99,22 @@ fn kinds(rows: &[Row]) -> Vec<String> {
 
 fn rows(timeline: &Entity<SessionTimeline>, cx: &TestAppContext) -> Vec<String> {
     timeline.read_with(cx, |timeline, _| kinds(timeline.rows()))
+}
+
+#[gpui::test]
+fn a_running_session_shows_its_working_row_before_the_feed_opens(cx: &mut TestAppContext) {
+    let running =
+        cx.new(|cx| SessionTimeline::offline_known(session(), Some(SessionState::Running), cx));
+    assert_eq!(rows(&running, cx), ["live"], "the working row, at once");
+    let idle = cx.new(|cx| SessionTimeline::offline_known(session(), Some(SessionState::Idle), cx));
+    assert_eq!(
+        rows(&idle, cx),
+        Vec::<String>::new(),
+        "an idle Session waits"
+    );
+    // The feed's own summary wins once it comes: this one is idle.
+    feed(&running, view(Vec::new(), Vec::new(), false), cx);
+    assert_eq!(rows(&running, cx), Vec::<String>::new());
 }
 
 #[gpui::test]
@@ -157,32 +178,125 @@ fn a_page_that_couldnt_be_read_isnt_asked_for_again_at_once(cx: &mut TestAppCont
     });
 }
 
-#[gpui::test]
-fn the_optimistic_prompt_is_replaced_by_the_daemons(cx: &mut TestAppContext) {
-    let timeline = timeline(cx);
-    feed(&timeline, view(vec![text(1, "hi")], Vec::new(), false), cx);
-    let sent = Message {
-        text: "fix it".to_owned(),
-        tokens: Vec::new(),
-        tray: Vec::new(),
-    };
-    let id = timeline.update(cx, |timeline, cx| timeline.pend(sent.clone(), cx));
-    assert_eq!(rows(&timeline, cx), ["1", "pending fix it"]);
-    let changes = vec![SessionChange::Entry {
-        entry: prompt(2, "fix it"),
+/// Prompt id `n`.
+fn prompt_id(n: u128) -> PromptId {
+    PromptId::from_uuid(uuid::Uuid::from_u128(n))
+}
+
+/// Echo `id` of `text`, sent as prompt id `id`.
+fn echo(id: u64, text: &str) -> Echo {
+    Echo {
+        id,
+        prompt_id: prompt_id(u128::from(id)),
+        message: Message::text(text),
+        state: EchoState::Sending,
+    }
+}
+
+/// The prompt `words` the daemon recorded as entry `seq`, sent as prompt
+/// id `id`.
+fn stored_prompt(seq: u64, words: &str, id: Option<u128>) -> SessionChange {
+    let mut entry = prompt(seq, words);
+    if let EntryKind::UserPrompt {
+        prompt_id: sent, ..
+    } = &mut entry.kind
+    {
+        *sent = id.map(prompt_id);
+    }
+    SessionChange::Entry {
+        entry,
         completes: None,
-    }];
+    }
+}
+
+/// `timeline`, its `Recorded` ids gathered as it emits them.
+fn heard(timeline: &Entity<SessionTimeline>, cx: &mut TestAppContext) -> Rc<RefCell<Vec<u64>>> {
+    let recorded: Rc<RefCell<Vec<u64>>> = Rc::default();
+    let kept = Rc::clone(&recorded);
+    cx.update(|cx| {
+        cx.subscribe(timeline, move |_, Recorded(ids), _| {
+            kept.borrow_mut().extend(ids);
+        })
+        .detach();
+    });
+    recorded
+}
+
+#[gpui::test]
+fn the_echoed_prompt_becomes_the_daemons_by_its_id_with_no_duplicate(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    let recorded = heard(&timeline, cx);
+    feed(&timeline, view(vec![text(1, "hi")], Vec::new(), false), cx);
+    let sent = [echo(7, "fix it")];
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&sent, cx));
+    assert_eq!(rows(&timeline, cx), ["1", "pending fix it"]);
+    // A prompt with the same words but no id (the CLI's) retires nothing.
+    let changes = vec![stored_prompt(2, "fix it", None)];
+    feed(&timeline, TimelineFeed::Changes(changes), cx);
+    assert_eq!(rows(&timeline, cx), ["1", "2", "pending fix it"]);
+    let changes = vec![stored_prompt(3, "fix it", Some(7))];
+    feed(&timeline, TimelineFeed::Changes(changes), cx);
+    // Recorded and gone in the same fold.
+    assert_eq!(rows(&timeline, cx), ["1", "2", "3"]);
+    assert_eq!(*recorded.borrow(), [7]);
+    timeline.read_with(cx, |timeline, _| {
+        assert_eq!(timeline.list().item_count(), 3);
+    });
+    // AppState lets it go: the same rows, no jump.
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&[], cx));
+    assert_eq!(rows(&timeline, cx), ["1", "2", "3"]);
+}
+
+#[gpui::test]
+fn a_prompt_stored_with_other_text_still_takes_its_echos_place(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    let recorded = heard(&timeline, cx);
+    feed(&timeline, view(vec![text(1, "hi")], Vec::new(), false), cx);
+    // Typed with a trailing space and a slash command the daemon expands.
+    let sent = [echo(4, "/review  the dock ")];
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&sent, cx));
+    let changes = vec![stored_prompt(2, "Review the dock's last change.", Some(4))];
     feed(&timeline, TimelineFeed::Changes(changes), cx);
     assert_eq!(rows(&timeline, cx), ["1", "2"]);
-    timeline.update(cx, |timeline, cx| timeline.unpend(id, cx));
-    assert_eq!(rows(&timeline, cx), ["1", "2"], "nothing left to take back");
+    assert_eq!(*recorded.borrow(), [4]);
+}
 
-    let refused = timeline.update(cx, |timeline, cx| timeline.pend(sent, cx));
-    timeline.update(cx, |timeline, cx| timeline.unpend(refused, cx));
-    assert_eq!(rows(&timeline, cx), ["1", "2"]);
-    timeline.read_with(cx, |timeline, _| {
-        assert_eq!(timeline.list().item_count(), 2);
+#[gpui::test]
+fn the_same_words_sent_twice_pair_by_id_not_by_order(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    let recorded = heard(&timeline, cx);
+    feed(&timeline, view(vec![text(1, "hi")], Vec::new(), false), cx);
+    let sent = [echo(5, "again"), echo(6, "again")];
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&sent, cx));
+    assert_eq!(rows(&timeline, cx), ["1", "pending again", "pending again"]);
+    // The second one lands first: it retires the second echo, not the
+    // oldest.
+    let changes = vec![stored_prompt(2, "again", Some(6))];
+    feed(&timeline, TimelineFeed::Changes(changes), cx);
+    assert_eq!(*recorded.borrow(), [6]);
+    let left = timeline.read_with(cx, |timeline, _| match timeline.rows().last() {
+        Some(Row::Pending { id, .. }) => Some(*id),
+        _ => None,
     });
+    assert_eq!(left, Some(5));
+}
+
+#[gpui::test]
+fn a_failed_echo_keeps_its_row_with_why(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    feed(&timeline, view(vec![text(1, "hi")], Vec::new(), false), cx);
+    let failed = Echo {
+        state: EchoState::Failed("Not connected.".to_owned()),
+        ..echo(3, "fix it")
+    };
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&[failed], cx));
+    let changes = vec![stored_prompt(2, "fix it", None)];
+    feed(&timeline, TimelineFeed::Changes(changes), cx);
+    let last = timeline.read_with(cx, |timeline, _| timeline.rows().last().cloned());
+    assert!(matches!(
+        last,
+        Some(Row::Pending { state: EchoState::Failed(why), .. }) if why == "Not connected."
+    ));
 }
 
 #[gpui::test]

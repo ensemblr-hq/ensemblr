@@ -35,7 +35,6 @@ use ensemblr_desktop::tray::TrayState;
 use ensemblr_ui::theme::{self, Look};
 use gpui::base::Root;
 use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, QuitMode, WindowHandle};
-use gpui_component::WindowExt as _;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::{mpsc, watch};
 use tracing::level_filters::LevelFilter;
@@ -409,9 +408,12 @@ fn about(cx: &mut App) {
 fn say_about(main: WindowHandle<Root>, cx: &mut App) {
     let (title, version) = strings::tray::about();
     let shown = AnyWindowHandle::from(main).update(cx, |_, window, cx| {
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            alert.title(title).description(version.clone())
-        });
+        ensemblr_ui::dialog::open_alert(
+            ensemblr_ui::dialog::Size::Small,
+            window,
+            cx,
+            move |alert, _, _| alert.title(title).description(version.clone()),
+        );
     });
     if let Err(error) = shown {
         tracing::warn!(%error, "couldn't show About");
@@ -484,7 +486,9 @@ mod tests {
         cx.run_until_parked();
 
         let open = cx.update(|cx| {
-            AnyWindowHandle::from(main).update(cx, |_, window, cx| window.has_active_dialog(cx))
+            AnyWindowHandle::from(main).update(cx, |_, window, cx| {
+                gpui_component::WindowExt::has_active_dialog(window, cx)
+            })
         });
         assert_eq!(open.ok(), Some(true), "About shows its dialog");
     }

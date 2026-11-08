@@ -22,7 +22,7 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The scripts the Session tests play besides the bench's. Each asking one
 /// waits long for its answer, so only the daemon's answer moves it on.
-const SCRIPTS: [(&str, &str); 9] = [
+const SCRIPTS: [(&str, &str); 10] = [
     (
         "ask-read",
         r#"{"step":"tool","name":"Read","input":{"file_path":"src/lib.rs"},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
@@ -57,6 +57,12 @@ const SCRIPTS: [(&str, &str); 9] = [
         r#"{"step":"tool","name":"Bash","input":{"command":"printf 'demo, edited\n' > README.md && printf 'uncommitted\n' > notes.txt"},"result":"ok"}"#,
     ),
     ("hello", r#"{"step":"text","literal":"Hello."}"#),
+    // An MCP call only the gate's hook hears of, as Claude Code makes one
+    // the user allowed in its own settings.
+    (
+        "mcp",
+        r#"{"step":"tool","name":"mcp__notes__write","input":{"text":"x"},"result":"ok"}"#,
+    ),
 ];
 
 /// The bench's scripts and [`SCRIPTS`], at `rate`.
@@ -82,24 +88,37 @@ pub(crate) struct World {
     pub(crate) client: Client,
     pub(crate) workspace: WorkspaceId,
     fake: FakeConfig,
+    /// What the test changes in the daemon's configuration.
+    tweak: fn(&mut Config),
 }
 
 impl World {
     /// `fake` with config.json holding `config_json`, if any.
     pub(crate) async fn new(fake: FakeConfig, config_json: Option<&str>) -> Self {
+        Self::tweaked(fake, config_json, |_| {}).await
+    }
+
+    /// [`World::new`], with `tweak` applied to the daemon's configuration
+    /// at every start.
+    pub(crate) async fn tweaked(
+        fake: FakeConfig,
+        config_json: Option<&str>,
+        tweak: fn(&mut Config),
+    ) -> Self {
         let fixture = Fixture::new();
         if let Some(text) = config_json {
             let path = fixture.places.config_file();
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let daemon = Daemon::start(config(&fixture, &fake)).await.unwrap();
+        let daemon = Daemon::start(config(&fixture, &fake, tweak)).await.unwrap();
         let client = Client::connect(daemon.socket(), "session test")
             .await
             .unwrap();
         let project = client.add_project(&fixture.root).await.unwrap();
         let workspace = client
             .create_workspace(NewWorkspace {
+                id: None,
                 project: project.id,
                 source: SourceRequest::DefaultBranch,
                 base: None,
@@ -116,6 +135,7 @@ impl World {
             client,
             workspace,
             fake,
+            tweak,
         }
     }
 
@@ -128,7 +148,7 @@ impl World {
         if let Some(fake) = fake {
             self.fake = fake;
         }
-        let daemon = Daemon::start(config(&self.fixture, &self.fake))
+        let daemon = Daemon::start(config(&self.fixture, &self.fake, self.tweak))
             .await
             .unwrap();
         self.client = Client::connect(daemon.socket(), "session test")
@@ -174,11 +194,13 @@ impl World {
     }
 }
 
-fn config(fixture: &Fixture, fake: &FakeConfig) -> Config {
-    Config {
+fn config(fixture: &Fixture, fake: &FakeConfig, tweak: fn(&mut Config)) -> Config {
+    let mut config = Config {
         fake: Some(fake.clone()),
         ..fixture.config()
-    }
+    };
+    tweak(&mut config);
+    config
 }
 
 /// A Session subscription, and its view folded from its changes.

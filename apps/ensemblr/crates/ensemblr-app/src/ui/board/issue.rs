@@ -5,7 +5,9 @@
 
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::Reach as _;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -13,7 +15,7 @@ use gpui::{
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
-use gpui_component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_component::menu::ContextMenuExt as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::BoardView;
@@ -166,7 +168,7 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
                 .cursor_pointer()
                 .hover(|style| style.border_color(cx.theme().input))
                 .when(selected, |card| {
-                    card.bg(ensemblr_ui::row_fill::RowFill::Hover.on(cx.theme().background, cx))
+                    card.bg(Fill::Hover.on(cx.theme().background, cx))
                         .shadow(super::card::selected_edge(cx))
                 })
                 .on_click(open_on_double_click(&key, cx))
@@ -175,7 +177,9 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
                     cx.new(|_| dragged.clone())
                 })
                 .reachable()
-                .context_menu(move |menu, _, _| issue_menu(menu, &menu_app, &key, issue_source)),
+                .context_menu(move |menu, window, cx| {
+                    issue_menu(menu, &menu_app, &key, issue_source, window, cx)
+                }),
         )
         .into_any_element()
 }
@@ -208,9 +212,9 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                 .px_2()
                 .rounded_md()
                 .cursor_pointer()
-                .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+                .when(!selected, |row| row.hover(|style| style.bg(Fill::Hover.color(cx))))
                 .when(selected, |row| {
-                    row.bg(cx.theme().sidebar_accent)
+                    row.bg(Fill::Selected.color(cx))
                         .shadow(super::card::selected_edge(cx))
                 })
                 .child(
@@ -240,7 +244,9 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                     cx.new(|_| dragged.clone())
                 })
                 .reachable()
-                .context_menu(move |menu, _, _| issue_menu(menu, &menu_app, &key, issue_source)),
+                .context_menu(move |menu, window, cx| {
+                    issue_menu(menu, &menu_app, &key, issue_source, window, cx)
+                }),
         )
         .into_any_element()
 }
@@ -266,6 +272,8 @@ fn issue_menu(
     app: &gpui::Entity<crate::state::app::AppState>,
     key: &TrackerKey,
     source: IssueSource,
+    window: &Window,
+    cx: &App,
 ) -> gpui_component::menu::PopupMenu {
     let open_app = app.clone();
     let open_key = key.clone();
@@ -277,36 +285,42 @@ fn issue_menu(
         IssueSource::Linear => words::OPEN_IN_LINEAR,
         IssueSource::Github => words::OPEN_IN_GITHUB,
     };
-    menu.item(
-        PopupMenuItem::new(open_label)
-            .icon(IconName::ExternalLink)
-            .on_click(move |_, _, cx| {
-                if let Some(issue) = open_app.read(cx).trackers.backlog.issue(&open_key) {
-                    crate::state::trackers::open(issue, cx);
-                }
-            }),
-    )
-    .item(
-        PopupMenuItem::new(words::CREATE_WORKSPACE).on_click(move |_, window, cx| {
-            crate::ui::integrations::trackers::choose(
-                &create_app,
-                Some(create_key.clone()),
-                window,
-                cx,
-            );
-        }),
-    )
-    .separator()
-    .item(
-        PopupMenuItem::new(words::DISMISS).on_click(move |_, window, cx| {
-            crate::state::trackers::dismiss(
-                &dismiss_app,
-                dismiss_key.clone(),
-                Some(window.window_handle()),
-                cx,
-            );
-        }),
-    )
+    Menu::new()
+        .row(
+            Row::new(open_label)
+                .icon(IconName::ExternalLink)
+                .on_click(move |_, _, cx| {
+                    if let Some(issue) = open_app.read(cx).trackers.backlog.issue(&open_key) {
+                        crate::state::trackers::open(issue, cx);
+                    }
+                }),
+        )
+        .row(
+            Row::new(words::CREATE_WORKSPACE)
+                .icon(IconName::Plus)
+                .on_click(move |_, window, cx| {
+                    crate::ui::integrations::trackers::choose(
+                        &create_app,
+                        Some(create_key.clone()),
+                        window,
+                        cx,
+                    );
+                }),
+        )
+        .separator()
+        .row(
+            Row::new(words::DISMISS)
+                .icon(IconName::EyeOff)
+                .on_click(move |_, window, cx| {
+                    crate::state::trackers::dismiss(
+                        &dismiss_app,
+                        dismiss_key.clone(),
+                        Some(window.window_handle()),
+                        cx,
+                    );
+                }),
+        )
+        .build(menu, window, cx)
 }
 
 impl Render for DraggedIssue {

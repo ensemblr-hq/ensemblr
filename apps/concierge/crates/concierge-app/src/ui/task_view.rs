@@ -45,7 +45,7 @@ use crate::state::previews::Previews;
 use crate::state::task::{Invited, Sent, TaskModel};
 use crate::state::transcript::Messages;
 use crate::ui::collaborators::INVITE_PLACEHOLDER;
-use crate::ui::composer::Composer;
+use crate::ui::composer::{Composer, ComposerOverlay};
 use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::outputs::{Outputs, outputs_fit};
@@ -64,7 +64,7 @@ mod menu;
 mod panel;
 mod permission;
 mod rail;
-mod reach;
+pub(crate) mod reach;
 #[cfg(test)]
 mod tests;
 mod transcript;
@@ -84,6 +84,55 @@ const READING_WIDTH: f32 = ensemblr_ui::timeline::READING_WIDTH;
 
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
+
+/// A file that went or came back is previewed again, and its chip turns
+/// off or on.
+fn follow_presence(presence: &Entity<Presence>, cx: &mut Context<'_, TaskView>) -> Subscription {
+    cx.subscribe(presence, |this, _, Flipped(paths), cx| {
+        this.previews.update(cx, |previews, cx| {
+            for path in paths {
+                previews.refresh(path, cx);
+            }
+        });
+        this.lay_out_again(cx);
+        cx.notify();
+    })
+}
+
+/// A popup over the history: the history keeps its room, and its last line
+/// moves above it while the history follows its end.
+fn follow_overlay(composer: &Entity<Composer>, cx: &mut Context<'_, TaskView>) -> Subscription {
+    cx.subscribe(composer, |this, _, ComposerOverlay(room), cx| {
+        this.overlay = *room;
+        this.overlay_changed(cx);
+    })
+}
+
+impl TaskView {
+    /// The room a popup open over the history takes: the composer's, or
+    /// the context line's Connectors panel, which rises above the composer
+    /// the same way.
+    fn overlay_room(&self) -> f32 {
+        if self.connectors_open {
+            self.overlay.max(self.connectors_room)
+        } else {
+            self.overlay
+        }
+    }
+
+    /// The history's last line moves above an opened or resized popup
+    /// while the history follows its end.
+    fn overlay_changed(&mut self, cx: &mut Context<'_, Self>) {
+        if self.rows.read(cx).is_following_tail() {
+            self.rows.update(cx, MessageScrollerState::scroll_to_end);
+        }
+        cx.notify();
+    }
+}
+
+/// The footer's room above the composer (`pt_1`): a popup rising from the
+/// composer covers that much before it reaches the history.
+const FOOTER_TOP: f32 = ensemblr_ui::space::TIGHT;
 
 /// How often the working row's clock moves on.
 const TICK: Duration = Duration::from_secs(1);
@@ -125,6 +174,8 @@ struct OutputsFold {
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
     composer: Entity<Composer>,
+    /// The room the composer's open popup takes over the history.
+    overlay: f32,
     /// Claude's Questions, above the composer while they wait.
     questions: Entity<QuestionCard>,
     rows: Entity<MessageScrollerState>,
@@ -183,8 +234,14 @@ pub(crate) struct TaskView {
     /// The Connectors the Task gets, and its list in the context line's panel.
     connectors: Entity<ConnectorsModel>,
     connector_list: Entity<ConnectorList>,
+    /// Other Connectors, in the panel's footer.
+    connector_others: Entity<ConnectorList>,
     /// Whether the context line's Connectors panel is open.
     connectors_open: bool,
+    /// Lifts the Connectors panel above the composer.
+    connectors_lift: ensemblr_ui::model_picker::Lift,
+    /// The room the open Connectors panel takes above the composer.
+    connectors_room: f32,
     /// The address field of the header's Collaborators panel.
     invite: Entity<InputState>,
     /// Whether the header's Collaborators panel is open.
@@ -228,6 +285,8 @@ impl TaskView {
             )
         });
         let connector_list = cx.new(|cx| ConnectorList::new(connectors.clone(), Place::Task, cx));
+        let connector_others =
+            cx.new(|cx| ConnectorList::others(connectors.clone(), Place::Task, cx));
         let invite = cx.new(|cx| InputState::new(window, cx).placeholder(INVITE_PLACEHOLDER));
         let subscriptions = vec![
             // A new address makes the last refusal stale, and Enter invites.
@@ -263,26 +322,21 @@ impl TaskView {
                 this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
             cx.observe(&read_pictures, |this, _, cx| this.redraw_history(cx)),
+            follow_overlay(&composer, cx),
             cx.observe(&previews, |this, _, cx| {
                 this.measure_outputs(cx);
                 cx.notify();
             }),
-            // A file that went or came back is previewed again, and its chip
-            // turns off or on.
-            cx.subscribe(&presence, |this, _, Flipped(paths), cx| {
-                this.previews.update(cx, |previews, cx| {
-                    for path in paths {
-                        previews.refresh(path, cx);
-                    }
-                });
-                this.lay_out_again(cx);
-                cx.notify();
-            }),
+            follow_presence(&presence, cx),
         ];
+        // Its own top: a waiting permission card's, when one shows, so the
+        // panel rises above the card rather than over it.
+        let connectors_lift = ensemblr_ui::model_picker::Lift::default();
         let mut view = Self {
             rebuilds: model.read(cx).rebuilds(),
             model,
             composer,
+            overlay: 0.,
             questions,
             rows,
             rail,
@@ -312,7 +366,10 @@ impl TaskView {
             clearing: None,
             connectors,
             connector_list,
+            connector_others,
             connectors_open: false,
+            connectors_lift,
+            connectors_room: 0.,
             invite,
             collaborators_open: false,
             publish_open: false,
@@ -605,13 +662,17 @@ impl TaskView {
             // A permission request gives way too, scrolling inside its own
             // box, so a composer whose chips wrap in a narrow window stays
             // whole.
-            .children(prompts.iter().map(|prompt| {
+            .children(prompts.iter().enumerate().map(|(at, prompt)| {
                 readable(
                     div()
                         .id(SharedString::from(format!(
                             "permission-scroll-{}",
                             prompt.request
                         )))
+                        .relative()
+                        // The first card's top is where the Connectors
+                        // panel rises from.
+                        .when(at == 0, |card| card.child(self.connectors_lift.field()))
                         .min_h_0()
                         .overflow_y_scroll()
                         // The scroll box clips: room for the card's shadow.
@@ -650,7 +711,11 @@ impl TaskView {
                         .child(
                             div()
                                 .debug_selector(|| "task-composer".to_owned())
-                                .child(self.composer.clone()),
+                                .relative()
+                                .child(self.composer.clone())
+                                .when(prompts.is_empty(), |composer| {
+                                    composer.child(self.connectors_lift.field())
+                                }),
                         )
                         .children(model.info().map(|info| self.context_line(info, cx))),
                 )
@@ -753,7 +818,19 @@ impl Render for TaskView {
                         )
                         .into_any_element()
                     } else {
-                        self.history(cx).into_any_element()
+                        let room = self.overlay_room();
+                        div()
+                            .relative()
+                            .size_full()
+                            .pb(px((room - FOOTER_TOP).max(0.)))
+                            .child(self.history(cx))
+                            .when(room > 0., |history| {
+                                history.child(
+                                    ensemblr_ui::chrome::overlay_fade(cx)
+                                        .bottom(px((room - FOOTER_TOP).max(0.))),
+                                )
+                            })
+                            .into_any_element()
                     }))
                     .child(self.footer(&prompts, cx)),
             )

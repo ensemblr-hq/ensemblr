@@ -2,6 +2,8 @@
 //! reaches the daemon when the user sends, steers, queues, closes and
 //! reads, and what the tabs keep meanwhile.
 
+mod close;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -18,6 +20,9 @@ use super::ChatTabsView;
 use crate::command::chat::ChatTabCommand;
 use crate::model::View;
 use crate::model::chat::TabKey;
+use crate::model::chat::echo::EchoState;
+use crate::model::chat::failure::Recovery;
+use crate::model::chat::timeline::Row;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, Feed};
@@ -242,28 +247,113 @@ fn send_now_steers_and_queue_queues_whatever_the_setting(cx: &mut TestAppContext
     assert_eq!(field(&chat, cx), "");
 }
 
+/// The open tab's echoes: each one's text and state.
+fn echoes(
+    app: &Entity<AppState>,
+    chat: &Entity<ChatTabsView>,
+    cx: &mut VisualTestContext,
+) -> Vec<(String, EchoState)> {
+    let tabs = tabs(chat, cx);
+    cx.update(|_, cx| {
+        let open = tabs.read(cx).active().unwrap();
+        app.read(cx)
+            .chat()
+            .echoes_of(open)
+            .iter()
+            .map(|echo| (echo.message.text.clone(), echo.state.clone()))
+            .collect()
+    })
+}
+
+/// The open tab's timeline's last row, as a prompt on its way shows it.
+fn last_pending(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Option<String> {
+    let tabs = tabs(chat, cx);
+    cx.update(|_, cx| {
+        let timeline = tabs.read(cx).timeline()?.read(cx);
+        match timeline.rows().last()? {
+            Row::Pending { message, .. } => Some(message.text.clone()),
+            _ => None,
+        }
+    })
+}
+
 #[gpui::test]
-fn a_refused_message_comes_back_into_the_draft(cx: &mut TestAppContext) {
+fn a_sent_prompt_shows_in_the_timeline_in_the_same_update(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let sessions = vec![session(5, SessionState::Idle, 0)];
+    let fake = fake(sessions, |request| {
+        (request["type"] == "send_message").then(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            json!({"ok": {"type": "sent", "disposition": "start"}})
+        })
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    cx.simulate_input("fix the band");
+    cx.simulate_keystrokes("enter");
+    // The daemon hasn't answered: the prompt shows, on its way.
+    assert_eq!(last_pending(&chat, cx).as_deref(), Some("fix the band"));
+    assert_eq!(
+        echoes(&app, &chat, cx),
+        [("fix the band".to_owned(), EchoState::Sending)]
+    );
+    settle(cx, |_| fake.requests("send_message").len() == 1);
+    // Sent under the echo's id, which the recorded prompt carries back.
+    let tabs = tabs(&chat, cx);
+    let sent_as = cx.update(|_, cx| {
+        let open = tabs.read(cx).active().unwrap();
+        app.read(cx).chat().echoes_of(open)[0].prompt_id
+    });
+    assert_eq!(
+        fake.requests("send_message")[0]["prompt_id"],
+        serde_json::to_value(sent_as).unwrap()
+    );
+}
+
+#[gpui::test]
+fn a_first_prompt_shows_at_once_and_a_refused_one_says_why_with_edit(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let fake = fake(Vec::new(), |request| {
-        (request["type"] == "start_session").then(|| json!({"err": {"code": "no_live_workspace"}}))
+        (request["type"] == "start_session").then(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            json!({"err": {"code": "no_live_workspace"}})
+        })
     });
     let (app, _runtime) = connected(&fake, 0, cx);
     let (chat, cx) = window(&app, cx);
     cx.simulate_input("keep me");
     cx.simulate_keystrokes("enter");
+    // A draft tab's first prompt shows before its Session exists.
+    assert_eq!(last_pending(&chat, cx).as_deref(), Some("keep me"));
 
-    settle(cx, |cx| field(&chat, cx) == "keep me");
+    settle(cx, |cx| {
+        matches!(
+            echoes(&app, &chat, cx).first(),
+            Some((_, EchoState::Failed(_)))
+        )
+    });
     assert_eq!(
         fake.requests("start_session")[0]["prompt"]["text"],
         "keep me"
     );
-    let (problem, draft) = cx.update(|_, cx| {
-        let composer = chat.read(cx).composer().unwrap().read(cx).state().read(cx);
-        (composer.problem().cloned(), composer.draft(cx).message.text)
+    assert!(
+        fake.requests("start_session")[0]["prompt_id"].is_string(),
+        "the first prompt goes under an id too"
+    );
+    assert_eq!(field(&chat, cx), "", "the timeline holds it, not the field");
+    assert_eq!(last_pending(&chat, cx).as_deref(), Some("keep me"));
+
+    // Edit prompt puts it back in the draft, and the row goes.
+    let echo = cx.update(|_, cx| app.read(cx).chat().next_echo);
+    let composer = cx.update(|_, cx| chat.read(cx).composer().unwrap().read(cx).state().clone());
+    cx.update(|_, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.recover_echo(Recovery::EditPrompt, echo, cx);
+        });
     });
-    assert!(problem.is_some(), "the strip doesn't say why");
-    assert_eq!(draft, "keep me");
+    settle(cx, |cx| field(&chat, cx) == "keep me");
+    assert_eq!(echoes(&app, &chat, cx), []);
+    assert_eq!(last_pending(&chat, cx), None);
 }
 
 #[gpui::test]
@@ -589,7 +679,7 @@ fn the_sessions_summary_landing_before_the_answer_adds_no_tab(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_session_whose_start_failed_keeps_the_tab_and_gets_the_message_back(cx: &mut TestAppContext) {
+fn a_session_whose_start_failed_keeps_the_tab_and_its_failed_prompt(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let named = Named::default();
     let kept = Arc::clone(&named);
@@ -618,7 +708,10 @@ fn a_session_whose_start_failed_keeps_the_tab_and_gets_the_message_back(cx: &mut
         cx,
     );
 
-    settle(cx, |cx| field(&chat, cx) == "try this");
+    settle(
+        cx,
+        |cx| matches!(echoes(&app, &chat, cx).first(), Some((text, EchoState::Failed(_))) if text == "try this"),
+    );
     let opened = TabKey::Session(id);
     assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
 }
@@ -727,4 +820,107 @@ fn a_daemon_that_drops_the_connection_leaves_the_tabs_as_they_were(cx: &mut Test
 
     assert_eq!(tab_state(&chat, cx).0, before.0);
     assert_eq!(tab_state(&chat, cx).1, before.1);
+}
+
+/// `name`'s bounds, drawn first.
+fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    cx.debug_bounds(name)
+        .unwrap_or_else(|| panic!("{name} isn't drawn"))
+}
+
+#[gpui::test]
+fn the_strip_keeps_a_gap_before_n_more_and_new_tab_on_the_labels_line(cx: &mut TestAppContext) {
+    use ensemblr_ui::tab_strip::{CONTROL, CONTROL_GAP};
+    let sessions = (1..=40)
+        .map(|n| session(n, SessionState::Idle, 0))
+        .collect();
+    let app = offline(sessions, cx);
+    let (_chat, cx) = window(&app, cx);
+    let more = bounds_of("chat-tabs-more-button", cx);
+    let new = bounds_of("chat-tabs-new", cx);
+    // The last tab the strip shows: the rightmost one drawn left of "N more".
+    let last = (0..40)
+        .filter_map(|at| {
+            let name: &'static str = format!("chat-tab-{at}").leak();
+            cx.debug_bounds(name)
+        })
+        .filter(|tab| tab.right() <= more.left())
+        .map(|tab| tab.right())
+        .max()
+        .expect("a tab shows");
+    assert_eq!(more.left() - last, gpui::px(CONTROL_GAP));
+    assert_eq!(new.left() - more.right(), gpui::px(CONTROL_GAP));
+    assert_eq!(more.size.height, gpui::px(CONTROL));
+    assert_eq!(new.size.height, gpui::px(CONTROL));
+    assert_eq!(more.center().y, new.center().y);
+}
+
+#[gpui::test]
+fn a_preview_tab_is_the_strips_tab_with_its_close_where_a_chat_tabs_is(cx: &mut TestAppContext) {
+    let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
+    let (chat, cx) = window(&app, cx);
+    let review = cx.update(|_, cx| {
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
+    });
+    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    let preview = Preview::Diff {
+        workspace: workspace_id(1),
+        source: ensemblr_core::review::DiffSource::AllChanges,
+        path: ensemblr_core::RepoPath::parse("deny.toml").unwrap(),
+    };
+    cx.update(|_, cx| review.update(cx, |review, cx| review.open(preview, cx)));
+    cx.run_until_parked();
+    let chat_tab = bounds_of("chat-tab-0", cx);
+    let preview_tab = bounds_of("preview-tab-0", cx);
+    assert_eq!(preview_tab.top(), chat_tab.top());
+    assert_eq!(preview_tab.size.height, chat_tab.size.height);
+    let chat_close = bounds_of("chat-tab-close-0-box", cx);
+    let preview_close = bounds_of("preview-tab-close-0-box", cx);
+    assert_eq!(
+        preview_tab.right() - preview_close.right(),
+        chat_tab.right() - chat_close.right()
+    );
+    assert_eq!(preview_close.top(), chat_close.top());
+    assert_eq!(preview_close.size, chat_close.size);
+}
+
+/// Reads one of the code surface's toggles from its preferences.
+type ReadPref = fn(crate::state::review::Prefs) -> bool;
+
+#[gpui::test]
+fn the_code_surfaces_icon_toggles_turn_on_and_off(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let review = cx.update(|_, cx| {
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
+    });
+    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    let preview = Preview::Diff {
+        workspace: workspace_id(1),
+        source: ensemblr_core::review::DiffSource::AllChanges,
+        path: ensemblr_core::RepoPath::parse("deny.toml").unwrap(),
+    };
+    cx.update(|_, cx| review.update(cx, |review, cx| review.open(preview, cx)));
+    cx.run_until_parked();
+    cx.update(|window, cx| chat.update(cx, |chat, cx| chat.build_views(window, cx)));
+    cx.run_until_parked();
+    let prefs = |cx: &mut VisualTestContext| cx.update(|_, cx| review.read(cx).prefs());
+    let toggles: [(&'static str, ReadPref); 2] = [
+        ("surface-wrap", |prefs| prefs.wrap),
+        ("surface-hidden", |prefs| prefs.hidden),
+    ];
+    for (name, on) in toggles {
+        let was = on(prefs(cx));
+        for flip in [!was, was] {
+            let at = bounds_of(name, cx).center();
+            cx.simulate_click(at, gpui::Modifiers::none());
+            cx.run_until_parked();
+            assert_eq!(on(prefs(cx)), flip, "{name}");
+        }
+    }
 }

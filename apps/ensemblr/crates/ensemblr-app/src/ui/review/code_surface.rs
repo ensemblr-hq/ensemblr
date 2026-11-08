@@ -3,7 +3,7 @@
 //! a uniform height hint, so only the rows on screen are built and the
 //! scrollbar is right from the first frame; threads, the composer and
 //! wrapped pieces replace the hint once measured. The gutter stays put
-//! while the text scrolls sideways under one shared offset; split pairs
+//! while the text scrolls sideways, each split column on its own; split pairs
 //! old and new from 900 px; wrap cuts by columns; File mode is the whole
 //! file. A Markdown file shows its preview unless Source is on.
 //!
@@ -16,6 +16,7 @@ mod runs;
 mod thread;
 
 use ensemblr_core::review::anchor::Side;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -25,16 +26,15 @@ use gpui::{
     Subscription, Window, canvas, div, list, px, relative,
 };
 use gpui_component::ActiveTheme as _;
-use gpui_component::menu::PopupMenuItem;
-use gpui_component::v_flex;
+use gpui_component::{Icon, IconName, h_flex, v_flex};
 
 use super::{markdown_preview, menus, parts};
-use crate::command::review::CODE_SURFACE_CONTEXT;
+use crate::command::review::{CODE_SURFACE_CONTEXT, ReviewCommand};
 use crate::model::review::diff_rows::DiffRow;
 use crate::model::review::language;
 use crate::model::review::text::MAX_COLUMNS;
 use crate::state::review::code_doc::{COMPOSER_LINE, CodeDoc, Content};
-use crate::state::review::{Preview, ReviewState, ThreadRef};
+use crate::state::review::{Prefs, Preview, ReviewState, ThreadRef};
 use crate::strings::review::surface as words;
 use crate::ui::sidebar::menu::OpenMenu;
 use ensemblr_ui::grow::GrowCap;
@@ -47,6 +47,9 @@ pub(crate) struct CodeSurface {
     menu: Option<OpenMenu>,
     /// The most lines the comment composer grows to, from the window.
     grow: GrowCap,
+    /// The body's left edge in the window, measured each frame: which
+    /// split column the wheel is over.
+    left: std::rc::Rc<std::cell::Cell<f32>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -81,6 +84,7 @@ impl CodeSurface {
             doc,
             menu: None,
             grow: GrowCap::new(1),
+            left: std::rc::Rc::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -130,7 +134,7 @@ impl CodeSurface {
             at,
             window,
             cx,
-            move |menu, _, cx| menus::thread(menu, &review, thread, cx),
+            move |menu, window, cx| menus::thread(menu, &review, thread, window, cx),
             close_menu,
         ));
         cx.notify();
@@ -151,33 +155,40 @@ impl CodeSurface {
             at,
             window,
             cx,
-            move |menu, _, _| {
+            move |menu, window, cx| {
                 let surface = surface.clone();
-                menu.item(
-                    PopupMenuItem::new(words::COMMENT_HERE)
-                        .disabled(place.is_none())
-                        .on_click(move |_, window, cx| {
-                            let _gone = surface
-                                .update(cx, |surface, cx| surface.comment_at(place, window, cx));
-                        }),
-                )
-                .separator()
-                .item(
-                    PopupMenuItem::new(words::COPY_LINE)
-                        .disabled(line.is_none())
-                        .on_click({
-                            let line = line.clone();
-                            move |_, window, cx| copy(line.clone(), window, cx)
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(words::COPY_HUNK)
-                        .disabled(hunk.is_none())
-                        .on_click({
-                            let hunk = hunk.clone();
-                            move |_, window, cx| copy(hunk.clone(), window, cx)
-                        }),
-                )
+                let add = crate::command::CommandId::Review(ReviewCommand::AddComment);
+                Menu::new()
+                    .row(
+                        Row::new(words::COMMENT_HERE)
+                            .icon(Icon::default().path("icons/message-square.svg"))
+                            .shortcut(crate::command::action(add))
+                            .disabled(place.is_none())
+                            .on_click(move |_, window, cx| {
+                                let _gone = surface.update(cx, |surface, cx| {
+                                    surface.comment_at(place, window, cx);
+                                });
+                            }),
+                    )
+                    .separator()
+                    .row(
+                        Row::new(words::COPY_LINE)
+                            .icon(IconName::Copy)
+                            .disabled(line.is_none())
+                            .on_click({
+                                let line = line.clone();
+                                move |_, window, cx| copy(line.clone(), window, cx)
+                            }),
+                    )
+                    .row(
+                        Row::new(words::COPY_HUNK)
+                            .disabled(hunk.is_none())
+                            .on_click({
+                                let hunk = hunk.clone();
+                                move |_, window, cx| copy(hunk.clone(), window, cx)
+                            }),
+                    )
+                    .build(menu, window, cx)
             },
             close_menu,
         ));
@@ -281,8 +292,10 @@ impl CodeSurface {
     fn measure(&self, cx: &Context<'_, Self>) -> AnyElement {
         let doc = self.doc.downgrade();
         let mono = cx.theme().mono_font_family.clone();
+        let left = self.left.clone();
         canvas(
             move |bounds, window, cx| {
+                left.set(bounds.origin.x.as_f32());
                 let font = Font {
                     family: mono,
                     ..Font::default()
@@ -393,16 +406,34 @@ pub(super) struct Under {
 }
 
 impl Under {
-    /// The frame of a card about a line on `side`.
-    pub(super) fn frame(self, side: Side) -> gpui::Div {
-        let frame = div().pr_3().py_1();
+    /// `card`, about a line on `side`, in its frame. In split view the
+    /// other half takes the tint of a side with no line, so the band
+    /// across from a card never reads as missing lines.
+    pub(super) fn frame(self, side: Side, card: impl IntoElement, cx: &App) -> gpui::Div {
         if !self.split {
-            return frame.pl(px(self.unified));
+            return div().pr_3().py_1().pl(px(self.unified)).child(card);
         }
-        let frame = frame.w(relative(0.5)).pl(px(NUMBER + SIGN + PAD));
+        let half = div()
+            .w(relative(0.5))
+            .pr_3()
+            .py_1()
+            .pl(px(NUMBER + SIGN + PAD))
+            .child(card);
+        let filler = row::empty_side(cx).w(relative(0.5));
+        let rule = div().w(px(1.)).flex_none().bg(cx.theme().border);
         match side {
-            Side::Old => frame,
-            Side::New => frame.ml(relative(0.5)),
+            Side::Old => h_flex()
+                .w_full()
+                .items_stretch()
+                .child(half)
+                .child(rule)
+                .child(filler),
+            Side::New => h_flex()
+                .w_full()
+                .items_stretch()
+                .child(filler)
+                .child(rule)
+                .child(half),
         }
     }
 }
@@ -418,6 +449,7 @@ impl Render for CodeSurface {
         let notices = header::notices(doc, &self.review, cx);
         let (review, active) = (self.review.clone(), self.doc.clone());
         let (scrolled, scroll_review) = (self.doc.clone(), self.review.clone());
+        let left = self.left.clone();
         v_flex()
             .size_full()
             .bg(cx.theme().background)
@@ -430,30 +462,12 @@ impl Render for CodeSurface {
             })
             .on_key_down(cx.listener(Self::key))
             .on_scroll_wheel(move |event: &ScrollWheelEvent, _, cx| {
-                let delta = match event.delta {
-                    ScrollDelta::Pixels(delta) => delta.x.as_f32(),
-                    ScrollDelta::Lines(lines) => lines.x * 20.,
-                };
-                let shift = if event.modifiers.shift {
-                    match event.delta {
-                        ScrollDelta::Pixels(delta) => delta.y.as_f32(),
-                        ScrollDelta::Lines(lines) => lines.y * 20.,
-                    }
-                } else {
-                    0.
-                };
-                let delta = if delta.abs() > f32::EPSILON {
-                    delta
-                } else {
-                    shift
-                };
+                let pointer = event.position.x.as_f32() - left.get();
+                let delta = sideways_delta(event);
                 if delta.abs() > f32::EPSILON {
                     let prefs = scroll_review.read(cx).prefs();
                     scrolled.update(cx, |doc, cx| {
-                        if !prefs.wrap {
-                            let area = text_area(doc, prefs.split && doc.can_split());
-                            doc.scroll_x(delta, doc.widest_px(), area, cx);
-                        }
+                        scroll_sideways(doc, prefs, pointer, delta, cx);
                     });
                 }
             })
@@ -469,6 +483,46 @@ impl Render for CodeSurface {
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
     }
+}
+
+/// How far a wheel `event` scrolls the code sideways: its sideways part,
+/// else, with Shift held, its vertical part.
+fn sideways_delta(event: &ScrollWheelEvent) -> f32 {
+    let (x, y) = match event.delta {
+        ScrollDelta::Pixels(delta) => (delta.x.as_f32(), delta.y.as_f32()),
+        ScrollDelta::Lines(lines) => (lines.x * 20., lines.y * 20.),
+    };
+    if x.abs() > f32::EPSILON {
+        x
+    } else if event.modifiers.shift {
+        y
+    } else {
+        0.
+    }
+}
+
+/// Scrolls `doc`'s text sideways by `delta` unless it wraps; a split diff
+/// scrolls the column under `pointer`.
+fn scroll_sideways(
+    doc: &mut CodeDoc,
+    prefs: Prefs,
+    pointer: f32,
+    delta: f32,
+    cx: &mut Context<'_, CodeDoc>,
+) {
+    if prefs.wrap {
+        return;
+    }
+    let split = prefs.split && doc.can_split();
+    let side = if split && pointer > doc.width() / 2. {
+        Side::New
+    } else {
+        Side::Old
+    };
+    let area = text_area(doc, split);
+    let widest = doc.widest_px(side, split) + row::RIGHT_GUTTER;
+    let slot = crate::state::review::code_doc::scroll_slot(side, split);
+    doc.scroll_x(slot, delta, widest, area, cx);
 }
 
 /// Whether a right click on `row` opens the line menu: a thread has its own

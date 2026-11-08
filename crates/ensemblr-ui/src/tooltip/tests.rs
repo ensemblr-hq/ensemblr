@@ -45,7 +45,11 @@ fn shape_of(tip: &Tip, viewport_width: f32) -> Shape {
 /// `tip` placed for `pointer` in a window `viewport` big, as bounds.
 fn placed(shape: Shape, pointer: Point<Pixels>, viewport: Size<Pixels>) -> Bounds<Pixels> {
     let size = shape.size();
-    Bounds::new(place(pointer, size, viewport, Edges::all(px(MARGIN))), size)
+    let band = px(0.)..px(crate::title_bar::HEIGHT);
+    Bounds::new(
+        place(pointer, size, viewport, Edges::all(px(MARGIN)), band),
+        size,
+    )
 }
 
 fn assert_inside(bounds: Bounds<Pixels>, viewport: Size<Pixels>, case: &str) {
@@ -161,11 +165,41 @@ fn a_really_long_command_stops_at_the_line_limit() {
 }
 
 #[test]
+fn a_tip_on_the_title_band_opens_below_the_band_under_its_control() {
+    let viewport = size(px(1440.), px(900.));
+    let shape = shape_of(&Tip::new("Toggle Sidebar"), 1440.);
+    let band = crate::title_bar::HEIGHT;
+    // The pointer anywhere on a 24 px control at x 26..50: the tip hangs
+    // under the band, centred on the pointer, never over the breadcrumb.
+    for x in [26., 38., 50.] {
+        let pointer = point(px(x), px(18.));
+        let tip = placed(shape, pointer, viewport);
+        assert!(tip.top() >= px(band), "x {x}: {tip:?}");
+        assert!(tip.top() <= px(band + 8.), "x {x}: {tip:?}");
+        assert!(tip.left() >= px(MARGIN), "x {x}: {tip:?}");
+    }
+    let pointer = point(px(700.), px(18.));
+    let tip = placed(shape, pointer, viewport);
+    assert!((tip.center().x - pointer.x).abs() < px(1.), "{tip:?}");
+    // Near the right edge it stays inside the window, still below the band.
+    let pointer = point(px(1420.), px(18.));
+    let tip = placed(shape, pointer, viewport);
+    assert!(tip.top() >= px(band), "{tip:?}");
+    assert!(tip.right() <= px(1440. - MARGIN), "{tip:?}");
+}
+
+#[test]
 fn a_tip_keeps_clear_of_an_untiled_client_inset() {
     let viewport = size(px(1280.), px(800.));
     let clear = Edges::all(px(20. + MARGIN));
     let tip = size(px(MAX_WIDTH), px(100.));
-    let origin = place(point(px(1270.), px(790.)), tip, viewport, clear);
+    let origin = place(
+        point(px(1270.), px(790.)),
+        tip,
+        viewport,
+        clear,
+        px(20.)..px(56.),
+    );
     assert_eq!(origin.x, px(1280. - 28. - MAX_WIDTH));
     assert!(origin.y + tip.height <= px(800. - 28.));
 }
@@ -179,4 +213,13 @@ fn a_tip_stays_away_while_the_pointer_rests_where_it_pressed() {
         !quiet_after(Some(pressed), point(px(120.), px(40.))),
         "moved off"
     );
+}
+
+#[test]
+fn a_composer_tip_ends_above_the_composer_never_over_its_draft() {
+    let origin = point(px(300.), px(780.));
+    let tip = above_composer(origin, px(30.), px(700.), px(MARGIN));
+    assert_eq!(tip, point(px(300.), px(700. - ABOVE_COMPOSER - 30.)));
+    // With no room above, it stays where it was placed.
+    assert_eq!(above_composer(origin, px(30.), px(20.), px(MARGIN)), origin);
 }

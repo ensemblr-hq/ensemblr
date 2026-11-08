@@ -7,19 +7,20 @@
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::{offered_locally, script_label};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::menu::{Mark, Menu, Row};
+use ensemblr_ui::nested::InBar as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::split_button::split_button;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::split_button::{self, Half};
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, Context, DismissEvent, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
-    anchored, deferred, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, anchored, deferred, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName};
+use gpui_component::menu::PopupMenu;
+use gpui_component::{Disableable as _, Icon, IconName};
 
 use super::{DockView, run_icon};
 use crate::command::settings::open_repo;
@@ -40,6 +41,18 @@ pub(super) struct RunMenu {
     _dismissed: Subscription,
 }
 
+/// `text`, with the chord the run button's command is bound to muted at
+/// its right: the button is too short for its keycap (`ensemblr_ui::nested`).
+fn with_keys(text: String) -> Tip {
+    let keys = find(CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript))
+        .and_then(|command| command.keys.global())
+        .map(chord);
+    match keys {
+        Some(keys) => Tip::new(text).shortcut(keys),
+        None => Tip::new(text),
+    }
+}
+
 /// The run button of the dock on screen, `open` or collapsed.
 pub(super) fn run_button(
     view: &DockView,
@@ -48,44 +61,64 @@ pub(super) fn run_button(
     cx: &Context<'_, DockView>,
 ) -> AnyElement {
     let workspace = facts.workspace;
-    let main = match dock::run_button(facts) {
+    let (main, offered) = match dock::run_button(facts) {
         RunButton::SetUp => {
             let app = view.app.clone();
-            return Button::new("dock-set-up-scripts")
-                .ghost()
-                .dense()
-                .icon(IconName::Settings)
-                .label(words::SET_UP_SCRIPTS)
-                .on_click(move |_, window, cx| configure(&app, workspace, window, cx))
-                .into_any_element();
+            // 24 px like every control in the bar; its hit target the floor.
+            return ensemblr_ui::nested::hit_zone(
+                "dock-set-up-scripts-zone",
+                ensemblr_ui::nested::BAR_CONTROL,
+            )
+            .on_click(move |_, window, cx| configure(&app, workspace, window, cx))
+            .child(
+                Button::new("dock-set-up-scripts")
+                    .ghost()
+                    .in_bar()
+                    .icon(IconName::Settings)
+                    .label(words::SET_UP_SCRIPTS),
+            )
+            .into_any_element();
         }
-        RunButton::Stop { script } => Button::new("dock-run")
-            .icon(IconName::Square)
-            .label(words::STOP)
-            .tip(words::stop_script(&script)),
-        RunButton::Run { script, offered } => Button::new("dock-run")
-            .icon(Icon::default().path(run_icon(script.icon)))
-            .label(script_label(&script.name))
-            .disabled(!offered)
-            .when(!offered, |button| button.tip(words::NOT_AVAILABLE_HERE)),
+        RunButton::Stop { script } => (
+            Button::new("dock-run")
+                .icon(IconName::Square)
+                .label(words::STOP)
+                .tip(with_keys(words::stop_script(&script))),
+            true,
+        ),
+        RunButton::Run { script, offered } => {
+            let name = script_label(&script.name);
+            let button = Button::new("dock-run")
+                .icon(Icon::default().path(run_icon(script.icon)))
+                .label(name.clone())
+                .disabled(!offered)
+                .tip(if offered {
+                    with_keys(words::run_script(&name))
+                } else {
+                    Tip::new(words::NOT_AVAILABLE_HERE)
+                });
+            (button, offered)
+        }
     };
-    let keys = find(CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript))
-        .and_then(|command| command.keys.global())
-        .map(chord);
-    let muted = cx.theme().muted_foreground;
     let main = main
         .outline()
         .probe("dock-run")
-        .when_some(keys, |button, keys| {
-            button.child(div().text_color(muted).child(keys))
-        })
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(RunOrStopDefaultScript), cx));
+        .debug_selector(|| "dock-run".to_owned());
+    // Each half's click is on its zone, which reaches the 28 px floor round
+    // the 24 px button (`ensemblr_ui::split_button::compact_half`).
+    let main =
+        split_button::compact_half("dock-run-zone", main, Half::Main).when(offered, |zone| {
+            zone.on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(RunOrStopDefaultScript), cx);
+            })
+        });
     let more = Button::new("dock-run-more")
         .outline()
         .icon(IconName::ChevronDown)
         .tip(words::RUN_SCRIPTS)
         .debug_selector(|| "dock-run-more".to_owned())
-        .probe("dock-run-more")
+        .probe("dock-run-more");
+    let more = split_button::compact_half("dock-run-more-zone", more, Half::More)
         // The open menu closes itself on this press, before the click
         // lands: note that it was open, so the click closes it rather than
         // reopening.
@@ -103,7 +136,7 @@ pub(super) fn run_button(
     div()
         .relative()
         .flex_none()
-        .child(split_button(main, more))
+        .child(split_button::compact(main, more))
         .when_some(view.run_menu.as_ref(), |button, menu| {
             button.child(menu_at(menu, open))
         })
@@ -122,7 +155,7 @@ fn menu_at(menu: &RunMenu, open: bool) -> impl IntoElement {
         deferred(
             anchored()
                 .anchor(anchor)
-                .snap_to_window_with_margin(px(8.))
+                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
                 .child(div().my_1().child(menu.menu.clone())),
         )
         .with_priority(POPUP),
@@ -141,8 +174,15 @@ impl DockView {
         };
         let app = self.app.clone();
         let back = window.focused(cx);
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            items(menu.min_w(px(MENU_WIDTH)), &facts, &app)
+        // The keyboard's place before the menu opened, so the menu finds the
+        // chord the run button's command is bound to there.
+        let context = back.clone();
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            let menu = match &context {
+                Some(focus) => menu.action_context(focus.clone()),
+                None => menu,
+            };
+            items(menu.min_w(px(MENU_WIDTH)), &facts, &app, window, cx)
         });
         let dismissed = cx.subscribe_in(
             &menu,
@@ -164,39 +204,64 @@ impl DockView {
     }
 }
 
-/// Every run script with its icon, then Configure.
-/// The daemon runs one run script at a time, so while one runs every item
-/// waits and says why.
-fn items(menu: PopupMenu, facts: &DockFacts, app: &Entity<AppState>) -> PopupMenu {
+/// Every run script with its icon, the one the button runs checked with
+/// its chord, then Configure.
+/// The daemon runs one run script at a time, so while one runs, its row
+/// shows the running dot and every other waits and says why.
+fn items(
+    menu: PopupMenu,
+    facts: &DockFacts,
+    app: &Entity<AppState>,
+    window: &Window,
+    cx: &App,
+) -> PopupMenu {
     let running = match dock::run_actions(facts) {
         dock::RunActions::Running { script, .. } => Some(script),
         _ => None,
     };
-    let menu = facts.scripts.run.iter().fold(menu, |menu, script| {
+    // The script the button runs: checked, with its chord on the right.
+    let default = facts
+        .scripts
+        .default_script()
+        .or_else(|| facts.scripts.run.first())
+        .map(|script| script.name.clone());
+    let rows = facts.scripts.run.iter().fold(Menu::new(), |rows, script| {
         let name = script.name.clone();
         let offered = offered_locally(script);
-        menu.item(
-            PopupMenuItem::new(words::run_item(&script.name, offered, running.as_deref()))
-                .icon(Icon::default().path(run_icon(script.icon)))
-                .checked(running.as_deref() == Some(script.name.as_str()))
-                .disabled(!offered || running.is_some())
-                .on_click(move |_, window, cx| {
-                    let run = RunScript {
-                        script: name.clone(),
-                    };
-                    // Once the menu has closed and given the keyboard back.
-                    window.defer(cx, move |window, cx| {
-                        window.dispatch_action(Box::new(run), cx);
-                    });
-                }),
+        let row = Row::new(script_label(&script.name))
+            .icon(Icon::default().path(run_icon(script.icon)))
+            .disabled(running.is_some())
+            .on_click(move |_, window, cx| {
+                let run = RunScript {
+                    script: name.clone(),
+                };
+                // Once the menu has closed and given the keyboard back.
+                window.defer(cx, move |window, cx| {
+                    window.dispatch_action(Box::new(run), cx);
+                });
+            });
+        let row = if running.as_deref() == Some(script.name.as_str()) {
+            row.mark(Mark::Running)
+        } else if default.as_ref() == Some(&script.name) {
+            row.checked(true).shortcut(Box::new(RunOrStopDefaultScript))
+        } else {
+            row
+        };
+        rows.row(
+            match words::run_unavailable(&script.name, offered, running.as_deref()) {
+                Some(reason) => row.unavailable(reason),
+                None => row,
+            },
         )
     });
     let (app, workspace) = (app.clone(), facts.workspace);
-    menu.separator().item(
-        PopupMenuItem::new(words::CONFIGURE)
-            .icon(IconName::Settings)
-            .on_click(move |_, window, cx| configure(&app, workspace, window, cx)),
-    )
+    rows.separator()
+        .row(
+            Row::new(words::CONFIGURE)
+                .icon(IconName::Settings)
+                .on_click(move |_, window, cx| configure(&app, workspace, window, cx)),
+        )
+        .build(menu, window, cx)
 }
 
 /// Shows the Repository's Scripts pane for `workspace`'s Project.

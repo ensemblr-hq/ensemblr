@@ -32,7 +32,7 @@ use crate::model::sync::SyncModel;
 use crate::model::workspaces::testing::{project_id, workspace_id};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
-use crate::state::sync::account::Step;
+use crate::state::sync::account::{Field, Step};
 use crate::ui::main_window::MainWindow;
 
 /// Every phase 16 scene.
@@ -255,6 +255,20 @@ fn account_at(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    let failure = failure.map(|why| (why, None));
+    account_at_fault(step, fields, failure, signed, chrome, window, cx)
+}
+
+/// [`account_at`], its failure about the field it names, if any.
+fn account_at_fault(
+    step: Step,
+    fields: [&'static str; 3],
+    failure: Option<(&'static str, Option<Field>)>,
+    signed: bool,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let overview = if signed {
         overview(LeaseView::Here)
     } else {
@@ -270,7 +284,8 @@ fn account_at(
         window.defer(cx, move |window, cx| {
             let sheet = crate::ui::sync::show_account(&app, window, cx);
             sheet.update(cx, |sheet, cx| {
-                sheet.showing(step, fields, failure, window, cx);
+                sheet.showing(step, fields, failure.map(|(why, _)| why), window, cx);
+                sheet.fault = failure.and_then(|(_, fault)| fault);
             });
         });
     })
@@ -292,12 +307,13 @@ fn account_sign_in(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
 /// The code step of an Account that exists, its Recovery key asked for,
 /// after a code the server refused.
 fn account_code(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    account_at(
+    account_at_fault(
         Step::Code { needs_key: true },
         ["https://sync.example.com", "ada@example.com", "482913"],
-        Some(
+        Some((
             "That code wasn't accepted. A code works once and expires; get a new one to try again.",
-        ),
+            Some(Field::Code),
+        )),
         false,
         chrome,
         window,

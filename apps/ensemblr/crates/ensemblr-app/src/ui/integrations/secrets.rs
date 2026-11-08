@@ -3,7 +3,7 @@
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::{alert, group, note, row, section};
+use ensemblr_ui::settings_parts::{alert, alert_of, group, note, row, section};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -101,6 +101,40 @@ pub(crate) fn show_repo_secrets(
             cx,
         );
     });
+}
+
+/// Above a Workspace's composer: what went wrong with its Secrets at its
+/// last launch, and the Project's Secrets, where it is fixed.
+pub(crate) fn workspace_notice(
+    composer: &Entity<crate::state::chat::composer::ComposerState>,
+    notice: String,
+    cx: &App,
+) -> AnyElement {
+    let state = composer.read(cx);
+    let app = state.app().clone();
+    let project = app
+        .read(cx)
+        .store()
+        .workspace(state.workspace())
+        .map(|workspace| workspace.project);
+    let fix = Button::new("workspace-secrets-fix")
+        .ghost()
+        .dense()
+        .label(words::OPEN_SECRETS)
+        .on_click(move |_, _, cx| show_repo_secrets(&app, project, cx));
+    alert_of(
+        IconName::Info,
+        cx.theme().warning,
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(div().min_w_0().child(notice))
+            // Overhangs the text's line, so the icon stays level with it.
+            .child(div().my_neg_1().child(fix)),
+        cx,
+    )
 }
 
 /// The keyring's and Machine Identities' sections of Settings → Integrations.
@@ -204,16 +238,6 @@ impl AccountsPanel {
                 cx,
             )
         });
-        // Muted on the card's inset, as Linear's empty line.
-        let empty = state.accounts.is_empty().then(|| {
-            div()
-                .px(px(ensemblr_ui::space::CARD))
-                .py_2()
-                .text_body()
-                .text_color(cx.theme().muted_foreground)
-                .child(words::NO_IDENTITIES)
-                .into_any_element()
-        });
         let failure = state
             .failure
             .as_ref()
@@ -229,14 +253,32 @@ impl AccountsPanel {
                     cx,
                 );
             });
+        // Inside the card, as Linear's Connect is: on the empty line while
+        // there is none, else the list's last row.
+        let empty = state.accounts.is_empty();
+        let add_row = h_flex()
+            .px(px(ensemblr_ui::space::CARD))
+            .py_2()
+            .gap_4()
+            .when(empty, |line| {
+                line.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_body()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(words::NO_IDENTITIES),
+                )
+            })
+            .child(add)
+            .into_any_element();
         section(
             words::IDENTITIES,
             Some(words::IDENTITIES_LINE),
             v_flex()
                 .gap_2()
                 .children(failure)
-                .child(group(empty.into_iter().chain(rows).collect(), cx))
-                .child(h_flex().justify_end().child(add)),
+                .child(group(rows.chain(std::iter::once(add_row)).collect(), cx)),
             cx,
         )
         .into_any_element()
@@ -263,7 +305,7 @@ fn identity_controls(
                 .on_click(move |_, _, cx| check.update(cx, |state, cx| state.check(id, cx))),
         )
         .child(
-            crate::ui::destructive::ghost(
+            crate::ui::destructive::quiet_ghost(
                 Button::new(SharedString::from(format!("infisical-remove-{id}"))),
                 cx,
             )
@@ -371,42 +413,41 @@ impl Render for AddIdentity {
         };
         // Why a field was refused sits right under that field.
         let why = |field: IdentityField| fault(field).map(|why| field_fault::message(why, cx));
+        // The dialog is the card: its fields sit on it, with no second
+        // border inside.
         v_flex()
             .gap_3()
-            .child(note(words::INSTANCE_HINT, cx))
-            .child(group(
-                vec![
-                    row(
-                        words::LABEL,
-                        None,
-                        Input::new(&self.label).dense().into_any_element(),
-                        None,
-                        cx,
-                    ),
-                    row(
-                        words::SITE,
-                        Some(format!("US: {} · EU: {}", words::US_CLOUD, words::EU_CLOUD).into()),
-                        input(&self.site, IdentityField::Site),
-                        why(IdentityField::Site),
-                        cx,
-                    ),
-                    row(
-                        words::CLIENT_ID,
-                        None,
-                        input(&self.client_id, IdentityField::ClientId),
-                        why(IdentityField::ClientId),
-                        cx,
-                    ),
-                    row(
-                        words::CLIENT_SECRET,
-                        Some(words::SECRET_ONCE.into()),
-                        input(&self.secret, IdentityField::Secret),
-                        why(IdentityField::Secret),
-                        cx,
-                    ),
-                ],
-                cx,
-            ))
+            .child(note(words::ADD_IDENTITY_LINE, cx))
+            .child(v_flex().children([
+                row(
+                    words::LABEL,
+                    None,
+                    Input::new(&self.label).dense().into_any_element(),
+                    None,
+                    cx,
+                ),
+                row(
+                    words::SITE,
+                    Some(format!("US: {} · EU: {}", words::US_CLOUD, words::EU_CLOUD).into()),
+                    input(&self.site, IdentityField::Site),
+                    why(IdentityField::Site),
+                    cx,
+                ),
+                row(
+                    words::CLIENT_ID,
+                    None,
+                    input(&self.client_id, IdentityField::ClientId),
+                    why(IdentityField::ClientId),
+                    cx,
+                ),
+                row(
+                    words::CLIENT_SECRET,
+                    Some(words::SECRET_ONCE.into()),
+                    input(&self.secret, IdentityField::Secret),
+                    why(IdentityField::Secret),
+                    cx,
+                ),
+            ]))
             .child(
                 h_flex()
                     .justify_end()
@@ -433,19 +474,25 @@ impl Render for AddIdentity {
 fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     let accounts = panel(app, cx).read(cx).state.clone();
     let form = cx.new(|cx| AddIdentity::new(accounts, window, cx));
-    window.open_dialog(cx, move |dialog, window, _| {
-        let adding = form.clone();
-        dialog
-            .title(words::ADD_IDENTITY)
-            .w(ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window))
-            .p(px(ensemblr_ui::dialog::PADDING))
-            // Enter adds, as the Add button does; a refusal keeps it open.
-            .on_ok(move |_, window, cx| {
-                adding.update(cx, |form, cx| form.add(window, cx));
-                false
-            })
-            .child(form.clone())
-    });
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Form,
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, _| {
+            let adding = form.clone();
+            (
+                words::ADD_IDENTITY.into(),
+                dialog
+                    // Enter adds, as the Add button does; a refusal keeps it open.
+                    .on_ok(move |_, window, cx| {
+                        adding.update(cx, |form, cx| form.add(window, cx));
+                        false
+                    })
+                    .child(form.clone()),
+            )
+        },
+    );
 }
 
 #[cfg(test)]

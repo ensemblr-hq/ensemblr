@@ -2,6 +2,7 @@
 //! and done on Ready, once an agent and GitHub are set (phase 15 Q2).
 
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -40,7 +41,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                 card.hover(|style| {
                     style
                         .border_color(cx.theme().input)
-                        .bg(cx.theme().secondary)
+                        .bg(Fill::Hover.on(cx.theme().background, cx))
                 })
             })
             .on_click(move |_, _, cx| {
@@ -76,7 +77,7 @@ pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &Ap
                         row.child(
                             Icon::new(IconName::Check)
                                 .small()
-                                .text_color(cx.theme().foreground),
+                                .text_color(ensemblr_ui::theme::accent(cx)),
                         )
                     }),
             )

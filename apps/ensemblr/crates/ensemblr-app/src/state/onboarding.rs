@@ -1,7 +1,7 @@
 //! The first-run wizard in the app (phase 15, Builder C): [`Onboarding`]
 //! shows it at the start while `app.onboarding.completedAt` is unset, keeps
 //! its step and the start picked on Welcome, sends `FinishOnboarding` on
-//! Ready or Skip setup, and opens it again, undoing nothing, from Settings
+//! Ready or Skip for now, and opens it again, undoing nothing, from Settings
 //! and Help.
 
 use ensemblr_core::config::spec::SettingId;
@@ -154,7 +154,7 @@ impl Onboarding {
         cx.notify();
     }
 
-    /// Leaves the wizard, marked done: Skip setup, Ready's buttons. A rerun
+    /// Leaves the wizard, marked done: Skip for now, Ready's buttons. A rerun
     /// sends nothing, so `completedAt` stays as it was. Answers the start
     /// to perform, when `perform`.
     pub(crate) fn finish(&mut self, perform: bool, cx: &mut Context<'_, Self>) -> Option<Start> {

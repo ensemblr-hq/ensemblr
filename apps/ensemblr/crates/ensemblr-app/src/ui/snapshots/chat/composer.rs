@@ -14,8 +14,8 @@
 use std::path::PathBuf;
 
 use ensemblr_client::{
-    ContextUsage, FileMatch, IndexState, PlanUsage, PlanWindow, QueuedMessage, SessionDetail,
-    SessionState, SessionSummary, SlashCommandInfo, WorkspacesEvent,
+    ContextUsage, FileMatch, IndexState, QueuedMessage, SessionDetail, SessionState,
+    SessionSummary, SlashCommandInfo, WorkspacesEvent,
 };
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
@@ -502,10 +502,12 @@ fn queued(parked: bool) -> SessionDetail {
     SessionDetail {
         queue: vec![
             QueuedMessage {
+                prompt_id: None,
                 message: Message::text("Also keep the tray when a turn is stopped"),
                 parked,
             },
             QueuedMessage {
+                prompt_id: None,
                 message: Message {
                     text: text.to_owned(),
                     tokens: Vec::new(),
@@ -563,24 +565,9 @@ fn drop(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
-/// C8: the gauge's popover: the window, the plan's windows, the cost.
+/// C8: the gauge's popover: the window's count, bar and share.
 fn gauge(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let mut sessions = three_tabs();
-    sessions[0].plan = Some(PlanUsage {
-        windows: vec![
-            PlanWindow {
-                window: "5-hour limit".to_owned(),
-                percent: Some(42),
-                resets_at: None,
-            },
-            PlanWindow {
-                window: "Weekly limit".to_owned(),
-                percent: Some(18),
-                resets_at: None,
-            },
-        ],
-    });
-    sessions[0].cost_micros = Some(1_240_000);
+    let sessions = three_tabs();
     let app = app_with(sessions, TabKey::Session(open_session()), None);
     chat_window(
         app,

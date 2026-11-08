@@ -20,11 +20,12 @@
 
 use std::path::Path;
 
-use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::permission::{AskReason, PermissionMode};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session as _};
 use ensemblr_policy::{Call, Gate, Moment, Refusal, Spelling, reason};
 use ensemblr_protocol::{AgentFailure, Failure};
+use tokio::time::Instant;
 
 use super::actor::Actor;
 use super::modes::Facts;
@@ -47,6 +48,14 @@ impl Actor {
             Gate::Refuse(refusal) => self.refuse(request, refusal, parent_call).await,
             Gate::SubmitPlan { title, plan } => {
                 self.submit_plan(request, title, plan, parent_call).await;
+            }
+            // The hook is held until the user answers (ADR 0145): Claude
+            // Code would run a tool the user allowed in its own settings
+            // without asking anyone.
+            // Refused before the hook's timeout, which would let it run.
+            Gate::AskFirst { .. } => {
+                let deadline = Instant::now() + self.out.shared.config.tool_gate_hold;
+                self.ask_first(request, parent_call, Some(deadline)).await;
             }
         }
     }
@@ -148,6 +157,26 @@ impl Actor {
         self.out.record(kind, parent_call).await;
     }
 
+    /// A call of a Connector set to Ask first: shown to the user as any
+    /// approval, but never kept as an allowance, since every call asks.
+    /// One held on the hook is refused at `hook_deadline`.
+    pub(super) async fn ask_first(
+        &mut self,
+        request: PermissionRequest,
+        parent_call: Option<String>,
+        hook_deadline: Option<Instant>,
+    ) {
+        let key = super::approvals::ask_first_key(&request);
+        self.ask_approval(
+            request,
+            AskReason::ConnectorAskFirst,
+            key,
+            parent_call,
+            hook_deadline,
+        )
+        .await;
+    }
+
     /// Answers the Harness for a call the gate decided.
     pub(super) async fn answer_gate(
         &mut self,
@@ -184,6 +213,7 @@ fn verdict(
         queue: served.then_some(&facts.queue),
         linked: &facts.linked,
         worktree,
+        connectors: &facts.connectors,
     };
     let call = Call {
         tool: &request.tool_name,
@@ -235,6 +265,7 @@ mod tests {
             running: true,
             role: ensemblr_policy::Role::Root,
             mechanism: ensemblr_policy::brief::Mechanism::Ensemblr,
+            connectors: Vec::new(),
         }
     }
 

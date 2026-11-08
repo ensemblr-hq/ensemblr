@@ -7,12 +7,13 @@
 
 use concierge_client::{AccountEntry, AccountThing};
 use concierge_core::AccountChoice;
+use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    SharedString, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
@@ -20,15 +21,14 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
-use crate::model::placement::{Accounts, MovedKind, move_line, move_question, sign_out_question};
+use crate::model::placement::{
+    Accounts, MovedKind, move_failed, move_line, move_question, sign_out_failed, sign_out_question,
+};
 use crate::state::account::AccountModel;
 use crate::state::app::AppState;
 use crate::state::placement::{Finished, MoveModel, SignOutModel};
 use crate::ui::settings::choices::{Pick, picker};
 use crate::ui::settings::parts::alert;
-
-/// How wide either dialog is.
-const WIDTH: f32 = 480.;
 
 /// Asks before signing this Machine out of `entry`'s Account.
 pub(crate) fn open_sign_out(
@@ -38,15 +38,21 @@ pub(crate) fn open_sign_out(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title: SharedString = sign_out_question(&entry.email).into();
+    let asked: SharedString = sign_out_question(&entry.email).into();
+    let failed: SharedString = sign_out_failed(&entry.email).into();
     let model = cx.new(|cx| SignOutModel::new(app, accounts, entry, cx));
-    let view = cx.new(|cx| SignOutDialog::new(model, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .width(px(WIDTH))
-            .title(title.clone())
-            .child(view.clone())
-    });
+    let view = cx.new(|cx| SignOutDialog::new(model.clone(), window, cx));
+    dialog::open(
+        Kind::Confirm,
+        Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            let refused = model.read(cx).refusal().is_some();
+            let title = if refused { &failed } else { &asked };
+            (title.clone(), dialog.child(view.clone()))
+        },
+    );
 }
 
 /// Asks where to move `thing`, called `name`, a `kind` that lives in `from`,
@@ -60,15 +66,22 @@ pub(crate) fn open_move(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<MoveModel> {
-    let title: SharedString = move_question(name).into();
+    let asked: SharedString = move_question(name).into();
+    let failed: SharedString = move_failed(name).into();
     let model = cx.new(|cx| MoveModel::new(app.clone(), thing, kind, from, cx));
     let view = cx.new(|cx| MoveDialog::new(app, model.clone(), window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .width(px(WIDTH))
-            .title(title.clone())
-            .child(view.clone())
-    });
+    let shown = model.clone();
+    dialog::open(
+        Kind::Form,
+        Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            let refused = shown.read(cx).refusal().is_some();
+            let title = if refused { &failed } else { &asked };
+            (title.clone(), dialog.child(view.clone()))
+        },
+    );
     model
 }
 
@@ -86,20 +99,7 @@ fn picks(accounts: &Accounts, targets: &[AccountChoice], current: AccountChoice)
 
 /// Cancel and the dialog's own button, on the right.
 fn footer(confirm: Button, busy: bool) -> AnyElement {
-    h_flex()
-        .justify_end()
-        .gap_2()
-        .pt_1()
-        .child(
-            Button::new("dialog-cancel")
-                .dense()
-                .outline()
-                .label("Cancel")
-                .disabled(busy)
-                .on_click(|_, window, cx| window.close_dialog(cx)),
-        )
-        .child(confirm)
-        .into_any_element()
+    dialog::footer("Cancel", confirm, busy)
 }
 
 /// The sign-out dialog's body.

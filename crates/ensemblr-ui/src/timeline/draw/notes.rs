@@ -9,13 +9,14 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::{Column, frame, text};
+use crate::menu::{Menu, Row};
 use crate::parts::Dense as _;
 use crate::settings_parts::choices as pick;
 use crate::status_mark::{self as marks, Shape, Tone};
@@ -31,8 +32,8 @@ use crate::type_ramp::TypeRamp as _;
 const NOTICE_RULE: f32 = 24.;
 
 /// Thinking: one line, "Thought for 12s", that opens to its text in
-/// secondary, indented to the label. While it streams, the working mark
-/// and its last sentence.
+/// secondary, indented to the label. While it streams, its last
+/// sentence.
 pub(super) fn thinking(column: &Column, id: &Id, thinking: &Thinking, cx: &mut App) -> AnyElement {
     let label: SharedString = if thinking.streaming {
         last_sentence(&thinking.text).into()
@@ -42,9 +43,9 @@ pub(super) fn thinking(column: &Column, id: &Id, thinking: &Thinking, cx: &mut A
     let line = frame::line("thinking", id, cx)
         .child(frame::icon(frame::Drawn::Brain, cx))
         .child(div().flex_1().min_w_0().truncate().child(label))
-        .when(thinking.streaming, |line| {
-            line.child(marks::mark(Shape::Working, Tone::Ink, cx))
-        })
+        // No spinner of its own: the working row below says Thinking. The
+        // chevron's place is kept, so the line ends where the others do.
+        .when(thinking.streaming, |line| line.child(frame::chevron_slot()))
         .when(!thinking.streaming, |line| {
             line.child(frame::chevron(thinking.open, cx))
         });
@@ -208,11 +209,22 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &App) -> 
                         .clone()
                         .map(|next| div().text_color(cx.theme().muted_foreground).child(next)),
                 )
+                .children(
+                    failure
+                        .command
+                        .clone()
+                        .map(|command| command_chip(id, command, cx)),
+                )
                 .when(!failure.recoveries.is_empty(), |column_| {
                     column_.child(recoveries(column, id, &failure.recoveries).pt_1())
                 }),
         )
         .into_any_element()
+}
+
+/// A command to run, as the shared chip with its Copy.
+fn command_chip(id: &Id, command: SharedString, cx: &App) -> AnyElement {
+    crate::parts::command_chip(frame::element_id("failure-copy", id), command, cx)
 }
 
 /// The line under a prompt that wasn't sent: why, and the buttons that get
@@ -304,7 +316,7 @@ fn menu(
     button
         .probe("recovery-menu")
         .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, _| {
+        .dropdown_menu(move |menu, window, cx| {
             let detailed = choices.iter().any(|choice| choice.detail.is_some());
             let width = px(pick::MENU_WIDTH);
             let menu = if detailed {
@@ -312,23 +324,34 @@ fn menu(
             } else {
                 menu
             };
-            choices.iter().fold(menu, |menu, choice| {
-                let (id, picked, recover) = (id.clone(), choice.id.clone(), recover.clone());
-                let item = match &choice.detail {
-                    Some(detail) => pick::choice(
-                        pick::MENU_WIDTH,
-                        choice.label.clone(),
-                        detail.clone(),
-                        choice.checked,
-                        false,
-                    ),
-                    None => PopupMenuItem::new(choice.label.clone()).checked(choice.checked),
-                };
-                menu.item(item.on_click(move |_, window, cx| {
-                    if let Some(recover) = &recover {
-                        recover(&id, &picked, window, cx);
+            choices
+                .iter()
+                .fold(Menu::new(), |rows, choice| {
+                    let (id, picked, recover) = (id.clone(), choice.id.clone(), recover.clone());
+                    let pick = move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+                        if let Some(recover) = &recover {
+                            recover(&id, &picked, window, cx);
+                        }
+                    };
+                    match &choice.detail {
+                        Some(detail) => rows.tall_item(
+                            pick::choice(
+                                pick::MENU_WIDTH,
+                                choice.label.clone(),
+                                detail.clone(),
+                                choice.checked,
+                                false,
+                            )
+                            .on_click(pick),
+                            pick::choice_extra(pick::MENU_WIDTH, 0., detail),
+                        ),
+                        None => rows.row(
+                            Row::new(choice.label.clone())
+                                .checked(choice.checked)
+                                .on_click(pick),
+                        ),
                     }
-                }))
-            })
+                })
+                .build(menu, window, cx)
         })
 }

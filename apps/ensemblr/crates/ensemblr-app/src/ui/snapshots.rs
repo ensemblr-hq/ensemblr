@@ -26,6 +26,7 @@ mod settings_scrolled;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod states_sheet;
 mod surface;
 mod surfaces;
 mod sync;
@@ -105,6 +106,7 @@ fn scenes() -> Vec<Scene> {
         sync::scenes(),
         questions::scenes(),
         dictation::scenes(),
+        states_sheet::scenes(),
     ]
     .into_iter()
     .flatten()
@@ -207,11 +209,7 @@ fn render_scene(dir: &Path, scene: &surface::Surface, pack: &str) -> Vec<(String
                     Look::Ensemblr,
                     |window, cx| {
                         ensemblr_ui::probe::clear();
-                        // Keycaps follow the chrome, as they follow the
-                        // platform in a real window.
-                        let mac = matches!(chrome, Chrome::Mac { .. });
-                        cx.set_global(crate::ui::shortcuts::KeyStyle { mac });
-                        crate::strings::commands::name_keys_for_mac(mac);
+                        keys_follow(chrome, cx);
                         dictation::install(cx);
                         let view = build(chrome, window, cx);
                         cx.new(|_| Shown(view))
@@ -268,4 +266,12 @@ fn the_full_pack_holds_the_core_pack_and_the_dark_extremes() {
 #[ignore = "renders on the GPU into target/ui-snapshots; run with just ui-snapshots"]
 fn render_the_ensemblr_app() {
     run();
+}
+
+/// Keycaps and chords follow `chrome`, as they follow the platform in a
+/// real window. Every renderer calls it before it builds its scene.
+pub(super) fn keys_follow(chrome: Chrome, cx: &mut App) {
+    let mac = matches!(chrome, Chrome::Mac { .. });
+    cx.set_global(ensemblr_ui::keys::KeyStyle { mac });
+    crate::strings::commands::name_keys_for_mac(mac);
 }

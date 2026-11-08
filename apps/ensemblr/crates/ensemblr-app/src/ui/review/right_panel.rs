@@ -3,7 +3,7 @@
 //! that shows. Each tab is a view of its own, so a change to the Checks
 //! tab draws nothing in Changes. The tab is remembered per Workspace. The
 //! Changes tab counts its files; the Checks tab wears the pull request's
-//! mark, so a pull request ready to merge shows its blue diamond even
+//! mark, so a pull request ready to merge shows its green ready glyph even
 //! while another tab is open.
 
 use ensemblr_ui::tab_strip;
@@ -22,7 +22,6 @@ use super::parts;
 use crate::model::review::PanelTab;
 use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
-use crate::ui::status_mark::status_mark;
 
 /// The right panel: its three tabs and the one that shows.
 pub(crate) struct RightPanel {
@@ -70,7 +69,7 @@ impl RightPanel {
                 }),
             PanelTab::Checks => pill(&review, cx)
                 .and_then(parts::pr_mark)
-                .map(|mark| status_mark(mark, cx).into_any_element()),
+                .map(|(shape, tone)| ensemblr_ui::status_mark::mark(shape, tone, cx)),
             PanelTab::AllFiles => None,
         };
         let workspace = state.shown().workspace;

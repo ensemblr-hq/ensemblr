@@ -9,6 +9,7 @@
 //! scene rendered twice, the two PNGs byte for byte the same, before it is
 //! written and its sha256 recorded in the directory's `manifest.json`.
 
+pub mod states_sheet;
 pub mod tables;
 
 /// Skips the second render, splits a run across processes and keeps going
@@ -174,6 +175,9 @@ fn render<V: Render + 'static>(
     cx.update(|cx| {
         clock::freeze(FROZEN_AT, cx);
         cx.set_reduce_motion(true);
+        cx.set_global(crate::keys::KeyStyle {
+            mac: matches!(shot.chrome, Chrome::Mac { .. }),
+        });
         Theme::change(shot.mode, None, cx);
     });
     let mut view = None;

@@ -83,6 +83,9 @@ pub(crate) struct ConnectorsModel {
     revision: u64,
     /// The Connectors whose tools show, by name.
     expanded: HashSet<String>,
+    /// The Connectors whose technical details show, by name: how they
+    /// start and their tools' own names.
+    technical: HashSet<String>,
     loading: Option<Task<()>>,
     /// The request out with changes, until the daemon answers it.
     sending: Option<Task<()>>,
@@ -117,6 +120,7 @@ impl ConnectorsModel {
             generation: 0,
             revision: 0,
             expanded: HashSet::new(),
+            technical: HashSet::new(),
             loading: None,
             sending: None,
             _subscriptions: subscriptions,
@@ -414,6 +418,20 @@ impl ConnectorsModel {
     /// Whether the tools of the Connector called `name` show.
     pub(crate) fn is_expanded(&self, name: &str) -> bool {
         self.expanded.contains(name)
+    }
+
+    /// Shows or hides the technical details of the Connector called
+    /// `name`.
+    pub(crate) fn toggle_technical(&mut self, name: &str, cx: &mut Context<'_, Self>) {
+        if !self.technical.remove(name) {
+            self.technical.insert(name.to_owned());
+        }
+        cx.notify();
+    }
+
+    /// Whether the technical details of the Connector called `name` show.
+    pub(crate) fn shows_technical(&self, name: &str) -> bool {
+        self.technical.contains(name)
     }
 
     /// Takes in a report read elsewhere, as the snapshots do.

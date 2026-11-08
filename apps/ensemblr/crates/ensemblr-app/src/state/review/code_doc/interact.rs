@@ -16,7 +16,7 @@ use gpui_component::input::TextareaState;
 use super::{COMPOSER_LINE, CodeDoc, Composer, Content, slot_mut};
 use crate::model::review::diff_rows::{self, DiffRow, Kind, Piece};
 use crate::state::review::actions::toast;
-use crate::strings::{failures, review::surface as words};
+use crate::strings::review::surface as words;
 
 /// How long the scroll rests before the words near it are asked for.
 const WORDS_AFTER: Duration = Duration::from_millis(60);
@@ -154,11 +154,7 @@ impl CodeDoc {
                     if let Some(composer) = doc.composer.as_mut() {
                         composer.sending = false;
                     }
-                    toast(
-                        handle,
-                        gpui_component::notification::Notification::error(failures::of(&error)),
-                        cx,
-                    );
+                    toast(handle, crate::state::toast::refusal(&error), cx);
                     cx.notify();
                 }
             });
@@ -197,19 +193,23 @@ impl CodeDoc {
         Some(text)
     }
 
-    /// Scrolls sideways by `delta`, within `widest` columns of `column`
-    /// pixels in a text area `area` wide.
+    /// Scrolls `slot`'s text ([`super::scroll_slot`]) sideways by
+    /// `delta`, within `widest` pixels of text in an area `area` wide.
     pub(crate) fn scroll_x(
         &mut self,
+        slot: usize,
         delta: f32,
         widest: f32,
         area: f32,
         cx: &mut Context<'_, Self>,
     ) {
+        let Some(current) = self.offset.get_mut(slot) else {
+            return;
+        };
         let most = (widest - area).max(0.);
-        let offset = (self.offset - delta).clamp(0., most);
-        if (offset - self.offset).abs() > f32::EPSILON {
-            self.offset = offset;
+        let offset = (*current - delta).clamp(0., most);
+        if (offset - *current).abs() > f32::EPSILON {
+            *current = offset;
             cx.notify();
         }
     }

@@ -139,6 +139,7 @@ async fn a_merge_without_yes_prints_the_preview_and_exits_2() {
     let project = client.add_project(&root).await.unwrap();
     let summary = client
         .create_workspace(NewWorkspace {
+            id: None,
             project: project.id,
             source: SourceRequest::DefaultBranch,
             base: None,

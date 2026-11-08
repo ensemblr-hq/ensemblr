@@ -90,6 +90,7 @@ impl Fixture {
         let created = ops::handle(
             &shared,
             Request::CreateWorkspace(NewWorkspace {
+                id: None,
                 project: project.id,
                 source: SourceRequest::DefaultBranch,
                 base: None,

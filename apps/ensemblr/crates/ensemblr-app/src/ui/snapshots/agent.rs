@@ -4,6 +4,7 @@
 //! (the checkpoint picker, the restore dialog with and without HEAD moved,
 //! chips of every kind and the tray, the linked row and its recents).
 
+mod connectors;
 mod files;
 mod modes;
 
@@ -13,5 +14,6 @@ use super::Scene;
 pub(super) fn scenes() -> Vec<Scene> {
     let mut scenes = modes::scenes();
     scenes.extend(files::scenes());
+    scenes.extend(connectors::scenes());
     scenes
 }

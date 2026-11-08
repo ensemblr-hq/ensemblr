@@ -1,7 +1,10 @@
 use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::{HarnessId, SessionId};
 
-use super::{Fit, MORE_WIDTH, after_close, fit, go_to, order, step, tab_width};
+use super::{
+    Fit, MORE_WIDTH, TAB_MAX, TAB_MIN, after_close, fit, go_to, order, step, tab_width,
+    tab_width_for,
+};
 use crate::model::chat::{ChatTabs, TabKey};
 use crate::model::workspaces::Store;
 use crate::model::workspaces::testing::workspace_id;
@@ -64,10 +67,14 @@ fn fit_keeps_the_open_tab() {
 
 #[test]
 fn a_tab_is_as_wide_as_its_label_within_bounds() {
-    assert!((tab_width("ab") - 96.).abs() < f32::EPSILON);
+    assert!((tab_width("ab") - TAB_MIN).abs() < f32::EPSILON);
     assert!((tab_width(&"x".repeat(80)) - 220.).abs() < f32::EPSILON);
     let middle = tab_width("Fix the dock height");
     assert!(middle > 96. && middle < 220., "{middle}");
+    // A measured label: its own width plus the same chrome, no slack left.
+    assert!((tab_width_for(0.) - TAB_MIN).abs() < f32::EPSILON);
+    assert!((tab_width_for(1_000.) - TAB_MAX).abs() < f32::EPSILON);
+    assert!((tab_width_for(100.) - tab_width_for(90.) - 10.).abs() < f32::EPSILON);
 }
 
 #[test]

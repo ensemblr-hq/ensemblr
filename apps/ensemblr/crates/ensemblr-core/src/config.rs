@@ -67,7 +67,7 @@ pub struct UserConfig {
     /// `app.models.reviewThinkingLevel`; `None` takes `default_thinking`.
     pub review_thinking: Option<ThinkingLevel>,
     /// `app.models.textGenerationModel`: the model Session titles are made
-    /// on; `None` takes `text_generation::default_model` (ADR 0146).
+    /// on; `None` takes `text_generation::default_model` (ADR 0147).
     pub text_generation_model: Option<String>,
     /// `app.models.textGenerationThinkingLevel`; `None` takes the model's
     /// quickest level.

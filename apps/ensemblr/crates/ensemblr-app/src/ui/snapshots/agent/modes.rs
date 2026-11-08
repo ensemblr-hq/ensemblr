@@ -104,7 +104,7 @@ fn row(seq: u64, turn: u32, kind: EntryKind) -> Row {
 }
 
 /// A planning turn: the prompt, what the agent read, the plan's card.
-fn planning() -> Vec<Row> {
+pub(super) fn planning() -> Vec<Row> {
     vec![
         fixtures::prompt(
             1,
@@ -173,7 +173,7 @@ pub(super) fn catalogue() -> Catalogue {
 
 /// The timeline scenes' app with its open Session in `state` with
 /// `modes`; `more` changes the other two tabs.
-fn app(
+pub(super) fn app(
     state: SessionState,
     modes: SessionModes,
     more: &[(usize, SessionState, SessionModes)],
@@ -203,7 +203,7 @@ fn app(
 
 /// The Main window on `app` in `chrome`, its open tab showing `rows` with
 /// `detail`, the rows in `open` toggled open.
-fn shown(
+pub(super) fn shown(
     app: AppState,
     rows: Vec<Row>,
     detail: SessionDetail,
@@ -211,6 +211,24 @@ fn shown(
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
+) -> AnyView {
+    shown_then(app, rows, detail, open, chrome, window, cx, |_, _| {})
+}
+
+/// [`shown`], then `then` on its composer.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shown's arguments and the step after"
+)]
+pub(super) fn shown_then(
+    app: AppState,
+    rows: Vec<Row>,
+    detail: SessionDetail,
+    open: &[TimelineSeq],
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&gpui::Entity<crate::ui::chat::composer::ComposerView>, &mut App),
 ) -> AnyView {
     let app = cx.new(|_| app);
     let layout = cx.new(|_| Layout::in_memory());
@@ -229,6 +247,7 @@ fn shown(
     if let Some(composer) = chat.read(cx).composer().cloned() {
         let state = composer.read(cx).state().clone();
         state.update(cx, |state, _| state.set_catalogue(catalogue()));
+        then(&composer, cx);
     }
     main.into()
 }
@@ -382,6 +401,7 @@ fn render_the_modes_scenes() {
                         chrome,
                     };
                     shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
+                        super::super::keys_follow(chrome, cx);
                         let view = (scene.build)(chrome, window, cx);
                         cx.new(|_| super::super::Shown(view))
                     });

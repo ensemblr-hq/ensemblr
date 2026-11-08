@@ -352,3 +352,17 @@ fn a_cell_drops_the_pipe_escape_of_the_table_even_in_code() {
     assert_eq!(drawn("`a \\| b`"), "`a | b`");
     assert_eq!(drawn("a \\| b"), "a | b");
 }
+
+#[test]
+fn the_fade_covers_the_column_cut_at_the_edge() {
+    use super::edge_fade;
+    let widths = [200., 100., 100., 100.];
+    // A view 350 wide cuts the third column 50 in: the fade covers it.
+    assert!((edge_fade(&widths, 0., 350., 28.) - 50.).abs() < 0.01);
+    // On a column edge, the least fade.
+    assert!((edge_fade(&widths, 0., 400., 28.) - 28.).abs() < 0.01);
+    // Scrolled by 120, the view ends at 470: the third column ends at 400.
+    assert!((edge_fade(&widths, 120., 350., 28.) - 70.).abs() < 0.01);
+    // A first column wider than the view: half the view at most.
+    assert!((edge_fade(&[900., 100.], 0., 300., 28.) - 150.).abs() < 0.01);
+}

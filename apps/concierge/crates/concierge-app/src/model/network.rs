@@ -37,9 +37,10 @@ pub(crate) const BUILT_IN_LINE: &str = "Every Task gets these already.";
 pub(crate) const REFUSED_LINE: &str =
     "Add a host to let Folder access reach it. Tasks tried these and were refused.";
 
-/// What an invalid settings file stops.
-pub(crate) const PROBLEM_NOTE: &str =
-    "Tasks below Full access can't start until the file is fixed.";
+/// What an invalid settings file stops, and how to mend it: the alert's
+/// words, with what is wrong with the file under them.
+pub(crate) const PROBLEM_NOTE: &str = "Tasks below Full access can't start until the network \
+     settings file is fixed. Open it, fix the problem below, then try again.";
 
 /// What the field shows while it is empty.
 pub(crate) const PLACEHOLDER: &str = "example.com";

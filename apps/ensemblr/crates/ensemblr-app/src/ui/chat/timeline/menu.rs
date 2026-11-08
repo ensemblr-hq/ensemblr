@@ -4,19 +4,18 @@
 //! Select All, the text under the pointer; and on a prompt, Branch from here
 //! when the Harness can branch. Branching goes through the client.
 
-use ensemblr_client::ClientError;
-use ensemblr_core::SessionId;
 use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_ui::menu::{Menu, Row};
 use gpui::base::TextSelection;
 use gpui::{App, ClipboardItem, Div, Entity, IntoElement, Stateful, Window};
-use gpui_component::input::{Copy, SelectAll};
-use gpui_component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_component::input::Copy;
+use gpui_component::menu::ContextMenuExt as _;
 use gpui_component::text::TextViewState;
 use gpui_component::{Icon, IconName};
 
 use super::row;
+use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::timeline as words;
-use crate::strings::failures;
 use crate::ui::agent::files::RestorePoint;
 
 /// Lucide's branch (ISC licence, `crates/ensemblr-ui/assets/icons/LICENSE-LUCIDE`).
@@ -27,64 +26,53 @@ const GIT_BRANCH: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 pub(super) fn with_menu(
     element: Stateful<Div>,
     text: Entity<TextViewState>,
-    branching: Option<(SessionId, TimelineSeq)>,
+    branching: Option<(Entity<SessionTimeline>, TimelineSeq)>,
     restoring: Option<RestorePoint>,
 ) -> impl IntoElement {
     element.context_menu(move |menu, window, cx| {
         let selected = TextSelection::selected_text(window, cx).trim().to_owned();
         let text = text.clone();
-        let menu = menu
-            .item(
-                PopupMenuItem::new(words::COPY)
+        let rows = Menu::new()
+            .row(
+                Row::new(words::COPY)
                     .icon(IconName::Copy)
-                    .action(Box::new(Copy))
+                    .shortcut(Box::new(Copy))
                     .disabled(selected.is_empty())
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(selected.clone()));
                     }),
             )
-            .item(
-                PopupMenuItem::new(words::SELECT_ALL)
-                    .icon(Icon::empty())
-                    .action(Box::new(SelectAll))
-                    .on_click(move |_, _, cx| {
-                        text.update(cx, TextViewState::select_all);
-                    }),
-            );
-        let menu = match branching {
-            Some((session, seq)) => menu.separator().item(
-                PopupMenuItem::new(words::BRANCH)
+            // No chord: nothing binds ⌘A to a transcript's text.
+            .row(Row::new(words::SELECT_ALL).on_click(move |_, _, cx| {
+                text.update(cx, TextViewState::select_all);
+            }));
+        let rows = match branching.clone() {
+            Some((timeline, seq)) => rows.separator().row(
+                Row::new(words::BRANCH)
                     .icon(Icon::default().data(GIT_BRANCH))
-                    .on_click(move |_, window, cx| branch(session, seq, window, cx)),
+                    .disabled(timeline.read(cx).branching())
+                    .on_click(move |_, window, cx| branch(&timeline, seq, window, cx)),
             ),
-            None => menu,
+            None => rows,
         };
-        match restoring {
-            Some(point) => crate::ui::agent::files::restore_item(menu, point, window, cx),
-            None => menu,
-        }
+        let rows = match restoring {
+            Some(point) => crate::ui::agent::files::restore_item(rows, point, window, cx),
+            None => rows,
+        };
+        rows.build(menu, window, cx)
     })
 }
 
-/// Branches `session` at its prompt `seq` through the client; a refusal is
-/// said in the window, as is having no daemon to ask.
-pub(super) fn branch(session: SessionId, seq: TimelineSeq, window: &mut Window, cx: &mut App) {
-    let Some(app) = row::app(cx) else {
-        return;
-    };
-    let app = app.read(cx);
-    let window = window.window_handle();
-    let (Some(client), Some(io)) = (app.client().cloned(), app.io()) else {
-        crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
-        return;
-    };
-    let running = io.run(async move { client.branch_session(session, seq).await });
-    cx.spawn(async move |cx| {
-        let Some(Err(error)) = running.await else {
-            return;
-        };
-        tracing::warn!(%error, "the daemon refused to branch");
-        cx.update(|cx| crate::state::toast::error(window, failures::of(&error), cx));
-    })
-    .detach();
+/// Branches `timeline`'s Session at its prompt `seq`
+/// (`state::chat::branch`): its tab opens at once, and a refusal is said
+/// under the prompt.
+pub(super) fn branch(
+    timeline: &Entity<SessionTimeline>,
+    seq: TimelineSeq,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(app) = row::app(cx) {
+        crate::state::chat::branch::start(&app, timeline, seq, window.window_handle(), cx);
+    }
 }

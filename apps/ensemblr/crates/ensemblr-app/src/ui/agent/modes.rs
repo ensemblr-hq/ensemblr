@@ -25,7 +25,7 @@ use gpui::{
     AnyElement, AnyWindowHandle, App, Entity, Hsla, IntoElement, ParentElement as _, Styled as _,
     Window, canvas, px,
 };
-use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, h_flex};
 
 use crate::command::agent::AgentCommand;
@@ -90,8 +90,7 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         let button = Button::new(id)
             .ghost()
             .icon(icon)
-            .toggled(on)
-            .tip(tooltip)
+            .tip(tooltip.rising())
             .probe(id)
             .on_click(move |_, window, cx| {
                 let (app, tab) = {
@@ -100,7 +99,7 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
                 };
                 state::toggle(&app, tab, plan, window.window_handle(), cx);
             });
-        if on { lit(button, cx) } else { button }
+        ensemblr_ui::state::toggle(button, on, cx)
     };
     // The watch tells the composer when the modes or the plan change.
     let watch = {
@@ -126,22 +125,6 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
             .into_any_element(),
     )
 }
-
-/// A toggle that is on: its icon in the accent on a soft accent fill,
-/// deeper under the pointer and pressed.
-fn lit(button: Button, cx: &App) -> Button {
-    let accent = ensemblr_ui::theme::accent(cx);
-    let fill = accent.opacity(LIT);
-    let variant = ButtonCustomVariant::new(cx)
-        .color(fill)
-        .hover(accent.opacity(LIT + 0.06))
-        .active(accent.opacity(LIT + 0.12))
-        .foreground(ensemblr_ui::theme::accent_text(cx));
-    button.custom(variant).bg(fill)
-}
-
-/// How much accent an on toggle's fill takes.
-const LIT: f32 = 0.14;
 
 /// The composer's border while AFK is on: the secondary grey, a step
 /// stronger than the input's own, never the needs blue (Q20).

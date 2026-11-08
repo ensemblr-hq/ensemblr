@@ -6,6 +6,7 @@
 use concierge_client::{AccountThing, ProjectInfo};
 use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
 use ensemblr_ui::icon_size::Row as _;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -18,7 +19,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
-use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
@@ -30,6 +31,7 @@ use crate::model::placement::{MovedKind, next_account};
 use crate::model::projects::{DELETION_NOTE, ProjectGroup, deletion_question};
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
+use crate::ui::access::held_back as held_back_note;
 use crate::ui::composer::account_menu::account_icon;
 use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{CONNECTORS_GLYPH, open_project_connectors};
@@ -423,7 +425,7 @@ impl MainWindow {
             .on_drop(move |dragged: &DraggedProject, _, cx| {
                 projects_app.update(cx, |app, cx| app.drop_project(dragged.id, id, cx));
             })
-            .context_menu(move |menu, _, cx| project_menu(menu, &target, cx))
+            .context_menu(move |menu, window, cx| project_menu(menu, &target, window, cx))
             .into_any_element()
     }
 
@@ -469,7 +471,7 @@ impl MainWindow {
                     .dense()
                     .icon(IconName::Ellipsis)
                     .tip("Project actions")
-                    .dropdown_menu(move |menu, _, cx| project_menu(menu, &target, cx)),
+                    .dropdown_menu(move |menu, window, cx| project_menu(menu, &target, window, cx)),
             )
     }
 
@@ -542,73 +544,74 @@ fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
 /// A Project's menu, from right-clicking its row or its actions button:
 /// open its screen, rename it, open its Instructions or its Connectors,
 /// attach a Folder, and delete it.
-fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu {
+fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &App) -> PopupMenu {
     let project = target.project;
     let held_back = target.app.read(cx).new_work_held_back();
     let view = target.view.clone();
     let screen = target.app.clone();
-    let open = PopupMenuItem::new("Open Project")
+    let open = Row::new("Open Project")
         .icon(Lucide::Box)
         .on_click(move |_, _, cx| {
             screen.update(cx, |app, cx| app.select_project(project, cx));
         });
-    let rename =
-        PopupMenuItem::new("Rename")
-            .icon(Lucide::Pencil)
-            .on_click(move |_, window, cx| {
-                let view = view.clone();
-                // After the menu has closed and given focus back, so the box
-                // keeps it.
-                window.defer(cx, move |window, cx| {
-                    // The window is gone only when it closed.
-                    let _gone = view.update(cx, |this, cx| {
-                        this.start_renaming_project(project, window, cx);
-                    });
+    let rename = Row::new("Rename")
+        .icon(Lucide::Pencil)
+        .on_click(move |_, window, cx| {
+            let view = view.clone();
+            // After the menu has closed and given focus back, so the box
+            // keeps it.
+            window.defer(cx, move |window, cx| {
+                // The window is gone only when it closed.
+                let _gone = view.update(cx, |this, cx| {
+                    this.start_renaming_project(project, window, cx);
                 });
             });
+        });
     let instructions = target.app.clone();
     let (folder, read_only_folder) = (target.app.clone(), target.app.clone());
     let (connectors_app, connectors_name) = (target.app.clone(), target.name.clone());
-    let connectors = PopupMenuItem::new("Connectors…")
-        .icon(CONNECTORS_GLYPH)
-        .on_click(move |_, window, cx| {
-            let (app, name) = (connectors_app.clone(), connectors_name.clone());
-            // After the menu has closed, so the dialog takes the focus.
-            window.defer(cx, move |window, cx| {
-                open_project_connectors(project, name, app, window, cx);
-            });
-        });
-    let (app, name) = (target.app.clone(), target.name.clone());
-    let delete =
-        PopupMenuItem::new("Delete…")
-            .icon(Lucide::Trash)
+    let connectors =
+        Row::new("Connectors…")
+            .icon(CONNECTORS_GLYPH)
             .on_click(move |_, window, cx| {
-                let (app, name) = (app.clone(), name.clone());
-                // After the menu has closed, so the question takes the focus.
+                let (app, name) = (connectors_app.clone(), connectors_name.clone());
+                // After the menu has closed, so the dialog takes the focus.
                 window.defer(cx, move |window, cx| {
-                    confirm_delete(
-                        deletion_question(&name).into(),
-                        DELETION_NOTE.into(),
-                        move |cx| app.update(cx, |app, cx| app.delete_project(project, cx)),
-                        window,
-                        cx,
-                    );
+                    open_project_connectors(project, &name, app, window, cx);
                 });
             });
+    let (app, name) = (target.app.clone(), target.name.clone());
+    let delete = Row::new("Delete…")
+        .icon(Lucide::Trash)
+        .danger()
+        .on_click(move |_, window, cx| {
+            let (app, name) = (app.clone(), name.clone());
+            // After the menu has closed, so the question takes the focus.
+            window.defer(cx, move |window, cx| {
+                confirm_delete(
+                    deletion_question(&name).into(),
+                    DELETION_NOTE.into(),
+                    move |cx| app.update(cx, |app, cx| app.delete_project(project, cx)),
+                    window,
+                    cx,
+                );
+            });
+        });
     let move_to = move_item(target, cx);
-    menu.item(open)
+    let rows = Menu::new()
+        .row(open)
         .separator()
-        .item(rename)
-        .item(
-            PopupMenuItem::new("Instructions")
+        .row(rename)
+        .row(
+            Row::new("Instructions")
                 .icon(IconName::BookOpen)
                 .on_click(move |_, _, cx| {
                     instructions.update(cx, |app, cx| app.open_instructions(project, cx));
                 }),
         )
-        .item(connectors)
-        .item(
-            PopupMenuItem::new("Attach Folder")
+        .row(connectors)
+        .row(
+            Row::new("Attach Folder")
                 .icon(Lucide::FolderPlus)
                 .disabled(held_back)
                 .on_click(move |_, _, cx| {
@@ -617,8 +620,8 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
                     });
                 }),
         )
-        .item(
-            PopupMenuItem::new("Attach Folder read only")
+        .row(
+            Row::new("Attach Folder Read Only")
                 .icon(READ_ONLY_GLYPH)
                 .disabled(held_back)
                 .on_click(move |_, _, cx| {
@@ -626,25 +629,28 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
                         app.attach_project_folder(project, FolderMode::ReadOnly, cx);
                     });
                 }),
-        )
-        .when(held_back, |menu| {
-            menu.separator().item(PopupMenuItem::label(HELD_BACK))
-        })
-        .when_some(move_to, |menu, move_to| menu.separator().item(move_to))
-        .separator()
-        .item(delete)
+        );
+    let rows = if held_back {
+        held_back_note(rows)
+    } else {
+        rows
+    };
+    rows.separator()
+        .rows(move_to)
+        .row(delete)
+        .build(menu, window, cx)
 }
 
 /// "Move to…", which asks where the Project goes with everything in it,
 /// once the Machine has an Account to choose (ADR 0097).
-fn move_item(target: &ProjectTarget, cx: &App) -> Option<PopupMenuItem> {
+fn move_item(target: &ProjectTarget, cx: &App) -> Option<Row> {
     if !target.app.read(cx).accounts().offers_choice() {
         return None;
     }
     let (project, from) = (target.project, target.account);
     let (app, name) = (target.app.clone(), target.name.clone());
     Some(
-        PopupMenuItem::new("Move to…")
+        Row::new("Move to…")
             .icon(Lucide::ArrowRightLeft)
             .on_click(move |_, window, cx| {
                 let (app, name) = (app.clone(), name.clone());
@@ -694,7 +700,7 @@ fn project_tooltip(project: &ProjectInfo) -> SharedString {
     }
 }
 
-/// The menu beside New Chat: New Cowork task and New Project.
+/// The menu beside New Chat: New Cowork Task and New Project.
 pub(super) fn new_menu(
     view: WeakEntity<MainWindow>,
     app: &Entity<AppState>,
@@ -706,7 +712,7 @@ pub(super) fn new_menu(
         .icon(IconName::ChevronDown)
         .tip("More ways to start")
         .disabled(!connected)
-        .dropdown_menu(move |menu, _, cx| start_menu(menu, &view, &app, cx))
+        .dropdown_menu(move |menu, window, cx| start_menu(menu, &view, &app, window, cx))
 }
 
 /// The items of the menu beside New Chat: a Cowork task and a Project.
@@ -714,6 +720,7 @@ fn start_menu(
     menu: PopupMenu,
     view: &WeakEntity<MainWindow>,
     app: &Entity<AppState>,
+    window: &Window,
     cx: &App,
 ) -> PopupMenu {
     let (blocked, held_back) = {
@@ -724,34 +731,37 @@ fn start_menu(
     let naming = view.clone();
     let grouped = app.read(cx).accounts().groups_sidebar();
     let automation = app.clone();
-    menu.item(
-        PopupMenuItem::new("New Cowork task")
-            .icon(IconName::FolderOpen)
-            .disabled(blocked)
-            .on_click(move |_, _, cx| cowork.update(cx, AppState::new_cowork_task)),
-    )
-    .item(
-        PopupMenuItem::new("New Project")
-            .icon(Lucide::Box)
-            .on_click(move |_, window, cx| {
-                // The window is gone only when it closed.
-                let _gone = naming.update(cx, |this, cx| this.start_naming(window, cx));
-            }),
-    )
     // Grouped by Account, the sidebar has no Automations section of its
     // own to start one from.
-    .when(grouped, |menu| {
-        menu.item(
-            PopupMenuItem::new("New Automation")
-                .icon(Lucide::Zap)
-                .on_click(move |_, _, cx| {
-                    automation.update(cx, AppState::start_new_automation);
+    let new_automation = grouped.then(|| {
+        Row::new("New Automation")
+            .icon(Lucide::Zap)
+            .on_click(move |_, _, cx| {
+                automation.update(cx, AppState::start_new_automation);
+            })
+    });
+    let rows = Menu::new()
+        .row(
+            Row::new("New Cowork Task")
+                .icon(IconName::FolderOpen)
+                .disabled(blocked)
+                .on_click(move |_, _, cx| cowork.update(cx, AppState::new_cowork_task)),
+        )
+        .row(
+            Row::new("New Project")
+                .icon(Lucide::Box)
+                .on_click(move |_, window, cx| {
+                    // The window is gone only when it closed.
+                    let _gone = naming.update(cx, |this, cx| this.start_naming(window, cx));
                 }),
         )
-    })
-    .when(held_back, |menu| {
-        menu.separator().item(PopupMenuItem::label(HELD_BACK))
-    })
+        .rows(new_automation);
+    let rows = if held_back {
+        held_back_note(rows)
+    } else {
+        rows
+    };
+    rows.build(menu, window, cx)
 }
 
 #[cfg(test)]

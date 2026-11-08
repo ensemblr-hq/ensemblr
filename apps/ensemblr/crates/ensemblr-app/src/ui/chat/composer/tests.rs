@@ -439,3 +439,156 @@ fn the_model_control_opens_the_picker_where_a_level_is_picked(cx: &mut TestAppCo
     assert_eq!(draft(&app, &chat, cx).thinking, Some(ThinkingLevel::Low));
     assert!(cx.update(|_, cx| view.read(cx).picker().is_none()));
 }
+
+/// A model of `harness`, its default when `default`.
+fn model(
+    id: &str,
+    harness: ensemblr_core::HarnessId,
+    default: bool,
+) -> ensemblr_core::catalogue::ModelEntry {
+    ensemblr_core::catalogue::ModelEntry {
+        id: id.to_owned(),
+        harness,
+        provider: id.to_owned(),
+        display_name: id.to_owned(),
+        levels: Vec::new(),
+        default_level: None,
+        is_default: default,
+        context_window: None,
+    }
+}
+
+#[gpui::test]
+fn picking_another_harnesss_model_renames_both_headings_in_the_same_update(
+    cx: &mut TestAppContext,
+) {
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::catalogue::{Catalogue, ProviderGroup};
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    let state = cx.update(|_, cx| view.read(cx).state().clone());
+    let sol = model("gpt-6.1-sol", HarnessId::Codex, true);
+    // The composer's heading, and the one drawn while a card takes its place.
+    let headings = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| (state.read(cx).picked_harness(cx), chat.read(cx).picked()))
+    };
+    assert_eq!(
+        headings(cx),
+        (None, None),
+        "nothing guessed before the catalogue"
+    );
+
+    cx.update(|_, cx| {
+        state.update(cx, |state, cx| {
+            state.set_catalogue(Catalogue {
+                groups: vec![
+                    ProviderGroup {
+                        provider: "anthropic".to_owned(),
+                        models: vec![model("opus", HarnessId::ClaudeCode, true)],
+                    },
+                    ProviderGroup {
+                        provider: "openai".to_owned(),
+                        models: vec![sol.clone()],
+                    },
+                ],
+            });
+            cx.notify();
+        });
+    });
+    let default = Some(HarnessId::ClaudeCode);
+    assert_eq!(
+        headings(cx),
+        (default, default),
+        "the default model's Harness"
+    );
+
+    cx.update(|_, cx| state.update(cx, |state, cx| state.pick_model(&sol, None, cx)));
+    let codex = Some(HarnessId::Codex);
+    assert_eq!(headings(cx), (codex, codex));
+}
+
+#[gpui::test]
+fn the_connectors_button_shows_before_its_list_and_counts_once_the_list_arrives(
+    cx: &mut TestAppContext,
+) {
+    let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
+    let (chat, cx) = window(&app, cx);
+    let tabs = tabs(&chat, cx);
+    let timeline = cx.new(|_| {
+        SessionTimeline::with_rows(
+            session_id(1),
+            Vec::new(),
+            Vec::new(),
+            Some(SessionDetail::default()),
+        )
+    });
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline.clone(), cx)));
+    cx.run_until_parked();
+    let view = composer(&chat, cx);
+
+    assert!(
+        ensemblr_ui::probe::bounds("composer-connectors").is_some(),
+        "the footer has no Connectors button before the daemon lists them"
+    );
+    let before = cx.update(|_, cx| view.read(cx).connectors().map(|c| (c.listed, c.count())));
+    assert_eq!(before, Some((false, 0)));
+
+    let detail = SessionDetail {
+        mcp_servers: Some(vec![ensemblr_client::McpServerInfo::named(
+            "notes",
+            "connected",
+        )]),
+        ..SessionDetail::default()
+    };
+    cx.update(|_, cx| timeline.update(cx, |timeline, cx| timeline.set_detail(detail, cx)));
+    cx.run_until_parked();
+
+    let after = cx.update(|_, cx| view.read(cx).connectors().map(|c| (c.listed, c.count())));
+    assert_eq!(
+        after,
+        Some((true, 1)),
+        "the list that arrived later redrew nothing"
+    );
+    assert!(ensemblr_ui::probe::bounds("composer-connectors").is_some());
+}
+
+#[gpui::test]
+fn every_sessions_footer_has_the_connectors_button(cx: &mut TestAppContext) {
+    use ensemblr_core::HarnessId;
+    let cases = [
+        (SessionState::Starting, HarnessId::ClaudeCode, None),
+        (SessionState::Idle, HarnessId::ClaudeCode, Some(Vec::new())),
+        (
+            SessionState::Running,
+            HarnessId::ClaudeCode,
+            Some(Vec::new()),
+        ),
+        // Codex's settings can't change, but the panel still shows them.
+        (SessionState::Idle, HarnessId::Codex, Some(Vec::new())),
+    ];
+    for (state, harness, servers) in cases {
+        ensemblr_ui::probe::clear();
+        let summary = ensemblr_client::SessionSummary {
+            harness,
+            ..session(1, state, 0)
+        };
+        let app = offline(vec![summary], cx);
+        let (chat, cx) = window(&app, cx);
+        let tabs = tabs(&chat, cx);
+        let detail = SessionDetail {
+            mcp_servers: servers,
+            ..SessionDetail::default()
+        };
+        let timeline = cx.new(|_| {
+            SessionTimeline::with_rows(session_id(1), Vec::new(), Vec::new(), Some(detail))
+        });
+        cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline, cx)));
+        cx.run_until_parked();
+
+        assert!(
+            ensemblr_ui::probe::bounds("composer-connectors").is_some(),
+            "no Connectors button for {harness:?} {state:?}"
+        );
+    }
+}

@@ -14,6 +14,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 use super::Column;
 use crate::focus::{Reach as _, Reachable};
 use crate::parts::no_text_selection;
+use crate::state::Fill;
 use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::model::{CallState, Id, ToolKind};
 use crate::timeline::preset::Durations;
@@ -67,7 +68,7 @@ pub(super) fn line(kind: &'static str, id: &Id, cx: &App) -> Stateful<Div> {
 pub(super) fn toggles(line: Stateful<Div>, column: &Column, id: &Id, cx: &App) -> Reachable {
     let toggle = column.actions.toggle.clone();
     let id = id.clone();
-    let hover = cx.theme().muted.opacity(0.5);
+    let hover = Fill::Quiet.color(cx);
     let ink = cx.theme().foreground;
     line.cursor_pointer()
         .hover(move |style| style.bg(hover).text_color(ink))
@@ -122,6 +123,12 @@ pub(super) fn chevron(open: bool, cx: &App) -> Div {
         .child(chevron)
 }
 
+/// The chevron's place on a line that can't open yet, so what ends the
+/// line keeps the column the other lines' ends sit in.
+pub(super) fn chevron_slot() -> Div {
+    div().flex_none().size(px(ICON))
+}
+
 /// Words in ink at the medium weight: a line's verb or outcome.
 pub(super) fn strong(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
@@ -168,15 +175,17 @@ pub(super) fn timed(figure: Div, column: &Column) -> Div {
     }
 }
 
-/// The mark a call or a card in `state` shows, if any: done carries none.
+/// The mark a call or a card in `state` shows, if any: done carries none,
+/// and neither does one still running. The working row and a running task
+/// are the column's only spinners; a running line ends in its time so far
+/// where it has one, still, so a busy turn doesn't spin in six places.
 pub(super) fn state_mark(state: &CallState, cx: &App) -> Option<AnyElement> {
     let (shape, tone) = match state {
-        CallState::Running => (Shape::Working, Tone::Ink),
+        CallState::Running | CallState::Done => return None,
         CallState::Failed { .. } => (Shape::Failed, Tone::Failed),
         CallState::AwaitingApproval => (Shape::NeedsYou, Tone::Needs),
         CallState::Stopped => (Shape::Stopped, Tone::Idle),
         CallState::Refused => (Shape::Refused, Tone::Idle),
-        CallState::Done => return None,
     };
     Some(marks::mark(shape, tone, cx))
 }

@@ -4,6 +4,7 @@
 //! Scratch, each with a checkbox, unchecked: the ones the user checks go to
 //! the trash with it (ADR 0051).
 
+use ensemblr_ui::dialog::{self, Size};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -16,14 +17,11 @@ use gpui::{
 use gpui_component::button::ButtonVariant;
 use gpui_component::checkbox::Checkbox;
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::network::shown_path;
 use crate::model::previews::size;
 use crate::model::storage::deletion::{Deletion, Picked, description};
-
-/// How wide the question before deleting a Task is when it lists files.
-const WIDTH: f32 = 560.;
 
 /// How tall the list of files gets before it scrolls.
 const LIST_HEIGHT: f32 = 220.;
@@ -74,11 +72,10 @@ pub(crate) fn confirm_delete_task(
     }
     let picks = cx.new(|_| DeletePicks::new(elsewhere));
     let delete = Rc::new(delete);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    dialog::open_alert(Size::Medium, window, cx, move |alert, _, _| {
         let (delete, picks) = (Rc::clone(&delete), picks.clone());
         alert
             .confirm()
-            .width(px(WIDTH))
             .title(title.clone())
             .description(v_flex().gap_3().child(text.clone()).child(picks.clone()))
             .ok_text("Delete")

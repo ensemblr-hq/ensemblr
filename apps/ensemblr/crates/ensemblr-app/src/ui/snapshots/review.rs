@@ -17,8 +17,7 @@ use ensemblr_core::review::merge::Blocker;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, AppContext as _, Entity, ParentElement as _, Window, px};
-use gpui_component::WindowExt as _;
+use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
 use super::{Chromes, Scene, fixtures};
 use crate::model::layout;
@@ -44,6 +43,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("review-files", files),
+        scene("review-files-icons", files_icons),
         scene("review-changes", changes),
         scene("review-changes-folders", changes_folders),
         scene("review-changes-empty", changes_empty),
@@ -68,6 +68,12 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-diff-unified", diff_unified),
         scene("review-diff-split", diff_split),
         scene("review-diff-whole", diff_whole),
+        scene("review-diff-toggles-off", |c, w, cx| {
+            diff_toggles(c, w, cx, false)
+        }),
+        scene("review-diff-toggles-on", |c, w, cx| {
+            diff_toggles(c, w, cx, true)
+        }),
         scene("review-markdown", markdown),
         scene("review-conflict", conflict),
         scene("review-merge", |c, w, cx| merge(c, w, cx, Vec::new())),
@@ -140,6 +146,29 @@ fn files(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
             workspace,
             |view| {
                 for dir in ["src", "src/ui"] {
+                    if let Ok(dir) = ensemblr_core::RepoPath::parse(dir) {
+                        view.tree.toggle(&dir);
+                    }
+                }
+            },
+            cx,
+        );
+    });
+    main.into()
+}
+
+/// All files with a root of every kind of file the icons tell apart.
+fn files_icons(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window(chrome, true, PanelTab::AllFiles, w, cx);
+    review.update(cx, |review, cx| {
+        let workspace = workspace_id(fixtures::SELECTED);
+        for listing in data::mixed_listings() {
+            review.receive_listing(workspace, listing, 0, cx);
+        }
+        review.update_view(
+            workspace,
+            |view| {
+                for dir in [".github", "src"] {
                     if let Ok(dir) = ensemblr_core::RepoPath::parse(dir) {
                         view.tree.toggle(&dir);
                     }
@@ -271,6 +300,31 @@ fn diff_whole(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
+/// The diff with the panel closed, so the toolbar has room for its icon
+/// toggles: Wrap, Show hidden and Whole file all `on`, or all off.
+fn diff_toggles(chrome: Chrome, w: &mut Window, cx: &mut App, on: bool) -> AnyView {
+    surface(
+        chrome,
+        w,
+        cx,
+        false,
+        diff_preview(data::DIFF_PATH),
+        data::diff_content(),
+        move |review, _, _, cx| {
+            review.update(cx, |review, cx| {
+                review.set_prefs(
+                    |prefs| {
+                        prefs.wrap = on;
+                        prefs.hidden = on;
+                        prefs.whole = on;
+                    },
+                    cx,
+                );
+            });
+        },
+    )
+}
+
 fn markdown(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let preview = Preview::File {
         workspace: workspace_id(fixtures::SELECTED),
@@ -323,16 +377,11 @@ fn merge(chrome: Chrome, w: &mut Window, cx: &mut App, blockers: Vec<Blocker>) -
         preview.checks.clone_from(&pr.checks);
     }
     review.update(cx, |review, cx| review.receive_checks(Box::new(checks), cx));
-    let title = crate::strings::review::dialogs::merge_title(preview.pr.number);
     let dialog = cx.new(|_| MergeDialog::showing(review, preview));
-    // After the window's root exists: a dialog lives on it.
+    // After the window's root exists: a dialog lives on it. It opens as the
+    // app opens it, so it sits and looks as it does there.
     w.defer(cx, move |window, cx| {
-        window.open_dialog(cx, move |modal, _, _| {
-            modal
-                .width(px(560.))
-                .title(title.clone())
-                .child(dialog.clone())
-        });
+        crate::ui::review::dialogs::show_merge(dialog, window, cx);
     });
     main.into()
 }
@@ -348,12 +397,7 @@ fn discard(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let dialog = cx.new(|_| DiscardDialog::showing(review, DiscardScope::AllUncommitted, preview));
     let title = crate::strings::review::dialogs::discard_title(None);
     w.defer(cx, move |window, cx| {
-        window.open_dialog(cx, move |modal, _, _| {
-            modal
-                .width(px(440.))
-                .title(title.clone())
-                .child(dialog.clone())
-        });
+        crate::ui::review::dialogs::show_discard(dialog, title, window, cx);
     });
     main.into()
 }
@@ -398,14 +442,7 @@ fn searching(
                 .update(cx, |input, cx| input.set_value(query, window, cx));
             search.receive(matches, IndexState::Ready, cx);
         });
-        let top = window.viewport_size().height * 0.15;
-        window.open_dialog(cx, move |modal, _, _| {
-            modal
-                .width(px(640.))
-                .margin_top(top)
-                .close_button(false)
-                .child(search.clone())
-        });
+        crate::ui::review::file_search::show(search, window, cx);
     });
     main.into()
 }

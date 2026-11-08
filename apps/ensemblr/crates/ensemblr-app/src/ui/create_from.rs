@@ -5,12 +5,14 @@
 //! Open with Duplicate branch beside it. What a row does is
 //! `model::create_from`'s; this only shows it.
 
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo};
-use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue};
+use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -21,9 +23,10 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
-    ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+    WindowExt as _, h_flex, v_flex,
 };
 
 use crate::model::View;
@@ -34,20 +37,21 @@ use crate::strings::{create_from as words, failures};
 use crate::ui::avatar::project_avatar;
 use crate::ui::projects::Loaded;
 
-/// The dialog's width, as 0.2's.
-const WIDTH: f32 = 720.;
-
-/// Between the dialog and the window's sides at the least.
-const SIDES: f32 = 48.;
-
-/// The dialog's padding, which the rule under the tabs crosses.
-const PADDING: f32 = 12.;
+/// The dialog's padding, which the rule under the tabs crosses: the
+/// shell's.
+const PADDING: f32 = ensemblr_ui::dialog::PADDING;
 
 /// A row's height.
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 
-/// The list's tallest: seven rows and a half, so more reads as more.
-const LIST_MAX: f32 = ROW * 7.5;
+/// The most rows the list shows at once, each whole.
+const VISIBLE: usize = 7;
+
+/// The list's frame, for the layout tests.
+const LIST: &str = "create-from-list";
+
+/// The search field, for the layout tests.
+const SEARCH: &str = "create-from-search";
 
 /// The avatar in the Project's picker.
 const AVATAR: f32 = 18.;
@@ -64,6 +68,9 @@ enum Act {
 /// One row, as it shows.
 #[derive(Clone)]
 struct Line {
+    /// What it stands for, kept while the rows are worked out again: its
+    /// kind and number or name.
+    key: SharedString,
     /// Its glyph.
     glyph: Icon,
     /// Its number or identifier, in the code face.
@@ -90,6 +97,13 @@ pub(crate) struct CreateFrom {
     made_at: (u64, u64),
     selected: usize,
     scroll: UniformListScrollHandle,
+    /// The chosen row's Workspace on its way: the row's key and the id
+    /// picked for it. Nothing else is made until it shows, then the
+    /// dialog closes.
+    creating: Option<(SharedString, WorkspaceId)>,
+    /// The row whose Workspace couldn't be made, and why: said on the row,
+    /// whose button tries again.
+    failed: Option<(SharedString, String)>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -102,14 +116,20 @@ pub(crate) fn open(
 ) -> Entity<CreateFrom> {
     let view = cx.new(|cx| CreateFrom::new(app.clone(), project, window, cx));
     let shown = view.clone();
-    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .w(width)
-            .p(px(PADDING))
-            .close_button(false)
-            .child(shown.clone())
-    });
+    // A search over results: its field says what it is, Esc closes it.
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Search,
+        ensemblr_ui::dialog::Size::Large,
+        window,
+        cx,
+        // The list runs to the dialog's foot, its own inset the foot's.
+        move |dialog, _, _| {
+            (
+                SharedString::default(),
+                ensemblr_ui::dialog::at_foot(dialog).child(shown.clone()),
+            )
+        },
+    );
     // The dialog takes focus as it opens, and a menu it came from gives it
     // back to what it interrupted as it closes, after this step: the
     // search takes it once both are done.
@@ -158,6 +178,8 @@ impl CreateFrom {
             made_at: (0, 0),
             selected: 0,
             scroll: UniformListScrollHandle::new(),
+            creating: None,
+            failed: None,
             _subscriptions: [typed, followed],
         };
         dialog.load(cx);
@@ -248,6 +270,7 @@ impl CreateFrom {
                         .into_iter()
                         .filter_map(|at| pulls.get(at))
                         .map(|pull| Line {
+                            key: format!("pull-{}", pull.number).into(),
                             glyph: Icon::default().path("icons/git-pull-request.svg"),
                             lead: Some(format!("#{}", pull.number).into()),
                             title: pull.title.clone().into(),
@@ -272,6 +295,7 @@ impl CreateFrom {
                         .into_iter()
                         .filter_map(|at| branches.get(at))
                         .map(|branch| Line {
+                            key: format!("branch-{}", branch.name).into(),
                             glyph: Icon::default().path("icons/git-branch.svg"),
                             lead: None,
                             title: branch.name.clone().into(),
@@ -287,6 +311,7 @@ impl CreateFrom {
                     .into_iter()
                     .filter_map(|at| issues.get(at))
                     .map(|issue| Line {
+                        key: format!("issue-{}", issue.identifier).into(),
                         glyph: if issue.key.source() == IssueSource::Github {
                             Icon::new(IconName::Github)
                         } else {
@@ -320,6 +345,23 @@ impl CreateFrom {
         self.selected = selected;
     }
 
+    /// Shows the selected row's Workspace on its way, or, with `failed`,
+    /// why it wasn't made, for the scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_made(&mut self, failed: Option<&str>, cx: &mut Context<'_, Self>) {
+        let Some(key) = self.rows.get(self.selected).map(|line| line.key.clone()) else {
+            return;
+        };
+        match failed {
+            None => {
+                let id = WorkspaceId::from_uuid(uuid::Uuid::from_u128(0x99));
+                self.creating = Some((key, id));
+            }
+            Some(why) => self.failed = Some((key, why.to_owned())),
+        }
+        cx.notify();
+    }
+
     /// Shows `tab`, its search kept.
     fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.tab == tab {
@@ -335,7 +377,8 @@ impl CreateFrom {
 
     /// Shows `project`'s sources instead.
     fn choose_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
-        if self.project != project {
+        if self.project != project && self.creating.is_none() {
+            self.failed = None;
             self.project = project;
             self.load(cx);
         }
@@ -370,30 +413,76 @@ impl CreateFrom {
     }
 
     /// Does what row `at` offers: its first button, or with `duplicate`
-    /// Duplicate branch; then closes, the new Workspace selected once made.
+    /// Duplicate branch. Open closes at once; a new Workspace keeps the
+    /// dialog with "Creating…" on the row until the Workspace shows, then
+    /// closes with it selected, or says on the row why it wasn't made.
+    /// Nothing else is made meanwhile.
     fn act(&mut self, at: usize, duplicate: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(line) = self.rows.get(at).cloned() else {
             return;
         };
-        let (app, project) = (self.app.clone(), self.project);
-        let handle = Some(window.window_handle());
-        match line.act {
-            Act::Source(Pick::Fork) => return,
-            Act::Source(Pick::Held {
-                duplicate: source, ..
-            }) if duplicate => app.update(cx, |app, cx| {
-                app.create_from(project, source, handle, cx).detach();
-            }),
-            Act::Source(Pick::Held { workspace, .. }) => app.update(cx, |app, cx| {
-                app.select(workspace, cx);
-                app.show(View::Workspace, cx);
-            }),
-            Act::Source(Pick::New { source, .. }) => app.update(cx, |app, cx| {
-                app.create_from(project, source, handle, cx).detach();
-            }),
-            Act::Issue(issue) => crate::state::trackers::create(&app, &issue, project, handle, cx),
+        if self.creating.is_some() {
+            return;
         }
-        window.close_dialog(cx);
+        let (app, project) = (self.app.clone(), self.project);
+        let handle = window.window_handle();
+        let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+        let made = match line.act {
+            Act::Source(Pick::Fork) => return,
+            Act::Source(Pick::Held { workspace, .. }) if !duplicate => {
+                app.update(cx, |app, cx| {
+                    app.select(workspace, cx);
+                    app.show(View::Workspace, cx);
+                });
+                window.close_dialog(cx);
+                return;
+            }
+            Act::Source(
+                Pick::Held {
+                    duplicate: source, ..
+                }
+                | Pick::New { source, .. },
+            ) => app.update(cx, |app, cx| {
+                app.create_picked(project, (id, source), Some(handle), cx)
+            }),
+            Act::Issue(issue) => {
+                let made = crate::state::trackers::create_issue(
+                    &app,
+                    &issue,
+                    (project, Some(id)),
+                    Some(handle),
+                    cx,
+                );
+                cx.spawn(async move |_, _| made.await.map(Some))
+            }
+        };
+        self.creating = Some((line.key.clone(), id));
+        self.failed = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let made = made.await;
+            let shown = this.update(cx, |this, cx| {
+                this.creating = None;
+                match &made {
+                    Ok(Some(_)) => {}
+                    Ok(None) => this.failed = Some((line.key, words::ONE_AT_A_TIME.to_owned())),
+                    Err(error) => this.failed = Some((line.key, failures::of(error))),
+                }
+                cx.notify();
+            });
+            match (shown, made) {
+                // Made and in the store: the dialog goes, the Workspace selected.
+                (Ok(()), Ok(Some(_))) => {
+                    let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
+                }
+                // The dialog was closed meanwhile: a toast says why instead.
+                (Err(_), Err(error)) => cx.update(|cx| {
+                    crate::state::toast::error(handle, failures::of(&error), cx);
+                }),
+                _ => {}
+            }
+        })
+        .detach();
     }
 
     /// The tabs, then the Project's picker at the right.
@@ -432,7 +521,7 @@ impl CreateFrom {
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
         let avatar = project_avatar(&self.app.clone(), self.project, px(AVATAR), cx);
-        let picker = cx.entity().downgrade();
+        let (picker, chosen) = (cx.entity().downgrade(), self.project);
         Button::new("create-from-project")
             .ghost()
             .dense()
@@ -443,13 +532,19 @@ impl CreateFrom {
                     .child(div().font_weight(FontWeight::MEDIUM).child(name))
                     .child(Icon::new(IconName::ChevronsUpDown).small()),
             )
-            .dropdown_menu(move |menu, _, _| {
-                projects.iter().fold(menu, |menu, (id, name)| {
-                    let (id, picker) = (*id, picker.clone());
-                    menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                        let _gone = picker.update(cx, |picker, cx| picker.choose_project(id, cx));
-                    }))
-                })
+            .dropdown_menu(move |menu, window, cx| {
+                projects
+                    .iter()
+                    .fold(Menu::new(), |rows, (id, name)| {
+                        let (id, picker) = (*id, picker.clone());
+                        rows.row(Row::new(name.clone()).checked(id == chosen).on_click(
+                            move |_, _, cx| {
+                                let _gone =
+                                    picker.update(cx, |picker, cx| picker.choose_project(id, cx));
+                            },
+                        ))
+                    })
+                    .build(menu, window, cx)
             })
             .into_any_element()
     }
@@ -461,16 +556,30 @@ impl CreateFrom {
         if count == 0 {
             return status(self.status(cx), cx);
         }
-        let height = (ROW * f32::from(u16::try_from(count).unwrap_or(u16::MAX))).min(LIST_MAX);
+        let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
         let selected = self.selected;
         let this = cx.entity().downgrade();
+        let (creating, failed) = (
+            self.creating.as_ref().map(|(key, _)| key.clone()),
+            self.failed.clone(),
+        );
         uniform_list("create-from-rows", count, move |range, _, cx| {
             range
                 .filter_map(|at| Some((at, rows.get(at)?)))
-                .map(|(at, line)| row(at, line, at == selected, &this, cx))
+                .map(|(at, line)| {
+                    let shown = Shown {
+                        selected: at == selected,
+                        creating: creating.as_ref().map(|key| *key == line.key),
+                        failed: failed
+                            .as_ref()
+                            .filter(|(key, _)| *key == line.key)
+                            .map(|(_, why)| why.as_str()),
+                    };
+                    row(at, line, &shown, &this, cx)
+                })
                 .collect()
         })
-        .h(px(height))
+        .h(height)
         .track_scroll(&self.scroll)
         .into_any_element()
     }
@@ -507,10 +616,17 @@ impl Render for CreateFrom {
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
-            .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small()))
+            .child(
+                div()
+                    .debug_selector(|| SEARCH.to_owned())
+                    .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small())),
+            )
             .child(bar)
-            .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
-            .child(list)
+            .child(
+                v_flex()
+                    .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
+                    .child(ensemblr_ui::dialog::list(list).debug_selector(|| LIST.to_owned())),
+            )
     }
 }
 
@@ -565,29 +681,43 @@ fn status(text: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Row `at`: its glyph, number, title and tag, and, selected, its buttons.
+/// How a row shows besides its line.
+struct Shown<'a> {
+    /// The keyboard's row.
+    selected: bool,
+    /// While a Workspace is made: whether it is this row's.
+    creating: Option<bool>,
+    /// Why this row's Workspace couldn't be made.
+    failed: Option<&'a str>,
+}
+
+/// Row `at`: its glyph, number, title and tag, and, selected, its buttons;
+/// its Workspace on its way, "Creating…" whether selected or not; why it
+/// couldn't be made under its title, with Try again.
 fn row(
     at: usize,
     line: &Line,
-    selected: bool,
+    shown: &Shown<'_>,
     this: &gpui::WeakEntity<CreateFrom>,
     cx: &App,
 ) -> AnyElement {
+    let selected = shown.selected;
     let muted = cx.theme().muted_foreground;
     let pick = this.clone();
     h_flex()
         .id(SharedString::from(format!("create-from-{at}")))
+        .debug_selector(move || format!("create-from-row-{at}"))
         .w_full()
         .h(px(ROW))
         .gap_3()
         .px_3()
         .rounded(cx.theme().radius)
         .cursor_pointer()
-        .when(selected, |row| row.bg(cx.theme().list_active))
+        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
         // The pointer's row a step lighter than the keyboard's, so only one
         // row ever reads as selected.
         .when(!selected, |row| {
-            row.hover(|row| row.bg(cx.theme().list_active.opacity(0.5)))
+            row.hover(|row| row.bg(Fill::Hover.color(cx)))
         })
         .on_click(move |event, window, cx| {
             let _gone = pick.update(cx, |this, cx| {
@@ -611,12 +741,20 @@ fn row(
             )
         })
         .child(
-            div()
+            v_flex()
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .text_body()
-                .child(line.title.clone()),
+                .child(div().truncate().text_body().child(line.title.clone()))
+                .when_some(shown.failed, |title, why| {
+                    title.child(
+                        div()
+                            .debug_selector(move || format!("create-from-failed-{at}"))
+                            .truncate()
+                            .text_small()
+                            .text_color(cx.theme().danger)
+                            .child(SharedString::from(why.to_owned())),
+                    )
+                }),
         )
         .when_some(line.tag.clone(), |row, tag| {
             row.child(
@@ -634,18 +772,53 @@ fn row(
                     .child(tag),
             )
         })
-        .when(selected, |row| row.child(buttons(at, &line.act, this, cx)))
+        .map(|row| match shown.creating {
+            Some(true) => row.child(creating()),
+            Some(false) if selected => row.child(buttons(at, &line.act, (true, false), this, cx)),
+            _ if selected => {
+                let failed = shown.failed.is_some();
+                row.child(buttons(at, &line.act, (false, failed), this, cx))
+            }
+            _ => row,
+        })
+        .into_any_element()
+}
+
+/// The chosen row's button while its Workspace is made: a spinner and
+/// "Creating…", which takes no press.
+fn creating() -> AnyElement {
+    // Loading is as inert as disabled, and keeps the button's colours.
+    Button::new("create-from-creating")
+        .primary()
+        .dense()
+        .icon(Icon::default().path("icons/loader-circle.svg"))
+        .loading(true)
+        .label(words::CREATING)
         .into_any_element()
 }
 
 /// The selected row's buttons: what Enter does, with ↵ in it, and
-/// Duplicate branch beside Open.
-fn buttons(at: usize, act: &Act, this: &gpui::WeakEntity<CreateFrom>, cx: &App) -> AnyElement {
+/// Duplicate branch beside Open; none pressable while another row's
+/// Workspace is made (`busy`), and Try again on a row whose Workspace
+/// couldn't be made (`failed`).
+fn buttons(
+    at: usize,
+    act: &Act,
+    (busy, failed): (bool, bool),
+    this: &gpui::WeakEntity<CreateFrom>,
+    cx: &App,
+) -> AnyElement {
     let button = |id: &'static str, label: &'static str, enter: bool, duplicate: bool| {
         let this = this.clone();
+        let label = if failed && enter && !matches!(act, Act::Source(Pick::Held { .. })) {
+            words::TRY_AGAIN
+        } else {
+            label
+        };
         let button = Button::new(id)
             .dense()
             .label(label)
+            .disabled(busy)
             .on_click(move |_, window, cx| {
                 let _gone = this.update(cx, |this, cx| this.act(at, duplicate, window, cx));
             });
@@ -678,3 +851,9 @@ fn buttons(at: usize, act: &Act, this: &gpui::WeakEntity<CreateFrom>, cx: &App) 
     }
     .into_any_element()
 }
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) mod testing;
+
+#[cfg(test)]
+mod tests;

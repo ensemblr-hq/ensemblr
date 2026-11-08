@@ -1,4 +1,4 @@
-//! A Session's title from the Text generation model (ADR 0146): once its
+//! A Session's title from the Text generation model (ADR 0147): once its
 //! first line names the tab, the daemon asks the setting's model, else
 //! the default `ensemblr_core::text_generation::default_model` picks, for a
 //! title in the background, and the answer replaces the first line if
@@ -84,7 +84,7 @@ pub(super) fn generate(
 /// The models to ask, in order: the setting's, else the default; then
 /// the Session's own, as long as a model was chosen to fall back from.
 /// Empty when no small model runs here: the first line stays, as it did
-/// before ADR 0146.
+/// before ADR 0147.
 fn asks(shared: &Shared, workspace: WorkspaceId, session: SessionId) -> Vec<Ask> {
     let config = shared.state.user_config();
     let harnesses = &shared.sessions.harnesses;

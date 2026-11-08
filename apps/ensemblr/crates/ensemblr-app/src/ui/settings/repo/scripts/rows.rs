@@ -4,16 +4,19 @@
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
+use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, Pick, choice_with_icon, picker};
+use ensemblr_ui::settings_parts::choices::{
+    MENU_WIDTH, Pick, choice_extra, choice_with_icon, picker,
+};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     Anchor, AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _,
     Styled as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::InputState;
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{Disableable as _, Icon, IconName, h_flex};
 
@@ -23,8 +26,13 @@ use crate::model::settings::repo::{built_in, icon_name, row, with_default, with_
 use crate::strings::repo_settings as words;
 use crate::ui::settings::row::{RowState, setting_row};
 
-/// How wide an icon picker's place is, so every row's command lines up.
-const ICON_WIDTH: f32 = 150.;
+/// A script icon choice's glyph column before its name: a small icon and
+/// its gap.
+const ICON_LEAD: f32 = 14. + 8.;
+
+/// The icon picker: square, a dense control's height, so every row's
+/// command lines up.
+const ICON_WIDTH: f32 = ensemblr_ui::parts::DENSE_CONTROL;
 
 pub(super) fn run_mode(
     view: &RepoSettingsView,
@@ -158,10 +166,7 @@ pub(super) fn run_script(
     let control = h_flex()
         .gap_2()
         .flex_wrap()
-        .child(field(
-            Input::new(command).dense().disabled(off),
-            COMMAND_WIDTH,
-        ))
+        .child(field(super::command_input(command, off, cx), COMMAND_WIDTH))
         .child(h_flex().w(px(ICON_WIDTH)).flex_none().child(icons))
         .child(remove)
         .into_any_element();
@@ -229,8 +234,9 @@ fn glyph(icon: RunIcon) -> Icon {
     Icon::default().path(crate::ui::dock::run_icon(icon))
 }
 
-/// Run script `index`'s icon picker: the glyph and its name on the button
-/// and on every item, as the dock will show it.
+/// Run script `index`'s icon picker: the glyph alone on the button, its
+/// name in the tooltip, and the glyph and name on every item, as the dock
+/// will show it.
 fn icon_picker(
     index: usize,
     current: RunIcon,
@@ -243,18 +249,16 @@ fn icon_picker(
         .probe(id)
         .dense()
         .outline()
+        .w(px(ICON_WIDTH))
         .icon(glyph(current))
-        .label(words::icon(&icon_name(current)))
-        .dropdown_caret(true)
+        .tip(words::icon_tip(&icon_name(current)))
         .disabled(off)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            RunIcon::ALL.iter().fold(
-                menu.min_w(px(MENU_WIDTH))
-                    .max_w(px(MENU_WIDTH))
-                    .scrollable(true),
-                |menu, icon| {
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+            RunIcon::ALL
+                .iter()
+                .fold(Menu::new(), |rows, icon| {
                     let (icon, writer) = (*icon, writer.clone());
-                    menu.item(
+                    rows.tall_item(
                         choice_with_icon(
                             MENU_WIDTH,
                             Some(glyph(icon)),
@@ -271,9 +275,10 @@ fn icon_picker(
                                 this.write(next, cx);
                             });
                         }),
+                        choice_extra(MENU_WIDTH, ICON_LEAD, ""),
                     )
-                },
-            )
+                })
+                .build(menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)), window, cx)
         })
         .into_any_element()
 }

@@ -88,6 +88,7 @@ async fn a_daemon_whose_store_is_held_up_exits_soon_after_it_is_asked_to_stop() 
     for _ in 0..WORKSPACES {
         let workspace = client
             .create_workspace(NewWorkspace {
+                id: None,
                 project: project.id,
                 source: SourceRequest::DefaultBranch,
                 base: None,

@@ -69,7 +69,7 @@ pub use connector::{
     ConnectorChangeSpec, ConnectorChanges, ConnectorInfo, ConnectorScope, ConnectorStatus,
     ConnectorTool, ConnectorsReport, NamedConnectorSetting,
 };
-pub use defaults::NewTaskDefaults;
+pub use defaults::{HarnessModels, NewTaskDefaults, StarModel};
 pub use diagnostics::{
     Diagnostics, HarnessCheck, HarnessStatus, LogSink, StorageKind, StorageUsage, Support,
 };

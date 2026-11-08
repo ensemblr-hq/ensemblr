@@ -29,6 +29,7 @@
 //! English); what the app shows is the [`RefuseReason`] code.
 
 pub mod brief;
+mod connector;
 pub mod control;
 mod gate;
 pub mod reason;

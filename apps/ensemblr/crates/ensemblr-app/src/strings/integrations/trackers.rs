@@ -9,7 +9,7 @@ use crate::model::trackers::{Banner, Sort, SourceFacet};
 /// What `failure` says.
 pub(super) fn failure(failure: &IntegrationsFailure) -> String {
     match failure {
-        IntegrationsFailure::NoLinkedIssue => "This workspace wasn't created from an issue.".to_owned(),
+        IntegrationsFailure::NoLinkedIssue => "This Workspace wasn't created from an issue.".to_owned(),
         IntegrationsFailure::IssueNotTaken { .. } => {
             "That repository's [linear] teams don't include this issue's team. Pick another repository, or add the team in .ensemblr/settings.toml.".to_owned()
         }
@@ -58,14 +58,25 @@ pub(crate) const ME: &str = "Me";
 pub(crate) const UNASSIGNED: &str = "Unassigned";
 /// The Assignee menu's heading over the people.
 pub(crate) const ASSIGNEE: &str = "Assignee";
+
+/// The issue view menu's heading over its sources.
+pub(crate) const SOURCE: &str = "Source";
+
+/// The issue view menu's heading over its sorts.
+pub(crate) const SORT_BY: &str = "Sort by";
 /// Refresh, the toolbar's.
 pub(crate) const REFRESH: &str = "Refresh issues";
 /// The stamp before the sources answered once.
 pub(crate) const NEVER_UPDATED: &str = "Not updated yet";
 
-/// The freshness stamp: "Updated 4 min ago".
-pub(crate) fn updated(ago: &str) -> String {
-    format!("Updated {ago}")
+/// The freshness stamp: "Updated 4 min ago" while every source answers,
+/// "Last fetched 4 min ago" once one fails and the rows are the cache's.
+pub(crate) fn updated(ago: &str, stale: bool) -> String {
+    if stale {
+        format!("Last fetched {ago}")
+    } else {
+        format!("Updated {ago}")
+    }
 }
 
 /// One banner: the sources folded, and why they couldn't be read.
@@ -76,7 +87,7 @@ pub(crate) fn banner(banner: &Banner) -> String {
     };
     let why = match banner.problem {
         SourceProblem::GhMissing => "gh isn't installed",
-        SourceProblem::GhNotAuthenticated => "gh isn't signed in. Run gh auth login",
+        SourceProblem::GhNotAuthenticated => "gh isn't signed in",
         SourceProblem::GhRateLimited => "GitHub is limiting requests. Try again later",
         SourceProblem::GhFailed => "gh failed. Its log says why",
         SourceProblem::Linear { .. } => "Linear didn't answer",
@@ -113,7 +124,7 @@ pub(crate) const CREATE_WORKSPACE: &str = "Create Workspace from Issue…";
 /// The card menu's.
 pub(crate) const DISMISS: &str = "Dismiss from Backlog";
 /// A card waiting for its Workspace.
-pub(crate) const CREATING: &str = "Creating workspace…";
+pub(crate) const CREATING: &str = "Creating Workspace…";
 
 /// The repository choice's title.
 pub(crate) const CHOOSE_REPOSITORY: &str = "Which repository is this for?";
@@ -121,13 +132,13 @@ pub(crate) const CHOOSE_REPOSITORY: &str = "Which repository is this for?";
 pub(crate) const CHOOSE_REPOSITORY_WHY: &str = "More than one repository takes this issue.";
 
 /// The Issues dialog's title.
-pub(crate) const PICKER_TITLE: &str = "New workspace from issue";
+pub(crate) const PICKER_TITLE: &str = "New Workspace from issue";
 /// Its search field's placeholder.
 pub(crate) const PICKER_SEARCH: &str = "Search issues";
 /// Its repository picker's label.
 pub(crate) const PICKER_REPOSITORY: &str = "Repository";
 /// Its button.
-pub(crate) const PICKER_CREATE: &str = "Create workspace";
+pub(crate) const PICKER_CREATE: &str = "Create Workspace";
 /// Its cancel button.
 pub(crate) const PICKER_CANCEL: &str = "Cancel";
 /// Its list with nothing in it.
@@ -135,7 +146,7 @@ pub(crate) const PICKER_EMPTY: &str = "No open issues for this repository.";
 /// Its list when the search matches nothing.
 pub(crate) const PICKER_NO_MATCH: &str = "No issues match.";
 /// Its list with no Project yet.
-pub(crate) const PICKER_NO_PROJECT: &str = "Open a project first.";
+pub(crate) const PICKER_NO_PROJECT: &str = "Open a Project first.";
 
 /// How many issues the picker lists.
 pub(crate) fn picker_count(count: usize) -> String {
@@ -160,7 +171,7 @@ mod tests {
         };
         assert_eq!(
             banner(&one),
-            "o/r couldn't be read: gh isn't signed in. Run gh auth login. Showing the last issues fetched."
+            "o/r couldn't be read: gh isn't signed in. Showing the last issues fetched."
         );
         let three = Banner {
             sources: vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],

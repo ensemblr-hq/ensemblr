@@ -128,12 +128,12 @@ impl Palette {
                 needs: 0x004e_bdf7,
                 attention: 0x00f2_c230,
                 attention_text: 0x00f2_c230,
-                failed: 0x00f0_5560,
+                failed: 0x00f3_606a,
                 failed_text: 0x00ff_7a83,
                 finished: 0x00dd_ae6c,
                 finished_text: 0x00dd_ae6c,
                 diff_add: 0x004e_bdf7,
-                diff_remove: 0x00f0_5560,
+                diff_remove: 0x00f3_606a,
             },
         }
     }
@@ -358,7 +358,7 @@ mod tests {
             (
                 Palette::Tritan,
                 true,
-                ["#4ebdf7", "#f05560", "#ddae6c", "#4ebdf7", "#f05560"],
+                ["#4ebdf7", "#f3606a", "#ddae6c", "#4ebdf7", "#f3606a"],
             ),
         ];
         let written = |hex: u32| format!("#{hex:06x}");

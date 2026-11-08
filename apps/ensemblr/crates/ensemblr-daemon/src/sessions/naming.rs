@@ -1,7 +1,7 @@
 //! Naming from the first message (spec 11, plan §3.13): a Session's chat
 //! tab takes the first line of its first message at once, on every Harness
 //! alike (no Harness's own title request, phase 6 Q10), until the Text
-//! generation model's title replaces it (`titles`, ADR 0146); and the
+//! generation model's title replaces it (`titles`, ADR 0147); and the
 //! first message of a Workspace names the Workspace provisionally, once,
 //! as phase 4's `ProposeName` does.
 

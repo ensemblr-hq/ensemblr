@@ -154,21 +154,22 @@ const fn column_label(column: BoardColumn) -> &'static str {
 pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
     match reason {
         DisabledReason::Disconnected => "Ensemblr isn't connected to its daemon.",
-        DisabledReason::NothingSelected => "Select a workspace first.",
+        DisabledReason::NothingSelected => "Select a Workspace first.",
         DisabledReason::NoWindow => "Open the Ensemblr window first.",
         DisabledReason::NotOnBoard => "Works on the Board.",
         DisabledReason::NoSidebar => "This view has no sidebar.",
         DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",
-        DisabledReason::NoChatTabs => "Works in a workspace's chat tabs.",
+        DisabledReason::NoChatTabs => "Works in a Workspace's Chat tabs.",
         DisabledReason::NoTurn => "No turn is running in this tab.",
+        DisabledReason::NoClosedTab => "No tab was closed in this Workspace.",
         DisabledReason::Terminal(reason) => super::terminals::reason(reason),
         DisabledReason::Review(reason) => super::review::reason(reason),
         DisabledReason::Sync(why) => super::sync::reason(why),
         DisabledReason::Integrations(why) => super::integrations::reason(why),
         DisabledReason::NoPlan => "No plan is waiting for review in this tab.",
-        DisabledReason::TurnsRunning => "Wait for this workspace's agents to finish.",
+        DisabledReason::TurnsRunning => "Wait for this Workspace's agents to finish.",
     }
 }
 
@@ -185,59 +186,9 @@ pub(crate) fn name_keys_for_mac(mac: bool) {
 }
 
 /// A chord as the keyboard in front of the user names it: `⌥⌘↓` on macOS,
-/// `Ctrl+Alt+Down` on Linux.
+/// `Ctrl+Alt+Down` on Linux. The caps are [`super::shortcuts::caps`]'s, so
+/// every place a chord shows names it one way.
 pub(crate) fn chord(chord: &str) -> String {
     let mac = MAC_KEYS.load(std::sync::atomic::Ordering::Relaxed);
-    let mut parts: Vec<&str> = chord.split('-').collect();
-    let key = key_name(parts.pop().unwrap_or_default(), mac);
-    // macOS's order is Control, Option, Shift, Command; Linux's the same.
-    let order = ["ctrl", "alt", "shift", "secondary", "cmd"];
-    let held: Vec<&str> = order
-        .iter()
-        .filter(|modifier| parts.contains(modifier))
-        .map(|modifier| modifier_name(modifier, mac))
-        .collect();
-    if mac {
-        held.concat() + &key
-    } else {
-        held.into_iter()
-            .map(str::to_owned)
-            .chain(std::iter::once(key))
-            .collect::<Vec<_>>()
-            .join("+")
-    }
-}
-
-/// A modifier's name or glyph.
-const fn modifier_name(modifier: &str, mac: bool) -> &'static str {
-    match (modifier.as_bytes(), mac) {
-        (b"ctrl", true) => "\u{2303}",
-        (b"alt", true) => "\u{2325}",
-        (b"shift", true) => "\u{21e7}",
-        (b"secondary" | b"cmd", true) => "\u{2318}",
-        (b"ctrl" | b"secondary", false) => "Ctrl",
-        (b"alt", false) => "Alt",
-        (b"shift", false) => "Shift",
-        _ => "Super",
-    }
-}
-
-/// A key's name or glyph.
-fn key_name(key: &str, mac: bool) -> String {
-    let named = match (key, mac) {
-        ("up", true) => "\u{2191}",
-        ("down", true) => "\u{2193}",
-        ("left", true) => "\u{2190}",
-        ("right", true) => "\u{2192}",
-        ("enter", true) => "\u{21a9}",
-        ("escape", true) => "\u{238b}",
-        ("up", false) => "Up",
-        ("down", false) => "Down",
-        ("left", false) => "Left",
-        ("right", false) => "Right",
-        ("enter", false) => "Enter",
-        ("escape", false) => "Esc",
-        _ => return key.to_uppercase(),
-    };
-    named.to_owned()
+    super::shortcuts::caps(chord, mac).join(if mac { "" } else { "+" })
 }

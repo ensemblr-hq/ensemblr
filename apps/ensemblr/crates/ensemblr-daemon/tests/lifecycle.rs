@@ -415,6 +415,7 @@ async fn a_name_given_at_create_names_the_folder_and_a_cut_branch() {
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
     let named = |source| NewWorkspace {
+        id: None,
         name: Some("Dark mode".to_owned()),
         ..new_workspace(project.id, source)
     };

@@ -1,7 +1,7 @@
 //! The wizard's footer: the way back (or out) on the left, and on the right
 //! Do this later, Check again and the one primary, Continue or what Ready
 //! does. A Continue that is off says why at the head of the buttons; on
-//! Welcome it shows only once a start is picked.
+//! Welcome the one way out is Skip for now, opposite Continue.
 
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -40,22 +40,10 @@ pub(super) fn footer(
     };
     let mut right: Vec<AnyElement> = Vec::new();
     match step {
-        Step::Welcome => {
-            right.push(ghost(
-                "decide-later",
-                words::DECIDE_LATER,
-                entity,
-                |onboarding, cx| {
-                    onboarding.pick(None, cx);
-                    onboarding.proceed(cx);
-                },
-            ));
-            // Continue goes on with the picked start, so it shows only once
-            // there is one: three ways past one choice read as a puzzle.
-            if wizard.start.is_some() {
-                right.push(proceed(entity, true, "", cx));
-            }
-        }
+        // One way out, Skip for now on the left, and one way on, Continue:
+        // with a start picked it goes on with it, with none the setup
+        // steps go on and Ready opens the app with no Project added.
+        Step::Welcome => right.push(proceed(entity, true, "", cx)),
         Step::Harness | Step::Github | Step::Linear => {
             let live = wizard.can_continue(onboarding.report());
             if !live {

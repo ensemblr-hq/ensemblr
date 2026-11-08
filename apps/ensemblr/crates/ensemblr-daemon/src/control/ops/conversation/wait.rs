@@ -370,9 +370,14 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         )));
     }
     let next = shared.control.conversations.started(target) + 1;
-    let sent = sessions::send(shared, target, Message::text(args.prompt), SendHow::Queue)
-        .await
-        .map_err(|failure| failed(origin, &failure))?;
+    let sent = sessions::send(
+        shared,
+        target,
+        Message::text(args.prompt),
+        (SendHow::Queue, None),
+    )
+    .await
+    .map_err(|failure| failed(origin, &failure))?;
     let delivered = match sent {
         Response::Sent {
             disposition: Disposition::Queue,

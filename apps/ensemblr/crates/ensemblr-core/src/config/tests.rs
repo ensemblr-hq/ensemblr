@@ -200,6 +200,22 @@ fn a_removed_setting_in_an_old_file_loads_without_a_diagnostic() {
 }
 
 #[test]
+fn the_retired_title_bar_choice_in_an_old_file_loads_and_is_ignored() {
+    let loaded = parse(r#"{ "app": { "appearance": { "titleBar": "system" } } }"#).unwrap();
+
+    assert_eq!(loaded.diagnostics, []);
+    assert_eq!(
+        loaded.raw["app"]["appearance"]["titleBar"],
+        json!("system"),
+        "an old file keeps what it had"
+    );
+    assert_eq!(
+        crate::config::spec::SettingId::from_key("app.appearance.titleBar"),
+        None
+    );
+}
+
+#[test]
 fn an_unknown_key_is_diagnosed_and_kept() {
     let loaded =
         parse(r#"{ "theme": "dark", "app": { "git": { "signCommits": true } } }"#).unwrap();

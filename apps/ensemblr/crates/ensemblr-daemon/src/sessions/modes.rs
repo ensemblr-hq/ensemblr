@@ -69,6 +69,8 @@ pub(crate) struct Facts {
     pub(crate) role: Role,
     /// How it delegates, pinned when it opened (phase 12).
     pub(crate) mechanism: Mechanism,
+    /// Its Connectors set to Ask first or Off (ADR 0145).
+    pub(crate) connectors: Vec<ensemblr_core::connector::ConnectorRule>,
 }
 
 impl Modes {
@@ -140,6 +142,7 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
             Delegation::Ensemblr => Mechanism::Ensemblr,
             Delegation::Native => Mechanism::Native,
         },
+        connectors: crate::connectors::rules(shared, session, harness),
     })
 }
 
@@ -321,7 +324,7 @@ pub(crate) async fn send(
     session: SessionId,
     message: Message,
 ) -> Result<Response, Failure> {
-    super::open::send(shared, session, message, SendHow::Auto).await
+    super::open::send(shared, session, message, (SendHow::Auto, None)).await
 }
 
 /// Opens a Session as `StartSession` does: Hand off's.
@@ -354,6 +357,7 @@ mod tests {
             running,
             role: Role::Root,
             mechanism: Mechanism::Ensemblr,
+            connectors: Vec::new(),
         }
     }
 

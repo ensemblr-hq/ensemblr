@@ -27,7 +27,7 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 use serde_json::{Value, json};
 
-use super::{RowState, heading, setting_row_over};
+use super::{Badge, Off, RowState, heading, setting_row_over};
 use crate::model::settings::Pane;
 use crate::model::settings::panes::{self, GroupId};
 use crate::model::settings::rows::{self, Facts, RowModel};
@@ -66,7 +66,6 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         | S::PermissionMode
         | S::BranchPrefixSource
         | S::MarkdownStyle
-        | S::TitleBar
         | S::DelegationInitiative
         | S::ClaudeSubagentMode => Control::Radios,
         S::Theme | S::IncreaseContrast | S::ReduceMotion => Control::Segmented,
@@ -220,11 +219,26 @@ impl Form {
     fn radio_section(&self, id: GroupId, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
         let state = self.state(row, cx);
         let line = words::description(row.id).or(words::group_line(id));
+        // An inert setting's radios would offer a choice that does nothing:
+        // it is one disabled row in a card under the group's title.
+        if state.off == Some(Off::Inert) {
+            let body = group(vec![self.setting(row, window, cx)], cx);
+            return section(words::group(id), line, body, cx).into_any_element();
+        }
+        // A locked one has no choice to offer: one row with its value and
+        // Locked beside it, as a locked switch's is.
+        if state.badge == Some(Badge::Locked) {
+            let body = group(vec![self.locked_radios(row, cx)], cx);
+            return section(words::group(id), line, body, cx).into_any_element();
+        }
         let head = heading(words::group(id), line, true, &state, cx);
+        let inert = false;
         v_flex()
             .gap_3()
             .child(head)
-            .child(self.radio_list(row, window, cx))
+            .when(!inert, |block| {
+                block.child(self.radio_list(row, window, cx))
+            })
             .when_some(state.problem, |block, problem| {
                 block.child(problem_note(problem, cx))
             })
@@ -248,6 +262,10 @@ impl Form {
             };
             match control_of(id) {
                 Control::Pane => {}
+                // An inert radio setting is a disabled row with the others.
+                Control::Radios if self.state(&row, cx).off == Some(Off::Inert) => {
+                    boxed.push(self.setting(&row, window, cx));
+                }
                 Control::Radios => {
                     if !boxed.is_empty() {
                         blocks.push(group(std::mem::take(&mut boxed), cx).into_any_element());
@@ -278,6 +296,15 @@ impl Form {
         window: &Window,
         cx: &App,
     ) -> AnyElement {
+        let state = self.state(row, cx);
+        // An inert setting with a sentence of its own says it whole, with no
+        // "Not available yet" beside it.
+        if state.off == Some(Off::Inert)
+            && let Some(sentence) = words::inert_sentence(row.id)
+        {
+            let state = RowState { off: None, ..state };
+            return setting_row_over(sentence, None, div().into_any_element(), &state, extra, cx);
+        }
         let key = row.id.key();
         let control = div()
             .debug_selector(move || format!("control-{key}"))
@@ -287,7 +314,7 @@ impl Form {
             words::label(row.id),
             words::description(row.id).map(SharedString::from),
             control,
-            &self.state(row, cx),
+            &state,
             extra,
             cx,
         )
@@ -303,7 +330,9 @@ impl Form {
             Control::Stepper => self.stepper(row, off, cx),
             Control::Field => self.field(row, off),
             Control::List => list(row, cx),
-            Control::Radios | Control::Pane => div().into_any_element(),
+            // Drawn as a row only while locked: the choice in effect.
+            Control::Radios => chosen(row, cx),
+            Control::Pane => div().into_any_element(),
         }
     }
 
@@ -412,17 +441,33 @@ impl Form {
     fn radio_block(&self, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
         let id = row.id;
         let state = self.state(row, cx);
-        let list = self.radio_list(row, window, cx);
+        let inert = state.off == Some(Off::Inert);
+        if state.badge == Some(Badge::Locked) {
+            return group(vec![self.setting(row, window, cx)], cx).into_any_element();
+        }
         let head = heading(words::label(id), words::description(id), false, &state, cx);
         v_flex()
             .gap_2()
             // The label line sits on the pane, the radios in their box.
             .child(head)
-            .child(list)
+            .when(!inert, |block| block.child(self.radio_list(row, window, cx)))
             .when_some(state.problem, |block, problem| {
                 block.child(problem_note(problem, cx))
             })
             .into_any_element()
+    }
+
+    /// A locked radio setting under its group's title, whose line already
+    /// says what it is: its label, then its choice and Locked.
+    fn locked_radios(&self, row: &RowModel, cx: &App) -> AnyElement {
+        setting_row_over(
+            words::label(row.id),
+            None,
+            chosen(row, cx),
+            &self.state(row, cx),
+            None,
+            cx,
+        )
     }
 
     /// `row`'s radios in their box.
@@ -615,8 +660,21 @@ impl gpui::Render for FormPane {
 
 /// A pane's sections, one under the other.
 pub(crate) fn stack(sections: Vec<AnyElement>) -> gpui::Div {
-    v_flex().gap(px(SECTION_GAP)).children(sections)
+    v_flex()
+        .gap(px(ensemblr_ui::settings_parts::SECTION_GAP))
+        .children(sections)
 }
 
-/// The space between a pane's sections.
-pub(crate) const SECTION_GAP: f32 = 28.;
+/// The name of `row`'s choice in effect, as a locked row shows it.
+fn chosen(row: &RowModel, cx: &App) -> AnyElement {
+    let value = row.text().unwrap_or_default();
+    let name = match words::option(row.id, value) {
+        "" => value.to_owned(),
+        name => name.to_owned(),
+    };
+    div()
+        .text_body()
+        .text_color(cx.theme().muted_foreground)
+        .child(name)
+        .into_any_element()
+}

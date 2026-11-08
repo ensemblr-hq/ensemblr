@@ -69,7 +69,9 @@ pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
     let shown = span(count, at, slots(height));
     root.child(
         v_flex()
+            .id("timeline-rail")
             .debug_selector(|| "timeline-rail".to_owned())
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.wake(*hovered, cx)))
             .size_full()
             .justify_center()
             .py(px(RAIL_PAD))
@@ -114,7 +116,7 @@ fn tick(
     let hovered = rail.hovered == Some(index);
     let near = at.and_then(|at| falloff(at.abs_diff(index)));
     let (length, color) = if at == Some(index) {
-        (CURRENT_TICK, cx.theme().foreground)
+        (CURRENT_TICK, theme::accent(cx))
     } else if hovered {
         (HOVERED_TICK, cx.theme().foreground.opacity(0.7))
     } else if let Some((length, lift)) = near {
@@ -122,7 +124,9 @@ fn tick(
     } else {
         (TICK, resting(cx))
     };
-    let color = color.opacity(strength(index, shown, rail.prompts.len()));
+    // Hidden at rest; the tick keeps its place, so the pointer still finds it.
+    let seen = if rail.visible() { 1. } else { 0. };
+    let color = color.opacity(strength(index, shown, rail.prompts.len()) * seen);
     let card = (rail.carded() == Some(index))
         .then(|| rail.prompts.get(index).map(|prompt| card(prompt, cx)))
         .flatten();

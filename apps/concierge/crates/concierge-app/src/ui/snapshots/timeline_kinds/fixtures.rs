@@ -597,6 +597,7 @@ pub(super) fn notes() -> Vec<Line> {
             "failure",
             Entry::Failure(Failure {
                 title: "Claude hit its usage limit".into(),
+                command: None,
                 next: Some("The Task goes on once the limit lifts.".into()),
                 recoveries: vec![
                     recovery("retry", "Try again", ChoiceStyle::Outline),

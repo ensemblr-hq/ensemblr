@@ -6,43 +6,65 @@
 
 use ensemblr_client::ConflictKind;
 use ensemblr_core::review::ChangeStatus;
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, Window, div,
-    px,
+    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex};
+use gpui_component::menu::DropdownMenu as _;
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
+use crate::command::CommandId;
 use crate::command::review::ReviewCommand;
 use crate::model::review::language;
 use crate::state::review::code_doc::{CodeDoc, Content};
 use crate::state::review::{Prefs, ReviewState};
 use crate::strings::review::{self as review_words, surface as words};
 use crate::ui::review::{commands, parts};
+use crate::ui::sidebar::nav::tip_with_keys;
 
 /// The header's height (DL §2.8: the strips are 36).
 pub(super) const HEIGHT: f32 = 36.;
 
-/// A toolbar toggle that runs `command`.
+/// A toolbar toggle that runs `command`: an icon, named by its tooltip,
+/// lit in the accent while on, as Plan and AFK are.
 fn toggle(
     id: &'static str,
-    label: &'static str,
+    icon: impl Into<Icon>,
+    tip: &'static str,
     on: bool,
     command: ReviewCommand,
     review: &Entity<ReviewState>,
+    cx: &App,
 ) -> Button {
     let review = review.clone();
-    Button::new(id)
+    let button = Button::new(id)
         .ghost()
         .dense()
-        .label(label)
-        .selected(on)
-        .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
+        .icon(icon)
+        .tip(tip_with_keys(tip, CommandId::Review(command)))
+        .debug_selector(move || id.to_owned())
+        .on_click(move |_, window, cx| commands::run(command, &review, window, cx));
+    ensemblr_ui::state::toggle(button, on, cx)
+}
+
+/// A two-way choice as one segmented control: a sunken track, the chosen
+/// side raised, as Settings' segmented controls draw.
+fn segments(sides: [Button; 2], cx: &App) -> impl IntoElement {
+    let (track, _) = ensemblr_ui::settings_parts::choices::segment_fills(cx);
+    h_flex()
+        .flex_none()
+        .p(px(ensemblr_ui::settings_parts::choices::SEGMENT_INSET))
+        .gap(px(ensemblr_ui::settings_parts::choices::SEGMENT_INSET))
+        .rounded(cx.theme().radius)
+        .bg(track)
+        .children(sides)
 }
 
 /// One side of a two-way choice: runs `command` only when it isn't the
@@ -53,13 +75,23 @@ fn choice(
     chosen: bool,
     command: ReviewCommand,
     review: &Entity<ReviewState>,
+    cx: &App,
 ) -> Button {
     let review = review.clone();
+    let (_, thumb) = ensemblr_ui::settings_parts::choices::segment_fills(cx);
+    let radius = cx.theme().radius - px(ensemblr_ui::settings_parts::choices::SEGMENT_INSET);
     Button::new(id)
         .ghost()
         .dense()
         .label(label)
-        .selected(chosen)
+        .rounded(radius)
+        .when(chosen, |button| {
+            button
+                .bg(thumb)
+                .border_1()
+                .border_color(ensemblr_ui::chrome::raised_edge(cx))
+                .text_color(cx.theme().foreground)
+        })
         .on_click(move |_, window, cx| {
             if !chosen {
                 commands::run(command, &review, window, cx);
@@ -92,6 +124,7 @@ pub(super) fn header(
         Content::File { answer, .. } => (None, None, answer.outside),
         Content::Loading | Content::Failed(_) => (None, None, false),
     };
+    let glyph = ensemblr_ui::file_icon::file(&name);
     parts::hairline_bottom(h_flex(), window, cx)
         .h(px(HEIGHT))
         .flex_none()
@@ -106,6 +139,12 @@ pub(super) fn header(
             h_flex()
                 .min_w_0()
                 .gap_2()
+                .child(
+                    Icon::new(glyph)
+                        .size_3p5()
+                        .flex_none()
+                        .text_color(cx.theme().muted_foreground),
+                )
                 .child(
                     div()
                         .flex_none()
@@ -136,12 +175,65 @@ pub(super) fn header(
         .into_any_element()
 }
 
+/// Under this width the toolbar folds wrap, hidden characters and whole
+/// file into the View menu.
+const COMPACT_UNDER: f32 = 720.;
+
+/// The View menu: the toggles that don't fit, each checked while on.
+fn view_menu(
+    prefs: Prefs,
+    diff: bool,
+    source: bool,
+    review: &Entity<ReviewState>,
+) -> impl IntoElement + use<> {
+    let review = review.clone();
+    Button::new("surface-view")
+        .ghost()
+        .dense()
+        .label(words::VIEW)
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, window, cx| {
+            let item = |label: &'static str, on: bool, command: ReviewCommand| {
+                let review = review.clone();
+                Row::new(label)
+                    .checked(on)
+                    .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
+            };
+            let rows = Menu::new();
+            let rows = if source {
+                rows.row(item(
+                    words::MENU_WRAP,
+                    prefs.wrap,
+                    ReviewCommand::ToggleWrap,
+                ))
+                .row(item(
+                    words::MENU_HIDDEN,
+                    prefs.hidden,
+                    ReviewCommand::ToggleHiddenChars,
+                ))
+            } else {
+                rows
+            };
+            let rows = if diff {
+                rows.row(item(
+                    words::MENU_WHOLE,
+                    prefs.whole,
+                    ReviewCommand::ToggleFileMode,
+                ))
+            } else {
+                rows
+            };
+            rows.build(menu, window, cx)
+        })
+}
+
 /// The toolbar.
 fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
     let prefs: Prefs = review.read(cx).prefs();
     let diff = doc.content_is_diff();
     let markdown = !diff && language::is_markdown(&doc.title());
     let split_on = prefs.split && doc.can_split();
+    let compact = doc.width() > 0. && doc.width() < COMPACT_UNDER;
     let viewed = doc.path().and_then(|path| {
         let list = review.read(cx).shown().changes.clone()?;
         list.files
@@ -153,27 +245,39 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
         .flex_none()
         .gap_1()
         .when(diff, |bar| {
-            bar.child(choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review))
-                .child(
-                    choice("surface-split", words::SPLIT, split_on, ReviewCommand::ToggleSplit, review)
+            bar.child(segments(
+                [
+                    choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review, cx),
+                    choice("surface-split", words::SPLIT, split_on, ReviewCommand::ToggleSplit, review, cx)
                         .disabled(!doc.can_split())
                         .when(!doc.can_split(), |button| button.tip(words::SPLIT_NARROW)),
-                )
-                .child(div().w(px(6.)))
+                ],
+                cx,
+            ))
+            .child(div().w(px(ensemblr_ui::space::INLINE)))
         })
         .when(markdown, |bar| {
-            bar.child(choice("surface-preview", words::PREVIEW, !prefs.source, ReviewCommand::ToggleMarkdownSource, review))
-                .child(choice("surface-source", words::SOURCE, prefs.source, ReviewCommand::ToggleMarkdownSource, review))
-                .child(div().w(px(6.)))
+            bar.child(segments(
+                [
+                    choice("surface-preview", words::PREVIEW, !prefs.source, ReviewCommand::ToggleMarkdownSource, review, cx),
+                    choice("surface-source", words::SOURCE, prefs.source, ReviewCommand::ToggleMarkdownSource, review, cx),
+                ],
+                cx,
+            ))
+            .child(div().w(px(ensemblr_ui::space::INLINE)))
         })
         // A Markdown preview draws prose: wrap and hidden characters are the
-        // source's.
-        .when(!markdown || prefs.source, |bar| {
-            bar.child(toggle("surface-wrap", words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review))
-                .child(toggle("surface-hidden", words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review))
+        // source's. On a narrow surface they fold into one View menu, so
+        // the file's name and folder keep their room.
+        .when(compact && (diff || !markdown || prefs.source), |bar| {
+            bar.child(view_menu(prefs, diff, !markdown || prefs.source, review))
         })
-        .when(diff, |bar| {
-            bar.child(toggle("surface-whole", words::WHOLE, prefs.whole, ReviewCommand::ToggleFileMode, review))
+        .when(!compact && (!markdown || prefs.source), |bar| {
+            bar.child(toggle("surface-wrap", Icon::default().path("icons/wrap-text.svg"), words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review, cx))
+                .child(toggle("surface-hidden", IconName::Eye, words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review, cx))
+        })
+        .when(!compact && diff, |bar| {
+            bar.child(toggle("surface-whole", Icon::default().path("icons/unfold-vertical.svg"), words::WHOLE, prefs.whole, ReviewCommand::ToggleFileMode, review, cx))
         })
         .children(viewed.map(|viewed| {
             let review = review.clone();

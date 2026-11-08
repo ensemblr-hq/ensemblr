@@ -10,18 +10,17 @@ use std::collections::BTreeMap;
 
 use ensemblr_client::{ClientError, Failure, OrphanedRef, SyncFailure};
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_ui::dialog::{Kind, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
-    div, px,
+    div,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use crate::state::app::AppState;
 use crate::state::sync::{ask, said, toast};
@@ -57,15 +56,23 @@ pub(crate) fn show_orphaned(
         workspace,
     });
     let shown = list.clone();
-    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(words::ORPHANED_TITLE)
-            .w(width)
-            .p(px(ensemblr_ui::dialog::PADDING))
-            .child(shown.clone())
+    ensemblr_ui::dialog::open(Kind::Info, Size::Medium, window, cx, move |dialog, _, _| {
+        (words::ORPHANED_TITLE.into(), dialog.child(shown.clone()))
     });
     list
+}
+
+/// How many of a ref's last characters stay when its command is cut.
+const KEPT_TAIL: usize = 8;
+
+/// `text` split before its last `kept` characters.
+fn split_tail(text: &str, kept: usize) -> (&str, &str) {
+    let at = text
+        .char_indices()
+        .rev()
+        .nth(kept.saturating_sub(1))
+        .map_or(0, |(at, _)| at);
+    text.split_at(at)
 }
 
 /// One Orphaned ref: where it came from, its name, and the command that
@@ -91,14 +98,19 @@ fn orphan_row(orphan: &OrphanedRef, now: i64, index: usize, cx: &App) -> AnyElem
             h_flex()
                 .gap_2()
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_small()
-                        .text_color(muted)
-                        .child(SharedString::from(command)),
+                    // Cut in its middle, keeping the ref's last characters,
+                    // so two refs from one Machine never read the same.
+                    {
+                        let (head, tail) = split_tail(&command, KEPT_TAIL);
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_small()
+                            .text_color(muted)
+                            .child(div().min_w_0().truncate().child(head.to_owned()))
+                            .child(div().flex_none().child(tail.to_owned()))
+                    },
                 )
                 .child(
                     Button::new(SharedString::from(format!("sync-orphan-copy-{index}")))
@@ -150,13 +162,11 @@ impl Render for OrphanedList {
 
 /// Done, at the right.
 fn done_row() -> impl IntoElement {
-    h_flex().w_full().pt_1().justify_end().child(
-        Button::new("sync-dialog-done")
-            .ghost()
-            .dense()
-            .label(words::DONE)
-            .on_click(|_, window, cx| window.close_dialog(cx)),
-    )
+    h_flex()
+        .w_full()
+        .pt_1()
+        .justify_end()
+        .child(super::dismiss("sync-dialog-done", words::DONE))
 }
 
 /// The Projects other Machines opened, that this one hasn't.
@@ -175,13 +185,8 @@ pub(super) fn open_projects(app: &Entity<AppState>, window: &mut Window, cx: &mu
         app: app.clone(),
         working: std::collections::BTreeSet::new(),
     });
-    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(words::MAP_TITLE)
-            .w(width)
-            .p(px(ensemblr_ui::dialog::PADDING))
-            .child(list.clone())
+    ensemblr_ui::dialog::open(Kind::Info, Size::Medium, window, cx, move |dialog, _, _| {
+        (words::MAP_TITLE.into(), dialog.child(list.clone()))
     });
 }
 
@@ -355,17 +360,13 @@ pub(crate) fn confirm_sign_out(
         .and_then(|overview| overview.account.as_ref())
         .is_some_and(|account| account.machines.len() <= 1);
     let app = app.clone();
-    window.open_alert_dialog(cx, move |alert, window, _| {
+    ensemblr_ui::dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let app = app.clone();
         let mut line = words::SIGN_OUT_LINE.to_owned();
         if last {
             line = format!("{line} {}", words::LAST_MACHINE_LINE);
         }
         alert
-            .width(ensemblr_ui::dialog::width(
-                ensemblr_ui::dialog::Size::Small,
-                window,
-            ))
             .title(words::SIGN_OUT_TITLE)
             .description(SharedString::from(line))
             .show_cancel(true)
@@ -412,4 +413,17 @@ fn sign_out(app: &Entity<AppState>, anyway: bool, window: &Window, cx: &mut App)
             Err(error) => toast(handle, said(&error), true, cx),
         },
     );
+}
+
+#[cfg(test)]
+mod split_tests {
+    #[test]
+    fn a_cut_ref_keeps_its_last_eight_characters() {
+        assert_eq!(
+            super::split_tail("git log refs/orphaned/0123456789abcdef", 8),
+            ("git log refs/orphaned/01234567", "89abcdef")
+        );
+        assert_eq!(super::split_tail("short", 8), ("", "short"));
+        assert_eq!(super::split_tail("ünïcödé✓x", 3), ("ünïcöd", "é✓x"));
+    }
 }

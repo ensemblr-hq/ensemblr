@@ -19,7 +19,7 @@ use gpui::{
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, WindowExt as _, h_flex, v_flex};
 
 use super::{commands, parts};
 use crate::command::review::ReviewCommand;
@@ -32,8 +32,7 @@ const DEBOUNCE: Duration = Duration::from_millis(30);
 /// A match's row (DL §2.8: palette rows).
 const ROW: f32 = ensemblr_ui::space::rows::ROW;
 
-/// The palette's width (DL §4.1), and its most rows on screen.
-const WIDTH: f32 = 640.;
+/// Its most rows on screen.
 const VISIBLE: f32 = 10.;
 
 /// Go to File.
@@ -51,15 +50,27 @@ pub(crate) struct FileSearch {
 /// Opens Go to File over the window.
 pub(crate) fn open(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| FileSearch::new(review, window, cx));
+    show(view, window, cx);
+}
+
+/// Shows `view` as Go to File: the palette's dialog, centred over the
+/// window's scrim, the field taking the keyboard.
+pub(crate) fn show(view: Entity<FileSearch>, window: &mut Window, cx: &mut App) {
     let top = window.viewport_size().height * 0.15;
     let input = view.read(cx).input.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .width(px(WIDTH))
-            .margin_top(top)
-            .close_button(false)
-            .child(view.clone())
-    });
+    // A search over results: its field says what it is, Esc closes it.
+    ensemblr_ui::dialog::open(
+        ensemblr_ui::dialog::Kind::Search,
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, _| {
+            (
+                SharedString::default(),
+                dialog.margin_top(top).child(view.clone()),
+            )
+        },
+    );
     // The dialog takes the keyboard as it opens, and a menu it came from
     // gives it back as it closes: the field takes it once both are done.
     window.defer(cx, move |window, cx| {
@@ -193,9 +204,9 @@ impl FileSearch {
             .map(|(_, (byte, character))| (byte..byte + character.len_utf8(), bold))
             .collect();
         let icon = if found.dir {
-            IconName::Folder
+            ensemblr_ui::file_icon::folder_at(&found.path, false)
         } else {
-            IconName::File
+            ensemblr_ui::file_icon::file_at(&found.path)
         };
         h_flex()
             .id(ElementId::from(SharedString::from(format!("found-{text}"))))

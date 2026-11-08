@@ -37,6 +37,17 @@ pub(crate) fn of(error: &ClientError) -> String {
     }
 }
 
+/// The command a refusal asks the user to run, for the command chip under
+/// its words: today only gh's sign-in.
+pub(crate) fn command(error: &ClientError) -> Option<&'static str> {
+    match error {
+        ClientError::Daemon(Failure::Review(
+            ensemblr_client::ReviewFailure::GhNotAuthenticated,
+        )) => Some(super::review::GH_SIGN_IN),
+        _ => None,
+    }
+}
+
 /// What a refusal says: every code, sorted by what it is about.
 fn refused(failure: &Failure) -> String {
     match failure {
@@ -135,19 +146,19 @@ fn request(failure: &Failure) -> String {
                 .to_owned()
         }
         Failure::Internal => "Something went wrong in the daemon. Its log says what.".to_owned(),
-        Failure::UnknownProject { .. } => "That project is no longer there.".to_owned(),
-        Failure::UnknownWorkspace { .. } => "That workspace is no longer there.".to_owned(),
+        Failure::UnknownProject { .. } => "That Project is no longer there.".to_owned(),
+        Failure::UnknownWorkspace { .. } => "That Workspace is no longer there.".to_owned(),
         Failure::WorkspaceBusy { .. } => {
-            "That workspace is busy with something else. Try again when it's done.".to_owned()
+            "That Workspace is busy with something else. Try again when it's done.".to_owned()
         }
-        Failure::NoLiveWorkspace => "That workspace has no worktree.".to_owned(),
-        Failure::AlreadyArchived => "That workspace is archived already.".to_owned(),
-        Failure::NotArchived => "That workspace isn't archived.".to_owned(),
+        Failure::NoLiveWorkspace => "That Workspace has no worktree.".to_owned(),
+        Failure::AlreadyArchived => "That Workspace is archived already.".to_owned(),
+        Failure::NotArchived => "That Workspace isn't archived.".to_owned(),
         Failure::CaptureFailed { .. } => {
-            "The workspace's work couldn't be kept, so nothing was removed.".to_owned()
+            "The Workspace's work couldn't be kept, so nothing was removed.".to_owned()
         }
         Failure::ProjectHasWorkspaces { count } => {
-            format!("The project still has {count} live workspaces.")
+            format!("The Project still has {count} live Workspaces.")
         }
         _ => ANY.to_owned(),
     }
@@ -187,18 +198,18 @@ fn git(failure: &Failure) -> String {
         }
         Failure::BranchExists { branch } => format!("A branch {branch} exists already."),
         Failure::BranchPinned { branch } => {
-            format!("{branch} wasn't made by this workspace, so it keeps its name.")
+            format!("{branch} wasn't made by this Workspace, so it keeps its name.")
         }
         Failure::InvalidBranchName { branch } => format!("{branch} isn't a valid branch name."),
         Failure::InvalidName { problem } => name_problem(*problem).to_owned(),
-        Failure::BaseBranchMissing => "The project has no base branch to start from.".to_owned(),
+        Failure::BaseBranchMissing => "The Project has no base branch to start from.".to_owned(),
         Failure::PullRequestNotFound { number } => format!("There's no pull request #{number}."),
         Failure::PullRequestFromFork { number } => {
-            format!("Pull request #{number} comes from a fork, which a workspace can't adopt.")
+            format!("Pull request #{number} comes from a fork, which a Workspace can't adopt.")
         }
         Failure::IssueNotFound { number } => format!("There's no issue #{number}."),
         Failure::NotNameable => {
-            "You named that workspace, so agents leave its name alone.".to_owned()
+            "You named that Workspace, so agents leave its name alone.".to_owned()
         }
         _ => ANY.to_owned(),
     }

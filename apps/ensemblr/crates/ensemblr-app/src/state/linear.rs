@@ -4,16 +4,18 @@
 use std::collections::BTreeSet;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsInfo, IssuePatch, LinearAccountInfo, LinearScope,
+    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssuePatch, LinearAccountInfo,
+    LinearIssueDetail, LinearScope,
 };
 use ensemblr_client::{Client, ClientError};
-use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, SignInId, TrackerKey};
-use gpui::{AnyWindowHandle, App, Context};
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::integrations::{LinearAccountId, LinearTeamId, TrackerKey};
+use gpui::{App, Context};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::AppState;
 use crate::model::View;
-use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue};
+use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue, Saving};
 use crate::strings::failures;
 use crate::strings::integrations;
 
@@ -191,9 +193,14 @@ impl AppState {
                     .update(cx, |app, cx| {
                         let changed = matches!(&update, IntegrationFeed::Info(_));
                         match update {
-                            IntegrationFeed::Info(info) => app.linear.info = Some(info),
-                            IntegrationFeed::Notice(notice) => {
-                                app.linear.notice = Some(integrations::notice(&notice));
+                            IntegrationFeed::Info(info) => {
+                                app.linear.info = Some(info);
+                                // A new or removed Machine Identity may fix
+                                // them; the next launch says again if not.
+                                app.secrets_notices.clear();
+                            }
+                            IntegrationFeed::Notice { workspace, notice } => {
+                                app.take_integrations_notice(workspace, &notice);
                             }
                         }
                         if changed && app.view() == View::Linear {
@@ -287,7 +294,7 @@ impl AppState {
 
     fn load_linear_assets(
         &mut self,
-        detail: &ensemblr_client::integrations::LinearIssueDetail,
+        detail: &LinearIssueDetail,
         request: u64,
         cx: &mut Context<'_, Self>,
     ) {
@@ -322,11 +329,7 @@ impl AppState {
         }
     }
 
-    fn load_linear_metadata(
-        &mut self,
-        detail: &ensemblr_client::integrations::LinearIssueDetail,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn load_linear_metadata(&mut self, detail: &LinearIssueDetail, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io), Some(account)) =
             (&self.client, &self.io, detail.issue.account)
         else {
@@ -356,10 +359,36 @@ impl AppState {
         .detach();
     }
 
+    /// Closes the open issue, so a narrow window shows the list again.
+    pub(crate) fn close_linear_issue(&mut self, cx: &mut Context<'_, Self>) {
+        // A late answer for the closed issue must not reopen it.
+        self.linear.detail_request = self.linear.detail_request.wrapping_add(1);
+        self.linear.detail = None;
+        self.linear.editing = false;
+        self.linear.loading = false;
+        cx.notify();
+    }
+
     /// Shows or hides the editor rail.
     pub(crate) fn edit_linear(&mut self, editing: bool, cx: &mut Context<'_, Self>) {
         self.linear.editing = editing;
         cx.notify();
+    }
+
+    /// The editor's Save: writes `patch` and leaves editing once Linear
+    /// took it, unless more was typed meanwhile; refused, the editor stays
+    /// open with the failure.
+    pub(crate) fn save_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
+        self.update_linear_issue(patch, cx);
+        self.linear.saving = Some(Saving {
+            request: self.linear.edit_request,
+            draft: self.linear.draft,
+        });
+    }
+
+    /// The editor's title or description changed.
+    pub(crate) fn linear_draft_changed(&mut self) {
+        self.linear.draft = self.linear.draft.wrapping_add(1);
     }
 
     /// Changes one field optimistically; a refusal restores the detail.
@@ -377,7 +406,6 @@ impl AppState {
         };
         let issue = issue.clone();
         let previous = detail;
-        let edited_key = previous.issue.key.clone();
         self.linear.edit_request = self.linear.edit_request.wrapping_add(1);
         let request = self.linear.edit_request;
         self.linear.failure = None;
@@ -389,151 +417,86 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
-                if app.linear.edit_request != request
-                    || app
-                        .linear
-                        .detail
-                        .as_ref()
-                        .is_none_or(|detail| detail.issue.key != edited_key)
-                {
-                    return;
-                }
-                match answer {
-                    Ok(detail) => {
-                        app.linear.failure = None;
-                        app.linear.detail = Some(detail.clone());
-                        let request = app.linear.detail_request;
-                        app.load_linear_assets(&detail, request, cx);
-                        app.load_linear_metadata(&detail, cx);
-                    }
-                    Err(error) => {
-                        app.linear.detail = Some(previous);
-                        app.linear.failure = Some(failures::of(&error).clone());
-                    }
-                }
-                cx.notify();
+                app.answer_linear_edit(request, previous, answer, cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    /// Starts OAuth, opens Linear, then waits for the loopback callback.
-    pub(crate) fn connect_linear(
+    /// Linear's answer to edit `request`, made on `previous`. A later edit,
+    /// or another issue, has moved on and it is dropped. The Save it
+    /// carried closes the editor only if the draft is still the one it
+    /// sent: what was typed meanwhile stays in the fields, now set against
+    /// the saved issue, for the next Save.
+    pub(crate) fn answer_linear_edit(
         &mut self,
-        _window: Option<AnyWindowHandle>,
+        request: u64,
+        previous: LinearIssueDetail,
+        answer: Result<LinearIssueDetail, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.linear.sign_in_starting || self.linear.sign_in.is_some() {
+        if self.linear.edit_request != request
+            || self
+                .linear
+                .detail
+                .as_ref()
+                .is_none_or(|detail| detail.issue.key != previous.issue.key)
+        {
             return;
         }
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
-            return;
-        };
-        self.linear.sign_in_starting = true;
-        self.linear.failure = None;
-        let started = io.run({
-            let client = client.clone();
-            async move { client.linear_sign_in().await }
-        });
-        let io = io.clone();
-        let client = client.clone();
-        cx.spawn(async move |this, cx| {
-            let start = match started.await.unwrap_or(Err(ClientError::Disconnected)) {
-                Ok(start) => start,
-                Err(error) => {
-                    let _gone = this.update(cx, |app, cx| {
-                        app.linear.sign_in_starting = false;
-                        app.linear.failure = Some(failures::of(&error).clone());
-                        cx.notify();
-                    });
-                    return;
+        let saving = self
+            .linear
+            .saving
+            .filter(|saving| saving.request == request);
+        if saving.is_some() {
+            self.linear.saving = None;
+        }
+        match answer {
+            Ok(detail) => {
+                if saving.is_some_and(|saving| saving.draft == self.linear.draft) {
+                    self.linear.editing = false;
                 }
-            };
-            let attempt = start.attempt;
-            let _gone = this.update(cx, |app, cx| {
-                app.linear.sign_in_starting = false;
-                app.linear.sign_in = Some(attempt);
-                cx.notify();
-            });
-            cx.update(|cx| cx.open_url(&start.url));
-            let done = io.run(async move { client.await_linear_sign_in(attempt).await });
-            let answer = done.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |app, cx| {
-                if app.linear.sign_in != Some(attempt) {
-                    return;
-                }
-                app.linear.sign_in = None;
-                match answer {
-                    Ok(account) => {
-                        app.linear.failure = None;
-                        upsert_account(&mut app.linear, account);
-                    }
-                    Err(error) => app.linear.failure = Some(failures::of(&error).clone()),
-                }
-                app.refresh_linear(cx);
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Stops the browser sign-in that is waiting now.
-    pub(crate) fn cancel_linear_sign_in(&mut self, attempt: SignInId, cx: &mut Context<'_, Self>) {
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
-            return;
-        };
-        self.linear.sign_in = None;
-        let asked = io.run({
-            let client = client.clone();
-            async move { client.cancel_linear_sign_in(attempt).await }
-        });
-        cx.spawn(async move |this, cx| {
-            if let Err(error) = asked.await.unwrap_or(Err(ClientError::Disconnected)) {
-                let _gone = this.update(cx, |app, cx| {
-                    app.linear.failure = Some(failures::of(&error).clone());
-                    cx.notify();
-                });
+                self.linear.failure = None;
+                self.linear.detail = Some(detail.clone());
+                let request = self.linear.detail_request;
+                self.load_linear_assets(&detail, request, cx);
+                self.load_linear_metadata(&detail, cx);
             }
-        })
-        .detach();
+            Err(error) => {
+                self.linear.detail = Some(previous);
+                self.linear.failure = Some(failures::of(&error).clone());
+            }
+        }
         cx.notify();
     }
 
-    /// Disconnects one account after the UI's confirmation.
-    pub(crate) fn disconnect_linear(
+    /// Files a notice where it belongs: Linear's on the Issues view and its
+    /// settings; a Workspace's Secrets notice in that Workspace, never on
+    /// the Issues view.
+    pub(crate) fn take_integrations_notice(
         &mut self,
-        account: LinearAccountId,
-        cx: &mut Context<'_, Self>,
+        workspace: Option<WorkspaceId>,
+        notice: &IntegrationsNotice,
     ) {
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
-            return;
-        };
-        self.linear.failure = None;
-        let asked = io.run({
-            let client = client.clone();
-            async move { client.linear_sign_out(account).await }
-        });
-        cx.spawn(async move |this, cx| {
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |app, cx| {
-                match answer {
-                    Ok(info) => {
-                        app.linear.failure = None;
-                        app.linear.info = Some(info);
-                    }
-                    Err(error) => app.linear.failure = Some(failures::of(&error).clone()),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
+        let text = integrations::notice(notice);
+        if !integrations::about_secrets(notice) {
+            self.linear.notice = Some(text);
+        } else if let Some(workspace) = workspace {
+            self.secrets_notices.insert(workspace, text);
+        } else {
+            // The keyring's own row in Settings shows the weaker store.
+            tracing::info!(%notice, "a Secrets notice for no Workspace");
+        }
+    }
+
+    /// What went wrong with `workspace`'s Secrets at its last launch.
+    pub(crate) fn secrets_notice(&self, workspace: WorkspaceId) -> Option<&str> {
+        self.secrets_notices.get(&workspace).map(String::as_str)
     }
 }
 
-fn asset_urls(detail: &ensemblr_client::integrations::LinearIssueDetail) -> Vec<String> {
+fn asset_urls(detail: &LinearIssueDetail) -> Vec<String> {
     let texts = detail
         .description
         .iter()
@@ -556,6 +519,13 @@ fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
         )
     })
 }
+
+mod account;
+
+#[cfg(test)]
+mod notice_tests;
+#[cfg(test)]
+mod save_tests;
 
 #[cfg(test)]
 mod tests {
@@ -591,7 +561,10 @@ fn upsert_account(model: &mut LinearModel, account: LinearAccountInfo) {
 #[derive(Debug)]
 enum IntegrationFeed {
     Info(IntegrationsInfo),
-    Notice(ensemblr_client::integrations::IntegrationsNotice),
+    Notice {
+        workspace: Option<WorkspaceId>,
+        notice: IntegrationsNotice,
+    },
 }
 
 async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
@@ -609,7 +582,9 @@ async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
             Ok(IntegrationsEvent::Changed(info) | IntegrationsEvent::Resubscribed(info)) => {
                 IntegrationFeed::Info(info)
             }
-            Ok(IntegrationsEvent::Notice { notice, .. }) => IntegrationFeed::Notice(notice),
+            Ok(IntegrationsEvent::Notice { workspace, notice }) => {
+                IntegrationFeed::Notice { workspace, notice }
+            }
             Ok(IntegrationsEvent::Disconnected) => continue,
             Err(error) => {
                 tracing::warn!(%error, "the integrations feed stopped");

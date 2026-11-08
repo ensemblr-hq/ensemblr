@@ -22,6 +22,7 @@ use crate::command::review::ReviewCommand;
 use crate::model::review::checks::excerpt;
 use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::review::checks as words;
+use crate::strings::review::surface;
 use crate::ui::review::{commands, menus, parts};
 
 /// One of Ensemblr's comments.
@@ -150,7 +151,7 @@ fn note_row(
                 .when(!expanded, |body| {
                     body.line_clamp(PREVIEW_LINES).text_ellipsis()
                 })
-                .when(note.resolved, |body| body.line_through().text_color(muted))
+                .when(note.resolved, |body| body.text_color(muted))
                 .child(body),
         )
         .children(actions)
@@ -186,6 +187,11 @@ fn caption(note: &Note, muted: gpui::Hsla, cx: &App) -> AnyElement {
                 .font_weight(FontWeight::MEDIUM)
                 .child(note.author.clone()),
         )
+        .children(note.path.as_ref().map(|path| {
+            gpui_component::Icon::new(ensemblr_ui::file_icon::file(path.file_name()))
+                .size(gpui::px(ensemblr_ui::icon_size::META))
+                .flex_none()
+        }))
         .child(
             div()
                 .min_w_0()
@@ -201,6 +207,19 @@ fn caption(note: &Note, muted: gpui::Hsla, cx: &App) -> AnyElement {
             row.child(parts::pill(parts::Tone::Finished, words::RESOLVED, cx))
         })
         .into_any_element()
+}
+
+/// A thread action's button label, in sentence case: the same words as
+/// its command, which menus and the palette show in Title Case.
+fn button_label(command: ReviewCommand, resolved: bool) -> &'static str {
+    match command {
+        ReviewCommand::ReplyToComment => surface::REPLY,
+        ReviewCommand::AddCommentToChat => surface::TO_CHAT,
+        ReviewCommand::ResolveComment if resolved => surface::REOPEN,
+        ReviewCommand::ResolveComment => surface::RESOLVE,
+        ReviewCommand::OpenOnGithub => surface::ON_GITHUB,
+        _ => menus::item_label(command, resolved),
+    }
 }
 
 /// The open thread's actions: Ensemblr's can be replied to, added to the
@@ -224,7 +243,7 @@ fn actions(review: &Entity<ReviewState>, note: &Note, cx: &App) -> AnyElement {
             "thread-action-{command:?}"
         ))))
         .dense()
-        .label(menus::item_label(command, note.resolved))
+        .label(button_label(command, note.resolved))
         .disabled(busy)
         .on_click(move |_, window, cx| {
             // The click is the button's, not the row's: the row stays open.
@@ -237,7 +256,7 @@ fn actions(review: &Entity<ReviewState>, note: &Note, cx: &App) -> AnyElement {
         Button::new("thread-open-diff")
             .ghost()
             .dense()
-            .label(menus::item_label(ReviewCommand::OpenDiff, false))
+            .label(surface::OPEN_DIFF)
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 commands::on_file(ReviewCommand::OpenDiff, &review, path.clone(), window, cx);

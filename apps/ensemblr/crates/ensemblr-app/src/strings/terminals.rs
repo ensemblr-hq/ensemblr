@@ -29,11 +29,11 @@ pub(crate) const fn label(command: TerminalCommand) -> &'static str {
 /// Why a terminal command can't run now.
 pub(crate) const fn reason(reason: TerminalReason) -> &'static str {
     match reason {
-        TerminalReason::NoDock => "Works in a workspace's dock.",
+        TerminalReason::NoDock => "Works in a Workspace's Dock.",
         TerminalReason::NoTerminal => "Works in a terminal tab.",
-        TerminalReason::NoRunScripts => "This workspace has no run script for this machine.",
-        TerminalReason::NothingRuns => "No run script is running.",
-        TerminalReason::NoSetupScript => "This workspace has no setup script.",
+        TerminalReason::NoRunScripts => "This Workspace has no Run script for this machine.",
+        TerminalReason::NothingRuns => "No Run script is running.",
+        TerminalReason::NoSetupScript => "This Workspace has no Setup script.",
         TerminalReason::SetupRuns => "Setup is running.",
     }
 }
@@ -50,12 +50,12 @@ pub(crate) fn failure(failure: &TerminalFailure) -> String {
     match failure {
         TerminalFailure::UnknownTerminal { .. } => "That terminal has closed.".to_owned(),
         TerminalFailure::Conflict { .. } => {
-            "A script of that kind is already running in this workspace.".to_owned()
+            "A script of that kind is already running in this Workspace.".to_owned()
         }
-        TerminalFailure::NoSetupScript => "This workspace has no setup script.".to_owned(),
-        TerminalFailure::NoRunScripts => "This workspace has no run scripts.".to_owned(),
+        TerminalFailure::NoSetupScript => "This Workspace has no Setup script.".to_owned(),
+        TerminalFailure::NoRunScripts => "This Workspace has no Run scripts.".to_owned(),
         TerminalFailure::UnknownRunScript { name } => {
-            format!("There's no run script called {}.", script_label(name))
+            format!("There's no Run script called {}.", script_label(name))
         }
         TerminalFailure::NotAvailableLocally { name } => {
             format!("{} isn't available on this machine.", script_label(name))
@@ -129,13 +129,13 @@ pub(crate) const WAITING_FOR_PASSWORD: &str = "Waiting for a password";
 pub(crate) const SETUP_NOT_RUN: &str = "Not run yet";
 
 /// What the Setup pane says before its script has run here.
-pub(crate) const SETUP_NOT_RUN_BODY: &str = "Setup hasn't run in this workspace.";
+pub(crate) const SETUP_NOT_RUN_BODY: &str = "Setup hasn't run in this Workspace.";
 
 /// No setup script is set: this, then [`SETTINGS_FILE`] in the code face.
-pub(crate) const NO_SETUP_SCRIPT: &str = "No setup script in";
+pub(crate) const NO_SETUP_SCRIPT: &str = "No Setup script in";
 
 /// No run scripts are set: this, then [`SETTINGS_FILE`] in the code face.
-pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts in";
+pub(crate) const NO_RUN_SCRIPTS: &str = "No Run scripts in";
 
 /// Where a Repository's scripts are set.
 pub(crate) const SETTINGS_FILE: &str = ".ensemblr/settings.toml";
@@ -147,7 +147,7 @@ pub(crate) const START: &str = "Start";
 pub(crate) const SET_UP_SCRIPTS: &str = "Set up scripts";
 
 /// Runs the setup script.
-pub(crate) const RUN_SETUP: &str = "Run setup script";
+pub(crate) const RUN_SETUP: &str = "Run Setup script";
 
 /// Stops a script.
 pub(crate) const STOP: &str = "Stop";
@@ -167,15 +167,19 @@ pub(crate) fn not_running(script: &str) -> String {
 /// A run script this Machine isn't offered.
 pub(crate) const NOT_AVAILABLE_HERE: &str = "Not available on this machine";
 
-/// A run script's item in the run menu: why it is greyed when this
-/// machine isn't offered it.
-pub(crate) fn run_item(script: &str, offered: bool, running: Option<&str>) -> String {
-    let label = script_label(script);
+/// Why a run script's item in the run menu can't be picked: this machine
+/// isn't offered it, or another script runs. The running one has none: its
+/// dot says so.
+pub(crate) fn run_unavailable(
+    script: &str,
+    offered: bool,
+    running: Option<&str>,
+) -> Option<String> {
     match running {
-        _ if !offered => format!("{label} · not on this machine"),
-        Some(running) if running == script => format!("{label} · running"),
-        Some(running) => format!("{label} · stop {} first", script_label(running)),
-        None => label,
+        _ if !offered => Some("Not on this machine".to_owned()),
+        Some(running) if running == script => None,
+        Some(running) => Some(format!("Stop {} first", script_label(running))),
+        None => None,
     }
 }
 
@@ -185,8 +189,8 @@ pub(crate) fn open_port(port: u16) -> String {
 }
 
 /// Above a Shell that came back after a daemon restart: the history above
-/// the line is the last session's.
-pub(crate) const RESTORED: &str = "Restored from the previous session";
+/// the line is from before the restart.
+pub(crate) const RESTORED: &str = "Restored from before the restart";
 
 /// What the masked field holds before the user types.
 pub(crate) const PASSWORD: &str = "Password";
@@ -202,6 +206,12 @@ pub(crate) fn stop_script(script: &str) -> String {
     format!("Stop {}", script_label(script))
 }
 
+/// The bar's run button's tooltip: what a click runs. `name` is the
+/// script's label already.
+pub(crate) fn run_script(name: &str) -> String {
+    format!("Run {name}")
+}
+
 /// The bar's menu of run scripts.
 pub(crate) const RUN_SCRIPTS: &str = "Run scripts";
 
@@ -211,9 +221,9 @@ pub(crate) const CONFIGURE: &str = "Configure";
 /// The dock's toggle, by whether it's open.
 pub(crate) const fn toggle(open: bool) -> &'static str {
     if open {
-        "Hide the dock"
+        "Hide the Dock"
     } else {
-        "Show the dock"
+        "Show the Dock"
     }
 }
 
@@ -222,7 +232,7 @@ mod tests {
     use ensemblr_client::TerminalFailure;
     use ensemblr_core::terminal::{SpawnFailure, TerminalId};
 
-    use super::{failure, run_item, tab};
+    use super::{failure, run_unavailable, tab};
     use crate::model::dock::Label;
 
     #[test]
@@ -265,16 +275,19 @@ mod tests {
 
     #[test]
     fn a_script_this_machine_isnt_offered_says_so_in_the_run_menu() {
-        assert_eq!(run_item("dev-server", true, None), "Dev server");
-        assert_eq!(run_item("e2e", false, None), "E2e · not on this machine");
+        assert_eq!(run_unavailable("dev-server", true, None), None);
+        assert_eq!(
+            run_unavailable("e2e", false, None).as_deref(),
+            Some("Not on this machine")
+        );
     }
 
     #[test]
     fn while_a_run_script_runs_the_menu_says_why_the_others_wait() {
-        assert_eq!(run_item("serve", true, Some("serve")), "Serve · running");
+        assert_eq!(run_unavailable("serve", true, Some("serve")), None);
         assert_eq!(
-            run_item("e2e", true, Some("serve")),
-            "E2e · stop Serve first"
+            run_unavailable("e2e", true, Some("serve")).as_deref(),
+            Some("Stop Serve first")
         );
     }
 }

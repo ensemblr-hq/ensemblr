@@ -243,6 +243,7 @@ pub(crate) fn source_of(issue: &TrackerIssue) -> Option<SourceRequest> {
 
 /// Creates a Workspace of `project` from `issue`: the card waits as a
 /// pending one; once made, its first draft holds the seed and it opens.
+/// A refusal is said in a toast of `window`.
 pub(crate) fn create(
     app: &Entity<AppState>,
     issue: &TrackerIssue,
@@ -250,8 +251,31 @@ pub(crate) fn create(
     window: Option<AnyWindowHandle>,
     cx: &mut App,
 ) {
-    let (Some((client, io)), Some(source)) = (connected(app, cx), source_of(issue)) else {
-        return;
+    let made = create_issue(app, issue, (project, None), window, cx);
+    cx.spawn(async move |cx| {
+        if let Err(error) = made.await {
+            cx.update(|cx| refused(window, &error, cx));
+        }
+    })
+    .detach();
+}
+
+/// [`create`] under the id `picked`, when the caller picked one, answering
+/// the new Workspace or why it wasn't made, which the caller says: Create
+/// from… on its chosen row. A seed that can't be read is said in a toast
+/// of `window`; the Workspace stays.
+pub(crate) fn create_issue(
+    app: &Entity<AppState>,
+    issue: &TrackerIssue,
+    (project, picked): (ProjectId, Option<WorkspaceId>),
+    window: Option<AnyWindowHandle>,
+    cx: &mut App,
+) -> Task<Result<WorkspaceId, ClientError>> {
+    let Some((client, io)) = connected(app, cx) else {
+        return Task::ready(Err(ClientError::Disconnected));
+    };
+    let Some(source) = source_of(issue) else {
+        return Task::ready(Err(ClientError::Unexpected));
     };
     let key = issue.key.clone();
     app.update(cx, |app, cx| {
@@ -259,6 +283,7 @@ pub(crate) fn create(
         cx.notify();
     });
     let new = NewWorkspace {
+        id: picked,
         project,
         source,
         base: None,
@@ -280,26 +305,24 @@ pub(crate) fn create(
                 }
                 cx.notify();
             });
-            match answer {
-                Ok((created, seed)) => {
-                    let workspace = created.summary.id;
-                    app.update(cx, |app, cx| {
-                        let event = WorkspacesEvent::WorkspaceChanged(created.summary);
-                        app.receive(Feed::Event(event), cx);
-                        if let Ok(seed) = &seed {
-                            seed_draft(app, workspace, seed);
-                        }
-                        app.select(workspace, cx);
-                    });
-                    if let Err(error) = seed {
-                        refused(window, &error, cx);
-                    }
+            let (created, seed) = answer?;
+            let workspace = created.summary.id;
+            app.update(cx, |app, cx| {
+                let event = WorkspacesEvent::WorkspaceChanged(created.summary);
+                app.receive(Feed::Event(event), cx);
+                if let Ok(seed) = &seed {
+                    seed_draft(app, workspace, seed);
                 }
-                Err(error) => refused(window, &error, cx),
+                // Before the feed brings it, its Project unfolds here too.
+                cx.emit(crate::state::app::Ask::Reveal(project));
+                app.select(workspace, cx);
+            });
+            if let Err(error) = seed {
+                refused(window, &error, cx);
             }
-        });
+            Ok(workspace)
+        })
     })
-    .detach();
 }
 
 /// Puts `seed` in a new draft tab of `workspace`, the one it opens on.

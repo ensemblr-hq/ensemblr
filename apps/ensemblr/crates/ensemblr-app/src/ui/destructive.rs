@@ -2,21 +2,20 @@
 //! inline button: the label and icon in the danger ink. Its confirmation
 //! stays the action's own.
 
-use gpui::{App, ParentElement as _, SharedString, Styled as _, div};
+use ensemblr_ui::menu::Row;
+use ensemblr_ui::state::Fill;
+use gpui::App;
 use gpui_component::ActiveTheme as _;
 use gpui_component::Icon;
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_component::menu::PopupMenuItem;
 
 /// The trash glyph destructive items carry.
 const TRASH: &str = "icons/trash.svg";
 
-/// A menu item labelled `label` in the danger ink, with the trash icon.
-pub(crate) fn menu_item(label: impl Into<SharedString>, cx: &App) -> PopupMenuItem {
-    let danger = cx.theme().danger;
-    let label = label.into();
-    PopupMenuItem::element(move |_, _| div().text_color(danger).child(label.clone()))
-        .icon(Icon::default().path(TRASH).text_color(danger))
+/// `row` as a destructive menu item: the danger ink, the separator above
+/// it, and the trash icon.
+pub(crate) fn menu_row(row: Row) -> Row {
+    row.icon(Icon::default().path(TRASH)).danger()
 }
 
 /// `button`, a ghost action, in the danger ink at rest, under the pointer
@@ -26,8 +25,23 @@ pub(crate) fn ghost(button: Button, cx: &App) -> Button {
     button.custom(
         ButtonCustomVariant::new(cx)
             .foreground(theme.danger)
-            .hover(theme.danger.opacity(0.1))
-            .active(theme.danger.opacity(0.16)),
+            .hover(Fill::Quiet.color(cx))
+            .active(Fill::QuietPressed.color(cx)),
+    )
+}
+
+/// `button`, a ghost action in a list where every row repeats it: in the
+/// text ink at rest, so a column of them doesn't read as a column of
+/// warnings, and on the danger tint under the pointer and pressed, so the
+/// one about to be clicked says what it does; its confirmation says what
+/// it destroys.
+pub(crate) fn quiet_ghost(button: Button, cx: &App) -> Button {
+    let tint = ensemblr_ui::state::danger_tint(cx);
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .foreground(cx.theme().foreground)
+            .hover(tint.hover)
+            .active(tint.pressed),
     )
 }
 

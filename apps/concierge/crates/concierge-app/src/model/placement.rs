@@ -299,6 +299,11 @@ pub(crate) fn sign_out_question(account: &str) -> String {
     format!("Sign out of {account}?")
 }
 
+/// The sign-out dialog's title once the sign-out failed.
+pub(crate) fn sign_out_failed(account: &str) -> String {
+    format!("Couldn't sign out of {account}")
+}
+
 /// What kind of thing moves, for the move dialog's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MovedKind {
@@ -326,6 +331,11 @@ pub(crate) fn move_line(kind: MovedKind, from: Option<&str>) -> String {
 /// The move dialog's title.
 pub(crate) fn move_question(name: &str) -> String {
     format!("Move “{name}”")
+}
+
+/// The move dialog's title once the move failed.
+pub(crate) fn move_failed(name: &str) -> String {
+    format!("Couldn't move “{name}”")
 }
 
 /// The strip above the Composer for a message that takes files from other

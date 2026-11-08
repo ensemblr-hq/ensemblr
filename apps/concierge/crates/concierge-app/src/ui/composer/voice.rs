@@ -4,11 +4,37 @@
 
 use std::rc::Rc;
 
-use ensemblr_ui::dictation::{self as voice, Actions, Owner, Voice};
+use ensemblr_ui::dictation::{self as voice, Actions, Voice};
 use gpui::{AnyElement, App, Entity, EntityId};
 
 use crate::model::dictation::Recovery;
 use crate::state::dictation::{DictationModel, Phase};
+
+impl voice::Source for DictationModel {
+    fn hidden(&self) -> bool {
+        self.is_hidden()
+    }
+
+    fn answers_to(&self, owner: EntityId) -> bool {
+        DictationModel::answers_to(self, owner)
+    }
+
+    fn owned_by(&self, owner: EntityId) -> bool {
+        self.is_owned_by(owner)
+    }
+
+    fn voice(&self) -> Voice {
+        voice_of(self.phase())
+    }
+
+    fn toggle_for(&mut self, owner: EntityId, cx: &mut gpui::Context<'_, Self>) {
+        self.toggle(owner, cx);
+    }
+
+    fn actions(model: &Entity<Self>, owner: EntityId) -> Actions {
+        actions(model, owner)
+    }
+}
 
 /// The microphone button; `None` where dictation can't run.
 pub(super) fn microphone(
@@ -16,19 +42,7 @@ pub(super) fn microphone(
     owner: EntityId,
     cx: &App,
 ) -> Option<AnyElement> {
-    let model = dictation.read(cx);
-    if model.is_hidden() {
-        return None;
-    }
-    let who = Owner {
-        answers: model.answers_to(owner),
-        owns: model.is_owned_by(owner),
-    };
-    let dictation = dictation.clone();
-    let toggle: voice::Action = Rc::new(move |_, cx| {
-        dictation.update(cx, |dictation, cx| dictation.toggle(owner, cx));
-    });
-    Some(voice::microphone(&voice_of(model.phase()), who, toggle, cx))
+    voice::microphone_of(dictation, owner, cx)
 }
 
 /// The status line for the dictation `owner` started; `None` when there is
@@ -38,11 +52,7 @@ pub(super) fn status(
     owner: EntityId,
     cx: &App,
 ) -> Option<AnyElement> {
-    let model = dictation.read(cx);
-    if !model.is_owned_by(owner) {
-        return None;
-    }
-    voice::status(&voice_of(model.phase()), &actions(dictation, owner), cx)
+    voice::status_of(dictation, owner, cx)
 }
 
 /// `phase` as the shared part draws it.

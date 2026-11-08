@@ -63,7 +63,8 @@ pub use event::{
     AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundOutcome,
     BackgroundStarted, CommandOutput, ContentBlock, Delta, Event, IMAGE_NOTE, Init, McpServer,
     Message, MessageDelta, PartialMessage, RateLimit, ResultSubtype, StreamEvent, SystemMessage,
-    TurnResult, UserContent, UserMessage, image_note, result_image, starts_subagent,
+    TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT, TurnResult, UserContent, UserMessage, image_note,
+    result_image, starts_subagent,
 };
 pub use ledger::{GroupLedger, Registration};
 pub use locate::{Located, find_quickly, locate_program, login_path};

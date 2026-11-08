@@ -179,7 +179,8 @@ fn the_menus_copy_keeps_what_was_selected_when_it_opened(cx: &mut TestAppContext
     attach(&model, conversation(), TaskStatus::Idle, cx);
     draw(cx);
 
-    let nothing = cx.update(|window, cx| copy_item(&TextSelection::selected_text(window, cx)));
+    let nothing =
+        cx.update(|window, cx| copy_item(&TextSelection::selected_text(window, cx)).into_item(cx));
     assert!(matches!(
         nothing,
         PopupMenuItem::Item { disabled: true, .. }
@@ -187,7 +188,8 @@ fn the_menus_copy_keeps_what_was_selected_when_it_opened(cx: &mut TestAppContext
 
     view.update_in(cx, |view, window, cx| view.select_message(0, window, cx));
     draw(cx);
-    let copy = cx.update(|window, cx| copy_item(&TextSelection::selected_text(window, cx)));
+    let copy =
+        cx.update(|window, cx| copy_item(&TextSelection::selected_text(window, cx)).into_item(cx));
     // The press on the menu's item clears the selection before it runs.
     cx.simulate_mouse_down(
         point(px(1.), px(1.)),

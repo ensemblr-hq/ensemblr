@@ -114,7 +114,7 @@ pub enum Update {
     },
     /// Sessions were opened or changed. Summaries subscriptions get it:
     /// each Session's latest summary, once per frame at most, and a change
-    /// of nothing but its last line, usage or cost at most four times a
+    /// of nothing but its last line or context at most four times a
     /// second (phase 7).
     SessionsChanged {
         /// The Sessions that changed, as they are now.

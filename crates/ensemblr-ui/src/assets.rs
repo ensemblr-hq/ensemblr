@@ -32,6 +32,14 @@ const EXTRA: &[(&str, &[u8])] = &[
     ),
     ("icons/pi.svg", include_bytes!("../assets/icons/pi.svg")),
     (
+        "icons/unfold-vertical.svg",
+        include_bytes!("../assets/icons/unfold-vertical.svg"),
+    ),
+    (
+        "icons/wrap-text.svg",
+        include_bytes!("../assets/icons/wrap-text.svg"),
+    ),
+    (
         "icons/file-archive.svg",
         include_bytes!("../assets/icons/file-archive.svg"),
     ),
@@ -297,6 +305,14 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/test-tube.svg"),
     ),
     (
+        "icons/history.svg",
+        include_bytes!("../assets/icons/history.svg"),
+    ),
+    (
+        "icons/rotate-ccw.svg",
+        include_bytes!("../assets/icons/rotate-ccw.svg"),
+    ),
+    (
         "icons/timer.svg",
         include_bytes!("../assets/icons/timer.svg"),
     ),
@@ -401,7 +417,11 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        match EXTRA.iter().find(|(extra, _)| *extra == path) {
+        match EXTRA
+            .iter()
+            .chain(crate::file_icon::SVGS)
+            .find(|(extra, _)| *extra == path)
+        {
             Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
             None => gpui::assets::Assets.load(path),
         }
@@ -412,6 +432,7 @@ impl AssetSource for Assets {
         found.extend(
             EXTRA
                 .iter()
+                .chain(crate::file_icon::SVGS)
                 .filter(|(extra, _)| extra.starts_with(path))
                 .map(|(extra, _)| SharedString::from(*extra)),
         );

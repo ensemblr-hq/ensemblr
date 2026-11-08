@@ -7,7 +7,9 @@
 //! through. Controls on the chrome are raised off it.
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{AnyElement, App, Hsla, IntoElement, ParentElement as _, Styled as _, div, hsla, px};
+use gpui::{
+    AnyElement, App, BoxShadow, Hsla, IntoElement, ParentElement as _, Styled, div, hsla, point, px,
+};
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 
@@ -109,4 +111,132 @@ pub fn raised_edge(cx: &App) -> Hsla {
     } else {
         hsla(0., 0., 0., 0.12)
     }
+}
+
+/// A surface that floats over the window (a tooltip, a popover, a dialog)
+/// in dark: its edge in the input's stronger grey and a deeper shadow,
+/// since the border and light's faint shadow vanish between two
+/// near-blacks. Light keeps what the surface set, so it can't change.
+#[must_use]
+pub fn floating<E: Styled>(surface: E, cx: &App) -> E {
+    if cx.theme().is_dark() {
+        surface
+            .border_color(cx.theme().input)
+            .shadow(dark_float_shadow())
+    } else {
+        surface
+    }
+}
+
+/// A gpui-component `Popover` (or anything drawn with its
+/// `popover_style`) raised like every other overlay in dark: a crisp ring
+/// in the input's stronger edge where gpui-component draws its 10% ink ring
+/// (about 1.3:1, lost over cards), and the deeper shadow. The ring sits
+/// outside the surface, as gpui-component's does, so nothing moves. Light
+/// keeps gpui-component's ring and shadow.
+///
+/// gpui-component's `PopupMenu` can't be styled from outside; it gets the
+/// raised dark `popover.background` only.
+#[must_use]
+pub fn overlay<E: Styled>(popover: E, cx: &App) -> E {
+    if cx.theme().is_dark() {
+        popover.shadow(overlay_shadow(cx))
+    } else {
+        popover
+    }
+}
+
+/// How tall the fade is where content ends above an open popup.
+pub const OVERLAY_FADE: f32 = crate::space::CARD;
+
+/// A fade into the background over the last [`OVERLAY_FADE`] of what
+/// scrolls above a popup, laid at that content's bottom edge, so a line
+/// running under the popup dissolves instead of being sliced. It takes no
+/// clicks.
+#[must_use]
+pub fn overlay_fade(cx: &App) -> gpui::Div {
+    fade_into(cx.theme().background)
+}
+
+/// [`overlay_fade`] into `background`: for a list that ends on another surface,
+/// such as the sidebar's chrome, above whatever covers its foot.
+#[must_use]
+pub fn fade_into(background: Hsla) -> gpui::Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .h(px(OVERLAY_FADE))
+        .bg(gpui::linear_gradient(
+            180.,
+            gpui::linear_color_stop(background.opacity(0.), 0.),
+            gpui::linear_color_stop(background, 1.),
+        ))
+}
+
+/// [`overlay`]'s shadow: the ring, then [`dark_float_shadow`].
+fn overlay_shadow(cx: &App) -> Vec<BoxShadow> {
+    let ring = BoxShadow {
+        color: cx.theme().input,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(1.),
+        inset: false,
+    };
+    std::iter::once(ring).chain(dark_float_shadow()).collect()
+}
+
+/// The shadow under an open dialog, in both modes: deep in dark, where
+/// the dimmed window is near black; a soft lift in light.
+#[must_use]
+pub fn dialog_shadow(dark: bool) -> Vec<BoxShadow> {
+    if dark {
+        return dark_float_shadow()
+            .into_iter()
+            .chain(std::iter::once(BoxShadow {
+                color: hsla(0., 0., 0., 0.4),
+                offset: point(px(0.), px(16.)),
+                blur_radius: px(32.),
+                spread_radius: px(0.),
+                inset: false,
+            }))
+            .collect();
+    }
+    vec![
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.12),
+            offset: point(px(0.), px(12.)),
+            blur_radius: px(24.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.08),
+            offset: point(px(0.), px(2.)),
+            blur_radius: px(4.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+    ]
+}
+
+/// The shadow under a floating surface in dark: black strong enough to
+/// show on a near-black page, as light's soft grey shows on white.
+fn dark_float_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.5),
+            offset: point(px(0.), px(6.)),
+            blur_radius: px(16.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+        BoxShadow {
+            color: hsla(0., 0., 0., 0.35),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(3.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+    ]
 }

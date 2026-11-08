@@ -61,6 +61,7 @@ pub(in crate::review) async fn send(
     let sent = sessions::handle(
         shared,
         Request::SendMessage {
+            prompt_id: None,
             session,
             message: Message::text(text),
             how: SendHow::Auto,
@@ -110,6 +111,7 @@ async fn open(
     let review = matches!(action, PromptAction::Review);
     let config = shared.state.user_config();
     let new = NewSession {
+        prompt_id: None,
         id: None,
         workspace,
         model: if review { config.review_model } else { None },

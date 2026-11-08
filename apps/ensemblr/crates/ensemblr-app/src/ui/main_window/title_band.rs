@@ -28,8 +28,9 @@ const BRANCH_FROM: f32 = 1280.;
 /// middle.
 const BRANCH_CHARS: usize = 32;
 
-/// Below this window width the Project leaves the breadcrumb.
-const PROJECT_FROM: f32 = 1100.;
+/// The most of the band a Project's name takes; the Workspace's title
+/// gives way first.
+const PROJECT_WIDEST: f32 = 200.;
 
 /// The Project, the place and the branch the band names.
 type Crumbs = (Option<SharedString>, SharedString, Option<SharedString>);
@@ -57,15 +58,15 @@ impl MainWindow {
         } else {
             band
         };
-        // The coloured e, the kit's dark or light drawing. The brand never
-        // sets it beside the name (ADR 0137): where the band reads
-        // "Ensemblr", the name stands alone.
+        // The coloured e, the kit's dark or light drawing, beside a view's
+        // name only (Board, History): a Workspace's band leads with its
+        // Project. The brand never sets it beside the name (ADR 0137).
         // Nor over the wizard, whose page shows the wordmark (the welcome
         // screen's band already reads "Ensemblr").
         let crumbs = self.crumbs(cx);
         let wordmark = self.app.read(cx).view() == View::Onboarding;
         let band = band
-            .when(!wordmark && !names_the_product(&crumbs, width), |band| {
+            .when(!wordmark && shows_mark(&crumbs), |band| {
                 band.leading(div().px_1().child(crate::ui::lockup::mark(window, cx)))
             })
             .center(Self::breadcrumb(crumbs, width, cx));
@@ -132,9 +133,16 @@ impl MainWindow {
             .min_w_0()
             .gap_2()
             .text_body()
-            .when_some(project.filter(|_| width >= PROJECT_FROM), |row, project| {
-                row.child(div().flex_none().text_color(muted).child(project))
-                    .child(div().flex_none().text_color(muted.opacity(0.6)).child("/"))
+            .when_some(project, |row, project| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .max_w(px(PROJECT_WIDEST))
+                        .truncate()
+                        .text_color(muted)
+                        .child(project),
+                )
+                .child(div().flex_none().text_color(muted.opacity(0.6)).child("/"))
             })
             .child(
                 div()
@@ -184,14 +192,11 @@ impl MainWindow {
     }
 }
 
-/// Whether a crumb the band shows at `width` says "Ensemblr", where the e
-/// may not stand beside it.
-fn names_the_product(crumbs: &Crumbs, width: f32) -> bool {
-    let (project, name, branch) = crumbs;
-    let said = |crumb: &str| crumb.eq_ignore_ascii_case(shell::PRODUCT);
-    said(name)
-        || (width >= PROJECT_FROM && project.as_deref().is_some_and(said))
-        || (width >= BRANCH_FROM && branch.as_deref().is_some_and(said))
+/// Whether the e stands in the band: beside a view's name, never beside
+/// a Workspace's crumbs nor the product's name.
+fn shows_mark(crumbs: &Crumbs) -> bool {
+    let (project, name, _) = crumbs;
+    project.is_none() && !name.eq_ignore_ascii_case(shell::PRODUCT)
 }
 
 /// A ghost button in the band for `command`: it dispatches the command's
@@ -250,20 +255,17 @@ fn branch_crumb(name: &str, branch: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BRANCH_CHARS, branch_crumb, names_the_product};
+    use super::{BRANCH_CHARS, branch_crumb, shows_mark};
     use crate::strings::shell;
 
     #[test]
-    fn the_mark_leaves_the_band_wherever_it_names_the_product() {
-        assert!(names_the_product(
-            &(None, shell::PRODUCT.into(), None),
-            960.
-        ));
-        // A Project called "ensemblr" is the name too, while it shows.
+    fn the_mark_stands_beside_view_names_only() {
+        assert!(!shows_mark(&(None, shell::PRODUCT.into(), None)));
+        // A Workspace's band leads with its Project, at every width.
         let crumbs = (Some("ensemblr".into()), "Status marks".into(), None);
-        assert!(names_the_product(&crumbs, 1440.));
-        assert!(!names_the_product(&crumbs, 960.));
-        assert!(!names_the_product(&(None, "Board".into(), None), 1440.));
+        assert!(!shows_mark(&crumbs));
+        assert!(shows_mark(&(None, "Board".into(), None)));
+        assert!(shows_mark(&(None, "History".into(), None)));
     }
 
     #[test]

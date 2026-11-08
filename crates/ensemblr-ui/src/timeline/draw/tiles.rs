@@ -19,6 +19,7 @@ use super::Column;
 use crate::focus::{Reach as _, Reachable};
 use crate::markdown;
 use crate::parts::{Dense as _, file_name};
+use crate::state::Fill;
 use crate::timeline::actions::{FileAction, FilePlace};
 use crate::timeline::model::{Attachment, FileLines, FileTile, Id, Picture, TileKind};
 use crate::type_ramp::TypeRamp as _;
@@ -111,7 +112,7 @@ pub(super) fn chip(id: &str, file: &Attachment, cx: &App) -> AnyElement {
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().secondary)
-        .hover(|style| style.bg(cx.theme().secondary_hover))
+        .hover(|style| style.bg(Fill::Quiet.on(cx.theme().secondary, cx)))
         .text_small()
         .text_color(cx.theme().secondary_foreground)
         .child(
@@ -269,38 +270,6 @@ pub(super) fn file_card(
         )
         .children(body);
     wrap(column, id, file, element.into_any_element(), cx)
-}
-
-/// The top of `file`'s tile, `width` wide, as the sliver of the next row a
-/// folded grid shows under its first, in its `n`th column: no press, no
-/// keyboard, no caption.
-pub(super) fn ghost(file: &FileTile, width: f32, n: usize, cx: &App) -> AnyElement {
-    let height = match &file.kind {
-        TileKind::Picture(_) => TILE.1,
-        TileKind::File { .. } => CAPTION_HEIGHT,
-    };
-    div()
-        .debug_selector(move || format!("outputs-peek-{n}"))
-        .flex_none()
-        .w(px(width))
-        .max_w_full()
-        .h(px(height))
-        .overflow_hidden()
-        .rounded_t_lg()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.4))
-        .when(file.faded, |tile| tile.opacity(FADED))
-        .when_some(picture_of(file), |tile, image| {
-            tile.child(picture(
-                Some(image),
-                gpui::assets::IconName::FileImage,
-                Corners::Top,
-                width / height,
-                cx,
-            ))
-        })
-        .into_any_element()
 }
 
 /// `element`, a tile: a click opens its file when it can be opened, and the
@@ -564,12 +533,4 @@ fn picture(
 /// Whether `tile` is a picture.
 pub(super) const fn is_picture(tile: &FileTile) -> bool {
     matches!(tile.kind, TileKind::Picture(_))
-}
-
-/// A picture tile's picture, once read.
-pub(super) const fn picture_of(tile: &FileTile) -> Option<&Picture> {
-    match &tile.kind {
-        TileKind::Picture(picture) => picture.as_ref(),
-        TileKind::File { .. } => None,
-    }
 }

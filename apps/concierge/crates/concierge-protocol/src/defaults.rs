@@ -57,6 +57,26 @@ pub struct NewTaskDefaults {
     pub account: Option<AccountChoice>,
 }
 
+/// A star put on a model in the model picker, or taken off (ADR 0144).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarModel {
+    /// The model, as `<harness word>/<model>`:
+    /// [`concierge_core::StarredModels::key`].
+    pub model: String,
+    /// Whether it is starred now.
+    pub starred: bool,
+}
+
+/// The models one installed Harness offered the last time it ran here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessModels {
+    /// The Harness.
+    #[serde(with = "wire::harness")]
+    pub harness: Harness,
+    /// Its models, as the composer lists them.
+    pub models: Vec<crate::ModelOption>,
+}
+
 #[cfg(test)]
 mod tests {
     use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
@@ -146,6 +166,11 @@ mod tests {
                 default_level: None,
             }],
             installed_harnesses: vec![Harness::ClaudeCode],
+            starred_models: vec!["codex/gpt-6".to_owned()],
+            harness_models: vec![crate::HarnessModels {
+                harness: Harness::Codex,
+                models: Vec::new(),
+            }],
         };
         let json = serde_json::to_value(&answer).unwrap();
         assert_eq!(json["type"], json!("new_task_defaults"));
@@ -236,6 +261,30 @@ mod tests {
             Response::NewTaskDefaults { ref installed_harnesses, .. }
                 if installed_harnesses == &[Harness::Codex, Harness::Pi]
         ));
+    }
+
+    #[test]
+    fn an_answer_from_before_stars_has_none_and_a_star_round_trips() {
+        let answer: Response = serde_json::from_value(json!({
+            "type": "new_task_defaults",
+            "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
+        }))
+        .unwrap();
+        assert!(matches!(
+            answer,
+            Response::NewTaskDefaults { ref starred_models, ref harness_models, .. }
+                if starred_models.is_empty() && harness_models.is_empty()
+        ));
+        let frame = ClientFrame {
+            id: RequestId(4),
+            request: Request::StarModel(crate::StarModel {
+                model: "pi/google/gemini-3-pro".to_owned(),
+                starred: true,
+            }),
+        };
+        let back: ClientFrame =
+            serde_json::from_value(serde_json::to_value(&frame).unwrap()).unwrap();
+        assert_eq!(back, frame);
     }
 
     #[test]

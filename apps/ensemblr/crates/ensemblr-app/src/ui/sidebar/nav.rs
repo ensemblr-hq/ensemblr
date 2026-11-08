@@ -1,9 +1,12 @@
 //! The sidebar's top: New project and search, raised off the chrome as
-//! Concierge's are, the filter field while searching, then Board, History
-//! and Needs you, the one row with colour (the design language, §3.5).
+//! Concierge's are, the filter field while searching, then Board, History,
+//! Linear while an account is connected, and Needs you, the one row with
+//! colour (the design language, §3.5).
 
 use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -13,19 +16,22 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use super::Sidebar;
+use crate::command::integrations::ShowLinear;
 use crate::command::settings::{OpenGithubProject, QuickStartProject};
 use crate::command::{CommandId, JumpToNeedsYou, OpenProject, ShowBoard, ShowHistory, find};
-use crate::model::View;
+use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::strings::commands::chord;
 use crate::strings::sidebar as words;
 use crate::ui::status_mark::status_mark;
 
 /// Lucide's `history`, which gpui-kit's bundle leaves out (ISC licence).
-const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>"##;
+pub(crate) const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>"##;
 
 /// `id`'s global chord, as the keyboard names it.
 pub(crate) fn chord_of(id: CommandId) -> Option<String> {
@@ -49,36 +55,42 @@ pub(super) fn top(
     filter: &Entity<InputState>,
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
+    // Without the daemon there is no Project to open and nothing to search.
+    let live = sidebar.app.read(cx).connection() == Connection::Ready;
     // A block box, so the menu's trigger stretches across the row.
     let new = div().flex_1().min_w_0().probe("new-project").child(
         ensemblr_ui::chrome::raised(Button::new("new-project"), cx)
             .w_full()
             .icon(IconName::Plus)
             .label(words::NEW_PROJECT)
-            .dropdown_menu(|menu, _, _| {
-                menu.menu_with_icon(
-                    words::OPEN_PROJECT,
-                    IconName::FolderOpen,
-                    OpenProject.boxed_clone(),
-                )
-                .menu_with_icon(
-                    words::OPEN_GITHUB_PROJECT,
-                    IconName::Github,
-                    OpenGithubProject.boxed_clone(),
-                )
-                .menu_with_icon(
-                    words::QUICK_START,
-                    Icon::default().path("icons/folder-plus.svg"),
-                    QuickStartProject.boxed_clone(),
-                )
+            .disabled(!live)
+            .dropdown_menu(|menu, window, cx| {
+                Menu::new()
+                    .row(
+                        Row::new(words::OPEN_PROJECT_ITEM)
+                            .icon(IconName::FolderOpen)
+                            .shortcut(OpenProject.boxed_clone()),
+                    )
+                    .row(
+                        Row::new(words::OPEN_GITHUB_PROJECT)
+                            .icon(IconName::Github)
+                            .shortcut(OpenGithubProject.boxed_clone()),
+                    )
+                    .row(
+                        Row::new(words::QUICK_START)
+                            .icon(Icon::default().path("icons/folder-plus.svg"))
+                            .shortcut(QuickStartProject.boxed_clone()),
+                    )
+                    .build(menu, window, cx)
             }),
     );
     let search = ensemblr_ui::chrome::raised(Button::new("search-workspaces"), cx)
         .icon(IconName::Search)
         .tip(words::SEARCH)
+        .disabled(!live)
         .probe("search-workspaces")
         .when(sidebar.searching, |button| {
-            button.bg(cx.theme().sidebar_accent)
+            button.bg(Fill::Selected.on_sidebar(cx))
         })
         .on_click(cx.listener(|this, _, window, cx| {
             if this.searching {
@@ -111,9 +123,11 @@ pub(super) fn top(
         })
 }
 
-/// Board, History and, while any waits, Needs you.
+/// Board, History, Linear while an account is connected, and, while any
+/// waits, Needs you.
 pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
     let view = app.view();
+    let live = app.connection() == Connection::Ready;
     let waiting = app.store().needs_you();
     let history = Icon::default().data(HISTORY_ICON);
     ensemblr_ui::nav_row::list()
@@ -124,7 +138,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
             "nav-board",
             Icon::new(IconName::LayoutDashboard),
             words::BOARD,
-            view == View::Board,
+            (view == View::Board, live),
             ShowBoard.boxed_clone(),
             cx,
         ))
@@ -132,23 +146,33 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
             "nav-history",
             history,
             words::HISTORY,
-            view == View::History,
+            (view == View::History, live),
             ShowHistory.boxed_clone(),
             cx,
         ))
+        .when(app.linear().connected(), |nav| {
+            nav.child(nav_row(
+                "nav-linear",
+                Icon::default().path("icons/list-checks.svg"),
+                words::LINEAR,
+                (view == View::Linear, live),
+                ShowLinear.boxed_clone(),
+                cx,
+            ))
+        })
         .when(waiting > 0, |nav| nav.child(needs_you(waiting, cx)))
 }
 
 /// One nav row: a 16 px icon and its label, the 7% pill when it shows.
-fn nav_row(
+pub(super) fn nav_row(
     id: &'static str,
     icon: Icon,
     label: &'static str,
-    active: bool,
+    (active, enabled): (bool, bool),
     action: Box<dyn Action>,
     cx: &App,
 ) -> AnyElement {
-    row(id, active, action, cx)
+    row(id, active, enabled, action, cx)
         .child(icon.size(px(16.)).text_color(cx.theme().muted_foreground))
         .child(div().flex_1().min_w_0().truncate().child(label))
         .into_any_element()
@@ -159,27 +183,33 @@ fn needs_you(count: u32, cx: &App) -> AnyElement {
     let mark = Mark::NeedsYou {
         why: NeedsYou::Approval,
     };
-    row("nav-needs-you", false, JumpToNeedsYou.boxed_clone(), cx)
-        .child(
-            div()
-                .flex_none()
-                .w(px(16.))
-                .flex()
-                .justify_center()
-                .child(status_mark(mark, cx)),
-        )
-        .child(div().flex_1().min_w_0().truncate().child(words::NEEDS_YOU))
-        .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ensemblr_ui::theme::hues(cx).attention_text)
-                .child(count.to_string()),
-        )
-        .when_some(chord_of(CommandId::JumpToNeedsYou), |row, keys| {
-            row.child(ensemblr_ui::parts::keycap(keys, cx))
-        })
-        .into_any_element()
+    row(
+        "nav-needs-you",
+        false,
+        true,
+        JumpToNeedsYou.boxed_clone(),
+        cx,
+    )
+    .child(
+        div()
+            .flex_none()
+            .w(px(16.))
+            .flex()
+            .justify_center()
+            .child(status_mark(mark, cx)),
+    )
+    .child(div().flex_1().min_w_0().truncate().child(words::NEEDS_YOU))
+    .child(
+        div()
+            .flex_none()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(ensemblr_ui::theme::hues(cx).attention_text)
+            .child(count.to_string()),
+    )
+    .when_some(chord_of(CommandId::JumpToNeedsYou), |row, keys| {
+        row.child(ensemblr_ui::parts::keycap(keys, cx))
+    })
+    .into_any_element()
 }
 
 /// A nav row's frame, the shared `nav_row`'s, which dispatches `action`
@@ -187,6 +217,7 @@ fn needs_you(count: u32, cx: &App) -> AnyElement {
 fn row(
     id: &'static str,
     active: bool,
+    enabled: bool,
     action: Box<dyn Action>,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
@@ -195,10 +226,17 @@ fn row(
         .id(ElementId::from(id))
         .probe(id)
         .flex_none()
-        .cursor_pointer()
         .when(active, |row| {
             row.font_weight(ensemblr_ui::nav_row::SELECTED_WEIGHT)
         })
-        .when(!active, |row| row.hover(move |style| style.bg(hover)))
-        .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+        // Without the daemon there is nothing to show: the row says so by
+        // its look and takes no click.
+        .when(!enabled, |row| {
+            row.opacity(ensemblr_ui::state::DISABLED_OPACITY)
+        })
+        .when(enabled, |row| {
+            row.cursor_pointer()
+                .when(!active, |row| row.hover(move |style| style.bg(hover)))
+                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+        })
 }

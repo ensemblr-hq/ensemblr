@@ -91,6 +91,7 @@ fn open(
     cx.update(|cx| {
         gpui_component::init(cx);
         crate::theme::init(cx);
+        super::bind_keys(cx);
     });
     let picks = Rc::new(RefCell::new(Vec::new()));
     let dismissed = Rc::new(RefCell::new(0));
@@ -220,7 +221,10 @@ fn escape_clears_the_search_before_it_closes(cx: &mut TestAppContext) {
     let (picker, _, dismissed, cx) = open(data(false), cx);
     cx.simulate_input("opus");
     cx.simulate_keystrokes("escape");
-    picker.read_with(cx, |picker, _| assert_eq!(picker.rows(), [0, 1, 2]));
+    picker.read_with(cx, |picker, _| {
+        assert_eq!(picker.rows(), [0, 1, 2]);
+        assert_eq!(picker.highlighted(), Some(1), "the current model again");
+    });
     assert_eq!(*dismissed.borrow(), 0);
     cx.simulate_keystrokes("escape");
     assert_eq!(*dismissed.borrow(), 1);
@@ -327,4 +331,77 @@ fn it_draws_in_a_window_the_minimum_size(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         let _drawn = window.draw(cx);
     });
+}
+
+#[gpui::test]
+fn a_star_gives_the_keyboard_back_to_the_search(cx: &mut TestAppContext) {
+    let (picker, picks, _, cx) = open(data(false), cx);
+    cx.update(Window::blur);
+    cx.update(|window, cx| {
+        picker.update(cx, |picker, cx| picker.toggle_star(1, window, cx));
+    });
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        picks.borrow().last(),
+        Some(&Pick::Model {
+            model: 1,
+            level: None
+        })
+    );
+}
+
+#[test]
+fn the_longest_list_is_the_longest_tab_or_ladder() {
+    // Claude Code's three models lose to a four-level ladder.
+    assert_eq!(data(false).longest_list(), 4);
+    let mut many = data(false);
+    many.models
+        .extend((0..6).map(|at| model(&format!("m{at}"), 1, "More", Vec::new())));
+    // Codex now has seven models, and its held note is a row too.
+    assert_eq!(many.longest_list(), 7);
+    many.harnesses[1].held = Some("Held".into());
+    assert_eq!(many.longest_list(), 8);
+    assert_eq!(PickerData::default().longest_list(), 0);
+}
+
+#[test]
+fn the_list_fits_its_rows_between_the_empty_state_and_the_window() {
+    use super::render::fitted_rows;
+    assert_eq!(
+        fitted_rows(5, 9),
+        5,
+        "five levels: five rows, no empty band"
+    );
+    assert_eq!(fitted_rows(1, 9), 4, "the empty states keep their room");
+    assert_eq!(
+        fitted_rows(30, 6),
+        6,
+        "a long list scrolls past the window's share"
+    );
+}
+
+#[gpui::test]
+fn the_levels_heading_puts_the_models_name_on_its_own_line(cx: &mut TestAppContext) {
+    let mut long = data(false);
+    long.models[1].name = "Default (recommended)".into();
+    let (_, _, _, cx) = open(long, cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let heading = cx
+        .debug_bounds("model-picker-levels-heading")
+        .expect("the heading");
+    let name = cx
+        .debug_bounds("model-picker-levels-model")
+        .expect("the model's name");
+    assert!(
+        name.top() > heading.top() + heading.size.height / 3.,
+        "{heading:?} {name:?}"
+    );
+    assert!(
+        (name.left() - heading.left()).abs() < gpui::px(16.),
+        "{heading:?} {name:?}"
+    );
 }

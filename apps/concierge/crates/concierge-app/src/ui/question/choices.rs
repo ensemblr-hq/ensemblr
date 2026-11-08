@@ -11,6 +11,7 @@
 use concierge_client::{Question, QuestionOption};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::state::Fill;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -244,7 +245,7 @@ impl Choice {
 /// and a neutral hover. The row the keyboard is on reports where it is drawn, to
 /// be kept in view.
 fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Stateful<gpui::Div> {
-    let hover = cx.theme().secondary;
+    let hover = Fill::Hover.color(cx);
     let card = cx.entity().downgrade();
     h_flex()
         .id(("question-choice", choice.index))
@@ -271,7 +272,7 @@ fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Statefu
             };
             let row = row.border_color(edge);
             if choice.picked {
-                row.bg(cx.theme().list_active)
+                row.bg(Fill::Selected.color(cx))
             } else {
                 row.hover(move |style| style.bg(hover))
             }

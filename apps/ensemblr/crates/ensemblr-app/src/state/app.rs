@@ -14,14 +14,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::PathBuf;
 
 use ensemblr_client::{
     Client, ClientError, Notice, WorkspaceSummary, WorkspacesEvent, connect_or_start,
     daemon_program,
 };
 use ensemblr_core::paths::Places;
-use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
+use ensemblr_core::{ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 
 use crate::model::board::Direction;
@@ -79,6 +78,8 @@ pub(crate) enum Ask {
     Move(Direction),
     /// Open the Board's selected card's menu.
     CardMenu,
+    /// Unfold a Project in the sidebar: a Workspace arrived in it.
+    Reveal(ProjectId),
     /// Draw a card lifted over a column, as a drag would: the snapshots'
     /// way to show one, as no pointer drags there.
     #[cfg(any(test, feature = "ui-snapshots"))]
@@ -86,7 +87,7 @@ pub(crate) enum Ask {
         /// The card.
         workspace: WorkspaceId,
         /// The column it is over.
-        column: BoardColumn,
+        column: ensemblr_core::BoardColumn,
         /// Where its placeholder goes.
         index: usize,
     },
@@ -126,6 +127,9 @@ pub(crate) struct AppState {
     sync: crate::model::sync::SyncModel,
     /// Linear's accounts, rows and detail (phase 14).
     pub(super) linear: LinearModel,
+    /// What the Secrets of each Workspace's last launch went wrong with,
+    /// shown in that Workspace until the Integrations change.
+    pub(super) secrets_notices: BTreeMap<WorkspaceId, String>,
     /// The Integrations feed, once connected.
     pub(super) integrations_pump: Option<Task<()>>,
     /// The Backlog's Tracker issues (phase 14, `state::trackers`).
@@ -351,6 +355,7 @@ impl AppState {
     pub(crate) fn receive(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
         let connected = matches!(&feed, Feed::Connected { .. });
         let before = self.selected;
+        let arrival = self.arrival(&feed);
         let changed = self.fold(feed);
         // Archived while shown: stop following the detail it no longer has.
         if let Some(left) = before.filter(|_| self.selected.is_none()) {
@@ -367,6 +372,9 @@ impl AppState {
         }
         if changed != Changed::Nothing || self.changed.is_none() {
             self.changed = Some(changed);
+        }
+        if let Some(arrival) = arrival {
+            self.arrived(arrival, cx);
         }
         crate::state::trackers::follow(self, cx);
         cx.notify();
@@ -540,129 +548,6 @@ impl AppState {
             }
         })
     }
-
-    /// Moves `workspace` to `column`, before `before` there or last.
-    pub(crate) fn set_column(
-        &self,
-        workspace: WorkspaceId,
-        column: BoardColumn,
-        before: Option<WorkspaceId>,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .set_column(workspace, column, before)
-                    .await
-                    .map(changed)
-            },
-            window,
-            cx,
-        )
-    }
-
-    /// Pins or unpins `workspace`.
-    pub(crate) fn set_pinned(
-        &self,
-        workspace: WorkspaceId,
-        pinned: bool,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move { client.set_pinned(workspace, pinned).await.map(changed) },
-            window,
-            cx,
-        )
-    }
-
-    /// Renames `workspace` as the user does: its branch follows when the
-    /// Workspace cut it (ADR 0043 §6).
-    pub(crate) fn rename(
-        &self,
-        workspace: WorkspaceId,
-        name: String,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .rename_workspace(workspace, Some(name), None)
-                    .await
-                    .map(changed)
-            },
-            window,
-            cx,
-        )
-    }
-
-    /// Archives `workspace`: keeps its work, removes its worktree.
-    pub(crate) fn archive(
-        &self,
-        workspace: WorkspaceId,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .archive_workspace(workspace)
-                    .await
-                    .map(|archived| (Some(archived.summary), archived.notices))
-            },
-            window,
-            cx,
-        )
-    }
-
-    /// Puts archived `workspace`'s worktree back.
-    pub(crate) fn restore(
-        &self,
-        workspace: WorkspaceId,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move { client.restore_workspace(workspace).await.map(changed) },
-            window,
-            cx,
-        )
-    }
-
-    /// Deletes `workspace` for good; the summaries say it's gone.
-    pub(crate) fn delete(
-        &self,
-        workspace: WorkspaceId,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .delete_workspace(workspace)
-                    .await
-                    .map(|()| (None, Vec::new()))
-            },
-            window,
-            cx,
-        )
-    }
-
-    /// Opens the checkout at `path` as a Project.
-    pub(crate) fn add_project(
-        &self,
-        path: PathBuf,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request(
-            move |client| async move { client.add_project(path).await.map(|_| (None, Vec::new())) },
-            window,
-            cx,
-        )
-    }
 }
 
 /// Says in `window`, in a toast, why the daemon refused or couldn't be
@@ -746,6 +631,8 @@ async fn subscribe(
     Ok((client, subscription))
 }
 
+mod actions;
+mod arrival;
 mod chat;
 mod create;
 mod dock;

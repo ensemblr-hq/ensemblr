@@ -41,7 +41,7 @@ impl AppState {
         if self.client.is_none() || self.io.is_none() {
             return Task::ready(false);
         }
-        let made = self.create(project, source, true, window, cx);
+        let made = self.create(project, (None, source), true, window, cx);
         cx.spawn(async move |_, cx| match made.await {
             Ok(made) => made.is_some(),
             Err(error) => {
@@ -63,16 +63,34 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<Option<WorkspaceId>, String>> {
-        let made = self.create(project, SourceRequest::DefaultBranch, false, window, cx);
+        let source = (None, SourceRequest::DefaultBranch);
+        let made = self.create(project, source, false, window, cx);
         cx.background_spawn(async move { made.await.map_err(|error| failures::of(&error)) })
     }
 
-    /// Makes the Workspace, one at a time per Project, and selects it
-    /// when `open`.
+    /// Creates a Workspace in `project` from `source` under the id `id`
+    /// the caller picked, and selects it once made, as
+    /// [`Self::create_from`]; why it failed goes back to the caller, which
+    /// says it in place (Create from…'s chosen row).
+    pub(crate) fn create_picked(
+        &mut self,
+        project: ProjectId,
+        (id, source): (WorkspaceId, SourceRequest),
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<Option<WorkspaceId>, ClientError>> {
+        if self.client.is_none() || self.io.is_none() {
+            return Task::ready(Err(ClientError::Disconnected));
+        }
+        self.create(project, (Some(id), source), true, window, cx)
+    }
+
+    /// Makes the Workspace, one at a time per Project, under the id the
+    /// caller picked or one the daemon does, and selects it when `open`.
     fn create(
         &mut self,
         project: ProjectId,
-        source: SourceRequest,
+        (id, source): (Option<WorkspaceId>, SourceRequest),
         open: bool,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
@@ -83,6 +101,7 @@ impl AppState {
         cx.notify();
         let spacing = cx.background_executor().timer(CREATE_SPACING);
         let new = NewWorkspace {
+            id,
             project,
             source,
             base: None,
@@ -97,11 +116,21 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let made = created.await;
             if open && let Ok(Some(id)) = made {
-                let _gone = this.update(cx, |app, cx| app.select(id, cx));
+                // The answer can land before the feed brings the Workspace,
+                // which unfolds its Project (`arrival`): unfold it here too.
+                let _gone = this.update(cx, |app, cx| {
+                    cx.emit(super::Ask::Reveal(project));
+                    app.select(id, cx);
+                });
             }
-            // The answer goes back now; the Project takes another after the spacing.
+            // The answer goes back now; the Project takes another after the
+            // spacing, or at once after a refusal, which made nothing, so
+            // Try again goes through.
+            let refused = made.is_err();
             cx.spawn(async move |cx| {
-                spacing.await;
+                if !refused {
+                    spacing.await;
+                }
                 let _gone = this.update(cx, |app, cx| {
                     app.creating.remove(&project);
                     cx.notify();

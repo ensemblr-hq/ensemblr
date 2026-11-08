@@ -78,7 +78,7 @@ The tab in the centre region that shows one Session. A Workspace can have any nu
 _Avoid_: Conversation tab, Agent tab
 
 **Text generation model**:
-The model the daemon asks for a Session's title, apart from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku, then Codex's smallest, then a small Pi model (ADR 0146).
+The model the daemon asks for a Session's title, apart from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku, then Codex's smallest, then a small Pi model (ADR 0147).
 _Avoid_: Title model, Summary model
 
 **Session branch**:
@@ -129,6 +129,10 @@ _Avoid_: Chip, Upload
 **Linked directory**:
 A directory outside the Workspace that one chat may read.
 _Avoid_: Mount, Grant
+
+**Connector**:
+An MCP server a Session's Harness loads: from the repository's `.mcp.json`, the user's own Claude Code or Codex settings, a plugin or claude.ai. Each has one setting for the Session alone: Allowed, Ask first or Off (ADR 0145). Unlike Concierge's, an Off Connector still starts; Ensemblr refuses its tools. Ask first asks the user before each call, in every Permission mode. On Codex the settings can't change, because Codex runs some tools without asking Ensemblr.
+_Avoid_: MCP server (in the UI), Integration, Plugin, Tool
 
 ### Terminals and review
 

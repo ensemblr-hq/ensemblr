@@ -42,7 +42,7 @@ pub(crate) const DOCK_TABS: [&str; 3] = ["Setup", "Run", "Terminal"];
 /// The welcome screen's line under the wordmark, with no Project yet.
 pub(crate) const WELCOME_FIRST: &str = "Run coding agents side by side, each in its own worktree.";
 /// The line with Projects but no Workspace shown.
-pub(crate) const WELCOME_AGAIN: &str = "Pick a workspace in the sidebar, or add another project.";
+pub(crate) const WELCOME_AGAIN: &str = "Pick a Workspace in the sidebar, or add another Project.";
 
 /// The failure's action: connect again now.
 pub(crate) const RETRY: &str = "Retry";
@@ -63,22 +63,91 @@ pub(crate) struct DownWords {
     pub(crate) what: String,
     pub(crate) next: String,
     pub(crate) path: Option<PathBuf>,
+    /// The database the daemon couldn't open, which Recovery help shows.
+    pub(crate) store: Option<PathBuf>,
 }
 
-/// The words for why the daemon can't be reached.
-pub(crate) fn down(down: &DaemonDown) -> DownWords {
+/// The local history couldn't be opened: what the screen says.
+pub(crate) const HISTORY_UNREADABLE: &str = "Ensemblr can't open its local history.";
+pub(crate) const HISTORY_UNREADABLE_NEXT: &str = "Its database file is damaged or can't be \
+     read. Recovery help shows the file: move it aside, then retry, and Ensemblr starts a new, \
+     empty history. Your repositories and their worktrees stay as they are.";
+/// Shows the database file in the file manager.
+pub(crate) const RECOVERY_HELP: &str = "Recovery help";
+/// The disclosure over the log's last lines.
+pub(crate) const DETAILS: &str = "Details";
+pub(crate) const HIDE_DETAILS: &str = "Hide details";
+
+/// The database file a stop reason names: "couldn't open the store at
+/// /x/store.sqlite3: …".
+pub(crate) fn store_path(why: &str) -> Option<PathBuf> {
+    let (_, rest) = why.split_once("open the store at ")?;
+    let (path, _) = rest.split_once(": ")?;
+    Some(PathBuf::from(path))
+}
+
+/// The buttons beside Retry when the daemon left a log: open it, and copy
+/// what the screen says with the log's end, to paste in a report.
+pub(crate) const OPEN_LOG: &str = "Open log";
+pub(crate) const COPY_DIAGNOSTICS: &str = "Copy diagnostics";
+pub(crate) const DIAGNOSTICS_COPIED: &str = "Copied.";
+
+/// What the daemon said as it stopped, from its log's last error line:
+/// "couldn't open the store at …: database disk image is malformed".
+pub(crate) fn stop_reason(tail: &[String]) -> Option<String> {
+    tail.iter()
+        .rev()
+        .filter(|line| line.contains("ERROR"))
+        .find_map(|line| line.split_once("error=").map(|(_, why)| why.trim()))
+        .map(|why| why.trim_matches('"').trim_end_matches('.').to_owned())
+        .filter(|why| !why.is_empty())
+}
+
+/// The no-daemon screen as text: what it says, the log's path and end.
+pub(crate) fn diagnostics(
+    words: &DownWords,
+    log: Option<&std::path::Path>,
+    tail: &[String],
+) -> String {
+    let log = log.map(|log| format!("Log: {}\n", log.display()));
+    let tail = tail.join("\n");
+    format!(
+        "{}\n{}\n{}{tail}\n",
+        words.what,
+        words.next,
+        log.unwrap_or_default()
+    )
+}
+
+/// The words for why the daemon can't be reached; `tail`, the log's last
+/// lines, names the reason when the daemon stopped without one.
+pub(crate) fn down(down: &DaemonDown, tail: &[String]) -> DownWords {
     let words = |what: &str, next: String, path: Option<&PathBuf>| DownWords {
         what: what.to_owned(),
         next,
         path: path.cloned(),
+        store: None,
+    };
+    let history = |store: Option<PathBuf>| DownWords {
+        what: HISTORY_UNREADABLE.to_owned(),
+        next: HISTORY_UNREADABLE_NEXT.to_owned(),
+        path: None,
+        store,
     };
     let log_says = "Its log says why. Fix that, then retry.".to_owned();
     match down {
         DaemonDown::NotAnswering => words(UNREACHABLE, UNREACHABLE_NEXT.to_owned(), None),
+        DaemonDown::Stopped { log: Some(_) }
+            if stop_reason(tail).is_some_and(|why| why.contains("open the store")) =>
+        {
+            history(stop_reason(tail).as_deref().and_then(store_path))
+        }
         DaemonDown::Stopped { log } => words(
             "The Ensemblr daemon stopped as it started.",
             if log.is_some() {
-                log_says
+                stop_reason(tail).map_or(log_says, |why| {
+                    format!("It said: {why}. Fix that, then retry.")
+                })
             } else {
                 "Ensemblr couldn't run it. Check that it is installed, then retry.".to_owned()
             },
@@ -114,11 +183,7 @@ pub(crate) fn down(down: &DaemonDown) -> DownWords {
                 "Its log names the folder and the error. Fix that, then retry.".to_owned(),
                 Some(log),
             ),
-            StartRefusal::Store => words(
-                "The daemon couldn't open its database.",
-                log_says,
-                Some(log),
-            ),
+            StartRefusal::Store => history(place.clone()),
             StartRefusal::Watch => words(
                 "The daemon couldn't start watching files.",
                 log_says,
@@ -156,6 +221,9 @@ pub(crate) const STOP_OLD_DAEMON: &str = "pkill -x ensemblr-daemon";
 pub(crate) const COPY_COMMAND: &str = "Copy command";
 pub(crate) const COMMAND_COPIED: &str = "Copied. Run it in a terminal, then retry.";
 
+/// An archived Workspace's changes when it changed nothing.
+pub(crate) const NO_CHANGES: &str = "No changes";
+
 /// A Workspace's changes against its Base branch: `+412 −38 · 9 files`,
 /// leaving out a side that is zero.
 pub(crate) fn changes(files: u32, added: u64, removed: u64) -> String {
@@ -175,8 +243,8 @@ pub(crate) fn changes(files: u32, added: u64, removed: u64) -> String {
 /// History's title line: how many Workspaces are archived.
 pub(crate) fn archived(count: usize) -> String {
     match count {
-        1 => "1 archived workspace".to_owned(),
-        count => format!("{count} archived workspaces"),
+        1 => "1 archived Workspace".to_owned(),
+        count => format!("{count} archived Workspaces"),
     }
 }
 
@@ -186,10 +254,12 @@ pub(crate) fn archived_in(count: usize, project: &str) -> String {
 }
 
 /// The button that widens History back to every Project.
-pub(crate) const EVERY_PROJECT: &str = "Show every project";
+pub(crate) const EVERY_PROJECT: &str = "Show every Project";
 
 /// History with nothing archived.
-pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet. An archived workspace keeps its branch and its work, and comes back from here.";
+pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet";
+pub(crate) const NOTHING_ARCHIVED_LINE: &str =
+    "An archived Workspace keeps its branch and its work, and comes back from here.";
 
 #[cfg(test)]
 mod tests {
@@ -200,6 +270,52 @@ mod tests {
         let program = ensemblr_client::daemon_program();
         let name = program.file_name().and_then(|name| name.to_str()).unwrap();
         assert_eq!(STOP_OLD_DAEMON, format!("pkill -x {name}"));
+    }
+
+    #[test]
+    fn a_stopped_daemon_states_its_last_error_in_plain_words() {
+        let tail = [
+            "2026-11-07T09:14:02.118Z  INFO ensemblr_daemon: starting version=0.9.5".to_owned(),
+            "2026-11-07T09:14:02.140Z ERROR ensemblr_daemon: the daemon stopped \
+             error=couldn't bind the control socket: address in use"
+                .to_owned(),
+        ];
+        assert_eq!(
+            super::stop_reason(&tail).as_deref(),
+            Some("couldn't bind the control socket: address in use")
+        );
+        assert_eq!(super::stop_reason(&tail[..1]), None);
+        let words = super::down(
+            &crate::model::daemon_down::DaemonDown::Stopped {
+                log: Some("/tmp/daemon.log".into()),
+            },
+            &tail,
+        );
+        assert_eq!(
+            words.next,
+            "It said: couldn't bind the control socket: address in use. Fix that, then retry."
+        );
+    }
+
+    #[test]
+    fn a_store_that_wont_open_reads_as_local_history_with_its_file() {
+        let tail = [
+            "2026-11-07T09:14:02.140Z ERROR ensemblr_daemon: the daemon stopped \
+             error=couldn't open the store at /home/me/store.sqlite3: database disk image is \
+             malformed"
+                .to_owned(),
+        ];
+        let words = super::down(
+            &crate::model::daemon_down::DaemonDown::Stopped {
+                log: Some("/tmp/daemon.log".into()),
+            },
+            &tail,
+        );
+        assert_eq!(words.what, super::HISTORY_UNREADABLE);
+        assert_eq!(
+            words.store.as_deref(),
+            Some(std::path::Path::new("/home/me/store.sqlite3"))
+        );
     }
 
     #[test]

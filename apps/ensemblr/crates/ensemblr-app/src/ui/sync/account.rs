@@ -7,6 +7,7 @@
 
 use ensemblr_client::{AccountView, MachineApp};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -19,20 +20,13 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use crate::state::app::AppState;
-use crate::state::sync::account::{AccountSheet, Step};
+use crate::state::sync::account::{AccountSheet, Field, Step};
 use crate::strings::sync as words;
+use crate::ui::field_fault;
 use crate::ui::setup::{PillTone, pill};
-
-/// A field's width.
-const FIELD: f32 = 260.;
-
-/// The Recovery key field's width: the whole key shows.
-const KEY_FIELD: f32 = 380.;
 
 /// Opens the Account sheet.
 pub(crate) fn open_account(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
@@ -47,17 +41,22 @@ pub(crate) fn show_account(
 ) -> Entity<AccountSheet> {
     let sheet = cx.new(|cx| AccountSheet::new(app.clone(), window, cx));
     let shown = sheet.clone();
-    let width = ensemblr_ui::dialog::width(ensemblr_ui::dialog::Size::Medium, window);
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let locked = shown.read(cx).must_stay_open();
-        let asking = shown.read(cx).signing_out();
-        dialog
+    // A form with its × but while the recovery key shows, when it must stay
+    // open, and while it asks about signing out, when Cancel answers.
+    ensemblr_ui::dialog::open_with(
+        ensemblr_ui::dialog::Size::Medium,
+        window,
+        cx,
+        move |dialog, _, cx| {
+            let locked = shown.read(cx).must_stay_open();
+            let asking = shown.read(cx).signing_out();
             // Asking about signing out, the sheet is that question alone.
-            .title(if asking {
+            let title = if asking {
                 words::SIGN_OUT_TITLE
             } else {
                 words::ACCOUNT_TITLE
-            })
+            };
+            let dialog = dialog
             // Esc and the backdrop can't close it while the key shows; Enter
             // still says it was kept. Asking about signing out, Esc goes
             // back to the Account.
@@ -72,7 +71,6 @@ pub(crate) fn show_account(
                 }
             })
             .overlay_closable(!locked)
-            .close_button(!locked)
             .on_ok({
                 let sheet = shown.clone();
                 move |_, _, cx| {
@@ -80,10 +78,15 @@ pub(crate) fn show_account(
                     false
                 }
             })
-            .w(width)
-            .p(px(ensemblr_ui::dialog::PADDING))
-            .child(shown.clone())
-    });
+            .child(shown.clone());
+            let kind = if locked || asking {
+                ensemblr_ui::dialog::Kind::Confirm
+            } else {
+                ensemblr_ui::dialog::Kind::Form
+            };
+            (title.into(), kind, dialog)
+        },
+    );
     // The first field takes the keyboard, so Enter reaches the sheet. The dialog takes the keyboard as it opens, and the button that opened it
     // may take it back as its click ends: the field takes it once both are done.
     let first = sheet.read(cx).server.clone();
@@ -108,11 +111,20 @@ pub(crate) fn nav_row(app: &Entity<AppState>, cx: &App) -> AnyElement {
     .into_any_element()
 }
 
-/// A field, `width` wide.
-fn field(state: &Entity<InputState>, width: f32, busy: bool) -> AnyElement {
-    div()
-        .w(px(width))
-        .child(Input::new(state).dense().disabled(busy))
+/// A field, as wide as the sheet under its label, outlined when it is
+/// at `fault`.
+fn field(state: &Entity<InputState>, busy: bool, fault: bool, cx: &App) -> AnyElement {
+    field_fault::field(Input::new(state).dense().disabled(busy), fault, cx)
+}
+
+/// The sheet's fields, on the dialog itself: the dialog is the card, so
+/// they sit on it with no second border inside, as Add identity's do. A
+/// row keeps a card's inset; here it starts at the sheet's edge, under
+/// the line above it.
+fn fields(rows: Vec<AnyElement>) -> AnyElement {
+    v_flex()
+        .mx(px(-ensemblr_ui::space::CARD))
+        .children(rows)
         .into_any_element()
 }
 
@@ -130,45 +142,36 @@ fn foot(leading: Option<Button>, trailing: Vec<Button>) -> AnyElement {
 
 /// Closes the dialog.
 fn close(id: &'static str, label: &'static str) -> Button {
-    Button::new(id)
-        .ghost()
-        .dense()
-        .label(label)
-        .on_click(|_, window, cx| window.close_dialog(cx))
+    super::dismiss(id, label)
 }
 
 impl AccountSheet {
     /// Signed out: the server and the address.
     fn start_step(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let send = Button::new("sync-send-code")
-            .primary()
+            .primary_action(!self.busy, cx)
             .dense()
             .label(words::SEND_CODE)
             .loading(self.busy)
-            .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.send_code(cx)));
         vec![
             note(words::SIGN_IN_LINE, cx).text_body().into_any_element(),
-            group(
-                vec![
-                    row(
-                        words::SERVER,
-                        None,
-                        field(&self.server, FIELD, self.busy),
-                        None,
-                        cx,
-                    ),
-                    row(
-                        words::EMAIL,
-                        None,
-                        field(&self.email, FIELD, self.busy),
-                        None,
-                        cx,
-                    ),
-                ],
-                cx,
-            )
-            .into_any_element(),
+            fields(vec![
+                row(
+                    words::SERVER,
+                    None,
+                    field(&self.server, self.busy, false, cx),
+                    None,
+                    cx,
+                ),
+                row(
+                    words::EMAIL,
+                    None,
+                    field(&self.email, self.busy, false, cx),
+                    None,
+                    cx,
+                ),
+            ]),
             foot(None, vec![close("sync-cancel", words::CANCEL), send]),
         ]
     }
@@ -176,28 +179,40 @@ impl AccountSheet {
     /// The code, and an existing Account's Recovery key.
     fn code_step(&self, needs_key: bool, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let email = self.email.read(cx).value().to_string();
+        // A refusal of the code or the key sits under that field.
+        let why = |at: Field| {
+            self.failure
+                .clone()
+                .filter(|_| self.fault == Some(at))
+                .map(|why| field_fault::message(why, cx))
+        };
+        let at_fault = |at: Field| self.fault == Some(at) && self.failure.is_some();
         let mut rows = vec![row(
             words::CODE,
             None,
-            field(&self.code, 160., self.busy),
-            None,
+            field(&self.code, self.busy, at_fault(Field::Code), cx),
+            why(Field::Code),
             cx,
         )];
         if needs_key {
             rows.push(row(
                 words::RECOVERY_KEY,
                 Some(words::RECOVERY_KEY_LINE.into()),
-                field(&self.recovery_key, KEY_FIELD, self.busy),
-                None,
+                field(
+                    &self.recovery_key,
+                    self.busy,
+                    at_fault(Field::RecoveryKey),
+                    cx,
+                ),
+                why(Field::RecoveryKey),
                 cx,
             ));
         }
         let sign_in = Button::new("sync-sign-in-confirm")
-            .primary()
+            .primary_action(!self.busy, cx)
             .dense()
             .label(words::SIGN_IN_BUTTON)
             .loading(self.busy)
-            .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)));
         // Back leads to asking for a code again, so it says so.
         let back = Button::new("sync-back")
@@ -210,7 +225,7 @@ impl AccountSheet {
             note(words::code_line(&email), cx)
                 .text_body()
                 .into_any_element(),
-            group(rows, cx).into_any_element(),
+            fields(rows),
             foot(Some(back), vec![sign_in]),
         ]
     }
@@ -341,10 +356,7 @@ impl AccountSheet {
                 cx,
             )
             .into_any_element(),
-            foot(
-                Some(sign_out),
-                vec![close("sync-done", words::DONE).primary()],
-            ),
+            foot(Some(sign_out), vec![close("sync-done", words::DONE)]),
         ]
     }
 }
@@ -423,9 +435,11 @@ impl Render for AccountSheet {
             (Step::Code { needs_key }, _) => self.code_step(*needs_key, cx),
             (Step::SignOut { anyway }, Some(_)) => self.sign_out_step(*anyway, cx),
         };
+        // A failure about one field shows under it; the rest above the foot.
         let failure = self
             .failure
             .clone()
+            .filter(|_| self.fault.is_none())
             .map(|why| alert(IconName::TriangleAlert, cx.theme().danger, why, cx));
         let mut body = body;
         if let Some(failure) = failure {

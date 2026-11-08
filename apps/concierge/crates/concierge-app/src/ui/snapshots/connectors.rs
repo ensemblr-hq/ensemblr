@@ -298,7 +298,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 model
             });
             cx.update_window(window.into(), |_, window, cx| {
-                show_project_connectors(model, "Taxes 2026".into(), window, cx);
+                show_project_connectors(model, "Taxes 2026", window, cx);
             })
             .unwrap();
         }

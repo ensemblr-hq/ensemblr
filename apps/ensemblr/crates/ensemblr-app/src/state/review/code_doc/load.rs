@@ -154,12 +154,12 @@ impl CodeDoc {
         } else {
             self.content = content;
         }
-        self.widest = [Side::Old, Side::New]
-            .into_iter()
-            .filter_map(|side| self.lines(side).map(diff_rows::widest))
-            .max()
-            .unwrap_or(0)
-            .min(crate::model::review::text::MAX_COLUMNS);
+        self.widest_side = [Side::Old, Side::New].map(|side| {
+            self.lines(side)
+                .map_or(0, diff_rows::widest)
+                .min(crate::model::review::text::MAX_COLUMNS)
+        });
+        self.widest = self.widest_side[0].max(self.widest_side[1]);
         self.colours = [None, None];
         self.words = [HashMap::new(), HashMap::new()];
         self.asked.clear();

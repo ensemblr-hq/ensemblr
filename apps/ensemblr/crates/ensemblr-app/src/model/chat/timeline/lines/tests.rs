@@ -38,6 +38,7 @@ fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
                 checkpoint: checkpoint.then_some(ensemblr_core::checkpoint::TurnId::from_uuid(
                     uuid::Uuid::from_u128(7),
                 )),
+                prompt_id: None,
             },
         ),
         Vec::new(),
@@ -107,6 +108,7 @@ fn lines_of(rows: &[Row], running: Option<u32>, detail: &SessionDetail, opened: 
             calls_open: false,
             flipped: &flipped,
             turns_flipped: &turns,
+            branch: None,
         },
     )
 }
@@ -361,6 +363,7 @@ fn a_prompt_on_its_way_says_so() {
             tokens: Vec::new(),
             tray: Vec::new(),
         },
+        state: crate::model::chat::echo::EchoState::Sending,
     }];
     let built = lines_of(&rows, None, &idle_detail(), &[]);
     let Entry::Prompt(prompt) = &built.lines[0].entry else {
@@ -368,6 +371,25 @@ fn a_prompt_on_its_way_says_so() {
     };
     assert_eq!(prompt.state, PromptState::Sending);
     assert_eq!(Source::of(&built.lines[0].id), Some(Source::Pending(3)));
+}
+
+#[test]
+fn a_prompt_that_failed_says_why_with_retry_and_edit() {
+    let rows = [Row::Pending {
+        id: 4,
+        message: Message::text("Again"),
+        state: crate::model::chat::echo::EchoState::Failed("Not connected.".to_owned()),
+    }];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    let Entry::Prompt(prompt) = &built.lines[0].entry else {
+        unreachable!();
+    };
+    let PromptState::Refused { reason, recoveries } = &prompt.state else {
+        panic!("{:?}", prompt.state);
+    };
+    assert_eq!(reason.as_ref(), "Not connected.");
+    let ids: Vec<&str> = recoveries.iter().map(|r| r.id.as_ref()).collect();
+    assert_eq!(ids, ["retry", "edit-prompt"]);
 }
 
 #[test]
@@ -411,7 +433,7 @@ fn a_refused_tools_permission_menu_names_the_modes_as_settings_does() {
         [
             (
                 "Workspace trusted",
-                Some("Work inside the workspace runs freely; leaving it asks first.")
+                Some("Work inside the Workspace runs freely; leaving it asks first.")
             ),
             ("Approval required", Some("Every write asks first.")),
             ("Read only", Some("Agents change nothing.")),
@@ -448,7 +470,7 @@ fn a_refused_call_says_its_own_reason_and_only_read_only_offers_the_mode_menu() 
     assert!(read_only.contains("Read only"), "{read_only}");
     assert_eq!(offers, 1);
     let (queued, offers) = refused(RefuseReason::ComputeQueue);
-    assert!(queued.contains("compute queue"), "{queued}");
+    assert!(queued.contains("Compute queue"), "{queued}");
     assert_eq!(offers, 0);
 }
 

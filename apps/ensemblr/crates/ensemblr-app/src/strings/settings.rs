@@ -25,7 +25,7 @@ pub(crate) const fn label(command: SettingsCommand) -> &'static str {
         SettingsCommand::OpenConfigFile => "Open config.json",
         SettingsCommand::SetTheme(theme) => theme_name(theme),
         SettingsCommand::OpenInPrimary => "Open in Editor",
-        SettingsCommand::OpenInMenu => "Open In…",
+        SettingsCommand::OpenInMenu => "Open in…",
         SettingsCommand::OpenInTarget(_) => "Open In",
         SettingsCommand::CopyWorkspacePath => "Copy Path",
         SettingsCommand::OpenGithubProject => "Open GitHub Project…",
@@ -55,7 +55,7 @@ pub(crate) const fn pane_name(pane: SettingsPane) -> &'static str {
         SettingsPane::Experimental => "Experimental",
         SettingsPane::RepoSecrets => "Secrets",
         SettingsPane::RepoScripts => "Scripts",
-        SettingsPane::RepoSettingsFile => "Settings File",
+        SettingsPane::RepoSettingsFile => "Settings file",
         SettingsPane::RepoActions => "Actions",
         SettingsPane::RepoSecurity => "Security",
     }
@@ -108,7 +108,7 @@ pub(crate) fn failure(failure: &SettingsFailure) -> String {
             if *count == 1 { "it" } else { "them" },
         ),
         SettingsFailure::RootSettingsStagedOrConflicted => {
-            "The project's settings.toml has staged or conflicted changes, so it wasn't restored."
+            "The Project's settings.toml has staged or conflicted changes, so it wasn't restored."
                 .to_owned()
         }
         SettingsFailure::PublishFailed { .. } => {
@@ -155,15 +155,15 @@ pub(crate) fn notice(notice: &SettingsNotice) -> String {
                 PublishProblem::OwnerRefused => "that owner doesn't take new repositories",
                 PublishProblem::Failed => "GitHub refused to create it",
             };
-            format!("The project stays on this computer for now: {why}.")
+            format!("The Project stays on this computer for now: {why}.")
         }
         SettingsNotice::UnregisteredClonesFound { count: 1 } => {
-            "One repository in the new root's repos folder isn't a project yet. Use Open \
+            "One repository in the new root's repos folder isn't a Project yet. Use Open \
              Project… to add it."
                 .to_owned()
         }
         SettingsNotice::UnregisteredClonesFound { count } => format!(
-            "{count} repositories in the new root's repos folder aren't projects yet. Use Open \
+            "{count} repositories in the new root's repos folder aren't Projects yet. Use Open \
              Project… to add them."
         ),
     }

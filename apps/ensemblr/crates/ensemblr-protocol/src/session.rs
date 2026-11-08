@@ -5,7 +5,10 @@
 use ensemblr_core::catalogue::ModelEntry;
 use std::path::PathBuf;
 
-use ensemblr_core::message::Message;
+use ensemblr_core::connector::{
+    ConnectorKind, ConnectorLock, ConnectorSetting, ConnectorSource, ConnectorStatus,
+};
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{AskReason, PermissionMode};
 use ensemblr_core::plan::PlanRecord;
@@ -45,12 +48,9 @@ pub struct SessionSummary {
     /// How many messages wait in its queue (spec 8).
     pub queued: u32,
     /// How full its context window is, where its Harness says (spec 9).
+    /// A summary an older daemon sent may also carry `cost_micros` and
+    /// `plan`, which nothing reads any more: serde skips them.
     pub context: Option<ContextUsage>,
-    /// What its turns have cost so far, in millionths of a US dollar,
-    /// where its Harness says.
-    pub cost_micros: Option<u64>,
-    /// Its account's usage limits, where its Harness reports them.
-    pub plan: Option<PlanUsage>,
     /// Its chat tab's place among its Workspace's: tabs sort by `(rank,
     /// id)` (phase 8, `ensemblr_core::SessionRecord::rank`).
     #[serde(default)]
@@ -59,6 +59,11 @@ pub struct SessionSummary {
     /// toggles.
     #[serde(default)]
     pub modes: SessionModes,
+    /// When it was closed, in milliseconds since the Unix epoch, for the
+    /// Closed tabs list; `None` while open, or closed before the daemon
+    /// recorded the time.
+    #[serde(default)]
+    pub closed_at: Option<i64>,
 }
 
 impl SessionSummary {
@@ -83,10 +88,9 @@ impl SessionSummary {
             last_line: String::new(),
             queued: 0,
             context: None,
-            cost_micros: None,
-            plan: None,
             rank: String::new(),
             modes: SessionModes::OFF,
+            closed_at: None,
         }
     }
 }
@@ -98,24 +102,6 @@ pub struct ContextUsage {
     pub used: u64,
     /// Tokens it holds.
     pub window: u64,
-}
-
-/// Where an account stands against its usage limits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlanUsage {
-    /// Each window the Harness reported, as it named them.
-    pub windows: Vec<PlanWindow>,
-}
-
-/// One usage window.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlanWindow {
-    /// The Harness's name for it: `five_hour`, `seven_day`.
-    pub window: String,
-    /// How much of it is used, in percent, where the Harness says.
-    pub percent: Option<u8>,
-    /// When it resets, in milliseconds since the Unix epoch.
-    pub resets_at: Option<i64>,
 }
 
 /// What a Session is doing.
@@ -294,6 +280,10 @@ pub struct PendingQuestion {
 pub struct QueuedMessage {
     /// The message, with its attachments (phase 8).
     pub message: Message,
+    /// The id the client that sent it picked, which its `UserPrompt`
+    /// carries once it is sent (r12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_id: Option<PromptId>,
     /// The queue is held: a stop, a failed send or a restart parked it,
     /// and `Request::ResumeQueue` lets it go again.
     pub parked: bool,
@@ -308,14 +298,58 @@ pub struct SlashCommandInfo {
     pub description: String,
 }
 
-/// An MCP server a Session loaded.
+/// An MCP server a Session loads: one of its Connectors (ADR 0145).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerInfo {
     /// Its name.
     pub name: String,
     /// Its Harness's word for its state: `connected`, `failed`,
-    /// `needs-auth`, `pending`.
+    /// `needs-auth`, `pending`; `unknown` before the Session started.
     pub status: String,
+    /// That state, as Ensemblr reads it.
+    #[serde(default)]
+    pub state: ConnectorStatus,
+    /// Why it didn't connect, in its Harness's words.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// How many tools it offered, where its Harness says.
+    #[serde(default)]
+    pub tools: Option<u32>,
+    /// Where its definition comes from.
+    #[serde(default)]
+    pub source: ConnectorSource,
+    /// What reaches it.
+    #[serde(default)]
+    pub kind: ConnectorKind,
+    /// Its setting for this Session.
+    #[serde(default = "allowed", with = "ensemblr_core::connector::setting_word")]
+    pub setting: ConnectorSetting,
+    /// Why the setting can't change, when it can't.
+    #[serde(default)]
+    pub lock: Option<ConnectorLock>,
+}
+
+impl McpServerInfo {
+    /// A server known only by its name and its Harness's word for its
+    /// state: Allowed, nothing else said.
+    #[must_use]
+    pub fn named(name: impl Into<String>, status: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            status: status.into(),
+            state: ConnectorStatus::Unknown,
+            error: None,
+            tools: None,
+            source: ConnectorSource::Other,
+            kind: ConnectorKind::ProgramOnThisComputer,
+            setting: ConnectorSetting::Allowed,
+            lock: None,
+        }
+    }
+}
+
+const fn allowed() -> ConnectorSetting {
+    ConnectorSetting::Allowed
 }
 
 /// What a Session is opened with (`Request::StartSession`).
@@ -340,6 +374,10 @@ pub struct NewSession {
     /// (phase 8).
     #[serde(default)]
     pub prompt: Option<Message>,
+    /// The id the client picked for `prompt`, which its recorded
+    /// `UserPrompt` carries back (r12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_id: Option<PromptId>,
     /// Its modes from the start, as the draft tab set them (phase 11):
     /// both on is Plan Mode.
     #[serde(default)]

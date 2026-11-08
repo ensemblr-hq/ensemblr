@@ -7,6 +7,7 @@ use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
 use ensemblr_core::product::Product;
 use ensemblr_ui::chrome;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -27,6 +28,8 @@ use crate::strings::cutover as words;
 
 const COLUMN: f32 = 920.;
 const PADDING: f32 = 24.;
+/// How tall the band is that fades the ledger into the footer.
+const LEDGER_FADE: f32 = 24.;
 
 /// The full-window review. It is cached for one visit so the scroll offset
 /// survives streamed app notifications.
@@ -55,6 +58,7 @@ impl CutoverView {
         }
     }
 
+    /// The title, and Close in every state, so the way out never moves.
     fn header(&self) -> AnyElement {
         let app = self.app.clone();
         h_flex()
@@ -64,20 +68,26 @@ impl CutoverView {
             .gap_4()
             .child(div().text_title().child(words::TITLE))
             .child(
-                Button::new("cutover-close")
-                    .outline()
-                    .dense()
-                    .label(words::CLOSE)
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, AppState::back);
-                    }),
+                div().debug_selector(|| "cutover-close".to_owned()).child(
+                    Button::new("cutover-close")
+                        .outline()
+                        .dense()
+                        .label(words::CLOSE)
+                        .on_click(move |_, _, cx| {
+                            app.update(cx, AppState::back);
+                        }),
+                ),
             )
             .into_any_element()
     }
 
-    fn verdict(model: &CutoverModel, cx: &App) -> AnyElement {
+    /// What the stage says: its icon, title, line and colour.
+    fn stage_words(
+        model: &CutoverModel,
+        cx: &App,
+    ) -> (IconName, &'static str, Option<String>, gpui::Hsla) {
         let hues = ensemblr_ui::theme::hues(cx);
-        let (icon, title, detail, color) = match model.stage() {
+        match model.stage() {
             CutoverStage::Idle | CutoverStage::Scanning => (
                 IconName::RefreshCw,
                 words::SCANNING,
@@ -90,14 +100,15 @@ impl CutoverView {
                 Some(words::READY_DETAIL.to_owned()),
                 cx.theme().muted_foreground,
             ),
+            // Waiting on the user, not a failure: attention yellow.
             CutoverStage::BlockedRunning => (
-                IconName::TriangleAlert,
+                IconName::CircleAlert,
                 words::BLOCKED,
                 Some(words::BLOCKED_DETAIL.to_owned()),
-                hues.failed,
+                hues.attention,
             ),
             CutoverStage::Failed => (
-                IconName::TriangleAlert,
+                IconName::CircleX,
                 words::FAILED,
                 model.failure().map(str::to_owned),
                 hues.failed,
@@ -133,7 +144,12 @@ impl CutoverView {
                 Some(words::READY_DETAIL.to_owned()),
                 hues.finished,
             ),
-        };
+        }
+    }
+
+    /// The stage over the plan: its icon, title and line.
+    fn verdict(model: &CutoverModel, cx: &App) -> AnyElement {
+        let (icon, title, detail, color) = Self::stage_words(model, cx);
         h_flex()
             .items_start()
             .gap_3()
@@ -178,59 +194,67 @@ impl CutoverView {
             .into_any_element()
     }
 
-    fn counts(counts: CutoverCounts, cx: &App) -> AnyElement {
-        h_flex()
+    /// Two rows, each flowing on its own: what was found, then what
+    /// happens to it.
+    fn counts(counts: CutoverCounts, moved: bool, cx: &App) -> AnyElement {
+        let found = [
+            count(
+                words::project_count(counts.projects),
+                counts.projects.to_string(),
+                cx,
+            ),
+            count(
+                words::workspace_count(counts.workspaces),
+                counts.workspaces.to_string(),
+                cx,
+            ),
+            count(
+                words::session_count(counts.sessions),
+                counts.sessions.to_string(),
+                cx,
+            ),
+        ];
+        let outcome = [
+            count(words::adopt_count(moved), counts.adopt.to_string(), cx),
+            count(
+                words::ALREADY_PRESENT_COUNT,
+                counts.already_present.to_string(),
+                cx,
+            ),
+            count(words::SKIPPED_COUNT, counts.skipped.to_string(), cx),
+            count(
+                words::NOT_MIGRATED_COUNT,
+                counts.not_migrated_known.to_string(),
+                cx,
+            ),
+        ];
+        let uncounted = (counts.not_migrated_uncounted > 0).then(|| {
+            count(
+                words::not_counted_label(counts.not_migrated_uncounted),
+                counts.not_migrated_uncounted.to_string(),
+                cx,
+            )
+        });
+        v_flex()
             .w_full()
-            .flex_wrap()
-            .gap_x_6()
-            .gap_y_2()
-            .children([
-                count(
-                    words::project_count(counts.projects),
-                    counts.projects.to_string(),
-                    cx,
-                ),
-                count(
-                    words::workspace_count(counts.workspaces),
-                    counts.workspaces.to_string(),
-                    cx,
-                ),
-                count(
-                    words::session_count(counts.sessions),
-                    counts.sessions.to_string(),
-                    cx,
-                ),
-                count(words::ADOPT, counts.adopt.to_string(), cx),
-                count(
-                    words::ALREADY_PRESENT,
-                    counts.already_present.to_string(),
-                    cx,
-                ),
-                count(words::SKIPPED, counts.skipped.to_string(), cx),
-                count(
-                    words::NOT_MIGRATED,
-                    counts.not_migrated_known.to_string(),
-                    cx,
-                ),
-            ])
-            .when(counts.not_migrated_uncounted > 0, |row| {
-                row.child(count(
-                    words::not_counted_label(counts.not_migrated_uncounted),
-                    counts.not_migrated_uncounted.to_string(),
-                    cx,
-                ))
-            })
+            .gap_2()
+            .child(count_row(words::FOUND, found.into_iter().collect(), cx))
+            .child(count_row(
+                words::OUTCOME,
+                outcome.into_iter().chain(uncounted).collect(),
+                cx,
+            ))
             .into_any_element()
     }
 
-    fn ledger(plan: &CutoverPlan, cx: &App) -> AnyElement {
+    fn ledger(plan: &CutoverPlan, moved: bool, cx: &App) -> AnyElement {
         let projects = plan.facts.projects.iter().enumerate().map(|(index, item)| {
             path_row(
                 format!("cutover-project-{index}"),
                 &item.name,
                 item.source.as_str(),
                 Some(item.destination.as_str()),
-                words::verdict(&item.verdict),
+                words::verdict(&item.verdict, moved),
                 matches!(item.verdict, CutoverVerdict::Skip { .. }),
                 cx,
             )
@@ -246,7 +270,7 @@ impl CutoverView {
                     &format!("{} / {}", item.project, item.name),
                     item.source.as_str(),
                     Some(item.destination.as_str()),
-                    words::verdict(&item.verdict),
+                    words::verdict(&item.verdict, moved),
                     matches!(item.verdict, CutoverVerdict::Skip { .. }),
                     cx,
                 )
@@ -261,7 +285,7 @@ impl CutoverView {
                     item.harness_session
                 ),
                 None,
-                words::verdict(&item.verdict),
+                words::verdict(&item.verdict, moved),
                 matches!(item.verdict, CutoverVerdict::Skip { .. }),
                 cx,
             )
@@ -304,17 +328,67 @@ impl CutoverView {
             .into_any_element()
     }
 
+    /// A stage with no plan to show (scanning, blocked, failed): its icon,
+    /// title and line centred in the window, and Check again under them
+    /// when checking again can help.
+    fn state_block(&self, model: &CutoverModel, cx: &App) -> AnyElement {
+        let (icon, title, detail, color) = Self::stage_words(model, cx);
+        let retryable = matches!(
+            model.stage(),
+            CutoverStage::BlockedRunning | CutoverStage::Failed
+        );
+        let retry = self.app.clone();
+        v_flex()
+            .debug_selector(|| "cutover-state".to_owned())
+            .flex_1()
+            .w_full()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(Icon::new(icon).size(px(STATE_ICON)).text_color(color))
+            .child(
+                v_flex()
+                    .items_center()
+                    .gap_1()
+                    .max_w(px(STATE_WIDTH))
+                    .child(div().text_heading().text_center().child(title))
+                    .children(detail.map(|detail| {
+                        div()
+                            .text_body()
+                            .text_center()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(detail)
+                    })),
+            )
+            .when(retryable, |block| {
+                block.child(
+                    div().pt_1().child(
+                        Button::new("cutover-retry")
+                            .outline()
+                            .dense()
+                            .label(words::TRY_AGAIN)
+                            .on_click(move |_, _, cx| {
+                                crate::state::cutover::open(&retry, cx);
+                            }),
+                    ),
+                )
+            })
+            .into_any_element()
+    }
+
     fn body(model: &CutoverModel, cx: &App) -> AnyElement {
+        // After a run the rows and counts say what happened, not the plan.
+        let moved = model.ran();
         v_flex()
             .w_full()
             .gap_6()
             .child(Self::verdict(model, cx))
             .when_some(model.plan(), |body, plan| {
                 body.child(Self::places(plan, cx))
-                    .child(Self::counts(model.counts(), cx))
+                    .child(Self::counts(model.counts(), moved, cx))
                     .when(
                         !model.empty() || !plan.facts.not_migrated.is_empty(),
-                        |body| body.child(Self::ledger(plan, cx)),
+                        |body| body.child(Self::ledger(plan, moved, cx)),
                     )
             })
             .into_any_element()
@@ -322,7 +396,6 @@ impl CutoverView {
 
     fn footer(&self, model: &CutoverModel, cx: &App) -> AnyElement {
         let app = self.app.clone();
-        let retry = self.app.clone();
         let report = model.report();
         let can_apply = model.can_apply(
             Product::built(),
@@ -335,10 +408,6 @@ impl CutoverView {
         let busy = matches!(
             model.stage(),
             CutoverStage::Scanning | CutoverStage::Applying
-        );
-        let retryable = matches!(
-            model.stage(),
-            CutoverStage::BlockedRunning | CutoverStage::Failed
         );
         // Nothing left to run: the one way on is out, not a dead Run.
         let done = finished(model);
@@ -376,16 +445,6 @@ impl CutoverView {
                                 }),
                         )
                     })
-                    .when(retryable, |row| {
-                        row.child(
-                            Button::new("cutover-retry")
-                                .outline()
-                                .label(words::TRY_AGAIN)
-                                .on_click(move |_, _, cx| {
-                                    crate::state::cutover::open(&retry, cx);
-                                }),
-                        )
-                    })
                     .child(if done {
                         Button::new("cutover-done")
                             .primary()
@@ -393,10 +452,9 @@ impl CutoverView {
                             .on_click(move |_, _, cx| leave.update(cx, AppState::back))
                     } else {
                         Button::new("cutover-run")
-                            .primary()
+                            .primary_action(can_apply && !busy, cx)
                             .label(words::RUN)
                             .loading(model.stage() == CutoverStage::Applying)
-                            .disabled(!can_apply || busy)
                             .on_click(move |_, _, cx| {
                                 crate::state::cutover::apply(&app, cx);
                             })
@@ -410,29 +468,66 @@ impl Render for CutoverView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let shown = self.app.read(cx);
         let model = shown.cutover();
+        // No plan to show yet: the stage alone, centred.
+        let stateful = model.plan().is_none()
+            && matches!(
+                model.stage(),
+                CutoverStage::Idle
+                    | CutoverStage::Scanning
+                    | CutoverStage::BlockedRunning
+                    | CutoverStage::Failed
+            );
+        let background = cx.theme().background;
         let content = v_flex()
             .size_full()
             .min_h_0()
             .child(
+                div().relative().flex_1().min_h_0().child(
                 div()
                     .id("cutover-ledger-scroll")
-                    .flex_1()
-                    .min_h_0()
+                    .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .child(
-                        h_flex().w_full().justify_center().child(
+                        h_flex()
+                            .w_full()
+                            // The column takes the window's height, so the
+                            // header stays on top and the stage centres under it.
+                            .when(stateful, |row| row.min_h_full().items_stretch())
+                            .justify_center()
+                            .child(
                             v_flex()
                                 .w_full()
                                 .max_w(px(COLUMN + 2. * PADDING))
                                 .px(px(PADDING))
                                 .pt(px(28.))
-                                .pb(px(32.))
+                                .pb(px(LEDGER_FADE + 8.))
                                 .gap(px(28.))
                                 .child(self.header())
-                                .child(Self::body(model, cx)),
+                                .child(if stateful {
+                                    self.state_block(model, cx)
+                                } else {
+                                    Self::body(model, cx)
+                                }),
                         ),
                     ),
+                )
+                // Rows fade out into the footer's rule instead of being cut
+                // by it. At the end the column's bottom padding, taller than
+                // the band, sits under it, so the last row reads whole.
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(LEDGER_FADE))
+                        .bg(gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(background.opacity(0.), 0.),
+                            gpui::linear_color_stop(background, 1.),
+                        )),
+                ),
             )
             .child(
                 div()
@@ -505,8 +600,44 @@ fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// A stage's icon when it stands alone.
+const STATE_ICON: f32 = 20.;
+/// How wide a stage's words run when they stand alone.
+const STATE_WIDTH: f32 = 480.;
+/// The rows' own labels' column.
+const COUNT_LABEL: f32 = 72.;
+
+/// One row of counts behind its label; it wraps only in a narrow window.
+fn count_row(label: &'static str, cells: Vec<AnyElement>, cx: &App) -> AnyElement {
+    h_flex()
+        .w_full()
+        .items_start()
+        .child(
+            div()
+                .flex_none()
+                .w(px(COUNT_LABEL))
+                .text_small()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(cx.theme().muted_foreground)
+                .pt(px(2.))
+                .child(label),
+        )
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .flex_wrap()
+                .gap_x_6()
+                .gap_y_1()
+                .children(cells),
+        )
+        .into_any_element()
+}
+
 fn count(label: &'static str, value: String, cx: &App) -> AnyElement {
     h_flex()
+        .flex_none()
+        .whitespace_nowrap()
         .gap_2()
         .text_body()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
@@ -543,12 +674,13 @@ fn path_row(
     source: &str,
     destination: Option<&str>,
     verdict: &'static str,
-    failed: bool,
+    held: bool,
     cx: &App,
 ) -> AnyElement {
     let key = id.clone();
-    let verdict_color = if failed {
-        ensemblr_ui::theme::hues(cx).failed_text
+    // Left in Ensemblr 0.2 wants a look, but nothing failed: attention.
+    let verdict_color = if held {
+        ensemblr_ui::theme::hues(cx).attention_text
     } else {
         cx.theme().muted_foreground
     };

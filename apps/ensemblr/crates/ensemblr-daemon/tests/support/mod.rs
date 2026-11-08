@@ -335,6 +335,7 @@ pub(crate) async fn add_project(daemon: &InProcess, root: &Path) -> ProjectInfo 
 /// A request for a Workspace of `project` from `source`.
 pub(crate) fn new_workspace(project: ProjectId, source: SourceRequest) -> NewWorkspace {
     NewWorkspace {
+        id: None,
         project,
         source,
         base: None,

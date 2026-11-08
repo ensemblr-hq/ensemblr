@@ -14,6 +14,7 @@
 
 use concierge_client::TaskStatus;
 use concierge_core::Harness;
+use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -26,9 +27,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{
     Enter, Escape, IndentInline, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState,
 };
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use ensemblr_ui::grow::GrowCap;
 
@@ -41,7 +40,6 @@ use crate::state::dictation::{self, Dictated, DictationModel};
 use crate::state::shortcuts::{self, send_key};
 use crate::state::task::{Sent, TaskModel};
 use crate::ui::attachments::{ChipAction, attachment_chip};
-use crate::ui::parts::brand;
 use crate::ui::paste::PasteCatcher;
 
 pub(crate) mod account_menu;
@@ -76,6 +74,18 @@ pub(crate) struct Composer {
     popup_scroll: ScrollHandle,
     /// The most lines the text field grows to, from the window's height.
     max_rows: GrowCap,
+    /// The model picker, while open (ADR 0144).
+    picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
+    /// Where the picker opens: above the composer, clear of its field.
+    lift: ensemblr_ui::model_picker::Lift,
+    /// The same for the context window meter's panel.
+    meter_lift: ensemblr_ui::model_picker::Lift,
+    /// The meter's panel is open.
+    meter_open: bool,
+    /// How far the open popup last rose above the composer's top edge.
+    overlay: f32,
+    /// What it last told the Task's view.
+    reported: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -158,6 +168,7 @@ impl Composer {
         let paste = PasteCatcher::new(input.clone(), move |pasted, cx| {
             pasted_into.update(cx, |state, cx| state.take_in(pasted, cx));
         });
+        let lift = ensemblr_ui::model_picker::Lift::default();
         let this = Self {
             task,
             state,
@@ -167,6 +178,12 @@ impl Composer {
             harness,
             popup_scroll: ScrollHandle::new(),
             max_rows: GrowCap::new(START_ROWS),
+            picker: None,
+            lift: lift.clone(),
+            meter_lift: lift.sibling(),
+            meter_open: false,
+            overlay: 0.,
+            reported: 0.,
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
@@ -345,11 +362,15 @@ impl Composer {
     }
 
     fn on_up(&mut self, _: &MoveUp, _: &mut Window, cx: &mut Context<'_, Self>) {
-        self.move_selection(-1, cx);
+        if self.picker.is_none() {
+            self.move_selection(-1, cx);
+        }
     }
 
     fn on_down(&mut self, _: &MoveDown, _: &mut Window, cx: &mut Context<'_, Self>) {
-        self.move_selection(1, cx);
+        if self.picker.is_none() {
+            self.move_selection(1, cx);
+        }
     }
 
     /// A plain Enter finishes this composer's recording, or picks from the
@@ -358,6 +379,10 @@ impl Composer {
     /// which adds a new line. Ctrl+Enter (⌘Enter on macOS) sends even with
     /// the popup open.
     fn on_enter(&mut self, enter: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // The model picker's keys are its own: Enter picks there.
+        if self.picker.is_some() {
+            return;
+        }
         if !enter.shift && !enter.secondary {
             let owner = cx.entity_id();
             if let Some(dictation) = self
@@ -381,7 +406,7 @@ impl Composer {
     }
 
     fn on_tab(&mut self, _: &IndentInline, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if !self.popup_has_items(cx) {
+        if self.picker.is_some() || !self.popup_has_items(cx) {
             return;
         }
         if let Some(edit) = self.state.update(cx, ComposerState::pick_selected) {
@@ -393,6 +418,9 @@ impl Composer {
     /// Escape throws this composer's recording away or stops its
     /// microphone starting, or closes the popup.
     fn on_escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.picker.is_some() {
+            return;
+        }
         let owner = cx.entity_id();
         if let Some(dictation) = self
             .dictation
@@ -434,10 +462,6 @@ impl Composer {
             .and_then(|dictation| voice::status(dictation, owner, cx));
         ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
-            .drag_over::<ExternalPaths>({
-                let accent = brand(cx);
-                move |style, _, _, _| style.border_color(accent)
-            })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
                 this.state
@@ -458,6 +482,9 @@ impl Composer {
             }))
             .children(voice)
             .child(self.buttons(cx))
+            .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(
+                false, cx,
+            ))
     }
 }
 
@@ -483,10 +510,9 @@ impl Composer {
         // Account's name has the room.
         let harness_picker =
             harness_menu::harness_picker(&self.task, &self.state, account_picker.is_none(), cx);
-        // The Harness picker shows its mark; the model picker shows it once
-        // the Harness is settled.
-        let model_picker =
-            model_menu::model_picker(&self.task, &self.state, harness_picker.is_none(), cx);
+        // The Harness picker shows its mark; the model control shows it
+        // once the Harness is settled.
+        let model_picker = self.model_control(harness_picker.is_none(), cx);
         // Wraps: in a narrow composer the right-hand group drops under the
         // left one rather than run past the edge.
         h_flex()
@@ -532,10 +558,7 @@ impl Composer {
                     .flex_none()
                     .ml_auto()
                     .gap_1()
-                    .children(
-                        task.context_window()
-                            .map(|usage| context_window_meter::meter(usage, task.harness(), cx)),
-                    )
+                    .children(task.context_window().map(|usage| self.meter(usage, task.harness(), cx)))
                     .children(
                         self.dictation
                             .as_ref()
@@ -554,12 +577,14 @@ impl Composer {
                     })
                     .child(
                         Button::new("send")
-                            .primary()
+                            .primary_action(can_send || sending, cx)
                             .icon(IconName::ArrowUp)
                             .label("Send")
-                            .tip(format!("{}. {}", key.hint(), key.detail()))
+                            .tip({
+                                let style = shortcuts::key_style(cx);
+                                format!("{}. {}", key.hint_in(style), key.detail_in(style))
+                            })
                             .loading(sending)
-                            .disabled(!can_send && !sending)
                             .on_click(move |_, _, cx| {
                                 // The view is gone only when its window closed.
                                 let _gone = view.update(cx, |this, cx| this.send(cx));
@@ -569,22 +594,106 @@ impl Composer {
     }
 }
 
+/// How far the popup open over the history rises above the composer's
+/// top edge, while one is open: the history keeps that room, so its last
+/// line ends above the popup, and fades its bottom edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ComposerOverlay(pub(crate) f32);
+
+impl gpui::EventEmitter<ComposerOverlay> for Composer {}
+
+impl Composer {
+    /// Whether a popup is open over the history: the "/" "@" list, the
+    /// model picker or the meter's panel.
+    fn overlay_open(&self, cx: &App) -> bool {
+        self.state.read(cx).popup().is_some() || self.picker.is_some() || self.meter_open
+    }
+
+    /// The context window meter, its panel opening above the composer.
+    fn meter(
+        &self,
+        usage: concierge_client::ContextWindowUsage,
+        harness: Harness,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let meter = context_window_meter::meter(usage, harness, cx)
+            .offset(self.meter_lift.offset())
+            .open(self.meter_open)
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.meter_open = *open;
+                cx.notify();
+            }))
+            .child(Self::overlay_probe(true, cx));
+        div()
+            .relative()
+            .child(meter)
+            .child(self.meter_lift.trigger())
+    }
+
+    /// Tells the Task's view the room the open popup takes, when that
+    /// changed.
+    fn report(&mut self, cx: &mut Context<'_, Self>) {
+        let room = if self.overlay_open(cx) {
+            self.overlay
+        } else {
+            0.
+        };
+        if (room - self.reported).abs() > 0.5 {
+            self.reported = room;
+            cx.emit(ComposerOverlay(room));
+        }
+    }
+
+    /// A probe for a popup's box that keeps how far it rises: a
+    /// Popover's frame sits its gap and ring above the composer, the "/"
+    /// "@" list its gap.
+    fn overlay_probe(popover: bool, cx: &Context<'_, Self>) -> impl IntoElement + use<> {
+        let view = cx.entity().downgrade();
+        ensemblr_ui::model_picker::height_probe(move |height, cx| {
+            let rise = if popover {
+                ensemblr_ui::model_picker::rise(height)
+            } else {
+                f32::from(height) + popup::GAP
+            };
+            let _gone = view.update(cx, |this, cx| {
+                if (this.overlay - rise).abs() > 0.5 {
+                    this.overlay = rise;
+                    this.report(cx);
+                }
+            });
+        })
+    }
+}
+
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.fit_rows(window, cx);
         let view = cx.entity().downgrade();
         let popup = self.state.read(cx).popup().map(|popup| {
-            popup::popup(popup, &self.popup_scroll, cx, move |index, window, cx| {
-                let _gone = view.update(cx, |this, cx| this.pick(index, window, cx));
-            })
+            let probe = Self::overlay_probe(false, cx).into_any_element();
+            popup::popup(
+                popup,
+                &self.popup_scroll,
+                probe,
+                cx,
+                move |index, window, cx| {
+                    let _gone = view.update(cx, |this, cx| this.pick(index, window, cx));
+                },
+            )
         });
+        self.report(cx);
         let paste = self.paste.clone();
         let warning = unmapped::strip(&self.task, &cx.entity().downgrade(), cx);
         let reach = account_reach::strip(&self.state, cx);
         v_flex()
             .relative()
             .w_full()
-            .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
+            .capture_action(cx.listener(move |this, _: &Paste, window, cx| {
+                // A paste into the model picker's search stays there.
+                if this.picker.is_none() {
+                    paste.catch(window, cx);
+                }
+            }))
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
@@ -594,6 +703,7 @@ impl Render for Composer {
             .children(warning)
             .children(reach)
             .child(self.field_box(cx))
+            .child(self.lift.field())
     }
 }
 
