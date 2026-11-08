@@ -13,7 +13,9 @@ use crate::model::settings::rows::{Badge, Off, RowModel};
 pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::General => "How the composer, notifications and agents behave.",
-        SettingsPane::Models => "The models new Sessions and reviews start on.",
+        SettingsPane::Models => {
+            "The models new Sessions and reviews start on, and the one that names chat tabs."
+        }
         SettingsPane::Harnesses => "The agent programs Ensemblr runs for you.",
         SettingsPane::Environment => "Variables every agent, Run script and terminal gets.",
         SettingsPane::Git => "How Workspaces name, push and clean up their branches.",
@@ -49,6 +51,7 @@ const GROUPS: &[(GroupId, &str)] = &[
     (GroupId::Version, "Version"),
     (GroupId::NewSessions, "New Sessions"),
     (GroupId::Review, "Review"),
+    (GroupId::TextGeneration, "Text generation"),
     (GroupId::Visibility, "Visibility"),
     (GroupId::Delegation, "Delegation"),
     (GroupId::Executable, "Program"),
@@ -112,6 +115,9 @@ const LABELS: &[(S, &str)] = &[
     (S::DefaultThinkingLevel, "Thinking"),
     (S::ReviewThinkingLevel, "Thinking"),
     (S::ReviewModel, "Review model"),
+    (S::TextGenerationModel, "Text generation model"),
+    (S::TextGenerationThinkingLevel, "Thinking"),
+    (S::TitleInstructions, "Title instructions"),
     (S::HiddenModels, "Models in the pickers"),
     (S::StarredModels, "Favorite models"),
     (S::AllowCrossRuntimeDelegation, "Delegate across Harnesses"),
@@ -190,6 +196,14 @@ const DESCRIPTIONS: &[(S, &str)] = &[
         "What agents may do without asking, unless a Project says otherwise.",
     ),
     (S::HiddenModels, "Uncheck the models you never pick."),
+    (
+        S::TextGenerationModel,
+        "Names chat tabs from their first message, apart from the Session's own model.",
+    ),
+    (
+        S::TitleInstructions,
+        "Added to the prompt for every new chat tab's title.",
+    ),
     (
         S::RenameWorkspaceOnBranch,
         "Agents may rename them once they know what the work is.",
@@ -748,6 +762,8 @@ pub(crate) const NOTICES: &str =
     "Ensemblr is free software. The fonts, icons and libraries it ships keep their own licences.";
 
 /// Models' words.
+pub(crate) mod text_generation;
+
 pub(crate) mod models {
     use ensemblr_core::ThinkingLevel;
 

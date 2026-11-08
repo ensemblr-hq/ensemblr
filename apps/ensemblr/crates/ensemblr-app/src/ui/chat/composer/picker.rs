@@ -15,10 +15,8 @@ use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::{HarnessId, ThinkingLevel};
-use ensemblr_ui::harness_mark::Mark;
 use ensemblr_ui::model_picker::{
-    FooterMenu, FooterOption, ModelPicker, OnPick, Pick, PickerData, PickerHarness, PickerLevel,
-    PickerModel,
+    FooterMenu, FooterOption, ModelPicker, OnPick, Pick, PickerData, PickerHarness,
 };
 use ensemblr_ui::model_trigger::{model_trigger, trigger_label};
 use ensemblr_ui::probe::Probe as _;
@@ -29,7 +27,6 @@ use gpui::{
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use gpui_component::popover::Popover;
-use serde_json::Value;
 
 use super::ComposerView;
 use crate::command::CommandId;
@@ -39,9 +36,8 @@ use crate::state::config::ConfigModel;
 use crate::state::prefs::Prefs;
 use crate::strings::chat::composer as words;
 use crate::strings::repo_settings::{PERMISSION_MODE, permission_mode};
-use crate::strings::settings_rows::models::provider;
 use crate::strings::setup::harness_name;
-use crate::ui::model_picks::kept_level;
+use crate::ui::model_picks::{kept_level, mark, picker_model, star};
 use crate::ui::sidebar::nav::tip_with_keys;
 
 impl ComposerView {
@@ -248,51 +244,6 @@ impl ComposerView {
             }
             Pick::Fast(_) => {}
         })
-    }
-}
-
-/// Puts `model`'s star in config.json's list, or takes it out.
-fn star(config: &Entity<ConfigModel>, model: &str, starred: bool, cx: &mut App) {
-    config.update(cx, |config, cx| {
-        let mut list = config.strings(SettingId::StarredModels);
-        list.retain(|kept| kept != model);
-        if starred {
-            list.push(model.to_owned());
-        }
-        let value = Value::Array(list.into_iter().map(Value::String).collect());
-        config.set(SettingId::StarredModels, Some(value), cx);
-    });
-}
-
-/// A catalogue entry as the picker lists it: Pi's models with their
-/// provider after the name.
-fn picker_model(entry: &ModelEntry, harnesses: &[HarnessId]) -> PickerModel {
-    PickerModel {
-        key: entry.id.clone().into(),
-        harness: harnesses
-            .iter()
-            .position(|harness| *harness == entry.harness)
-            .unwrap_or_default(),
-        name: entry.display_name.clone().into(),
-        detail: (entry.harness == HarnessId::Pi).then(|| provider(&entry.provider).into()),
-        levels: entry
-            .levels
-            .iter()
-            .map(|level| PickerLevel {
-                label: words::level(*level).into(),
-                default: entry.default_level == Some(*level),
-            })
-            .collect(),
-    }
-}
-
-/// A Harness's mark; the test agent's is the neutral flask.
-const fn mark(harness: HarnessId) -> Mark {
-    match harness {
-        HarnessId::ClaudeCode => Mark::Claude,
-        HarnessId::Codex => Mark::Codex,
-        HarnessId::Pi => Mark::Pi,
-        HarnessId::Fake => Mark::Test,
     }
 }
 

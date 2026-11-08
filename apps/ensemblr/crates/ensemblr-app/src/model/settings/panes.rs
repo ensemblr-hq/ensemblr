@@ -23,6 +23,7 @@ pub(crate) enum GroupId {
     Version,
     NewSessions,
     Review,
+    TextGeneration,
     Visibility,
     Delegation,
     Executable,
@@ -98,6 +99,14 @@ const MODELS: &[Group] = &[
         &[S::DefaultModel, S::DefaultThinkingLevel],
     ),
     group(GroupId::Review, &[S::ReviewModel, S::ReviewThinkingLevel]),
+    group(
+        GroupId::TextGeneration,
+        &[
+            S::TextGenerationModel,
+            S::TextGenerationThinkingLevel,
+            S::TitleInstructions,
+        ],
+    ),
     group(GroupId::Visibility, &[S::HiddenModels]),
     group(
         GroupId::Delegation,

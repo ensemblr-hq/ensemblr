@@ -2,8 +2,16 @@
 //! Models pane: each provider's models under the provider's name, the one
 //! in use checked, Thinking a choice of its own beside the picker.
 
+use ensemblr_core::HarnessId;
 use ensemblr_core::ThinkingLevel;
+use ensemblr_core::config::spec::SettingId;
+use gpui::{App, Entity};
+use serde_json::Value;
+
+use crate::state::config::ConfigModel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
+use ensemblr_ui::harness_mark::Mark;
+use ensemblr_ui::model_picker::{PickerLevel, PickerModel};
 use ensemblr_ui::settings_parts::choices::{Pick, PickGroup};
 
 use crate::strings::settings_rows::models::provider;
@@ -76,6 +84,51 @@ pub(crate) fn kept_level(
     level: Option<ThinkingLevel>,
 ) -> Option<ThinkingLevel> {
     level.filter(|level| entry.levels.contains(level))
+}
+
+/// A catalogue entry as the picker lists it: Pi's models with their
+/// provider after the name.
+pub(crate) fn picker_model(entry: &ModelEntry, harnesses: &[HarnessId]) -> PickerModel {
+    PickerModel {
+        key: entry.id.clone().into(),
+        harness: harnesses
+            .iter()
+            .position(|harness| *harness == entry.harness)
+            .unwrap_or_default(),
+        name: entry.display_name.clone().into(),
+        detail: (entry.harness == HarnessId::Pi).then(|| provider(&entry.provider).into()),
+        levels: entry
+            .levels
+            .iter()
+            .map(|level| PickerLevel {
+                label: crate::strings::chat::composer::level(*level).into(),
+                default: entry.default_level == Some(*level),
+            })
+            .collect(),
+    }
+}
+
+/// A Harness's mark; the test agent's is the neutral flask.
+pub(crate) const fn mark(harness: HarnessId) -> Mark {
+    match harness {
+        HarnessId::ClaudeCode => Mark::Claude,
+        HarnessId::Codex => Mark::Codex,
+        HarnessId::Pi => Mark::Pi,
+        HarnessId::Fake => Mark::Test,
+    }
+}
+
+/// Puts `model`'s star in config.json's list, or takes it out.
+pub(crate) fn star(config: &Entity<ConfigModel>, model: &str, starred: bool, cx: &mut App) {
+    config.update(cx, |config, cx| {
+        let mut list = config.strings(SettingId::StarredModels);
+        list.retain(|kept| kept != model);
+        if starred {
+            list.push(model.to_owned());
+        }
+        let value = Value::Array(list.into_iter().map(Value::String).collect());
+        config.set(SettingId::StarredModels, Some(value), cx);
+    });
 }
 
 #[cfg(test)]

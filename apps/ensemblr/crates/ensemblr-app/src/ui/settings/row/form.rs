@@ -75,6 +75,9 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         | S::DefaultThinkingLevel
         | S::ReviewModel
         | S::ReviewThinkingLevel
+        | S::TextGenerationModel
+        | S::TextGenerationThinkingLevel
+        | S::TitleInstructions
         | S::HiddenModels
         | S::Environment
         | S::ClaudeExecutablePath

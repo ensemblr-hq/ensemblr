@@ -249,5 +249,5 @@ fn pill(icon: Option<Icon>, text: &'static str, cx: &App) -> AnyElement {
 pub(crate) mod scenes {
     pub(crate) use super::super::confirm_root::open as open_root_confirm;
     pub(crate) use super::super::harnesses::StartTab;
-    pub(crate) use super::super::models::StartFilter;
+    pub(crate) use super::super::models::{StartAdvanced, StartFilter};
 }

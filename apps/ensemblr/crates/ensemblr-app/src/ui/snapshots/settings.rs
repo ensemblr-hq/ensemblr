@@ -52,6 +52,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("settings-root-confirm", root_confirm),
         scene("settings-root-refused", root_refused),
         scene("settings-models-visibility", models_visibility),
+        scene("settings-models-text-generation", models_text_generation),
     ]
 }
 
@@ -438,4 +439,21 @@ fn models_visibility(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
         window,
         cx,
     )
+}
+
+/// Models with a Text generation model set and Advanced open, holding the
+/// user's title instructions (ADR 0147).
+pub(super) fn models_text_generation(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    cx.set_global(scenes::StartAdvanced);
+    let mut set = usual();
+    let file = |id, value| (id, value, Source::Config, false);
+    set.extend([
+        file(SettingId::TextGenerationModel, json!("gpt-5")),
+        file(SettingId::TextGenerationThinkingLevel, json!("low")),
+        file(
+            SettingId::TitleInstructions,
+            json!("Keep titles to a few words. Name the file or feature first."),
+        ),
+    ]);
+    on_settings(Pane::Models, snapshot(&set), |_, _| {}, chrome, window, cx)
 }
