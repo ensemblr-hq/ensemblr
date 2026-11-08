@@ -19,6 +19,29 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-07 · Text generation model (TSC-312)
+- **Decision:** The Text generation model titles Sessions only. Ensemblr asked no model for text before: tab titles and Workspace names came from the first line, and nothing wrote commit messages, pull request bodies or summaries. Workspace names keep coming from the first line.
+- **Why:** the brief asked to cover every existing generated-text path and invent none. The owner asked for chat titles from a separate model, so a title is the one new path.
+- **How to undo:** drop the `titles::generate` call in `ensemblr-daemon`'s `sessions/naming.rs`.
+- **ADR:** 0147.
+
+### 2026-11-07 · Text generation model (TSC-312)
+- **Decision:** With no small model on any ready Harness, no model is asked and the first line stays. The Session's own model is asked only after a chosen model failed.
+- **Why:** the brief's default order ends on "the Session's own model, which is today's behaviour"; today's behaviour asks no model. Asking the Session's model by default spends its most expensive model on a title, and a fake Session would replay its script under `just bench`.
+- **How to undo:** in `sessions/titles.rs`'s `asks`, push the Session's own ask when nothing was chosen.
+- **ADR:** 0147.
+
+### 2026-11-07 · Text generation model (TSC-312)
+- **Decision:** The app resolves the default it shows with `ensemblr_core::text_generation::default_model` on the catalogue it already has; the protocol gains nothing. Title instructions over 500 characters are kept as written and cut where the daemon uses them.
+- **Why:** the UI climb branch takes protocol version 14; a second bump for one derived field would conflict. A refusal on save needs a new diagnostic code, which is a protocol change too.
+- **How to undo:** add the default to `Response::Models` and a length diagnostic to `config::patch`, with a protocol bump.
+- **ADR:** 0147.
+
+### 2026-11-07 · Text generation model (TSC-312)
+- **Decision:** The ADR is 0147.
+- **Why:** the UI climb took 0144 and 0145, and the Lucide file icons took 0146, while this branch waited.
+- **How to undo:** rename the file and the references.
+- **ADR:** 0147.
 ### 2026-11-07 · UI climb 3, round 12: tabs (TSC-312)
 - **Decision:** Closing a chat tab is optimistic. The app keeps the Session in `WorkspaceTabs::closing` until the daemon answers, and the tab order leaves it out. So the tab, its timeline and the neighbour that opens all change in one update. A refusal, or no daemon, brings the tab back at its place and in front, and a toast says why.
 - **Why:** the daemon answers `CloseSession` only after the Harness process stops. Until then the app rebuilt the tab order from the summaries, where the Session was still open, so the tab stayed while its timeline had already gone.

@@ -66,6 +66,16 @@ pub struct UserConfig {
     pub review_model: Option<String>,
     /// `app.models.reviewThinkingLevel`; `None` takes `default_thinking`.
     pub review_thinking: Option<ThinkingLevel>,
+    /// `app.models.textGenerationModel`: the model Session titles are made
+    /// on; `None` takes `text_generation::default_model` (ADR 0147).
+    pub text_generation_model: Option<String>,
+    /// `app.models.textGenerationThinkingLevel`; `None` takes the model's
+    /// quickest level.
+    pub text_generation_thinking: Option<ThinkingLevel>,
+    /// `app.models.titleInstructions`: the user's own instructions for
+    /// titles, as written; `text_generation::instructions` trims and caps
+    /// them.
+    pub title_instructions: String,
     /// What the gate, the compute queue and the sleep inhibitor read
     /// (phase 11), from the raw file.
     pub policy: policy::PolicyConfig,

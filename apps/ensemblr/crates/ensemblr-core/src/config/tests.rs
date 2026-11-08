@@ -435,3 +435,53 @@ fn a_file_with_the_retired_dictation_endpoint_still_loads_cleanly() {
         None
     );
 }
+
+#[test]
+fn the_text_generation_settings_round_trip_through_a_patch() {
+    use super::patch::{ConfigChange, apply};
+    use super::spec::SettingId;
+
+    let changes = [
+        ConfigChange {
+            id: SettingId::TextGenerationModel,
+            value: Some(json!("haiku")),
+        },
+        ConfigChange {
+            id: SettingId::TextGenerationThinkingLevel,
+            value: Some(json!("low")),
+        },
+        ConfigChange {
+            id: SettingId::TitleInstructions,
+            value: Some(json!("Lead with the main subject.")),
+        },
+    ];
+
+    let written = apply(&json!({}), &changes, &|_| false).unwrap();
+    let loaded = parse(&written.to_string()).unwrap();
+
+    assert_eq!(loaded.diagnostics, []);
+    let config = &loaded.config;
+    assert_eq!(config.text_generation_model.as_deref(), Some("haiku"));
+    assert_eq!(
+        config.text_generation_thinking,
+        Some(ensemblr_base::ThinkingLevel::Low)
+    );
+    assert_eq!(config.title_instructions, "Lead with the main subject.");
+
+    let reset = apply(
+        &written,
+        &[ConfigChange {
+            id: SettingId::TextGenerationModel,
+            value: None,
+        }],
+        &|_| false,
+    )
+    .unwrap();
+    assert_eq!(
+        parse(&reset.to_string())
+            .unwrap()
+            .config
+            .text_generation_model,
+        None
+    );
+}

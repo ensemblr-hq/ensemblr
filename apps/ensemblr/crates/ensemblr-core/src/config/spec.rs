@@ -70,6 +70,13 @@ settings! {
     ReviewModel = "app.models.reviewModel",
     /// Their thinking level.
     ReviewThinkingLevel = "app.models.reviewThinkingLevel",
+    /// The model Session titles are made on; `null` for the default
+    /// (new in Ensemblr Next, ADR 0147).
+    TextGenerationModel = "app.models.textGenerationModel",
+    /// Its thinking level; `null` for the model's quickest.
+    TextGenerationThinkingLevel = "app.models.textGenerationThinkingLevel",
+    /// The user's instructions added to every title prompt.
+    TitleInstructions = "app.models.titleInstructions",
     /// Model ids the pickers leave out.
     HiddenModels = "app.models.hiddenModels",
     /// Model ids the user starred, in the order starred: the model
@@ -323,6 +330,14 @@ pub const SPECS: &[Spec] = &[
     spec(S::DefaultThinkingLevel, Kind::ThinkingId, NULL, ReadWrite),
     spec(S::ReviewModel, Kind::ModelId, NULL, ReadWrite),
     spec(S::ReviewThinkingLevel, Kind::ThinkingId, NULL, ReadWrite),
+    spec(S::TextGenerationModel, Kind::ModelId, NULL, ReadWrite),
+    spec(
+        S::TextGenerationThinkingLevel,
+        Kind::ThinkingId,
+        NULL,
+        ReadWrite,
+    ),
+    spec(S::TitleInstructions, Kind::Text, || json!(""), ReadWrite),
     spec(S::HiddenModels, Strings, EMPTY_LIST, ReadWrite),
     spec(S::StarredModels, Strings, EMPTY_LIST, ReadWrite),
     spec(S::AllowCrossRuntimeDelegation, Bool, OFF, ReadWrite),

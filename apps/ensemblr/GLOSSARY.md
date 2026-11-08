@@ -77,6 +77,10 @@ _Avoid_: Chat, Thread, Conversation
 The tab in the centre region that shows one Session. A Workspace can have any number.
 _Avoid_: Conversation tab, Agent tab
 
+**Text generation model**:
+The model the daemon asks for a Session's title, apart from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku, then Codex's smallest, then a small Pi model (ADR 0147).
+_Avoid_: Title model, Summary model
+
 **Session branch**:
 A Session forked from an earlier point of another, keeping the original's history.
 _Avoid_: Fork, Copy

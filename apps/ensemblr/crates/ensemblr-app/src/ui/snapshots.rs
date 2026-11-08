@@ -175,8 +175,12 @@ pub(crate) fn run() {
         render_scene(&dir, &scene, &pack);
     }
     // The scenes that act on the window after it opens render themselves.
-    let acted: [(&str, RenderSelf); 3] = [
+    let acted: [(&str, RenderSelf); 4] = [
         (settings_scrolled::NAME, settings_scrolled::render),
+        (
+            settings_scrolled::TEXT_GENERATION,
+            settings_scrolled::render_text_generation,
+        ),
         (tooltips::NAME, tooltips::render),
         (chat::code::NAME, chat::code::render),
     ];

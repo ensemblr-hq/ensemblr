@@ -78,6 +78,7 @@ pub mod settings;
 pub mod setup;
 pub mod sync;
 pub mod terminal;
+pub mod text_generation;
 pub mod timeline;
 pub mod workspace;
 

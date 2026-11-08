@@ -153,6 +153,21 @@
 							"default": null,
 							"description": "Reasoning-effort id the Review action runs on. `null` falls back to `defaultThinkingLevel`."
 						},
+						"textGenerationModel": {
+							"type": ["string", "null"],
+							"default": null,
+							"description": "Model id chat titles are generated on. `null` picks a small model a ready Harness offers: Claude Code's Haiku, then Codex's smallest, then a small Pi model, else the chat's own model."
+						},
+						"textGenerationThinkingLevel": {
+							"type": ["string", "null"],
+							"default": null,
+							"description": "Reasoning-effort id titles are generated at. `null` uses the model's quickest."
+						},
+						"titleInstructions": {
+							"type": "string",
+							"default": "",
+							"description": "The user's own instructions, added to the prompt for every generated chat title. Only the first 500 characters are used."
+						},
 						"hiddenModels": {
 							"type": "array",
 							"default": [],

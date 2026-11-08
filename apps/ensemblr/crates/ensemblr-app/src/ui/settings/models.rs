@@ -1,6 +1,12 @@
 //! Models: the model and thinking level new Sessions and Reviews open on,
-//! which models the pickers hide (virtualized), and delegation (phase 15
-//! §1.2, Builder C).
+//! the model that names chat tabs (`text_generation`, ADR 0147), which
+//! models the pickers hide (virtualized), and delegation (phase 15 §1.2,
+//! Builder C).
+
+mod text_generation;
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) use text_generation::StartAdvanced;
 
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -171,6 +177,7 @@ struct ModelsPane {
     scroll: UniformListScrollHandle,
     /// The Harness tab picked; the first one until the user picks.
     tab: Option<HarnessId>,
+    text_generation: text_generation::TextGeneration,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -207,12 +214,16 @@ impl ModelsPane {
                 cx.notify();
             }
         });
+        let (text_generation, mut subscriptions) =
+            text_generation::TextGeneration::new(&config, window, cx);
+        subscriptions.push(changes);
         Self {
             form: Form::new(Pane::Models, config, window, cx),
             filter,
             scroll: UniformListScrollHandle::new(),
             tab: None,
-            _subscriptions: vec![changes],
+            text_generation,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -640,9 +651,16 @@ impl Render for ModelsPane {
             words::SAME_AS_NEW,
             cx,
         );
+        let text_generation = self.text_generation(cx);
         let visibility = self.visibility(cx);
         let delegation = self.form.group(GroupId::Delegation, window, cx);
-        stack(vec![sessions, review, visibility, delegation])
+        stack(vec![
+            sessions,
+            review,
+            text_generation,
+            visibility,
+            delegation,
+        ])
     }
 }
 

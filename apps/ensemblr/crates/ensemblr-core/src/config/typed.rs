@@ -22,6 +22,9 @@ pub(super) fn with_app(config: UserConfig, resolved: &[Resolved]) -> UserConfig 
         default_thinking: values.thinking(SettingId::DefaultThinkingLevel),
         review_model: values.named(SettingId::ReviewModel),
         review_thinking: values.thinking(SettingId::ReviewThinkingLevel),
+        text_generation_model: values.named(SettingId::TextGenerationModel),
+        text_generation_thinking: values.thinking(SettingId::TextGenerationThinkingLevel),
+        title_instructions: values.text(SettingId::TitleInstructions).to_owned(),
         media: MediaConfig {
             load_images_from_web: values.flag(SettingId::LoadImagesFromWeb),
         },
