@@ -245,6 +245,7 @@ fn refusal(harness: HarnessId, folder: &Path, request: &PermissionRequest) -> St
         queue: None,
         linked: &[],
         worktree: folder,
+        connectors: &[],
     };
     let call = Call {
         tool: &request.tool_name,
@@ -253,6 +254,6 @@ fn refusal(harness: HarnessId, folder: &Path, request: &PermissionRequest) -> St
     };
     match ensemblr_policy::gate(&moment, &call) {
         Gate::Refuse(refusal) => refusal.message,
-        Gate::Pass | Gate::SubmitPlan { .. } => NO_TOOLS.to_owned(),
+        Gate::Pass | Gate::AskFirst { .. } | Gate::SubmitPlan { .. } => NO_TOOLS.to_owned(),
     }
 }
