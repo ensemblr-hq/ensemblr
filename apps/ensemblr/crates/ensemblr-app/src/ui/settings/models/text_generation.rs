@@ -12,6 +12,7 @@ use ensemblr_core::text_generation::default_model;
 use ensemblr_core::{HarnessId, ThinkingLevel};
 use ensemblr_ui::model_picker::{ModelPicker, OnPick, Pick, PickerData, PickerHarness};
 use ensemblr_ui::model_trigger::{model_trigger, trigger_label};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::section;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -194,7 +195,7 @@ impl ModelsPane {
             let config = self.config().clone();
             Button::new("text-generation-default")
                 .ghost()
-                .small()
+                .dense()
                 .label(words::USE_DEFAULT)
                 .tip(words::USE_DEFAULT_TIP)
                 .on_click(move |_, _, cx| {
