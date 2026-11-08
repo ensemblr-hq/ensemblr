@@ -105,58 +105,70 @@ impl Shape {
     }
 }
 
-/// An issue tracker's state, as a mark in the state's fixed slot of an
-/// issue row: one outline per state, so the list scans down one column.
+/// Where an issue or a Board column stands, as a mark in its fixed slot:
+/// the Board's five columns and an issue's state share these, so an issue
+/// reads like the column it would sit in (ADR 0148).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IssueShape {
-    /// A dashed circle: in the backlog.
+    /// A dashed circle: in the backlog; the Backlog column.
     Backlog,
     /// A dashed circle round a dot: waiting for triage.
     Triage,
-    /// An empty circle: planned, not started.
+    /// A circle round a dot: planned, not started.
     Todo,
-    /// A circle round a dot: started.
+    /// An empty circle in attention yellow: in progress; the In progress
+    /// column.
     Started,
-    /// A checked circle: done.
+    /// A checked circle in green: in review; the In review column.
+    InReview,
+    /// A checked circle: done; the Done column.
     Done,
-    /// A slashed circle: canceled.
+    /// A slashed circle: canceled; the Canceled column.
     Canceled,
 }
 
 impl IssueShape {
     /// Every shape, for the tests and the scenes.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Backlog,
         Self::Triage,
         Self::Todo,
         Self::Started,
+        Self::InReview,
         Self::Done,
         Self::Canceled,
     ];
 
-    /// The asset the shape's icon loads.
+    /// The asset the shape's icon loads. In review and Done share the
+    /// checked circle, told apart by In review's green, as the Board's
+    /// columns are.
     #[must_use]
     pub const fn asset(self) -> &'static str {
         match self {
             Self::Backlog => "icons/circle-dashed.svg",
             Self::Triage => "icons/circle-dot-dashed.svg",
-            Self::Todo => "icons/circle.svg",
-            Self::Started => "icons/circle-dot.svg",
-            Self::Done => "icons/circle-check.svg",
+            Self::Todo => "icons/circle-dot.svg",
+            Self::Started => "icons/circle.svg",
+            Self::InReview | Self::Done => "icons/circle-check.svg",
             Self::Canceled => "icons/circle-slash.svg",
+        }
+    }
+
+    /// The shape's tone: attention yellow in progress, green in review,
+    /// muted for the rest (ADR 0148).
+    #[must_use]
+    pub const fn tone(self) -> Tone {
+        match self {
+            Self::Started => Tone::Needs,
+            Self::InReview => Tone::Finished,
+            Self::Backlog | Self::Triage | Self::Todo | Self::Done | Self::Canceled => Tone::Idle,
         }
     }
 }
 
-/// An issue's state mark: muted, except a started issue in the text's own
-/// colour, the one state a list of work is read for.
+/// An issue's or a Board column's state mark, in its shape's tone.
 #[must_use]
 pub fn issue_mark(shape: IssueShape, cx: &App) -> AnyElement {
-    let tone = if shape == IssueShape::Started {
-        Tone::Ink
-    } else {
-        Tone::Idle
-    };
     div()
         .flex_none()
         .size(px(SIZE))
@@ -164,7 +176,7 @@ pub fn issue_mark(shape: IssueShape, cx: &App) -> AnyElement {
             Icon::default()
                 .path(shape.asset())
                 .size(px(SIZE))
-                .text_color(tone_color(tone, cx)),
+                .text_color(tone_color(shape.tone(), cx)),
         )
         .into_any_element()
 }
@@ -260,12 +272,18 @@ mod tests {
     #[test]
     fn every_issue_state_draws_its_own_icon_and_the_icon_loads() {
         use super::IssueShape;
-        let assets: HashSet<&str> = IssueShape::ALL.iter().map(|shape| shape.asset()).collect();
+        // In review shares Done's check, in green: the Board's columns.
+        let assets: HashSet<&str> = IssueShape::ALL
+            .iter()
+            .filter(|shape| **shape != IssueShape::InReview)
+            .map(|shape| shape.asset())
+            .collect();
         assert_eq!(
             assets.len(),
-            IssueShape::ALL.len(),
+            IssueShape::ALL.len() - 1,
             "two states share an icon"
         );
+        assert_ne!(IssueShape::InReview.tone(), IssueShape::Done.tone());
         for shape in IssueShape::ALL {
             assert!(
                 Assets.load(shape.asset()).unwrap().is_some(),

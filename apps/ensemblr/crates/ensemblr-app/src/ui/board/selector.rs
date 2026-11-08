@@ -1,5 +1,6 @@
-//! A paged Board's column selector: every column's name, its count and,
-//! when a card in it needs the user, the bell, in one row over the wells,
+//! A paged Board's column selector: every column's mark, name and count,
+//! the bell in the mark's place when a card in it needs the user, in one
+//! row over the wells,
 //! so the columns a narrow Board pages past stay in view. The columns on
 //! the page wear the selected fill; a click, or Enter on one the keyboard
 //! reached with Tab, pages to show it. A narrow Board has no other edge
@@ -8,7 +9,7 @@
 use ensemblr_core::activity::Mark;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::state::Fill;
-use ensemblr_ui::status_mark::{Shape, Tone, mark};
+use ensemblr_ui::status_mark::{Shape, Tone, issue_mark, mark};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -19,6 +20,7 @@ use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::BoardView;
 use crate::model::board::{Column, PADDING, Page};
+use crate::model::issue_mark::column_shape;
 use crate::strings::board as words;
 
 /// A choice's height.
@@ -69,8 +71,10 @@ pub(super) fn selector(
                     choice.hover(|style| style.bg(Fill::Hover.color(cx)))
                 })
                 .active(|style| style.bg(Fill::Pressed.color(cx)))
-                .when(needs, |choice| {
-                    choice.child(mark(Shape::NeedsYou, Tone::Needs, cx))
+                .child(if needs {
+                    mark(Shape::NeedsYou, Tone::Needs, cx)
+                } else {
+                    issue_mark(column_shape(kind), cx)
                 })
                 .child(div().min_w_0().truncate().child(words::column(column.kind)))
                 .child(

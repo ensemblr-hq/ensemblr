@@ -71,7 +71,8 @@ pub(super) async fn create_workspace(
     if !shared.state.records().projects.contains_key(&project) {
         return Err(no_project(origin, &args.project_id));
     }
-    let created = crate::workspaces::create(
+    // Boxed: creating a Workspace is a future past clippy's 16 KiB.
+    let created = Box::pin(crate::workspaces::create(
         shared,
         NewWorkspace {
             id: None,
@@ -81,7 +82,7 @@ pub(super) async fn create_workspace(
             name: Some(args.name.trim().to_owned()),
             prompt: None,
         },
-    )
+    ))
     .await;
     match created {
         Ok(Response::Workspace { summary, .. }) => {

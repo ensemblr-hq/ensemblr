@@ -580,10 +580,8 @@ async fn a_client_that_never_reads_costs_the_daemon_no_memory_while_a_terminal_f
     send(&mut stalled, 1, Request::Terminal(subscribe)).await;
     let before = resident();
 
-    let flood = ensemblr_protocol::TerminalOp::Input {
-        input: ensemblr_core::terminal::Input::Text(
-            "yes | head -c 200000000; echo done-$((6*7))\r".to_owned(),
-        ),
+    let flood = TerminalOp::Input {
+        input: Input::Text("yes | head -c 200000000; echo done-$((6*7))\r".to_owned()),
     };
     client.terminal_op(shell, flood).await.unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(600);

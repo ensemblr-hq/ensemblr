@@ -4,8 +4,8 @@ mod detail;
 mod pickers;
 pub(crate) mod settings;
 
-use ensemblr_client::integrations::{LinearFilter, LinearIssueDetail, LinearScope};
-use ensemblr_core::integrations::{IssueState, TrackerIssue};
+use ensemblr_client::integrations::{LinearIssueDetail, LinearScope};
+use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
@@ -15,8 +15,8 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px, uniform_list,
+    ParentElement as _, Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, InputState, TextareaState};
@@ -25,6 +25,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_fle
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::model::View;
+use crate::model::issue_mark::{of_issue, state_label};
 use crate::model::linear::{AssigneeFilter, LinearModel, LinearSaved, LinkedIssue};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -53,6 +54,10 @@ pub(crate) struct LinearView {
     fields: Option<EditorFields>,
     /// The shown description, parsed once per text so a selection holds.
     body: Option<(String, Entity<TextViewState>)>,
+    /// The issue list's scroll, which a jump to an issue moves.
+    list_scroll: UniformListScrollHandle,
+    /// The model's `reveal` this view last scrolled to.
+    revealed: u64,
     _app: Subscription,
 }
 
@@ -87,7 +92,33 @@ impl LinearView {
             layout,
             fields: None,
             body: None,
+            list_scroll: UniformListScrollHandle::new(),
+            // A jump made before this view opened still scrolls to its issue.
+            revealed: 0,
             _app: subscription,
+        }
+    }
+
+    /// Scrolls the list to the open issue after each jump, until the list
+    /// the jump asked for has answered: an issue that loads first sits
+    /// pinned in the older list, and the new one moves it. A jump with no
+    /// issue left to show, closed or failed, gives up.
+    fn reveal(&mut self, model: &LinearModel) {
+        if model.reveal == self.revealed {
+            return;
+        }
+        match model.open_index() {
+            Some(index) => {
+                self.list_scroll
+                    .scroll_to_item(index, ScrollStrategy::Center);
+                if model.listed_for_reveal() {
+                    self.revealed = model.reveal;
+                }
+            }
+            None if model.open.is_none() || model.failure.is_some() => {
+                self.revealed = model.reveal;
+            }
+            None => {}
         }
     }
 
@@ -110,6 +141,7 @@ impl LinearView {
             .child(self.account_filter(model))
             .child(self.team_filter(model))
             .child(self.scope_filter(model))
+            .child(self.state_filter(model))
             .child(self.assignee_filter(model))
             .child(div().flex_1())
             .child(
@@ -117,10 +149,7 @@ impl LinearView {
                     .ghost()
                     .dense()
                     .label(words::RESET_FILTERS)
-                    .disabled(
-                        model.filter == LinearFilter::default()
-                            && model.assignee == AssigneeFilter::All,
-                    )
+                    .disabled(!model.filtered())
                     .on_click(move |_, _, cx| {
                         app.update(cx, |app, cx| {
                             app.reset_linear_filters(cx);
@@ -181,6 +210,16 @@ impl LinearView {
         )
     }
 
+    fn state_filter(&self, model: &LinearModel) -> impl IntoElement {
+        pickers::picker(
+            "linear-state-filter",
+            model.state_label().to_owned(),
+            model.state_options(),
+            Some(model.state.clone()),
+            self.setter(AppState::set_linear_state),
+        )
+    }
+
     fn assignee_filter(&self, model: &LinearModel) -> impl IntoElement {
         pickers::picker(
             "linear-assignee",
@@ -197,10 +236,7 @@ impl LinearView {
     fn list(&self, model: &LinearModel, cx: &App) -> AnyElement {
         let issues: Vec<_> = model.shown().into_iter().cloned().collect();
         let app = self.app.clone();
-        let open = model
-            .detail
-            .as_ref()
-            .map(|detail| detail.issue.identifier.clone());
+        let open = model.open.clone();
         if model.loading && issues.is_empty() {
             return quiet(words::LOADING, cx);
         }
@@ -211,11 +247,12 @@ impl LinearView {
             range
                 .filter_map(|index| {
                     let issue = issues.get(index)?;
-                    let selected = open.as_ref() == Some(&issue.identifier);
+                    let selected = open.as_ref().is_some_and(|open| open.is(issue));
                     Some(issue_row(issue, selected, &app, cx))
                 })
                 .collect::<Vec<_>>()
         })
+        .track_scroll(&self.list_scroll)
         .size_full()
         .py_2()
         .arrow_keys()
@@ -226,6 +263,7 @@ impl LinearView {
 impl Render for LinearView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.app.read(cx).linear().clone();
+        self.reveal(&model);
         let width = window.viewport_size().width.as_f32();
         let shows_list = list_shown(width, model.detail.is_some());
         // Only a narrow window hides the list to read; it offers the way back.
@@ -342,16 +380,12 @@ fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ");
-    let state = state_name(issue.state);
     let mark = div()
         .id(SharedString::from(format!("linear-state-{identifier}")))
         .flex_none()
         .w(px(MARK_SLOT))
-        .tip(state)
-        .child(ensemblr_ui::status_mark::issue_mark(
-            state_shape(issue.state),
-            cx,
-        ));
+        .tip(state_label(issue).to_owned())
+        .child(ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx));
     // An inset tile with no rule under it, as the sidebar's rows: the room
     // around the words, not a line, keeps one issue from the next.
     let tile = v_flex()
@@ -418,19 +452,6 @@ const MARK_SLOT: f32 = ensemblr_ui::status_mark::SIZE + ensemblr_ui::space::INLI
 /// down the list ("TSC-1234" at the small size).
 const ID_SLOT: f32 = 64.;
 
-/// `state`'s mark.
-const fn state_shape(state: IssueState) -> ensemblr_ui::status_mark::IssueShape {
-    use ensemblr_ui::status_mark::IssueShape;
-    match state {
-        IssueState::Triage => IssueShape::Triage,
-        IssueState::Backlog => IssueShape::Backlog,
-        IssueState::Unstarted | IssueState::Open => IssueShape::Todo,
-        IssueState::Started => IssueShape::Started,
-        IssueState::Completed => IssueShape::Done,
-        IssueState::Canceled => IssueShape::Canceled,
-    }
-}
-
 fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .px_2()
@@ -443,24 +464,13 @@ fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn state_name(state: IssueState) -> &'static str {
-    match state {
-        IssueState::Triage => "Triage",
-        IssueState::Backlog => "Backlog",
-        IssueState::Unstarted => "Unstarted",
-        IssueState::Started => "Started",
-        IssueState::Completed => "Completed",
-        IssueState::Canceled => "Canceled",
-        IssueState::Open => "Open",
-    }
-}
-
 fn keep_filters(app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
     let state = app.read(cx);
     let shown = state.linear();
     let saved = LinearSaved {
         filter: shown.filter.clone(),
         assignee: shown.assignee,
+        state: shown.state.clone(),
     };
     layout.update(cx, |layout, cx| {
         layout.update(|layout| layout.linear = saved, cx);
@@ -547,7 +557,7 @@ pub(crate) fn run(
                     ..
                 }) => app.update(cx, |app, cx| {
                     app.show(View::Linear, cx);
-                    app.open_linear_issue(account, identifier, cx);
+                    app.reveal_linear_issue(account, identifier, cx);
                 }),
                 Some(LinkedIssue::Web { url, .. }) => cx.open_url(&url),
                 None => {}
@@ -569,6 +579,90 @@ fn description_of(detail: &LinearIssueDetail) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::{description_of, list_shown};
+
+    #[gpui::test]
+    fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
+        use ensemblr_core::integrations::{
+            IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
+        };
+        use gpui::AppContext as _;
+
+        use super::LinearView;
+        use crate::model::linear::{LinearModel, OpenIssue};
+        use crate::state::app::AppState;
+        use crate::state::layout::Layout;
+
+        cx.update(|cx| {
+            ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+        });
+        let row = |n: usize| TrackerIssue {
+            key: TrackerKey::Linear {
+                organization: LinearOrganizationId::new("o"),
+                issue: LinearIssueId::new(format!("i-{n}")),
+            },
+            identifier: format!("ENG-{n}"),
+            title: format!("Issue {n}"),
+            url: String::new(),
+            team: None,
+            project_name: None,
+            priority: 0,
+            state: IssueState::Started,
+            state_name: "In Progress".to_owned(),
+            assignee: None,
+            organization_name: None,
+            account: None,
+            takers: Vec::new(),
+            updated_at: format!("2026-01-01T00:00:{:02}Z", 59 - n),
+        };
+        // The jump's issue answers first, on a cold start: pinned alone in
+        // the list, whose own request (1) hasn't answered yet.
+        let jumped = |issues: Vec<TrackerIssue>, listed: u64| LinearModel {
+            issues,
+            open: Some(OpenIssue {
+                account: None,
+                identifier: "ENG-50".to_owned(),
+            }),
+            detail: Some(ensemblr_client::integrations::LinearIssueDetail {
+                issue: row(50),
+                state_id: "started".to_owned(),
+                state_name: "In Progress".to_owned(),
+                description: None,
+                comments: Vec::new(),
+                cycle: None,
+                branch_name: None,
+            }),
+            reveal: 1,
+            reveal_list: 1,
+            listed,
+            ..LinearModel::default()
+        };
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            app.set_linear_fixture(jumped(Vec::new(), 0), cx);
+        });
+        let layout = cx.new(|_| Layout::in_memory());
+        let (view, cx) =
+            cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
+        cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.revealed, 0, "the jump waits for its list");
+        });
+
+        // Then the list answers with the issue sixty rows down.
+        app.update(cx, |app, cx| {
+            app.set_linear_fixture(jumped((0..60).map(row).collect(), 1), cx);
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.revealed, 1, "the jump is settled");
+            let scroll = view.list_scroll.0.borrow();
+            let top = -scroll.base_handle.offset().y;
+            let row = gpui::px(super::ROW_HEIGHT);
+            // Centred, ENG-50 sits mid-list: at least 30 rows went past.
+            assert!(top > row * 30., "the list scrolled toward ENG-50: {top:?}");
+        });
+    }
 
     #[test]
     fn a_narrow_window_reads_the_open_issue_in_place_of_the_list() {
@@ -596,6 +690,7 @@ mod tests {
                 project_name: None,
                 priority: 0,
                 state: IssueState::Canceled,
+                state_name: String::new(),
                 assignee: None,
                 organization_name: None,
                 account: None,

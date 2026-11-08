@@ -126,11 +126,6 @@ impl Dirs {
         })
     }
 
-    /// `XDG_CONFIG_HOME`, or `~/.config`.
-    pub(crate) fn config(&self) -> &Path {
-        &self.config
-    }
-
     fn unit(&self) -> PathBuf {
         self.config.join("systemd/user").join(UNIT_NAME)
     }
