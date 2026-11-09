@@ -1,6 +1,6 @@
 //! The sidebar's list: Project headers, the pinned group and Workspace
-//! rows (two lines, 44 px: the mark and the name, then the
-//! agent's last line), and what shows instead while connecting, without a
+//! rows (two lines, 44 px: the mark, the name and the change stats, then
+//! the branch), and what shows instead while connecting, without a
 //! daemon, with no Project or when the filter matches nothing.
 
 use ensemblr_core::{ProjectId, WorkspaceId};
@@ -16,7 +16,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, FontWeight, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
@@ -24,10 +24,14 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 use super::Sidebar;
 use super::keys::Stop;
 use crate::command::{self, CommandId, OpenProject};
-use crate::model::sidebar::{HEADER_HEIGHT, ROW_HEIGHT, Row, workspaces_of};
+use crate::model::sidebar::{
+    Group, HEADER_HEIGHT, ROW_HEIGHT, Row, keep, projects_placed, workspace_placed,
+};
 use crate::model::status::{self, Weight};
+use crate::model::workspaces::Store;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
+use crate::state::layout::{Layout, SavedLayout};
 use crate::strings::sidebar as words;
 
 /// The slot a header's chevron and a row's mark sit in, so names line up.
@@ -152,6 +156,7 @@ pub(super) fn row(
             let focus = sidebar.row_focus.of(Stop::Project(id), cx);
             let header = Header {
                 id,
+                ix,
                 count,
                 collapsed,
                 keyboard: keyboard_within(&focus, window, cx),
@@ -169,7 +174,7 @@ pub(super) fn row(
         Some(Row::Workspace { id, pinned }) => {
             let focus = sidebar.row_focus.of(Stop::Workspace(id, pinned), cx);
             let keyboard = keyboard_within(&focus, window, cx);
-            match workspace_row(sidebar, id, pinned, keyboard, cx) {
+            match workspace_row(sidebar, (id, ix), pinned, keyboard, cx) {
                 // A gap above each row, so neighbours' fills never touch;
                 // a Project's header keeps its larger gap above.
                 Some(row) => div()
@@ -197,6 +202,8 @@ pub(super) fn row(
 #[derive(Clone, Copy)]
 struct Header {
     id: ProjectId,
+    /// Its row in the list.
+    ix: usize,
     count: u32,
     collapsed: bool,
     /// The keyboard is on the header: it shows its fold chevron.
@@ -237,6 +244,8 @@ fn pinned_header(cx: &App) -> AnyElement {
 #[derive(Debug, Clone)]
 struct DraggedProject {
     id: ProjectId,
+    /// Its header's row in the list, so a target knows which way it moves.
+    ix: usize,
     name: SharedString,
 }
 
@@ -246,12 +255,32 @@ impl Render for DraggedProject {
     }
 }
 
-/// A Workspace row being dragged to another place in its Project.
+/// A Workspace row being dragged to another place in its group: its
+/// Project, or the pinned group.
 #[derive(Debug, Clone)]
 struct DraggedRow {
     id: WorkspaceId,
-    project: ProjectId,
+    group: Group,
+    /// Its row in the list, so a target knows which way it moves.
+    ix: usize,
     name: SharedString,
+}
+
+/// How thick the line is that marks where a dragged row lands.
+const LANDING_LINE: f32 = 2.;
+
+/// A drop target's look while the row from list row `from` is over it, at
+/// row `at`: a line on the edge the row lands at, as it takes the target's
+/// place ([`crate::model::sidebar::placed`]): below when it comes from
+/// above, above when from below. Drawn when painted, so nothing moves.
+fn landing(style: StyleRefinement, from: usize, at: usize, cx: &App) -> StyleRefinement {
+    let line = px(LANDING_LINE);
+    let style = if from < at {
+        style.border_b(line)
+    } else {
+        style.border_t(line)
+    };
+    style.border_color(cx.theme().drag_border)
 }
 
 impl Render for DraggedRow {
@@ -321,8 +350,9 @@ fn project_mark(
         .into_any_element()
 }
 
-/// A Project's header: its mark ([`project_mark`]), its name and count,
-/// and +, which makes a Workspace in this Project and says so. A click
+/// A Project's header: its mark ([`project_mark`]), its name, its count
+/// while folded over some Workspaces, and +, which makes a Workspace in
+/// this Project and says so. A click
 /// folds it, a right click opens its menu, dragging it orders the
 /// Projects.
 fn project_header(
@@ -330,7 +360,7 @@ fn project_header(
     facts: Header,
     cx: &mut Context<'_, Sidebar>,
 ) -> gpui::Stateful<gpui::Div> {
-    let (id, count) = (facts.id, facts.count);
+    let (id, ix, count) = (facts.id, facts.ix, facts.count);
     let group = SharedString::from(format!("project-{id}"));
     let mark = project_mark(sidebar, &facts, group.clone(), cx);
     let app = sidebar.app.read(cx);
@@ -343,8 +373,8 @@ fn project_header(
     let creating = app.is_creating(id);
     // The header a menu is open for keeps the pointer's fill meanwhile.
     let targeted = sidebar.project_menu_for == Some(id);
-    let layout = sidebar.layout.clone();
-    let (fold, reorder) = (layout.clone(), layout);
+    let fold = sidebar.layout.clone();
+    let reorder = (sidebar.app.clone(), sidebar.layout.clone());
     let creator = sidebar.app.clone();
     header(ElementId::from(group.clone()), cx)
         // The + keeps one inset on every side, the trailing one too.
@@ -360,14 +390,18 @@ fn project_header(
         .hover(|style| style.bg(hover_fill(cx)))
         .child(mark)
         .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-        .child(
-            div()
-                .flex_none()
-                .text_small()
-                .font_weight(FontWeight::NORMAL)
-                .text_color(ensemblr_ui::ink::meta(cx))
-                .child(count.to_string()),
-        )
+        // The count stands in for the rows a fold hides; unfolded, the rows
+        // say it, and a fold that hides nothing has nothing to count.
+        .when(facts.collapsed && count > 0, |header| {
+            header.child(
+                div()
+                    .flex_none()
+                    .text_small()
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(ensemblr_ui::ink::meta(cx))
+                    .child(count.to_string()),
+            )
+        })
         .child(
             div()
                 .id(ElementId::from(SharedString::from(format!(
@@ -411,54 +445,55 @@ fn project_header(
                 this.open_project_menu(id, event.position, window, cx);
             }),
         )
-        .on_drag(DraggedProject { id, name }, |dragged, _, _, cx| {
+        .on_drag(DraggedProject { id, ix, name }, |dragged, _, _, cx| {
             cx.new(|_| dragged.clone())
         })
-        .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(hover_fill(cx)))
+        .drag_over::<DraggedProject>(move |style, dragged, _, cx| {
+            if dragged.id == id {
+                style
+            } else {
+                landing(style, dragged.ix, ix, cx)
+            }
+        })
+        // The dragged Project takes this one's place in the user's order.
         .on_drop(move |dragged: &DraggedProject, _, cx| {
-            reorder_projects(&reorder, dragged.id, id, cx);
+            let moved = dragged.id;
+            dropped(&reorder, cx, |store, saved| {
+                let order = projects_placed(store, saved, moved, id)?;
+                Some(move |saved: &mut SavedLayout| saved.project_order = order)
+            });
         })
 }
 
-/// Puts Project `moved` where `onto` is in the user's order.
-fn reorder_projects(
-    layout: &gpui::Entity<crate::state::layout::Layout>,
-    moved: ProjectId,
-    onto: ProjectId,
+/// The app and the layout a drop reads and changes.
+type DropOn = (gpui::Entity<AppState>, gpui::Entity<Layout>);
+
+/// Keeps what a drop changes in the layout: `placed` reads the store and
+/// the layout and answers the change, or `None` when the drop moves
+/// nothing.
+fn dropped<F: FnOnce(&mut SavedLayout)>(
+    (app, layout): &DropOn,
     cx: &mut App,
+    placed: impl FnOnce(&Store, &SavedLayout) -> Option<F>,
 ) {
-    if moved == onto {
+    let Some(change) = placed(app.read(cx).store(), layout.read(cx).saved()) else {
         return;
-    }
-    layout.update(cx, |layout, cx| {
-        layout.update(
-            |saved| {
-                let order = &mut saved.project_order;
-                for project in [moved, onto] {
-                    if !order.contains(&project) {
-                        order.push(project);
-                    }
-                }
-                order.retain(|project| *project != moved);
-                let at = order
-                    .iter()
-                    .position(|project| *project == onto)
-                    .unwrap_or(order.len());
-                order.insert(at, moved);
-            },
-            cx,
-        );
-    });
+    };
+    layout.update(cx, |layout, cx| layout.update(change, cx));
 }
 
-/// A Workspace's row: its mark, its name (the accent's dot after it while
-/// unread), then its agent's last line with room for the pin and menu at
-/// its end; the change stats live on the Board and in Changes. A click
-/// selects it, a right click opens its menu, dragging orders it within its
-/// Project.
+/// From this sidebar width up a row shows its change stats; a narrower
+/// sidebar leaves the name their room (the design language, §3.5).
+const STATS_FROM: f32 = 252.;
+
+/// A Workspace's row, as Ensemblr 0.2's: its mark, its name on one line
+/// (the accent's dot after it while unread) and its change stats at the
+/// line's end, then its branch. A click selects it, a right click opens
+/// its menu, dragging orders it within its Project, or within the pinned
+/// group. `ix` is its row in the list.
 fn workspace_row(
     sidebar: &Sidebar,
-    id: WorkspaceId,
+    (id, ix): (WorkspaceId, usize),
     pinned: bool,
     keyboard: bool,
     cx: &Context<'_, Sidebar>,
@@ -480,40 +515,41 @@ fn workspace_row(
     let unread = matches!(status::weight(activity.unread), Weight::Unread);
     let name: SharedString = summary.name.as_str().to_owned().into();
     let (mark, said) = crate::ui::status_mark::of_workspace(summary);
-    let group: SharedString = format!("row-{id}").into();
+    let hover_group: SharedString = format!("row-{id}").into();
+    let group = if pinned {
+        Group::Pinned
+    } else {
+        Group::Project(summary.project)
+    };
     let dragged = DraggedRow {
         id,
-        project: summary.project,
+        group,
+        ix,
         name: name.clone(),
     };
     let (select, reorder) = (
         sidebar.app.clone(),
         (sidebar.app.clone(), sidebar.layout.clone()),
     );
+    let hover = hover_fill(cx);
     let glyphs = glyphs(
         sidebar,
         id,
         pinned || summary.pinned,
-        (&group, keyboard),
+        (&hover_group, keyboard),
+        if selected { selected_fill(cx) } else { hover },
         cx,
     );
-    let hover = hover_fill(cx);
-    // A name that would be cut takes both lines; its status moves to the
-    // name's tooltip. Another Machine's lease always keeps its line.
-    let width = sidebar.layout.read(cx).saved().sidebar_width;
-    let held_elsewhere = app
-        .sync()
-        .lease(id)
-        .and_then(crate::model::sync::line)
-        .is_some();
-    let room = super::fit::room(width) - if unread { super::fit::DOT_ROOM } else { 0. };
-    let cut = !held_elsewhere && !super::fit::fits(&name, weight, room, cx);
+    let wide = sidebar.layout.read(cx).saved().sidebar_width >= STATS_FROM;
+    let stats = wide
+        .then(|| crate::ui::review::parts::change_stats_in_color(summary.changes.as_ref(), cx))
+        .flatten();
     let row = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "workspace-{id}"
         ))))
         .probe(format!("workspace-{id}"))
-        .group(group.clone())
+        .group(hover_group.clone())
         .w_full()
         .h(px(ROW_HEIGHT))
         .justify_center()
@@ -529,12 +565,12 @@ fn workspace_row(
             row.bg(selected_fill(cx))
                 .child(ensemblr_ui::nav_row::selected_mark(cx))
         })
-        .when(!selected && targeted, |row| row.bg(hover))
+        // The keyboard on a row shows its pin and menu, on the fill the
+        // pointer would give it.
+        .when(!selected && (targeted || keyboard), |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
-        .child(title_line(summary, (mark, said), (weight, cut, unread), cx))
-        .when(!cut, |row| {
-            row.child(second_row(crate::ui::sync::status_line(app, summary, cx)))
-        })
+        .child(title_line(summary, (mark, said), (weight, unread), stats, cx))
+        .child(second_line(app, summary, cx))
         .child(glyphs)
         // The press gives the row the keyboard (`taking_focus`), inside the
         // list's own keys (⌥↑, ⌥↓).
@@ -545,42 +581,47 @@ fn workspace_row(
                 this.open_menu(id, event.position, window, cx);
             }),
         )
-        .when(!pinned, |row| {
-            row.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-                .drag_over::<DraggedRow>(|style, _, _, cx| style.bg(hover_fill(cx)))
-                .on_drop(move |dragged: &DraggedRow, _, cx| {
-                    let (app, layout) = &reorder;
-                    reorder_row(app, layout, dragged, id, cx);
-                })
+        .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+        .drag_over::<DraggedRow>(move |style, dragged, _, cx| {
+            if dragged.group == group && dragged.id != id {
+                landing(style, dragged.ix, ix, cx)
+            } else {
+                style
+            }
+        })
+        // The dragged row takes this one's place in their group's order;
+        // a drop on another group's row moves nothing.
+        .on_drop(move |dragged: &DraggedRow, _, cx| {
+            let moved = dragged.id;
+            dropped(&reorder, cx, |store, saved| {
+                let placed = workspace_placed(store, saved, moved, id)?;
+                Some(move |saved: &mut SavedLayout| keep(saved, placed))
+            });
         });
     Some(row)
 }
 
-/// A row's first line: its mark and its name, cut to one line, or, when
-/// `cut`, on both lines with its status in the tooltip.
+/// A row's first line: its mark, its name cut to one line, the unread dot
+/// and `stats` at the line's end. The name's tooltip gives it whole, with
+/// what the agent last said.
 fn title_line(
     summary: &ensemblr_client::WorkspaceSummary,
     (mark, said): (crate::model::workspace_mark::WorkspaceMark, SharedString),
-    (weight, cut, unread): (FontWeight, bool, bool),
+    (weight, unread): (FontWeight, bool),
+    stats: Option<gpui::Div>,
     cx: &App,
 ) -> gpui::Div {
     let id = summary.id;
     let name: SharedString = summary.name.as_str().to_owned().into();
     h_flex()
         .w_full()
-        // Ends before the pin and menu, which sit on both lines' block.
-        .pr(px(GUTTER))
         .gap_2()
-        .when(cut, gpui::Styled::items_start)
         .child(
             div()
                 .id(ElementId::from(SharedString::from(format!("mark-{id}"))))
                 .flex_none()
                 .w(px(SLOT))
-                // On the first line's centre when the name takes two.
-                .h(px(ensemblr_ui::type_ramp::BODY.line))
                 .flex()
-                .items_center()
                 .justify_center()
                 .tip(said)
                 .child(crate::ui::status_mark::workspace_glyph(mark, cx)),
@@ -590,35 +631,16 @@ fn title_line(
                 .id(ElementId::from(SharedString::from(format!("name-{id}"))))
                 .flex_1()
                 .min_w_0()
+                .truncate()
                 .text_body()
                 .font_weight(weight)
-                .map(|name| {
-                    if cut {
-                        // Both lines; the status reads in the tooltip.
-                        name.line_clamp(2)
-                            .text_ellipsis()
-                            .tip(status_text(summary))
-                    } else {
-                        // The branch left the second line; it shows on
-                        // the name, clear of the pin and menu below,
-                        // and in the title band.
-                        name.truncate()
-                            .tip(Tip::code(summary.branch.as_str().to_owned()))
-                    }
-                })
+                .tip(format!("{name}\n{}", status_text(summary)))
                 .child(name),
         )
-        // On the first line's centre, at the name's end.
         .when(unread, |line| {
-            line.child(
-                div()
-                    .flex_none()
-                    .h(px(ensemblr_ui::type_ramp::BODY.line))
-                    .flex()
-                    .items_center()
-                    .child(ensemblr_ui::tab_strip::unread_dot(cx)),
-            )
+            line.child(ensemblr_ui::tab_strip::unread_dot(cx))
         })
+        .children(stats)
 }
 
 /// A sidebar row's fill under the pointer, the nav row's, opaque on the
@@ -632,10 +654,6 @@ pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
     ensemblr_ui::nav_row::selected_bg(cx)
 }
 
-/// The room the pin and menu take at a second line's end: two dense
-/// buttons and the gap between them.
-pub(super) const GUTTER: f32 = 2. * ensemblr_ui::parts::DENSE_CONTROL + ensemblr_ui::space::TIGHT;
-
 /// How far the pin and menu sit from the row's right edge and from its
 /// bottom: the inner controls' inset in a row this tall
 /// (`ensemblr_ui::nested`), 8 px round 28 px buttons, the nav row's inset.
@@ -644,19 +662,39 @@ pub(super) const ACTION_INSET: f32 = ensemblr_ui::nested::inset(ROW_HEIGHT);
 const _: () = assert!(ensemblr_ui::nested::size(ROW_HEIGHT) == ensemblr_ui::parts::DENSE_CONTROL);
 const _: () = assert!(ACTION_INSET == ensemblr_ui::nav_row::INSET);
 
-/// A row's second line under its name: `line`, ending before the pin and
-/// menu's gutter whether they show or not, so pointing at a row never
-/// shortens what it says.
-fn second_row(line: gpui::Div) -> gpui::Div {
+/// How wide the fade is that the pin and menu's backing starts with, so
+/// the text it covers trails off rather than being cut.
+const ACTION_FADE: f32 = 16.;
+
+/// A row's second line under its name: its branch in the secondary ink,
+/// whole in its tooltip, or who has the Workspace while another Machine
+/// does (phase 16).
+fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
+    let line = crate::ui::sync::lease_line(app, summary, cx).map_or_else(
+        || {
+            let branch: SharedString = summary.branch.as_str().to_owned().into();
+            div()
+                .id(ElementId::from(SharedString::from(format!(
+                    "branch-{}",
+                    summary.id
+                ))))
+                .w_full()
+                .truncate()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .tip(Tip::code(branch.clone()))
+                .child(branch)
+                .into_any_element()
+        },
+        IntoElement::into_any_element,
+    );
     h_flex()
         .w_full()
         .pl(px(SLOT + 7.5))
-        .pr(px(GUTTER))
         .child(div().flex_1().min_w_0().child(line))
 }
 
-/// What a row's second line says, as text: the agent's last line, or its
-/// mark's name.
+/// What the agent last said, as text: its last line, or its mark's name.
 fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> String {
     match &summary.activity.last_line {
         Some(said) => preview_line(said),
@@ -664,9 +702,8 @@ fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> String {
     }
 }
 
-/// A sidebar row's second line: always a status in the UI face, the
-/// agent's last line or, before it has said anything, its mark's name. The
-/// branch is the row's tooltip.
+/// A Board card's second line: always a status in the UI face, the agent's
+/// last line or, before it has said anything, its mark's name.
 pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
     let line = div()
         .w_full()
@@ -680,9 +717,11 @@ pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
 }
 
 /// The pin and menu glyphs a row shows under the pointer or the keyboard,
-/// in the gutter both lines leave for them, centred on the row's two lines
-/// and [`ACTION_INSET`] from its right edge and its bottom, so their fills
-/// stay inside the row's.
+/// centred on the row's two lines and [`ACTION_INSET`] from its right edge
+/// and its bottom, so their fills stay inside the row's. They sit on the
+/// row's own `fill`, which fades in over the lines' ends, so they cover
+/// the change stats and the branch's end rather than the lines leaving
+/// them room all the time.
 /// They turn visible rather than appear: an element that hover takes out of
 /// `display: none` is painted in a frame that never laid it out, and GPUI
 /// panics ("must call prepaint before paint").
@@ -691,83 +730,66 @@ fn glyphs(
     id: WorkspaceId,
     pinned: bool,
     (group, keyboard): (&SharedString, bool),
+    fill: gpui::Hsla,
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     let pin_app = sidebar.app.clone();
+    // A button keeps its press to itself; the rest of the backing selects
+    // the row, as the text under it would.
+    let slot = |name: String, button: Button| {
+        div()
+            .id(ElementId::from(SharedString::from(format!("{name}-slot"))))
+            .flex_none()
+            .probe(name)
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(button)
+    };
+    let pin = Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
+        .ghost()
+        .dense()
+        .icon(if pinned {
+            gpui::assets::IconName::PinOff
+        } else {
+            gpui::assets::IconName::Pin
+        })
+        .tip(crate::strings::commands::pin(pinned))
+        .on_click(move |_, window, cx| {
+            command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
+        });
+    let menu = Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
+        .ghost()
+        .dense()
+        .icon(IconName::Ellipsis)
+        .tip(words::ROW_MENU)
+        // From the keyboard the pointer can be anywhere: the event's place
+        // is under the button then.
+        .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+            this.open_menu(id, event.position(), window, cx);
+        }));
     h_flex()
-        .id(ElementId::from(SharedString::from(format!("glyphs-{id}"))))
         .absolute()
-        .top(px(ACTION_INSET))
-        .right(px(ACTION_INSET))
-        .h(px(ensemblr_ui::parts::DENSE_CONTROL))
-        .w(px(GUTTER))
-        .items_center()
-        .justify_end()
-        .gap_1()
+        .top_0()
+        .bottom_0()
+        .right_0()
         .group_hover(group.clone(), |glyphs| glyphs.opacity(1.))
         // Clear, not hidden, while they wait for the pointer: a hidden
         // control is no tab stop, so Shift+Tab would pass them by.
         .when(!keyboard, |glyphs| glyphs.opacity(0.))
-        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(div().w(px(ACTION_FADE)).h_full().bg(gpui::linear_gradient(
+            90.,
+            gpui::linear_color_stop(fill.opacity(0.), 0.),
+            gpui::linear_color_stop(fill, 1.),
+        )))
         .child(
-            div().flex_none().probe(format!("pin-{id}")).child(
-                Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
-                    .ghost()
-                    .dense()
-                    .icon(if pinned {
-                        gpui::assets::IconName::PinOff
-                    } else {
-                        gpui::assets::IconName::Pin
-                    })
-                    .tip(crate::strings::commands::pin(pinned))
-                    .on_click(move |_, window, cx| {
-                        command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
-                    }),
-            ),
+            h_flex()
+                .h_full()
+                .pr(px(ACTION_INSET))
+                .gap_1()
+                // The row's corners: a rounded row clips none of its
+                // children.
+                .rounded_r_md()
+                .bg(fill)
+                .child(slot(format!("pin-{id}"), pin))
+                .child(slot(format!("menu-{id}"), menu)),
         )
-        .child(
-            div().flex_none().probe(format!("menu-{id}")).child(
-                Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Ellipsis)
-                    .tip(words::ROW_MENU)
-                    // From the keyboard the pointer can be anywhere: the
-                    // event's place is under the button then.
-                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                        this.open_menu(id, event.position(), window, cx);
-                    })),
-            ),
-        )
-}
-
-/// Puts `dragged` where `onto` is in its Project's order.
-fn reorder_row(
-    app: &gpui::Entity<AppState>,
-    layout: &gpui::Entity<crate::state::layout::Layout>,
-    dragged: &DraggedRow,
-    onto: WorkspaceId,
-    cx: &mut App,
-) {
-    let Some(project) = app.read(cx).store().workspace(onto).map(|w| w.project) else {
-        return;
-    };
-    if project != dragged.project || dragged.id == onto {
-        return;
-    }
-    let mut order = workspaces_of(app.read(cx).store(), layout.read(cx).saved(), project);
-    order.retain(|id| *id != dragged.id);
-    let at = order
-        .iter()
-        .position(|id| *id == onto)
-        .unwrap_or(order.len());
-    order.insert(at, dragged.id);
-    layout.update(cx, |layout, cx| {
-        layout.update(
-            |saved| {
-                saved.workspace_order.insert(project, order);
-            },
-            cx,
-        );
-    });
 }

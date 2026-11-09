@@ -12,7 +12,7 @@ ADR 0128 kept 0.2's identity: the dot-matrix E app icon, a dot-matrix wordmark d
 
 **The welcome screen and onboarding show the wordmark alone**, at the hero size, 64 px tall, in the dark ground's blues or the paper's. The kit sets the wordmark in a face the app doesn't ship (TeX Gyre Adventor, a stand-in until custom lettering), so both pieces are the kit's renders, one each at 1x, 2x and 3x, drawn at exactly their size. They hold still: the dot matrix's twinkle goes with it.
 
-**No CRT glow.** The guide allows a blue bloom and scanlines on the welcome screen's wordmark. Its pre-rendered picture brings its own near-black ground, which shows as a box on the app's dark grey, and its 3 px scanlines beat when the picture is scaled to the window. GPUI has no shader to draw them live. The wordmark stays flat.
+**No CRT glow.** Superseded by ADR 0149: the dark wordmark now wears the bloom and scanlines on a clear ground, one render per quarter scale step, each drawn 1:1. The guide allows a blue bloom and scanlines on the welcome screen's wordmark. Its pre-rendered picture brings its own near-black ground, which shows as a box on the app's dark grey, and its 3 px scanlines beat when the picture is scaled to the window. GPUI has no shader to draw them live. The wordmark stays flat.
 
 **No brand colour on the chrome still holds** (ADR 0119). The three blues appear only in the app icon, the mark and the wordmark.
 
@@ -20,7 +20,7 @@ ADR 0128 kept 0.2's identity: the dot-matrix E app icon, a dot-matrix wordmark d
 
 - **Keep 0.2's identity.** The owner replaced it.
 - **One .icns from the kit's PNGs.** Without appearances macOS 26 can't draw the dark, clear or tinted icon, and the kit's 1024 render bleeds to the edge where macOS expects a margin.
-- **The CRT wordmark, live or pre-rendered.** See above.
+- **The CRT wordmark, live or pre-rendered.** See above; ADR 0149 takes the pre-rendered one.
 - **The guide's stacked lockup on the welcome screen.** It sets the e above the name, which the owner's rule rules out.
 
 ## Consequences

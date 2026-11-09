@@ -166,21 +166,30 @@ fn stats_in(lines: Option<Lines>, (add, remove): (Hsla, Hsla)) -> Option<Div> {
     )
 }
 
-/// A Workspace's change totals on its sidebar row or Board card: quiet
-/// metadata in the meta ink, where a list of them in green and red
-/// would outshout the names; nothing while they aren't known or the diff
-/// is empty, so a row with no changes says nothing rather than `±0`.
+/// A Workspace's change totals on its Board card: quiet metadata in the
+/// meta ink, where a column of them in green and red would outshout the
+/// names; nothing while they aren't known or the diff is empty, so a card
+/// with no changes says nothing rather than `±0`.
 pub(crate) fn change_stats(totals: Option<&ChangeTotals>, cx: &App) -> Option<Div> {
+    let muted = ensemblr_ui::ink::meta(cx);
+    stats_in(changed_lines(totals), (muted, muted))
+}
+
+/// [`change_stats`] in the diff's own green and red: a sidebar row's, as
+/// Ensemblr 0.2's rows showed them.
+pub(crate) fn change_stats_in_color(totals: Option<&ChangeTotals>, cx: &App) -> Option<Div> {
+    diff_stats(changed_lines(totals), cx)
+}
+
+/// A Workspace's change totals as lines; `None` while they aren't known or
+/// the diff is empty.
+fn changed_lines(totals: Option<&ChangeTotals>) -> Option<Lines> {
     let totals = totals.filter(|totals| totals.added > 0 || totals.removed > 0)?;
     let lines = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
-    let muted = ensemblr_ui::ink::meta(cx);
-    stats_in(
-        Some(Lines {
-            added: lines(totals.added),
-            removed: lines(totals.removed),
-        }),
-        (muted, muted),
-    )
+    Some(Lines {
+        added: lines(totals.added),
+        removed: lines(totals.removed),
+    })
 }
 
 /// A status's letter in a 14 px slot, coloured where the diff colours

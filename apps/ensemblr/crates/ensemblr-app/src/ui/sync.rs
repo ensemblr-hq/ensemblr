@@ -34,7 +34,7 @@ pub(crate) use self::collaborators::open_collaborators;
 pub(crate) use self::collaborators::show_collaborators;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::dialogs::show_orphaned;
-pub(crate) use self::lease::{BannerView, banner, status_line, title_band};
+pub(crate) use self::lease::{BannerView, banner, lease_line, status_line, title_band};
 pub(crate) use self::status::footer;
 use crate::command::sync::SyncCommand;
 use crate::state::app::AppState;

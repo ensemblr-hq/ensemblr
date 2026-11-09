@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
 
-use super::{RESOLVE_DEADLINE, account, blocking, link};
+use super::{RESOLVE_DEADLINE, Trouble, account, blocking, link};
 use crate::integrations::{feed, local::keys};
 use crate::shared::Shared;
 use crate::state::lock;
@@ -198,7 +198,7 @@ async fn fetch(
     shared: &Shared,
     account: InfisicalAccountId,
     scope: &Scope,
-) -> Result<Vec<(String, Secret)>, ensemblr_infisical::Error> {
+) -> Result<Vec<(String, Secret)>, Trouble> {
     let row = account::row(shared, account).map_err(|_| ensemblr_infisical::Error::Unauthorized)?;
     let client = shared
         .integrations
@@ -211,9 +211,10 @@ async fn fetch(
         let answer = blocking(Arc::clone(&client), move |client| {
             client.secrets(&token, &asked)
         })
-        .await;
+        .await
+        .map_err(Trouble::from);
         match answer {
-            Err(ensemblr_infisical::Error::Unauthorized) if attempt == 0 => {
+            Err(trouble) if trouble.refused() && attempt == 0 => {
                 account::forget_token(shared, account);
             }
             Ok(secrets) => {
@@ -228,7 +229,7 @@ async fn fetch(
             Err(error) => return Err(error),
         }
     }
-    Err(ensemblr_infisical::Error::Unauthorized)
+    Err(ensemblr_infisical::Error::Unauthorized.into())
 }
 
 /// The fallback's key for `scope` of `account`.

@@ -276,6 +276,12 @@ pub enum InfisicalProblem {
     AuthFailed,
     /// The instance couldn't be reached, or didn't answer in time.
     Unreachable,
+    /// The keyring didn't answer, so its client secret couldn't be read:
+    /// Infisical wasn't asked.
+    KeyringUnavailable,
+    /// The keyring answered without its client secret: it was removed
+    /// there, or is in another store. Adding it again puts it back.
+    SecretMissing,
 }
 
 /// An Infisical project a Machine Identity reaches.

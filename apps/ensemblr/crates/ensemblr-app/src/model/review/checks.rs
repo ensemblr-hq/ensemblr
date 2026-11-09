@@ -1,4 +1,4 @@
-//! The Checks tab's rows (plan §1.7, ADR 0149): the pull request's title
+//! The Checks tab's rows (plan §1.7, ADR 0150): the pull request's title
 //! and description, the editor, Git status, the conflicts, the checks
 //! failing first, the comments unresolved first, then the todos. Its one
 //! question is "can this be merged, and if not, what is in the way?", so

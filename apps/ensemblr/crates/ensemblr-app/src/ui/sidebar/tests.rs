@@ -131,8 +131,18 @@ fn crowded_window(
     width: f32,
     height: f32,
 ) -> &mut gpui::VisualTestContext {
+    crowded_app_window(cx, width, height).1
+}
+
+/// [`crowded_window`] and the app it shows.
+fn crowded_app_window(
+    cx: &mut TestAppContext,
+    width: f32,
+    height: f32,
+) -> (Entity<AppState>, &mut gpui::VisualTestContext) {
     cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
     let app = cx.new(|_| crate::ui::snapshots::fixtures::crowded());
+    let shown = app.clone();
     let layout = cx.new(|_| Layout::in_memory());
     layout.update(cx, |layout, cx| {
         layout.update(|saved| saved.open.sidebar = true, cx);
@@ -160,7 +170,38 @@ fn crowded_window(
     window.update(|window, cx| {
         let _drawn = window.draw(cx);
     });
-    window
+    (shown, window)
+}
+
+/// A click at a row's top right, where its change stats sit and the pin
+/// and menu cover them under the pointer, selects the row: only the two
+/// buttons keep a press to themselves.
+#[gpui::test]
+fn a_click_beside_the_row_actions_selects_the_row(cx: &mut TestAppContext) {
+    let (app, window) = crowded_app_window(cx, 1440., 900.);
+    let selected = window.update(|_, cx| app.read(cx).selected().map(|id| id.to_string()));
+    let (id, at) = ensemblr_ui::probe::names()
+        .iter()
+        .find_map(|name| {
+            let id = name.strip_prefix("workspace-")?;
+            let row = ensemblr_ui::probe::bounds(name)?;
+            let pin = ensemblr_ui::probe::bounds(&format!("pin-{id}"))?;
+            // A row in full view that isn't selected yet.
+            let on_screen = row.top() > gpui::px(0.) && row.bottom() < gpui::px(700.);
+            (on_screen && selected.as_deref() != Some(id)).then(|| {
+                (
+                    id.to_owned(),
+                    gpui::point(pin.left() - gpui::px(4.), row.top() + gpui::px(4.)),
+                )
+            })
+        })
+        .expect("an unselected Workspace row drew");
+
+    window.simulate_click(at, gpui::Modifiers::none());
+    window.run_until_parked();
+
+    let now = window.update(|_, cx| app.read(cx).selected().map(|id| id.to_string()));
+    assert_eq!(now, Some(id));
 }
 
 /// Whether `inner` lies wholly inside `outer`, to a hair.
@@ -377,6 +418,145 @@ fn a_projects_plus_sits_inside_its_header_evenly(cx: &mut TestAppContext) {
     assert_eq!(plus.top() - header.top(), inset);
     assert_eq!(header.bottom() - plus.bottom(), inset);
     assert_eq!(header.right() - plus.right(), inset);
+}
+
+/// A sidebar drawn in a window over two Projects: Workspaces 1, 2 and 3
+/// in the first, and 4 and 5 pinned, so its list reads: the pinned
+/// header, 4, 5, Project 1's header, 1, 2, 3, then Project 2's header.
+fn dragging(cx: &mut TestAppContext) -> (Entity<Layout>, &mut gpui::VisualTestContext) {
+    cx.update(ensemblr_ui::theme::init);
+    let pinned = |n| {
+        let mut one = workspace(n, 2, "Pinned");
+        one.pinned = true;
+        one
+    };
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr"), project(2, "concierge")],
+                workspaces: vec![
+                    workspace(1, 1, "One"),
+                    workspace(2, 1, "Two"),
+                    workspace(3, 1, "Three"),
+                    pinned(4),
+                    pinned(5),
+                ],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let sidebar = cx.new(|cx| Sidebar::new(app, layout.clone(), cx));
+    let (_, window) = cx.add_window_view(move |_, _| SidebarHost(sidebar));
+    redraw(window);
+    (layout, window)
+}
+
+fn redraw(window: &mut gpui::VisualTestContext) {
+    ensemblr_ui::probe::clear();
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+}
+
+/// The middle of the row probed as `name`.
+fn middle(name: &str) -> gpui::Point<gpui::Pixels> {
+    ensemblr_ui::probe::bounds(name)
+        .unwrap_or_else(|| panic!("{name} draws"))
+        .center()
+}
+
+/// Presses at `from`, drags to `to` the way a hand does, past the drag
+/// threshold first, and lets go there.
+fn drag(
+    window: &mut gpui::VisualTestContext,
+    from: gpui::Point<gpui::Pixels>,
+    to: gpui::Point<gpui::Pixels>,
+) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    window.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    redraw(window);
+    let started = from + point(px(0.), px(6.));
+    window.simulate_mouse_move(started, MouseButton::Left, Modifiers::none());
+    redraw(window);
+    window.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    redraw(window);
+    window.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    redraw(window);
+}
+
+fn saved(
+    layout: &Entity<Layout>,
+    cx: &mut gpui::VisualTestContext,
+) -> crate::state::layout::SavedLayout {
+    layout.read_with(cx, |layout, _| layout.saved().clone())
+}
+
+#[gpui::test]
+fn a_project_dragged_onto_the_one_below_moves_below_it(cx: &mut TestAppContext) {
+    use crate::model::workspaces::testing::project_id;
+    let (layout, window) = dragging(cx);
+    let (one, two) = (project_id(1), project_id(2));
+
+    drag(
+        window,
+        middle(&format!("project-{one}")),
+        middle(&format!("project-{two}")),
+    );
+
+    assert_eq!(saved(&layout, window).project_order, [two, one]);
+    // And back up again, onto the header now above it.
+    drag(
+        window,
+        middle(&format!("project-{one}")),
+        middle(&format!("project-{two}")),
+    );
+    assert_eq!(saved(&layout, window).project_order, [one, two]);
+}
+
+#[gpui::test]
+fn a_workspace_dragged_onto_its_projects_last_row_goes_last(cx: &mut TestAppContext) {
+    let (layout, window) = dragging(cx);
+    let (one, three) = (workspace_id(1), workspace_id(3));
+
+    drag(
+        window,
+        middle(&format!("workspace-{one}")),
+        middle(&format!("workspace-{three}")),
+    );
+
+    assert_eq!(
+        saved(&layout, window)
+            .workspace_order
+            .get(&crate::model::workspaces::testing::project_id(1)),
+        Some(&vec![workspace_id(2), three, one])
+    );
+}
+
+#[gpui::test]
+fn pinned_workspaces_reorder_by_drag_and_stay_in_their_group(cx: &mut TestAppContext) {
+    let (layout, window) = dragging(cx);
+    let (four, five) = (workspace_id(4), workspace_id(5));
+
+    drag(
+        window,
+        middle(&format!("workspace-{four}")),
+        middle(&format!("workspace-{five}")),
+    );
+    assert_eq!(saved(&layout, window).pinned_order, [five, four]);
+
+    // A drop on another group's row pins, unpins and moves nothing.
+    let before = saved(&layout, window);
+    drag(
+        window,
+        middle(&format!("workspace-{}", workspace_id(1))),
+        middle(&format!("workspace-{four}")),
+    );
+    assert_eq!(saved(&layout, window), before);
 }
 
 /// The sidebar in a window.

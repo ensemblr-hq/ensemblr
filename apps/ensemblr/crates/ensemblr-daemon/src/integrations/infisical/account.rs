@@ -3,7 +3,9 @@
 //! worked; their access tokens in memory, used until a minute before
 //! Infisical's expiry and logged in again once on a refusal; and the
 //! projects they reach, merged, an account that can't list dropping out by
-//! name.
+//! name. A row says how its last login went, whoever asked for it, so a
+//! failure clears itself once one works; a keyring that can't give the
+//! client secret is its own problem, never Infisical's refusal.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,7 +19,7 @@ use ensemblr_protocol::{
 use ensemblr_secrets::Secret;
 use rusqlite::{OptionalExtension as _, params};
 
-use super::{ASK_DEADLINE, EXPIRY_MARGIN, blocking, failure, problem};
+use super::{ASK_DEADLINE, EXPIRY_MARGIN, Trouble, blocking, failure, problem};
 use crate::integrations::{feed, local::keys};
 use crate::shared::Shared;
 use crate::state::lock;
@@ -51,6 +53,8 @@ const fn problem_text(problem: InfisicalProblem) -> &'static str {
     match problem {
         InfisicalProblem::AuthFailed => "auth_failed",
         InfisicalProblem::Unreachable => "unreachable",
+        InfisicalProblem::KeyringUnavailable => "keyring_unavailable",
+        InfisicalProblem::SecretMissing => "secret_missing",
     }
 }
 
@@ -58,6 +62,8 @@ fn problem_of(text: &str) -> Option<InfisicalProblem> {
     match text {
         "auth_failed" => Some(InfisicalProblem::AuthFailed),
         "unreachable" => Some(InfisicalProblem::Unreachable),
+        "keyring_unavailable" => Some(InfisicalProblem::KeyringUnavailable),
+        "secret_missing" => Some(InfisicalProblem::SecretMissing),
         _ => None,
     }
 }
@@ -140,12 +146,13 @@ pub(super) fn forget_token(shared: &Shared, account: InfisicalAccountId) {
 }
 
 /// `account`'s access token: the one kept while it is good, else a new
-/// login with the client secret in the keyring.
+/// login with the client secret in the keyring, whose outcome the row
+/// keeps.
 pub(super) async fn token(
     shared: &Shared,
     row: &Row,
     deadline: Duration,
-) -> Result<AccessToken, ensemblr_infisical::Error> {
+) -> Result<AccessToken, Trouble> {
     let kept = lock(&shared.integrations.infisical.tokens)
         .get(&row.id)
         .filter(|(_, until)| Instant::now() < *until)
@@ -153,22 +160,55 @@ pub(super) async fn token(
     if let Some(token) = kept {
         return Ok(token);
     }
-    let secret = shared
+    let logged_in = fresh(shared, row, deadline).await;
+    record(shared, row, logged_in.as_ref().err().copied());
+    let token = logged_in?;
+    keep(shared, row.id, token.clone());
+    Ok(token)
+}
+
+/// A new login for `row` with its client secret.
+async fn fresh(shared: &Shared, row: &Row, deadline: Duration) -> Result<AccessToken, Trouble> {
+    let secret = match shared
         .integrations
         .keyring
         .get(&keys::infisical_client_secret(row.id))
         .await
-        .ok()
-        .flatten()
-        .ok_or(ensemblr_infisical::Error::Unauthorized)?;
+    {
+        Ok(Some(secret)) => secret,
+        Ok(None) => return Err(Trouble::SecretMissing),
+        Err(_) => return Err(Trouble::Keyring),
+    };
     let client = shared
         .integrations
         .infisical
         .client(&row.site_url, deadline)
         .map_err(|_| ensemblr_infisical::Error::InsecureUrl)?;
-    let token = login(client, &row.client_id, &secret).await?;
-    keep(shared, row.id, token.clone());
-    Ok(token)
+    Ok(login(client, &row.client_id, &secret).await?)
+}
+
+/// Keeps how `row`'s last login went, when that changed, and tells the
+/// pane.
+fn record(shared: &Shared, row: &Row, trouble: Option<Trouble>) {
+    let problem = trouble.map(problem);
+    if problem == row.problem {
+        return;
+    }
+    if let Some(trouble) = trouble {
+        tracing::info!(account = %row.id, %trouble, "a Machine Identity couldn't log in");
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    let written = shared.state.store().local(|sql| {
+        sql.execute(
+            "UPDATE infisical_accounts SET checked_at = ?2, check_failure = ?3 WHERE id = ?1",
+            params![row.id.to_string(), now, problem.map(problem_text)],
+        )?;
+        Ok(())
+    });
+    match written {
+        Ok(()) => feed::changed(shared),
+        Err(error) => tracing::warn!(%error, "a Machine Identity's check couldn't be kept"),
+    }
 }
 
 /// `InfisicalAddAccount`: it logs in first, and only then is its client
@@ -241,12 +281,15 @@ fn host(site: &str) -> String {
 }
 
 /// `InfisicalCheckAccount`: logs in again and says how it went → the info.
+/// A keyring that didn't answer is asked again first, its unlock prompt
+/// too, as the user asked.
 pub(super) async fn check(
     shared: &Shared,
     account: InfisicalAccountId,
 ) -> Result<Response, Failure> {
     let row = row(shared, account)?;
     forget_token(shared, account);
+    drop(shared.integrations.keyring.retry().await);
     let outcome = token(shared, &row, ASK_DEADLINE).await;
     let failure = outcome.err().map(problem);
     let now = chrono::Utc::now().timestamp_millis();
@@ -326,10 +369,7 @@ pub(super) async fn projects(shared: &Shared) -> Response {
 }
 
 /// `row`'s projects, logging in again once when its token is refused.
-async fn listed(
-    shared: &Shared,
-    row: &Row,
-) -> Result<Vec<ensemblr_infisical::Project>, ensemblr_infisical::Error> {
+async fn listed(shared: &Shared, row: &Row) -> Result<Vec<ensemblr_infisical::Project>, Trouble> {
     let client = shared
         .integrations
         .infisical
@@ -337,15 +377,17 @@ async fn listed(
         .map_err(|_| ensemblr_infisical::Error::InsecureUrl)?;
     for attempt in 0..2 {
         let token = token(shared, row, ASK_DEADLINE).await?;
-        let answer = blocking(Arc::clone(&client), move |client| client.projects(&token)).await;
+        let answer = blocking(Arc::clone(&client), move |client| client.projects(&token))
+            .await
+            .map_err(Trouble::from);
         match answer {
-            Err(ensemblr_infisical::Error::Unauthorized) if attempt == 0 => {
+            Err(trouble) if trouble.refused() && attempt == 0 => {
                 forget_token(shared, row.id);
             }
             answer => return answer,
         }
     }
-    Err(ensemblr_infisical::Error::Unauthorized)
+    Err(ensemblr_infisical::Error::Unauthorized.into())
 }
 
 /// Whether `account` is a Machine Identity here.
@@ -370,10 +412,10 @@ pub(super) fn exists(shared: &Shared, account: InfisicalAccountId) -> bool {
 mod tests {
     use ensemblr_core::paths::Places;
     use ensemblr_infisical::fake::FakeInfisical;
-    use ensemblr_protocol::{Failure, SecretValue};
+    use ensemblr_protocol::{Failure, InfisicalProblem, SecretValue};
     use ensemblr_secrets::{Key, Secret, Store, StoreError};
 
-    use super::{add, remove, rows};
+    use super::{add, check, forget_token, projects, remove, rows};
     use crate::config::Config;
     use crate::integrations::local::keys;
     use crate::shared::Shared;
@@ -388,6 +430,93 @@ mod tests {
         fake.identity(CLIENT_ID, ORIGINAL);
         let shared = Shared::open(Config::new(Places::under(temp.path()))).unwrap();
         (temp, fake, shared)
+    }
+
+    async fn added() -> (
+        tempfile::TempDir,
+        FakeInfisical,
+        std::sync::Arc<Shared>,
+        ensemblr_core::integrations::InfisicalAccountId,
+    ) {
+        let (temp, fake, shared) = opened().await;
+        add(
+            &shared,
+            Some("Test".to_owned()),
+            &fake.url(),
+            CLIENT_ID,
+            &SecretValue::new(ORIGINAL.to_owned()),
+        )
+        .await
+        .unwrap();
+        let account = rows(&shared)[0].id;
+        (temp, fake, shared, account)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_keyring_without_the_client_secret_isnt_infisical_refusing_it() {
+        let (_temp, fake, shared, account) = added().await;
+        shared
+            .integrations
+            .keyring
+            .delete_prefix(&keys::infisical_all(account))
+            .await
+            .unwrap();
+
+        check(&shared, account).await.unwrap();
+        assert_eq!(
+            rows(&shared)[0].problem,
+            Some(InfisicalProblem::SecretMissing)
+        );
+        assert_eq!(fake.logins(), 1, "Infisical isn't asked without a secret");
+        shared.close();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_keyring_that_stops_answering_isnt_infisical_refusing_it() {
+        let (_temp, fake, shared, account) = added().await;
+        // The Secret Service went away under the daemon.
+        shared
+            .integrations
+            .keyring
+            .replace_for_tests(Store::memory_failing(StoreError::NoKeyring));
+
+        check(&shared, account).await.unwrap();
+        assert_eq!(
+            rows(&shared)[0].problem,
+            Some(InfisicalProblem::KeyringUnavailable)
+        );
+        assert_eq!(fake.logins(), 1, "Infisical isn't asked without a secret");
+        shared.close();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failure_clears_itself_once_any_login_works() {
+        let (_temp, fake, shared, account) = added().await;
+        // As a check kept it while the keyring didn't answer.
+        shared
+            .state
+            .store()
+            .local(|sql| {
+                sql.execute(
+                    "UPDATE infisical_accounts SET check_failure = 'auth_failed'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(rows(&shared)[0].problem, Some(InfisicalProblem::AuthFailed));
+        forget_token(&shared, account);
+
+        // Listing projects logs in again, and that works.
+        drop(projects(&shared).await);
+        assert_eq!(rows(&shared)[0].problem, None);
+        assert_eq!(fake.logins(), 2);
+
+        fake.reject_login();
+        forget_token(&shared, account);
+        drop(projects(&shared).await);
+        assert_eq!(rows(&shared)[0].problem, Some(InfisicalProblem::AuthFailed));
+        shared.close();
     }
 
     #[tokio::test(flavor = "multi_thread")]

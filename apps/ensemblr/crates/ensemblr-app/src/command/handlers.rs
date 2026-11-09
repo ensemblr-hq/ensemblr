@@ -116,7 +116,8 @@ fn views(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<Layout>) 
     )
 }
 
-/// Moving the selected Workspace up or down its Project (view state).
+/// Moving the selected Workspace up or down its Project, or the pinned
+/// group (view state).
 fn sidebar_order(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<Layout>) -> Div {
     let reorder = |down: bool| {
         let (app, layout) = (app.clone(), layout.clone());
@@ -125,14 +126,9 @@ fn sidebar_order(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<L
                 return;
             };
             let moved = sidebar::moved(app.read(cx).store(), layout.read(cx).saved(), target, down);
-            if let Some((project, order)) = moved {
+            if let Some(moved) = moved {
                 layout.update(cx, |layout, cx| {
-                    layout.update(
-                        |saved| {
-                            saved.workspace_order.insert(project, order);
-                        },
-                        cx,
-                    );
+                    layout.update(|saved| sidebar::keep(saved, moved), cx);
                 });
             }
         }

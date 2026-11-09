@@ -1,4 +1,4 @@
-//! The Checks tab's status band, pinned over its rows (ADR 0149): tinted
+//! The Checks tab's status band, pinned over its rows (ADR 0150): tinted
 //! for the pull request's tone, its number as a chip that opens it on
 //! GitHub, its state, the one next action and a menu of the rest; under it
 //! a merge that couldn't be prepared and a refresh that failed. The tab

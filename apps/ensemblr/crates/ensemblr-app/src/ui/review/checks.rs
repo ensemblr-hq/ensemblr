@@ -1,4 +1,4 @@
-//! The Checks tab (plan §1.7, §3.3, ADR 0149): a status band pinned at the
+//! The Checks tab (plan §1.7, §3.3, ADR 0150): a status band pinned at the
 //! top, over one virtualized list of section rows. Its one question is
 //! "can this be merged, and if not, what's in the way?", so the band leads
 //! with the pull request's number, its state and its one next action

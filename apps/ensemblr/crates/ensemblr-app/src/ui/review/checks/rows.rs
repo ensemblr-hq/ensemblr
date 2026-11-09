@@ -1,4 +1,4 @@
-//! The Checks tab's rows, one function a kind (ADR 0149): 28 px lines
+//! The Checks tab's rows, one function a kind (ADR 0150): 28 px lines
 //! under small muted section headings, no cards.
 
 use ensemblr_client::{ChecksView, ReviewView};

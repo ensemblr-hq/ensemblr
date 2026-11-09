@@ -1,8 +1,9 @@
 //! Ensemblr's Infisical client (phase 14, Builder A), written against
 //! Infisical's public REST API (ADR 0103), never its CLI: Universal Auth
-//! login (`POST /api/v1/auth/universal-auth/login`), the projects with
-//! their environments (`GET /api/v1/projects`), and the secrets of one
-//! scope (`GET /api/v4/secrets`, `/api/v3/secrets/raw` on a 404 for an
+//! login (`POST /api/v1/auth/universal-auth/login`), the Secrets
+//! Management projects with their environments (`GET /api/v1/projects`,
+//! `/api/v1/workspace` on a 404), and the secrets of one scope with what it
+//! imports (`GET /api/v4/secrets`, `/api/v3/secrets/raw` on a 404 for an
 //! older self-hosted instance). Pull only: nothing is written to
 //! Infisical. Also the three fields of a repository's `.infisical.json`
 //! the daemon reads (`workspaceId`, `defaultEnvironment`, `domain`), which

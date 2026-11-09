@@ -63,16 +63,64 @@ pub(crate) fn matches(store: &Store, workspace: &WorkspaceSummary, filter: &str)
 /// The Projects in the user's order; one the order doesn't hold goes
 /// last, by creation.
 pub(crate) fn projects(store: &Store, layout: &SavedLayout) -> Vec<ProjectId> {
-    let mut ordered: Vec<ProjectId> = layout
-        .project_order
+    let listed = store.projects().map(|project| project.id).collect();
+    in_order(listed, &layout.project_order)
+}
+
+/// Where a Workspace's row is listed, and so the order it moves in: the
+/// pinned group, or its Project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Group {
+    /// The pinned group.
+    Pinned,
+    /// A Project, its unpinned Workspaces.
+    Project(ProjectId),
+}
+
+/// The group `workspace`'s row is listed in.
+pub(crate) fn group_of(store: &Store, workspace: WorkspaceId) -> Option<Group> {
+    let summary = store.workspace(workspace)?;
+    Some(if summary.pinned {
+        Group::Pinned
+    } else {
+        Group::Project(summary.project)
+    })
+}
+
+/// `group`'s live Workspaces in the user's order; one the order doesn't
+/// hold goes last, by creation.
+pub(crate) fn members(store: &Store, layout: &SavedLayout, group: Group) -> Vec<WorkspaceId> {
+    let (listed, kept): (Vec<WorkspaceId>, &[WorkspaceId]) = match group {
+        Group::Pinned => (
+            store.live().filter(|w| w.pinned).map(|w| w.id).collect(),
+            &layout.pinned_order,
+        ),
+        Group::Project(project) => (
+            store
+                .live()
+                .filter(|w| w.project == project && !w.pinned)
+                .map(|w| w.id)
+                .collect(),
+            layout
+                .workspace_order
+                .get(&project)
+                .map_or(&[], Vec::as_slice),
+        ),
+    };
+    in_order(listed, kept)
+}
+
+/// `listed` in `kept`'s order; what `kept` doesn't hold follows, in the
+/// order it was listed.
+fn in_order<T: Copy + PartialEq>(listed: Vec<T>, kept: &[T]) -> Vec<T> {
+    let mut ordered: Vec<T> = kept
         .iter()
         .copied()
-        .filter(|project| store.project(*project).is_some())
+        .filter(|item| listed.contains(item))
         .collect();
-    let rest: Vec<ProjectId> = store
-        .projects()
-        .map(|project| project.id)
-        .filter(|project| !ordered.contains(project))
+    let rest: Vec<T> = listed
+        .into_iter()
+        .filter(|item| !ordered.contains(item))
         .collect();
     ordered.extend(rest);
     ordered
@@ -85,22 +133,60 @@ pub(crate) fn workspaces_of(
     layout: &SavedLayout,
     project: ProjectId,
 ) -> Vec<WorkspaceId> {
-    let listed = |workspace: &&WorkspaceSummary| workspace.project == project && !workspace.pinned;
-    let live: Vec<WorkspaceId> = store.live().filter(listed).map(|w| w.id).collect();
-    let mut ordered: Vec<WorkspaceId> = layout
-        .workspace_order
-        .get(&project)
-        .into_iter()
-        .flatten()
-        .copied()
-        .filter(|workspace| live.contains(workspace))
-        .collect();
-    let rest: Vec<WorkspaceId> = live
-        .into_iter()
-        .filter(|workspace| !ordered.contains(workspace))
-        .collect();
-    ordered.extend(rest);
-    ordered
+    members(store, layout, Group::Project(project))
+}
+
+/// `order` with `moved` taken out and put in `onto`'s place: dropped on a
+/// row below it lands after that row, on one above it before, so a drag
+/// reaches every place, the first and the last too. `None` when either
+/// isn't in `order`, or they are the same.
+pub(crate) fn placed<T: Copy + PartialEq>(order: &[T], moved: T, onto: T) -> Option<Vec<T>> {
+    let from = order.iter().position(|item| *item == moved)?;
+    let to = order.iter().position(|item| *item == onto)?;
+    if from == to {
+        return None;
+    }
+    let mut order = order.to_vec();
+    let item = order.remove(from);
+    order.insert(to, item);
+    Some(order)
+}
+
+/// The Projects' order with `moved` dropped on `onto`.
+pub(crate) fn projects_placed(
+    store: &Store,
+    layout: &SavedLayout,
+    moved: ProjectId,
+    onto: ProjectId,
+) -> Option<Vec<ProjectId>> {
+    placed(&projects(store, layout), moved, onto)
+}
+
+/// The order of `moved`'s group with it dropped on `onto`; `None` when
+/// `onto` is in another group, since a drag doesn't pin, unpin or move a
+/// Workspace to another Project.
+pub(crate) fn workspace_placed(
+    store: &Store,
+    layout: &SavedLayout,
+    moved: WorkspaceId,
+    onto: WorkspaceId,
+) -> Option<(Group, Vec<WorkspaceId>)> {
+    let group = group_of(store, moved)?;
+    if group_of(store, onto)? != group {
+        return None;
+    }
+    let order = placed(&members(store, layout, group), moved, onto)?;
+    Some((group, order))
+}
+
+/// Keeps `order` as `group`'s order.
+pub(crate) fn keep(saved: &mut SavedLayout, (group, order): (Group, Vec<WorkspaceId>)) {
+    match group {
+        Group::Pinned => saved.pinned_order = order,
+        Group::Project(project) => {
+            saved.workspace_order.insert(project, order);
+        }
+    }
 }
 
 /// The sidebar's rows: the pinned group, then each Project with its
@@ -109,10 +195,13 @@ pub(crate) fn workspaces_of(
 pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row> {
     let filtering = !filter.trim().is_empty();
     let mut rows = Vec::new();
-    let pinned: Vec<WorkspaceId> = store
-        .live()
-        .filter(|workspace| workspace.pinned && matches(store, workspace, filter))
-        .map(|workspace| workspace.id)
+    let pinned: Vec<WorkspaceId> = members(store, layout, Group::Pinned)
+        .into_iter()
+        .filter(|id| {
+            store
+                .workspace(*id)
+                .is_some_and(|workspace| matches(store, workspace, filter))
+        })
         .collect();
     if !pinned.is_empty() {
         rows.push(Row::PinnedHeader);
@@ -154,11 +243,8 @@ pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row
 /// The Workspaces in the order the sidebar lists them, folded ones
 /// included: what Next and Previous Workspace step through.
 pub(crate) fn order(store: &Store, layout: &SavedLayout) -> Vec<WorkspaceId> {
-    let pinned = store
-        .live()
-        .filter(|workspace| workspace.pinned)
-        .map(|workspace| workspace.id);
-    pinned
+    members(store, layout, Group::Pinned)
+        .into_iter()
         .chain(
             projects(store, layout)
                 .into_iter()
@@ -169,16 +255,17 @@ pub(crate) fn order(store: &Store, layout: &SavedLayout) -> Vec<WorkspaceId> {
 
 pub(crate) use super::step;
 
-/// `project`'s order with `workspace` moved one place up or down; `None`
-/// when it can't go further, or isn't there.
+/// The order of `workspace`'s group, the pinned one or its Project's,
+/// with it moved one place up or down; `None` when it can't go further,
+/// or isn't there.
 pub(crate) fn moved(
     store: &Store,
     layout: &SavedLayout,
     workspace: WorkspaceId,
     down: bool,
-) -> Option<(ProjectId, Vec<WorkspaceId>)> {
-    let project = store.workspace(workspace)?.project;
-    let mut order = workspaces_of(store, layout, project);
+) -> Option<(Group, Vec<WorkspaceId>)> {
+    let group = group_of(store, workspace)?;
+    let mut order = members(store, layout, group);
     let at = order.iter().position(|id| *id == workspace)?;
     let to = if down {
         at.checked_add(1)?
@@ -189,7 +276,7 @@ pub(crate) fn moved(
         return None;
     }
     order.swap(at, to);
-    Some((project, order))
+    Some((group, order))
 }
 
 /// The one range of `old` to replace, and how many rows of `new` take its
@@ -247,7 +334,10 @@ pub(crate) fn next_stop(rows: &[Row], from: usize, forward: bool) -> Option<usiz
 mod tests {
     use ensemblr_client::WorkspacesEvent;
 
-    use super::{Row, moved, next_stop, order, rows, splice, step};
+    use super::{
+        Group, Row, keep, moved, next_stop, order, placed, projects_placed, rows, splice, step,
+        workspace_placed,
+    };
     use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
     use crate::model::workspaces::{Everything, Store};
     use crate::state::layout::SavedLayout;
@@ -421,10 +511,121 @@ mod tests {
         let layout = SavedLayout::default();
         assert_eq!(
             moved(&store(), &layout, workspace_id(1), true),
-            Some((project_id(1), vec![workspace_id(2), workspace_id(1)]))
+            Some((
+                Group::Project(project_id(1)),
+                vec![workspace_id(2), workspace_id(1)]
+            ))
         );
         assert_eq!(moved(&store(), &layout, workspace_id(1), false), None);
         assert_eq!(moved(&store(), &layout, workspace_id(3), true), None);
+    }
+
+    /// [`store`] with Workspace 6 pinned beside 4.
+    fn two_pinned() -> Store {
+        let mut store = store();
+        let mut also = workspace(6, 1, "Pinned two");
+        also.pinned = true;
+        store.apply(WorkspacesEvent::WorkspaceChanged(also));
+        store
+    }
+
+    fn pinned_row(n: u128) -> Row {
+        Row::Workspace {
+            id: workspace_id(n),
+            pinned: true,
+        }
+    }
+
+    #[test]
+    fn a_dropped_item_takes_the_place_of_the_one_it_lands_on() {
+        let order = [1, 2, 3];
+        assert_eq!(placed(&order, 1, 2), Some(vec![2, 1, 3]), "one down");
+        assert_eq!(placed(&order, 1, 3), Some(vec![2, 3, 1]), "to the end");
+        assert_eq!(placed(&order, 3, 1), Some(vec![3, 1, 2]), "to the top");
+        assert_eq!(placed(&order, 3, 2), Some(vec![1, 3, 2]), "one up");
+        assert_eq!(placed(&order, 2, 2), None, "onto itself");
+        assert_eq!(placed(&order, 4, 2), None, "not listed");
+    }
+
+    #[test]
+    fn a_project_dropped_one_place_down_moves() {
+        let layout = SavedLayout::default();
+        assert_eq!(
+            projects_placed(&store(), &layout, project_id(1), project_id(2)),
+            Some(vec![project_id(2), project_id(1)])
+        );
+    }
+
+    #[test]
+    fn pinned_workspaces_keep_the_users_order() {
+        let layout = SavedLayout {
+            pinned_order: vec![workspace_id(6)],
+            ..SavedLayout::default()
+        };
+        assert_eq!(
+            rows(&two_pinned(), &layout, "")[..3],
+            [Row::PinnedHeader, pinned_row(6), pinned_row(4)]
+        );
+        assert_eq!(
+            order(&two_pinned(), &layout)[..2],
+            [workspace_id(6), workspace_id(4)]
+        );
+    }
+
+    #[test]
+    fn a_workspace_drops_only_within_its_group() {
+        let (store, mut layout) = (two_pinned(), SavedLayout::default());
+        let pinned = workspace_placed(&store, &layout, workspace_id(4), workspace_id(6));
+        assert_eq!(
+            pinned,
+            Some((Group::Pinned, vec![workspace_id(6), workspace_id(4)]))
+        );
+        let in_project = workspace_placed(&store, &layout, workspace_id(1), workspace_id(2));
+        assert_eq!(
+            in_project,
+            Some((
+                Group::Project(project_id(1)),
+                vec![workspace_id(2), workspace_id(1)]
+            ))
+        );
+        assert_eq!(
+            workspace_placed(&store, &layout, workspace_id(1), workspace_id(4)),
+            None,
+            "a drag doesn't pin"
+        );
+        assert_eq!(
+            workspace_placed(&store, &layout, workspace_id(1), workspace_id(3)),
+            None,
+            "nor move to another Project"
+        );
+
+        keep(&mut layout, pinned.unwrap());
+        keep(&mut layout, in_project.unwrap());
+        assert_eq!(layout.pinned_order, [workspace_id(6), workspace_id(4)]);
+        assert_eq!(
+            rows(&store, &layout, "")[..6],
+            [
+                Row::PinnedHeader,
+                pinned_row(6),
+                pinned_row(4),
+                header(1, 2, false),
+                ws(2),
+                ws(1)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pinned_workspace_moves_by_keyboard_within_the_pinned_group() {
+        assert_eq!(
+            moved(
+                &two_pinned(),
+                &SavedLayout::default(),
+                workspace_id(4),
+                true
+            ),
+            Some((Group::Pinned, vec![workspace_id(6), workspace_id(4)]))
+        );
     }
 
     #[test]

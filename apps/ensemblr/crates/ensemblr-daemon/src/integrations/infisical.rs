@@ -129,11 +129,40 @@ fn failure(error: ensemblr_infisical::Error) -> Failure {
     })
 }
 
-/// The pane's word for a client's `error`.
-const fn problem(error: ensemblr_infisical::Error) -> InfisicalProblem {
-    match error {
-        ensemblr_infisical::Error::Unauthorized => InfisicalProblem::AuthFailed,
-        _ => InfisicalProblem::Unreachable,
+/// Why a Machine Identity couldn't answer: Infisical's word, or the
+/// keyring's before Infisical was asked. Only Infisical refuses the
+/// credentials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+enum Trouble {
+    /// Infisical's answer, or none.
+    #[error(transparent)]
+    Infisical(#[from] ensemblr_infisical::Error),
+    /// The keyring didn't answer, so the client secret couldn't be read.
+    #[error("the keyring couldn't give the client secret")]
+    Keyring,
+    /// The keyring answered without the client secret.
+    #[error("the keyring holds no client secret for it")]
+    SecretMissing,
+}
+
+impl Trouble {
+    /// Whether Infisical refused the access token, which a new login may
+    /// cure.
+    const fn refused(self) -> bool {
+        matches!(
+            self,
+            Self::Infisical(ensemblr_infisical::Error::Unauthorized)
+        )
+    }
+}
+
+/// The pane's word for `trouble`.
+const fn problem(trouble: Trouble) -> InfisicalProblem {
+    match trouble {
+        Trouble::Infisical(ensemblr_infisical::Error::Unauthorized) => InfisicalProblem::AuthFailed,
+        Trouble::Infisical(_) => InfisicalProblem::Unreachable,
+        Trouble::Keyring => InfisicalProblem::KeyringUnavailable,
+        Trouble::SecretMissing => InfisicalProblem::SecretMissing,
     }
 }
 

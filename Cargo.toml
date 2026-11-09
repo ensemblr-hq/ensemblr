@@ -268,7 +268,7 @@ tray-icon = { version = "0.26.1", default-features = false }
 # portal stays there (ADR 0020).
 global-hotkey = "0.8.0"
 # Bundled SQLite, so FTS5 is always there whatever the system library has.
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
 # Signals a process group and reads the user id without unsafe code.
 rustix = { version = "1.1.5", default-features = false, features = ["process", "std"] }
 # System call numbers and errno values for the seccomp filter.
