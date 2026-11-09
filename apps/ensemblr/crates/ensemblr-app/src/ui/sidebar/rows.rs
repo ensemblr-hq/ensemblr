@@ -1,6 +1,6 @@
 //! The sidebar's list: Project headers, the pinned group and Workspace
-//! rows (two lines, 44 px: the mark and the name, then the
-//! agent's last line), and what shows instead while connecting, without a
+//! rows (two lines, 44 px: the mark, the name and the change stats, then
+//! the branch), and what shows instead while connecting, without a
 //! daemon, with no Project or when the filter matches nothing.
 
 use ensemblr_core::{ProjectId, WorkspaceId};
@@ -350,8 +350,9 @@ fn project_mark(
         .into_any_element()
 }
 
-/// A Project's header: its mark ([`project_mark`]), its name and count,
-/// and +, which makes a Workspace in this Project and says so. A click
+/// A Project's header: its mark ([`project_mark`]), its name, its count
+/// while folded over some Workspaces, and +, which makes a Workspace in
+/// this Project and says so. A click
 /// folds it, a right click opens its menu, dragging it orders the
 /// Projects.
 fn project_header(
@@ -389,14 +390,18 @@ fn project_header(
         .hover(|style| style.bg(hover_fill(cx)))
         .child(mark)
         .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-        .child(
-            div()
-                .flex_none()
-                .text_small()
-                .font_weight(FontWeight::NORMAL)
-                .text_color(ensemblr_ui::ink::meta(cx))
-                .child(count.to_string()),
-        )
+        // The count stands in for the rows a fold hides; unfolded, the rows
+        // say it, and a fold that hides nothing has nothing to count.
+        .when(facts.collapsed && count > 0, |header| {
+            header.child(
+                div()
+                    .flex_none()
+                    .text_small()
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(ensemblr_ui::ink::meta(cx))
+                    .child(count.to_string()),
+            )
+        })
         .child(
             div()
                 .id(ElementId::from(SharedString::from(format!(
@@ -477,11 +482,15 @@ fn dropped<F: FnOnce(&mut SavedLayout)>(
     layout.update(cx, |layout, cx| layout.update(change, cx));
 }
 
-/// A Workspace's row: its mark, its name (the accent's dot after it while
-/// unread), then its agent's last line with room for the pin and menu at
-/// its end; the change stats live on the Board and in Changes. A click
-/// selects it, a right click opens its menu, dragging orders it within its
-/// Project, or within the pinned group. `ix` is its row in the list.
+/// From this sidebar width up a row shows its change stats; a narrower
+/// sidebar leaves the name their room (the design language, §3.5).
+const STATS_FROM: f32 = 252.;
+
+/// A Workspace's row, as Ensemblr 0.2's: its mark, its name on one line
+/// (the accent's dot after it while unread) and its change stats at the
+/// line's end, then its branch. A click selects it, a right click opens
+/// its menu, dragging orders it within its Project, or within the pinned
+/// group. `ix` is its row in the list.
 fn workspace_row(
     sidebar: &Sidebar,
     (id, ix): (WorkspaceId, usize),
@@ -522,24 +531,19 @@ fn workspace_row(
         sidebar.app.clone(),
         (sidebar.app.clone(), sidebar.layout.clone()),
     );
+    let hover = hover_fill(cx);
     let glyphs = glyphs(
         sidebar,
         id,
         pinned || summary.pinned,
         (&hover_group, keyboard),
+        if selected { selected_fill(cx) } else { hover },
         cx,
     );
-    let hover = hover_fill(cx);
-    // A name that would be cut takes both lines; its status moves to the
-    // name's tooltip. Another Machine's lease always keeps its line.
-    let width = sidebar.layout.read(cx).saved().sidebar_width;
-    let held_elsewhere = app
-        .sync()
-        .lease(id)
-        .and_then(crate::model::sync::line)
-        .is_some();
-    let room = super::fit::room(width) - if unread { super::fit::DOT_ROOM } else { 0. };
-    let cut = !held_elsewhere && !super::fit::fits(&name, weight, room, cx);
+    let wide = sidebar.layout.read(cx).saved().sidebar_width >= STATS_FROM;
+    let stats = wide
+        .then(|| crate::ui::review::parts::change_stats_in_color(summary.changes.as_ref(), cx))
+        .flatten();
     let row = v_flex()
         .id(ElementId::from(SharedString::from(format!(
             "workspace-{id}"
@@ -561,12 +565,12 @@ fn workspace_row(
             row.bg(selected_fill(cx))
                 .child(ensemblr_ui::nav_row::selected_mark(cx))
         })
-        .when(!selected && targeted, |row| row.bg(hover))
+        // The keyboard on a row shows its pin and menu, on the fill the
+        // pointer would give it.
+        .when(!selected && (targeted || keyboard), |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
-        .child(title_line(summary, (mark, said), (weight, cut, unread), cx))
-        .when(!cut, |row| {
-            row.child(second_row(crate::ui::sync::status_line(app, summary, cx)))
-        })
+        .child(title_line(summary, (mark, said), (weight, unread), stats, cx))
+        .child(second_line(app, summary, cx))
         .child(glyphs)
         // The press gives the row the keyboard (`taking_focus`), inside the
         // list's own keys (⌥↑, ⌥↓).
@@ -597,31 +601,27 @@ fn workspace_row(
     Some(row)
 }
 
-/// A row's first line: its mark and its name, cut to one line, or, when
-/// `cut`, on both lines with its status in the tooltip.
+/// A row's first line: its mark, its name cut to one line, the unread dot
+/// and `stats` at the line's end. The name's tooltip gives it whole, with
+/// what the agent last said.
 fn title_line(
     summary: &ensemblr_client::WorkspaceSummary,
     (mark, said): (crate::model::workspace_mark::WorkspaceMark, SharedString),
-    (weight, cut, unread): (FontWeight, bool, bool),
+    (weight, unread): (FontWeight, bool),
+    stats: Option<gpui::Div>,
     cx: &App,
 ) -> gpui::Div {
     let id = summary.id;
     let name: SharedString = summary.name.as_str().to_owned().into();
     h_flex()
         .w_full()
-        // Ends before the pin and menu, which sit on both lines' block.
-        .pr(px(GUTTER))
         .gap_2()
-        .when(cut, gpui::Styled::items_start)
         .child(
             div()
                 .id(ElementId::from(SharedString::from(format!("mark-{id}"))))
                 .flex_none()
                 .w(px(SLOT))
-                // On the first line's centre when the name takes two.
-                .h(px(ensemblr_ui::type_ramp::BODY.line))
                 .flex()
-                .items_center()
                 .justify_center()
                 .tip(said)
                 .child(crate::ui::status_mark::workspace_glyph(mark, cx)),
@@ -631,35 +631,16 @@ fn title_line(
                 .id(ElementId::from(SharedString::from(format!("name-{id}"))))
                 .flex_1()
                 .min_w_0()
+                .truncate()
                 .text_body()
                 .font_weight(weight)
-                .map(|name| {
-                    if cut {
-                        // Both lines; the status reads in the tooltip.
-                        name.line_clamp(2)
-                            .text_ellipsis()
-                            .tip(status_text(summary))
-                    } else {
-                        // The branch left the second line; it shows on
-                        // the name, clear of the pin and menu below,
-                        // and in the title band.
-                        name.truncate()
-                            .tip(Tip::code(summary.branch.as_str().to_owned()))
-                    }
-                })
+                .tip(format!("{name}\n{}", status_text(summary)))
                 .child(name),
         )
-        // On the first line's centre, at the name's end.
         .when(unread, |line| {
-            line.child(
-                div()
-                    .flex_none()
-                    .h(px(ensemblr_ui::type_ramp::BODY.line))
-                    .flex()
-                    .items_center()
-                    .child(ensemblr_ui::tab_strip::unread_dot(cx)),
-            )
+            line.child(ensemblr_ui::tab_strip::unread_dot(cx))
         })
+        .children(stats)
 }
 
 /// A sidebar row's fill under the pointer, the nav row's, opaque on the
@@ -673,10 +654,6 @@ pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
     ensemblr_ui::nav_row::selected_bg(cx)
 }
 
-/// The room the pin and menu take at a second line's end: two dense
-/// buttons and the gap between them.
-pub(super) const GUTTER: f32 = 2. * ensemblr_ui::parts::DENSE_CONTROL + ensemblr_ui::space::TIGHT;
-
 /// How far the pin and menu sit from the row's right edge and from its
 /// bottom: the inner controls' inset in a row this tall
 /// (`ensemblr_ui::nested`), 8 px round 28 px buttons, the nav row's inset.
@@ -685,19 +662,39 @@ pub(super) const ACTION_INSET: f32 = ensemblr_ui::nested::inset(ROW_HEIGHT);
 const _: () = assert!(ensemblr_ui::nested::size(ROW_HEIGHT) == ensemblr_ui::parts::DENSE_CONTROL);
 const _: () = assert!(ACTION_INSET == ensemblr_ui::nav_row::INSET);
 
-/// A row's second line under its name: `line`, ending before the pin and
-/// menu's gutter whether they show or not, so pointing at a row never
-/// shortens what it says.
-fn second_row(line: gpui::Div) -> gpui::Div {
+/// How wide the fade is that the pin and menu's backing starts with, so
+/// the text it covers trails off rather than being cut.
+const ACTION_FADE: f32 = 16.;
+
+/// A row's second line under its name: its branch in the secondary ink,
+/// whole in its tooltip, or who has the Workspace while another Machine
+/// does (phase 16).
+fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
+    let line = crate::ui::sync::lease_line(app, summary, cx).map_or_else(
+        || {
+            let branch: SharedString = summary.branch.as_str().to_owned().into();
+            div()
+                .id(ElementId::from(SharedString::from(format!(
+                    "branch-{}",
+                    summary.id
+                ))))
+                .w_full()
+                .truncate()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .tip(Tip::code(branch.clone()))
+                .child(branch)
+                .into_any_element()
+        },
+        IntoElement::into_any_element,
+    );
     h_flex()
         .w_full()
         .pl(px(SLOT + 7.5))
-        .pr(px(GUTTER))
         .child(div().flex_1().min_w_0().child(line))
 }
 
-/// What a row's second line says, as text: the agent's last line, or its
-/// mark's name.
+/// What the agent last said, as text: its last line, or its mark's name.
 fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> String {
     match &summary.activity.last_line {
         Some(said) => preview_line(said),
@@ -705,9 +702,8 @@ fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> String {
     }
 }
 
-/// A sidebar row's second line: always a status in the UI face, the
-/// agent's last line or, before it has said anything, its mark's name. The
-/// branch is the row's tooltip.
+/// A Board card's second line: always a status in the UI face, the agent's
+/// last line or, before it has said anything, its mark's name.
 pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
     let line = div()
         .w_full()
@@ -721,9 +717,11 @@ pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
 }
 
 /// The pin and menu glyphs a row shows under the pointer or the keyboard,
-/// in the gutter both lines leave for them, centred on the row's two lines
-/// and [`ACTION_INSET`] from its right edge and its bottom, so their fills
-/// stay inside the row's.
+/// centred on the row's two lines and [`ACTION_INSET`] from its right edge
+/// and its bottom, so their fills stay inside the row's. They sit on the
+/// row's own `fill`, which fades in over the lines' ends, so they cover
+/// the change stats and the branch's end rather than the lines leaving
+/// them room all the time.
 /// They turn visible rather than appear: an element that hover takes out of
 /// `display: none` is painted in a frame that never laid it out, and GPUI
 /// panics ("must call prepaint before paint").
@@ -732,52 +730,66 @@ fn glyphs(
     id: WorkspaceId,
     pinned: bool,
     (group, keyboard): (&SharedString, bool),
+    fill: gpui::Hsla,
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     let pin_app = sidebar.app.clone();
+    // A button keeps its press to itself; the rest of the backing selects
+    // the row, as the text under it would.
+    let slot = |name: String, button: Button| {
+        div()
+            .id(ElementId::from(SharedString::from(format!("{name}-slot"))))
+            .flex_none()
+            .probe(name)
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(button)
+    };
+    let pin = Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
+        .ghost()
+        .dense()
+        .icon(if pinned {
+            gpui::assets::IconName::PinOff
+        } else {
+            gpui::assets::IconName::Pin
+        })
+        .tip(crate::strings::commands::pin(pinned))
+        .on_click(move |_, window, cx| {
+            command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
+        });
+    let menu = Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
+        .ghost()
+        .dense()
+        .icon(IconName::Ellipsis)
+        .tip(words::ROW_MENU)
+        // From the keyboard the pointer can be anywhere: the event's place
+        // is under the button then.
+        .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+            this.open_menu(id, event.position(), window, cx);
+        }));
     h_flex()
-        .id(ElementId::from(SharedString::from(format!("glyphs-{id}"))))
         .absolute()
-        .top(px(ACTION_INSET))
-        .right(px(ACTION_INSET))
-        .h(px(ensemblr_ui::parts::DENSE_CONTROL))
-        .w(px(GUTTER))
-        .items_center()
-        .justify_end()
-        .gap_1()
+        .top_0()
+        .bottom_0()
+        .right_0()
         .group_hover(group.clone(), |glyphs| glyphs.opacity(1.))
         // Clear, not hidden, while they wait for the pointer: a hidden
         // control is no tab stop, so Shift+Tab would pass them by.
         .when(!keyboard, |glyphs| glyphs.opacity(0.))
-        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(div().w(px(ACTION_FADE)).h_full().bg(gpui::linear_gradient(
+            90.,
+            gpui::linear_color_stop(fill.opacity(0.), 0.),
+            gpui::linear_color_stop(fill, 1.),
+        )))
         .child(
-            div().flex_none().probe(format!("pin-{id}")).child(
-                Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
-                    .ghost()
-                    .dense()
-                    .icon(if pinned {
-                        gpui::assets::IconName::PinOff
-                    } else {
-                        gpui::assets::IconName::Pin
-                    })
-                    .tip(crate::strings::commands::pin(pinned))
-                    .on_click(move |_, window, cx| {
-                        command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
-                    }),
-            ),
-        )
-        .child(
-            div().flex_none().probe(format!("menu-{id}")).child(
-                Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
-                    .ghost()
-                    .dense()
-                    .icon(IconName::Ellipsis)
-                    .tip(words::ROW_MENU)
-                    // From the keyboard the pointer can be anywhere: the
-                    // event's place is under the button then.
-                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                        this.open_menu(id, event.position(), window, cx);
-                    })),
-            ),
+            h_flex()
+                .h_full()
+                .pr(px(ACTION_INSET))
+                .gap_1()
+                // The row's corners: a rounded row clips none of its
+                // children.
+                .rounded_r_md()
+                .bg(fill)
+                .child(slot(format!("pin-{id}"), pin))
+                .child(slot(format!("menu-{id}"), menu)),
         )
 }
