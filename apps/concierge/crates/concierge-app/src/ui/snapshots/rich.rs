@@ -17,8 +17,8 @@ use ensemblr_ui::markdown::{Media, Resolver, Resolving};
 use ensemblr_ui::timeline::{Actions, Answer, Column, Entry, Id, Line, Preset, Prompt};
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, IntoElement, Modifiers, ParentElement as _,
-    PlatformInput, Render, ScrollDelta, ScrollWheelEvent, SharedString, Styled as _, TouchPhase,
-    Window, point, px, size,
+    PlatformInput, Render, ScrollDelta, ScrollEvent, SharedString, Styled as _, TouchPhase, Window,
+    point, px, size,
 };
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode, v_flex};
 use image::{Rgba, RgbaImage};
@@ -273,11 +273,12 @@ fn render(piece: Piece, at: usize, mode: ThemeMode, fixtures: &Arc<Fixtures>, pa
             .cx
             .update_window(window, |_, window, cx| {
                 window.dispatch_event(
-                    PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    PlatformInput::Scroll(ScrollEvent {
                         position: point(px(width / 2.), px(height / 3.)),
                         delta: ScrollDelta::Pixels(point(px(0.), px(4000.))),
                         modifiers: Modifiers::default(),
                         touch_phase: TouchPhase::Moved,
+                        ..Default::default()
                     }),
                     cx,
                 );

@@ -5,19 +5,19 @@
 //! through to the page at the box's ends.
 //!
 //! It works because an element's own scroll listener runs before its
-//! `on_scroll_wheel` handlers, and both before its parents': by the time
+//! `on_scroll` handlers, and both before its parents': by the time
 //! [`contain`] runs, the box has taken the delta, and the page hasn't.
 
-use gpui::{App, Pixels, ScrollHandle, ScrollWheelEvent, Window, px};
+use gpui::{App, Pixels, ScrollEvent, ScrollHandle, Window, px};
 
-/// An `on_scroll_wheel` handler for the box `handle` tracks: it stops the
+/// An `on_scroll` handler for the box `handle` tracks: it stops the
 /// wheel from reaching the page when the box moved for it.
 ///
 /// ```ignore
 /// div().id("list").overflow_y_scroll().track_scroll(&handle)
-///     .on_scroll_wheel(nested_scroll::contain(handle.clone()))
+///     .on_scroll(nested_scroll::contain(handle.clone()))
 /// ```
-pub fn contain(handle: ScrollHandle) -> impl Fn(&ScrollWheelEvent, &mut Window, &mut App) {
+pub fn contain(handle: ScrollHandle) -> impl Fn(&ScrollEvent, &mut Window, &mut App) {
     move |event, window, cx| {
         let delta = event.delta.pixel_delta(window.line_height());
         // A box that scrolls only up and down takes a sideways wheel as one.
@@ -42,7 +42,7 @@ pub fn moved(before: Pixels, delta: Pixels, max: Pixels) -> bool {
 mod tests {
     use gpui::{
         Context, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _, Render,
-        ScrollDelta, ScrollHandle, ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _,
+        ScrollDelta, ScrollEvent, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
         TestAppContext, TouchPhase, Window, div, point, px,
     };
 
@@ -65,7 +65,7 @@ mod tests {
                 .track_scroll(&self.inner)
                 .children((0..10).map(|_| div().h(px(40.))));
             let inner = if self.contained {
-                inner.on_scroll_wheel(contain(self.inner.clone()))
+                inner.on_scroll(contain(self.inner.clone()))
             } else {
                 inner
             };
@@ -94,11 +94,12 @@ mod tests {
         for _ in 0..wheels {
             // Over the box wherever the page has scrolled to: its top edge
             // at most 100 px up, it stays under y 150 until then.
-            cx.simulate_event(ScrollWheelEvent {
+            cx.simulate_event(ScrollEvent {
                 position: point(px(10.), px(150.) + outer.offset().y.max(px(-50.))),
                 delta: ScrollDelta::Pixels(point(px(0.), px(-30.))),
                 modifiers: Modifiers::default(),
                 touch_phase: TouchPhase::Moved,
+                ..Default::default()
             });
             cx.run_until_parked();
         }

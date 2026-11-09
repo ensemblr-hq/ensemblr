@@ -162,8 +162,8 @@ subtle = "2.6.1"
 # snapshot it was built against exactly; it goes by `gpui` so GPUI's macros
 # resolve through it. Bump both together, on purpose, never with a plain
 # `cargo update`.
-gpui = { package = "gpui-kit", version = "=0.7.1" }
-gpui-component = "=0.7.1"
+gpui = { package = "gpui-kit", version = "=0.9.1" }
+gpui-component = "=0.9.1"
 # Thumbnails of the pictures in a Task's history. GPUI decodes its own images
 # with it and already turns on these codecs.
 image = { version = "0.25.10", default-features = false, features = [

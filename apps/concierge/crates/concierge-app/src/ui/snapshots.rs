@@ -596,11 +596,12 @@ fn scroll_the_prompt(
     settle(main, cx);
     cx.update_window(window, |_, window, cx| {
         window.dispatch_event(
-            gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+            gpui::PlatformInput::Scroll(gpui::ScrollEvent {
                 position: gpui::point(px(640.), px(420.)),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-280.))),
                 modifiers: gpui::Modifiers::default(),
                 touch_phase: gpui::TouchPhase::Moved,
+                ..Default::default()
             }),
             cx,
         );

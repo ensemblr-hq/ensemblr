@@ -26,7 +26,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, AppContext as _, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    KeyBinding, Subscription, UniformListScrollHandle, Window, actions,
+    Subscription, UniformListScrollHandle, Window, actions,
 };
 use gpui_component::input::{
     Enter, Escape, InputEvent, InputState, MoveDown, MoveLeft, MoveRight, MoveUp,
@@ -73,17 +73,21 @@ actions!(
 /// doesn't, since the app's binding takes the key first. Each app calls it
 /// once at start.
 pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("secondary-1", PickRow1, Some(CONTEXT)),
-        KeyBinding::new("secondary-2", PickRow2, Some(CONTEXT)),
-        KeyBinding::new("secondary-3", PickRow3, Some(CONTEXT)),
-        KeyBinding::new("secondary-4", PickRow4, Some(CONTEXT)),
-        KeyBinding::new("secondary-5", PickRow5, Some(CONTEXT)),
-        KeyBinding::new("secondary-6", PickRow6, Some(CONTEXT)),
-        KeyBinding::new("secondary-7", PickRow7, Some(CONTEXT)),
-        KeyBinding::new("secondary-8", PickRow8, Some(CONTEXT)),
-        KeyBinding::new("secondary-9", PickRow9, Some(CONTEXT)),
-    ]);
+    cx.bind_keys(crate::keys::bindings(
+        CONTEXT,
+        [
+            ("secondary-1", Box::new(PickRow1)),
+            ("secondary-2", Box::new(PickRow2)),
+            ("secondary-3", Box::new(PickRow3)),
+            ("secondary-4", Box::new(PickRow4)),
+            ("secondary-5", Box::new(PickRow5)),
+            ("secondary-6", Box::new(PickRow6)),
+            ("secondary-7", Box::new(PickRow7)),
+            ("secondary-8", Box::new(PickRow8)),
+            ("secondary-9", Box::new(PickRow9)),
+        ],
+        cx,
+    ));
 }
 
 /// What the user picked, for the app to carry out.

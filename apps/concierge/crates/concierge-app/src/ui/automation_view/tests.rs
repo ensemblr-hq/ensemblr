@@ -236,11 +236,12 @@ fn a_long_prompts_frame_stays_put_while_its_text_scrolls(cx: &mut TestAppContext
         "the frame ends inside the window: {frame:?}"
     );
 
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
         position: frame.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
         modifiers: Modifiers::none(),
         touch_phase: gpui::TouchPhase::Moved,
+        ..Default::default()
     });
     assert!(reading(cx));
 

@@ -51,10 +51,6 @@ fn info(grants: &[Grant]) -> TaskInfo {
 /// How wide the window is: room for a submenu on either side of the menu.
 const WINDOW_WIDTH: f32 = 1000.;
 
-/// The space gpui-component leaves between the menu and a submenu on its
-/// right.
-const SUBMENU_GAP: f32 = 4.;
-
 /// Shows the menu as a window's whole content, so keys reach it, its left
 /// edge `left` from the window's.
 struct Host {
@@ -228,16 +224,16 @@ fn a_submenu_opens_on_the_right_when_it_fits_there_and_on_the_left_when_not(
 ) {
     cx.update(gpui_component::init);
 
-    // From a menu whose left edge is here, a submenu on its right ends at
-    // the window's edge; a few pixels either side, it opens on the right,
-    // then on the left.
-    let fits = WINDOW_WIDTH - ROWS_WIDTH - SUBMENU_GAP - SUBMENU_WIDTH;
-
-    let (menu, level) = access_levels_at(fits - 2., cx);
+    // gpui-component opens a submenu on the left when, set at the menu's
+    // right edge, it would run past the window: by the menu's own width
+    // until the submenu was drawn, by the submenu's after
+    // (`update_submenu_menu_anchor` in `popup_menu.rs`). Clear of both,
+    // it opens on the right, then on the left.
+    let (menu, level) = access_levels_at(WINDOW_WIDTH - ROWS_WIDTH - SUBMENU_WIDTH - 30., cx);
     assert!(level.left() >= menu.right(), "{menu:?} {level:?}");
     assert!(level.right() <= px(WINDOW_WIDTH), "{level:?}");
 
-    let (menu, level) = access_levels_at(fits + 2., cx);
+    let (menu, level) = access_levels_at(WINDOW_WIDTH - 2. * ROWS_WIDTH + 10., cx);
     assert!(level.right() <= menu.left(), "{menu:?} {level:?}");
     assert!(level.left() >= px(0.), "{level:?}");
 }

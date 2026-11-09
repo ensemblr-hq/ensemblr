@@ -467,7 +467,7 @@ impl ModelsPane {
             }),
         )
         .track_scroll(&self.scroll)
-        .on_scroll_wheel(wheel)
+        .on_scroll(wheel)
         .h(px(height.max(ROW_HEIGHT)));
         let empty = (total == 0).then(|| {
             div()

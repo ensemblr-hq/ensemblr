@@ -11,7 +11,7 @@ use ensemblr_ui::theme::Look;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext as _, HeadlessAppContext, Modifiers, Point,
-    ScrollDelta, ScrollWheelEvent, TouchPhase, Window, px, size,
+    ScrollDelta, ScrollEvent, TouchPhase, Window, px, size,
 };
 use gpui_component::ThemeMode;
 
@@ -36,11 +36,12 @@ const TO_TEXT_GENERATION: f32 = 430.;
 /// Turns the wheel `down` over the pane.
 fn scroll(name: &str, down: f32, cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
     cx.update_window(window, |_, window, cx| {
-        let event = ScrollWheelEvent {
+        let event = ScrollEvent {
             position: Point::new(px(ON_PANE.0), px(ON_PANE.1)),
             delta: ScrollDelta::Pixels(Point::new(px(0.), px(-down))),
             modifiers: Modifiers::default(),
             touch_phase: TouchPhase::Moved,
+            ..Default::default()
         };
         window.dispatch_event(gpui::InputEvent::to_platform_input(event), cx);
     })

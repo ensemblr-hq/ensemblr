@@ -22,8 +22,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Font,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollWheelEvent, Styled as _,
-    Subscription, Window, canvas, div, list, px, relative,
+    ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollEvent, Styled as _, Subscription,
+    Window, canvas, div, list, px, relative,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::{Icon, IconName, h_flex, v_flex};
@@ -461,7 +461,7 @@ impl Render for CodeSurface {
                 review.update(cx, |review, _| review.set_active(&active));
             })
             .on_key_down(cx.listener(Self::key))
-            .on_scroll_wheel(move |event: &ScrollWheelEvent, _, cx| {
+            .on_scroll(move |event: &ScrollEvent, _, cx| {
                 let pointer = event.position.x.as_f32() - left.get();
                 let delta = sideways_delta(event);
                 if delta.abs() > f32::EPSILON {
@@ -487,7 +487,7 @@ impl Render for CodeSurface {
 
 /// How far a wheel `event` scrolls the code sideways: its sideways part,
 /// else, with Shift held, its vertical part.
-fn sideways_delta(event: &ScrollWheelEvent) -> f32 {
+fn sideways_delta(event: &ScrollEvent) -> f32 {
     let (x, y) = match event.delta {
         ScrollDelta::Pixels(delta) => (delta.x.as_f32(), delta.y.as_f32()),
         ScrollDelta::Lines(lines) => (lines.x * 20., lines.y * 20.),

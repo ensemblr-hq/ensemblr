@@ -21,8 +21,8 @@ use ensemblr_ui::tab_strip;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{InputEvent, InputState};
@@ -64,16 +64,19 @@ const KEY_CONTEXT: &str = "Project";
 /// keyboard is anywhere in the screen; ⌘ takes Ctrl's place on macOS, as
 /// on the Automation screen.
 pub(crate) fn bind_keys(cx: &mut App) {
-    let context = Some(KEY_CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("secondary-1", ShowTasksTab, context),
-        KeyBinding::new("secondary-2", ShowOutputsTab, context),
-        KeyBinding::new("secondary-3", ShowFoldersTab, context),
-        KeyBinding::new("secondary-4", ShowAutomationsTab, context),
-        KeyBinding::new("secondary-5", ShowInstructionsTab, context),
-        KeyBinding::new("secondary-6", ShowMemoryTab, context),
-        KeyBinding::new("secondary-7", ShowConnectorsTab, context),
-    ]);
+    cx.bind_keys(ensemblr_ui::keys::bindings(
+        KEY_CONTEXT,
+        [
+            ("secondary-1", Box::new(ShowTasksTab)),
+            ("secondary-2", Box::new(ShowOutputsTab)),
+            ("secondary-3", Box::new(ShowFoldersTab)),
+            ("secondary-4", Box::new(ShowAutomationsTab)),
+            ("secondary-5", Box::new(ShowInstructionsTab)),
+            ("secondary-6", Box::new(ShowMemoryTab)),
+            ("secondary-7", Box::new(ShowConnectorsTab)),
+        ],
+        cx,
+    ));
 }
 
 /// The open Project.

@@ -13,8 +13,8 @@ use std::path::Path;
 use concierge_client::{Author, ClaudeOptions, EntryKind, TaskState, TaskStatus, Update};
 use ensemblr_ui::snapshots::tables::{BOARDS, FIGURES, MONTHS, QUESTION as BOARDS_QUESTION};
 use gpui::{
-    AppContext as _, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, point,
-    px, size,
+    AppContext as _, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, point, px,
+    size,
 };
 use gpui_component::{Theme, ThemeMode};
 
@@ -235,11 +235,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         // A sideways swipe over the table, far enough to reach its end.
         cx.update_window(window.into(), |_, window, cx| {
             window.dispatch_event(
-                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                PlatformInput::Scroll(ScrollEvent {
                     position: point(px(300.), px(200.)),
                     delta: ScrollDelta::Pixels(point(px(-4000.), px(0.))),
                     modifiers: Modifiers::default(),
                     touch_phase: TouchPhase::Moved,
+                    ..Default::default()
                 }),
                 cx,
             );

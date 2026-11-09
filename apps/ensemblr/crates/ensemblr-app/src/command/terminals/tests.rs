@@ -48,8 +48,10 @@ fn linux_chords() -> impl Iterator<Item = (CommandId, &'static str)> {
 /// terminal; so a command that skips it must never have a Linux chord
 /// readline or tmux reads, and a global Ctrl-and-a-letter, Ctrl+B or Ctrl+N
 /// say, reaches the program while the terminal has the keyboard.
-#[test]
-fn no_global_linux_chord_is_a_bare_ctrl_letter_unless_it_skips_the_terminal() {
+#[gpui::test]
+fn no_global_linux_chord_is_a_bare_ctrl_letter_unless_it_skips_the_terminal(
+    cx: &mut gpui::TestAppContext,
+) {
     for (id, chord) in linux_chords() {
         if skips_terminal(id) {
             assert!(
@@ -60,7 +62,7 @@ fn no_global_linux_chord_is_a_bare_ctrl_letter_unless_it_skips_the_terminal() {
     }
     // And the ones that do pass are parsed for the interceptor.
     let skipping = all().filter(|command| skips_terminal(command.id)).count();
-    assert_eq!(passing_chords().len(), skipping);
+    assert_eq!(cx.update(|cx| passing_chords(cx).len()), skipping);
 }
 
 #[test]

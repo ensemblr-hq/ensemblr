@@ -18,8 +18,8 @@ use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, SharedString, Styled as _, Window, anchored,
-    deferred, div, img, px,
+    IntoElement, ParentElement as _, SharedString, Styled as _, Window, anchored, deferred, div,
+    img, px,
 };
 use gpui_component::button::Button;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -47,14 +47,17 @@ pub(crate) const POPUP: usize = 100;
 
 /// Binds 1 to 9 to the menu's targets, in its own key context only.
 pub(crate) fn bind_keys(cx: &mut App) {
-    let keys = (0..9_u8).map(|index| {
-        KeyBinding::new(
-            &format!("{}", index + 1),
-            OpenInTarget { index },
-            Some(MENU_CONTEXT),
-        )
-    });
-    cx.bind_keys(keys.collect::<Vec<_>>());
+    let keys = (0..9_u8)
+        .filter_map(|index| {
+            ensemblr_ui::keys::binding(
+                &format!("{}", index + 1),
+                OpenInTarget { index },
+                Some(MENU_CONTEXT),
+                cx,
+            )
+        })
+        .collect::<Vec<_>>();
+    cx.bind_keys(keys);
 }
 
 /// A target's icon: its own picture, else a glyph for its kind.

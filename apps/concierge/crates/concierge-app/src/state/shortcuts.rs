@@ -12,17 +12,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use gpui::{
-    App, AppContext as _, Context, DummyKeyboardMapper, Entity, Global, KeyBinding, SharedString,
-    Unbind,
-};
+use gpui::{App, AppContext as _, Context, Entity, Global, KeyBinding, SharedString, Unbind};
 
 use crate::model::shortcuts::{Command, KeyStyle, Keys, SendKey, Shortcuts};
 use crate::shortcuts::ShortcutsFile;
 
 /// Makes the binding of `command` to `keys`, a keystroke in GPUI's text,
 /// with the command's action. `None` when GPUI doesn't take the keystroke.
-pub(crate) type Binder = fn(Command, &str) -> Option<KeyBinding>;
+pub(crate) type Binder = fn(Command, &str, &App) -> Option<KeyBinding>;
 
 /// How keys are written for a person to read in `cx`: the shared
 /// [`ensemblr_ui::keys::KeyStyle`], which a snapshot sets from its chrome.
@@ -176,7 +173,7 @@ impl ShortcutsModel {
             {
                 continue;
             }
-            let Some(binding) = (self.binder)(command, &keys.to_gpui()) else {
+            let Some(binding) = (self.binder)(command, &keys.to_gpui(), cx) else {
                 tracing::warn!(
                     command = command.id(),
                     keys = %keys,
@@ -186,7 +183,7 @@ impl ShortcutsModel {
             };
             let name = SharedString::from(binding.action().name());
             if let Some((old, old_name)) = self.bound.remove(&command) {
-                added.extend(unbinding(&old, old_name));
+                added.extend(unbinding(&old, old_name, cx));
             }
             added.push(binding);
             self.bound.insert(command, (keys, name));
@@ -198,14 +195,14 @@ impl ShortcutsModel {
 }
 
 /// The binding that takes the action `name` off `keys`.
-fn unbinding(keys: &Keys, name: SharedString) -> Option<KeyBinding> {
+fn unbinding(keys: &Keys, name: SharedString, cx: &App) -> Option<KeyBinding> {
     KeyBinding::load(
         &keys.to_gpui(),
         Box::new(Unbind(name)),
         None,
         false,
         None,
-        &DummyKeyboardMapper,
+        cx,
     )
     .ok()
 }

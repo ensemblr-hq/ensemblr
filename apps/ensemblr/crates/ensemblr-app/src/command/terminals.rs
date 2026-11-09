@@ -538,14 +538,15 @@ pub(crate) const fn skips_terminal(id: CommandId) -> bool {
 
 /// The chords of the commands that skip the terminal, as this platform
 /// binds them: what a focused terminal's interceptor lets by.
-pub(crate) fn passing_chords() -> Vec<Keystroke> {
+pub(crate) fn passing_chords(cx: &App) -> Vec<Keystroke> {
+    let os = cx.platform_info().os;
     all()
         .filter(|command| skips_terminal(command.id))
         .filter_map(|command| match command.keys {
             Keys::Context(_, chord) => Some(chord),
             keys => keys.global(),
         })
-        .filter_map(|chord| Keystroke::parse(chord).ok())
+        .filter_map(|chord| Keystroke::parse_with_os(chord, os).ok())
         .collect()
 }
 

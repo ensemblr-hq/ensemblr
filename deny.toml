@@ -42,10 +42,8 @@ exceptions = [
   { crate = "ksni", allow = ["Unlicense"] },
   { crate = "enum-iterator", allow = ["0BSD"] },
   { crate = "enum-iterator-derive", allow = ["0BSD"] },
-  { crate = "hexf-parse", allow = ["CC0-1.0"] },
   { crate = "notify", allow = ["CC0-1.0"] },
   { crate = "tiny-keccak", allow = ["CC0-1.0"] },
-  { crate = "libbz2-rs-sys", allow = ["bzip2-1.0.6"] },
   # Dictation (ADR 0027): whisper.cpp's bindings, and the root certificates
   # the model's download checks against, which are Mozilla's data.
   { crate = "whisper-rs", allow = ["Unlicense"] },

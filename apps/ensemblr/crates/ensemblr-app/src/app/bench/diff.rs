@@ -15,8 +15,8 @@ use ensemblr_core::review::DiffSource;
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::base::Root;
 use gpui::{
-    AsyncApp, Entity, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase,
-    WindowHandle, point, px,
+    AsyncApp, Entity, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, WindowHandle,
+    point, px,
 };
 
 use super::report::{Phase, Stats, Step};
@@ -221,11 +221,12 @@ impl Target {
                 paged = now;
             }
             // Down the diff: the content moves up.
-            let event = PlatformInput::ScrollWheel(ScrollWheelEvent {
+            let event = PlatformInput::Scroll(ScrollEvent {
                 position: bounds.center(),
                 delta: ScrollDelta::Pixels(point(px(0.), px(-step))),
                 modifiers: Modifiers::default(),
                 touch_phase: TouchPhase::Moved,
+                ..Default::default()
             });
             cx.update(|cx| {
                 self.main.update(cx, |_, window, cx| {

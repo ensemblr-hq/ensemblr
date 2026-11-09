@@ -694,7 +694,7 @@ mod tests {
         assert_eq!(short.origin.x, long.origin.x);
     }
 
-    fn key(text: &str) -> Option<RadioKey> {
+    fn key(text: &'static str) -> Option<RadioKey> {
         radio_key(&Keystroke::parse(text).unwrap())
     }
 

@@ -407,7 +407,7 @@ mod tests {
 
     /// Presses and lets go of `key`, as a keyboard does: GPUI clicks on the
     /// release, which `simulate_keystrokes` doesn't send.
-    fn press(key: &str, cx: &mut gpui::VisualTestContext) {
+    fn press(key: &'static str, cx: &mut gpui::VisualTestContext) {
         cx.simulate_keystrokes(key);
         cx.simulate_event(gpui::KeyUpEvent {
             keystroke: gpui::Keystroke::parse(key).unwrap(),

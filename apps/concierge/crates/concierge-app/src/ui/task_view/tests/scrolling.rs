@@ -5,7 +5,7 @@
 
 use concierge_client::{Author, EntryKind, TaskStatus, Update};
 use gpui::{
-    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase,
+    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase,
     VisualTestContext, point, px, size,
 };
 use gpui_component::message_scroller::MessageScrollerState;
@@ -20,11 +20,12 @@ use crate::ui::task_view::TaskView;
 fn wheel(dy: f32, cx: &mut VisualTestContext) {
     let over = point(px(500.), px(300.));
     cx.simulate_mouse_move(over, None, Modifiers::none());
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: over,
         delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
         modifiers: Modifiers::none(),
         touch_phase: TouchPhase::Moved,
+        ..Default::default()
     });
     draw(cx);
 }

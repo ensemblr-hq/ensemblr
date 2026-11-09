@@ -3,7 +3,7 @@
 //! context outranks the same chord in one (`docs/gpui.md` §Shortcuts), so
 //! a test holds that no global chord shadows a context chord.
 
-use gpui::{Action, App, DummyKeyboardMapper, KeyBinding, KeyBindingContextPredicate};
+use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate};
 
 use super::{Command, Keys, action, all};
 
@@ -19,7 +19,10 @@ struct ContextBinding {
 /// Binds every command's keys. The start calls it once, after the menu
 /// bar's.
 pub(crate) fn bind(cx: &mut App) {
-    cx.bind_keys(all().filter_map(binding));
+    let bindings = all()
+        .filter_map(|command| binding(command, cx))
+        .collect::<Vec<_>>();
+    cx.bind_keys(bindings);
     // The model picker's ⌘1…⌘9, deeper than the chat tabs' own.
     ensemblr_ui::model_picker::bind_keys(cx);
     cx.on_action(|forward: &ContextBinding, cx| {
@@ -31,7 +34,7 @@ pub(crate) fn bind(cx: &mut App) {
 /// `command`'s binding, if it has keys. A chord or a context that doesn't
 /// parse is a bug in the table, which a test catches; here it binds
 /// nothing rather than stop the app.
-pub(super) fn binding(command: &Command) -> Option<KeyBinding> {
+pub(super) fn binding(command: &Command, cx: &App) -> Option<KeyBinding> {
     let (chord, context, target): (&str, Option<&str>, Box<dyn Action>) = match command.keys {
         Keys::None => return None,
         Keys::Global(_) | Keys::Platform { .. } => {
@@ -56,7 +59,7 @@ pub(super) fn binding(command: &Command) -> Option<KeyBinding> {
         ),
         None => None,
     };
-    KeyBinding::load(chord, target, predicate, false, None, &DummyKeyboardMapper)
+    KeyBinding::load(chord, target, predicate, false, None, cx)
         .inspect_err(|error| tracing::error!(%error, chord, "a chord doesn't parse"))
         .ok()
 }
@@ -64,21 +67,31 @@ pub(super) fn binding(command: &Command) -> Option<KeyBinding> {
 #[cfg(test)]
 mod tests {
     use super::{ContextBinding, binding};
+    use gpui::TestAppContext;
+
     use crate::command::{Keys, action, all};
 
-    #[test]
-    fn every_chord_and_context_parses() {
-        for command in all() {
-            if command.keys != Keys::None {
-                assert!(binding(command).is_some(), "{:?}", command.id);
+    #[gpui::test]
+    fn every_chord_and_context_parses(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            for command in all() {
+                if command.keys != Keys::None {
+                    assert!(binding(command, cx).is_some(), "{:?}", command.id);
+                }
             }
-        }
+        });
     }
 
-    #[test]
-    fn context_chords_target_forwarders_so_native_menus_get_no_accelerator() {
+    #[gpui::test]
+    fn context_chords_target_forwarders_so_native_menus_get_no_accelerator(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| context_chords_target_forwarders(cx));
+    }
+
+    fn context_chords_target_forwarders(cx: &gpui::App) {
         for command in all() {
-            let Some(binding) = binding(command) else {
+            let Some(binding) = binding(command, cx) else {
                 continue;
             };
             match command.keys {

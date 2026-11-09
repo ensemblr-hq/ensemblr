@@ -13,7 +13,7 @@ use ensemblr_core::terminal::{
 };
 use gpui::{
     Context, Modifiers, ModifiersChangedEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollWheelEvent, Window,
+    Pixels, Point, ScrollEvent, Window,
 };
 
 use super::{MAC, TerminalView, send_paste};
@@ -242,7 +242,7 @@ impl TerminalView {
 
     pub(super) fn scrolled(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         _: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
