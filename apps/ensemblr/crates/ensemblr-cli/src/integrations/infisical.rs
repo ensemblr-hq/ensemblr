@@ -188,6 +188,8 @@ const fn word(problem: InfisicalProblem) -> &'static str {
     match problem {
         InfisicalProblem::AuthFailed => "Infisical refused it",
         InfisicalProblem::Unreachable => "Infisical couldn't be reached",
+        InfisicalProblem::KeyringUnavailable => "the keyring couldn't give its client secret",
+        InfisicalProblem::SecretMissing => "its client secret isn't in the keyring; add it again",
     }
 }
 

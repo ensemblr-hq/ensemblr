@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-09 · Infisical and the keyring (TSC-312, phase 14)
+- **Decision:** A keyring that fails to open is opened again by the next call that needs it (every 2 s at most, a locked one every 60 s or when the user clicks Check again), instead of staying unavailable until the daemon restarts. A Machine Identity that can't read its client secret shows Keyring unavailable or Client secret missing, two new `InfisicalProblem`s (protocol 15), never Client credentials refused. Each fresh login, not only Check again, updates the row.
+- **Why:** the daemon starts with the session, and on KDE it asked before ksecretd answered. The one failed open stuck until restart, and every Infisical login then read as Infisical refusing the credentials. The keyring's module says nothing polls (ADR 0108), so retrying on demand won over a background retry loop. A dismissed unlock prompt shouldn't come back at every launch, which is why a locked keyring gets the longer wait.
+- **How to undo:** `ensemblr-daemon`'s `integrations/keyring.rs` (`reopened`, `attempt`, `lost`), `integrations/infisical.rs` (`Trouble`) and `infisical/account.rs` (`record`), plus the two variants in `ensemblr-protocol`; about an hour.
+- **ADR:** none; ADR 0125's decision stands.
+
+### 2026-11-09 · Infisical's API (TSC-312, phase 14)
+- **Decision:** The client lists only projects whose `type` is `secret-manager` (or none, on an older instance), falls back from `/api/v1/projects` to `/api/v1/workspace` on a 404, and asks for imports explicitly (`includeImports` on v4, `include_imports` on v3).
+- **Why:** Infisical's API reference gives v3's `include_imports` a default of `false`, so the v3 fallback dropped imported secrets. `/api/v1/projects` also lists KMS, certificate and PAM projects, which hold no secrets, and instances older than that route only have `/api/v1/workspace`.
+- **How to undo:** `ensemblr-infisical`'s `client.rs`, a few minutes.
+- **ADR:** none.
+
 ### 2026-11-09 · Sidebar Workspace rows like 0.2's (TSC-312)
 - **Decision:** A sidebar Workspace row is laid out as Ensemblr 0.2's was. Line 1 has the mark, the name cut to one line with an ellipsis, the unread dot, and the change stats `+a −r` in the diff's green and red at the line's end. Line 2 has the branch in the secondary ink, or another Machine's lease while one holds the Workspace. A long name no longer takes both lines, and the agent's last line moves to the name's tooltip, under the whole name. The pin and menu sit on the row's own fill, which fades in over the ends of both lines, so under the pointer they cover the stats and the end of the branch. The lines no longer keep an empty 60 px gutter for them. A row the keyboard is on takes the hover fill. Below a 252 px sidebar the stats leave the row, as §3.5 of the design language already said. The mark's icons and colours, the Project headers and the Board card are unchanged.
 - **Why:** the owner asked for rows closer to 0.2's and sent screenshots of both apps. For this change the owner allowed reading 0.2's `src/` (`workspace-sidebar-item/`), which ADR 0103 otherwise forbids. Only the visual layout came from it: what each line shows, the stats' colours and where they sit. The GPUI code is new. The mark keeps ADR 0138's colours (blue only for Needs you, muted git states) instead of 0.2's green pull request icon, since the screenshots don't ask to reopen that ADR.
