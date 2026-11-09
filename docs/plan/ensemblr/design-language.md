@@ -441,11 +441,14 @@ Top, as Concierge's: a raised **New workspace** button (flex, + icon, ⌘N) and 
 button that filters workspaces. Then **Board**, **History**, **Needs you** (bell, count in needs
 text 600, ⌘J; hidden at 0). Then the Projects, virtualized:
 
-- Project header, 28: chevron, name 13/600, workspace count 12 secondary; + on hover.
+- Project header, 28: chevron, name 13/600, workspace count 12 secondary only while folded over
+  at least one Workspace; + on hover.
 - Pinned group above the projects; the pin glyph shows on hover only.
-- Workspace row, 44, Concierge's row shape (`rounded_md`, 7% selected, 4.2% hover): line 1 the
-  mark, the name (13/500, 600 unread), change stats right (12 secondary, `tnum`); line 2 the last
-  line (12 secondary) indented to the name.
+- Workspace row, 44, Concierge's row shape (`rounded_md`, 7% selected, 4.2% hover), laid out as
+  Ensemblr 0.2's: line 1 the mark, the name on one line (13/500, 600 selected; unread is the accent
+  dot after it), change stats right (12, the diff's green and red, `tnum`); line 2 the branch (12
+  secondary) indented to the name, or another Machine's lease. The agent's last line is in the
+  name's tooltip. Under the pointer the pin and menu cover the ends of both lines on the row's fill.
 - Footer, 40, no rule (Concierge's): the health mark and one phrase naming the worst problem
   ("Ready", "Daemon not running", "Claude Code not signed in"), then Settings and Help. A click on
   the phrase opens a popover with the daemon and each Harness. The Compute queue panel sits above it
@@ -460,7 +463,8 @@ height and traffic lights, Linux window controls, raised buttons on the chrome, 
 
 Departs, with the reason: chrome tint floors and a darker secondary (worst-case contrast, §2.2); no
 brand colour on ring, caret, selection or links (blue means needs-you, amber is Concierge's);
-two-line 44 px workspace rows (the last line is how fifty agents are watched); the right panel, dock
+two-line 44 px workspace rows (name and change stats, then the branch, as 0.2's; the mark says what
+each agent is doing); the right panel, dock
 and board inside the panel; deeper status hues than Concierge's (3:1 on blurred chrome).
 
 ### 3.7 Changes to ADR 0116's starting frame (reasons for the phase file)
@@ -489,8 +493,8 @@ never hidden (ADR 0116). All labels go through the strings module (ADR 0115).
 | Status mark | 7 | §2.3 | | | | | accessible name: "Needs you: approval" etc. |
 | Raised chrome button (Concierge `raised`) | 7 | raised fill + chrome-border edge, 30 tall | fill +0.20 / +0.05 | fill +0.20 / +0.05 | | label `disabled` | New workspace, sidebar search, Open in…, Search |
 | Sidebar nav row (28) | 7 | icon 16 secondary, label 13 | 4.2% ink | 10% ink | 7% ink pill, `rounded_md` | n/a | |
-| Project header (28) | 7 | §3.5 | 4.2% ink | 10% ink | n/a | n/a | drag to reorder |
-| Workspace row (44) | 7 | §3.5 | 4.2% ink; pin and menu glyphs appear | 10% ink | 7% ink | archived: History only | drag within project; context menu from the command table |
+| Project header (28) | 7 | §3.5 | 4.2% ink | 10% ink | n/a | n/a | drag to reorder; the header under the pointer shows a 2 px `drag.border` line on the edge the dragged one lands at |
+| Workspace row (44) | 7 | §3.5 | 4.2% ink; pin and menu glyphs appear | 10% ink | 7% ink | archived: History only | drag within its project or within the pinned group, with the same landing line; context menu from the command table |
 | Chat tab (36) | 8 | mark, label 13 secondary, 96 to 220 wide | hover surface, close × | | label ink, 2 px ink underline on the strip's hairline (Concierge's underline `TabBar`) | n/a | unread 600; overflow into a "N more" menu |
 | Panel and dock tabs | 7, 9, 10 | the same tab, no close | | | | | dock tabs 24 tall in the 28 bar |
 | Button, primary | all | `primary` fill, label 13/500, `theme.radius` | `primary.hover` | `primary.active` | | `secondary` fill, `disabled` label | one per view |
