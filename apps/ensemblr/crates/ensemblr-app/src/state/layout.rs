@@ -50,6 +50,8 @@ pub(crate) struct SavedLayout {
     pub(crate) project_order: Vec<ProjectId>,
     /// Each Project's Workspaces, in the user's order, likewise.
     pub(crate) workspace_order: BTreeMap<ProjectId, Vec<WorkspaceId>>,
+    /// The pinned group's Workspaces, in the user's order, likewise.
+    pub(crate) pinned_order: Vec<WorkspaceId>,
     /// The Projects whose Workspaces are folded away.
     pub(crate) collapsed: BTreeSet<ProjectId>,
     /// The app has said once that it stays in the tray when its window
@@ -79,6 +81,7 @@ impl Default for SavedLayout {
             dock_height: None,
             project_order: Vec::new(),
             workspace_order: BTreeMap::new(),
+            pinned_order: Vec::new(),
             collapsed: BTreeSet::new(),
             told_about_tray: false,
             window: None,
