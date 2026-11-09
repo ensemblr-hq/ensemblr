@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-09 · Sidebar drag reorder (TSC-312)
+- **Decision:** A Project header or Workspace row dropped on another takes that one's place: dropped on one below it, it lands after it, and on one above it, before it. The target shows a 2 px `drag.border` line on that edge. Pinned Workspaces keep their own order (`pinned_order` in the layout file), and they drag and move with ⌥↑ and ⌥↓ inside the pinned group only. A drag never pins or unpins a Workspace, or moves it to another Project.
+- **Why:** the owner reported that Projects couldn't be reordered by drag. The old drop always put the dragged item before the target, so a drag one place down did nothing and the last place was out of reach. Pinned rows couldn't be dragged at all. Placing by which half of the target the pointer is over, as the Board does, would need view state updated on every pointer move. Taking the target's place reaches every slot with the drop alone.
+- **How to undo:** `placed` and `keep` in `ensemblr-app`'s `model/sidebar.rs`, and `landing` in `ui/sidebar/rows.rs`. About half an hour.
+- **ADR:** none.
+
 ### 2026-11-08 · Board and issue marks (TSC-312)
 - **Decision:** An issue in a `started` state whose name contains "review", in any case, wears In review's green check; every other `started` state wears In progress's yellow ring.
 - **Why:** the owner asked issues to wear the Board's column marks, and Linear has no review type: "In Review" is a `started` state, the one agents move issues to.
