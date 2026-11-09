@@ -1,7 +1,8 @@
 //! Builder B: the Integrations subscription. Its answer is the whole
 //! [`IntegrationsInfo`]; then [`IntegrationsUpdate::Changed`] with all of
-//! it again whenever a part calls [`changed`] (the latest per frame, ADR
-//! 0108), and [`IntegrationsUpdate::Notice`] for every [`notice`].
+//! it again whenever a part calls [`changed`] or the keyring opens or
+//! stops answering (the latest per frame, ADR 0108), and
+//! [`IntegrationsUpdate::Notice`] for every [`notice`].
 //!
 //! The frozen surface: [`info`], [`changed`] (A after the keyring or a
 //! Machine Identity changes, B after a Linear account does) and [`notice`]
@@ -21,7 +22,7 @@ use ensemblr_protocol::{
     IntegrationsInfo, IntegrationsNotice, IntegrationsResponse, IntegrationsUpdate, RequestId,
     Response, Update,
 };
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 use super::{infisical, linear};
 use crate::hub::FRAME;
@@ -112,21 +113,40 @@ pub(super) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Respons
         !std::mem::replace(&mut inner.flushing, true)
     };
     if start {
-        let task = tokio::spawn(flushes(Arc::downgrade(shared), Arc::clone(&feed.wake)));
+        let keyring = shared.integrations.keyring.changes();
+        let task = tokio::spawn(flushes(
+            Arc::downgrade(shared),
+            Arc::clone(&feed.wake),
+            keyring,
+        ));
         shared.state.keep_task(task.abort_handle());
     }
     // Read after joining, so a change from now on marks it dirty.
     overview(shared)
 }
 
-/// Flushes a frame after each wake, while the daemon lives.
-async fn flushes(shared: Weak<Shared>, wake: Arc<Notify>) {
+/// Flushes a frame after each wake or change of the keyring, while the
+/// daemon lives.
+async fn flushes(shared: Weak<Shared>, wake: Arc<Notify>, mut keyring: watch::Receiver<u64>) {
     loop {
-        wake.notified().await;
+        let keyring_changed = tokio::select! {
+            () = wake.notified() => false,
+            changed = keyring.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                true
+            }
+        };
         tokio::time::sleep(FRAME).await;
         let Some(shared) = shared.upgrade() else {
             return;
         };
+        if keyring_changed {
+            for follower in &mut lock(&shared.integrations.feed.inner).followers {
+                follower.dirty = true;
+            }
+        }
         flush(&shared);
     }
 }

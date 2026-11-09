@@ -9,6 +9,8 @@ pub(crate) fn narrowed(narrowed: &InfisicalNarrowed) -> String {
     let reason = match narrowed.problem {
         InfisicalProblem::AuthFailed => "its client credentials were refused",
         InfisicalProblem::Unreachable => "its instance could not be reached",
+        InfisicalProblem::KeyringUnavailable => "the keyring could not give its client secret",
+        InfisicalProblem::SecretMissing => "its client secret is missing from the keyring",
     };
     format!(
         "Couldn't list Infisical projects for {}: {reason}.",
@@ -99,6 +101,9 @@ pub(crate) fn remove_question(label: &str) -> String {
 pub(crate) const CONNECTED: &str = "Connected";
 pub(crate) const AUTH_FAILED: &str = "Client credentials refused";
 pub(crate) const UNREACHABLE: &str = "Instance unreachable";
+pub(crate) const KEYRING_UNAVAILABLE: &str =
+    "Keyring unavailable, so its client secret couldn't be read";
+pub(crate) const SECRET_MISSING: &str = "Client secret missing: add the Machine Identity again";
 pub(crate) const LABEL: &str = "Name";
 pub(crate) const SITE: &str = "Instance";
 pub(crate) const US_CLOUD: &str = "https://app.infisical.com";
