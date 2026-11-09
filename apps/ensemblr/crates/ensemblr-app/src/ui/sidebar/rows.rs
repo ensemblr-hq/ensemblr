@@ -16,7 +16,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, FontWeight, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
@@ -24,10 +24,14 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 use super::Sidebar;
 use super::keys::Stop;
 use crate::command::{self, CommandId, OpenProject};
-use crate::model::sidebar::{HEADER_HEIGHT, ROW_HEIGHT, Row, workspaces_of};
+use crate::model::sidebar::{
+    Group, HEADER_HEIGHT, ROW_HEIGHT, Row, keep, projects_placed, workspace_placed,
+};
 use crate::model::status::{self, Weight};
+use crate::model::workspaces::Store;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
+use crate::state::layout::{Layout, SavedLayout};
 use crate::strings::sidebar as words;
 
 /// The slot a header's chevron and a row's mark sit in, so names line up.
@@ -152,6 +156,7 @@ pub(super) fn row(
             let focus = sidebar.row_focus.of(Stop::Project(id), cx);
             let header = Header {
                 id,
+                ix,
                 count,
                 collapsed,
                 keyboard: keyboard_within(&focus, window, cx),
@@ -169,7 +174,7 @@ pub(super) fn row(
         Some(Row::Workspace { id, pinned }) => {
             let focus = sidebar.row_focus.of(Stop::Workspace(id, pinned), cx);
             let keyboard = keyboard_within(&focus, window, cx);
-            match workspace_row(sidebar, id, pinned, keyboard, cx) {
+            match workspace_row(sidebar, (id, ix), pinned, keyboard, cx) {
                 // A gap above each row, so neighbours' fills never touch;
                 // a Project's header keeps its larger gap above.
                 Some(row) => div()
@@ -197,6 +202,8 @@ pub(super) fn row(
 #[derive(Clone, Copy)]
 struct Header {
     id: ProjectId,
+    /// Its row in the list.
+    ix: usize,
     count: u32,
     collapsed: bool,
     /// The keyboard is on the header: it shows its fold chevron.
@@ -237,6 +244,8 @@ fn pinned_header(cx: &App) -> AnyElement {
 #[derive(Debug, Clone)]
 struct DraggedProject {
     id: ProjectId,
+    /// Its header's row in the list, so a target knows which way it moves.
+    ix: usize,
     name: SharedString,
 }
 
@@ -246,12 +255,32 @@ impl Render for DraggedProject {
     }
 }
 
-/// A Workspace row being dragged to another place in its Project.
+/// A Workspace row being dragged to another place in its group: its
+/// Project, or the pinned group.
 #[derive(Debug, Clone)]
 struct DraggedRow {
     id: WorkspaceId,
-    project: ProjectId,
+    group: Group,
+    /// Its row in the list, so a target knows which way it moves.
+    ix: usize,
     name: SharedString,
+}
+
+/// How thick the line is that marks where a dragged row lands.
+const LANDING_LINE: f32 = 2.;
+
+/// A drop target's look while the row from list row `from` is over it, at
+/// row `at`: a line on the edge the row lands at, as it takes the target's
+/// place ([`crate::model::sidebar::placed`]): below when it comes from
+/// above, above when from below. Drawn when painted, so nothing moves.
+fn landing(style: StyleRefinement, from: usize, at: usize, cx: &App) -> StyleRefinement {
+    let line = px(LANDING_LINE);
+    let style = if from < at {
+        style.border_b(line)
+    } else {
+        style.border_t(line)
+    };
+    style.border_color(cx.theme().drag_border)
 }
 
 impl Render for DraggedRow {
@@ -330,7 +359,7 @@ fn project_header(
     facts: Header,
     cx: &mut Context<'_, Sidebar>,
 ) -> gpui::Stateful<gpui::Div> {
-    let (id, count) = (facts.id, facts.count);
+    let (id, ix, count) = (facts.id, facts.ix, facts.count);
     let group = SharedString::from(format!("project-{id}"));
     let mark = project_mark(sidebar, &facts, group.clone(), cx);
     let app = sidebar.app.read(cx);
@@ -343,8 +372,8 @@ fn project_header(
     let creating = app.is_creating(id);
     // The header a menu is open for keeps the pointer's fill meanwhile.
     let targeted = sidebar.project_menu_for == Some(id);
-    let layout = sidebar.layout.clone();
-    let (fold, reorder) = (layout.clone(), layout);
+    let fold = sidebar.layout.clone();
+    let reorder = (sidebar.app.clone(), sidebar.layout.clone());
     let creator = sidebar.app.clone();
     header(ElementId::from(group.clone()), cx)
         // The + keeps one inset on every side, the trailing one too.
@@ -411,54 +440,51 @@ fn project_header(
                 this.open_project_menu(id, event.position, window, cx);
             }),
         )
-        .on_drag(DraggedProject { id, name }, |dragged, _, _, cx| {
+        .on_drag(DraggedProject { id, ix, name }, |dragged, _, _, cx| {
             cx.new(|_| dragged.clone())
         })
-        .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(hover_fill(cx)))
+        .drag_over::<DraggedProject>(move |style, dragged, _, cx| {
+            if dragged.id == id {
+                style
+            } else {
+                landing(style, dragged.ix, ix, cx)
+            }
+        })
+        // The dragged Project takes this one's place in the user's order.
         .on_drop(move |dragged: &DraggedProject, _, cx| {
-            reorder_projects(&reorder, dragged.id, id, cx);
+            let moved = dragged.id;
+            dropped(&reorder, cx, |store, saved| {
+                let order = projects_placed(store, saved, moved, id)?;
+                Some(move |saved: &mut SavedLayout| saved.project_order = order)
+            });
         })
 }
 
-/// Puts Project `moved` where `onto` is in the user's order.
-fn reorder_projects(
-    layout: &gpui::Entity<crate::state::layout::Layout>,
-    moved: ProjectId,
-    onto: ProjectId,
+/// The app and the layout a drop reads and changes.
+type DropOn = (gpui::Entity<AppState>, gpui::Entity<Layout>);
+
+/// Keeps what a drop changes in the layout: `placed` reads the store and
+/// the layout and answers the change, or `None` when the drop moves
+/// nothing.
+fn dropped<F: FnOnce(&mut SavedLayout)>(
+    (app, layout): &DropOn,
     cx: &mut App,
+    placed: impl FnOnce(&Store, &SavedLayout) -> Option<F>,
 ) {
-    if moved == onto {
+    let Some(change) = placed(app.read(cx).store(), layout.read(cx).saved()) else {
         return;
-    }
-    layout.update(cx, |layout, cx| {
-        layout.update(
-            |saved| {
-                let order = &mut saved.project_order;
-                for project in [moved, onto] {
-                    if !order.contains(&project) {
-                        order.push(project);
-                    }
-                }
-                order.retain(|project| *project != moved);
-                let at = order
-                    .iter()
-                    .position(|project| *project == onto)
-                    .unwrap_or(order.len());
-                order.insert(at, moved);
-            },
-            cx,
-        );
-    });
+    };
+    layout.update(cx, |layout, cx| layout.update(change, cx));
 }
 
 /// A Workspace's row: its mark, its name (the accent's dot after it while
 /// unread), then its agent's last line with room for the pin and menu at
 /// its end; the change stats live on the Board and in Changes. A click
 /// selects it, a right click opens its menu, dragging orders it within its
-/// Project.
+/// Project, or within the pinned group. `ix` is its row in the list.
 fn workspace_row(
     sidebar: &Sidebar,
-    id: WorkspaceId,
+    (id, ix): (WorkspaceId, usize),
     pinned: bool,
     keyboard: bool,
     cx: &Context<'_, Sidebar>,
@@ -480,10 +506,16 @@ fn workspace_row(
     let unread = matches!(status::weight(activity.unread), Weight::Unread);
     let name: SharedString = summary.name.as_str().to_owned().into();
     let (mark, said) = crate::ui::status_mark::of_workspace(summary);
-    let group: SharedString = format!("row-{id}").into();
+    let hover_group: SharedString = format!("row-{id}").into();
+    let group = if pinned {
+        Group::Pinned
+    } else {
+        Group::Project(summary.project)
+    };
     let dragged = DraggedRow {
         id,
-        project: summary.project,
+        group,
+        ix,
         name: name.clone(),
     };
     let (select, reorder) = (
@@ -494,7 +526,7 @@ fn workspace_row(
         sidebar,
         id,
         pinned || summary.pinned,
-        (&group, keyboard),
+        (&hover_group, keyboard),
         cx,
     );
     let hover = hover_fill(cx);
@@ -513,7 +545,7 @@ fn workspace_row(
             "workspace-{id}"
         ))))
         .probe(format!("workspace-{id}"))
-        .group(group.clone())
+        .group(hover_group.clone())
         .w_full()
         .h(px(ROW_HEIGHT))
         .justify_center()
@@ -545,13 +577,22 @@ fn workspace_row(
                 this.open_menu(id, event.position, window, cx);
             }),
         )
-        .when(!pinned, |row| {
-            row.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-                .drag_over::<DraggedRow>(|style, _, _, cx| style.bg(hover_fill(cx)))
-                .on_drop(move |dragged: &DraggedRow, _, cx| {
-                    let (app, layout) = &reorder;
-                    reorder_row(app, layout, dragged, id, cx);
-                })
+        .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+        .drag_over::<DraggedRow>(move |style, dragged, _, cx| {
+            if dragged.group == group && dragged.id != id {
+                landing(style, dragged.ix, ix, cx)
+            } else {
+                style
+            }
+        })
+        // The dragged row takes this one's place in their group's order;
+        // a drop on another group's row moves nothing.
+        .on_drop(move |dragged: &DraggedRow, _, cx| {
+            let moved = dragged.id;
+            dropped(&reorder, cx, |store, saved| {
+                let placed = workspace_placed(store, saved, moved, id)?;
+                Some(move |saved: &mut SavedLayout| keep(saved, placed))
+            });
         });
     Some(row)
 }
@@ -739,35 +780,4 @@ fn glyphs(
                     })),
             ),
         )
-}
-
-/// Puts `dragged` where `onto` is in its Project's order.
-fn reorder_row(
-    app: &gpui::Entity<AppState>,
-    layout: &gpui::Entity<crate::state::layout::Layout>,
-    dragged: &DraggedRow,
-    onto: WorkspaceId,
-    cx: &mut App,
-) {
-    let Some(project) = app.read(cx).store().workspace(onto).map(|w| w.project) else {
-        return;
-    };
-    if project != dragged.project || dragged.id == onto {
-        return;
-    }
-    let mut order = workspaces_of(app.read(cx).store(), layout.read(cx).saved(), project);
-    order.retain(|id| *id != dragged.id);
-    let at = order
-        .iter()
-        .position(|id| *id == onto)
-        .unwrap_or(order.len());
-    order.insert(at, dragged.id);
-    layout.update(cx, |layout, cx| {
-        layout.update(
-            |saved| {
-                saved.workspace_order.insert(project, order);
-            },
-            cx,
-        );
-    });
 }
