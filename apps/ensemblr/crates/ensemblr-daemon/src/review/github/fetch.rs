@@ -26,6 +26,10 @@ const CHECK_FIELDS: &str = "name,state,bucket,link,workflow";
 /// `pr checks`' exit status while checks are pending.
 const CHECKS_PENDING: i32 = 8;
 
+/// What `pr checks` says, exiting 1, when it has no checks to list:
+/// none at all, or none required on a branch nothing protects.
+const NO_CHECKS: [&str; 2] = ["no checks reported", "no required checks reported"];
+
 /// The review threads, a page at a time.
 const THREADS_QUERY: &str =
     "query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
@@ -178,7 +182,7 @@ pub(in crate::review) async fn pr_checks(
             ReviewGh::PrChecks,
         );
     }
-    if !ran.succeeded() && ran.stderr.contains("no checks reported") {
+    if !ran.succeeded() && NO_CHECKS.iter().any(|said| ran.stderr.contains(said)) {
         return Ok(Vec::new());
     }
     let json = output(ran, ReviewGh::PrChecks)?;

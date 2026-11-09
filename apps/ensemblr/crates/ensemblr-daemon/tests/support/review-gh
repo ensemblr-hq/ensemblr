@@ -6,7 +6,10 @@
 #   branch-<n>                pull request <n>'s branch
 #   checks-<n>.json           `pr checks <n>`; `checks-<n>-required.json`
 #                             with `--required`; `checks-<n>.exit` its exit
-#                             status (8: pending); none: no checks reported
+#                             status (8: pending); none: no checks reported;
+#                             `checks-<n>-required.none`: `--required` says
+#                             no required checks reported, as an
+#                             unprotected branch does
 #   pr-<branch>.merged.json   what `pr merge <n>` puts in `pr-<branch>.json`;
 #                             with `merge-<n>.queued` it stays as it is, and
 #                             `merge-<n>.refused` is printed as its error
@@ -25,7 +28,13 @@ case "$1 $2" in
 "pr checks")
     file="$state/checks-$3.json"
     case " $* " in
-    *" --required "*) if [ -f "$state/checks-$3-required.json" ]; then file="$state/checks-$3-required.json"; fi ;;
+    *" --required "*)
+        if [ -f "$state/checks-$3-required.none" ]; then
+            echo "no required checks reported on the '$(cat "$state/branch-$3")' branch" >&2
+            exit 1
+        fi
+        if [ -f "$state/checks-$3-required.json" ]; then file="$state/checks-$3-required.json"; fi
+        ;;
     esac
     if [ ! -f "$file" ]; then
         echo "no checks reported on the '$(cat "$state/branch-$3")' branch" >&2
