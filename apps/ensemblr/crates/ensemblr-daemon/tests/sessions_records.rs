@@ -29,8 +29,10 @@ async fn closing_a_session_drops_its_queue_and_says_how_many() {
     let refused = world.client.send_message(session, "three").await;
 
     assert_eq!((dropped, again), (2, 0));
+    // The daemon shows the Session closed before it publishes the emptied
+    // queue, so no message slips in between: wait for both.
     follow
-        .until(|view| view.summary.state == SessionState::Closed)
+        .until(|view| view.summary.state == SessionState::Closed && view.detail.queue.is_empty())
         .await;
     assert_eq!(
         (follow.view.summary.queued, follow.view.detail.queue.len()),
