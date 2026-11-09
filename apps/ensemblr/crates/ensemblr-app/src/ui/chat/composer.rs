@@ -563,11 +563,19 @@ impl ComposerView {
             .child(
                 canvas(
                     move |bounds: Bounds<Pixels>, _, cx| {
-                        let height = f32::from(bounds.size.height);
+                        let height = f32::from(bounds.size.height) + BOTTOM + ABOVE;
                         let width = f32::from(bounds.size.width);
-                        let _gone = measured.update(cx, |this, cx| {
-                            this.measured(height + BOTTOM + ABOVE, width, cx);
-                        });
+                        // Read before writing: gpui-fast draws every view
+                        // that read the composer again after it is updated,
+                        // changed or not, and this runs on every frame.
+                        if let Some(composer) = measured.upgrade() {
+                            let held = composer.read(cx);
+                            if (held.width - width).abs() > 0.5
+                                || (held.height - height).abs() > 0.5
+                            {
+                                composer.update(cx, |this, cx| this.measured(height, width, cx));
+                            }
+                        }
                     },
                     |_, (), _, _| {},
                 )
@@ -648,7 +656,12 @@ impl Render for ComposerView {
                 canvas(
                     move |bounds: Bounds<Pixels>, _, cx| {
                         let height = f32::from(bounds.size.height);
-                        let _gone = column.update(cx, |this, cx| this.column_measured(height, cx));
+                        // Read before writing, as `measured` does.
+                        if let Some(column) = column.upgrade()
+                            && (column.read(cx).column - height).abs() > 0.5
+                        {
+                            column.update(cx, |this, cx| this.column_measured(height, cx));
+                        }
                     },
                     |_, (), _, _| {},
                 )

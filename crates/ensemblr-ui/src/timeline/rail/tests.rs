@@ -194,6 +194,7 @@ impl Render for History {
                         )
                     })),
             )
+            .child(watch(&self.rail, cx))
             .child(self.rail.clone())
     }
 }

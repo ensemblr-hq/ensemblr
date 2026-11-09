@@ -458,7 +458,8 @@ impl ModelsPane {
         let total = lines(&catalogue, &self.hidden(cx), &filter, harness).len();
         let height =
             (ROW_HEIGHT * f32::from(u16::try_from(total).unwrap_or(u16::MAX))).min(LIST_HEIGHT);
-        let wheel = ensemblr_ui::nested_scroll::contain(self.scroll.0.borrow().base_handle.clone());
+        let contain =
+            ensemblr_ui::nested_scroll::contain(self.scroll.0.borrow().base_handle.clone());
         let list = uniform_list(
             "models-visibility",
             total,
@@ -467,7 +468,7 @@ impl ModelsPane {
             }),
         )
         .track_scroll(&self.scroll)
-        .on_scroll(wheel)
+        .on_scroll(contain.wheel())
         .h(px(height.max(ROW_HEIGHT)));
         let empty = (total == 0).then(|| {
             div()
@@ -501,7 +502,8 @@ impl ModelsPane {
                         .debug_selector(|| "models-visibility-list".to_owned())
                         .px_2()
                         .py_1()
-                        .child(list),
+                        .child(list)
+                        .child(contain.watch()),
                 )
             });
         section(

@@ -140,7 +140,7 @@ pub(super) fn subagent(
         return Line::new(id, Entry::Slot);
     };
     let brief = Brief::of(call);
-    let took = subagents::took(timeline, item, state, now_ms()).map(Duration::from_millis);
+    let took = subagents::took(timeline, item, state, now_ms(cx)).map(Duration::from_millis);
     Line::new(
         id,
         Entry::SubAgent(SubAgent {

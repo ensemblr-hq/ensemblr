@@ -109,7 +109,14 @@ fn top_probe(cx: &Context<'_, Sidebar>) -> impl IntoElement + use<> {
     let view = cx.entity().downgrade();
     gpui::canvas(
         move |bounds, _, cx| {
-            let _gone = view.update(cx, |this, cx| this.popover_painted(bounds.top(), cx));
+            // Read before writing: gpui-fast draws every view that read the
+            // sidebar again after it is updated, changed or not.
+            let top = bounds.top();
+            if let Some(view) = view.upgrade()
+                && view.read(cx).popover_top != Some(top)
+            {
+                view.update(cx, |this, cx| this.popover_painted(top, cx));
+            }
         },
         |_, (), _, _| {},
     )

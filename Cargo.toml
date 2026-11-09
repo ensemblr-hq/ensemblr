@@ -158,11 +158,12 @@ unicode-width = "0.2.2"
 notify = "8.2.0"
 # Compares a webhook's bearer secret in constant time.
 subtle = "2.6.1"
-# The app on Linux and macOS (ADR 0005, 0015, 0063). GPUI Kit pins the GPUI
-# snapshot it was built against exactly; it goes by `gpui` so GPUI's macros
-# resolve through it. Bump both together, on purpose, never with a plain
-# `cargo update`.
-gpui = { package = "gpui-kit", version = "=0.9.1" }
+# The app on Linux and macOS (ADR 0005, 0015, 0063, 0151). GPUI Kit pins the
+# `gpui-pre` snapshot exactly; it goes by `gpui` so GPUI's macros resolve
+# through it. Its `gpui-fast` feature runs both apps on Longbridge's fork,
+# held at 0.1.14 by Cargo.lock (ADR 0015, 0151). Bump the two together, on
+# purpose, never with a plain `cargo update`.
+gpui = { package = "gpui-kit", version = "=0.9.1", features = ["gpui-fast"] }
 gpui-component = "=0.9.1"
 # Thumbnails of the pictures in a Task's history. GPUI decodes its own images
 # with it and already turns on these codecs.

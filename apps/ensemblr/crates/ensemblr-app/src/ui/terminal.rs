@@ -306,7 +306,11 @@ impl Render for TerminalView {
                     cell: geometry.cell_px(),
                     palette: look.palette,
                 };
-                model.update(cx, |model, _| model.fit(fit));
+                // Updated only for a new fit: gpui-fast draws every view
+                // that read the model again after it is updated.
+                if model.read(cx).fitted() != Some(fit) {
+                    model.update(cx, |model, _| model.fit(fit));
+                }
                 let screen = model.read(cx).screen();
                 let prepared = paint::prepare(bounds, geometry, screen, &look, window, &shared);
                 (prepared, geometry.cell.height)

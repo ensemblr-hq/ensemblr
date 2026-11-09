@@ -31,9 +31,9 @@ use gpui_component::{Theme, ThemeMode};
 use crate::model::automations::tabs::AutomationTab;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
+use crate::state::now_ms;
 use crate::state::task::TaskFeed;
 use crate::ui::main_window::{MainWindow, confirm_delete_task};
-use crate::ui::parts::now_ms;
 
 mod accounts;
 mod approval;

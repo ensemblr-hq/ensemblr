@@ -17,6 +17,7 @@
 //! protocol error, which would end GPUI's connection too, so a [`Blur`] is
 //! only ever updated while its window is drawing, and is dropped with it.
 
+use std::cell::{Cell, RefCell};
 use std::mem::ManuallyDrop;
 
 use gpui::{App, Bounds, Corners, Global, Pixels, Window};
@@ -51,23 +52,31 @@ pub(crate) fn connect(window: &Window, cx: &mut App) {
 
 /// Whether the compositor blurs behind a window's translucent parts.
 pub(crate) fn available(cx: &App) -> bool {
-    effects(cx).is_some_and(|effects| effects.capabilities.blur)
+    effects(cx).is_some_and(|effects| effects.capabilities.get().blur)
 }
 
 /// Takes in what the compositor has said since the last frame, and returns
 /// whether [`available`] changed with it.
+///
+/// It runs as each window draws, so it writes the global only when the
+/// answer changed: gpui-fast draws every view that read a global again
+/// after a write, whatever was written.
 pub(crate) fn refresh(cx: &mut App) -> bool {
-    if !cx.has_global::<Shared>() {
-        return false;
+    let changed = effects(cx).is_some_and(|effects| {
+        let before = effects.capabilities.get();
+        let mut now = before;
+        if let Err(error) = effects.queue.borrow_mut().dispatch_pending(&mut now) {
+            tracing::warn!(%error, "couldn't read the compositor's blur events");
+        }
+        effects.capabilities.set(now);
+        now != before
+    });
+    if changed {
+        // A write, so the views that asked `available`, which read it
+        // through this global, draw again.
+        let _written: &mut Shared = cx.global_mut::<Shared>();
     }
-    let Some(effects) = cx.global_mut::<Shared>().0.as_deref_mut() else {
-        return false;
-    };
-    let before = effects.capabilities;
-    if let Err(error) = effects.queue.dispatch_pending(&mut effects.capabilities) {
-        tracing::warn!(%error, "couldn't read the compositor's blur events");
-    }
-    effects.capabilities != before
+    changed
 }
 
 fn effects(cx: &App) -> Option<&Effects> {
@@ -86,11 +95,13 @@ impl Global for Shared {}
 
 struct Effects {
     connection: Connection,
-    queue: EventQueue<Capabilities>,
+    /// Behind a cell, so [`refresh`] reads the compositor's events without
+    /// writing the global.
+    queue: RefCell<EventQueue<Capabilities>>,
     compositor: WlCompositor,
     /// Kept for the effects it makes and the capabilities it reports.
     manager: ExtBackgroundEffectManagerV1,
-    capabilities: Capabilities,
+    capabilities: Cell<Capabilities>,
 }
 
 impl Effects {
@@ -127,10 +138,10 @@ impl Effects {
         tracing::debug!(blur = capabilities.blur, "joined ext-background-effect-v1");
         Some(Self {
             connection,
-            queue,
+            queue: RefCell::new(queue),
             compositor,
             manager,
-            capabilities,
+            capabilities: Cell::new(capabilities),
         })
     }
 }
@@ -172,9 +183,10 @@ impl Blur {
             unsafe { ObjectId::from_ptr(WlSurface::interface(), surface.surface.as_ptr().cast()) }
                 .ok()?;
         let surface = WlSurface::from_id(&effects.connection, id).ok()?;
-        let effect = effects
-            .manager
-            .get_background_effect(&surface, &effects.queue.handle(), ());
+        let effect =
+            effects
+                .manager
+                .get_background_effect(&surface, &effects.queue.borrow().handle(), ());
         Some(Self {
             connection: effects.connection.clone(),
             effect,
@@ -194,7 +206,7 @@ impl Blur {
         };
         let wl_region = effects
             .compositor
-            .create_region(&effects.queue.handle(), ());
+            .create_region(&effects.queue.borrow().handle(), ());
         for [x, y, width, height] in &region {
             wl_region.add(*x, *y, *width, *height);
         }

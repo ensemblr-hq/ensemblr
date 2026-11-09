@@ -16,9 +16,9 @@ use gpui_component::{Theme, ThemeMode};
 
 use super::{MACHINE, headless_app, projects, task_id, tasks};
 use crate::state::dictation;
+use crate::state::now_ms;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
-use crate::ui::parts::now_ms;
 
 /// What the history shows.
 #[derive(Clone, Copy)]

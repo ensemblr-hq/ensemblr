@@ -455,8 +455,10 @@ fn dragging(cx: &mut TestAppContext) -> (Entity<Layout>, &mut gpui::VisualTestCo
     (layout, window)
 }
 
+/// Draws a frame. The probe keeps what earlier frames recorded: a row
+/// drawn from the last frame is not laid out again, so it records nothing,
+/// and the place it recorded then is still where it is.
 fn redraw(window: &mut gpui::VisualTestContext) {
-    ensemblr_ui::probe::clear();
     window.run_until_parked();
     window.update(|window, cx| {
         let _drawn = window.draw(cx);

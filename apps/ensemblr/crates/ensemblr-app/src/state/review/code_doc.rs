@@ -315,6 +315,12 @@ impl CodeDoc {
         self.width >= SPLIT_FROM && matches!(self.content, Content::Diff { .. })
     }
 
+    /// Whether `width` and `columns` differ from what the surface holds: the
+    /// view asks before it writes, as it measures on every frame.
+    pub(crate) fn geometry_differs(&self, width: f32, columns: (u32, u32)) -> bool {
+        (self.width - width).abs() >= 0.5 || self.columns != columns
+    }
+
     /// The surface is `width` wide, holding `columns` a unified line and
     /// a split side: the rows lay out again when wrap depends on it.
     pub(crate) fn set_geometry(
@@ -324,7 +330,7 @@ impl CodeDoc {
         columns: (u32, u32),
         cx: &mut Context<'_, Self>,
     ) {
-        if (self.width - width).abs() < 0.5 && self.columns == columns {
+        if !self.geometry_differs(width, columns) {
             return;
         }
         self.width = width;

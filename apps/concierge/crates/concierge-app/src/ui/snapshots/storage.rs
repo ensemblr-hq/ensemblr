@@ -297,6 +297,6 @@ pub(super) fn cleanup_outcome(now: u64) -> TrashOutcome {
 
 /// What goes with the Lisbon Task when it is deleted.
 pub(super) fn lisbon_deletion() -> Deletion {
-    let now = crate::ui::parts::now_ms();
+    let now = crate::state::now_ms();
     tasks(now).first().map(Deletion::of).unwrap_or_default()
 }

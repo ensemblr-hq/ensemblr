@@ -319,9 +319,15 @@ impl CodeSurface {
                 };
                 let unified = columns(width - 2. * NUMBER - SIGN);
                 let split = columns((width - 1.) / 2. - NUMBER - SIGN);
-                let _gone = doc.update(cx, |doc, cx| {
-                    doc.set_geometry(width, advance, (unified, split), cx);
-                });
+                // Updated only when it changed: gpui-fast draws every view
+                // that read the doc again after it is updated.
+                if let Some(doc) = doc.upgrade()
+                    && doc.read(cx).geometry_differs(width, (unified, split))
+                {
+                    doc.update(cx, |doc, cx| {
+                        doc.set_geometry(width, advance, (unified, split), cx);
+                    });
+                }
             },
             |_, (), _, _| {},
         )

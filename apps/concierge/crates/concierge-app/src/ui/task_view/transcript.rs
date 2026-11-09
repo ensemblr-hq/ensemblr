@@ -116,6 +116,7 @@ impl TaskView {
                 .with_list_style(StyleRefinement::default().py(px(0.)))
                 .size_full(),
             )
+            .child(ensemblr_ui::timeline::rail::watch(&self.rail, cx))
             .child(self.rail.clone())
     }
 }

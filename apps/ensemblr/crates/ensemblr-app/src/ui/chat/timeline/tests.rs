@@ -112,6 +112,9 @@ fn only_the_rows_in_view_are_rendered(cx: &mut TestAppContext) {
     feed(&shown, view(entries(1..=500), Vec::new(), false), cx);
     let mut cx = open(&shown, cx);
     DRAWN.with(|drawn| drawn.set(0));
+    // A frame where nothing changed is drawn from the last one and renders
+    // no row, so the timeline changes first, as when an entry streams in.
+    shown.update(&mut cx, |_, cx| cx.notify());
     draw(&mut cx);
     let drawn = DRAWN.with(Cell::get);
     assert!(drawn > 0, "nothing was drawn");

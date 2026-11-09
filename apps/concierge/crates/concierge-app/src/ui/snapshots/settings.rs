@@ -42,10 +42,10 @@ use crate::model::selection::SettingsSection;
 use crate::model::status::{Hotkey, Tray, Trigger};
 use crate::state::app::AppState;
 use crate::state::connectors::ConnectorsModel;
+use crate::state::now_ms;
 use crate::state::shortcuts;
 use crate::state::storage::StorageModel;
 use crate::ui::main_window::{MainWindow, key_binding};
-use crate::ui::parts::now_ms;
 use crate::ui::settings::{SettingsView, ask_cleanup, ask_delete_selected, confirm_change};
 use account::{open_signing_out, show_account};
 

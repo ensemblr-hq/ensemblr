@@ -1,41 +1,93 @@
 //! A scroll box inside a page that scrolls too, such as Settings' model
 //! list. GPUI hands a wheel to every scroll box under the pointer and none
 //! stops it, so the list and the page move together. [`contain`] keeps the
-//! wheel in the box while the box can still move that way, and lets it
-//! through to the page at the box's ends.
+//! wheel in the box while the box moves for it, and lets it through to the
+//! page at the box's ends.
 //!
-//! It works because an element's own scroll listener runs before its
-//! `on_scroll` handlers, and both before its parents': by the time
-//! [`contain`] runs, the box has taken the delta, and the page hasn't.
+//! Every listener sees a wheel in the capture phase before any sees it
+//! bubble, and an element's own scroll listener bubbles before its
+//! `on_scroll` handlers, both before its parents'. So [`Contain::watch`]
+//! notes where the box stands as the wheel comes in, and by the time
+//! [`Contain::wheel`] runs the box has taken the delta, or left it at its
+//! end, and the page hasn't. The box's offset is all it compares: GPUI
+//! adds a wheel to it even past the end and clamps it when laying out,
+//! while gpui-fast leaves it as it was when the box can't move.
 
-use gpui::{App, Pixels, ScrollEvent, ScrollHandle, Window, px};
+use std::cell::Cell;
+use std::rc::Rc;
 
-/// An `on_scroll` handler for the box `handle` tracks: it stops the
-/// wheel from reaching the page when the box moved for it.
+use gpui::{
+    App, DispatchPhase, IntoElement, Pixels, ScrollEvent, ScrollHandle, Styled as _, Window,
+    canvas, px,
+};
+
+/// Keeps a wheel in the scroll box a [`ScrollHandle`] tracks while the box
+/// moves for it. Make one per render, then draw [`Contain::watch`] in the
+/// same window and give the box [`Contain::wheel`] as its `on_scroll`:
 ///
 /// ```ignore
-/// div().id("list").overflow_y_scroll().track_scroll(&handle)
-///     .on_scroll(nested_scroll::contain(handle.clone()))
+/// let contain = nested_scroll::contain(handle.clone());
+/// div()
+///     .child(div().id("list").overflow_y_scroll().track_scroll(&handle)
+///         .on_scroll(contain.wheel()))
+///     .child(contain.watch())
 /// ```
-pub fn contain(handle: ScrollHandle) -> impl Fn(&ScrollEvent, &mut Window, &mut App) {
-    move |event, window, cx| {
-        let delta = event.delta.pixel_delta(window.line_height());
-        // A box that scrolls only up and down takes a sideways wheel as one.
-        let delta = if delta.y == px(0.) { delta.x } else { delta.y };
-        let now = handle.offset().y;
-        if moved(now - delta, delta, handle.max_offset().y) {
-            cx.stop_propagation();
+#[derive(Debug)]
+pub struct Contain {
+    handle: ScrollHandle,
+    /// Where the box stood as the wheel being handed out came in.
+    before: Rc<Cell<Pixels>>,
+}
+
+/// A [`Contain`] for the box `handle` tracks.
+#[must_use]
+pub fn contain(handle: ScrollHandle) -> Contain {
+    Contain {
+        handle,
+        before: Rc::default(),
+    }
+}
+
+impl Contain {
+    /// An empty element that notes where the box stands before a wheel
+    /// reaches it. Draw it anywhere in the box's window, beside the box.
+    #[must_use]
+    pub fn watch(&self) -> impl IntoElement + use<> {
+        let (handle, before) = (self.handle.clone(), self.before.clone());
+        canvas(
+            |_, _, _| {},
+            move |_, (), window, _| {
+                window.on_mouse_event(move |_: &ScrollEvent, phase, _, _| {
+                    if phase == DispatchPhase::Capture {
+                        before.set(handle.offset().y);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
+    /// The box's `on_scroll` handler: it stops the wheel from reaching the
+    /// page when the box moved for it.
+    pub fn wheel(&self) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + use<> {
+        let (handle, before) = (self.handle.clone(), self.before.clone());
+        move |_, _, cx| {
+            if moved(before.get(), handle.offset().y, handle.max_offset().y) {
+                cx.stop_propagation();
+            }
         }
     }
 }
 
-/// Whether a box at `before` (0 at the top, `-max` at the bottom) moves
-/// when it takes `delta`: whether it had room left that way.
+/// Whether a box that scrolls `max` (0 at the top, `-max` at the bottom)
+/// moved from `before` to `now`. Either may run past an end until the box
+/// is laid out again, which clamps it.
 #[must_use]
-pub fn moved(before: Pixels, delta: Pixels, max: Pixels) -> bool {
+pub fn moved(before: Pixels, now: Pixels, max: Pixels) -> bool {
     let max = max.max(px(0.));
     let clamp = |offset: Pixels| offset.max(-max).min(px(0.));
-    clamp(before + delta) != clamp(before)
+    clamp(now) != clamp(before)
 }
 
 #[cfg(test)]
@@ -46,7 +98,7 @@ mod tests {
         TestAppContext, TouchPhase, Window, div, point, px,
     };
 
-    use super::{contain, moved};
+    use super::{Contain, contain, moved};
 
     /// A 200 px page that scrolls, holding a 100 px box that scrolls 300 px
     /// of rows, 100 px down the page.
@@ -58,16 +110,16 @@ mod tests {
 
     impl Render for Page {
         fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            let contain = self.contained.then(|| contain(self.inner.clone()));
             let inner = div()
                 .id("inner")
                 .h(px(100.))
                 .overflow_y_scroll()
                 .track_scroll(&self.inner)
                 .children((0..10).map(|_| div().h(px(40.))));
-            let inner = if self.contained {
-                inner.on_scroll(contain(self.inner.clone()))
-            } else {
-                inner
+            let inner = match &contain {
+                Some(contain) => inner.on_scroll(contain.wheel()),
+                None => inner,
             };
             div()
                 .id("outer")
@@ -77,6 +129,7 @@ mod tests {
                 .child(div().h(px(100.)))
                 .child(inner)
                 .child(div().h(px(400.)))
+                .children(contain.as_ref().map(Contain::watch))
         }
     }
 
@@ -130,12 +183,15 @@ mod tests {
     #[test]
     fn a_box_with_room_below_keeps_a_wheel_down() {
         assert!(moved(px(0.), px(-40.), px(200.)));
-        assert!(moved(px(-180.), px(-40.), px(200.)));
+        assert!(moved(px(-180.), px(-220.), px(200.)));
     }
 
     #[test]
     fn a_box_at_its_end_lets_the_wheel_through_to_the_page() {
-        assert!(!moved(px(-200.), px(-40.), px(200.)));
+        // Left where it was, as gpui-fast does, or pushed past the end, as
+        // GPUI does until it lays the box out.
+        assert!(!moved(px(-200.), px(-200.), px(200.)));
+        assert!(!moved(px(-200.), px(-240.), px(200.)));
         assert!(!moved(px(0.), px(40.), px(200.)));
     }
 
@@ -147,6 +203,6 @@ mod tests {
 
     #[test]
     fn a_box_part_way_keeps_a_wheel_up() {
-        assert!(moved(px(-100.), px(40.), px(200.)));
+        assert!(moved(px(-100.), px(-60.), px(200.)));
     }
 }

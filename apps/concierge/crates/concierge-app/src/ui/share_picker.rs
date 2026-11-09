@@ -413,7 +413,7 @@ fn task_row(app: &Entity<AppState>, task: concierge_core::TaskId, cx: &App) -> A
     let Some(info) = app.tasks().get(task) else {
         return div().into_any_element();
     };
-    let when = relative(info.last_activity, now_ms());
+    let when = relative(info.last_activity, now_ms(cx));
     // A Task in no Project shows only when it was last active.
     let meta = project_name(info, app.projects())
         .map_or_else(|| when.clone(), |project| format!("{project} · {when}"));

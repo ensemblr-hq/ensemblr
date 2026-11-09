@@ -13,7 +13,7 @@ use super::{HOUR, Scene};
 use crate::model::account::Action;
 use crate::state::account::AccountModel;
 use crate::state::app::{AppState, ListFeed};
-use crate::ui::parts::now_ms;
+use crate::state::now_ms;
 use crate::ui::placement::open_sign_out;
 use crate::ui::settings::SettingsView;
 

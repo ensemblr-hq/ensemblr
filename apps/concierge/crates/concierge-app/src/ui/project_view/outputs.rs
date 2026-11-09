@@ -35,7 +35,7 @@ impl ProjectView {
             )
             .into_any_element(),
             Read::Loaded(outputs) => {
-                let rows = output_rows(outputs, self.app.read(cx).tasks(), now_ms());
+                let rows = output_rows(outputs, self.app.read(cx).tasks(), now_ms(cx));
                 v_flex()
                     .gap_1()
                     .children(rows.into_iter().map(|row| self.output_row(&row, cx)))

@@ -141,7 +141,7 @@ fn copy_list(
             .child(NO_COPIES)
             .into_any_element();
     }
-    let now = now_ms();
+    let now = now_ms(cx);
     v_flex()
         .gap_2()
         .children(

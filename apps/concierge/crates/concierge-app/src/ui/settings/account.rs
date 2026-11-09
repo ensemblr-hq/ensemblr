@@ -506,7 +506,7 @@ impl AccountPane {
                 Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
             )
         });
-        let lines = sync_lines(account, now_ms());
+        let lines = sync_lines(account, now_ms(cx));
         // A wrong Recovery key says why under its field, which tells the rest.
         let key_refused = self.model.read(cx).key_failure(id).is_some();
         let problems: Vec<String> = account
@@ -538,7 +538,7 @@ impl AccountPane {
             .child(sign_out);
         let header = one_line_row(
             account.email.clone(),
-            Some(card_line(account, now_ms()).into()),
+            Some(card_line(account, now_ms(cx)).into()),
             controls.into_any_element(),
             below,
             cx,
@@ -649,7 +649,7 @@ impl AccountPane {
                 )
             })
             .map(|failed| failed.message.clone());
-        let unsent = sync_lines(account, now_ms()).unsent;
+        let unsent = sync_lines(account, now_ms(cx)).unsent;
         let actions = h_flex()
             .flex_wrap()
             .gap_2()
@@ -684,7 +684,7 @@ impl AccountPane {
             .into_any_element();
         let header = one_line_row(
             account.email.clone(),
-            Some(card_line(account, now_ms()).into()),
+            Some(card_line(account, now_ms(cx)).into()),
             div().into_any_element(),
             Some(below),
             cx,

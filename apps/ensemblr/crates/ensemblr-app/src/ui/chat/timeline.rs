@@ -299,6 +299,7 @@ impl Render for TimelineView {
             // The viewport first, so the rail measures it before the rows.
             .child(probe.viewport())
             .child(rows)
+            .child(ensemblr_ui::timeline::rail::watch(&self.rail, cx))
             .child(self.rail.clone())
             .when(!following, |this| this.child(jump(unseen, cx)))
     }

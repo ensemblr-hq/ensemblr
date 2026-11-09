@@ -269,6 +269,7 @@ fn start(
     let hidden = launch.hidden;
     cx.set_app_identity(window::APP_ID, strings::tray::APP_NAME);
     theme::init_with(Look::Ensemblr, cx);
+    ensemblr_ui::clock::tick(cx);
     command::keys::bind(cx);
     command::menus::set_menu_bar(false, cx);
     let app = cx.new(|cx| AppState::connect(io, places.clone(), cx));

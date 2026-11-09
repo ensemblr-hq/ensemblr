@@ -24,9 +24,9 @@ use image::{Rgba, RgbaImage};
 
 use super::{MACHINE, headless_app, projects, task_id, tasks};
 use crate::state::dictation;
+use crate::state::now_ms;
 use crate::state::task::{Refused, TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
-use crate::ui::parts::now_ms;
 use crate::ui::task_view::transcript_items;
 
 /// What the history shows.
