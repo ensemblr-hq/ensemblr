@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-09 · Infisical and the keyring (TSC-312, phase 14)
+- **Decision:** A keyring that fails to open is opened again by the next call that needs it (every 2 s at most, a locked one every 60 s or when the user clicks Check again), instead of staying unavailable until the daemon restarts. A Machine Identity that can't read its client secret shows Keyring unavailable or Client secret missing, two new `InfisicalProblem`s (protocol 15), never Client credentials refused. Each fresh login, not only Check again, updates the row.
+- **Why:** the daemon starts with the session, and on KDE it asked before ksecretd answered. The one failed open stuck until restart, and every Infisical login then read as Infisical refusing the credentials. The keyring's module says nothing polls (ADR 0108), so retrying on demand won over a background retry loop. A dismissed unlock prompt shouldn't come back at every launch, which is why a locked keyring gets the longer wait.
+- **How to undo:** `ensemblr-daemon`'s `integrations/keyring.rs` (`reopen`, `nudge`, `lost`), `integrations/infisical.rs` (`Trouble`) and `infisical/account.rs` (`record`), plus the two variants in `ensemblr-protocol`; about an hour.
+- **ADR:** none; ADR 0125's decision stands.
+
+### 2026-11-09 · Infisical's API (TSC-312, phase 14)
+- **Decision:** The client lists only projects whose `type` is `secret-manager` (or none, on an older instance), falls back from `/api/v1/projects` to `/api/v1/workspace` on a 404, and asks for imports explicitly (`includeImports` on v4, `include_imports` on v3).
+- **Why:** Infisical's API reference gives v3's `include_imports` a default of `false`, so the v3 fallback dropped imported secrets. `/api/v1/projects` also lists KMS, certificate and PAM projects, which hold no secrets, and instances older than that route only have `/api/v1/workspace`.
+- **How to undo:** `ensemblr-infisical`'s `client.rs`, a few minutes.
+- **ADR:** none.
+
 ### 2026-11-08 · Board and issue marks (TSC-312)
 - **Decision:** An issue in a `started` state whose name contains "review", in any case, wears In review's green check; every other `started` state wears In progress's yellow ring.
 - **Why:** the owner asked issues to wear the Board's column marks, and Linear has no review type: "In Review" is a `started` state, the one agents move issues to.

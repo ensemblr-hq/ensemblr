@@ -1,7 +1,9 @@
 //! A fake Infisical on `127.0.0.1:0` (Builder A): Universal Auth login,
-//! the projects with their environments inline, `/api/v4/secrets` (and
-//! `/api/v3/secrets/raw`, which 404s unless switched on), and the knobs
-//! `down`, `stall_body`, `rotate` and `reject_login`. The daemon's tests
+//! the projects with their environments inline, `/api/v4/secrets` (and,
+//! as an older instance has them, `/api/v1/workspace` and
+//! `/api/v3/secrets/raw`, which 404 unless switched on), imports answered
+//! as Infisical's documented defaults have them, and the knobs `down`,
+//! `stall_body`, `rotate` and `reject_login`. The daemon's tests
 //! and the bench (Builder C) run it; nothing here reaches the network.
 //!
 //! It records each request's method and path, never a body or a header,
@@ -52,6 +54,10 @@ struct Fake {
     projects: Vec<Project>,
     /// (project, environment, path) → name → value.
     secrets: BTreeMap<(String, String, String), BTreeMap<String, String>>,
+    /// (project, environment, path) → what that folder imports, by name.
+    imports: BTreeMap<(String, String, String), BTreeMap<String, String>>,
+    /// Projects of another kind than Secrets Management, by id → kind.
+    kinds: HashMap<String, String>,
     /// The access tokens handed out and still good.
     tokens: Vec<String>,
     issued: u64,
@@ -88,6 +94,7 @@ impl FakeInfisical {
         let router = Router::new()
             .route("/api/v1/auth/universal-auth/login", post(login))
             .route("/api/v1/projects", get(projects))
+            .route("/api/v1/workspace", get(workspaces))
             .route("/api/v4/secrets", get(secrets_v4))
             .route("/api/v3/secrets/raw", get(secrets_v3))
             .with_state(Arc::clone(&state));
@@ -130,6 +137,25 @@ impl FakeInfisical {
         }
     }
 
+    /// Makes `path` of `project`'s `environment` import `values`: they come
+    /// back in the answer's `imports` when its query asks for them.
+    pub fn import(&self, project: &str, environment: &str, path: &str, values: &[(&str, &str)]) {
+        let scope = (project.to_owned(), environment.to_owned(), path.to_owned());
+        let mut fake = lock(&self.state);
+        let held = fake.imports.entry(scope).or_default();
+        for (name, value) in values {
+            held.insert((*name).to_owned(), (*value).to_owned());
+        }
+    }
+
+    /// Adds `project` as a project of `kind` (`kms`, `cert-manager`), which
+    /// holds no secrets.
+    pub fn other_kind(&self, project: Project, kind: &str) {
+        let mut fake = lock(&self.state);
+        fake.kinds.insert(project.id.clone(), kind.to_owned());
+        fake.projects.push(project);
+    }
+
     /// Stops answering: new connections are refused, open ones get 503.
     pub fn down(&self) {
         lock(&self.state).down = true;
@@ -162,8 +188,9 @@ impl FakeInfisical {
         lock(&self.state).tokens.clear();
     }
 
-    /// Answers `/api/v4/secrets` with 404 and `/api/v3/secrets/raw` with
-    /// the secrets, as an older self-hosted instance does.
+    /// Answers `/api/v1/projects` and `/api/v4/secrets` with 404, and
+    /// `/api/v1/workspace` and `/api/v3/secrets/raw` instead, as an older
+    /// self-hosted instance does.
     pub fn legacy(&self) {
         lock(&self.state).legacy = true;
     }
@@ -231,11 +258,24 @@ async fn login(State(state): Shared, Json(body): Json<Value>) -> Response {
 }
 
 async fn projects(State(state): Shared, headers: HeaderMap) -> Response {
-    let mut fake = lock(&state);
-    if let Some(refused) = arrive(&mut fake, "GET /api/v1/projects") {
+    listed(&state, &headers, "GET /api/v1/projects", false)
+}
+
+async fn workspaces(State(state): Shared, headers: HeaderMap) -> Response {
+    listed(&state, &headers, "GET /api/v1/workspace", true)
+}
+
+/// The projects, as today's route (`projects`, each with its `type`) or an
+/// older instance's (`workspaces`, no kinds) answers them.
+fn listed(state: &Mutex<Fake>, headers: &HeaderMap, what: &str, legacy: bool) -> Response {
+    let mut fake = lock(state);
+    if let Some(refused) = arrive(&mut fake, what) {
         return refused;
     }
-    if !authorized(&fake, &headers) {
+    if fake.legacy != legacy {
+        return refuse(StatusCode::NOT_FOUND);
+    }
+    if !authorized(&fake, headers) {
         return refuse(StatusCode::UNAUTHORIZED);
     }
     let projects: Vec<Value> = fake
@@ -247,10 +287,20 @@ async fn projects(State(state): Shared, headers: HeaderMap) -> Response {
                 .iter()
                 .map(|slug| json!({"slug": slug, "name": slug.to_uppercase()}))
                 .collect();
-            json!({"id": project.id, "name": project.name, "environments": environments})
+            let kind = fake
+                .kinds
+                .get(&project.id)
+                .map_or("secret-manager", String::as_str);
+            let mut listed =
+                json!({"id": project.id, "name": project.name, "environments": environments});
+            if !legacy {
+                listed["type"] = json!(kind);
+            }
+            listed
         })
         .collect();
-    Json(json!({"projects": projects})).into_response()
+    let key = if legacy { "workspaces" } else { "projects" };
+    Json(json!({ key: projects })).into_response()
 }
 
 async fn secrets_v4(
@@ -263,7 +313,7 @@ async fn secrets_v4(
         &headers,
         &query,
         "GET /api/v4/secrets",
-        "projectId",
+        ("projectId", "includeImports"),
         false,
     )
 }
@@ -278,7 +328,7 @@ async fn secrets_v3(
         &headers,
         &query,
         "GET /api/v3/secrets/raw",
-        "workspaceId",
+        ("workspaceId", "include_imports"),
         true,
     )
 }
@@ -288,7 +338,7 @@ fn secrets(
     headers: &HeaderMap,
     query: &HashMap<String, String>,
     what: &str,
-    project: &str,
+    (project, imports): (&str, &str),
     legacy: bool,
 ) -> Response {
     let mut fake = lock(state);
@@ -313,6 +363,8 @@ fn secrets(
     }
     let field = |name: &str| query.get(name).cloned().unwrap_or_default();
     let (project, environment) = (field(project), field("environment"));
+    // Infisical's defaults: v4 includes imports, v3 leaves them out.
+    let with_imports = query.get(imports).map_or(!legacy, |value| value == "true");
     let path = query
         .get("secretPath")
         .cloned()
@@ -333,11 +385,21 @@ fn secrets(
             );
         }
     }
-    let secrets: Vec<Value> = found
-        .into_iter()
-        .map(|(name, value)| {
-            json!({"secretKey": name, "secretValue": value, "secretValueHidden": false, "type": "shared"})
+    let shown = |values: &BTreeMap<String, String>| -> Vec<Value> {
+        values
+            .iter()
+            .map(|(name, value)| {
+                json!({"secretKey": name, "secretValue": value, "secretValueHidden": false, "type": "shared"})
+            })
+            .collect()
+    };
+    let imported: Vec<Value> = fake
+        .imports
+        .get(&(project, environment.clone(), path))
+        .filter(|_| with_imports)
+        .map(|values| {
+            vec![json!({"secretPath": "/imported", "environment": environment, "secrets": shown(values)})]
         })
-        .collect();
-    Json(json!({"secrets": secrets, "imports": []})).into_response()
+        .unwrap_or_default();
+    Json(json!({"secrets": shown(&found), "imports": imported})).into_response()
 }

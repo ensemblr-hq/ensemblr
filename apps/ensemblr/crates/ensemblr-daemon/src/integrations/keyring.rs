@@ -10,16 +10,29 @@
 //! [`Keyring::set`], [`Keyring::delete`], [`Keyring::delete_prefix`] and
 //! [`Keyring::state`]. The store opens as the daemon starts, in the
 //! background; a call made before it has waits for it.
+//!
+//! A store that didn't open isn't given up on: a daemon started with the
+//! session often asks before the Secret Service answers. The next call
+//! that needs it opens it again, one attempt at a time and at most every
+//! [`RETRY_AFTER`]; a keyring the user left locked is asked again at most
+//! every [`RETRY_LOCKED_AFTER`], or at once when the user asks
+//! ([`Keyring::retry`]). An attempt runs on its own task and a call waits
+//! for it [`ATTEMPT_WAIT`] at most, so an unlock prompt nobody answers
+//! never holds a launch. A read that finds the keyring's session gone, as
+//! a restarted Secret Service leaves it, opens it again and reads once
+//! more. Nothing polls: each attempt is a call's (ADR 0108).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use ensemblr_core::product::Product;
 use ensemblr_core::setup::{CheckProblem, CheckState, Fix, SettingsPane};
 use ensemblr_protocol::{Failure, IntegrationsFailure, KeyringProblem, KeyringState};
 use ensemblr_secrets::{Key, Secret, Store, StoreError, StoreKind};
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use super::StoreChoice;
 use crate::config::Config;
@@ -35,6 +48,23 @@ const STORE_KEY: &str = "secret_store";
 
 /// Its value once the user accepted the weaker file store.
 const WEAK: &str = "weak";
+
+/// How long after one attempt to open the store the next may start.
+const RETRY_AFTER: Duration = Duration::from_secs(2);
+
+/// The same for a keyring the user left locked: asking again shows its
+/// unlock prompt again.
+const RETRY_LOCKED_AFTER: Duration = Duration::from_secs(60);
+
+/// How long a call waits for an attempt to open the store: one that
+/// answers opens in milliseconds, one that prompts can take minutes.
+const ATTEMPT_WAIT: Duration = Duration::from_secs(3);
+
+/// How long the user's own retry waits: they are there for the prompt.
+const RETRY_WAIT: Duration = Duration::from_secs(30);
+
+/// A store that opened, or why it didn't.
+type Held = Result<Arc<Store>, StoreError>;
 
 /// The store, or why there is none. A clone is the same store.
 #[derive(Debug, Clone)]
@@ -58,12 +88,63 @@ impl Cache {
     }
 }
 
+/// How the store opens, again after it didn't.
+#[derive(Debug, Clone)]
+enum Opener {
+    /// The OS keyring, for a Product channel's service.
+    Os(&'static str),
+    /// The weaker file store the user accepted.
+    Weak,
+    /// Each attempt takes the next of these, `None` never answering, as
+    /// an unlock prompt nobody answers; none left is no keyring.
+    #[cfg(test)]
+    Scripted(Script),
+}
+
+/// What each scripted attempt to open answers; `None` never answers.
+#[cfg(test)]
+type Script = Arc<Mutex<std::collections::VecDeque<Option<Result<Store, StoreError>>>>>;
+
+impl Opener {
+    async fn open(&self, weak_dir: &Path) -> Result<Store, StoreError> {
+        match self {
+            Self::Os(service) => Store::open(service).await,
+            Self::Weak => Store::open_weak(weak_dir).await,
+            #[cfg(test)]
+            Self::Scripted(attempts) => {
+                let next = lock(attempts).pop_front();
+                match next {
+                    Some(Some(answer)) => answer,
+                    Some(None) => std::future::pending().await,
+                    None => Err(StoreError::NoKeyring),
+                }
+            }
+        }
+    }
+}
+
+/// The attempts to open the store again.
+#[derive(Debug)]
+struct Attempts {
+    /// When the last one started; the first open counts.
+    last: Instant,
+    /// The one running: it says `true` once it has settled.
+    running: Option<watch::Receiver<bool>>,
+}
+
 #[derive(Debug)]
 struct Inner {
     /// The store once it opened, or why it didn't; `None` while opening.
     store: RwLock<Option<Result<Arc<Store>, StoreError>>>,
     /// Whether the first open finished.
     opened: watch::Sender<bool>,
+    /// Counts the changes of which store answers, or why none does: the
+    /// Integrations feed follows it.
+    generation: watch::Sender<u64>,
+    /// How the store opens again; `None` for memory, which always answers.
+    opener: Mutex<Option<Opener>>,
+    /// One attempt to open again at a time, and when the last one started.
+    attempts: Mutex<Attempts>,
     /// Every value read this run, by key; `None` for none.
     cache: Mutex<Cache>,
     /// Serializes reads with writes whose metadata must commit or be
@@ -77,27 +158,39 @@ impl Keyring {
     /// The store `config` asks for: memory at once, the OS keyring or the
     /// accepted file store opening in the background.
     pub(crate) fn new(config: &Config) -> Self {
-        let weak_dir = config.places.data_dir.join(WEAK_DIR);
         let memory = config.integrations.secret_store == StoreChoice::Memory;
+        let opener = (!memory).then(|| {
+            if accepted_weak(&config.places.database()) {
+                Opener::Weak
+            } else {
+                Opener::Os(service(config.product))
+            }
+        });
+        Self::with(config.places.data_dir.join(WEAK_DIR), opener)
+    }
+
+    /// The store `opener` opens, in the background; memory with none.
+    fn with(weak_dir: PathBuf, opener: Option<Opener>) -> Self {
+        let memory = opener.is_none();
         let inner = Arc::new(Inner {
             store: RwLock::new(memory.then(|| Ok(Arc::new(Store::memory())))),
             opened: watch::channel(memory).0,
+            generation: watch::channel(0).0,
+            opener: Mutex::new(opener.clone()),
+            attempts: Mutex::new(Attempts {
+                last: Instant::now(),
+                running: None,
+            }),
             cache: Mutex::new(Cache::default()),
             changes: tokio::sync::Mutex::new(()),
             weak_dir,
         });
-        if !memory {
-            let weak = accepted_weak(&config.places.database());
-            let service = service(config.product);
+        if let Some(opener) = opener {
             match tokio::runtime::Handle::try_current() {
                 Ok(runtime) => {
                     let opening = Arc::clone(&inner);
                     runtime.spawn(async move {
-                        let store = if weak {
-                            Store::open_weak(&opening.weak_dir).await
-                        } else {
-                            Store::open(service).await
-                        };
+                        let store = opener.open(&opening.weak_dir).await;
                         opening.settle(store);
                     });
                 }
@@ -107,14 +200,20 @@ impl Keyring {
         Self { inner }
     }
 
+    /// Each change of which store answers, or why none does.
+    pub(crate) fn changes(&self) -> watch::Receiver<u64> {
+        self.inner.generation.subscribe()
+    }
+
     /// Which store answers, for the Integrations pane. While the store
-    /// still opens, as the daemon starts, there is none yet.
+    /// still opens, as the daemon starts, there is none yet. One that
+    /// didn't open is tried again in the background, as the pane asking is
+    /// a call too; when it opens, [`Keyring::changes`] says so.
     pub(crate) fn state(&self) -> KeyringState {
-        let store = self
-            .inner
-            .store
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let store = self.inner.current();
+        if let Some(Err(error)) = store {
+            drop(self.attempt(error, false));
+        }
         match store.as_ref() {
             Some(Ok(store)) => match store.kind() {
                 StoreKind::SecretService => KeyringState::SecretService,
@@ -131,22 +230,95 @@ impl Keyring {
         }
     }
 
-    /// The store, once it has opened.
+    /// The store, once it has opened; one that didn't is opened again
+    /// when it is due, waiting [`ATTEMPT_WAIT`] for it at most.
     async fn store(&self) -> Result<Arc<Store>, Failure> {
+        self.reopened(false, ATTEMPT_WAIT).await
+    }
+
+    /// Opens the store again now if it isn't open, as the user asked: a
+    /// locked keyring shows its unlock prompt again. Waits
+    /// [`RETRY_WAIT`] for it at most.
+    pub(crate) async fn retry(&self) -> Result<(), Failure> {
+        self.reopened(true, RETRY_WAIT).await.map(drop)
+    }
+
+    /// The store once it has first opened, else after an attempt to open it
+    /// again (`force` skips the wait between attempts), waiting `wait` at
+    /// most for that attempt.
+    async fn reopened(&self, force: bool, wait: Duration) -> Result<Arc<Store>, Failure> {
         let mut opened = self.inner.opened.subscribe();
         // The sender lives in `inner`, so this ends once it is set.
         drop(opened.wait_for(|opened| *opened).await);
-        let store = self
-            .inner
-            .store
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        match store {
+        let error = match self.inner.current() {
+            Some(Ok(store)) => return Ok(store),
+            Some(Err(error)) => error,
+            None => StoreError::NoKeyring,
+        };
+        if let Some(mut settled) = self.attempt(error, force) {
+            drop(tokio::time::timeout(wait, settled.wait_for(|settled| *settled)).await);
+        }
+        match self.inner.current() {
             Some(Ok(store)) => Ok(store),
             Some(Err(error)) => Err(refused(error)),
             None => Err(refused(StoreError::NoKeyring)),
         }
+    }
+
+    /// The attempt to open the store again that runs, or a new one when
+    /// it is due after `error` (or `force`d); `None` when none runs.
+    fn attempt(&self, error: StoreError, force: bool) -> Option<watch::Receiver<bool>> {
+        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        let opener = lock(&self.inner.opener).clone()?;
+        let mut attempts = lock(&self.inner.attempts);
+        // One whose task ended without settling, as a panic would end it,
+        // runs no more.
+        let running = attempts.running.as_ref();
+        if let Some(running) = running.filter(|running| running.has_changed().is_ok()) {
+            return Some(running.clone());
+        }
+        let wait = if error == StoreError::Locked {
+            RETRY_LOCKED_AFTER
+        } else {
+            RETRY_AFTER
+        };
+        if !force && attempts.last.elapsed() < wait {
+            return None;
+        }
+        let (settled, running) = watch::channel(false);
+        attempts.last = Instant::now();
+        attempts.running = Some(running.clone());
+        drop(attempts);
+        let inner = Arc::clone(&self.inner);
+        runtime.spawn(async move {
+            let answer = Box::pin(opener.open(&inner.weak_dir)).await;
+            let answers = answer.is_ok();
+            // Only over no store: never over the file store the user just
+            // accepted.
+            let landed =
+                inner.replace_when(answer.map(Arc::new), |held| !matches!(held, Some(Ok(_))));
+            if landed && answers {
+                tracing::info!("the secret store answers again");
+            }
+            lock(&inner.attempts).running = None;
+            settled.send_replace(true);
+        });
+        Some(running)
+    }
+
+    /// Marks an open keyring whose session is gone, which a call answered
+    /// with `error`, as not open, so the next call opens it again. Whether
+    /// it was one.
+    fn lost(&self, store: &Arc<Store>, error: StoreError) -> bool {
+        // Only the OS keyring answers a call so; the file store can't.
+        if error != StoreError::NoKeyring {
+            return false;
+        }
+        let same = |held: Option<&Held>| matches!(held, Some(Ok(held)) if Arc::ptr_eq(held, store));
+        if self.inner.replace_when(Err(error), same) {
+            tracing::info!("the keyring's session is gone; it opens again");
+        }
+        true
     }
 
     /// The secret under `key`.
@@ -163,7 +335,13 @@ impl Keyring {
             }
             cache.writes
         };
-        let value = self.store().await?.get(key).await.map_err(refused)?;
+        let store = self.store().await?;
+        let value = match store.get(key).await {
+            Err(error) if self.lost(&store, error) => {
+                self.store().await?.get(key).await.map_err(refused)?
+            }
+            read => read.map_err(refused)?,
+        };
         let mut cache = lock(&self.inner.cache);
         if cache.writes == writes {
             cache.values.insert(key.clone(), value.clone());
@@ -179,7 +357,7 @@ impl Keyring {
 
     async fn set_unlocked(&self, key: &Key, label: &str, value: &Secret) -> Result<(), Failure> {
         let store = self.store().await?;
-        self.written(|held| held == key, store.set(key, label, value))
+        self.written(&store, |held| held == key, store.set(key, label, value))
             .await
     }
 
@@ -195,7 +373,8 @@ impl Keyring {
 
     async fn delete_unlocked(&self, key: &Key) -> Result<(), Failure> {
         let store = self.store().await?;
-        self.written(|held| held == key, store.delete(key)).await
+        self.written(&store, |held| held == key, store.delete(key))
+            .await
     }
 
     /// Removes every secret under `prefix`: how many.
@@ -207,7 +386,8 @@ impl Keyring {
     async fn delete_prefix_unlocked(&self, prefix: &Key) -> Result<u32, Failure> {
         let store = self.store().await?;
         let family = |key: &Key| key.as_str().starts_with(prefix.as_str());
-        self.written(family, store.delete_prefix(prefix)).await
+        self.written(&store, family, store.delete_prefix(prefix))
+            .await
     }
 
     /// Stores a value and then commits its metadata. A failed commit puts
@@ -306,13 +486,17 @@ impl Keyring {
     /// names before and after it, so no read that raced it is kept.
     async fn written<T>(
         &self,
+        store: &Arc<Store>,
         keys: impl Fn(&Key) -> bool,
         write: impl Future<Output = Result<T, StoreError>>,
     ) -> Result<T, Failure> {
         lock(&self.inner.cache).write(&keys);
         let written = write.await;
         lock(&self.inner.cache).write(&keys);
-        written.map_err(refused)
+        written.map_err(|error| {
+            self.lost(store, error);
+            refused(error)
+        })
     }
 
     /// Opens the weaker file store, as the user accepted, and keeps using
@@ -338,12 +522,8 @@ impl Keyring {
             tracing::warn!(%error, "couldn't remember the weaker file store");
             return Err(Failure::Internal);
         }
-        lock(&self.inner.cache).write(&|_| true);
-        *self
-            .inner
-            .store
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Ok(Arc::new(weak)));
+        *lock(&self.inner.opener) = Some(Opener::Weak);
+        self.inner.replace(Ok(Arc::new(weak)));
         tracing::info!("secrets go to the weaker file store from now on");
         Ok(())
     }
@@ -351,7 +531,6 @@ impl Keyring {
     /// Puts `store` in place of whatever answers: tests of a refusal.
     #[cfg(test)]
     pub(crate) fn replace_for_tests(&self, store: Store) {
-        lock(&self.inner.cache).write(&|_| true);
         self.inner.settle(Ok(store));
     }
 }
@@ -364,13 +543,50 @@ impl Inner {
     /// The first open finished with `store`.
     fn settle(&self, store: Result<Store, StoreError>) {
         if let Err(error) = &store {
-            tracing::info!(%error, "no keyring answers; secrets wait for the weaker file store");
+            tracing::info!(%error, "no keyring answers yet; the next call that needs it tries again");
         }
-        *self
+        self.replace(store.map(Arc::new));
+        self.opened.send_replace(true);
+    }
+
+    /// The store, or why there is none; `None` while it first opens.
+    fn current(&self) -> Option<Result<Arc<Store>, StoreError>> {
+        self.store
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Puts `store` in place.
+    fn replace(&self, store: Held) {
+        self.replace_when(store, |_| true);
+    }
+
+    /// Puts `store` in place if `when` holds for what is there, checked
+    /// under the same lock; then forgets every value read, and says so to
+    /// [`Keyring::changes`] when what answers changed. Whether it did.
+    fn replace_when(&self, store: Held, when: impl FnOnce(Option<&Held>) -> bool) -> bool {
+        let seen = |held: &Held| {
+            held.as_ref()
+                .map(|store| store.kind())
+                .map_err(|error| *error)
+        };
+        let after = seen(&store);
+        let mut held = self
             .store
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(store.map(Arc::new));
-        self.opened.send_replace(true);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !when(held.as_ref()) {
+            return false;
+        }
+        let before = held.replace(store).map(|held| seen(&held));
+        drop(held);
+        lock(&self.cache).write(&|_| true);
+        if before != Some(after) {
+            self.generation
+                .send_modify(|count| *count = count.wrapping_add(1));
+        }
+        true
     }
 }
 
@@ -439,9 +655,136 @@ fn refused(error: StoreError) -> Failure {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::product::{Channel, Product, UpdatePolicy};
+    use std::sync::{Arc, Mutex};
 
-    use super::service;
+    use ensemblr_core::product::{Channel, Product, UpdatePolicy};
+    use ensemblr_protocol::{KeyringProblem, KeyringState};
+    use ensemblr_secrets::{Key, Secret, Store, StoreError};
+
+    use super::{ATTEMPT_WAIT, Keyring, Opener, RETRY_AFTER, RETRY_LOCKED_AFTER, Script, service};
+    use crate::state::lock;
+
+    /// A keyring whose attempts to open answer `attempts`, in order.
+    async fn scripted(attempts: Vec<Option<Result<Store, StoreError>>>) -> (Keyring, Script) {
+        let attempts: Script = Arc::new(Mutex::new(attempts.into()));
+        let dir = std::env::temp_dir();
+        let keyring = Keyring::with(dir, Some(Opener::Scripted(Arc::clone(&attempts))));
+        let mut opened = keyring.inner.opened.subscribe();
+        drop(opened.wait_for(|opened| *opened).await);
+        (keyring, attempts)
+    }
+
+    async fn filled() -> Store {
+        let store = Store::memory();
+        store
+            .set(&key(), "test", &Secret::from("kept".to_owned()))
+            .await
+            .unwrap();
+        store
+    }
+
+    fn key() -> Key {
+        Key::new("infisical:test:client-secret")
+    }
+
+    async fn read(keyring: &Keyring) -> Option<String> {
+        let secret = keyring.get(&key()).await.ok()??;
+        secret.as_str().map(str::to_owned)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_keyring_that_didnt_answer_at_start_opens_at_a_later_call() {
+        // The Secret Service wasn't up yet as the daemon started.
+        let (keyring, attempts) = scripted(vec![
+            Some(Err(StoreError::Denied)),
+            Some(Ok(filled().await)),
+        ])
+        .await;
+        let changes = keyring.changes();
+        assert_eq!(
+            keyring.state(),
+            KeyringState::Unavailable {
+                problem: KeyringProblem::Denied
+            }
+        );
+
+        tokio::time::advance(RETRY_AFTER).await;
+        assert_eq!(read(&keyring).await.as_deref(), Some("kept"));
+        assert_eq!(keyring.state(), KeyringState::Memory);
+        assert!(changes.has_changed().unwrap());
+        assert!(lock(&attempts).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn attempts_to_open_again_are_spaced_and_the_user_can_ask_at_once() {
+        let (keyring, attempts) = scripted(vec![
+            Some(Err(StoreError::NoKeyring)),
+            Some(Err(StoreError::NoKeyring)),
+            Some(Ok(filled().await)),
+        ])
+        .await;
+
+        // Too soon after the first open: nothing is tried.
+        assert_eq!(read(&keyring).await, None);
+        assert_eq!(lock(&attempts).len(), 2);
+        tokio::time::advance(RETRY_AFTER).await;
+        assert_eq!(read(&keyring).await, None);
+        assert_eq!(lock(&attempts).len(), 1);
+
+        keyring.retry().await.unwrap();
+        assert_eq!(read(&keyring).await.as_deref(), Some("kept"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_locked_keyring_is_asked_again_rarely_unless_the_user_asks() {
+        let (keyring, attempts) = scripted(vec![
+            Some(Err(StoreError::Locked)),
+            Some(Ok(filled().await)),
+        ])
+        .await;
+
+        tokio::time::advance(RETRY_AFTER).await;
+        assert_eq!(read(&keyring).await, None);
+        assert_eq!(lock(&attempts).len(), 1);
+
+        tokio::time::advance(RETRY_LOCKED_AFTER).await;
+        assert_eq!(read(&keyring).await.as_deref(), Some("kept"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unlock_prompt_nobody_answers_holds_no_call() {
+        let (keyring, attempts) = scripted(vec![
+            Some(Err(StoreError::Locked)),
+            // The next attempt shows the unlock prompt; nobody is there.
+            None,
+            Some(Ok(filled().await)),
+        ])
+        .await;
+
+        tokio::time::advance(RETRY_LOCKED_AFTER).await;
+        let started = tokio::time::Instant::now();
+        assert_eq!(read(&keyring).await, None);
+        assert!(started.elapsed() <= ATTEMPT_WAIT);
+        // Later calls share the prompt that is up rather than raise more.
+        tokio::time::advance(RETRY_LOCKED_AFTER).await;
+        assert_eq!(read(&keyring).await, None);
+        assert_eq!(lock(&attempts).len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_keyring_whose_session_is_gone_opens_again_and_reads_once_more() {
+        // It opened, then the Secret Service restarted: every call on the
+        // old session fails as no keyring would.
+        let (keyring, attempts) = scripted(vec![
+            Some(Ok(Store::memory_failing(StoreError::NoKeyring))),
+            Some(Ok(filled().await)),
+        ])
+        .await;
+
+        tokio::time::advance(RETRY_AFTER).await;
+        assert_eq!(read(&keyring).await.as_deref(), Some("kept"));
+        assert!(lock(&attempts).is_empty());
+    }
 
     #[test]
     fn each_channel_has_its_own_keyring_service() {

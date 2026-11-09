@@ -53,8 +53,10 @@ Each identity is a settings row:
 
 - its local label is the row title;
 - its instance and client ID are secondary text;
-- Connected, Client credentials refused or Instance unreachable appears
-  below the row;
+- Connected, Client credentials refused, Instance unreachable, Keyring
+  unavailable or Client secret missing appears below the row, as the last
+  login went, whether a check, a launch or the project picker asked for it;
+  the last two mean the keyring, not Infisical, stopped it;
 - Re-check repeats authentication without asking for a new client secret;
 - Remove becomes Confirm remove on its first click, and only the second click
   forgets that same identity.

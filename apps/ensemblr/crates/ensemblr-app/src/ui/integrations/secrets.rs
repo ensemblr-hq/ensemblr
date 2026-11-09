@@ -222,6 +222,8 @@ impl AccountsPanel {
                 None => words::CONNECTED,
                 Some(InfisicalProblem::AuthFailed) => words::AUTH_FAILED,
                 Some(InfisicalProblem::Unreachable) => words::UNREACHABLE,
+                Some(InfisicalProblem::KeyringUnavailable) => words::KEYRING_UNAVAILABLE,
+                Some(InfisicalProblem::SecretMissing) => words::SECRET_MISSING,
             };
             row(
                 account.label.clone(),
@@ -229,7 +231,7 @@ impl AccountsPanel {
                 identity_controls(id, account.label.clone(), state.busy, (check, remove), cx),
                 Some(
                     note(status, cx)
-                        // A refused or unreachable identity reads as a failure.
+                        // An identity that can't log in reads as a failure.
                         .when(account.problem.is_some(), |note| {
                             note.text_color(cx.theme().danger)
                         })
