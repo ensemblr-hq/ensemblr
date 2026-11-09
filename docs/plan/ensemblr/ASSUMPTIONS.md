@@ -31,6 +31,18 @@ Newest first.
 - **How to undo:** the `.when(facts.collapsed && count > 0, ..)` in `project_header`, `ensemblr-app`'s `ui/sidebar/rows.rs`. Minutes.
 - **ADR:** none.
 
+### 2026-11-09 · rusqlite 0.41 for RUSTSEC-2026-0459
+- **Decision:** `rusqlite` moves from 0.40.2 to 0.41.1, which brings `libsqlite3-sys` 0.39.1 and bundled SQLite 3.54.1. It ships on the sidebar branch (#118) because the owner asked for that pull request's CI to pass.
+- **Why:** `cargo deny` started failing on RUSTSEC-2026-0459 (SQLite before 3.54.0 can return uninitialized page-cache memory for a crafted database and `-wal` pair), so `just ci` was red on master too. 0.41 is the first release with the patched SQLite. No code changed: the six pragmas the code sets are all on SQLite's `pragma_list`, which 0.41 now checks.
+- **How to undo:** revert the `rusqlite` line in `Cargo.toml` and its two `Cargo.lock` entries. Five minutes, but `cargo deny` fails again.
+- **ADR:** none.
+
+### 2026-11-09 · Sidebar drag reorder (TSC-312)
+- **Decision:** A Project header or Workspace row dropped on another takes that one's place: dropped on one below it, it lands after it, and on one above it, before it. The target shows a 2 px `drag.border` line on that edge. Pinned Workspaces keep their own order (`pinned_order` in the layout file), and they drag and move with ⌥↑ and ⌥↓ inside the pinned group only. A drag never pins or unpins a Workspace, or moves it to another Project.
+- **Why:** the owner reported that Projects couldn't be reordered by drag. The old drop always put the dragged item before the target, so a drag one place down did nothing and the last place was out of reach. Pinned rows couldn't be dragged at all. Placing by which half of the target the pointer is over, as the Board does, would need view state updated on every pointer move. Taking the target's place reaches every slot with the drop alone.
+- **How to undo:** `placed` and `keep` in `ensemblr-app`'s `model/sidebar.rs`, and `landing` in `ui/sidebar/rows.rs`. About half an hour.
+- **ADR:** none.
+
 ### 2026-11-08 · Board and issue marks (TSC-312)
 - **Decision:** An issue in a `started` state whose name contains "review", in any case, wears In review's green check; every other `started` state wears In progress's yellow ring.
 - **Why:** the owner asked issues to wear the Board's column marks, and Linear has no review type: "In Review" is a `started` state, the one agents move issues to.
