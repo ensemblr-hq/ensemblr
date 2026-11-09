@@ -24,7 +24,7 @@ use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, AppContext as _, Context, DismissEvent, Entity, Focusable as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div,
+    ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::popover::Popover;
 
@@ -49,11 +49,10 @@ impl ComposerView {
             .catalogue()
             .and_then(|catalogue| find(catalogue, model.as_deref()));
         let open = self.picker.clone();
-        let popover = ensemblr_ui::chrome::overlay(Popover::new("composer-picker"), cx)
+        ensemblr_ui::chrome::overlay(Popover::new("composer-picker"), cx)
             .anchor(Anchor::BottomLeft)
-            .offset(self.lift.offset())
+            .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
             .p_0()
-            .child(Self::overlay_probe(true, cx))
             .trigger(
                 model_trigger(
                     "composer-picker-button",
@@ -81,8 +80,7 @@ impl ComposerView {
                 popover.content(move |_, _, _| {
                     div().probe("composer-picker-menu").child(picker.clone())
                 })
-            });
-        div().relative().child(popover).child(self.lift.trigger())
+            })
     }
 
     /// Opens the picker on the tab's catalogue, stars and Permission mode,

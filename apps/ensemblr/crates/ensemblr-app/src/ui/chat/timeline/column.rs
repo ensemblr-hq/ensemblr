@@ -203,12 +203,11 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>) -> WrapFile {
             else {
                 return element;
             };
-            let read = timeline.read(cx);
-            let Some(workspace) = row::workspace(read, cx) else {
+            if row::workspace(timeline.read(cx), cx).is_none() {
                 return element;
-            };
-            let kind = read.attachment_kind(path).unwrap_or(AttachmentKind::File);
+            }
             let path = path.to_path_buf();
+            let timeline = timeline.downgrade();
             div()
                 .id(SharedString::from(format!(
                     "open-{}-{}",
@@ -220,20 +219,33 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>) -> WrapFile {
                 .child(element)
                 .probe("prompt-file-chip")
                 .on_click(move |_, window, cx| {
-                    if let Some(app) = row::app(cx) {
-                        let window = window.window_handle();
-                        crate::ui::chat::attachment::click(
-                            &app,
-                            (workspace, kind),
-                            &path,
-                            window,
-                            cx,
-                        );
+                    if let Some(timeline) = timeline.upgrade() {
+                        open_attachment(&timeline, &path, window, cx);
                     }
                 })
                 .into_any_element()
         },
     )
+}
+
+/// Opens the file at `path` a prompt of `timeline` carries in a preview
+/// tab, or shows its folder (`ui::chat::attachment`): a click on its chip,
+/// under the prompt or in its words.
+pub(super) fn open_attachment(
+    timeline: &gpui::Entity<SessionTimeline>,
+    path: &Path,
+    window: &Window,
+    cx: &mut App,
+) {
+    let read = timeline.read(cx);
+    let Some(workspace) = row::workspace(read, cx) else {
+        return;
+    };
+    let kind = read.attachment_kind(path).unwrap_or(AttachmentKind::File);
+    if let Some(app) = row::app(cx) {
+        let window = window.window_handle();
+        crate::ui::chat::attachment::click(&app, (workspace, kind), path, window, cx);
+    }
 }
 
 /// A file of a turn's diff summary: its diff opens in a preview tab.

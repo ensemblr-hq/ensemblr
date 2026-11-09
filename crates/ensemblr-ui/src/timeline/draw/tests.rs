@@ -469,3 +469,42 @@ fn a_refused_branch_says_why_under_its_prompt_with_try_again(cx: &mut TestAppCon
 
     assert_eq!(asked.borrow().len(), 1, "Try again asked for the branch");
 }
+
+#[gpui::test]
+fn a_token_in_a_prompt_draws_as_a_chip_in_its_words_not_under_them(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let folder = Attachment {
+        path: "/w/.claude".into(),
+        picture: None,
+        is_picture: false,
+        mentioned: false,
+        icon: gpui::assets::IconName::Folder,
+    };
+    let notes = Attachment {
+        path: "/w/notes.md".into(),
+        icon: gpui::assets::IconName::FileText,
+        ..folder.clone()
+    };
+    let prompt = Prompt {
+        text: "what is .claude for?".into(),
+        // The second file is in no token: it stays under the bubble.
+        attachments: vec![folder, notes],
+        inline: std::iter::once(8..15).collect(),
+        ..Prompt::default()
+    };
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Rows {
+            column: Column::new(Preset::ensemblr(), Actions::default()),
+            lines: vec![line("p", Entry::Prompt(prompt))],
+        });
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let chip = cx
+        .debug_bounds("inline-chip-p-0")
+        .expect("the chip in the words");
+    let bubble = cx.debug_bounds("user-message-p").expect("the bubble");
+    assert!(bubble.contains(&chip.center()), "{chip:?} in {bubble:?}");
+    assert!(cx.debug_bounds("sent-p-0").is_some(), "notes.md under it");
+    assert!(cx.debug_bounds("sent-p-1").is_none(), ".claude drawn twice");
+}

@@ -22,7 +22,7 @@ use crate::ui::parts::file_icon;
 const MAX_HEIGHT: f32 = 280.;
 
 /// The space between the popup and the composer under it.
-pub(super) const GAP: f32 = ensemblr_ui::space::INLINE;
+const GAP: f32 = ensemblr_ui::space::INLINE;
 
 /// The tag on a slash command that only works in Claude Code's terminal.
 const TERMINAL_ONLY: &str = "Terminal only";
@@ -30,11 +30,10 @@ const TERMINAL_ONLY: &str = "Terminal only";
 /// What picking item `index` does.
 type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// The popup, standing on the composer's top edge.
+/// The popup, standing on the composer's top edge, over the history.
 pub(super) fn popup(
     popup: &Popup,
     scroll: &ScrollHandle,
-    probe: AnyElement,
     cx: &App,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -88,7 +87,6 @@ pub(super) fn popup(
         .map(|popup| ensemblr_ui::chrome::floating(popup, cx))
         .occlude()
         .children(rows)
-        .child(probe)
         .into_any_element()
 }
 

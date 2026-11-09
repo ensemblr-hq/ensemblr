@@ -55,9 +55,6 @@ use crate::strings;
 /// How far above the timeline's bottom Jump to latest sits.
 const JUMP_INSET: f32 = ensemblr_ui::space::STACK;
 
-/// How tall the fade over Jump to latest is.
-const JUMP_FADE: f32 = ensemblr_ui::space::SECTION;
-
 /// How often what shows the time draws again: a Subagent at work, the
 /// working row, a rate limit's countdown.
 const TICK: Duration = Duration::from_secs(1);
@@ -323,27 +320,15 @@ fn jump(unseen: u32, cx: &App) -> impl IntoElement {
         .bg(cx.theme().background)
         .when(unseen > 0, |button| button.label(unseen.to_string()))
         .on_click(move |_, window, cx| window.dispatch_action(command::action(command), cx));
-    // A band that fades the transcript out behind the button, so it never
-    // sits on text. It takes no clicks.
-    let background = cx.theme().background;
+    // It floats over the transcript on its own solid face, as Concierge's
+    // does: no band fades the text out behind it. The row takes no clicks.
     div()
         .absolute()
-        .bottom_0()
+        .bottom(px(JUMP_INSET))
         .left_0()
         .right_0()
-        // Text fades out over the band's top; under the button the band is
-        // solid, so the button never sits on a line.
-        .pt(px(JUMP_FADE))
-        .pb(px(JUMP_INSET))
         .flex()
         .justify_center()
-        .bg(gpui::linear_gradient(
-            180.,
-            gpui::linear_color_stop(background.opacity(0.), 0.),
-            // Solid from a third down: a line never shows half faded
-            // beside the button.
-            gpui::linear_color_stop(background, 0.3),
-        ))
         .child(button)
 }
 

@@ -45,7 +45,7 @@ use crate::state::previews::Previews;
 use crate::state::task::{Invited, Sent, TaskModel};
 use crate::state::transcript::Messages;
 use crate::ui::collaborators::INVITE_PLACEHOLDER;
-use crate::ui::composer::{Composer, ComposerOverlay};
+use crate::ui::composer::Composer;
 use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::outputs::{Outputs, outputs_fit};
@@ -99,41 +99,6 @@ fn follow_presence(presence: &Entity<Presence>, cx: &mut Context<'_, TaskView>) 
     })
 }
 
-/// A popup over the history: the history keeps its room, and its last line
-/// moves above it while the history follows its end.
-fn follow_overlay(composer: &Entity<Composer>, cx: &mut Context<'_, TaskView>) -> Subscription {
-    cx.subscribe(composer, |this, _, ComposerOverlay(room), cx| {
-        this.overlay = *room;
-        this.overlay_changed(cx);
-    })
-}
-
-impl TaskView {
-    /// The room a popup open over the history takes: the composer's, or
-    /// the context line's Connectors panel, which rises above the composer
-    /// the same way.
-    fn overlay_room(&self) -> f32 {
-        if self.connectors_open {
-            self.overlay.max(self.connectors_room)
-        } else {
-            self.overlay
-        }
-    }
-
-    /// The history's last line moves above an opened or resized popup
-    /// while the history follows its end.
-    fn overlay_changed(&mut self, cx: &mut Context<'_, Self>) {
-        if self.rows.read(cx).is_following_tail() {
-            self.rows.update(cx, MessageScrollerState::scroll_to_end);
-        }
-        cx.notify();
-    }
-}
-
-/// The footer's room above the composer (`pt_1`): a popup rising from the
-/// composer covers that much before it reaches the history.
-const FOOTER_TOP: f32 = ensemblr_ui::space::TIGHT;
-
 /// How often the working row's clock moves on.
 const TICK: Duration = Duration::from_secs(1);
 
@@ -174,8 +139,6 @@ struct OutputsFold {
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
     composer: Entity<Composer>,
-    /// The room the composer's open popup takes over the history.
-    overlay: f32,
     /// Claude's Questions, above the composer while they wait.
     questions: Entity<QuestionCard>,
     rows: Entity<MessageScrollerState>,
@@ -238,10 +201,12 @@ pub(crate) struct TaskView {
     connector_others: Entity<ConnectorList>,
     /// Whether the context line's Connectors panel is open.
     connectors_open: bool,
-    /// Lifts the Connectors panel above the composer.
+    /// The room above the Connectors panel's button, which the panel
+    /// sizes to.
     connectors_lift: ensemblr_ui::model_picker::Lift,
-    /// The room the open Connectors panel takes above the composer.
-    connectors_room: f32,
+    /// The context line's menu of the modes to attach a Folder with, while
+    /// open.
+    folder_menu: Option<Entity<gpui_component::menu::PopupMenu>>,
     /// The address field of the header's Collaborators panel.
     invite: Entity<InputState>,
     /// Whether the header's Collaborators panel is open.
@@ -322,21 +287,16 @@ impl TaskView {
                 this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
             cx.observe(&read_pictures, |this, _, cx| this.redraw_history(cx)),
-            follow_overlay(&composer, cx),
             cx.observe(&previews, |this, _, cx| {
                 this.measure_outputs(cx);
                 cx.notify();
             }),
             follow_presence(&presence, cx),
         ];
-        // Its own top: a waiting permission card's, when one shows, so the
-        // panel rises above the card rather than over it.
-        let connectors_lift = ensemblr_ui::model_picker::Lift::default();
         let mut view = Self {
             rebuilds: model.read(cx).rebuilds(),
             model,
             composer,
-            overlay: 0.,
             questions,
             rows,
             rail,
@@ -368,8 +328,8 @@ impl TaskView {
             connector_list,
             connector_others,
             connectors_open: false,
-            connectors_lift,
-            connectors_room: 0.,
+            connectors_lift: ensemblr_ui::model_picker::Lift::default(),
+            folder_menu: None,
             invite,
             collaborators_open: false,
             publish_open: false,
@@ -670,9 +630,10 @@ impl TaskView {
                             prompt.request
                         )))
                         .relative()
-                        // The first card's top is where the Connectors
-                        // panel rises from.
-                        .when(at == 0, |card| card.child(self.connectors_lift.field()))
+                        // The composer's tips open above the first card.
+                        .when(at == 0, |card| {
+                            card.child(ensemblr_ui::tooltip::composer_edge())
+                        })
                         .min_h_0()
                         .overflow_y_scroll()
                         // The scroll box clips: room for the card's shadow.
@@ -714,7 +675,7 @@ impl TaskView {
                                 .relative()
                                 .child(self.composer.clone())
                                 .when(prompts.is_empty(), |composer| {
-                                    composer.child(self.connectors_lift.field())
+                                    composer.child(ensemblr_ui::tooltip::composer_edge())
                                 }),
                         )
                         .children(model.info().map(|info| self.context_line(info, cx))),
@@ -818,19 +779,9 @@ impl Render for TaskView {
                         )
                         .into_any_element()
                     } else {
-                        let room = self.overlay_room();
-                        div()
-                            .relative()
-                            .size_full()
-                            .pb(px((room - FOOTER_TOP).max(0.)))
-                            .child(self.history(cx))
-                            .when(room > 0., |history| {
-                                history.child(
-                                    ensemblr_ui::chrome::overlay_fade(cx)
-                                        .bottom(px((room - FOOTER_TOP).max(0.))),
-                                )
-                            })
-                            .into_any_element()
+                        // A popup from the composer floats over the history,
+                        // which keeps its place under it.
+                        self.history(cx).into_any_element()
                     }))
                     .child(self.footer(&prompts, cx)),
             )

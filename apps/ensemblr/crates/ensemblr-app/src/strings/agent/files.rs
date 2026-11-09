@@ -6,6 +6,8 @@ use crate::model::agent::files::{Blocked, Undo};
 
 /// The attach-and-link button's tooltip.
 pub(crate) const MENU: &str = "Attach a folder or link a directory";
+/// The attach-and-link button's label while no directory is linked.
+pub(crate) const ADD: &str = "Add Folder";
 /// The menu's heading over the directories linked lately.
 pub(crate) const RECENT: &str = "Recent";
 /// The menu's Recent heading with nothing under it.

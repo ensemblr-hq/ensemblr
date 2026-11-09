@@ -309,10 +309,7 @@ impl ChatTabsView {
             composer: None,
             slot: Slot::Composer,
             picked: None,
-            composer_height: ComposerHeight {
-                height: 0.,
-                overlay: false,
-            },
+            composer_height: ComposerHeight { height: 0. },
             surface: None,
             _subscriptions: subscriptions,
             _views: Vec::new(),
@@ -531,10 +528,10 @@ impl ChatTabsView {
     /// state, with the composer's height free under it.
     fn timeline_area(&self, shown: &Shown, composer: bool, cx: &Context<'_, Self>) -> AnyElement {
         let waits = crate::ui::control::waits(shown.tabs.read(cx).workspace(), cx);
-        let (room, overlay) = if shown.slot == Slot::Composer && !waits {
-            (shown.composer_height.height, shown.composer_height.overlay)
+        let room = if shown.slot == Slot::Composer && !waits {
+            shown.composer_height.height
         } else {
-            (0., false)
+            0.
         };
         let inside = match (&shown.timeline, shown.tabs.read(cx).active()) {
             (Some((_, view, _)), _) => region(view.clone()),
@@ -564,10 +561,6 @@ impl ChatTabsView {
             .pb(px(room))
             .probe("chat-timeline")
             .child(inside)
-            // A popup's top edge: the last line dissolves into it.
-            .when(overlay, |area| {
-                area.child(ensemblr_ui::chrome::overlay_fade(cx).bottom(px(room)))
-            })
             .into_any_element()
     }
 }
@@ -643,7 +636,6 @@ impl Render for ChatTabsView {
                     .flex_1()
                     .min_h_0()
                     .child(self.timeline_area(shown, composer.is_some(), cx))
-                    .child(strip_fade(cx))
                     .when_some(composer, |area, composer| {
                         area.child(div().absolute().inset_0().child(region(composer)))
                     }),
@@ -681,32 +673,6 @@ fn branching(cx: &App) -> AnyElement {
                 .child(crate::strings::chat::tabs::BRANCHING),
         )
         .into_any_element()
-}
-
-/// How far the transcript fades out under the tab strip.
-pub(crate) const STRIP_FADE: f32 = ensemblr_ui::space::PAGE;
-
-/// The solid lip at the fade's top, where a line half under the strip
-/// would still read as cut.
-const STRIP_LIP: f32 = ensemblr_ui::space::TIGHT;
-
-/// A fade from the background over the transcript's top edge, so a line
-/// scrolled under the tab strip dissolves instead of being cut mid-glyph.
-/// It takes no clicks.
-fn strip_fade(cx: &App) -> impl IntoElement {
-    let background = cx.theme().background;
-    v_flex()
-        .absolute()
-        .top_0()
-        .left_0()
-        .right_0()
-        .h(px(STRIP_FADE))
-        .child(div().flex_none().h(px(STRIP_LIP)).bg(background))
-        .child(div().flex_1().bg(gpui::linear_gradient(
-            180.,
-            gpui::linear_color_stop(background, 0.),
-            gpui::linear_color_stop(background.opacity(0.), 1.),
-        )))
 }
 
 /// The attention card in the composer's place: its column, its room above
