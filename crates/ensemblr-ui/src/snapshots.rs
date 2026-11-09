@@ -16,6 +16,7 @@ pub mod tables;
 /// past a shot that fails.
 pub mod runner;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -25,7 +26,8 @@ use std::sync::Arc;
 
 use gpui::base::Root;
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Entity, HeadlessAppContext, Pixels, Render, Size, Window,
+    AnyWindowHandle, App, AppContext as _, Entity, HeadlessAppContext, Pixels, PlatformTextSystem,
+    Render, Size, Window,
 };
 use gpui_component::{Theme, ThemeMode};
 use sha2::{Digest as _, Sha256};
@@ -214,9 +216,8 @@ pub fn headless() -> HeadlessAppContext {
 
 /// [`headless`], in `look`.
 fn headless_in(look: Look) -> HeadlessAppContext {
-    let text_system = gpui::platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(
-        text_system,
+        text_system(look),
         Arc::new(Assets),
         gpui::platform::current_headless_renderer,
     );
@@ -227,4 +228,24 @@ fn headless_in(look: Look) -> HeadlessAppContext {
         cx.set_global(crate::window_frame::Offscreen);
     });
     cx
+}
+
+/// The platform's text system for `look`'s headless apps, made once per
+/// thread and look. A platform built only to take its text system never
+/// drops on Linux (its event loop's sources hold the loop), so one per
+/// render left a core-count dispatcher and a timer thread behind each time,
+/// and a full run hit the user's task limit.
+fn text_system(look: Look) -> Arc<dyn PlatformTextSystem> {
+    thread_local! {
+        static MADE: RefCell<Vec<(Look, Arc<dyn PlatformTextSystem>)>> =
+            const { RefCell::new(Vec::new()) };
+    }
+    MADE.with_borrow_mut(|made| {
+        if let Some((_, text_system)) = made.iter().find(|(made_for, _)| *made_for == look) {
+            return text_system.clone();
+        }
+        let text_system = gpui::platform::current_platform(true).text_system();
+        made.push((look, text_system.clone()));
+        text_system
+    })
 }
