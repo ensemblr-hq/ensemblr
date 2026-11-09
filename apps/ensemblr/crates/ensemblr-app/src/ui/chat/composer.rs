@@ -1,12 +1,15 @@
 //! The composer (phase 8, Builder C; the plan's §1.5 and §3.6): the field
 //! with its inline attachments, the tray of stored text above it, the
 //! follow-up queue's strip, the `@` `/` `#` popups, the model and
-//! thinking picker, the context gauge, Send and Stop. Its own private views go in `composer/`.
+//! thinking picker, the context gauge, Send and Stop, and the quiet line
+//! under it with the Connectors and the linked directories. Its own
+//! private views go in `composer/`.
 //!
 //! The Main window caches it over the whole centre (`ui::chat::view`): it
 //! draws at its bottom, and says how tall it drew ([`ComposerHeight`]) so
-//! the timeline keeps that room. Its root takes no pointer events, so the
-//! timeline under its empty top still scrolls. What it shows from the
+//! the timeline keeps that room; a popup it opens floats over the
+//! timeline. Its root takes no pointer events, so the timeline under its
+//! empty top still scrolls. What it shows from the
 //! summaries and the timeline is worked out when they change, and it
 //! notifies only when that changed: while an agent streams it draws
 //! nothing; a keystroke draws it alone.
@@ -54,15 +57,12 @@ pub(super) const BOTTOM: f32 = 16.;
 /// The space the timeline keeps between its last row and the composer.
 pub(super) const ABOVE: f32 = 12.;
 
-/// How tall the composer drew, with the popup open above it: the Main
-/// window keeps that room under the timeline, so its last line ends above
-/// the popup, and fades the timeline's bottom edge while `overlay`.
+/// How tall the composer drew: the Main window keeps that room under the
+/// timeline. A popup it opens floats over the timeline and takes none.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ComposerHeight {
     /// The room, from the bottom of the chat's column.
     pub(crate) height: f32,
-    /// A popup is open over the timeline.
-    pub(crate) overlay: bool,
 }
 
 /// What the composer shows from the summaries, the preferences and the
@@ -118,16 +118,9 @@ pub(crate) struct ComposerView {
     facts: Facts,
     /// The model picker, while open.
     picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
-    /// Where the picker opens: above the composer, clear of its field.
-    lift: ensemblr_ui::model_picker::Lift,
-    /// The same for the attach menu.
-    attach_lift: ensemblr_ui::model_picker::Lift,
-    /// The same for the gauge's popover.
-    gauge_lift: ensemblr_ui::model_picker::Lift,
-    /// The same for the Connectors panel.
+    /// The room above the Connectors panel's button, which the panel
+    /// sizes to.
     connectors_lift: ensemblr_ui::model_picker::Lift,
-    /// How far the open popup last rose above the composer's top edge.
-    overlay: f32,
     /// What it last told the Main window.
     reported: Option<ComposerHeight>,
     /// The gauge's popover is open.
@@ -198,7 +191,6 @@ impl ComposerView {
         if let Some(dictation) = &dictation {
             subscriptions.extend(Self::follow_dictation(dictation, window, cx));
         }
-        let lift = ensemblr_ui::model_picker::Lift::default();
         let mut this = Self {
             state,
             tab,
@@ -206,11 +198,7 @@ impl ComposerView {
             sync_banner,
             facts: Facts::default(),
             picker: None,
-            lift: lift.clone(),
-            attach_lift: lift.sibling(),
-            gauge_lift: lift.sibling(),
-            connectors_lift: lift.sibling(),
-            overlay: 0.,
+            connectors_lift: ensemblr_ui::model_picker::Lift::default(),
             reported: None,
             gauge_open: false,
             connectors_open: false,
@@ -455,57 +443,19 @@ impl ComposerView {
         self.report(cx);
     }
 
-    /// Whether a popup is open over the timeline: the `@` `/` list, the
-    /// model picker, the gauge, the Connectors panel or the attach menu.
-    fn overlay_open(&self, cx: &App) -> bool {
-        let state = self.state.read(cx);
-        state.popup().is_some()
-            || self.picker.is_some()
-            || self.gauge_open
-            || self.connectors_open
-            || crate::ui::agent::files::menu_open(&self.state, cx)
-    }
-
-    /// Keeps how far the open popup rises, from its probe.
-    pub(super) fn overlay_measured(&mut self, rise: f32, cx: &mut Context<'_, Self>) {
-        if (self.overlay - rise).abs() > 0.5 {
-            self.overlay = rise;
-            self.report(cx);
-        }
-    }
-
     /// Tells the Main window the room to keep, when that changed: the
-    /// composer's, and with a popup open, up to the popup's top.
+    /// composer's own. Its popups float over the timeline.
     fn report(&mut self, cx: &mut Context<'_, Self>) {
-        let overlay = self.overlay_open(cx) && self.overlay > 0.;
-        let height = if overlay {
-            self.height - ABOVE + self.overlay
-        } else {
-            self.height
+        let now = ComposerHeight {
+            height: self.height,
         };
-        let now = ComposerHeight { height, overlay };
-        let same = self.reported.is_some_and(|was| {
-            was.overlay == now.overlay && (was.height - now.height).abs() <= 0.5
-        });
+        let same = self
+            .reported
+            .is_some_and(|was| (was.height - now.height).abs() <= 0.5);
         if !same {
             self.reported = Some(now);
             cx.emit(now);
         }
-    }
-
-    /// A probe for a popup's box that keeps how far it rises: a
-    /// Popover's frame sits its gap and ring above the composer, while
-    /// the `@` `/` list's box holds its own gap.
-    pub(super) fn overlay_probe(popover: bool, cx: &Context<'_, Self>) -> impl IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        ensemblr_ui::model_picker::height_probe(move |height, cx| {
-            let rise = if popover {
-                ensemblr_ui::model_picker::rise(height)
-            } else {
-                f32::from(height)
-            };
-            let _gone = view.update(cx, |this, cx| this.overlay_measured(rise, cx));
-        })
     }
 
     /// The room the tray has now.
@@ -575,6 +525,59 @@ impl ComposerView {
         })
     }
 
+    /// The column it draws, top down: the plan bar, the notices, the
+    /// queue, the tray and the offer, then the frame with the quiet line
+    /// under it, measured as it paints.
+    fn stack(&self, window: &Window, cx: &Context<'_, Self>) -> gpui::Div {
+        let measured = cx.entity().downgrade();
+        v_flex()
+            .relative()
+            .w_full()
+            .gap_2()
+            .children(crate::ui::agent::modes::plan_bar(&self.state, cx))
+            .children(
+                self.sync_banner
+                    .read(cx)
+                    .is_visible()
+                    .then(|| crate::ui::sync::banner(self.sync_banner.clone(), cx)),
+            )
+            .children(self.facts.secrets.clone().map(|notice| {
+                crate::ui::integrations::secrets::workspace_notice(&self.state, notice, cx)
+            }))
+            .children(parts::queue_strip(
+                &self.facts.queue,
+                self.facts.parked,
+                &self.state,
+                cx,
+            ))
+            .children(parts::tray(&self.state, self.tray_room(), cx))
+            .children(crate::ui::agent::files::link_offer(&self.state, cx))
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_1()
+                    .child(self.field_box(window, cx))
+                    .child(self.footer(cx)),
+            )
+            .child(ensemblr_ui::tooltip::composer_edge())
+            .child(
+                canvas(
+                    move |bounds: Bounds<Pixels>, _, cx| {
+                        let height = f32::from(bounds.size.height);
+                        let width = f32::from(bounds.size.width);
+                        let _gone = measured.update(cx, |this, cx| {
+                            this.measured(height + BOTTOM + ABOVE, width, cx);
+                        });
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+    }
+
     /// The box: the field, the problem, and the toolbar.
     fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
@@ -632,48 +635,8 @@ impl Render for ComposerView {
         #[cfg(test)]
         self.renders.set(self.renders.get() + 1);
         self.grow.fit(&self.input, LINE, window, cx);
-        let measured = cx.entity().downgrade();
         let popup = self.popup(cx);
-        let stack = v_flex()
-            .relative()
-            .w_full()
-            .gap_2()
-            .children(crate::ui::agent::modes::plan_bar(&self.state, cx))
-            .children(
-                self.sync_banner
-                    .read(cx)
-                    .is_visible()
-                    .then(|| crate::ui::sync::banner(self.sync_banner.clone(), cx)),
-            )
-            .children(self.facts.secrets.clone().map(|notice| {
-                crate::ui::integrations::secrets::workspace_notice(&self.state, notice, cx)
-            }))
-            .children(parts::queue_strip(
-                &self.facts.queue,
-                self.facts.parked,
-                &self.state,
-                cx,
-            ))
-            .children(parts::tray(&self.state, self.tray_room(), cx))
-            .children(crate::ui::agent::files::linked_row(&self.state, cx))
-            .child(self.field_box(window, cx))
-            .child(self.lift.field())
-            .child(
-                canvas(
-                    move |bounds: Bounds<Pixels>, _, cx| {
-                        let height = f32::from(bounds.size.height);
-                        let width = f32::from(bounds.size.width);
-                        let _gone = measured.update(cx, |this, cx| {
-                            this.measured(height + BOTTOM + ABOVE, width, cx);
-                        });
-                    },
-                    |_, (), _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            );
+        let stack = self.stack(window, cx);
         let column = cx.entity().downgrade();
         let heading = self.heading(cx);
         let centred = heading.is_some();

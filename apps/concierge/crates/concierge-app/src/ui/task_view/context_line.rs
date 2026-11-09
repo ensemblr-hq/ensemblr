@@ -6,19 +6,21 @@
 
 use concierge_client::TaskInfo;
 use ensemblr_ui::parts::SmallText as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px,
+    Anchor, Context, DismissEvent, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Styled as _, Window, div, px,
 };
+use gpui_component::menu::PopupMenu;
+use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::TaskView;
 use super::reach::reach_picker;
+use crate::model::folder_mode::attach_choices;
 use crate::ui::connectors::connectors_popover;
-use crate::ui::folders::{attach_button, folder_chips};
-
-/// How tall the hairline between the line's groups is: a control's
-/// text, not its whole height.
-const SEPARATOR_HEIGHT: f32 = 14.;
+use crate::ui::folder_mode::mode_menu;
+use crate::ui::folders::{attach_trigger, folder_chips};
 
 impl TaskView {
     /// The line for the Task `info`: what it may do and the Connectors it
@@ -53,13 +55,7 @@ impl TaskView {
             )
             // A hairline between what the Task may do and where it works,
             // so the two groups read apart.
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(1.))
-                    .h(px(SEPARATOR_HEIGHT))
-                    .bg(cx.theme().border),
-            )
+            .child(ensemblr_ui::composer_frame::line_rule(cx))
             .child(
                 h_flex()
                     .debug_selector(|| "task-folders".to_owned())
@@ -68,7 +64,7 @@ impl TaskView {
                     .flex_wrap()
                     .gap_1()
                     .children(chips)
-                    .child(attach_button(&self.model, labelled, cx)),
+                    .child(self.folder_button(labelled, cx)),
             )
     }
 
@@ -76,11 +72,6 @@ impl TaskView {
     /// choose otherwise, once the daemon has said.
     fn connectors_button(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
         let view = cx.entity().downgrade();
-        let measured = cx.entity().downgrade();
-        let probe = ensemblr_ui::model_picker::height_probe(move |height, cx| {
-            let room = ensemblr_ui::model_picker::rise(height);
-            let _gone = measured.update(cx, |view, cx| view.connectors_measured(room, cx));
-        });
         let popover = connectors_popover(
             &self.connectors,
             (&self.connector_list, &self.connector_others),
@@ -93,8 +84,7 @@ impl TaskView {
             &self.connectors_lift,
             cx,
         )?
-        .offset(self.connectors_lift.offset())
-        .child(probe);
+        .offset(px(ensemblr_ui::parts::POPOVER_OFFSET));
         Some(
             div()
                 .relative()
@@ -104,19 +94,61 @@ impl TaskView {
         )
     }
 
-    /// The open Connectors panel painted `room` tall above the composer.
-    fn connectors_measured(&mut self, room: f32, cx: &mut Context<'_, Self>) {
-        if (self.connectors_room - room).abs() > 0.5 {
-            self.connectors_room = room;
-            self.overlay_changed(cx);
+    /// Add Folder and its menu of the two modes, just above the button.
+    /// The menu's surface is the composer's, so it opens in a raised
+    /// popover frame: over the composer, a bare menu would blend into it.
+    fn folder_button(&self, labelled: bool, cx: &Context<'_, Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let open = self.folder_menu.clone();
+        let popover = ensemblr_ui::chrome::overlay(Popover::new("task-attach-folder"), cx)
+            .p_0()
+            .anchor(Anchor::BottomLeft)
+            .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
+            .trigger(attach_trigger(&self.model, labelled, cx))
+            .open(open.is_some())
+            .on_open_change(move |open: &bool, window, cx| {
+                let open = *open;
+                let _gone = view.update(cx, |view, cx| view.set_folder_menu(open, window, cx));
+            })
+            .when_some(open, |popover, menu| {
+                popover.content(move |_, _, _| menu.clone())
+            });
+        div().flex_none().child(popover)
+    }
+
+    /// Opens Add Folder's menu, the keyboard in it, or closes it. It stays
+    /// shut while the Task holds back changes, as its button is off.
+    fn set_folder_menu(&mut self, open: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !open || self.model.read(cx).held_back(cx) {
+            if self.folder_menu.take().is_some() {
+                cx.notify();
+            }
+            return;
         }
+        let model = self.model.clone();
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            let model = model.clone();
+            mode_menu(menu, attach_choices(), window, cx, move |mode, _, cx| {
+                model.update(cx, |model, cx| model.attach_folder(mode, cx));
+            })
+        });
+        // A pick or ⎋ dismisses the menu, and the popover with it.
+        cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+            if this.folder_menu.take().is_some() {
+                cx.notify();
+            }
+        })
+        .detach();
+        menu.focus_handle(cx).focus(window, cx);
+        self.folder_menu = Some(menu);
+        cx.notify();
     }
 
     /// Opens or closes the Connectors panel.
     pub(crate) fn set_connectors_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
         if self.connectors_open != open {
             self.connectors_open = open;
-            self.overlay_changed(cx);
+            cx.notify();
         }
     }
 }

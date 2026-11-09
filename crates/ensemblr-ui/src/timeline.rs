@@ -12,6 +12,7 @@
 //! the user's prompts to jump between them; its module says how to add it.
 
 pub mod actions;
+pub mod chips;
 mod draw;
 pub mod image_read;
 pub mod model;

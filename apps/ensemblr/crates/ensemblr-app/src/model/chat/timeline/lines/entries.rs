@@ -3,9 +3,10 @@
 //! request, Questions, a notice, a failure and a refused tool, a plan.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use ensemblr_core::attachment::AttachmentKind;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, Token};
 use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
     EntryKind, QuestionItem, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
@@ -201,6 +202,7 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
             .iter()
             .map(|token| attachment(&token.attachment))
             .collect(),
+        inline: inline(tokens),
         can_branch: facts.detail.is_some_and(|detail| detail.can_branch),
         branch: facts
             .branch
@@ -236,6 +238,7 @@ pub(super) fn pending(id: u64, message: &Message, state: &EchoState) -> Line {
                 .iter()
                 .map(|token| attachment(&token.attachment))
                 .collect(),
+            inline: inline(&message.tokens),
             state,
             expanded: true,
             ..Prompt::default()
@@ -250,7 +253,16 @@ fn stored(attachment: &ensemblr_core::attachment::Attachment) -> Stored {
     }
 }
 
-fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> Attachment {
+/// Where each of `tokens` sits in its prompt's text, in bytes.
+pub(crate) fn inline(tokens: &[Token]) -> Vec<Range<usize>> {
+    tokens
+        .iter()
+        .map(|token| token.range.start as usize..token.range.end as usize)
+        .collect()
+}
+
+/// A prompt's file, as its chip shows it.
+pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> Attachment {
     Attachment {
         path: attachment.path.clone(),
         picture: None,

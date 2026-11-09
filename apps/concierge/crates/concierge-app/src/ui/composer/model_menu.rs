@@ -57,11 +57,10 @@ impl Composer {
             "The model and thinking level this Task runs on, from its next message".to_owned()
         });
         let open = self.picker.clone();
-        let popover = ensemblr_ui::chrome::overlay(Popover::new("model-picker"), cx)
+        ensemblr_ui::chrome::overlay(Popover::new("model-picker"), cx)
             .anchor(Anchor::BottomLeft)
-            .offset(self.lift.offset())
+            .offset(gpui::px(ensemblr_ui::parts::POPOVER_OFFSET))
             .p_0()
-            .child(Self::overlay_probe(true, cx))
             .trigger(trigger)
             .open(open.is_some())
             .on_open_change(cx.listener(|this, open: &bool, window, cx| {
@@ -73,8 +72,7 @@ impl Composer {
             }))
             .when_some(open, |popover, picker| {
                 popover.content(move |_, _, _| div().child(picker.clone()))
-            });
-        div().relative().child(popover).child(self.lift.trigger())
+            })
     }
 
     /// Opens the picker on the Task's models, every installed Harness's

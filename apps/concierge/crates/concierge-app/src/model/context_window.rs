@@ -5,10 +5,6 @@
 use concierge_client::ContextWindowUsage;
 use concierge_core::Harness;
 
-/// Past this share of the window the meter changes colour, so the user
-/// sees it coming before Claude Code compacts the conversation.
-const MOSTLY_FULL: f64 = 0.8;
-
 /// How much of the window the conversation takes, from 0 to 1.
 #[must_use]
 pub(crate) fn fraction(usage: ContextWindowUsage) -> f32 {
@@ -33,10 +29,11 @@ pub(crate) fn percent(usage: ContextWindowUsage) -> u32 {
     percent
 }
 
-/// Whether the window is mostly full: past 80%.
+/// Whether the window is mostly full: past 80%, where the shared ring
+/// (`ensemblr_ui::context_ring`) changes colour.
 #[must_use]
 pub(crate) fn is_mostly_full(usage: ContextWindowUsage) -> bool {
-    share(usage) > MOSTLY_FULL
+    ensemblr_ui::context_ring::is_mostly_full(share(usage))
 }
 
 /// The tokens used and the window, as `714.8k/1.0M`.
@@ -53,7 +50,8 @@ pub(crate) fn summary(usage: ContextWindowUsage) -> String {
 
 /// `used` over `window`, kept between 0 and 1: a window of 0 is empty, and
 /// a conversation over its window is full.
-fn share(usage: ContextWindowUsage) -> f64 {
+#[must_use]
+pub(crate) fn share(usage: ContextWindowUsage) -> f64 {
     if usage.window == 0 {
         return 0.;
     }

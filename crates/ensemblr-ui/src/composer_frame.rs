@@ -2,11 +2,15 @@
 //! surface a step lighter than the history under it, rounded, on a 1 px
 //! edge and a small shadow, with the field and its toolbar inside. The
 //! toolbar's groups sit [`GROUP_GAP`] apart, their controls
-//! [`CONTROL_GAP`] apart, every control at the default button size.
+//! [`CONTROL_GAP`] apart, every control at the default button size. Under
+//! the frame a quiet line of [`quiet`] buttons in muted ink says where the
+//! chat works, its groups split by a [`line_rule`].
 
 use gpui::{App, Div, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _, div};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, v_flex};
 
+use crate::state::Fill;
 use crate::type_ramp::TypeRamp as _;
 
 /// What the frame says while files are dragged over it.
@@ -27,6 +31,35 @@ pub fn group_rule(cx: &App) -> Div {
         .flex_none()
         .w(gpui::px(1.))
         .h(gpui::px(crate::icon_size::ROW))
+        .bg(cx.theme().border)
+}
+
+/// How tall the hairline between the quiet line's groups is: a control's
+/// text, not its whole height.
+const LINE_RULE_HEIGHT: f32 = 14.;
+
+/// `button` as a ghost in muted ink, for the quiet line under the frame
+/// (Concierge's Task context): it reads as the line's text until the
+/// pointer is on it.
+#[must_use]
+pub fn quiet(button: Button, cx: &App) -> Button {
+    let theme = cx.theme();
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .foreground(theme.muted_foreground)
+            .hover(Fill::Quiet.color(cx))
+            .active(Fill::QuietPressed.color(cx)),
+    )
+}
+
+/// The hairline between two groups of the quiet line under the frame, so
+/// what the chat may do and where it works read apart.
+#[must_use]
+pub fn line_rule(cx: &App) -> Div {
+    div()
+        .flex_none()
+        .w(gpui::px(1.))
+        .h(gpui::px(LINE_RULE_HEIGHT))
         .bg(cx.theme().border)
 }
 

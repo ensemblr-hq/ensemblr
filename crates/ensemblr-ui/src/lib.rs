@@ -15,7 +15,8 @@
 //! through [`dialog`], every tooltip through [`tooltip`], every split
 //! button through [`split_button`], and a composer's dictation through
 //! [`dictation`]. Both composers show the model through [`model_trigger`]
-//! and change it in [`model_picker`], with the Harnesses' [`harness_mark`]s.
+//! and change it in [`model_picker`], with the Harnesses' [`harness_mark`]s,
+//! and how full the context window is through [`context_ring`].
 //! Both list a chat's Connectors in [`connectors`]' panel. A control inside
 //! a control (a tab's ×, a field's clear) is a [`nested`] one. Every control's
 //! hover, pressed, selected, focus and disabled look comes from [`state`].
@@ -28,6 +29,7 @@ pub mod chrome;
 pub mod clock;
 pub mod composer_frame;
 pub mod connectors;
+pub mod context_ring;
 pub mod dialog;
 pub mod dictation;
 pub mod file_icon;

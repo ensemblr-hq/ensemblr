@@ -29,7 +29,7 @@ use crate::model::folders::{Mapping, can_forget, mapping, missing_note, place_of
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
 use crate::state::task::TaskModel;
-use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
+use crate::ui::folder_mode::{READ_ONLY_GLYPH, mode_button, mode_menu};
 use crate::ui::parts::{brand, file_name, quiet};
 
 /// A chip's height: the dense control's, as its buttons are.
@@ -47,16 +47,12 @@ const CHIP_MIN_WIDTH: f32 = 96.;
 const LINE_CHIPS: bool = true;
 
 /// The button in the Task's context line that attaches a Folder, read and
-/// write or read only as its menu picks, which opens upward from under the
-/// composer; `labelled` when the line has no Folder to read beside it.
-pub(crate) fn attach_button(
-    model: &Entity<TaskModel>,
-    labelled: bool,
-    cx: &App,
-) -> impl IntoElement {
+/// write or read only as the menu it opens picks (`TaskView`'s
+/// `folder_button`); `labelled` when the line has no Folder to read beside
+/// it, and off while the Task holds back changes.
+pub(crate) fn attach_trigger(model: &Entity<TaskModel>, labelled: bool, cx: &App) -> Button {
     let held_back = model.read(cx).held_back(cx);
-    let model = model.clone();
-    let button = quiet(Button::new("attach-folder"), cx)
+    quiet(Button::new("attach-folder"), cx)
         .dense()
         .icon(IconName::Plus)
         .when(labelled, |button| button.label("Add Folder"))
@@ -64,10 +60,8 @@ pub(crate) fn attach_button(
             HELD_BACK
         } else {
             "Attach a Folder"
-        });
-    attach_menu_button(button, held_back, Anchor::BottomLeft, move |mode, _, cx| {
-        model.update(cx, |model, cx| model.attach_folder(mode, cx));
-    })
+        })
+        .disabled(held_back)
 }
 
 /// What the button that opens the Task's Scratch says. The Scratch isn't a

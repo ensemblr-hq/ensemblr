@@ -1,8 +1,10 @@
 //! A prompt: the user's words verbatim in a bubble on the sunken step,
 //! right-aligned, at most 80% of the column. Stored text sits as small
 //! cards above it, pictures as thumbnails and other files as chips under
-//! it. Past [`PROMPT_LINES`](crate::timeline::model::PROMPT_LINES) lines or [`PROMPT_CHARS`](crate::timeline::model::PROMPT_CHARS) characters it is cut
-//! with Show more.
+//! it, but a file the words carry as a token is a chip in its place in them
+//! ([`chips`]). Past [`PROMPT_LINES`](crate::timeline::model::PROMPT_LINES)
+//! lines or [`PROMPT_CHARS`](crate::timeline::model::PROMPT_CHARS)
+//! characters it is cut with Show more.
 //! Branch from here is a ghost icon at the bubble's top left, shown while
 //! the pointer is on the prompt's row or the keyboard on the icon, as an
 //! earlier answer's Copy is; while its branch is on its way it spins and
@@ -24,6 +26,7 @@ use super::{Column, ROW_GROUP, frame, notes, text, tiles};
 use crate::parts::Dense as _;
 use crate::probe::Probe as _;
 use crate::timeline::actions::{FilePlace, TextPart};
+use crate::timeline::chips;
 use crate::timeline::model::{
     Attachment, BranchState, Id, Prompt, PromptState, Stored, cut_prompt,
 };
@@ -41,10 +44,16 @@ const HELD_OPACITY: f32 = 0.6;
 /// The prompt `prompt` at `id`.
 pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> AnyElement {
     let key = id.key.clone();
-    let body = bubble(column, id, prompt, cx);
+    let shown = shown(prompt);
+    let marked = chips::markdown(&prompt.text, &shown, &prompt.inline);
+    let body = bubble(column, id, prompt, (&shown, &marked), cx);
+    // A file drawn in the words isn't drawn again under them.
     let (pictures, files): (Vec<&Attachment>, Vec<&Attachment>) = prompt
         .attachments
         .iter()
+        .enumerate()
+        .filter(|(n, _)| !marked.inline.contains(n))
+        .map(|(_, file)| file)
         .partition(|file| file.is_picture && !file.mentioned);
     let thumbnails: Vec<AnyElement> = pictures
         .iter()
@@ -117,20 +126,35 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
     }
 }
 
-/// The bubble with the prompt's words, cut at [`PROMPT_LINES`](crate::timeline::model::PROMPT_LINES) unless
-/// expanded, and the branch button at its top left; `None` for a prompt
-/// with no words.
-fn bubble(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) -> Option<AnyElement> {
+/// The prompt's words as the bubble shows them: cut at
+/// [`PROMPT_LINES`](crate::timeline::model::PROMPT_LINES) unless expanded.
+fn shown(prompt: &Prompt) -> SharedString {
+    match cut_prompt(&prompt.text) {
+        Some(cut) if !prompt.expanded => cut.into(),
+        _ => prompt.text.clone(),
+    }
+}
+
+/// The bubble with the prompt's words `shown`, their tokens drawn as chips
+/// in place (`marked`), and the branch button at its top left; `None` for
+/// a prompt with no words.
+fn bubble(
+    column: &Column,
+    id: &Id,
+    prompt: &Prompt,
+    (shown, marked): (&SharedString, &chips::Marked),
+    cx: &mut App,
+) -> Option<AnyElement> {
     if prompt.text.is_empty() {
         return None;
     }
-    let cut = cut_prompt(&prompt.text);
-    let long = cut.is_some();
-    let shown: SharedString = match cut {
-        Some(cut) if !prompt.expanded => cut.into(),
-        _ => prompt.text.clone(),
+    let long = cut_prompt(&prompt.text).is_some();
+    // The app's own drawing marks the tokens itself, from the same words.
+    let words = if column.actions.text.is_some() || marked.inline.is_empty() {
+        text::text(column, id, TextPart::Prompt, shown, cx)
+    } else {
+        text::chipped(id, prompt, marked, cx)
     };
-    let words = text::text(column, id, TextPart::Prompt, &shown, cx);
     let more = long.then(|| show_more(column, id, prompt.expanded, cx));
     let pending = prompt.branch == BranchState::Pending;
     let branch = column
