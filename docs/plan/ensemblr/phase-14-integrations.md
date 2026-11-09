@@ -22,6 +22,7 @@ The user connects several Linear accounts and several Infisical Machine Identiti
 - **`ensemblr-secrets` (shared).** One interface for storing secrets. On Linux it uses Secret Service over D-Bus; the macOS Keychain comes in phase 18.
   - Check a library's license before adding it (ADR 0103), or write the D-Bus calls directly.
   - With no keyring, storing a secret is refused. The user can accept a weaker fallback explicitly: a file readable only by the user, holding values encrypted with a key kept beside it. Say plainly in the UI that this is weaker.
+  - A keyring that didn't answer isn't given up on: a daemon started with the session often asks before the Secret Service is up. The next call that needs it opens it again, at most every two seconds; a keyring the user left locked is asked at most once a minute, or at once when the user checks a Machine Identity again. A read that finds the keyring's session gone opens it again and reads once more.
   - Secrets are never written to config files, events or logs.
 - **Linear (Ensemblr 0.2 ADRs 0024, 0052).**
   - **Sign-in.** OAuth with PKCE, through a loopback callback server on the first free one of five fixed ports. Linear matches a redirect URI exactly, so the five are registered with the OAuth app, whose client id `app.linear.clientId` can override. The daemon serves the callback page.
@@ -38,6 +39,8 @@ The user connects several Linear accounts and several Infisical Machine Identiti
   - A repo with Issues turned off isn't an error, and a refresh from the toolbar always goes to the network.
 - **Infisical (Ensemblr 0.2 ADR 0051).**
   - **Client and accounts.** A hand-written REST client authenticating with Universal Auth. A Machine Identity's client id and secret go into `ensemblr-secrets`.
+    - It lists Secrets Management projects only, asks for what a folder imports, and on an older instance falls back to `/api/v1/workspace` and `/api/v3/secrets/raw` (whose `include_imports` is off unless asked).
+    - A Machine Identity's status is how its last login went, whoever asked for it: Connected, Client credentials refused (Infisical said 401 or 403), Instance unreachable, Keyring unavailable, or Client secret missing. The last two mean Infisical was never asked.
   - **Repo link.** The `[infisical]` block (`project_id`, `environment`, `path`, `project_name`, `site_url`) links a repo. A `.infisical.json` in the repo is shown as **Detected** and can be turned into that link.
   - **Live resolution.** Values are resolved when a terminal or run script launches. The last good values are kept as a fallback, with a notice when it's used.
   - **Never native chats.** Native chat agents never get these values.

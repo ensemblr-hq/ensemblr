@@ -19,6 +19,42 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-09 · Infisical and the keyring (TSC-312, phase 14)
+- **Decision:** A keyring that fails to open is opened again by the next call that needs it (every 2 s at most, a locked one every 60 s or when the user clicks Check again), instead of staying unavailable until the daemon restarts. A Machine Identity that can't read its client secret shows Keyring unavailable or Client secret missing, two new `InfisicalProblem`s (protocol 15), never Client credentials refused. Each fresh login, not only Check again, updates the row.
+- **Why:** the daemon starts with the session, and on KDE it asked before ksecretd answered. The one failed open stuck until restart, and every Infisical login then read as Infisical refusing the credentials. The keyring's module says nothing polls (ADR 0108), so retrying on demand won over a background retry loop. A dismissed unlock prompt shouldn't come back at every launch, which is why a locked keyring gets the longer wait.
+- **How to undo:** `ensemblr-daemon`'s `integrations/keyring.rs` (`reopened`, `attempt`, `lost`), `integrations/infisical.rs` (`Trouble`) and `infisical/account.rs` (`record`), plus the two variants in `ensemblr-protocol`; about an hour.
+- **ADR:** none; ADR 0125's decision stands.
+
+### 2026-11-09 · Infisical's API (TSC-312, phase 14)
+- **Decision:** The client lists only projects whose `type` is `secret-manager` (or none, on an older instance), falls back from `/api/v1/projects` to `/api/v1/workspace` on a 404, and asks for imports explicitly (`includeImports` on v4, `include_imports` on v3).
+- **Why:** Infisical's API reference gives v3's `include_imports` a default of `false`, so the v3 fallback dropped imported secrets. `/api/v1/projects` also lists KMS, certificate and PAM projects, which hold no secrets, and instances older than that route only have `/api/v1/workspace`.
+- **How to undo:** `ensemblr-infisical`'s `client.rs`, a few minutes.
+- **ADR:** none.
+
+### 2026-11-09 · Sidebar Workspace rows like 0.2's (TSC-312)
+- **Decision:** A sidebar Workspace row is laid out as Ensemblr 0.2's was. Line 1 has the mark, the name cut to one line with an ellipsis, the unread dot, and the change stats `+a −r` in the diff's green and red at the line's end. Line 2 has the branch in the secondary ink, or another Machine's lease while one holds the Workspace. A long name no longer takes both lines, and the agent's last line moves to the name's tooltip, under the whole name. The pin and menu sit on the row's own fill, which fades in over the ends of both lines, so under the pointer they cover the stats and the end of the branch. The lines no longer keep an empty 60 px gutter for them. A row the keyboard is on takes the hover fill. Below a 252 px sidebar the stats leave the row, as §3.5 of the design language already said. The mark's icons and colours, the Project headers and the Board card are unchanged.
+- **Why:** the owner asked for rows closer to 0.2's and sent screenshots of both apps. For this change the owner allowed reading 0.2's `src/` (`workspace-sidebar-item/`), which ADR 0103 otherwise forbids. Only the visual layout came from it: what each line shows, the stats' colours and where they sit. The GPUI code is new. The mark keeps ADR 0138's colours (blue only for Needs you, muted git states) instead of 0.2's green pull request icon, since the screenshots don't ask to reopen that ADR.
+- **How to undo:** `workspace_row`, `title_line`, `second_line` and `glyphs` in `ensemblr-app`'s `ui/sidebar/rows.rs`, and `change_stats_in_color` in `ui/review/parts.rs`. The width check for two-line names was `ui/sidebar/fit.rs`, deleted here. About an hour.
+- **ADR:** none.
+
+### 2026-11-09 · Sidebar Workspace rows like 0.2's (TSC-312)
+- **Decision:** A Project header shows its Workspace count only while it is folded and the count isn't 0. An unfolded header and a folded empty one show no number.
+- **Why:** the owner asked for the count only on folded Projects, after a screenshot of a column of headers each reading 0. Unfolded, the rows show how many there are. A folded empty Project hides nothing, so its 0 would be the same noise.
+- **How to undo:** the `.when(facts.collapsed && count > 0, ..)` in `project_header`, `ensemblr-app`'s `ui/sidebar/rows.rs`. Minutes.
+- **ADR:** none.
+
+### 2026-11-09 · rusqlite 0.41 for RUSTSEC-2026-0459
+- **Decision:** `rusqlite` moves from 0.40.2 to 0.41.1, which brings `libsqlite3-sys` 0.39.1 and bundled SQLite 3.54.1. It ships on the sidebar branch (#118) because the owner asked for that pull request's CI to pass.
+- **Why:** `cargo deny` started failing on RUSTSEC-2026-0459 (SQLite before 3.54.0 can return uninitialized page-cache memory for a crafted database and `-wal` pair), so `just ci` was red on master too. 0.41 is the first release with the patched SQLite. No code changed: the six pragmas the code sets are all on SQLite's `pragma_list`, which 0.41 now checks.
+- **How to undo:** revert the `rusqlite` line in `Cargo.toml` and its two `Cargo.lock` entries. Five minutes, but `cargo deny` fails again.
+- **ADR:** none.
+
+### 2026-11-09 · Sidebar drag reorder (TSC-312)
+- **Decision:** A Project header or Workspace row dropped on another takes that one's place: dropped on one below it, it lands after it, and on one above it, before it. The target shows a 2 px `drag.border` line on that edge. Pinned Workspaces keep their own order (`pinned_order` in the layout file), and they drag and move with ⌥↑ and ⌥↓ inside the pinned group only. A drag never pins or unpins a Workspace, or moves it to another Project.
+- **Why:** the owner reported that Projects couldn't be reordered by drag. The old drop always put the dragged item before the target, so a drag one place down did nothing and the last place was out of reach. Pinned rows couldn't be dragged at all. Placing by which half of the target the pointer is over, as the Board does, would need view state updated on every pointer move. Taking the target's place reaches every slot with the drop alone.
+- **How to undo:** `placed` and `keep` in `ensemblr-app`'s `model/sidebar.rs`, and `landing` in `ui/sidebar/rows.rs`. About half an hour.
+- **ADR:** none.
+
 ### 2026-11-08 · Board and issue marks (TSC-312)
 - **Decision:** An issue in a `started` state whose name contains "review", in any case, wears In review's green check; every other `started` state wears In progress's yellow ring.
 - **Why:** the owner asked issues to wear the Board's column marks, and Linear has no review type: "In Review" is a `started` state, the one agents move issues to.

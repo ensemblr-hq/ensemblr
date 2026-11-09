@@ -164,27 +164,51 @@ impl Client {
         })
     }
 
-    /// Every project `token`'s identity reaches, each with its
-    /// environments.
+    /// Every Secrets Management project `token`'s identity reaches, each
+    /// with its environments: `/api/v1/projects`, or `/api/v1/workspace`
+    /// when an older instance has no such route. A KMS, certificate or
+    /// other kind of project holds no secrets, so it isn't one.
     ///
     /// # Errors
     ///
     /// As every call.
     pub fn projects(&self, token: &AccessToken) -> Result<Vec<Project>, Error> {
+        match self.projects_at(token, "v1/projects") {
+            Err(Missing::NotFound) => self.projects_at(token, "v1/workspace"),
+            other => other,
+        }
+        .map_err(Missing::error)
+    }
+
+    fn projects_at(&self, token: &AccessToken, endpoint: &str) -> Result<Vec<Project>, Missing> {
         #[derive(Deserialize)]
         struct Projects {
             #[serde(alias = "workspaces")]
-            projects: Vec<Project>,
+            projects: Vec<Listed>,
+        }
+        #[derive(Deserialize)]
+        struct Listed {
+            #[serde(flatten)]
+            project: Project,
+            /// Its kind; an instance older than project kinds has none.
+            #[serde(default, rename = "type")]
+            kind: Option<String>,
         }
         let answer = self
             .agent
-            .get(format!("{}/api/v1/projects", self.site))
+            .get(format!("{}/api/{endpoint}", self.site))
             .header("Accept", "application/json")
             .header("Authorization", token.bearer().as_str())
             .call();
-        let body = read(answer)?;
-        let projects: Projects = serde_json::from_slice(&body).map_err(|_| Error::Unexpected)?;
-        Ok(projects.projects)
+        let body = read_or_missing(answer)?;
+        let projects: Projects =
+            serde_json::from_slice(&body).map_err(|_| Missing::Error(Error::Unexpected))?;
+        Ok(projects
+            .projects
+            .into_iter()
+            .filter(|listed| listed.kind.as_deref().is_none_or(|kind| kind == SECRETS))
+            .map(|listed| listed.project)
+            .collect())
     }
 
     /// The secrets of `scope`, references expanded: `/api/v4/secrets`, or
@@ -194,47 +218,66 @@ impl Client {
     ///
     /// As every call.
     pub fn secrets(&self, token: &AccessToken, scope: &Scope) -> Result<Secrets, Error> {
-        match self.secrets_at(token, scope, "v4/secrets", "projectId") {
-            Err(Missing::NotFound) => self
-                .secrets_at(token, scope, "v3/secrets/raw", "workspaceId")
-                .map_err(Missing::error),
-            other => other.map_err(Missing::error),
+        match self.secrets_at(token, scope, &V4) {
+            Err(Missing::NotFound) => self.secrets_at(token, scope, &V3),
+            other => other,
         }
+        .map_err(Missing::error)
     }
 
     fn secrets_at(
         &self,
         token: &AccessToken,
         scope: &Scope,
-        endpoint: &str,
-        project: &str,
+        endpoint: &SecretsEndpoint,
     ) -> Result<Secrets, Missing> {
         let recursive = if scope.recursive { "true" } else { "false" };
         let answer = self
             .agent
-            .get(format!("{}/api/{endpoint}", self.site))
-            .query(project, &scope.project_id)
+            .get(format!("{}/api/{}", self.site, endpoint.path))
+            .query(endpoint.project, &scope.project_id)
             .query("environment", &scope.environment)
             .query("secretPath", &scope.path)
             .query("recursive", recursive)
             .query("expandSecretReferences", "true")
+            .query(endpoint.imports, "true")
             .header("Accept", "application/json")
             .header("Authorization", token.bearer().as_str())
             .call();
-        let body = match answer {
-            Ok(mut answer) if answer.status().as_u16() == 404 => {
-                drop(answer.body_mut().read_to_vec());
-                return Err(Missing::NotFound);
-            }
-            answer => read(answer).map_err(Missing::Error)?,
-        };
+        let body = read_or_missing(answer)?;
         let answer: SecretsAnswer =
             serde_json::from_slice(&body).map_err(|_| Missing::Error(Error::Unexpected))?;
         Ok(answer.into_secrets())
     }
 }
 
-/// A secrets endpoint's refusal: missing, so an older one is asked.
+/// A Secrets Management project's `type`.
+const SECRETS: &str = "secret-manager";
+
+/// One of the routes that list a scope's secrets, with the names its query
+/// gives the project and the imports.
+struct SecretsEndpoint {
+    path: &'static str,
+    project: &'static str,
+    imports: &'static str,
+}
+
+/// Today's route.
+const V4: SecretsEndpoint = SecretsEndpoint {
+    path: "v4/secrets",
+    project: "projectId",
+    imports: "includeImports",
+};
+
+/// An older instance's: without `include_imports` it leaves out what a
+/// folder imports.
+const V3: SecretsEndpoint = SecretsEndpoint {
+    path: "v3/secrets/raw",
+    project: "workspaceId",
+    imports: "include_imports",
+};
+
+/// A route's refusal: missing, so an older one is asked.
 enum Missing {
     NotFound,
     Error(Error),
@@ -291,6 +334,19 @@ impl SecretsAnswer {
             secrets.values.push((raw.secret_key, Secret::from(value)));
         }
         secrets
+    }
+}
+
+/// The whole body of a 2xx answer, or [`Missing::NotFound`] for a 404.
+fn read_or_missing(
+    answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<Zeroizing<Vec<u8>>, Missing> {
+    match answer {
+        Ok(mut answer) if answer.status().as_u16() == 404 => {
+            drop(answer.body_mut().read_to_vec());
+            Err(Missing::NotFound)
+        }
+        answer => read(answer).map_err(Missing::Error),
     }
 }
 

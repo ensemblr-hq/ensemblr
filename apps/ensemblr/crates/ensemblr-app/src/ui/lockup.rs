@@ -4,11 +4,13 @@
 //! The kit sets the word in a face the app doesn't ship, and the e in three
 //! blues `svg()` can't paint, so both are the kit's renders, one per
 //! display scale, each drawn at exactly its size so no pixel is resampled.
+//! The dark wordmark wears the guide's CRT bloom and scanlines (ADR 0149).
 
 use std::sync::{Arc, LazyLock};
 
 use gpui::{
-    AnyElement, App, Context, Image, ImageFormat, IntoElement, Render, Styled as _, Window, img, px,
+    AnyElement, App, Context, Image, ImageFormat, IntoElement, ParentElement as _, Render,
+    Styled as _, Window, div, img, px,
 };
 use gpui_component::ActiveTheme as _;
 
@@ -19,20 +21,53 @@ const WORD_ASPECT: f32 = 1036. / 186.;
 /// wordmark starts at 64 px tall; below that its three bands close up.
 pub(crate) const WORD_HEIGHT: f32 = 64.;
 
-/// The kit's renders, for dark then light, at 1x, 2x and 3x.
-const SOURCES: [&[u8]; 6] = [
+/// The display scales the wordmark has a render for, every quarter from 1x
+/// to 3x. Each is drawn 1:1, so its scanlines fall on whole device rows and
+/// never beat.
+const SCALES: [f32; 9] = [1., 1.25, 1.5, 1.75, 2., 2.25, 2.5, 2.75, 3.];
+
+/// The room the dark wordmark's bloom takes on every side of the letters:
+/// past it the bloom is fully clear, so no edge shows. The light one is
+/// flat and takes none.
+const BLOOM: f32 = 64.;
+
+/// The dark wordmark, with the CRT bloom and scanlines, one per [`SCALES`].
+const DARK: [&[u8]; 9] = [
     include_bytes!("../../assets/brand/wordmark-dark@1x.png"),
+    include_bytes!("../../assets/brand/wordmark-dark@1.25x.png"),
+    include_bytes!("../../assets/brand/wordmark-dark@1.5x.png"),
+    include_bytes!("../../assets/brand/wordmark-dark@1.75x.png"),
     include_bytes!("../../assets/brand/wordmark-dark@2x.png"),
+    include_bytes!("../../assets/brand/wordmark-dark@2.25x.png"),
+    include_bytes!("../../assets/brand/wordmark-dark@2.5x.png"),
+    include_bytes!("../../assets/brand/wordmark-dark@2.75x.png"),
     include_bytes!("../../assets/brand/wordmark-dark@3x.png"),
+];
+
+/// The light wordmark, flat, one per [`SCALES`].
+const LIGHT: [&[u8]; 9] = [
     include_bytes!("../../assets/brand/wordmark-light@1x.png"),
+    include_bytes!("../../assets/brand/wordmark-light@1.25x.png"),
+    include_bytes!("../../assets/brand/wordmark-light@1.5x.png"),
+    include_bytes!("../../assets/brand/wordmark-light@1.75x.png"),
     include_bytes!("../../assets/brand/wordmark-light@2x.png"),
+    include_bytes!("../../assets/brand/wordmark-light@2.25x.png"),
+    include_bytes!("../../assets/brand/wordmark-light@2.5x.png"),
+    include_bytes!("../../assets/brand/wordmark-light@2.75x.png"),
     include_bytes!("../../assets/brand/wordmark-light@3x.png"),
 ];
 
-/// The renders as images, made once.
-static PICTURES: LazyLock<[Arc<Image>; 6]> = LazyLock::new(|| {
-    SOURCES.map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())))
+/// The renders as images, made once: dark then light.
+static PICTURES: LazyLock<[[Arc<Image>; 9]; 2]> = LazyLock::new(|| {
+    [DARK, LIGHT].map(|renders| {
+        renders.map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())))
+    })
 });
+
+/// The room a theme's wordmark takes on every side of the letters.
+const fn room(dark: bool) -> f32 {
+    if dark { BLOOM } else { 0. }
+}
 
 /// The coloured e's side in the title band: the kit's `mark.svg` (dark)
 /// and `mark-light.svg` (light), whose e fills about nine tenths of its
@@ -58,7 +93,7 @@ static MARKS: LazyLock<[Arc<Image>; 6]> = LazyLock::new(|| {
 /// it beside the name "Ensemblr": the caller checks.
 pub(crate) fn mark(window: &Window, cx: &App) -> AnyElement {
     match MARKS
-        .get(source(cx.theme().is_dark(), window.scale_factor()))
+        .get(mark_source(cx.theme().is_dark(), window.scale_factor()))
         .cloned()
     {
         Some(mark) => img(mark).flex_none().size(px(MARK)).into_any_element(),
@@ -66,9 +101,9 @@ pub(crate) fn mark(window: &Window, cx: &App) -> AnyElement {
     }
 }
 
-/// Where in [`SOURCES`] the render for a `dark` theme at display `scale`
+/// Where in [`MARK_SOURCES`] the e for a `dark` theme at display `scale`
 /// sits: the smallest at or above the scale, 3x at most.
-fn source(dark: bool, scale: f32) -> usize {
+fn mark_source(dark: bool, scale: f32) -> usize {
     let theme = if dark { 0 } else { 3 };
     let step = match scale {
         s if s <= 1. => 0,
@@ -76,6 +111,26 @@ fn source(dark: bool, scale: f32) -> usize {
         _ => 2,
     };
     theme + step
+}
+
+/// Which of [`SCALES`] the wordmark for a display at `scale` is drawn
+/// from: the exact step, else the next one up, 3x at most. A hair's
+/// tolerance keeps a scale the display rounded onto its step.
+fn source(scale: f32) -> usize {
+    SCALES
+        .iter()
+        .position(|&step| scale <= step + 1e-3)
+        .unwrap_or(SCALES.len() - 1)
+}
+
+/// A render's size in device pixels: the letters and `room` on every side,
+/// at `scale`.
+fn pixels(room: f32, scale: f32) -> (f32, f32) {
+    let (width, height) = extent();
+    (
+        ((width + 2. * room) * scale).round(),
+        ((height + 2. * room) * scale).round(),
+    )
 }
 
 /// The wordmark's width and height.
@@ -95,23 +150,71 @@ impl Lockup {
 
 impl Render for Lockup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let dark = cx.theme().is_dark();
+        let step = source(window.scale_factor());
+        let scale = SCALES.get(step).copied().unwrap_or(1.);
+        let room = room(dark);
+        // Sized from its own pixels, so at its step the picture covers
+        // exactly that many device pixels wherever it lands.
+        let (width, height) = pixels(room, scale);
         let picture = PICTURES
-            .get(source(cx.theme().is_dark(), window.scale_factor()))
+            .get(usize::from(!dark))
+            .and_then(|renders| renders.get(step))
             .cloned();
-        // Every source has its picture (a test holds it); none draws nothing.
-        match picture {
-            Some(word) => img(word)
-                .w(px(WORD_HEIGHT * WORD_ASPECT))
-                .h(px(WORD_HEIGHT))
-                .into_any_element(),
-            None => gpui::Empty.into_any_element(),
-        }
+        let (word_width, word_height) = extent();
+        // The layout box stays the letters'; the bloom spills past it, over
+        // whatever lies around. The panel's edges clip it only where it has
+        // faded out (ADR 0149).
+        div()
+            .relative()
+            .flex_none()
+            .w(px(word_width))
+            .h(px(word_height))
+            .children(picture.map(|word| {
+                img(word)
+                    .absolute()
+                    .left(px(-room))
+                    .top(px(-room))
+                    .w(px(width / scale))
+                    .h(px(height / scale))
+            }))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MARK, MARK_SOURCES, SOURCES, WORD_ASPECT, WORD_HEIGHT, extent, source};
+    use super::{
+        DARK, LIGHT, MARK, MARK_SOURCES, SCALES, WORD_HEIGHT, extent, mark_source, pixels, room,
+        source,
+    };
+
+    /// Each render's width and height in device pixels, dark then light,
+    /// one per [`SCALES`]: the letters, 356.5 by 64 at 1x, and on the dark
+    /// one the bloom's 64 a side.
+    const SIZES: [[(u32, u32); 9]; 2] = [
+        [
+            (484, 192),
+            (606, 240),
+            (727, 288),
+            (848, 336),
+            (969, 384),
+            (1090, 432),
+            (1211, 480),
+            (1332, 528),
+            (1453, 576),
+        ],
+        [
+            (356, 64),
+            (446, 80),
+            (535, 96),
+            (624, 112),
+            (713, 128),
+            (802, 144),
+            (891, 160),
+            (980, 176),
+            (1069, 192),
+        ],
+    ];
 
     /// A PNG's width and height, from its header.
     fn size(png: &[u8]) -> (u32, u32) {
@@ -121,21 +224,55 @@ mod tests {
 
     #[test]
     fn each_render_is_drawn_at_exactly_its_scale() {
-        let (word_height, aspect) = (f64::from(WORD_HEIGHT), f64::from(WORD_ASPECT));
-        for dark in [true, false] {
-            for (scale, step) in [(1., 1.), (2., 2.), (3., 3.)] {
-                let (w, h) = size(SOURCES[source(dark, scale)]);
-                assert!((f64::from(h) - word_height * step).abs() < 0.5);
-                assert!((f64::from(w) - word_height * aspect * step).abs() <= 1.);
+        for ((dark, renders), sizes) in [(true, DARK), (false, LIGHT)].into_iter().zip(SIZES) {
+            for ((scale, png), expected) in SCALES.into_iter().zip(renders).zip(sizes) {
+                let theme = if dark { "dark" } else { "light" };
+                assert_eq!(size(png), expected, "the {theme} wordmark at {scale}x");
+                // What the lockup sizes the picture from.
+                let (width, height) = pixels(room(dark), scale);
+                assert!(
+                    (f64::from(width) - f64::from(expected.0)).abs() < 0.5
+                        && (f64::from(height) - f64::from(expected.1)).abs() < 0.5,
+                    "the {theme} wordmark at {scale}x is drawn {width} by {height}",
+                );
             }
         }
+    }
+
+    #[test]
+    fn the_bloom_fades_out_before_the_pictures_edge() {
+        for (scale, png) in SCALES.into_iter().zip(DARK) {
+            let picture = image::load_from_memory(png).expect("a PNG").to_rgba8();
+            let (width, height) = picture.dimensions();
+            let mut edge = picture
+                .enumerate_pixels()
+                .filter(|&(x, y, _)| x == 0 || y == 0 || x + 1 == width || y + 1 == height);
+            assert!(
+                edge.all(|(_, _, pixel)| pixel[3] == 0),
+                "the dark wordmark's bloom reaches its edge at {scale}x",
+            );
+        }
+    }
+
+    #[test]
+    fn each_scale_takes_its_own_render_or_the_next_one_up() {
+        for (step, scale) in SCALES.into_iter().enumerate() {
+            assert_eq!(source(scale), step, "{scale}x");
+        }
+        // 1.25x, 1.75x and 2.75x, from in between.
+        assert_eq!(source(1.1), 1);
+        assert_eq!(source(1.6), 3);
+        assert_eq!(source(2.6), 7);
+        // 1x below it, 3x above it.
+        assert_eq!(source(0.75), 0);
+        assert_eq!(source(3.5), 8);
     }
 
     #[test]
     fn each_mark_is_drawn_at_exactly_its_scale() {
         for dark in [true, false] {
             for scale in [1., 2., 3.] {
-                let (w, h) = size(MARK_SOURCES[source(dark, scale)]);
+                let (w, h) = size(MARK_SOURCES[mark_source(dark, scale)]);
                 let side = f64::from(MARK * scale);
                 assert!((f64::from(w) - side).abs() < 0.5 && (f64::from(h) - side).abs() < 0.5);
             }
@@ -143,10 +280,10 @@ mod tests {
     }
 
     #[test]
-    fn a_fractional_scale_takes_the_next_render_up() {
-        assert_eq!(source(true, 1.25), source(true, 2.));
-        assert_eq!(source(false, 2.5), source(false, 3.));
-        assert_ne!(source(true, 2.), source(false, 2.));
+    fn a_fractional_scale_takes_the_next_mark_up() {
+        assert_eq!(mark_source(true, 1.25), mark_source(true, 2.));
+        assert_eq!(mark_source(false, 2.5), mark_source(false, 3.));
+        assert_ne!(mark_source(true, 2.), mark_source(false, 2.));
     }
 
     #[test]

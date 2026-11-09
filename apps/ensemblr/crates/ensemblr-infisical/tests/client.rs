@@ -86,6 +86,86 @@ async fn an_older_instance_answers_through_v3_after_v4_404s() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_a_folder_imports_comes_back_from_v4_and_from_an_older_instance() {
+    for legacy in [false, true] {
+        let fake = seeded().await;
+        fake.import(
+            "proj-1",
+            "dev",
+            "/",
+            &[("SHARED", "imported"), ("API_KEY", "x")],
+        );
+        if legacy {
+            // v3 leaves imports out unless asked.
+            fake.legacy();
+        }
+        let url = fake.url();
+        let secrets = blocking(move || {
+            let client = Client::new(&url, DEADLINE).unwrap();
+            let token = client.login("id-1", "secret-1").unwrap();
+            client.secrets(&token, &scope()).unwrap()
+        })
+        .await;
+
+        let values: Vec<(&str, &str)> = secrets
+            .values
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            values,
+            [("SHARED", "imported"), ("API_KEY", "dev-value")],
+            "legacy: {legacy}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_instance_lists_its_projects_through_the_workspace_route() {
+    let fake = seeded().await;
+    fake.legacy();
+    let url = fake.url();
+    let projects = blocking(move || {
+        let client = Client::new(&url, DEADLINE).unwrap();
+        let token = client.login("id-1", "secret-1").unwrap();
+        client.projects(&token).unwrap()
+    })
+    .await;
+
+    let names: Vec<&str> = projects
+        .iter()
+        .map(|project| project.name.as_str())
+        .collect();
+    assert_eq!(names, ["Web"]);
+    assert_eq!(
+        fake.requests()[1..],
+        ["GET /api/v1/projects", "GET /api/v1/workspace"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn projects_that_hold_no_secrets_are_left_out() {
+    let fake = seeded().await;
+    let other = |id: &str| Project {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        environments: Vec::new(),
+    };
+    fake.other_kind(other("keys"), "kms");
+    fake.other_kind(other("certs"), "cert-manager");
+    let url = fake.url();
+    let projects = blocking(move || {
+        let client = Client::new(&url, DEADLINE).unwrap();
+        let token = client.login("id-1", "secret-1").unwrap();
+        client.projects(&token).unwrap()
+    })
+    .await;
+
+    let ids: Vec<&str> = projects.iter().map(|project| project.id.as_str()).collect();
+    assert_eq!(ids, ["proj-1"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refused_identity_and_an_expired_token_are_unauthorized() {
     let fake = seeded().await;
     let url = fake.url();
