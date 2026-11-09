@@ -409,6 +409,35 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/cloud-off.svg",
         include_bytes!("../assets/icons/cloud-off.svg"),
     ),
+    (
+        "icons/square-dot.svg",
+        include_bytes!("../assets/icons/square-dot.svg"),
+    ),
+    (
+        "icons/square-plus.svg",
+        include_bytes!("../assets/icons/square-plus.svg"),
+    ),
+    (
+        "icons/square-minus.svg",
+        include_bytes!("../assets/icons/square-minus.svg"),
+    ),
+    (
+        "icons/list-tree.svg",
+        include_bytes!("../assets/icons/list-tree.svg"),
+    ),
+    ("icons/list.svg", include_bytes!("../assets/icons/list.svg")),
+    (
+        "icons/git-commit-vertical.svg",
+        include_bytes!("../assets/icons/git-commit-vertical.svg"),
+    ),
+    (
+        "icons/message-square-plus.svg",
+        include_bytes!("../assets/icons/message-square-plus.svg"),
+    ),
+    (
+        "icons/file-diff.svg",
+        include_bytes!("../assets/icons/file-diff.svg"),
+    ),
 ];
 
 /// gpui-kit's default assets, with the extra icons in front.

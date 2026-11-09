@@ -113,18 +113,6 @@ fn heading(group: Group, files: &[usize]) -> ChangeRow {
     }
 }
 
-/// How many of `list`'s files are viewed, of how many.
-pub(crate) fn viewed(list: &ChangeList) -> (u32, u32) {
-    let viewed: BTreeSet<&RepoPath> = list.viewed.iter().collect();
-    let count = |files: usize| u32::try_from(files).unwrap_or(u32::MAX);
-    let seen = list
-        .files
-        .iter()
-        .filter(|file| viewed.contains(&file.path))
-        .count();
-    (count(seen), count(list.files.len()))
-}
-
 /// A file's `+a −r`, each side only when it isn't zero (DL §2.4); none for
 /// a binary file or one too big to count.
 pub(crate) const fn stats(file: &ChangedFile) -> Option<Lines> {
@@ -268,7 +256,7 @@ mod tests {
     use ensemblr_core::review::{ChangeStatus, Lines};
 
     use super::testing::{file, list};
-    use super::{ChangeRow, Group, Grouping, rows, stats, viewed};
+    use super::{ChangeRow, Group, Grouping, rows, stats};
 
     fn sample() -> ensemblr_client::ChangeList {
         list(
@@ -349,11 +337,6 @@ mod tests {
         );
         let closed: BTreeSet<RepoPath> = [RepoPath::parse("src/ui/review").unwrap()].into();
         assert_eq!(rows(&quiet, Grouping::Folders, &closed).len(), 4);
-    }
-
-    #[test]
-    fn viewed_counts_marks_that_still_hold() {
-        assert_eq!(viewed(&sample()), (1, 5));
     }
 
     #[test]

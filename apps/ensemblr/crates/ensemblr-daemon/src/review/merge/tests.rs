@@ -134,6 +134,39 @@ async fn a_first_sight_of_a_merged_pull_request_closes_nothing_out() {
 }
 
 #[tokio::test]
+async fn a_branch_that_requires_no_checks_previews_and_merges() {
+    let world = World::new().await;
+    counted(&world);
+    world.write(
+        "checks-7.json",
+        r#"[{"name":"lint","bucket":"fail","state":"FAILURE","link":"https://ci/2"}]"#,
+    );
+    world.write("checks-7-required.none", "");
+    let (shared, workspace) = (&world.shared, world.workspace);
+
+    let preview = super::preview(shared, workspace).await;
+    let merged = merge(
+        shared,
+        workspace,
+        MergeMethod::Squash,
+        false,
+        head(&world),
+        MergeOrigin::Button,
+    )
+    .await;
+
+    assert!(preview.is_ok(), "{preview:?}");
+    assert!(
+        matches!(merged, Ok(MergeOutcome::Merged { number: NUMBER, .. })),
+        "{merged:?}"
+    );
+    let log = world.log();
+    assert!(log.contains("pr checks 7 --repo"), "{log}");
+    assert!(log.contains("--required"), "{log}");
+    assert!(!log.contains("--admin"), "{log}");
+}
+
+#[tokio::test]
 async fn an_agents_merge_never_archives_and_the_users_does_when_the_settings_say() {
     let world = World::new().await;
     counted(&world);

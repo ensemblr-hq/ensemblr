@@ -1,14 +1,15 @@
-//! The branch's state in Checks: how far it is from its base and upstream,
-//! and the local work a merge of the open pull request won't carry, said
-//! once, beside the merge controls, while there is a pull request.
+//! Git status in Checks: a 28 px line a fact, the branch against its
+//! upstream and base, each with the one action that moves it (Commit and
+//! push, Push) at its end; then the deployment preview in the same style.
 
 use ensemblr_client::{ChecksView, GitStatusView};
+use ensemblr_core::review::pr::PrState;
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
 };
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::button::Button;
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::button;
 use crate::command::review::ReviewCommand;
@@ -16,48 +17,20 @@ use crate::state::review::ReviewState;
 use crate::strings::review::checks as words;
 use crate::ui::review::parts;
 
-/// Whether the local work a merge of the open pull request won't carry is
-/// said beside the merge controls: then it is said only there.
-fn notes_local_work(checks: &ChecksView) -> bool {
-    checks.pr.is_some() && words::excluded(checks.git.uncommitted, checks.git.unpushed).is_some()
+/// A line's action: its probe id, its words and its command.
+type Action = (&'static str, &'static str, ReviewCommand);
+
+/// One fact of Git status and what moves it.
+#[derive(Debug, PartialEq, Eq)]
+struct Fact {
+    text: String,
+    action: Option<Action>,
 }
 
-/// Local work a merge of the open pull request won't carry, said beside the
-/// merge controls with the one way to bring it in: Commit and push while
-/// files are uncommitted, else Push.
-pub(super) fn local_work(
-    review: &Entity<ReviewState>,
-    checks: &ChecksView,
-    cx: &App,
-) -> Option<AnyElement> {
-    checks.pr.as_ref()?;
-    let said = words::excluded(checks.git.uncommitted, checks.git.unpushed)?;
-    let (label, command) = if checks.git.uncommitted > 0 {
-        (words::COMMIT_PUSH, ReviewCommand::CommitAndPush)
-    } else {
-        (words::PUSH, ReviewCommand::PushBranch)
-    };
-    Some(
-        h_flex()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .bg(cx.theme().muted)
-            .text_body()
-            .child(div().flex_1().min_w_0().child(said))
-            .child(button("pull-commit-push", label, command, review, cx).outline())
-            .into_any_element(),
-    )
-}
-
-/// The branch against its upstream and base, with Push and Commit and
-/// push; only how far it is from its base while the local work is said
-/// beside the merge controls.
+/// Git status's lines.
 pub(super) fn branch(
     review: &Entity<ReviewState>,
     checks: Option<&ChecksView>,
-    _: &mut Window,
     cx: &App,
 ) -> AnyElement {
     let git = checks.map(|checks| checks.git.clone()).unwrap_or_default();
@@ -70,86 +43,123 @@ pub(super) fn branch(
             let summary = state.app().read(cx).store().workspace(workspace)?;
             summary.base.as_ref().map(|base| base.as_str().to_owned())
         });
-    let noted = checks.is_some_and(notes_local_work);
     v_flex()
-        .px_3()
-        .pb_2()
-        .gap_1()
-        .text_body()
-        .children(facts(&git, base.as_deref(), noted, cx))
-        .when(!noted, |section| {
-            section.child(
-                h_flex()
-                    .pt_1()
-                    .gap_2()
-                    .child(
-                        button(
-                            "branch-push",
-                            words::PUSH,
-                            ReviewCommand::PushBranch,
-                            review,
-                            cx,
-                        )
-                        .outline(),
-                    )
-                    .child(
-                        button(
-                            "branch-commit",
-                            words::COMMIT_PUSH,
-                            ReviewCommand::CommitAndPush,
-                            review,
-                            cx,
-                        )
-                        .outline(),
-                    ),
-            )
-        })
+        .children(facts(&git, base.as_deref()).into_iter().map(|fact| {
+            let end = fact
+                .action
+                .map(|(id, label, command)| button(id, label, command, review, cx));
+            line(fact.text, end, cx)
+        }))
         .into_any_element()
 }
 
-/// The branch's facts, a line each: without what is uncommitted and
-/// unpushed when that is `noted` beside the merge controls.
-fn fact_lines(git: &GitStatusView, base: Option<&str>, noted: bool) -> Vec<String> {
-    let local = (!noted).then(|| {
-        [
-            words::uncommitted(git.uncommitted),
-            words::unpushed(git.unpushed, git.upstream.as_deref()),
-        ]
-    });
-    local
-        .into_iter()
-        .flatten()
-        .chain(base.map(|base| words::against(base, git.ahead, git.behind)))
-        .collect()
+/// The branch's facts: what is uncommitted, then unpushed, each with its
+/// action, or that nothing is; then how far it is from its base.
+fn facts(git: &GitStatusView, base: Option<&str>) -> Vec<Fact> {
+    let mut facts = Vec::new();
+    if git.uncommitted > 0 {
+        facts.push(Fact {
+            text: words::uncommitted(git.uncommitted),
+            action: Some((
+                "branch-commit",
+                words::COMMIT_PUSH,
+                ReviewCommand::CommitAndPush,
+            )),
+        });
+    }
+    if git.unpushed > 0 || git.upstream.is_none() {
+        facts.push(Fact {
+            text: words::unpushed(git.unpushed, git.upstream.as_deref()),
+            action: Some(("branch-push", words::PUSH, ReviewCommand::PushBranch)),
+        });
+    }
+    if facts.is_empty() {
+        facts.push(Fact {
+            text: words::uncommitted(0),
+            action: None,
+        });
+    }
+    facts.extend(base.map(|base| Fact {
+        text: words::against(base, git.ahead, git.behind),
+        action: None,
+    }));
+    facts
 }
 
-/// The branch's facts, a line each.
-fn facts(git: &GitStatusView, base: Option<&str>, noted: bool, cx: &App) -> Vec<AnyElement> {
-    let line = |text: String| {
-        h_flex()
-            .gap_2()
-            .child(
-                div()
-                    .size(px(4.))
-                    .rounded_full()
-                    .bg(cx.theme().muted_foreground),
-            )
-            .child(div().font_features(parts::tnum()).child(text))
-            .into_any_element()
+/// One 28 px line: a quiet circle, the words, a subtle action at its end.
+fn line(text: impl Into<gpui::SharedString>, end: Option<Button>, cx: &App) -> AnyElement {
+    h_flex()
+        .h(px(parts::ROW))
+        .px_3()
+        .gap_2()
+        .text_small()
+        .child(
+            Icon::default()
+                .path("icons/circle.svg")
+                .size_3()
+                .flex_none()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .font_features(parts::tnum())
+                .child(text.into()),
+        )
+        .children(end.map(|button| parts::subtle(button, cx)))
+        .into_any_element()
+}
+
+/// The deployment preview, a line like Git status's with Open preview.
+pub(super) fn preview(checks: Option<&ChecksView>, cx: &App) -> AnyElement {
+    let Some(url) = checks.and_then(|checks| checks.deployment.clone()) else {
+        return gpui::Empty.into_any_element();
     };
-    fact_lines(git, base, noted).into_iter().map(line).collect()
+    let open = Button::new("preview-open")
+        .icon(Icon::new(IconName::ExternalLink))
+        .label(words::OPEN_PREVIEW)
+        .on_click(move |_, _, cx| cx.open_url(&url));
+    let open = ensemblr_ui::parts::Dense::dense(open);
+    line(words::PREVIEW, Some(open), cx)
+}
+
+/// Update pull request, at Git status's heading while one is open.
+pub(super) fn update_pr(
+    review: &Entity<ReviewState>,
+    checks: Option<&ChecksView>,
+    cx: &App,
+) -> Option<impl IntoElement> {
+    let open = checks
+        .and_then(|checks| checks.pr.as_ref())
+        .is_some_and(|pr| matches!(pr.state, PrState::Draft | PrState::Open));
+    open.then(|| {
+        parts::subtle(
+            button(
+                "branch-update-pr",
+                words::UPDATE_PR,
+                ReviewCommand::CreateOrUpdatePr,
+                review,
+                cx,
+            ),
+            cx,
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use ensemblr_client::GitStatusView;
 
-    use super::fact_lines;
+    use super::facts;
+    use crate::command::review::ReviewCommand;
 
-    fn git() -> GitStatusView {
+    fn git(uncommitted: u32, unpushed: u32) -> GitStatusView {
         GitStatusView {
-            uncommitted: 3,
-            unpushed: 2,
+            uncommitted,
+            unpushed,
             upstream: Some("origin/x".to_owned()),
             ahead: 6,
             behind: 1,
@@ -157,10 +167,25 @@ mod tests {
     }
 
     #[test]
-    fn local_work_said_beside_the_merge_isnt_said_again_under_branch() {
-        let all = fact_lines(&git(), Some("main"), false);
-        let noted = fact_lines(&git(), Some("main"), true);
-        assert_eq!(all.len(), 3);
-        assert_eq!(noted, all[2..]);
+    fn git_status_offers_the_action_each_fact_needs() {
+        let both = facts(&git(3, 2), Some("main"));
+        let actions: Vec<_> = both.iter().map(|fact| fact.action.map(|a| a.2)).collect();
+        assert_eq!(
+            actions,
+            [
+                Some(ReviewCommand::CommitAndPush),
+                Some(ReviewCommand::PushBranch),
+                None,
+            ]
+        );
+        assert_eq!(both[2].text, "6 ahead, 1 behind main");
+    }
+
+    #[test]
+    fn a_clean_branch_says_nothing_is_uncommitted() {
+        let clean = facts(&git(0, 0), None);
+        assert_eq!(clean.len(), 1);
+        assert_eq!(clean[0].text, "Nothing uncommitted");
+        assert_eq!(clean[0].action, None);
     }
 }

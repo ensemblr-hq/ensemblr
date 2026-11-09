@@ -1,6 +1,6 @@
 //! Small pieces the review views share: the status pill (DL §2.3), a
 //! panel row's frame, a section heading, change stats, a status letter,
-//! the pull request's pill and mark, and a tab that follows the review.
+//! the pull request's mark, a failure banner, and a tab that follows the review.
 
 use ensemblr_client::ChangeTotals;
 use ensemblr_core::activity::Mark;
@@ -12,15 +12,16 @@ use ensemblr_ui::status_mark::{Shape, Tone as MarkTone};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, ParentElement as _, SharedString,
-    Styled as _, Subscription, div, px,
+    App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Subscription, div, px,
 };
-use gpui_component::{ActiveTheme as _, h_flex};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::palette;
 use crate::model::status::{shape, tone};
 use crate::state::review::ReviewState;
-use crate::strings::review::{checks as checks_words, panel as words};
+use crate::strings::review::panel as words;
 
 /// A file row's, a check's and a heading's height (DL §2.8).
 pub(crate) const ROW: f32 = ensemblr_ui::space::rows::DENSE;
@@ -53,49 +54,88 @@ pub(crate) fn pr_mark(pill: PrPill) -> Option<(Shape, MarkTone)> {
     Some((shape(&mark), tone(&mark)))
 }
 
-/// A pull request's pill.
-pub(crate) fn pr_pill(pill: PrPill, cx: &App) -> Div {
-    let tone = pr_tone(pill);
-    pill_with_mark(tone, checks_words::pill(pill), pr_mark(pill), cx)
-}
-
-/// A pill with a mark before its words.
-fn pill_with_mark(
-    tone: Tone,
-    text: &'static str,
-    mark: Option<(Shape, MarkTone)>,
-    cx: &App,
-) -> Div {
-    pill(tone, text, cx)
-        .gap_1()
-        .when_some(mark, |pill, (shape, tone)| {
-            pill.pl_2()
-                .child(ensemblr_ui::status_mark::mark(shape, tone, cx))
-        })
-}
-
 /// Tabular figures, for numbers that are compared or change.
 pub(crate) fn tnum() -> FontFeatures {
     FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
 }
 
-/// A file's `+a −r`, a zero side left out (DL §2.4), in secondary text.
-pub(crate) fn stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
-    let lines = lines?;
-    let side = |sign: &str, count: u32| (count > 0).then(|| format!("{sign}{count}"));
-    let text = [side("+", lines.added), side("\u{2212}", lines.removed)]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ");
-    (!text.is_empty()).then(|| {
-        div()
-            .flex_none()
-            .text_small()
-            .text_color(cx.theme().muted_foreground)
-            .font_features(tnum())
-            .child(text)
-    })
+/// A Changes row's numbers, in mono: the status's letter in the meta ink
+/// where the mark alone would leave it unsaid (added, untracked, deleted,
+/// renamed), then `+a` and `−r` in the diff's colours, a zero side left
+/// out (DL §2.4); a dash for a binary file or one too big to count.
+pub(crate) fn change_numbers(status: &ChangeStatus, lines: Option<Lines>, cx: &App) -> Div {
+    let letter = !matches!(status, ChangeStatus::Modified | ChangeStatus::Conflicted);
+    let counted = lines.filter(|lines| lines.added > 0 || lines.removed > 0);
+    let meta = ensemblr_ui::ink::meta(cx);
+    h_flex()
+        .flex_none()
+        .gap_1()
+        .text_small()
+        .font_family(cx.theme().mono_font_family.clone())
+        .font_features(tnum())
+        .when(letter, |row| {
+            row.child(div().text_color(meta).child(words::letter(status)))
+        })
+        .map(|row| match counted {
+            Some(lines) => row.children(stats_in(Some(lines), {
+                let colors = palette::colors(cx);
+                (colors.add, colors.remove)
+            })),
+            None => row.child(div().text_color(meta).child("\u{2014}")),
+        })
+}
+
+/// A change's 14 px mark, its shape the status (so colour isn't alone):
+/// a dotted square for modified and renamed, in the meta ink; a plus for
+/// added and untracked in the diff's green, a minus for deleted in its
+/// red; the warning triangle for a conflict, failed.
+pub(crate) fn change_mark(status: &ChangeStatus, cx: &App) -> Icon {
+    let colors = palette::colors(cx);
+    let (path, color) = match status {
+        ChangeStatus::Modified | ChangeStatus::Renamed { .. } => {
+            ("icons/square-dot.svg", cx.theme().muted_foreground)
+        }
+        ChangeStatus::Added | ChangeStatus::Untracked => ("icons/square-plus.svg", colors.add),
+        ChangeStatus::Deleted => ("icons/square-minus.svg", colors.remove),
+        ChangeStatus::Conflicted => {
+            return Icon::new(IconName::TriangleAlert)
+                .size_3p5()
+                .flex_none()
+                .text_color(ensemblr_ui::theme::hues(cx).failed);
+        }
+    };
+    Icon::default()
+        .path(path)
+        .size_3p5()
+        .flex_none()
+        .text_color(color)
+}
+
+/// A file's path in mono: in a flat list its folder in the meta ink, cut
+/// with an ellipsis at its end, then its name in full in the foreground;
+/// `folder` none, the name alone. A deleted file is struck through.
+pub(crate) fn path_cell(folder: Option<&str>, name: &str, deleted: bool, cx: &App) -> Div {
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .text_small()
+        .font_family(cx.theme().mono_font_family.clone())
+        .when(deleted, gpui::Styled::line_through)
+        .when_some(folder, |cell, folder| {
+            cell.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(ensemblr_ui::ink::meta(cx))
+                    .child(format!("{folder}/")),
+            )
+        })
+        .child(
+            div()
+                .flex_none()
+                .text_color(cx.theme().foreground)
+                .child(name.to_owned()),
+        )
 }
 
 /// A diff's `+a −r` in the diff's own colours: the code surface's header.
@@ -174,18 +214,57 @@ pub(crate) fn status_letter(status: &ChangeStatus, cx: &App) -> Div {
         .child(words::letter(status))
 }
 
-/// A section's heading row: its name, then whatever sits at its right.
+/// A section's heading row: its name, small, semibold and muted, under a
+/// 16 px gap, then whatever sits at its right.
 pub(crate) fn heading(name: &'static str, cx: &App) -> Div {
-    // A section's gap above it is twice a row's, so sections read apart.
     h_flex()
         .h(px(ROW + 16.))
         .pt_4()
         .px_3()
         .gap_2()
         .items_center()
-        .text_heading()
-        .text_color(cx.theme().foreground)
+        .text_small()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(cx.theme().muted_foreground)
         .child(name)
+}
+
+/// A quiet action at a row's or a heading's end: a ghost button in the
+/// small regular type and the muted ink.
+pub(crate) fn subtle(button: Button, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .font_weight(FontWeight::NORMAL)
+        .child(button.ghost().text_color(cx.theme().muted_foreground))
+}
+
+/// How much of the failed hue a failure banner's edge keeps.
+const BANNER_EDGE: f32 = 0.25;
+/// How much of it its fill keeps.
+const BANNER_TINT: f32 = 0.08;
+
+/// A banner for something that stopped or failed: the failed hue's edge
+/// and tint, the warning triangle, then `body` in the small type.
+pub(crate) fn failed_banner(body: impl IntoElement, cx: &App) -> Div {
+    let failed = ensemblr_ui::theme::hues(cx).failed;
+    h_flex()
+        .px_3()
+        .py_2()
+        .gap_2()
+        .items_start()
+        .rounded_lg()
+        .border_1()
+        .border_color(failed.opacity(BANNER_EDGE))
+        .bg(failed.opacity(BANNER_TINT))
+        .text_small()
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .size_3p5()
+                .flex_none()
+                .mt(px(2.))
+                .text_color(failed),
+        )
+        .child(div().flex_1().min_w_0().child(body))
 }
 
 /// A sentence in secondary text where a section's rows would be.
